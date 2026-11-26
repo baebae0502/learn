@@ -107,6 +107,24 @@ window.Mockup = (() => {
    * Tooltips open 6 px below their target, centred on it and kept inside their container (design-spec 6).
    */
   function placeMenus() {
+    // T1b: a passage's question panel stands 6 px over its chip (kept inside the panel's 16 gutters); the @ picker takes the composer's
+    // width and stands 4 px over the text area (`data-above`, the field's id).
+    for (const f of document.querySelectorAll('.passage-q[data-anchor], .at-picker[data-anchor]')) {
+      const anchor = document.getElementById(f.dataset.anchor);
+      if (!anchor) continue;
+      const r = anchor.getBoundingClientRect();
+      const host = f.offsetParent.getBoundingClientRect();
+      if (f.classList.contains('at-picker')) {
+        const above = document.getElementById(f.dataset.above).getBoundingClientRect();
+        f.style.left = `${Math.round(r.left - host.left)}px`;
+        f.style.width = `${Math.round(r.width)}px`;
+        f.style.top = `${Math.round(above.top - host.top - f.offsetHeight - 4)}px`;
+      } else {
+        const w = f.offsetWidth;
+        f.style.left = `${Math.round(Math.max(16, Math.min(r.left - host.left, host.width - w - 16)))}px`;
+        f.style.top = `${Math.round(r.top - host.top - f.offsetHeight - 6)}px`;
+      }
+    }
     for (const tip of document.querySelectorAll('.tooltip[data-anchor]')) {
       const anchor = document.getElementById(tip.dataset.anchor);
       if (!anchor) continue;
@@ -200,7 +218,7 @@ window.Mockup = (() => {
     '.zoom-btn', '.speed-btn', '.mi', '.p-item', '.switch', '.checkbox', '.theme-tile', '.scrubber', '.drop-mode',
     '.collection-path', '.volume', '.toast', '.scope-btn',
     // Tutor (tutor.html)
-    '.cite', '.tool', '.tu-scope', '.tu-composer', '.attach', '.agent-row', '.radio', '.proposal',
+    '.cite', '.tool', '.tu-scope', '.tu-composer', '.attach', '.agent-row', '.radio', '.proposal', '.mat-chip', '.at-row',
   ].join(',');
 
   /**
@@ -254,7 +272,9 @@ window.Mockup = (() => {
     // M7b
     '.reading-line, .native-note, ' +
     // M7c
-    '.match-status, .match-more';
+    '.match-status, .match-more, ' +
+    // T1b
+    '.pq-head, .region-bar, .at-picker .at-note, .tu-attach-fail span, .tooltip .why';
   const COMPOUNDS = ['쪽 번호', '디스크 공간', '필기와 태그', '지운 것', '새 위치', 'G 단백질', '새 컬렉션', '어느 쪽', '원본 파일', '자막 파일', '현재 위치', '본문 일치', '끌어 놓', '지금 화면', '읽은 대본'];
   function copyLint() {
     const issues = [];

@@ -1,7 +1,7 @@
 // Which mockup renders exist. Shared by scripts/render-mockups.mjs (Linux, xvfb) and
 // tests/evidence/mockups.evidence.ts (macOS runner, real SF fonts).
 
-/** @typedef {{ name: string, page: string, query: Record<string, string>, group: 'base' | 'variant' | 'tutor' | 'm6' | 'm7a' | 'm7b' | 'm7c' | 'm8a' | 'm8b', label: string }} Render */
+/** @typedef {{ name: string, page: string, query: Record<string, string>, group: 'base' | 'variant' | 'tutor' | 'm6' | 'm7a' | 'm7b' | 'm7c' | 'm8a' | 'm8b' | 't1b', label: string }} Render */
 
 export const SCREENS = [
   ['library', '라이브러리'],
@@ -353,6 +353,122 @@ export const VARIANTS = [
     ['library-empty', { m: '8b' }, 'm8b-empty-formats', '⑥ 첫 실행 · 형식 줄(오디오) · 1440'],
     ['library-empty', { m: '8b', w: '1024' }, 'm8b-empty-formats-w1024', '⑥ 첫 실행 · 형식 줄 · 창 1024'],
   ].flatMap(([screen, query, suffix, label]) => THEMES.map((t) => ({ ...variant(screen, t, 'B', query, suffix, label), group: /** @type {const} */ ('m8b') }))),
+  // T1b (docs/superpowers/specs/2026-11-26-t1b-tutor-design.md §15 ①–⑪): layout B, both themes. `--only t1b` renders these.
+  ...[
+    // ① tutor.html (`m=t1b&basket=…`): the basket, the question for each passage, the bubble, the sent line.
+    ['tutor', { m: 't1b', basket: 'mixed' }, 't1b-basket-mixed', '① 바구니 · 구간 둘 · 문장 · 영역 · 화면(번호 · 자료 표지 · 갈래 표시 · 썸네일)'],
+    ['tutor', { m: 't1b', basket: 'one' }, 't1b-basket-one', '① 칩 하나(번호 없음 · 자료가 하나인 세션)'],
+    ['tutor', { m: 't1b', basket: 'overflow' }, 't1b-basket-overflow', '① 칩 여덟 · 세 줄을 넘어 안에서 스크롤'],
+    ['tutor', { m: 't1b', basket: 'mixed', tip: 'text' }, 't1b-tip-text', '① 칩 툴팁 · 구간'],
+    ['tutor', { m: 't1b', basket: 'mixed', tip: 'cues' }, 't1b-tip-cues', '① 칩 툴팁 · 문장'],
+    ['tutor', { m: 't1b', basket: 'mixed', tip: 'region' }, 't1b-tip-region', '① 칩 툴팁 · 영역'],
+    ['tutor', { m: 't1b', basket: 'mixed', tip: 'frame' }, 't1b-tip-frame', '① 칩 툴팁 · 화면'],
+    ['tutor', { m: 't1b', refused: 'full' }, 't1b-refused-full', '① 붙이지 못함 · 8개까지'],
+    ['tutor', { m: 't1b', refused: 'images' }, 't1b-refused-images', '① 붙이지 못함 · 그림 4장까지'],
+    ['tutor', { m: 't1b', refused: 'chars' }, 't1b-refused-chars', '① 붙이지 못함 · 글이 너무 김'],
+    ['tutor', { m: 't1b', q: 'chip' }, 't1b-q-chip', '① 질문을 단 칩(아이콘 · 질문 라벨 · 툴팁)'],
+    ['tutor', { m: 't1b', q: 'panel', panel: 'empty' }, 't1b-q-panel-empty', '① 질문 판 · 빈'],
+    ['tutor', { m: 't1b', q: 'panel', panel: 'typing' }, 't1b-q-panel-typing', '① 질문 판 · 쓰는 중'],
+    ['tutor', { m: 't1b', q: 'panel', panel: 'count' }, 't1b-q-panel-count', '① 질문 판 · 180/200'],
+    ['tutor', { m: 't1b', q: 'panel', panel: 'ime' }, 't1b-q-panel-ime', '① 질문 판 · 한글 조합 중'],
+    ['tutor', { m: 't1b', q: 'panel', panel: 'streaming' }, 't1b-q-panel-streaming', '① 질문 판 · 답을 받는 중이라 열리지 않음(툴팁)'],
+    ['tutor', { m: 't1b', q: 'send' }, 't1b-q-send', '① 입력창 글이 비고 질문 단 붙인 것이 있어 보내기가 켜짐 · "전체 질문 — 비워 두어도 됩니다"'],
+    ...['320', '380'].flatMap((w) => [
+      ['tutor', { m: 't1b', bubble: 'three', w }, `t1b-bubble-three-w${w}`, `① 말풍선 · 셋 + "붙인 것 2개 더 보기"(튜터 ${w})`],
+      ['tutor', { m: 't1b', bubble: 'open', w }, `t1b-bubble-open-w${w}`, `① 말풍선 · 펼침 · "접기"(튜터 ${w})`],
+      ['tutor', { m: 't1b', bubble: 'questions', w }, `t1b-bubble-questions-w${w}`, `① 말풍선 · 붙인 것마다 질문과 전체 질문(튜터 ${w})`],
+      ['tutor', { m: 't1b', bubble: 'no-overall', w }, `t1b-bubble-no-overall-w${w}`, `① 말풍선 · 전체 질문 없음(튜터 ${w})`],
+      ['tutor', { m: 't1b', bubble: 'fold-q', w }, `t1b-bubble-fold-q-w${w}`, `① 말풍선 · 질문 단 것은 접히지 않음(튜터 ${w})`],
+    ]),
+    ['tutor', { m: 't1b', sent: 'line' }, 't1b-sent-line', '① 보낸 범위 줄 "구간 3 · 그림 2 · 자료 2"'],
+    ['tutor', { m: 't1b', sent: 'list' }, 't1b-sent-list', '① 열린 목록 · 붙인 것의 질문 · "그림은 보내지 못함"'],
+    ['tutor', { m: 't1b', chip: 'passages' }, 't1b-chip-passages', '① 도구 칩 "붙인 것 확인"'],
+    // ③ tutor.html (`m=t1b&at=…`): the @ picker and the materials row.
+    ['tutor', { m: 't1b', at: 'recent' }, 't1b-at-recent', '③ @ 고르기 · 빈 질의(최근)'],
+    ['tutor', { m: 't1b', at: 'query' }, 't1b-at-query', '③ @ 고르기 · 한글 질의와 표시'],
+    ['tutor', { m: 't1b', at: 'query', tip: 'same' }, 't1b-at-tip-same', '③ 비활성 행 툴팁 · 이미 이 세션에 있음'],
+    ['tutor', { m: 't1b', at: 'query', tip: 'revision' }, 't1b-at-tip-revision', '③ 비활성 행 툴팁 · 같은 파일의 자료'],
+    ['tutor', { m: 't1b', at: 'query', tip: 'missing' }, 't1b-at-tip-missing', '③ 비활성 행 툴팁 · 원본 파일이 없음'],
+    ['tutor', { m: 't1b', at: 'full' }, 't1b-at-full', '③ @ 고르기 · 자료 다섯 개 가득'],
+    ['tutor', { m: 't1b', at: 'none' }, 't1b-at-none', '③ @ 고르기 · 맞는 자료 없음'],
+    ['tutor', { m: 't1b', at: 'ime' }, 't1b-at-ime', '③ @ 고르기 · 한글 조합 중'],
+    ['tutor', { m: 't1b', at: 'row' }, 't1b-at-row', '③ 자료 줄 · A · B · C · 휴지통에 있음 · 삭제된 자료'],
+    ['tutor', { m: 't1b', at: 'row', tip: 'home' }, 't1b-at-row-tip-home', '③ 자료 줄 · 세션을 연 자료 툴팁'],
+    ['tutor', { m: 't1b', at: 'row', tip: 'tab' }, 't1b-at-row-tip-tab', '③ 자료 줄 · × 비활성 "이 탭의 자료는 뺄 수 없습니다"'],
+    ['tutor', { m: 't1b', at: 'row', tip: 'streaming' }, 't1b-at-row-tip-streaming', '③ 자료 줄 · × 비활성 "답을 받는 중입니다"'],
+    ['tutor', { m: 't1b', at: 'pending' }, 't1b-at-pending', '③ 새 세션의 대기 자료'],
+    ['tutor', { m: 't1b', at: 'button' }, 't1b-at-button', '③ 입력창 바닥 줄의 자료 더하기 단추'],
+    // ④ tutor.html (`m=t1b&state=multi`): an answer over several materials.
+    ['tutor', { m: 't1b', state: 'multi' }, 't1b-multi', '④ 여러 자료의 답 · 자료 표지를 단 쪽 · 문단 · 시간 칩 · 자료 줄'],
+    ['tutor', { m: 't1b', state: 'multi', cite: 'checking' }, 't1b-multi-checking', '④ 받는 동안 "확인 중"'],
+    ['tutor', { m: 't1b', state: 'multi', tip: 'unread-para' }, 't1b-multi-tip-unread-para', '④ "출처 없음" · 읽지 않은 문단 툴팁'],
+    ['tutor', { m: 't1b', state: 'multi', tip: 'outside-para' }, 't1b-multi-tip-outside-para', '④ "출처 없음" · 문단 밖 툴팁'],
+    ['tutor', { m: 't1b', state: 'multi', tip: 'no-key' }, 't1b-multi-tip-no-key', '④ "출처 없음" · 없는 자료 툴팁'],
+    ['tutor', { m: 't1b', state: 'multi', tip: 'removed' }, 't1b-multi-tip-removed', '④ "출처 없음" · 뺀 자료 툴팁'],
+    ['tutor', { m: 't1b', state: 'multi', chip: 'read-b' }, 't1b-multi-chip-read-b', '④ 도구 칩 "B 41–42쪽 읽음"(PDF 탭에서 본 다른 자료의 세션)'],
+    ['tutor', { m: 't1b', state: 'multi', unverified: '1' }, 't1b-multi-unverified', '④ 확인 못 한 인용 안내 · 모두 밖의 원인 줄'],
+    ['tutor', { m: 't1b', state: 'multi', reground: 'mixed' }, 't1b-multi-reground', '④ 원문 근거 요청 말풍선 · 쪽 · 문단 · 시간이 섞임'],
+    // ⑥ tutor.html (`m=t1b&search=…`): the search chip.
+    ['tutor', { m: 't1b', search: 'done' }, 't1b-search-done', '⑥ 찾기 칩 · "‘세포 신호’ 찾음 · 12곳"'],
+    ['tutor', { m: 't1b', search: 'running' }, 't1b-search-running', '⑥ 찾기 칩 · 도는 중'],
+    ['tutor', { m: 't1b', search: 'none' }, 't1b-search-none', '⑥ 찾기 칩 · 찾은 곳 없음'],
+    ['tutor', { m: 't1b', search: 'refused' }, 't1b-search-refused', '⑥ 찾기 칩 · 거절'],
+    ['tutor', { m: 't1b', search: 'done', tip: '1' }, 't1b-search-tip', '⑥ 찾기 칩 툴팁'],
+    ['tutor', { m: 't1b', search: 'sent-list' }, 't1b-search-sent-list', '⑥ 보낸 범위 목록의 "찾은 것"'],
+    // ⑪ the consent card's changed lines and P-55.
+    ['tutor', { m: 't1b', state: '2', w: '380' }, 't1b-consent-w380', '⑪ 동의 카드 · 바뀐 "보내는 것" · "보내지 않는 것"(380)'],
+    ['tutor', { m: 't1b', state: '2', w: '320' }, 't1b-consent-w320', '⑪ 동의 카드(튜터 최소 폭 320)'],
+    ['tutor', { m: 't1b', step: 'agents', w: '1024' }, 't1b-agents-w1024', '⑪ 에이전트 고르기(344) · "연결 도구"가 한 덩이(P-55)'],
+    // ⑩ narrow widths: ① mixed, ③ row and ④ at 1000 (tutor 320), 1024 (344), 960 folded and opened.
+    ...[['1000', {}], ['1024', {}], ['960', { open: 'tutor' }]].flatMap(([w, extra]) => [
+      ['tutor', { m: 't1b', basket: 'mixed', w, ...extra }, `t1b-narrow-basket-w${w}${extra.open ? '-open' : ''}`, `⑩ 바구니 · 창 ${w}${extra.open ? ' · 튜터를 펼침' : ''}`],
+      ['tutor', { m: 't1b', at: 'row', w, ...extra }, `t1b-narrow-row-w${w}${extra.open ? '-open' : ''}`, `⑩ 자료 줄 · 창 ${w}${extra.open ? ' · 튜터를 펼침' : ''}`],
+    ]),
+    ...[['1000', {}], ['1024', {}], ['960', {}], ['960', { open: 'tutor' }]].map(([w, extra]) => ['tutor', { m: 't1b', state: 'multi', w, ...extra }, `t1b-narrow-multi-w${w}${extra.open ? '-open' : ''}`, `⑩ 여러 자료의 답 · 창 ${w}${extra.open ? ' · 튜터를 펼침' : ' · 접힘 또는 줄어든 튜터'}`]),
+    // ② reader-pdf.html (`m=t1b&region=…`): the region tool.
+    ...['1440', '1024', '960'].flatMap((w) => {
+      const ex = w === '1440' ? {} : { w, ...(w === '960' ? { open: 'tutor' } : {}) };
+      const sfx = w === '1440' ? '' : `-w${w}`;
+      const at = w === '1440' ? '' : ` · 창 ${w}`;
+      return [
+        ['reader-pdf', { m: 't1b', region: 'bar', ...ex }, `t1b-region-bar${sfx}`, `② 영역 모드 · 안내 막대 · 십자 커서${at}`],
+        ['reader-pdf', { m: 't1b', region: 'drag', ...ex }, `t1b-region-drag${sfx}`, `② 끄는 중의 사각형${at}`],
+        ['reader-pdf', { m: 't1b', region: 'marks', ...ex }, `t1b-region-marks${sfx}`, `② 바구니의 영역 점선과 구간 표시 여럿이 한 쪽에${at}`],
+        ['reader-pdf', { m: 't1b', region: 'button', ...ex }, `t1b-region-button${sfx}`, `② 입력창의 영역 단추 · 보통${at}`],
+        ['reader-pdf', { m: 't1b', region: 'pressed', ...ex }, `t1b-region-pressed${sfx}`, `② 영역 단추 · 눌림(모드 동안)${at}`],
+        ['reader-pdf', { m: 't1b', region: 'tip', tip: 'opening', ...ex }, `t1b-region-tip-opening${sfx}`, `② 영역 단추 비활성 · PDF를 여는 중${at}`],
+        ['reader-pdf', { m: 't1b', region: 'tip', tip: 'streaming', ...ex }, `t1b-region-tip-streaming${sfx}`, `② 영역 단추 비활성 · 답을 받는 중${at}`],
+        ['reader-pdf', { m: 't1b', region: 'tip', tip: 'images', ...ex }, `t1b-region-tip-images${sfx}`, `② 영역 단추 비활성 · 그림 4장${at}`],
+        ['reader-pdf', { m: 't1b', region: 'failed', ...ex }, `t1b-region-failed${sfx}`, `② 영역 실패 줄${at}`],
+      ];
+    }),
+    // ⑤ reader-pdf.html (`m=t1b&para=…`): the paragraph highlight.
+    ['reader-pdf', { m: 't1b', para: 'one-column' }, 't1b-para-one-column', '⑤ 문단 강조 · 한 단 문서의 문단 · 지금 칩'],
+    ['reader-pdf', { m: 't1b', para: 'two-column' }, 't1b-para-two-column', '⑤ 문단 강조 · 두 단 문서의 단을 넘는 문단'],
+    ['reader-pdf', { m: 't1b', para: 'fallback' }, 't1b-para-fallback', '⑤ 쪽 둘레로 물러남'],
+    ['reader-pdf', { m: 't1b', para: 'fading' }, 't1b-para-fading', '⑤ 옅어지는 중'],
+    ['reader-pdf', { m: 't1b', para: 'one-column', chip: 'normal' }, 't1b-para-chip-normal', '⑤ 칩 "42쪽 ¶3" · 보통'],
+    ['reader-pdf', { m: 't1b', para: 'one-column', chip: 'lost' }, 't1b-para-chip-lost', '⑤ 칩 · 누를 수 없음(툴팁)'],
+    // ⑧ the session lists with a session over several materials.
+    ['library', { m: 't1b', sidebar: 'sessions-multi' }, 't1b-library-sessions', '⑧ 라이브러리 세션 묶음 · 같은 세션이 두 자료 아래'],
+    ['reader-pdf', { m: 't1b', nav: 'sessions' }, 't1b-reader-sessions', '⑧ 리더 세션 칸 · 여러 자료 행(messages-square)'],
+    ['reader-pdf', { m: 't1b', nav: 'sessions', tip: 'multi' }, 't1b-reader-sessions-tip', '⑧ 여러 자료 행의 툴팁'],
+    // ⑦ palette.html (`m=t1b&sessions=…`): the 세션 group.
+    ['palette', { m: 't1b', sessions: 'mixed' }, 't1b-palette-mixed', '⑦ 팔레트 · 자료 · 컬렉션 · 세션 · 명령 묶음'],
+    ['palette', { m: 't1b', sessions: 'only' }, 't1b-palette-only', '⑦ 팔레트 · 세션만 맞음'],
+    ['palette', { m: 't1b', sessions: 'mixed', w: '1024' }, 't1b-palette-mixed-w1024', '⑦ 팔레트 · 창 1024'],
+    // ⑨ reader-video.html (`m=t1b&tutor=1&marks=…`): the transcript's marked range.
+    ...['1440', '1024', '960'].flatMap((w) => {
+      const ex = w === '1440' ? {} : { w, ...(w === '960' ? { open: 'tutor' } : {}) };
+      const sfx = w === '1440' ? '' : `-w${w}`;
+      const at = w === '1440' ? '' : ` · 창 ${w}`;
+      return [
+        ['reader-video', { m: 't1b', tutor: '1', marks: 'range', ...ex }, `t1b-video-range${sfx}`, `⑨ 대본 칸의 표시 범위 · 막대의 "문장 3개 붙이기"${at}`],
+        ['reader-video', { m: 't1b', tutor: '1', marks: 'disabled', state: 'nosubs', ...ex }, `t1b-video-disabled${sfx}`, `⑨ 막대 비활성 · 자막이 없습니다${at}`],
+        ...(w === '1440' ? [] : [['reader-video', { m: 't1b', tutor: '1', media: 'audio', menu: 'edit', ...ex }, `t1b-audio-menu-edit${sfx}`, `⑨ 오디오 · 편집 메뉴의 "지금 문장 붙이기"${at}`]]),
+      ];
+    }),
+  ].flatMap(([screen, query, suffix, label]) => THEMES.map((t) => ({ ...variant(screen, t, 'B', query, suffix, label), group: /** @type {const} */ ('t1b') }))),
 ];
 
 /**

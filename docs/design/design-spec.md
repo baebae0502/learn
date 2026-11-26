@@ -447,7 +447,7 @@
 
 이 표는 목업의 `data-ms` 태그와 **같은 목록**이다. 렌더 스크립트가 모든 대화형 요소(버튼, 필드, 탭, 행, 칩, 메뉴 항목, 컨트롤 …)가 태그 안에 있는지 검사하고(`report.json`의 `milestones.missing`, 현재 0건), 태그 목록을 `docs/design/renders/milestones.txt`에 쓴다. `?ms=1`로 열면 같은 태그가 점선 테두리와 배지로 보인다. 공통 셸: M3 사이드바 토글·⌘K 실행기·통합 도구 막대 제목, M7 탭 줄(M3–M6은 탭 하나라 탭 줄 없음).
 
-### 10.1 라이브러리 — `library.html` (`?state=none|multi|noresults|loading|empty-collection|trash|duplicates|edited`, M7a: `?columns=progress`; M7c는 `&m=7c`와 함께 `?search=scope-states|scope-menu`(`&indexing=1`), `?scope=fulltext&q=형광`, `?matches=3|many|loading|indexing|empty|locked|truncated|truncated-none`(many는 `&scroll=end`), `?panel=image|image-large|pdf-indexing|pdf-failed`, `?state=noresults&scope=fulltext`(`&indexing=1` | `&onechar=1`); M8a는 `&m=8a`와 함께 `?panel=video-subs|video-subs-many`, `?matches=time|time2|time-many`(`&scroll=end`), `?search=scope-menu`, `?state=noresults&scope=fulltext`, `?state=drop`, `?toast=unpaired`; M8b: `?m=8b`와 함께 `&row=audio`, `&matches=time-audio`, `&state=drop`, `&toast=unpaired|unsupported`, `&sidebar=sessions-audio`)
+### 10.1 라이브러리 — `library.html` (`?state=none|multi|noresults|loading|empty-collection|trash|duplicates|edited`, M7a: `?columns=progress`; M7c는 `&m=7c`와 함께 `?search=scope-states|scope-menu`(`&indexing=1`), `?scope=fulltext&q=형광`, `?matches=3|many|loading|indexing|empty|locked|truncated|truncated-none`(many는 `&scroll=end`), `?panel=image|image-large|pdf-indexing|pdf-failed`, `?state=noresults&scope=fulltext`(`&indexing=1` | `&onechar=1`); M8a는 `&m=8a`와 함께 `?panel=video-subs|video-subs-many`, `?matches=time|time2|time-many`(`&scroll=end`), `?search=scope-menu`, `?state=noresults&scope=fulltext`, `?state=drop`, `?toast=unpaired`; M8b: `?m=8b`와 함께 `&row=audio`, `&matches=time-audio`, `&state=drop`, `&toast=unpaired|unsupported`, `&sidebar=sessions-audio`; T1b: `?m=t1b&sidebar=sessions-multi`(같은 여러 자료 세션이 두 자료 아래))
 | 요소 | 마일스톤 |
 |---|---|
 | 창(숨긴 제목 막대, 신호등, 비브런시, 테마, 밀도, 패널 크기 조절·기억), 사이드바 토글, ⌘K 실행기, 가져오기 단추·메뉴 | M3 |
@@ -473,6 +473,7 @@
 | 결과 없음의 덧붙임(`?state=noresults&scope=fulltext`): 찾은 필드 끝 "·PDF 본문"(본문을 실제로 찾았을 때만), 1글자뿐이면 "본문은 두 글자 이상인 낱말로 찾습니다."(`&onechar=1`, "·PDF 본문" 없음), 색인 중이면 "본문 색인이 끝나면 더 찾을 수 있습니다(37 / 120)."(`&indexing=1`) | M7c |
 | M8a(`&m=8a`): 동영상 항목 패널의 '자막' 줄(파일 절, 원래 이름 아래) · '본문 일치' 시간 행(트랙 하나 · 둘, 같은 시각의 두 트랙은 두 행, 머리 "문장 N개") · 범위 설명 "PDF 본문·자막 포함" · 결과 없음 덧붙임 · 드롭 요약 "파일 3개(동영상 1 · 자막 2)"와 ⌥ 카드의 "자막은 사본으로 둡니다." · 짝 없는 자막 토스트 | M8a |
 | M8b(`&m=8b`): 오디오 행 · 항목 패널(머리 아이콘 · 길이 · 자막 줄), 본문 일치의 오디오 시간 행, 짝 없는 자막 · 지원하지 않는 형식 토스트, 사이드바 "세션" 묶음의 오디오 자료 줄 | M8b |
+| T1b(`&m=t1b`): 사이드바 "세션" 묶음에 같은 여러 자료 세션이 자료마다(`messages-square` 행) | T1b |
 | '본문 일치' 절(PDF 하나 · 범위 '정보와 본문' · 본문 낱말이 있을 때, 머리 바로 아래 '읽기' 위): 머리 "본문 일치" + 3차색 "쪽 34개", 행은 쪽마다 "12쪽"(2차색 tabular, 48 칸) + 두 줄로 자른 조각(일치는 `<mark>` 강조 글자 600), 최대 20행 + 3차색 "외 14쪽"(`?matches=3|many`, many는 `&scroll=end`), 행 호버 `--fill-hover` · 키보드 커서 안쪽 링(`matches=3`). 찾는 중(`loading`, 300ms 뒤 스피너 + "찾는 중…"), 색인 중 · 글자 없음 · 암호(`indexing|empty|locked`, 행 대신 2차색 footnote 한 줄), 잘린 색인(`truncated` — 행 아래 4에 "앞 5,000쪽까지 색인했습니다.", `truncated-none` — 일치가 없으면 그 줄만, M7c R68). 일치가 없고 색인이 끝났으면 절이 없다 | M7c |
 | 파일 절의 "본문 검색" 줄(`?panel=pdf-indexing|pdf-failed`, 완료가 아닐 때와 잘린 색인일 때만 — 값은 body 13 `--text-secondary`, 칸 안에서 줄바꿈. 휴지통 자료와 원본 없는 자료에는 없다, M7c R63) | M7c |
 | 이미지 항목 패널(`?panel=image`): 머리 맨 위 미리보기(패널 내용 폭, 높이 min(160, 폭 ÷ 비율), 그림 전체가 보이게, 바탕 `--bg-sunken`, 체크무늬 없음, 끌 수 없음), 종류 줄 "이미지 · 4032 × 3024"(크기를 모르면 "이미지"). 5,000만 화소를 넘는 그림과 그릴 수 없는 그림은 아이콘 칸(`?panel=image-large`, `image` / `image-off`). 여러 개 선택 · 휴지통 보기에는 미리보기가 없다 | M7c |
@@ -486,7 +487,7 @@
 | 지원 형식 줄(PDF · 동영상 · 이미지 — "PDF, … 동영상, PNG · JPEG · WebP · GIF · AVIF 이미지를 지원합니다.", 1024에서도 한 줄: 최대 폭 520, `text-wrap: balance`; 첫 줄 "PDF·동영상·이미지를 이 창에 끌어다 놓거나 …"), 드롭 오버레이의 이미지 개수("파일 3개(PDF 1 · 이미지 2)" — `image/png|jpeg|webp|gif|avif`만 이미지, 그 밖의 `image/*`는 기타) | M7c |
 | M8b(`&m=8b`): 지원 형식 줄(PDF · 동영상 · 오디오 · 이미지 — 종류 이름에 마지막 형식을 묶어 줄이 종류 앞에서 끊기지 않는다), 첫 줄 "PDF·동영상·오디오·이미지를 이 창에 끌어다 놓거나 …", 드롭 요약 "파일 3개(오디오 1 · 자막 2)" | M8b |
 
-### 10.3 PDF 리더 — `reader-pdf.html` (`?page=original|sepia|dark`, `?menu=zoom|view`, `?nav=outline`, `?state=loading|error|locked|missing|nooutline|trashed`; M7a는 `&m=7a`와 함께 `?find=open|none`, `?select=consent|translating|translated|error|offline|long|same`, `?inspector=empty|translated|concat|consent|off`, `?menu=zoom|view|copy|direction`, `?state=…`(`&pw=wrong`), `?nav=thumbs|outline`, `?w=1024|960`; M7b는 `&m=7b`와 함께 `?tabs=2|many|drag`(리더 탭 하나 / 12개 넘침 스크롤 / 끌기 중), `?history=none|back|both`, `?view=menu|menu-scroll|menu-spread`, `?scroll=horizontal|page`, `?spread=odd`, `?menu=tab`, `?sidebar=hidden`, `?w=1024|1000`)
+### 10.3 PDF 리더 — `reader-pdf.html` (`?page=original|sepia|dark`, `?menu=zoom|view`, `?nav=outline`, `?state=loading|error|locked|missing|nooutline|trashed`; M7a는 `&m=7a`와 함께 `?find=open|none`, `?select=consent|translating|translated|error|offline|long|same`, `?inspector=empty|translated|concat|consent|off`, `?menu=zoom|view|copy|direction`, `?state=…`(`&pw=wrong`), `?nav=thumbs|outline`, `?w=1024|960`; M7b는 `&m=7b`와 함께 `?tabs=2|many|drag`(리더 탭 하나 / 12개 넘침 스크롤 / 끌기 중), `?history=none|back|both`, `?view=menu|menu-scroll|menu-spread`, `?scroll=horizontal|page`, `?spread=odd`, `?menu=tab`, `?sidebar=hidden`, `?w=1024|1000`; T1b는 `&m=t1b`와 함께 ② `?region=bar|drag|marks|button|pressed|failed`, `?region=tip&tip=opening|streaming|images`(각 `&w=1024|960`), ⑤ `?para=one-column|two-column|fallback|fading`(`&chip=normal|current|lost`), ⑧ `?nav=sessions`(`&tip=multi`))
 | 요소 | 마일스톤 |
 |---|---|
 | 탭 줄(레이아웃 B, `m=7b`): 내용 열 위 52, 사이드바 끝에서 12 띄워 시작. 라이브러리 탭은 맨 앞에 고정(스크롤하지 않음)이고 그 뒤 16px 구분선은 늘 그린다. 리더 탭(높이 28 · 기준 폭 240 · 최소 120 · 간격 4)은 자기 영역에서 가로로 스크롤하고(스크롤 막대 없음, 넘친 쪽 가장자리 24px 페이드) 활성 탭은 늘 보인다(`tabs=many`). 상태: 둘 · 넘침 · 끌기 중(`tabs=drag`, 끄는 탭 `--bg-raised` + e1, 이웃은 자리를 비킴) | M7b |
@@ -501,6 +502,7 @@
 | 상태: 원본 없음(다시 연결) — 다시 연결은 지금 앱에도 있는 기능이라 디자인만 M3에 적용 | M3 |
 | 필기 도구 묶음(하이라이트·밑줄·노트·펜·지우개·색), 하이라이트·여백 노트, 필기 칸 | M9 |
 | 리더 휴지통 안내(복원 · 라이브러리로 돌아가기, `?state=trashed`) | M6 |
+| T1b(`&m=t1b`): 영역 모드(안내 막대 32 · 끄는 사각형 · 점선 표시), 문단 강조(`.cite-para`)와 쪽 둘레로 물러남, 리더 세션 칸의 여러 자료 행 | T1b |
 | (`m=7a`) 창 도구 막대(뒤로 · 제목 · 종류와 크기 — 탭 줄·뒤로/앞으로 없음. M7b에서 없앰: 제목은 탭, 종류·크기는 항목 패널), 리더 도구 막대 44(쪽 필드 + 이전·다음 · 확대 필드 22/13(`--control-height-small` — 쪽 필드도 22, 두 리더가 M7a부터 이 값으로 나갔다, M7c R46) + 메뉴 · 찾기 · 보기 ▾ · 항목 패널 토글 — 사이드바 토글은 셸의 것 하나뿐이고 리더 도구 막대에 두지 않는다), 보기 메뉴(쪽 색 · 회전만). 리더는 PDF가 열려 그려진 동안에만 정보 인스펙터를 둔다 | M7a |
 | (`m=7a`) 찾기 막대(쪽 영역 오른쪽 위에 **겹쳐 뜬다** — 쪽 영역을 밀지 않고 도구 막대 아래 줄이 아니다, R-8; 입력란 · "3 / 17" 또는 "찾을 수 없음"(입력란 안 오른쪽, footnote `--text-secondary` tabular — 12px라 2차색, R-23) · 이전 · 다음 · 닫기, 대소문자 구분 단추와 지우기 단추 없음, 막대 폭 약 304; 대소문자 무시로 모든 일치를 글 흐름을 밀지 않고 강조; 끝에서 처음으로 돌아가면 개수 자리에 한 번 "처음부터 · 1 / 17", 다음 이동이나 2초 뒤 "1 / 17" — `find=wrap`; 돌아간 것은 `aria-live`로 "처음부터 다시 찾았습니다"라고 읽힌다, R-8) | M7a |
 | 사이드바 세그먼트 [썸네일 \| 목차 \| 세션](⌥⌘2 · ⌥⌘3 · ⌥⌘5, 묶음의 접근성 이름 "썸네일·목차·세션") — "세션" 칸은 이 자료의 세션을 날 묶음으로(튜터 목업 `tutor.html?state=9`, 10.9). 필기는 M9에 목차와 세션 사이로 온다(⌥⌘4는 그때까지 명령 없음, T1a 명세 J54) | T1a |
@@ -510,7 +512,7 @@
 | (`m=7a`) 상태: 암호로 보호된 PDF(암호 입력란, 틀리면 "암호가 맞지 않습니다."), 열기 실패, 원본 없음, 휴지통, 여는 중 — 창 도구 막대가 이미 제목을 보이므로 리더 도구 막대(여는 중에는 비활성으로 남김)와 인스펙터를 그리지 않는다(여는 중은 예외: 인스펙터가 자리를 지키고 번역 절이 비활성으로 보인다, M7b R39) | M7a |
 | (`m=7a`) 좁은 창: 1024(사이드바 240 + 리더 464 + 항목 패널 320, 리더 최소 440이라 펼침), 960(항목 패널 접힘) | M7a |
 
-### 10.4 동영상 리더 — `reader-video.html` (`?state=nosubs|nomatch`; M8a는 `&m=8a`와 함께 ① `?play=paused`, `?hover=1|far`, `?drag=1`, `?speed=1.25`, `?muted=1`, `?sub=two`, `?track=en`, `?tip=play|captions`, ② `?menu=subtitles|speed`(`&tracks=0`), ③ `?state=match|nomatch|nosubs`, `?follow=off`, `?cursor=1`, `?cue=long`, ④ `?drop=subs`, `?toast=attached|attach-failed|removed`, ⑤ `?full=1`(`&idle=1`), ⑥ `?w=1024|960`(`&volume=hover`), `?state=unplayable&w=1024`, `?state=opening`; M8b는 `&m=8b`와 함께 ① `&media=audio`(+ `&sub=two`, `&cue=long|longer&at=18:29`, `&focus=stage`, `&drop=subs`, `&toast=attached`, `&w=960&h=600`, `&play=paused`, `&captions=off`, `&state=nosubs|opening|unplayable`, `&tip=captions`, `&short=1`, `&menu=subtitles|speed`, `&w=1024|960`), ② `&tutor=1`(`&media=video|audio`, `&w=1060|1024|960`, `&w=960&open=tutor`, `&mode=info`, `&nav=sessions`, `&step=consent|agents`, `&empty=subs|nosubs`, `&notice=nosubs`, `&full=1`), ③ `&tutor=1&state=conv`(`&chip=reading|failed`, `&cite=checking|none&tip=unread|outside`, `&unverified=1`, `&reground=1`, `&jumped=1`, `&refused=1`), ④ `&tutor=1&frame=button|tip-opening|tip-streaming|chip|chip-tip|failed|bubble|sent|sent-list|sent-unsupported`, `&sent=list`)
+### 10.4 동영상 리더 — `reader-video.html` (`?state=nosubs|nomatch`; M8a는 `&m=8a`와 함께 ① `?play=paused`, `?hover=1|far`, `?drag=1`, `?speed=1.25`, `?muted=1`, `?sub=two`, `?track=en`, `?tip=play|captions`, ② `?menu=subtitles|speed`(`&tracks=0`), ③ `?state=match|nomatch|nosubs`, `?follow=off`, `?cursor=1`, `?cue=long`, ④ `?drop=subs`, `?toast=attached|attach-failed|removed`, ⑤ `?full=1`(`&idle=1`), ⑥ `?w=1024|960`(`&volume=hover`), `?state=unplayable&w=1024`, `?state=opening`; M8b는 `&m=8b`와 함께 ① `&media=audio`(+ `&sub=two`, `&cue=long|longer&at=18:29`, `&focus=stage`, `&drop=subs`, `&toast=attached`, `&w=960&h=600`, `&play=paused`, `&captions=off`, `&state=nosubs|opening|unplayable`, `&tip=captions`, `&short=1`, `&menu=subtitles|speed`, `&w=1024|960`), ② `&tutor=1`(`&media=video|audio`, `&w=1060|1024|960`, `&w=960&open=tutor`, `&mode=info`, `&nav=sessions`, `&step=consent|agents`, `&empty=subs|nosubs`, `&notice=nosubs`, `&full=1`), ③ `&tutor=1&state=conv`(`&chip=reading|failed`, `&cite=checking|none&tip=unread|outside`, `&unverified=1`, `&reground=1`, `&jumped=1`, `&refused=1`), ④ `&tutor=1&frame=button|tip-opening|tip-streaming|chip|chip-tip|failed|bubble|sent|sent-list|sent-unsupported`, `&sent=list`; T1b는 `&m=t1b`와 함께 ⑨ `&tutor=1&marks=range`, `&marks=disabled&state=nosubs`, `&media=audio&menu=edit`(각 `&w=1024|960`))
 | 요소 | 마일스톤 |
 |---|---|
 | 재생 컨트롤(재생, ±10초, 시간, 스크러버+버퍼, 속도, 자막 토글, 음량, 전체 화면), 자막 오버레이, 자막 메뉴, 대본 칸, 대본 검색, 대본 목록(현재 큐 강조), 현재 위치 따라가기, 위치 기억 | M8 |
@@ -520,14 +522,16 @@
 | M8a: 끌어 놓기 오버레이, 붙이기 · 실패 · 중복 · 제거 토스트(무대 오른쪽 위 — 소유자 결정 2026-11-26) | M8a |
 | M8a: 영상 전체 화면(무대 모드 — 컨트롤은 영상 위에 겹친 어두운 막대, 숨어도 영상은 움직이지 않음), 좁은 창 · 음량 접힘(보호 장치) · 재생 불가 안내 · 여는 중 | M8a |
 | M8b(`&m=8b`): 오디오 무대(타일 · 제목 · 지금 줄 · 포커스), 오디오 재생 불가 안내, 도구 막대의 오른쪽 패널 토글, 대본·세션 전환, 세션 칸, 시간 칩 · 확인 중 · 출처 없음, 확인 못 한 인용 안내(원문 근거로 다시 묻기 · 길이 밖 원인 줄), 자막 없는 자료 안내 줄, 빈 세션(동영상·오디오 × 자막 있음·없음), 지금 화면 붙이기 단추, 화면 칩, 붙이기 실패 줄, 말풍선의 붙인 화면, 보낸 범위 줄 · 목록(화면 · 읽은 대본), 무대 모드에서 오른쪽 패널 숨음 | M8b |
+| T1b(`&m=t1b`): 대본 칸의 표시한 줄(`aria-selected`, `--fill-selected`)과 아래 막대의 "문장 n개 붙이기"(비활성 "자막이 없습니다"), 편집 메뉴의 "지금 문장 붙이기" | T1b |
 | 메모 점, 시간 메모 단추, 시간 메모 칸 | M9 |
 
-### 10.5 명령 팔레트 — `palette.html` (`?state=none`)
+### 10.5 명령 팔레트 — `palette.html` (`?state=none`; T1b: `?m=t1b&sessions=mixed|only`(`&w=1024`))
 | 요소 | 마일스톤 |
 |---|---|
 | 명령 팔레트(명령 결과, 키 힌트 줄, 초성 검색), 팔레트 결과 없음 | M3 |
 | 팔레트 자료 결과 | M4 |
 | 팔레트 컬렉션 결과 | M5 |
+| 팔레트 세션 결과(이름 · 첫 질문에서 찾음, 집 자료와 날짜) | T1b |
 
 - 팔레트 행의 오른쪽 보조 정보(자료의 저자·연도, 컬렉션의 "<상위 이름> 안 · N개")는 `--text-secondary`다 — 12px 정보 글자라 4.5:1이 필요하다(M5, 목업도 고쳤다). 컬렉션 행의 보조 정보는 상위 이름만 말줄임한다.
 
@@ -569,13 +573,14 @@
 ### 10.8 컴포넌트·토큰 보드 — `components.html?part=1|2|3|4|5`
 상태 완비 확인용(구현 화면 아님, 마일스톤 없음). 1부 버튼·입력·메뉴·목록 행(키보드 커서 포함)·칩·토스트, 2부 토큰, 3부 탭·실행기·세그먼트·선택 컨트롤·칩·스크러버·썸네일 상태, 4부 튜터(인용 칩(패널 면과 말풍선 안)·도구 칩·보낸 범위 줄·제안 카드·입력창), 5부 튜터 목록(라디오·에이전트 행·세션 행·에이전트 메뉴·에이전트 단추) — 튜터 목업. M3에서 컴포넌트 단위 시각 테스트의 기준.
 
-### 10.9 튜터 — `tutor.html` (튜터 목업, 소유자 결정 2026-10-27 (1·2·4·5·6; 3 잠정) — `?state=1…10`, 결정 변형과 쿼리는 파일 머리 주석과 `mockups/tutor-decisions.md`; T1a 갱신(2026-11-12 소유자 승인 "목업 네 추천대로 승인함", 에이전트 Claude Code 하나): `?state=3&agents=list|blocked|searching|none`(+`&states=all` 다섯 상태 한 화면, `searching&rows=1` 다시 찾는 중), `?state=8&fail=offline|login|agent|notready|start|exited|lockdown|interrupted|busy|stopped`, `?state=5&scrolled=1`, `?state=6&reground=1`, `?state=4&text=empty|locked`(+`failed|large`), `?state=4&attach=multipage`, `?state=9&menu=session`, `?state=10&fold=collapsed|shrunk|open|960`(T1a 숫자 1060·1000·960), `?backend=fake`, `?view=library`는 T1a 아님(J1); M8b: `?m=8b&state=2`(동의 카드의 바뀐 문구, `&width=320`), `?m=8b&state=5`(PDF 보낸 범위 줄 회귀) — 시간 리더 옆 튜터는 10.4의 `&tutor=1`)
+### 10.9 튜터 — `tutor.html` (튜터 목업, 소유자 결정 2026-10-27 (1·2·4·5·6; 3 잠정) — `?state=1…10`, 결정 변형과 쿼리는 파일 머리 주석과 `mockups/tutor-decisions.md`; T1a 갱신(2026-11-12 소유자 승인 "목업 네 추천대로 승인함", 에이전트 Claude Code 하나): `?state=3&agents=list|blocked|searching|none`(+`&states=all` 다섯 상태 한 화면, `searching&rows=1` 다시 찾는 중), `?state=8&fail=offline|login|agent|notready|start|exited|lockdown|interrupted|busy|stopped`, `?state=5&scrolled=1`, `?state=6&reground=1`, `?state=4&text=empty|locked`(+`failed|large`), `?state=4&attach=multipage`, `?state=9&menu=session`, `?state=10&fold=collapsed|shrunk|open|960`(T1a 숫자 1060·1000·960), `?backend=fake`, `?view=library`는 T1a 아님(J1); M8b: `?m=8b&state=2`(동의 카드의 바뀐 문구, `&width=320`), `?m=8b&state=5`(PDF 보낸 범위 줄 회귀) — 시간 리더 옆 튜터는 10.4의 `&tutor=1`; T1b: `?m=t1b`와 함께 ① `&basket=mixed|one|overflow`, `&tip=text|cues|region|frame`, `&refused=full|images|chars`, `&q=chip|send`, `&q=panel&panel=empty|typing|count|ime|streaming`, `&bubble=three|open|questions|no-overall|fold-q`(`&w=320|380`), `&sent=line|list`, `&chip=passages`; ③ `&at=recent|query|full|none|ime|row|pending|button`(`&tip=same|revision|missing` · `&tip=home|tab|streaming`); ④ `&state=multi`(`&cite=checking`, `&tip=unread-para|outside-para|no-key|removed`, `&chip=read-b`, `&unverified=1`, `&reground=mixed`); ⑥ `&search=done|running|none|refused|sent-list`(`&tip=1`); ⑩ `&w=1000|1024|960`(`&open=tutor`); ⑪ `&state=2`(`&w=320|380`), `&step=agents&w=1024`)
 | 요소 | 마일스톤 |
 |---|---|
 | 인스펙터 모드 전환 [정보 \| 튜터], 오른쪽 패널 보기·가리기, 새 세션, 첫 사용 동의(패널 카드)·튜터 꺼짐, 에이전트 고르기(Claude Code 행의 다섯 상태 — 준비됨·연결 도구 필요·로그인 필요·지원하지 않는 버전·설치 안 됨, 설치 명령 복사·Learn 전용 로그인 명령 복사, 다시 확인, 다시 찾기, 시작, 찾는 중과 다시 찾는 중의 비활성 행), 가짜 에이전트(고르기 행·띠·입력창 단추, 개발·데모 빌드), 빈 세션, 본문 없는 PDF 안내 줄 | T1a |
 | 대화(메시지·스트리밍·중지), 입력창(질문에 붙은 구간·에이전트 단추·보내기), 에이전트 메뉴, 도구 칩, 보낸 범위 줄(선택 · 자료)과 열린 목록, 답 복사, 인용 칩·인용한 쪽 표시, 질문에 붙은 구간 표시(쪽 위), 검증되지 않은 인용(출처 없음)·원문 근거로 다시 묻기(다시 물은 뒤 제목 줄만 남음), 최신으로 | T1a |
 | 실패 안내(답 도중 실패의 다시 보내기, 로그인 안내의 명령 복사), 중지함 줄, 다른 세션이 답을 받는 중의 기다림 줄(보내지 않기) | T1a |
 | M8b(`&m=8b`): 동의 카드의 바뀐 "보내는 것" · "보내지 않는 것"(대본 · 동영상 화면), PDF 보낸 범위 줄 회귀("선택 N · 자료 1" 그대로); 시간 리더 옆 튜터의 부품은 10.4의 M8b 행 | M8b |
+| T1b(`&m=t1b`): 칩 줄(번호 · 자료 표지 · 갈래 · 질문 표시, 세 줄 74) · 질문 판 · 영역 단추 · 자료 더하기 단추 · `@` 고르기 · 자료 줄 · 영역 모드 막대와 점선 · 문단 강조 · 자료 표지 단 칩 · 말풍선의 붙인 것 · 보낸 범위 줄·목록 · 찾기 칩 · 바뀐 동의 문구 · "연결 도구" 한 덩이(P-55) | T1b |
 | 세션 목록(리더 사이드바 "세션" 칸·라이브러리 사이드바 "세션" 묶음), 세션 이름 바꾸기(제자리), 세션 컨텍스트 메뉴(네이티브), 세션 칸 빈 상태 | T1a |
 | 라이브러리 보기의 튜터 시트(모드 전환·대화·입력창·세션의 자료 칩, `?view=library`) — 그림은 남고 짓지 않는다 | J1 (T1a 아님) |
 | 결정에서 빠진 대안 — 첫 사용 동의 시트, 패널 머리의 세션 목록 단추·목록·범위·찾기, 세션 삭제 확인 시트(결정은 ⌘⌫ + 되돌리기 토스트) | 대안 (T1a 아님) |

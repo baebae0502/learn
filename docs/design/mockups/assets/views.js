@@ -637,6 +637,7 @@
     const panel = q('panel');
     const indexing = q('indexing') === '1';
     const is8b = params.get('m') === '8b';
+    const isT1b = params.get('m') === 't1b';
     const is8a = params.get('m') === '8a' || is8b; // M8b builds on M8a's library (the video panel, the scope copy, the drop overlay)
     const timeKind = is8a && ['time', 'time2', 'time-many', 'time-audio'].includes(matches);
     const full = q('scope') === 'fulltext' || !!matches || (search === 'scope-menu' && indexing);
@@ -766,15 +767,16 @@
     // The approved M7b tab strip: the library tab (active) with an image tab and a PDF tab open.
     const tabs = [
       { id: 'library', title: '라이브러리', icon: 'library-big', home: true, active: true },
-      is8b ? { id: 'r-aud', title: D.audio8b.title, icon: 'audio-lines' } : is8a ? { id: 'r-vid', title: '강의 04 · 세포 신호', icon: 'clapperboard' } : { id: 'r-img', title: '수용체 분포 형광 현미경 사진', icon: 'image' },
+      is8b ? { id: 'r-aud', title: D.audio8b.title, icon: 'audio-lines' } : is8a || isT1b ? { id: 'r-vid', title: '강의 04 · 세포 신호', icon: 'clapperboard' } : { id: 'r-img', title: '수용체 분포 형광 현미경 사진', icon: 'image' },
       { id: 'r-pdf', title: '분자생물학 6장 · 신호 전달', icon: 'file-text' },
     ];
     const sessionsAudio = is8b && q('sidebar') === 'sessions-audio';
-    return M.windowShell({ tabs, tabsCls: 'm7b', sidebar: sessionsAudio ? librarySidebar({ extra: librarySessions8b(), collapsed: true }) : librarySidebar(), main: header + table, inspector: insp, overlays });
+    const sessionsMulti = isT1b && q('sidebar') === 'sessions-multi';
+    return M.windowShell({ tabs, tabsCls: 'm7b', sidebar: sessionsAudio ? librarySidebar({ extra: librarySessions8b(), collapsed: true }) : sessionsMulti ? librarySidebar({ extra: librarySessionsMulti(), collapsed: true }) : librarySidebar(), main: header + table, inspector: insp, overlays });
   }
 
   function libraryWindow(opts = {}) {
-    if (['7c', '8a', '8b'].includes(params.get('m'))) return libraryWindow7c();
+    if (['7c', '8a', '8b'].includes(params.get('m')) || (params.get('m') === 't1b' && params.get('sidebar'))) return libraryWindow7c();
     const st = opts.state ?? state;
     let header = libraryHeader(opts.header);
     let table;
@@ -1684,6 +1686,7 @@
     const pageParam = params.get('page');
     const page = ['original', 'sepia', 'dark'].includes(pageParam) ? pageParam : M.isDark() ? 'dark' : 'original';
     document.documentElement.dataset.page = page;
+    if (params.get('m') === 't1b') return pdfT1b();
     if (params.get('m') === '7a' || params.get('m') === '7b') return readerV2();
 
     // Transient states keep the reader toolbar (disabled); final states replace it with a title
@@ -1944,7 +1947,9 @@
       at: q('at') || (q('jumped') === '1' ? '0:12' : match ? '19:34' : nosubs ? '0:00' : '18:20'),
       // M8b: the audio reader (`media=audio`) and the time reader's own shape (the 대본·세션 head, the right panel's toggle).
       audio: q('media') === 'audio',
-      b: q('m') === '8b',
+      b: q('m') === '8b' || q('m') === 't1b',
+      t1: q('m') === 't1b',
+      marks: q('marks'),
     };
   }
 
@@ -1984,7 +1989,7 @@
         <div class="pe-title">자막이 없습니다</div>
         <div class="pe-text">SRT나 VTT 자막${NB}파일을 추가하면 대본이 여기에 표시되고, 문장을 눌러 그${NB}시간으로 이동할 수 있습니다.</div>
         <div class="btn">자막${NB}파일 추가…</div>
-      </div>`;
+      </div>${o.t1 ? attachCuesBar(o) : ''}`;
     }
     const query = o.match || o.st === 'nomatch' ? '칼슘 펌프' : '';
     const count = o.st === 'nomatch' ? '0개' : o.wrap ? `처음부터${NB}· 1 / 2` : '2개';
@@ -2012,12 +2017,13 @@
         const past = !cur && ends[i] <= at;
         let text = esc(tx);
         if (o.match) text = text.replace(/칼슘 펌프/g, (m) => `<mark class="${i === idx ? 'is-current' : ''}">${m}</mark>`);
-        return `<div class="cue ${cur ? 'is-current' : ''} ${past ? 'is-past' : ''} ${i === cursorAt ? 'is-cursor' : ''}" role="option"><span class="ts">${ts}</span><span class="tx">${text}</span></div>`;
+        const marked = o.t1 && o.marks === 'range' && MARKED_CUES.includes(ts);
+        return `<div class="cue ${cur ? 'is-current' : ''} ${past ? 'is-past' : ''} ${i === cursorAt ? 'is-cursor' : ''} ${marked ? 'is-marked' : ''}" role="option" ${marked ? 'aria-selected="true"' : ''}><span class="ts">${ts}</span><span class="tx">${text}</span></div>`;
       })
       .join('');
     return `${head}${field}
-      <div class="transcript" role="listbox" aria-label="대본" ${ms('M8a', '대본 목록')}>${rows}</div>
-      <div class="transcript-foot" ${ms('M8a', '현재 위치 따라가기 스위치')}><span class="switch ${o.follow ? 'is-on' : ''}"></span><span>현재${NB}위치${NB}따라가기</span></div>`;
+      <div class="transcript" role="listbox" aria-label="대본" ${o.t1 ? 'aria-multiselectable="true"' : ''} ${ms('M8a', '대본 목록')}>${rows}</div>
+      ${o.t1 ? attachCuesBar(o) : ''}<div class="transcript-foot" ${ms('M8a', '현재 위치 따라가기 스위치')}><span class="switch ${o.follow ? 'is-on' : ''}"></span><span>현재${NB}위치${NB}따라가기</span></div>`;
   }
 
   /** The scrubber, the row of 32 and — when the volume bar is folded — its hover pop-up. */
@@ -2194,7 +2200,7 @@
   }
 
   function videoWindow({ codec = false } = {}) {
-    if (params.get('m') === '8b' && !codec) return timeWindow8b();
+    if ((params.get('m') === '8b' || params.get('m') === 't1b') && !codec) return timeWindow8b();
     if (params.get('m') === '8a' && !codec) return videoWindow8a();
     if (codec) {
       return M.windowShell({
@@ -2949,7 +2955,7 @@
    * The agent button shows nothing extra when the agent is ready, and its state in words when it is not.
    * `readonly`: the question waits for another session's answer (AGENT_BUSY, 8.4) — the text stays, dimmed, and cannot be sent.
    */
-  function composer({ text = '', attach = false, attachHover = false, material = false, streaming = false, focus = false, disabled = false, readonly = false, tag = true, agent: status = 'ready', menuOpen = false, frameBtn = null, frameChip = null, ph = null } = {}) {
+  function composer({ text = '', attach = false, attachHover = false, material = false, streaming = false, focus = false, disabled = false, readonly = false, tag = true, agent: status = 'ready', menuOpen = false, frameBtn = null, frameChip = null, ph = null, t1 = null } = {}) {
     const [, flagIcon, flagLabel] = AGENT_FLAG[status];
     const agent =
       tu.backend === 'fake'
@@ -2959,7 +2965,7 @@
           : `<span class="btn small plain has-icon has-menu tu-agent warn" id="agent-btn" title="에이전트: Claude Code · ${flagLabel} — 누르면 에이전트를 바꿉니다">${icon(flagIcon, 'sm')}Claude Code · ${flagLabel}${icon('chevron-down', 'xs')}</span>`;
     const action = streaming
       ? `<span class="btn has-icon" title="중지 esc">${icon('circle-stop', 'sm')}중지</span>`
-      : `<span class="btn primary square ${text && !disabled && !readonly ? '' : 'is-disabled'}" title="${readonly ? '보내기 — 다른 세션의 답이 끝나면 보냅니다' : disabled ? '보내기 — 자료를 여는 중입니다' : text ? '보내기 ↩' : '보내기 — 질문을 입력하면 보낼 수 있습니다'}">${icon('arrow-up')}</span>`;
+      : `<span class="btn primary square ${(text || t1?.sendOn) && !disabled && !readonly ? '' : 'is-disabled'}" title="${readonly ? '보내기 — 다른 세션의 답이 끝나면 보냅니다' : disabled ? '보내기 — 자료를 여는 중입니다' : text || t1?.sendOn ? '보내기 ↩' : '보내기 — 질문을 입력하면 보낼 수 있습니다'}">${icon('arrow-up')}</span>`;
     const chips = [
       material ? `<div class="attach ctx" title="이 세션의 자료" ${tag ? ms('T1a', '세션의 자료 칩(라이브러리 보기)') : ''}>${icon('file-text', 'sm')}<span class="ellipsis">${esc(T.item)}</span></div>` : '',
       // M8b (spec 9.8): the still frame's chip — a 40 × 24 thumbnail, "지금 화면 · 18:20", × "화면 떼기".
@@ -2967,13 +2973,13 @@
       attach ? `<div class="attach ${attachHover ? 'is-hover' : ''}" id="attach-chip" title="질문에 붙은 구간 · 42쪽 — 질문과 함께 보냅니다">${icon('text-quote', 'sm')}<span class="ellipsis">42쪽 · ${esc(T.selection.text)}</span><span class="x" title="구간 떼기">${icon('x', 'xs')}</span></div>` : '',
     ].join('');
     const caret = focus ? '<span class="caret"></span>' : '';
-    const input = text ? `<div class="input ${readonly ? 'is-readonly' : ''}">${esc(text)}${caret}</div>` : `<div class="input placeholder">${caret}${streaming ? '답을 받는 중입니다' : disabled ? (ph ?? '자료를 여는 중입니다') : '질문을 입력하세요'}</div>`;
+    const input = text ? `<div class="input ${readonly ? 'is-readonly' : ''}" id="composer-input">${t1?.rawText ? text : esc(text)}${caret}</div>` : `<div class="input placeholder" id="composer-input">${caret}${streaming ? '답을 받는 중입니다' : disabled ? (ph ?? '자료를 여는 중입니다') : t1?.placeholder ?? '질문을 입력하세요'}</div>`;
     // M8b (spec 9.1): the button stands first in the foot row, before the agent button — in the video reader's tutor only.
     const frameTitle = { on: '지금 화면 붙이기 ⇧⌘A', opening: '지금 화면 붙이기 — 동영상을 여는 중입니다', streaming: '지금 화면 붙이기 — 답을 받는 중입니다' }[frameBtn];
     const frameBtnHtml = frameBtn ? `<span class="icon-btn attach-frame ${frameBtn === 'on' ? '' : 'is-disabled'}" id="frame-btn" title="${frameTitle}" aria-label="지금 화면 붙이기" ${ms('M8b', '지금 화면 붙이기 단추(동영상 리더의 튜터에만)')}>${icon('image-plus')}</span>` : '';
-    return `<div class="tu-composer ${focus ? 'is-focus' : ''} ${disabled ? 'is-disabled' : ''} ${readonly ? 'is-readonly' : ''}" ${tag ? ms('T1a', '입력창(구간 첨부 · 에이전트 단추 · 보내기 · 중지)') : ''}>
-      ${chips}${input}
-      <div class="foot">${frameBtnHtml}${agent}<span class="spacer"></span>${streaming ? '<span class="t-footnote c-secondary">답하는 중…</span>' : ''}${action}</div>
+    return `<div id="composer" class="tu-composer ${focus ? 'is-focus' : ''} ${disabled ? 'is-disabled' : ''} ${readonly ? 'is-readonly' : ''}" ${tag ? ms('T1a', '입력창(구간 첨부 · 에이전트 단추 · 보내기 · 중지)') : ''}>
+      ${t1?.row ?? ''}${t1?.chips ?? ''}${chips}${input}
+      <div class="foot">${t1?.addBtn ?? ''}${frameBtnHtml}${t1?.regionBtn ?? ''}${agent}<span class="spacer"></span>${streaming ? '<span class="t-footnote c-secondary">답하는 중…</span>' : ''}${action}</div>
     </div>`;
   }
   /** The agent menu: the detected agent (✓ when it is the current one and ready; "Claude Code — 상태" and disabled when not), the fake one in dev builds, 고르기…. */
@@ -3031,18 +3037,18 @@
   };
 
   /** Reader window with the right slot. `panel` null = slot folded. `slotW` = the open mode's width. */
-  function readerWindow({ panel, slotW = tu.width, tutorMode = true, page = '42', current = 42, nav = 'thumbs', navList = '', stageOpts = {}, overlays = '', noSidebar = false, mainTip = '', winW = 1440, winH = 700, desktop = false }) {
+  function readerWindow({ panel, slotW = tu.width, tutorMode = true, page = '42', current = 42, nav = 'thumbs', navList = '', stageOpts = {}, overlays = '', noSidebar = false, mainTip = '', winW = 1440, winH = 700, desktop = false, tabActive = 'pdf', pages = '68' }) {
     const mainW = winW - (noSidebar ? 0 : 240) - (panel ? slotW : 0);
     const zoom = fitZoom(mainW);
     // Below the full toolbar width the annotation group folds into "필기 ▾" (the M9 step of the narrow-window rule).
     // The narrow-window scenes (desktop) draw T1a's own toolbar: no annotation group (M9 brings it). Under 480 the page field's "/ N" goes (design-spec 2.5).
     const tools = desktop ? 'none' : mainW < READER_MIN.m9 ? 'compact' : 'full';
     const toggle = `<span class="toolbar-sep"></span><span class="icon-btn ${panel ? 'is-on' : ''}" id="slot-toggle" title="${SLOT_TOGGLE(!!panel)}" ${ms('T1a', '오른쪽 패널 보기·가리기')}>${icon('panel-right')}</span>`;
-    const main = `${pdfToolbar({ find: false, page, zoom: `${Math.round(zoom * 100)}%`, trailing: toggle, tools, pageTotal: mainW >= 480 })}
-      <div class="reader-body">${stage({ ...stageOpts, zoom })}</div>${mainTip}`;
+    const main = `${pdfToolbar({ find: false, page, pages, zoom: `${Math.round(zoom * 100)}%`, trailing: toggle, tools, pageTotal: mainW >= 480 })}
+      <div class="reader-body">${stageOpts.custom ? stageOpts.custom(zoom) : stage({ ...stageOpts, zoom })}</div>${mainTip}`;
     const sessionsSeg = tu.sessions === 'sidebar' ? navList || 'seg' : null;
     return M.windowShell({
-      tabs: M.standardTabs('pdf'),
+      tabs: M.standardTabs(tabActive),
       // The M9 highlight is left out of the tutor renders (stage and thumbnails alike).
       sidebar: noSidebar ? '' : pdfSidebar(nav, { sessions: sessionsSeg, current, notes: false }).replaceAll('class="hl"', 'class=""'),
       main,
@@ -3124,9 +3130,10 @@
   // M8b (spec 10.4, 14): the same card, two sentences changed — 보내는 것 names the time reader's things (a video's frame, the playhead and
   // its subtitle line, the transcript the tutor read), 보내지 않는 것 says when a frame goes.
   const consent8b = params.get('m') === '8b';
+  const consentT1 = params.get('m') === 't1b';
   const consentFacts = () => `<dl class="tu-facts">
-      <dt>${icon('send')}</dt><dd><div class="f-title">보내는 것</div><div class="f-text">${consent8b ? '지금 질문, 질문에 붙인 구간이나 동영상&nbsp;화면, 이&nbsp;세션의 앞선 대화, 자료의 이름과 목차, 지금 보는 쪽이나 재생&nbsp;위치와 그때의 자막, 튜터가 이&nbsp;자료에서 찾아 읽은 쪽과 대본' : '지금 질문, 질문에 붙인 구간, 이&nbsp;세션의 앞선 대화, 자료의 이름과 목차, 지금 보는 쪽, 튜터가 이&nbsp;자료에서 찾아 읽은 쪽'}</div></dd>
-      <dt>${icon('eye-off')}</dt><dd><div class="f-title">보내지 않는 것</div><div class="f-text">${consent8b ? '다른&nbsp;자료와 라이브러리 전체는 보내지 않습니다. 동영상&nbsp;화면은 ‘지금&nbsp;화면 붙이기’&#8288;를 누른 질문에만 보냅니다.' : '다른&nbsp;자료와 라이브러리 전체는 보내지 않습니다.'}</div></dd>
+      <dt>${icon('send')}</dt><dd><div class="f-title">보내는 것</div><div class="f-text">${consentT1 ? '지금 질문, 질문에 붙인 구간·문장·영역·화면, 이&nbsp;세션의 앞선 대화, 세션&nbsp;자료의 이름과 목차, 지금 보는 쪽이나 재생&nbsp;위치와 그때의 자막, 튜터가 세션의 자료에서 찾아 읽은 쪽과 대본' : consent8b ? '지금 질문, 질문에 붙인 구간이나 동영상&nbsp;화면, 이&nbsp;세션의 앞선 대화, 자료의 이름과 목차, 지금 보는 쪽이나 재생&nbsp;위치와 그때의 자막, 튜터가 이&nbsp;자료에서 찾아 읽은 쪽과 대본' : '지금 질문, 질문에 붙인 구간, 이&nbsp;세션의 앞선 대화, 자료의 이름과 목차, 지금 보는 쪽, 튜터가 이&nbsp;자료에서 찾아 읽은 쪽'}</div></dd>
+      <dt>${icon('eye-off')}</dt><dd><div class="f-title">보내지 않는 것</div><div class="f-text">${consentT1 ? '세션에 더하지 않은 자료와 라이브러리 전체는 보내지 않습니다. 영역과 동영상&nbsp;화면은 붙이기를 누른 질문에만 보냅니다.' : consent8b ? '다른&nbsp;자료와 라이브러리 전체는 보내지 않습니다. 동영상&nbsp;화면은 ‘지금&nbsp;화면 붙이기’&#8288;를 누른 질문에만 보냅니다.' : '다른&nbsp;자료와 라이브러리 전체는 보내지 않습니다.'}</div></dd>
       <dt>${icon('shield-check')}</dt><dd><div class="f-title">에이전트의 도구</div><div class="f-text">파일·셸·웹 도구를 끄고, Learn이 허락한 이&nbsp;자료만 읽게 합니다.</div></dd>
       <dt>${icon('folder-cog')}</dt><dd><div class="f-title">Learn 전용 설정</div><div class="f-text">에이전트는 평소 설정과 따로, Learn 전용 설정&nbsp;폴더를 씁니다. 그래서 처음 한&nbsp;번 따로 로그인해야 합니다. 에이전트도 대화&nbsp;기록을 이&nbsp;폴더에 남깁니다.</div></dd>
       <dt>${icon('key-round')}</dt><dd><div class="f-title">로그인</div><div class="f-text">로그인 정보는 에이전트 프로그램이 직접 다룹니다. Learn은 이를 보거나 저장하지 않습니다.</div></dd>
@@ -3160,7 +3167,7 @@
     login: ['c-warning', 'log-in', '로그인 필요'],
     missing: ['c-secondary', 'circle-dashed', '설치 안 됨'],
     old: ['c-warning', 'triangle-alert', '지원하지 않는 버전'],
-    adapter: ['c-warning', 'plug', '연결 도구 필요'],
+    adapter: ['c-warning', 'plug', params.get('m') === 't1b' ? '연결 도구 필요' : '연결 도구 필요'], // T1b (P-55): "연결 도구" stays on one line at 344
   };
   const AGENT_STATES = ['ready', 'adapter', 'login', 'old', 'missing'];
   const agentOf = (status) => ({ ...T.agents[0], status, ...T.agentStates[status] });
@@ -3311,6 +3318,7 @@
   const asJ1 = (html) => html.replace(/data-ms="T1a" data-ms-label="([^"]*)"/g, 'data-ms="J1" data-ms-label="$1 (T1a 아님)"');
 
   function tutorScreen() {
+    if (params.get('m') === 't1b') return tutorT1b();
     document.documentElement.dataset.msg = tu.msg;
     document.documentElement.dataset.page = tu.page ?? (M.isDark() ? 'dark' : 'original'); // the reader's default page colour unless ?page=
     const s = tu.state;
@@ -3951,6 +3959,7 @@
 
   /** The tutor mode's whole panel for a scene. */
   function tutorPanel8b(o) {
+    if (o.t1) return tutorPanelT1b(o);
     const q = (k) => params.get(k);
     stickyText = Q8.first(o);
     const step = q('step');
@@ -4030,6 +4039,8 @@
     else if (o.menu === 'speed') overlays = speedMenu8a();
     else if (o.drop) overlays = dropSubs8a(o.audio ? '오디오' : '동영상');
     else if (o.toast) overlays = toast8a(o.toast, o.toastAt);
+    if (o.t1 && o.marks === 'range') overlays += tip('attach-cues-btn', '문장 붙이기', '⇧⌘A', { place: 'above' });
+    if (o.t1 && o.marks === 'disabled') overlays += whyTip('attach-cues-btn', '문장 붙이기', '자막이 없습니다');
     if (o.full) {
       const vh = Math.min(window.innerHeight, (window.innerWidth * 9) / 16);
       const letterbox = Math.round((window.innerHeight - vh) / 2);
@@ -4060,9 +4071,759 @@
     const shell = (extra = {}) => M.windowShell({ tabs, tabsCls: 'm7b', sidebar: noSidebar ? '' : videoSidebar8a(o), main, overlays, inspector, cls, ...extra });
     if (W >= 1440) return shell({ style: `--tutor-w:${slotW}px` });
     const h = Number(q('h')) || (W <= 960 ? 640 : 768);
+    if (o.t1 && o.menu === 'edit') return `<div class="desktop">${shell({ style: `--win-w:${W}px;--win-h:${h}px;--tutor-w:${slotW}px` })}${editMenuT1(o.audio)}</div>`;
     return `<div class="desktop">${shell({ style: `--win-w:${W}px;--win-h:${h}px;--tutor-w:${slotW}px` })}<div class="sim-note">${notes[0]}</div></div>`;
   }
   const H_SHORT = 440; // local: the window height at which the audio stage is 260 (toolbar 52 + 44 + stage 260 + controls)
+
+  // ══════════════════════════════════════════════════════════════════════════════════════════════════════════════
+  // T1b (docs/superpowers/specs/2026-11-26-t1b-tutor-design.md §15 ①–⑪) — `?m=t1b`
+  //   tutor         ?m=t1b  ① &basket=mixed|one|overflow &tip=text|cues|region|frame &refused=full|images|chars &q=chip|panel|send
+  //                          (&panel=empty|typing|count|ime|streaming) &bubble=three|open|questions|no-overall|fold-q (&w=320|380)
+  //                          &sent=line|list &chip=passages
+  //                         ③ &at=recent|query|full|none|ime|row|pending|button (&tip=same|revision|missing | home|tab|streaming)
+  //                         ④ &state=multi (&cite=checking &tip=unread-para|outside-para|no-key|removed &chip=read-b &unverified=1
+  //                          &reground=mixed)   ⑥ &search=done|running|none|refused|sent-list (&tip=1)
+  //                         ⑩ &w=1000|1024|960 (&open=tutor) with ① mixed, ③ row and ④   ⑪ &state=2 (&w=320|380) · &step=agents&w=1024
+  //   reader-pdf    ?m=t1b  ② &region=bar|drag|marks|button|pressed|failed|tip=opening|streaming|images (&w=1440|1024|960)
+  //                         ⑤ &para=one-column|two-column|fallback|fading (&chip=normal|current|lost)   ⑧ &nav=sessions (&tip=multi)
+  //   reader-video  ?m=t1b  ⑨ &tutor=1&marks=range|disabled (&media=audio&menu=edit) (&w=1024|960)
+  //   palette       ?m=t1b  ⑦ &sessions=mixed|only (&w=1024)
+  //   library       ?m=t1b  ⑧ &sidebar=sessions-multi
+  // ══════════════════════════════════════════════════════════════════════════════════════════════════════════════
+  const t1 = D.t1b;
+  const q1 = (k) => params.get(k);
+  const NBSP1 = '\u00a0';
+  /** The material mark: the session's letter, 14 × 14 (spec 6.9). */
+  const badge1 = (key) => `<span class="mat-badge" aria-hidden="true">${key}</span>`;
+  const KIND_IC = { pdf: 'file-text', video: 'clapperboard', audio: 'audio-lines' };
+
+  /** The two sessions drawn: S1 is the PDF's own (A = this tab); S2 starts in the lecture and is read from the PDF's tab (B = this tab). */
+  const SESS1 = [
+    { key: 'A', kind: 'pdf', title: t1.A, home: true, tab: true },
+    { key: 'B', kind: 'video', title: t1.B },
+    { key: 'C', kind: 'pdf', title: t1.C },
+  ];
+  const SESS2 = [
+    { key: 'A', kind: 'video', title: t1.B, home: true },
+    { key: 'B', kind: 'pdf', title: t1.A, tab: true },
+    { key: 'C', kind: 'pdf', title: t1.C },
+    { key: 'D', kind: 'pdf', title: '신호 증폭의 정량 모델', gone: 'trash' },
+    { key: 'E', kind: 'pdf', title: '수용체 구조 노트', gone: 'deleted' },
+  ];
+
+  /** The materials row (spec 5.4): letter · kind icon · title (16 characters) · ×, a tail for the trash and a deleted material. */
+  function materialsRow(list, { streaming = false, hover = null, tipId = null } = {}) {
+    const chip = (m) => {
+      const tipText =
+        m.home ? `${m.key} · ${esc(m.title)} · ${m.kind === 'pdf' ? 'PDF' : '동영상'} · 세션을 연 자료` : `${m.key} · ${esc(m.title)} · ${m.kind === 'pdf' ? 'PDF' : '동영상'}`;
+      const x = m.home || m.gone ? '' : m.pending ? `<span class="x" title="이 세션에서 빼기">${icon('x', 'xs')}</span>` : `<span class="x ${m.tab || streaming ? 'is-disabled' : ''}" id="matx-${m.key}" title="${m.tab ? '이 탭의 자료는 뺄 수 없습니다' : streaming ? '답을 받는 중입니다' : '이 세션에서 빼기'}">${icon('x', 'xs')}</span>`;
+      const tail = m.gone === 'trash' ? '<span class="tail">휴지통에 있음</span>' : m.gone === 'deleted' ? '<span class="tail">삭제된 자료</span>' : '';
+      return `<div class="mat-chip ${m.gone ? 'is-gone' : ''} ${m.pending ? 'is-pending' : ''} ${hover === m.key ? 'is-hover' : ''}" id="mat-${m.key}" role="button" title="${tipText}">${badge1(m.key)}${icon(KIND_IC[m.kind], 'sm')}<span class="t">${esc(m.title)}</span>${tail}${x}</div>`;
+    };
+    return `<div class="materials-row" role="list" aria-label="이 세션의 자료" ${ms('T1b', '자료 줄(이 세션의 자료 — 자료 표지 · 종류 · 제목 · 빼기 ×, 휴지통 · 삭제된 자료는 꼬리 글)')}>${list.map(chip).join('')}</div>`;
+  }
+
+  // ── The basket ──────────────────────────────────────────────────────────────
+  /** A 24 × 18 picture of a figure region (spec 3.7) and its 160 × 120 bigger one (spec 3.11): the cascade figure's cells. */
+  const regionPic = () =>
+    `<svg viewBox="0 0 160 120" preserveAspectRatio="xMidYMid meet" role="img" aria-label="붙인 영역 · 7쪽"><rect width="160" height="120" fill="#ffffff"/>
+      <rect x="6" y="14" width="148" height="92" rx="8" fill="#1f2a30" fill-opacity="0.05"/>
+      <circle cx="22" cy="60" r="9" fill="#6b5ca5"/><circle cx="58" cy="52" r="5" fill="#d9822b"/><circle cx="58" cy="68" r="5" fill="#d9822b"/><circle cx="72" cy="60" r="5" fill="#d9822b"/>
+      <circle cx="96" cy="46" r="4" fill="#2f7fb6"/><circle cx="108" cy="58" r="4" fill="#2f7fb6"/><circle cx="96" cy="70" r="4" fill="#2f7fb6"/><circle cx="84" cy="58" r="4" fill="#2f7fb6"/>
+      <g fill="#2a9d8f"><circle cx="128" cy="44" r="3"/><circle cx="138" cy="52" r="3"/><circle cx="128" cy="60" r="3"/><circle cx="138" cy="68" r="3"/><circle cx="128" cy="76" r="3"/><circle cx="118" cy="52" r="3"/><circle cx="118" cy="68" r="3"/></g>
+      <path d="M32 60 H46 M80 60 H88 M104 60 H110" stroke="#1f2a30" stroke-opacity="0.55" stroke-width="2.4" fill="none"/></svg>`;
+
+  const clip1 = (s, n) => (s.length > n ? `${s.slice(0, n)}…` : s);
+  const KIND_NAME = { text: '구간', cues: '문장', region: '영역', frame: '화면' };
+  const KIND_REMOVE = { text: '구간 떼기', cues: '문장 떼기', region: '영역 떼기', frame: '화면 떼기' };
+  const KIND_ICON = { text: 'text-quote', cues: 'captions' };
+  const where1 = (p) => (p.kind === 'frame' ? '지금&nbsp;화면 · 18:20' : p.label);
+  /** The chip's tooltip (spec 14): the passage's kind and place, then its question when it has one. */
+  const chipTip = (p) => {
+    const head = { text: `질문에 붙은 구간 · ${p.label} — 질문과 함께 보냅니다`, cues: `질문에 붙은 문장 · ${p.label} — 질문과 함께 보냅니다`, region: `질문에 붙은 영역 · ${p.page}쪽 — 그림과 그 안의 글을 질문과 함께 보냅니다`, frame: '질문에 붙은 화면 · 18:20 — 질문과 함께 보냅니다' }[p.kind];
+    if (!p.q) return head;
+    const what = { text: p.text, cues: p.text, region: '', frame: '' }[p.kind];
+    return `질문에 붙은 ${KIND_NAME[p.kind]} · ${p.kind === 'frame' ? '18:20' : p.kind === 'region' ? `${p.page}쪽` : p.label} — ${what ? `${clip1(what, 24)} · ` : ''}질문: ${p.q}`;
+  };
+  /** One chip of the basket (spec 3.7): number · material mark · kind mark or thumbnail · [question mark] · label · ×. */
+  function passageChip(p, { numbered = true, multi = true, hover = false, open = false } = {}) {
+    const lead =
+      p.kind === 'region'
+        ? `<span class="thumb-region" aria-hidden="true">${regionPic()}</span>`
+        : p.kind === 'frame'
+          ? `<span class="thumb-frame" aria-hidden="true">${lectureSlide()}</span>`
+          : icon(KIND_ICON[p.kind], 'sm');
+    const text = p.kind === 'text' || p.kind === 'cues' ? esc(clip1(p.text, 28)) : '';
+    const label = p.q
+      ? `${p.kind === 'text' || p.kind === 'cues' ? `${p.label} · ` : `${where1(p)} · `}‘${esc(p.q)}’`
+      : p.kind === 'text' || p.kind === 'cues' ? `${p.label} · ${text}` : where1(p);
+    return `<div class="attach passage-chip ${hover ? 'is-hover' : ''} ${open ? 'is-open' : ''}" id="pchip-${p.n}" role="button" aria-haspopup="dialog" title="${esc(chipTip(p))}">${numbered ? `<span class="passage-num">${p.n}</span>` : ''}${multi ? badge1(p.key) : ''}${lead}${p.q ? icon('message-circle-question', 'xs q-ic') : ''}<span class="lbl">${label}</span><span class="x" title="${KIND_REMOVE[p.kind]}">${icon('x', 'xs')}</span></div>`;
+  }
+  /** The chips area (spec 3.7): rows wrap; beyond three rows it scrolls inside its own 74. */
+  function chipsArea(list, { multi = true, scrolls = list.length > 4, openN = null, hoverN = null } = {}) {
+    if (!list.length) return '';
+    const sb = scrolls ? `<span class="sb" style="top:2px;height:${Math.round((74 * 74) / (22 * Math.ceil(list.length / 2) + 4 * (Math.ceil(list.length / 2) - 1)))}px" aria-hidden="true"></span>` : '';
+    return `<div class="passage-chips-wrap" ${ms('T1b', '붙인 것의 칩 줄(번호 표지 · 자료 표지 · 갈래 표시 · 질문 표시 — 세 줄 74, 넘치면 세로로 스크롤)')}>
+      <div class="passage-chips ${scrolls ? 'is-scrolls' : ''}" role="list" aria-label="질문에 붙인 것" ${scrolls ? 'tabindex="0"' : ''}>${list.map((p) => passageChip(p, { numbered: list.length > 1, multi, open: openN === p.n, hover: hoverN === p.n })).join('')}</div>${sb}</div>`;
+  }
+  const withoutQ = (list) => list.map((p) => ({ ...p, q: null }));
+
+  /** The composer's foot row buttons (spec 5.1 · 4.1): @ 자료 더하기, 영역 붙이기 (PDF reader only). */
+  const atButton = ({ disabled = false, why = '' } = {}) =>
+    `<span class="icon-btn attach-at ${disabled ? 'is-disabled' : ''}" id="at-btn" title="자료 더하기 @${why ? ` — ${why}` : ''}" aria-label="자료 더하기" ${ms('T1b', '자료 더하기 단추(입력창 바닥 줄 — 캐럿에 @를 넣고 고르기를 엽니다)')}>${icon('at-sign')}</span>`;
+  const regionButton = ({ pressed = false, disabled = false, why = '' } = {}) =>
+    `<span class="icon-btn attach-region ${disabled ? 'is-disabled' : ''} ${pressed ? 'is-pressed' : ''}" id="region-btn" aria-pressed="${pressed}" aria-label="영역 붙이기" title="${disabled ? `영역 붙이기 — ${why}` : '영역 붙이기 ⌥⌘A'}" ${ms('T1b', '영역 붙이기 단추(PDF 리더의 튜터에만 — 모드 동안 눌림)')}>${icon('scan')}</span>`;
+
+  /**
+   * The tutor panel's composer for T1b: the materials row, the basket's chips, the two new foot buttons.
+   * `region` is null in a time reader; `chips` is the passage list (chips area) and `row` the materials list.
+   */
+  function composerT1(o = {}) {
+    const { row = null, chips = [], multi = false, region = 'on', add = 'on', text = '', sendOn = false, placeholder = null, scrolls = undefined, raw = false, streaming = false, focus = true, openN = null, hoverN = null, frameBtn = null, agent = 'ready', disabled = false, ph = null } = o;
+    const dis = streaming;
+    return composer({
+      text,
+      focus,
+      streaming,
+      agent,
+      frameBtn,
+      disabled,
+      ph,
+      t1: {
+        row: row ? materialsRow(row, { streaming }) : '',
+        chips: chipsArea(chips, { multi, ...(scrolls ? { scrolls } : {}), openN, hoverN }),
+        addBtn: atButton({ disabled: dis, why: dis ? '답을 받는 중입니다' : '' }),
+        regionBtn: region ? regionButton({ pressed: region === 'pressed', disabled: region === 'opening' || region === 'streaming' || region === 'images' || dis, why: { opening: 'PDF를 여는 중입니다', streaming: '답을 받는 중입니다', images: '질문 하나에 그림은 4장까지 붙습니다' }[region] ?? (dis ? '답을 받는 중입니다' : '') }) : '',
+        sendOn,
+        placeholder: placeholder ?? (chips.some((p) => p.q) ? '전체 질문 — 비워 두어도 됩니다' : null),
+        rawText: raw,
+      },
+    });
+  }
+
+  /** The question panel over its chip (spec 3.7). */
+  function questionPanel(p, { value = '', count = null, ime = false, n = p.n, single = false } = {}) {
+    const heads = { text: `${p.label} 구간에 묻기`, cues: `${p.label} 문장에 묻기`, region: `${p.page}쪽 영역에 묻기`, frame: '지금 화면에 묻기 · 18:20' };
+    const ph = { text: '이 구간에 대해 물을 것', cues: '이 문장에 대해 물을 것', region: '이 영역에 대해 물을 것', frame: '이 화면에 대해 물을 것' }[p.kind];
+    const head = `${single ? '' : `${n} · `}${heads[p.kind]}`.replace('구간에', '구간에').replace(/ (\d)/g, `${NBSP1}$1`);
+    const body = value
+      ? `<span class="value is-tail">${ime ? `${esc(value.slice(0, -1))}<span class="ime">${esc(value.slice(-1))}</span>` : esc(value)}<span class="caret"></span></span>`
+      : `<span class="caret"></span><span class="placeholder ellipsis">${ph}</span>`;
+    const ct = count ? `<span class="pq-count ${count >= 190 ? 'is-near' : ''}">${count}/200</span>` : '';
+    return `<div class="passage-q" id="pq" data-anchor="pchip-${n}" role="dialog" aria-label="${esc(head)}" ${ms('T1b', '질문 판(붙인 것에 묻는 질문 한 줄 · 200자 — ↩ 저장 · esc 되돌리기)')}>
+      <div class="pq-head">${head}</div>
+      <div class="field small is-focus">${body}${ct}</div>
+    </div>`;
+  }
+  const LONG180 = (() => {
+    const base = '이 근사가 성립하는 조건과 성립하지 않는 경우를 각각 예를 들어 설명하고, 각 단계의 배율이 서로 독립이라는 가정이 어디서 깨지는지도 함께 알려 주세요. 특히 신호를 끄는 반응이 있을 때 값이 얼마나 달라지는지 궁금합니다.';
+    let s = base;
+    while ([...s].length < 180) s += ' 추가로 설명해 주세요.';
+    return [...s].slice(0, 180).join('');
+  })();
+
+  /** A one-line reason over the composer for three seconds (spec 14). */
+  const attachFail = (text, ic = 'circle-alert') => `<div class="tu-attach-fail" role="status" ${ms('T1b', '붙이지 못함 한 줄(3초)')}>${icon(ic, 'sm')}<span>${text}</span></div>`;
+
+  // ── The user's bubble with its passages (spec 3.11) ─────────────────────────
+  const timeChipT1 = (t, { key = null, id = '', title = null, tag = false } = {}) =>
+    `<span class="cite" ${id ? `id="${id}"` : ''} role="link" title="${esc(title ?? `${t} 지점으로 이동`)}" ${tag ? ms('T1b', '시간 칩(문장 · 화면 — 누르면 그 자료의 탭이 그 시각으로)') : ''}>${key ? badge1(key) : ''}<span class="num">${t}</span></span>`;
+  const pageChipT1 = (label, { key = null, id = '', title = null, st = '', tag = false } = {}) =>
+    `<span class="cite ${st}" ${id ? `id="${id}"` : ''} role="link" title="${esc(title ?? `${label}으로 이동`)}" ${tag ? ms('T1b', '쪽 · 문단 칩(자료 표지 + "42쪽 ¶3" — 누르면 그 자료의 탭이 그 자리로)') : ''}>${key ? badge1(key) : ''}<span class="num">${label}</span></span>`;
+  const bubblePassage = (p, { numbered, multi, hover = false }) => {
+    const marks = numbered || multi ? `<span class="bp-marks">${numbered ? `<span class="passage-num" style="display:grid;place-items:center;width:14px;height:14px;border-radius:var(--radius-pill);background:var(--fill-pressed);color:var(--text-secondary);font:var(--type-caption);font-weight:var(--weight-semibold);line-height:14px">${p.n}</span>` : ''}${multi ? badge1(p.key) : ''}</span>` : '';
+    const body =
+      p.kind === 'region'
+        ? `<div class="bp-image" role="img" aria-label="붙인 영역 · ${p.page}쪽" ${ms('T1b', '말풍선의 붙인 영역(160×120, 누르면 그 쪽의 영역으로)')}>${regionPic()}</div>`
+        : p.kind === 'frame'
+          ? `<div class="bp-image is-frame" role="img" aria-label="붙인 화면 · 18:20" ${ms('M8b', '말풍선의 붙인 화면(160×90, 누르면 그 시각으로)')}>${lectureSlide()}</div>`
+          : `<div class="bp-quote">${esc(p.text)}</div>`;
+    const chip = p.kind === 'text' || p.kind === 'region' ? pageChipT1(p.kind === 'region' ? `${p.page}쪽` : p.label, { key: multi ? p.key : null, title: `${multi ? `${p.key} · ${esc(t1[p.key])} · ` : ''}${p.page}쪽으로 이동`, tag: p.n === 1 }) : timeChipT1(p.kind === 'frame' ? '18:20' : p.label.split('–')[0], { key: multi ? p.key : null, tag: p.n === 3, title: `${multi ? `${p.key} · ${esc(t1[p.key])} · ` : ''}${p.kind === 'frame' ? '18:20' : p.label.split('–')[0]} 지점으로 이동` });
+    const qline = p.q ? `<div class="bp-q">${icon('message-circle-question', 'sm')}<span>${esc(p.q)}</span></div>` : '';
+    return `<div class="bubble-passage">${marks}<div class="bp-main">${body}${chip}${qline}</div></div>`;
+  };
+  /** A user turn with passages: three show, the fourth on folds when it has no question of its own (spec 3.11). */
+  function userMsgT1(list, { overall = null, expanded = false, multi = true, scope = null, id = '' } = {}) {
+    const numbered = list.length > 1;
+    const visible = [];
+    let hidden = 0;
+    list.forEach((p, i) => {
+      if (i < 3 || p.q || expanded) visible.push(p);
+      else hidden += 1;
+    });
+    const more = hidden || (expanded && list.length > 3 && list.slice(3).some((p) => !p.q))
+      ? `<span class="btn small plain has-icon passage-more" id="more-btn" title="${expanded ? '접기' : `붙인 것 ${list.slice(3).filter((p) => !p.q).length}개 더 보기`}">${icon(expanded ? 'chevron-up' : 'chevron-down', 'xs')}${expanded ? '접기' : `붙인 것${NBSP1}${hidden}개 더 보기`}</span>`
+      : '';
+    return `<div class="tu-msg user">
+      <div class="bubble has-passages" ${ms('T1b', '사용자 말풍선의 붙인 것(번호 · 자료 표지 · 글 또는 그림 · 칩 · 질문 — 셋까지 보이고 질문 없는 것은 접힘)')}>${visible.map((p) => bubblePassage(p, { numbered, multi })).join('')}${more}${overall ? `<p class="bp-overall">${esc(overall)}</p>` : ''}</div>
+      ${scope ?? ''}
+    </div>`;
+  }
+
+  // ── The sent-scope line and its open list (spec 3.12) ───────────────────────
+  function scopeLineT1({ sections = 0, pics = 0, mats = 1 }, { open = false, list = null, id = '', hover = false } = {}) {
+    const bits = [];
+    if (sections) bits.push(`<span class="num">구간${NBSP1}${sections}</span>`);
+    if (pics) bits.push(`<span class="num">그림${NBSP1}${pics}</span>`);
+    const sent = bits.length ? `${icon('send', 'sm')}${bits.join('<span class="dot">·</span>')}<span class="dot">·</span>` : '';
+    const said = [sections && `구간 ${sections}개`, pics && `그림 ${pics}개`].filter(Boolean).join(', ');
+    const label = `${said ? `보낸 것 ${said}, ` : ''}읽게 열어 둔 것 자료 ${mats}개 — 누르면 목록이 열립니다`;
+    const line = `<div class="tu-scope ${open ? 'is-open' : ''} ${hover ? 'is-hover' : ''}" ${id ? `id="${id}"` : ''} role="button" aria-expanded="${open}" aria-label="${label}" title="${label}">${sent}${icon('book-open', 'sm')}<span class="num">자료${NBSP1}${mats}</span>${icon(open ? 'chevron-up' : 'chevron-down', 'xs')}</div>`;
+    return open ? `${line}<dl class="tu-scope-list">${list.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>` : line;
+  }
+  const scopeRow = (inner, tag = true) => `<div class="tu-scope-row" ${tag ? ms('T1b', '보낸 범위 줄(구간 N · 그림 N · 자료 N — 붙인 것이 없으면 자료 N만)') : ''}>${inner}</div>`;
+  /** The open list (spec 3.12): what went out (passages with their questions), what was opened, what was read, what was searched. */
+  function scopeListT1(list, { mats = SESS1, read = [['읽은 쪽', 'A · 41–42쪽'], ['읽은&nbsp;대본', 'B · 18:20–18:50']], found = null, unsent = false } = {}) {
+    const rows = list.map((p) => {
+      const nm = { text: `${p.label} 구간`, cues: `${p.label} 문장`, region: `${p.page}쪽 영역`, frame: '지금&nbsp;화면 · 18:20' }[p.kind];
+      const cut = unsent && p.kind === 'region' ? ' <span class="unsent">— 그림은 보내지 못함</span>' : unsent && p.kind === 'frame' ? ' <span class="unsent">— 보내지 못함</span>' : '';
+      const qt = p.q ? ` <span class="qt">— ‘${esc(p.q)}’</span>` : '';
+      return `<span class="row ellipsis" style="display:block">${p.n} · ${nm}${cut}${qt}</span>`;
+    });
+    const out = [['보낸 것', ['질문', ...rows].join('')]];
+    out.push(['읽게 열어 둔 것', mats.slice(0, 2).map((m) => `<span class="row ellipsis" style="display:block">${m.key} ${esc(m.title)}</span>`).join('')]);
+    out.push(...read.map(([k, v]) => [k, v]));
+    if (found) out.push(['찾은 것', found]);
+    out.push(['에이전트', 'Claude Code']);
+    return out;
+  }
+
+  // ── Answers over several materials (spec 6.9, 8.6) ──────────────────────────
+  const toolK = (key, ic, label, title, st = '') => tool(ic, `${key ? `${badge1(key)}` : ''}${label}`, { title, st });
+  const TOOL_PASSAGES = tool('text-select', '붙인 것 확인', { title: '질문에 붙인 것과 그 위치를 확인했습니다' });
+  const toolSearch = (st = 'done', n = 12) =>
+    st === 'running'
+      ? tool('search', '‘세포 신호’ 찾는 중', { st: 'is-running', title: '세션의 자료에서 ‘세포 신호’를 찾는 중입니다' })
+      : st === 'none'
+        ? tool('search-x', '‘세포 신호’ 찾은 곳 없음', { title: '세션의 자료에서 ‘세포 신호’를 찾았지만 맞는 곳이 없었습니다' })
+        : tool('search', `‘세포 신호’ 찾음 · ${n}곳`, { title: `세션의 자료에서 ‘세포 신호’를 찾아 ${n}곳을 보았습니다` });
+  const QM = '교재의 증폭 배율과 강의의 설명을 비교해 주세요.';
+  /** The two-material answer: a paragraph chip of A, a time chip of B and a page chip of A — each with its material mark. */
+  const multiBody = ({ a = pageChipT1('42쪽&nbsp;¶3', { key: 'A', title: `A · ${esc(t1.A)} · 42쪽 문단 3으로 이동`, tag: true }), b = timeChipT1('18:20', { key: 'B', title: `B · ${esc(t1.B)} · 18:20 지점으로 이동`, tag: true }), c = pageChipT1('7쪽', { key: 'A', title: `A · ${esc(t1.A)} · 7쪽으로 이동` }), two = true } = {}) =>
+    `<p>교재는 증폭 배율이 단계마다 더해지지 않고 곱해진다고 설명합니다. 수용체와 고리화효소 두 단계만 곱해도 신호가 만 배가 ${tail('된다고 합니다.', a)}</p>
+     <p>강의는 같은 내용을 수백 배라는 말로 풀어 ${tail('설명합니다.', b)}${two ? ` 이 흐름을 보여 주는 첫 그림은 교재 앞부분에도 ${tail('나옵니다.', c)}` : ''}</p>`;
+  const answerMulti = ({ tools, body = multiBody(), foot = answerFoot(true), cls = '' } = {}) =>
+    tutorMsg({
+      cls,
+      tools: tools ?? [toolK('A', 'book-open-text', '41–42쪽 읽음', 'A 자료의 41–42쪽 본문을 읽었습니다'), toolK('B', 'book-open-text', '18:20–18:50 대본 읽음', 'B 자료의 18:20–18:50 대본을 읽었습니다')],
+      tagTools: true,
+      body,
+      foot,
+    });
+  /** "출처 없음" over several materials: the tooltip names the cause (spec 14). */
+  const unverifiedK = (why, id) => `<span class="cite is-unverified" id="${id}" tabindex="0" title="${esc(why)}" ${ms('T1b', '출처 없음 칩(읽지 않은 문단 · 문단 밖 · 없는 자료 · 뺀 자료)')}>${icon('circle-help', 'xs')}출처 없음</span>`;
+  const WHY1 = {
+    'unread-para': '확인되지 않은 인용 · 튜터가 가리킨 42쪽 문단&nbsp;3을 이번 답에서 읽지 않았습니다',
+    'outside-para': '확인되지 않은 인용 · 42쪽에는 문단&nbsp;9개가 있습니다',
+    'no-key': '확인되지 않은 인용 · 이&nbsp;세션에 F&nbsp;자료가 없습니다',
+    removed: '확인되지 않은 인용 · B&nbsp;자료는 이&nbsp;세션에서 뺐습니다',
+  };
+  const outsideNotice = (n) => `<div class="tu-notice" role="status" ${ms('T1b', '확인 못 한 인용 안내(모두 밖의 원인 줄 — 단추 없음)')}>${icon('circle-help', 'c-warning')}<div class="nt">인용 ${n}개를 확인하지 못했습니다</div><div class="nt-text">튜터가 이&nbsp;세션에 없는 자료나 문단을 가리켰습니다.</div></div>`;
+  const mixedNotice = (n, { brief = false } = {}) =>
+    brief
+      ? `<div class="tu-notice is-brief" role="status" ${ms('T1b', '확인 못 한 인용 안내(다시 물은 뒤 제목 줄만)')}>${icon('circle-help', 'c-warning')}<div class="nt">인용 ${n}개를 확인하지 못했습니다</div></div>`
+      : `<div class="tu-notice" role="status" ${ms('T1b', '원문 근거로 다시 묻기(쪽 · 문단 · 시간이 섞임)')}>${icon('circle-help', 'c-warning')}<div class="nt">인용 ${n}개를 확인하지 못했습니다</div>
+      <div class="nt-text">튜터가 이번 답에서 읽지 않은 곳을 가리켰습니다. 원문 근거로 다시 물으면 튜터가 먼저 그&nbsp;곳을 읽고 답하게 합니다. 이번에도 읽지 않은 곳을 가리키면 다시 표시합니다.</div>
+      <div class="nt-actions"><span class="btn small">원문 근거로 다시 묻기</span></div></div>`;
+  const askM = (text, { open = false, list = null, mats = 3, tag = false, scopeId = '' } = {}) =>
+    userMsgT1([], { overall: text, scope: scopeRow(scopeLineT1({ mats }, { open, list, id: scopeId }), tag) });
+
+  /** The reground turn over two materials (spec 6.10): the fixed request, then an answer that read first. */
+  function regroundMixed() {
+    return (
+      userMsgT1([], {
+        overall: 'A 57쪽 문단 3, B 18:20 대본을 먼저 읽고 다시 답해 주세요.',
+        scope: scopeRow(scopeLineT1({ mats: 3 }, { open: true, list: [['보낸 것', '원문 근거 요청'], ['읽게 열어 둔 것', SESS1.map((m) => `<span class="row ellipsis" style="display:block">${m.key} ${esc(m.title)}</span>`).join('')], ['읽은 쪽', 'A · 57쪽'], ['읽은&nbsp;대본', 'B · 18:20–18:50'], ['에이전트', 'Claude Code']] }), true),
+      }) +
+      tutorMsg({
+        tools: [toolK('A', 'book-open-text', '57쪽 읽음', 'A 자료의 57쪽 본문을 읽었습니다'), toolK('B', 'book-open-text', '18:20–18:50 대본 읽음', 'B 자료의 18:20–18:50 대본을 읽었습니다')],
+        body: `<p>읽고 다시 정리했습니다. 여러 경로가 같은 표적을 두고 겨루면 배율이 줄어들고, 강의도 켜는 속도와 끄는 속도의 균형이 반응의 크기를 ${tail('정한다고 말합니다.', pageChipT1('57쪽&nbsp;¶3', { key: 'A', title: `A · ${esc(t1.A)} · 57쪽 문단 3으로 이동` }) + timeChipT1('18:20', { key: 'B', title: `B · ${esc(t1.B)} · 18:20 지점으로 이동` }))}</p>`,
+        foot: answerFoot(),
+      })
+    );
+  }
+
+  // ── The empty session and the pieces of the panel ───────────────────────────
+  const emptyT1 = () =>
+    `<div class="pane-empty" ${ms('T1b', '빈 세션(PDF, 본문 있음 — @로 다른 자료를 더할 수 있다는 말과 쪽 · 문단)')}>${icon('file-text')}<div class="pe-title">${esc(T.item)}</div><div class="pe-text">이${NBSP1}자료에 대해 물어보세요. 본문에서 구간을 선택하면 질문에 붙고, @로 다른${NBSP1}자료를 더할 수 있습니다. 답에는 근거가 된 쪽과 문단이 함께 표시됩니다.</div></div>`;
+
+  // ── The @ picker (spec 5.1) ──────────────────────────────────────────────────
+  const AT_ROWS = {
+    recent: [
+      { k: 'video', t: '세포막 강의', m: '윤재하 · 2025' },
+      { k: 'video', t: '강의 04 · 세포 신호', m: '윤재하 · 2025' },
+      { k: 'pdf', t: '세포 신호 전달 리뷰', m: '한서진 · 2025' },
+      { k: 'pdf', t: '분자생물학 6장 · 신호 전달', m: '한서진 외 · 2024', off: '이미 이 세션에 있습니다' },
+      { k: 'pdf', t: '신호 증폭의 정량 모델', m: '배유나 · 2022' },
+      { k: 'audio', t: '세포막 강의 녹음', m: '윤재하 · 2025' },
+      { k: 'pdf', t: 'G Protein–Coupled Receptor Dynamics in Live Cells', m: 'Okafor, Lindqvist · 2023' },
+      { k: 'pdf', t: 'Kinase Cascades: A Primer', m: 'Marlowe · 2021' },
+    ],
+    query: [
+      { k: 'video', t: '세포막 강의', m: '윤재하 · 2025', off: '이미 이 세션에 있습니다', id: 'same' },
+      { k: 'video', t: '세포막 강의 (사본)', m: '윤재하 · 2025', off: '같은 파일의 자료가 이미 이 세션에 있습니다', id: 'revision' },
+      { k: 'pdf', t: '세포 신호 전달 리뷰', m: '한서진 · 2025' },
+      { k: 'video', t: '강의 04 · 세포 신호', m: '윤재하 · 2025' },
+      { k: 'pdf', t: '세포막 수용체 정리', m: '— · 2026', off: '원본 파일이 없습니다', id: 'missing' },
+    ],
+  };
+  function atPicker(rows, { word = '', ime = false, activeIdx = 0, note = null, tipRow = null } = {}) {
+    const mark = (t) => {
+      const i = word ? t.indexOf(word) : -1;
+      return i < 0 ? esc(t) : `${esc(t.slice(0, i))}<mark>${esc(word)}</mark>${esc(t.slice(i + word.length))}`;
+    };
+    const body = note
+      ? `<div class="at-note" role="status">${note}</div>`
+      : rows.map((r, i) => `<div class="at-row ${r.off ? 'is-disabled' : ''} ${i === activeIdx && !r.off ? 'is-active' : ''}" id="atr-${r.id ?? i}" role="option" aria-selected="${i === activeIdx}" ${r.off ? 'aria-disabled="true"' : ''} title="${esc(r.off ?? r.t)}">${icon(KIND_IC[r.k], 'sm')}<span class="t">${mark(r.t)}</span><span class="m">${esc(r.m)}</span></div>`).join('');
+    return `<div class="at-picker" data-anchor="composer" data-above="composer-input" role="listbox" aria-label="자료 더하기" ${ms('T1b', '@ 고르기(제목 찾기 — 자료 · 영상 · 오디오, 휴지통 밖 · 쓸 수 없는 행은 툴팁이 이유)')}>${body}</div>`;
+  }
+  const atText = (rest, { ime = null } = {}) => `<span style="color:var(--accent-text)">@</span>${rest ? esc(rest) : ''}${ime ? `<span class="ime" style="text-decoration:underline;text-underline-offset:2px">${ime}</span>` : ''}`;
+  const rowTip = (anchor, text) => `<span class="tooltip" data-anchor="${anchor}" role="tooltip">${text}</span>`;
+
+  // ── The PDF stage of T1b: region mode, marks of the basket, the paragraph highlight ──────────────────────────
+  /** The English paper's first page with one paragraph marked (spec 7.7: a paragraph that runs over the columns is marked block by block). */
+  function paperPageT1({ marked = false, fading = false } = {}) {
+    const p = (t, cls = '') => `<p class="${cls}">${t}</p>`;
+    const mk = (t) => (marked ? `<span class="cite-para ${fading ? 'is-fading' : ''}" ${ms('T1b', '문단 강조(바탕 + 왼쪽 막대 — 줄 덩이마다, 3초 뒤 300ms 동안 옅어짐)')}>${t}</span>` : t);
+    return `<div class="pdf-page paper" aria-label="1쪽">
+      <div class="paper-head">
+        <div class="paper-kicker">Research Article</div>
+        <h3>G Protein–Coupled Receptor Dynamics in Live Cells</h3>
+        <div class="paper-authors">Mara Okafor, Henrik Lindqvist</div>
+        <div class="paper-aff">Department of Cell Biology, Northfield Institute (fictional)</div>
+      </div>
+      <div class="paper-abstract"><b>Abstract</b> Receptor activation is usually described as a switch, yet single-cell imaging shows a continuum of short-lived states. We tracked labelled receptors at the plasma membrane and measured how long each state lasts before G protein coupling.</div>
+      <div class="paper-cols">
+        ${p('<b>Introduction.</b> Cells read their environment through receptors that span the plasma membrane. The largest family couples to heterotrimeric G proteins, which in turn regulate enzymes that produce second messengers. Bulk assays average away the timing of individual activations.')}
+        ${p(mk('Here we follow individual receptors in living cells and relate the duration of each active state to the signal it produces. We find that duration, not the number of receptors bound, best predicts the response. The relationship held across ligand concentrations, suggesting that cells measure time rather than occupancy, and a simple two-step model reproduces the data when G protein coupling is rate limiting.'))}
+        ${p('<b>Results.</b> Labelled receptors were imaged at 20 frames per second. Active states shorter than 200 ms produced no detectable second messenger; states longer than one second produced a response that scaled with duration.')}
+      </div>
+      <div class="folio">1</div>
+    </div>`;
+  }
+  /** One stage of the reader beside the tutor: `zoom` fits the width; the options draw what the scene is about. */
+  function stageT1({ pages = [42, 43], zoom = 1, top = 16, region = false, rect = null, marks = null, para = null, fading = false, ring = null, fallback = false, paper = false, loading = false } = {}) {
+    const regionSvg = `<svg class="region-mark" style="inset:-8px;width:calc(100% + 16px);height:calc(100% + 16px)" aria-hidden="true"><rect x="0.75" y="0.75" rx="3" style="width:calc(100% - 1.5px);height:calc(100% - 1.5px)"/></svg>`;
+    const body = (n) => {
+      let h = pageBody(n, { find: false }).replace('class="hl"', 'class=""');
+      if (n !== 42) return h;
+      if (marks) {
+        h = h
+          .replace(`<p>${T.selection.text.slice(0, 5)}`, `<p class="has-attach"><span class="attach-bar" title="질문에 붙은 구간"></span>${T.selection.text.slice(0, 5)}`)
+          .replace(T.selection.text, `<span class="attached" ${ms('T1b', '질문에 붙은 구간 표시(바구니의 구간마다 — 쪽 위에는 번호가 없음)')}>${T.selection.text}</span>`)
+          .replace('<p>신호의 세기는', '<p class="has-attach"><span class="attach-bar" style="height:42px" title="질문에 붙은 구간"></span><span class="attached">신호의 세기는')
+          .replace('더 오래 지속된다.</p>', '더 오래 지속된다.</span></p>')
+          .replace('<figure class="fig">', `<figure class="fig has-region">${marks.includes('region') ? `<span ${ms('T1b', '바구니의 영역 표시(점선 1.5px, 대시 4 · 3)')}>${regionSvg}</span>` : ''}`);
+      }
+      if (region === 'drag' || region === 'bar') {
+        h = h.replace('<figure class="fig">', `<figure class="fig has-region">${region === 'drag' ? `<span class="region-rect" style="left:36px;top:-2px;width:300px;height:142px" ${ms('T1b', '끄는 중의 사각형(테두리 2px 강조색 · 안은 옅은 강조색)')}></span>` : ''}`);
+      }
+      if (para === 'one-column') {
+        h = h.replace('<p>세포 밖의 신호 분자', `<p><span class="cite-para ${fading ? 'is-fading' : ''}" ${ms('T1b', '문단 강조(바탕 + 왼쪽 막대 — 줄 덩이마다, 3초 뒤 300ms 동안 옅어짐)')}>세포 밖의 신호 분자`).replace('처음의 작은 신호는 단계를 거칠수록 커진다.</p>', '처음의 작은 신호는 단계를 거칠수록 커진다.</span></p>');
+      }
+      return h;
+    };
+    const barHtml = region ? `<div class="region-bar" role="status" ${ms('T1b', '영역 모드 안내 막대(높이 32 — 끌기 · ↩ 보이는 쪽 전체 · esc 취소)')}>붙일 영역을 끌어서 고르세요 · ↩ 보이는 쪽 전체 · esc 취소</div>` : '';
+    const pagesHtml = loading
+      ? `<div class="pdf-page placeholder" ${ms('M7', 'PDF 여는 중')}><div class="stage-center"><div class="loading"><span class="spinner"></span>42쪽을 여는 중…</div></div></div>`
+      : paper
+        ? paperPageT1({ marked: !!para && para !== 'fallback' && para !== 'none', fading })
+        : pages.map((n) => `<div class="pdf-page ${ring === n ? 'cite-page' : ''} ${fallback && ring === n ? 'is-fallback' : ''}" aria-label="${n}쪽" ${ring === n ? ms('T1a', '인용한 쪽 표시(누른 뒤 잠시)') : ''}>${body(n)}</div>`).join('');
+    return `<div class="pdf-stage tu-stage ${region ? 'is-region' : ''}" style="--pg-zoom:${zoom}">${barHtml}<div class="pdf-scroll" style="top:${top}px">${pagesHtml}</div></div>`;
+  }
+
+  // ── The window: the reader beside the tutor at the scene's width ────────────────────────────────────────────
+  function t1Win({ panel, stage = {}, nav, navList, overlays = '', tab = 'pdf', noSidebar = false, page = '42', current = 42, tipOnToggle = true } = {}) {
+    const w = Number(q1('w')) || 0;
+    const panelW = w && w <= 400 ? w : null; // `w` up to 400 is the panel's own width; from 960 the window's
+    const winW = w > 400 ? w : 1440;
+    const stageOpts = { custom: (zoom) => stageT1({ ...stage, zoom }) };
+    const pagesN = tab === 'paper' ? '9' : '68';
+    if (winW >= 1440) return readerWindow({ panel, slotW: panelW ?? 380, pages: pagesN, page, current, nav, navList, stageOpts, overlays, noSidebar, tabActive: tab });
+    const slotW = Math.max(320, Math.min(380, winW - 240 - 440)); // the tutor shrinks first; the reader holds 440 (design-spec 2.5)
+    const open = winW >= 1000 || q1('open') === 'tutor';
+    const noSb = (open && winW < 1000) || noSidebar;
+    const sbW = noSb ? 0 : 240;
+    const win = readerWindow({
+      panel: open ? panel : null,
+      slotW,
+      page,
+      current,
+      nav,
+      navList,
+      stageOpts,
+      overlays,
+      noSidebar: noSb,
+      winW,
+      winH: winW <= 960 ? 640 : 768,
+      desktop: true,
+      tabActive: tab,
+      mainTip: open || !tipOnToggle ? '' : tip('slot-toggle', '오른쪽 패널 보기', '⌥⌘I'),
+    });
+    const note = !open
+      ? `창 ${winW} · 사이드바 240 + 리더 ${winW - 240} — 240 + 320 + 리더 440 = 1000에 못 미쳐 오른쪽 패널이 접혔습니다`
+      : noSb
+        ? `창 ${winW} · 튜터를 펴면 사이드바가 접힙니다(자동, 저장하지 않음) — 리더 ${winW - slotW} + 튜터 ${slotW}`
+        : `창 ${winW} · 사이드바 ${sbW} + 리더 ${winW - sbW - slotW} + 튜터 ${slotW}${slotW < 380 ? ' — 1060 아래에서 튜터가 줄고 리더는 440을 지킵니다(최소 320)' : ''}`;
+    return `<div class="desktop">${win}<div class="sim-note">${note}</div></div>`;
+  }
+
+  // ── tutor.html ?m=t1b ───────────────────────────────────────────────────────────────────────────────────────
+  const SESS_AB = SESS1.slice(0, 2);
+  const EXTRA = [
+    { n: 6, kind: 'text', key: 'A', page: 42, label: '42쪽', text: 'G 단백질의 GTP 가수분해 속도가 느릴수록 한 번의 자극이 더 오래 지속된다.', q: null },
+    { n: 7, kind: 'cues', key: 'B', label: '19:03–19:15', text: 'GTP가 GDP로 가수분해되면 G 단백질은 다시 꺼집니다. 그리고 포스포다이에스터레이스가 cAMP를 분해하죠.', q: null },
+    { n: 8, kind: 'text', key: 'A', page: 44, label: '44쪽', text: 'G 단백질 연결 수용체는 일곱 번 세포막을 통과하는 구조를 가진 수용체로, 사람 유전체에서 가장 큰 수용체 무리를 이룬다.', q: null },
+  ];
+  const ALL8 = [...t1.passages, ...EXTRA];
+  const renum = (list) => list.map((p, i) => ({ ...p, n: i + 1 }));
+  const dateHead1 = () => sessionTitle();
+  const QSEARCH = '‘세포 신호’가 나오는 곳을 찾아서 알려 주세요.';
+
+  function tutorT1b() {
+    document.documentElement.dataset.msg = 'bubble';
+    document.documentElement.dataset.page = M.isDark() ? 'dark' : 'original';
+    const st = q1('state');
+    const step = q1('step');
+    const panelOf = ({ body, comp, tooltip = '', overlay = '', head = { newDisabled: true }, line = '' }) => panel({ head, body, comp, tooltip, overlay, line });
+    const empty = (compOpts, extra = {}) => panelOf({ body: emptyT1(), comp: composerT1(compOpts), ...extra });
+    const conv = (inner, compOpts, extra = {}) => panelOf({ head: {}, body: thread(inner, { end: extra.end ?? true }), comp: (extra.before ?? '') + composerT1(compOpts), tooltip: extra.tooltip ?? '', overlay: extra.overlay ?? '' });
+    const win = (panel, o = {}) => t1Win({ panel, ...o });
+    const P = t1.passages;
+    const [pText, pRegion, pFrame, pCues, pText2] = P;
+    const regionQ = { ...pRegion, q: '이 그림의 화살표는 무엇을 뜻하나요?' };
+    const hoverTip = (n, text, wrap = true) => (wrap ? wrapTip(`pchip-${n}`, text, 'above') : tip(`pchip-${n}`, text, '', { place: 'above' }));
+
+    // ⑪ the consent card and the agent chooser (P-55)
+    if (st === '2') return win(panelOf({ head: { buttons: false }, body: `<div class="tu-scroll">${consentCard()}</div>` }));
+    if (step === 'agents') {
+      tu.states = true;
+      return win(panelOf({ head: { buttons: false }, body: agentPicker() }));
+    }
+
+    // ② the basket's chips
+    const tipK = ['text', 'cues', 'region', 'frame'].includes(q1('tip')) ? q1('tip') : null;
+    const bk = q1('basket');
+    if (bk === 'mixed' || tipK) {
+      const list = tipK ? withoutQ(P) : P;
+      const n = tipK ? { text: 1, region: 2, frame: 3, cues: 4 }[tipK] : null;
+      return win(empty({ row: SESS_AB, chips: list, multi: true, hoverN: n }, n ? { tooltip: hoverTip(n, chipTip(list[n - 1])) } : {}));
+    }
+    if (bk === 'one') return win(empty({ chips: [{ ...P[0], q: null }], multi: false }));
+    if (bk === 'overflow') return win(empty({ row: SESS_AB, chips: ALL8, multi: true, scrolls: true }));
+    const refused = q1('refused');
+    if (refused) {
+      const imgs = [pRegion, { n: 2, kind: 'region', key: 'A', page: 42, label: '42쪽 영역', text: '', q: null }, pFrame, { n: 4, kind: 'region', key: 'A', page: 12, label: '12쪽 영역', text: '', q: null }];
+      const list = refused === 'full' ? ALL8 : refused === 'images' ? renum([pText, ...imgs]) : renum([pText, pText2, pCues]);
+      const note = { full: '질문 하나에 붙일 수 있는 것은 8개까지입니다', images: '질문 하나에 그림은 4장까지 붙습니다', chars: '붙인 글이 너무 길어 더 붙이지 못했습니다' }[refused];
+      return win(panelOf({ body: emptyT1(), comp: attachFail(note) + composerT1({ row: SESS_AB, chips: list, multi: true, scrolls: refused === 'full', region: refused === 'images' ? 'images' : 'on' }) }));
+    }
+
+    // ① a question for each passage
+    const qk = q1('q');
+    if (qk === 'chip') return win(empty({ row: SESS_AB, chips: P, multi: true, hoverN: 1 }, { tooltip: hoverTip(1, chipTip(P[0])) }));
+    if (qk === 'send') return win(empty({ row: SESS_AB, chips: P, multi: true, sendOn: true }));
+    if (qk === 'panel') {
+      const kind = q1('panel') ?? 'empty';
+      if (kind === 'streaming') {
+        const inner = dateHead1() + askM('교재의 증폭 배율과 강의의 설명을 비교해 주세요.', { mats: 2 }) + tutorMsg({ cls: 'is-streaming', tools: [toolK('A', 'book-open-text', '41–42쪽 읽음', 'A 자료의 41–42쪽 본문을 읽었습니다')], body: `<p>교재는 증폭 배율이 단계마다 더해지지 않고<span class="stream-caret"></span></p>` });
+        return win(conv(inner, { row: SESS_AB, chips: P, multi: true, streaming: true, focus: false, region: 'streaming' }, { tooltip: whyTip('pchip-1', '질문 달기', '답을 받는 중입니다') }));
+      }
+      const o = { empty: {}, typing: { value: P[0].q }, count: { value: LONG180, count: 180 }, ime: { value: '이 근사는 언제까지 맞나요', ime: true } }[kind];
+      const list = kind === 'empty' || kind === 'count' ? withoutQ(P) : P.map((p, i) => (i === 0 ? { ...p, q: null } : p));
+      return win(empty({ row: SESS_AB, chips: list, multi: true, openN: 1, focus: false }, { overlay: questionPanel(list[0], o) }));
+    }
+
+    // ① the user's bubble
+    const bub = q1('bubble');
+    if (bub) {
+      const q3 = renum([pText, pCues, regionQ]);
+      const sc = scopeRow(scopeLineT1({ sections: 3, pics: 2, mats: 2 }), true);
+      const view = {
+        three: () => userMsgT1(withoutQ(P), { overall: t1.overall, scope: sc }),
+        open: () => userMsgT1(withoutQ(P), { overall: t1.overall, scope: sc, expanded: true }),
+        questions: () => userMsgT1(q3, { overall: t1.overall, scope: scopeRow(scopeLineT1({ sections: 2, pics: 1, mats: 2 })) }),
+        'no-overall': () => userMsgT1(q3, { overall: null, scope: scopeRow(scopeLineT1({ sections: 2, pics: 1, mats: 2 })) }),
+        'fold-q': () => userMsgT1(P.map((p) => (p.n === 4 ? p : { ...p, q: null })), { overall: t1.overall, scope: sc }),
+      }[bub];
+      return win(conv(dateHead1() + view(), { row: SESS_AB, multi: true }, { end: false }));
+    }
+
+    // ① the sent line and its list; the "붙인 것 확인" chip
+    const sent = q1('sent');
+    if (sent === 'line') {
+      return win(conv(dateHead1() + userMsgT1(P, { overall: t1.overall, scope: scopeRow(scopeLineT1({ sections: 3, pics: 2, mats: 2 }, { hover: true, id: 'scope-line' })) }), { row: SESS_AB, multi: true }, { end: false, tooltip: wrapTip('scope-line', '보낸 것 구간 3개, 그림 2개, 읽게 열어 둔 것 자료 2개 — 누르면 목록이 열립니다') }));
+    }
+    if (sent === 'list') {
+      const four = renum([pText, pCues, regionQ, pFrame]);
+      const list = scopeListT1(four, { unsent: true, read: [['읽은 쪽', 'A · 41–42쪽'], ['읽은&nbsp;대본', 'B · 18:20–18:50']] });
+      return win(conv(dateHead1() + userMsgT1(four, { overall: t1.overall, scope: scopeRow(scopeLineT1({ sections: 2, mats: 2 }, { open: true, list })) }), { row: SESS_AB, multi: true }, { end: false }));
+    }
+    if (q1('chip') === 'passages') {
+      const three = renum([pText, pCues, regionQ]);
+      const inner = dateHead1() + userMsgT1(three, { overall: t1.overall, scope: scopeRow(scopeLineT1({ sections: 2, pics: 1, mats: 2 }), true) }) +
+        tutorMsg({ tools: [TOOL_PASSAGES, toolK('A', 'book-open-text', '41–42쪽 읽음', 'A 자료의 41–42쪽 본문을 읽었습니다'), toolK('B', 'book-open-text', '18:20–18:50 대본 읽음', 'B 자료의 18:20–18:50 대본을 읽었습니다')], tagTools: true, body: multiBody({ two: false }), foot: answerFoot() });
+      return win(conv(inner, { row: SESS_AB, multi: true }));
+    }
+
+    // ③ the @ picker and the materials row
+    const at = q1('at');
+    if (at) {
+      const baseRow = [SESS1[0], SESS1[1]];
+      const tipK3 = q1('tip');
+      if (at === 'recent') return win(empty({ row: baseRow, text: atText(''), raw: true, multi: true, region: 'on', add: 'on' }, { overlay: atPicker(AT_ROWS.recent, { activeIdx: 0 }) }));
+      if (at === 'query' || at === 'ime') {
+        const rows = at === 'ime' ? AT_ROWS.query.filter((r) => r.t.startsWith('세')) : AT_ROWS.query;
+        const text = at === 'ime' ? atText('세', { ime: 'ㅍ' }) : atText('세포');
+        const tipMap = { same: ['atr-same', '이미 이 세션에 있습니다'], revision: ['atr-revision', '같은 파일의 자료가 이미 이 세션에 있습니다'], missing: ['atr-missing', '원본 파일이 없습니다'] };
+        return win(empty({ row: baseRow, text, raw: true, multi: true }, { overlay: atPicker(rows, { word: at === 'ime' ? '' : '세포', activeIdx: 2 }), tooltip: tipMap[tipK3] ? rowTip(tipMap[tipK3][0], tipMap[tipK3][1].replace('이 세션', `이${NBSP1}세션`)) : '' }));
+      }
+      if (at === 'full') {
+        const five = [SESS1[0], SESS1[1], SESS1[2], { key: 'D', kind: 'pdf', title: '신호 증폭의 정량 모델' }, { key: 'E', kind: 'video', title: '강의 04 · 세포 신호' }];
+        return win(empty({ row: five, text: atText(''), raw: true, multi: true }, { overlay: atPicker([], { note: '자료는 다섯 개까지 더할 수 있습니다' }) }));
+      }
+      if (at === 'none') return win(empty({ row: baseRow, text: atText('효소'), raw: true, multi: true }, { overlay: atPicker([], { note: '맞는 자료가 없습니다' }) }));
+      if (at === 'pending') {
+        return win(empty({ row: [{ key: 'A', kind: 'pdf', title: t1.A, home: true, tab: true }, { key: 'B', kind: 'video', title: t1.B, pending: true }, { key: 'C', kind: 'pdf', title: t1.C, pending: true }], multi: true }));
+      }
+      if (at === 'button') return win(empty({ row: baseRow, multi: true }, { tooltip: tip('at-btn', '자료 더하기', '@', { place: 'above' }) }));
+      if (at === 'row') {
+        const kind = q1('tip');
+        const tipHtml = {
+          home: wrapTip('mat-A', `A · ${esc(t1.B)} · 동영상 · 세션을 연 자료`, 'above'),
+          tab: tip('matx-B', '이 탭의 자료는 뺄 수 없습니다', '', { place: 'above' }),
+          streaming: tip('matx-C', '답을 받는 중입니다', '', { place: 'above' }),
+        }[kind] ?? '';
+        if (kind === 'streaming') {
+          const inner = dateHead1() + askM(QM, { mats: 3 }) + tutorMsg({ cls: 'is-streaming', tools: [toolK('A', 'book-open-text', '18:20–18:50 대본 읽음', 'A 자료의 18:20–18:50 대본을 읽었습니다')], body: `<p>강의는 증폭 배율을 수백 배라는 말로 풀어<span class="stream-caret"></span></p>` });
+          return win(conv(inner, { row: SESS2, streaming: true, focus: false, region: 'streaming' }, { tooltip: tipHtml }));
+        }
+        return win(empty({ row: SESS2, multi: true }, { tooltip: tipHtml }));
+      }
+    }
+
+    // ⑥ the search chip
+    const search = q1('search');
+    if (search) {
+      const cites = tail('설명합니다.', pageChipT1('42쪽&nbsp;¶3', { key: 'A', title: `A · ${esc(t1.A)} · 42쪽 문단 3으로 이동`, tag: true }));
+      const body = `<p>두 자료 모두 세포 신호를 다룹니다. 교재는 신호가 단계를 거쳐 커지는 과정을 ${cites} 강의는 수용체가 신호를 받는 단계부터 차례로 ${tail('설명합니다.', timeChipT1('0:12', { key: 'B', title: `B · ${esc(t1.B)} · 0:12 지점으로 이동` }))}</p>`;
+      const reads = [toolK('A', 'book-open-text', '41–42쪽 읽음', 'A 자료의 41–42쪽 본문을 읽었습니다'), toolK('B', 'book-open-text', '0:00–0:30 대본 읽음', 'B 자료의 0:00–0:30 대본을 읽었습니다')];
+      const ask = askM(QSEARCH, { mats: 3 });
+      const comp = { row: SESS1, multi: true };
+      const withTip = q1('tip') === '1';
+      let inner;
+      if (search === 'done' || search === 'sent-list') {
+        const scope = search === 'sent-list'
+          ? scopeRow(scopeLineT1({ mats: 3 }, { open: true, list: [['보낸 것', '질문'], ['읽게 열어 둔 것', SESS1.map((m) => `<span class="row ellipsis" style="display:block">${m.key} ${esc(m.title)}</span>`).join('')], ['읽은 쪽', 'A · 41–42쪽'], ['읽은&nbsp;대본', 'B · 0:00–0:30'], ['찾은 것', '‘세포 신호’ · 12곳'], ['에이전트', 'Claude Code']] }), true)
+          : scopeRow(scopeLineT1({ mats: 3 }), true);
+        inner = dateHead1() + userMsgT1([], { overall: QSEARCH, scope }) + tutorMsg({ tools: [toolSearch('done', 12).replace('class="tool ', 'id="search-chip" class="tool '), ...reads], tagTools: true, body, foot: answerFoot() });
+      } else if (search === 'running') {
+        inner = dateHead1() + ask + tutorMsg({ cls: 'is-streaming', tools: [toolSearch('running')], body: '' });
+        return win(conv(inner, { ...comp, streaming: true, focus: false, region: 'streaming' }));
+      } else if (search === 'none') {
+        inner = dateHead1() + ask + tutorMsg({ tools: [toolSearch('none')], tagTools: true, body: '<p>두 자료에서 ‘세포 신호’가 들어 있는 곳을 찾지 못했습니다. 다른 낱말로 다시 찾아볼 수 있습니다.</p>', foot: answerFoot() });
+      } else {
+        inner = dateHead1() + ask + tutorMsg({ tools: [TOOL_REFUSED], tagTools: true, body: '<p>이번 질문에서 찾을 수 있는 횟수를 다 썼습니다. 지금까지 읽은 내용으로 답합니다.</p>', foot: answerFoot() });
+      }
+      return win(conv(inner, comp, { tooltip: withTip ? wrapTip('search-chip', '세션의 자료에서 ‘세포 신호’를 찾아 12곳을 보았습니다') : '' }));
+    }
+
+    // ④ several materials
+    if (st === 'multi') {
+      const cite = q1('cite');
+      const tipN = q1('tip');
+      const chipRead = q1('chip') === 'read-b';
+      const base = { row: SESS1, multi: true };
+      if (chipRead) {
+        const body = `<p>교재는 증폭 배율이 단계마다 곱해진다고 설명하고, 강의는 같은 내용을 수백 배라는 말로 ${tail('풀어 줍니다.', timeChipT1('18:20', { key: 'A', title: `A · ${esc(t1.B)} · 18:20 지점으로 이동` }))} 두 단계만 곱해도 신호가 만 배가 ${tail('된다고 합니다.', pageChipT1('42쪽&nbsp;¶3', { key: 'B', title: `B · ${esc(t1.A)} · 42쪽 문단 3으로 이동` }))}</p>`;
+        const inner = dateHead1() + askM(QM, { mats: 3 }) + tutorMsg({ tools: [toolK('A', 'book-open-text', '18:20–18:50 대본 읽음', 'A 자료의 18:20–18:50 대본을 읽었습니다'), toolK('B', 'book-open-text', '41–42쪽 읽음', 'B 자료의 41–42쪽 본문을 읽었습니다')], tagTools: true, body, foot: answerFoot() });
+        return win(conv(inner, { row: SESS2, multi: true }));
+      }
+      if (cite === 'checking') {
+        const chk = checkingChip();
+        const inner = dateHead1() + askM(QM, { mats: 3 }) + tutorMsg({ cls: 'is-streaming', tools: [toolK('A', 'book-open-text', '41–42쪽 읽음', 'A 자료의 41–42쪽 본문을 읽었습니다'), toolK('B', 'book-open-text', '18:20–18:50 대본 읽음', 'B 자료의 18:20–18:50 대본을 읽었습니다')], body: `<p>교재는 증폭 배율이 단계마다 더해지지 않고 곱해진다고 설명합니다. 수용체와 고리화효소 두 단계만 곱해도 신호가 만 배가 ${tail('된다고 합니다.', chk)} 강의는 같은 내용을 수백 배라는 말로 풀어 ${tail('설명하며', chk)}<span class="stream-caret"></span></p>` });
+        return win(conv(inner, { ...base, streaming: true, focus: false, region: 'streaming' }));
+      }
+      if (tipN && WHY1[tipN]) {
+        const bad = unverifiedK(WHY1[tipN], 'cite-none');
+        const body = tipN === 'removed'
+          ? `<p>교재는 증폭 배율이 곱해진다고 설명합니다. 강의에서는 같은 내용을 수백 배라는 말로 풀어 ${tail('설명합니다.', bad)}</p>`
+          : multiBody({ a: bad, two: false });
+        const notice = tipN === 'unread-para' ? mixedNotice(1) : outsideNotice(1);
+        const inner = dateHead1() + askM(QM, { mats: 3 }) + tutorMsg({ tools: [toolK('A', 'book-open-text', '41–42쪽 읽음', 'A 자료의 41–42쪽 본문을 읽었습니다')], body, foot: answerFoot() + notice });
+        return win(conv(inner, base, { tooltip: wrapTip('cite-none', WHY1[tipN]) }));
+      }
+      if (q1('unverified') === '1') {
+        const inner = dateHead1() + askM(QM, { mats: 3 }) + tutorMsg({ tools: [toolK('A', 'book-open-text', '41–42쪽 읽음', 'A 자료의 41–42쪽 본문을 읽었습니다')], body: `<p>교재는 증폭 배율이 단계마다 곱해진다고 설명합니다. 두 단계만 곱해도 신호가 만 배가 ${tail('된다고 합니다.', unverifiedK(WHY1['outside-para'], 'cite-1'))} 보충 자료도 같은 방식으로 ${tail('설명합니다.', unverifiedK(WHY1['no-key'], 'cite-2'))}</p>`, foot: answerFoot() + outsideNotice(2) });
+        return win(conv(inner, base));
+      }
+      if (q1('reground') === 'mixed') {
+        const first = askM(QM, { mats: 3 }) + tutorMsg({ tools: [toolK('A', 'book-open-text', '41–42쪽 읽음', 'A 자료의 41–42쪽 본문을 읽었습니다')], body: `<p>교재는 증폭 배율이 곱해진다고 설명하고, 여러 경로가 같은 표적을 두고 겨루면 배율이 ${tail('줄어듭니다.', unverifiedK('확인되지 않은 인용 · 튜터가 가리킨 57쪽 문단&nbsp;3을 이번 답에서 읽지 않았습니다', 'cite-a'))} 강의도 균형이 반응의 크기를 ${tail('정한다고 합니다.', unverifiedK('확인되지 않은 인용 · 튜터가 가리킨 18:20 대본을 이번 답에서 읽지 않았습니다', 'cite-b'))}</p>`, foot: answerFoot() + mixedNotice(2, { brief: true }) });
+        return win(conv(dateHead1() + first + regroundMixed(), base));
+      }
+      return win(conv(dateHead1() + askM(QM, { mats: 3, tag: true }) + answerMulti(), base));
+    }
+    return win(empty({ row: SESS_AB, chips: P, multi: true }));
+  }
+
+  // ── reader-pdf.html ?m=t1b ──────────────────────────────────────────────────────────────────────────────────
+  /** Sessions of the PDF (the reader sidebar's 세션 칸) with the multi-material one in it (spec 6.11): `messages-square`, the tooltip says how many materials. */
+  const MULTI_AT = `${t1.multi.at} · 자료${NBSP1}${t1.multi.n}개`;
+  function readerSessionsT1() {
+    const multi = sessionRow({ title: t1.multi.title, at: MULTI_AT }, { selected: true, id: 'multi-row', ic: 'messages-square' });
+    const rows = (g) => g.rows.map((r) => sessionRow(r, { selected: false }) ).join('');
+    return `<div class="sidebar-scroll tu-sess" role="tree" aria-label="세션" ${ms('T1b', '세션 칸(이 자료의 세션 — 여러 자료 세션은 messages-square 행, 툴팁에 자료 수)')}>
+      <div class="section-label">오늘</div>${multi}${sessionRow({ title: '신호를 끄는 반응이 없으면 배율이 끝없이 커지나요?', at: '오전 8:50' })}
+      <div class="section-label">어제</div>${sessionRow({ title: '6.3절을 다섯 줄로 요약해 주세요', at: '오후 9:12' })}
+      <div class="section-label">지난 7일</div>${sessionRow({ title: '연습 문제 3번 풀이가 맞는지 봐 주세요', at: '10월 22일' })}${rows({ rows: [] })}</div>`;
+  }
+  const MARKS = [
+    { n: 1, kind: 'text', key: 'A', page: 42, label: '42쪽', text: '전체 증폭 배율은 각 단계 배율의 곱으로 근사할 수 있다.', q: null },
+    { n: 2, kind: 'text', key: 'A', page: 42, label: '42쪽', text: '신호의 세기는 증폭뿐 아니라 각 분자가 활성 상태로 머무는 시간에도 달려 있다.', q: null },
+    { n: 3, kind: 'region', key: 'A', page: 42, label: '42쪽 영역', text: '', q: null },
+  ];
+  const ASKP = '증폭 배율은 어떻게 계산하나요?';
+  function pdfT1b() {
+    document.documentElement.dataset.msg = 'bubble';
+    document.documentElement.dataset.page = M.isDark() ? 'dark' : 'original';
+    const rg = q1('region');
+    const pa = q1('para');
+    const win = (panel, o = {}) => t1Win({ panel, ...o });
+    const empty = (compOpts, extra = {}) => panel({ head: { newDisabled: true }, body: emptyT1(), comp: composerT1({ multi: false, ...compOpts }), ...extra });
+    const conv = (inner, compOpts, extra = {}) => panel({ head: {}, body: thread(inner, { end: true }), comp: (extra.before ?? '') + composerT1({ multi: false, ...compOpts }), tooltip: extra.tooltip ?? '' });
+    if (q1('nav') === 'sessions') {
+      const inner = dateHead1() + askM(QM, { mats: 3 }) + answerMulti();
+      return win(conv(inner, { row: SESS1, multi: true }, { tooltip: q1('tip') === 'multi' ? wrapTip('multi-row', `${esc(t1.multi.title)} · ${MULTI_AT}`, '') : '' }), { nav: 'sessions', navList: readerSessionsT1() });
+    }
+    if (pa) {
+      const chip = q1('chip') ?? (pa === 'fallback' || pa === 'fading' ? 'current' : 'current');
+      const two = pa === 'two-column';
+      const label = two ? '1쪽&nbsp;¶7' : '42쪽&nbsp;¶3';
+      const lost = chip === 'lost';
+      const c = pageChipT1(label, { st: chip === 'current' ? 'is-current' : lost ? 'is-disabled' : '', id: 'para-chip', title: lost ? '이 쪽이 있던 판본을 찾을 수 없습니다' : `${two ? '1쪽 문단 7' : '42쪽 문단 3'}으로 이동`, tag: true });
+      const body = two
+        ? `<p>이 논문은 수용체가 켜져 있는 시간의 길이가 반응의 크기를 가장 잘 예측한다고 ${tail('말합니다.', c)}</p>`
+        : `<p>신호 분자 하나가 수용체에 붙으면 각 단계의 분자가 다음 단계의 분자를 여러 개씩 켜기 때문에, 처음의 작은 신호가 단계를 거칠수록 ${tail('커집니다.', c)}</p>`;
+      const ans = tutorMsg({ tools: [tool('book-open-text', two ? '1쪽 읽음' : '42쪽 읽음', { title: `${two ? '1' : '42'}쪽 본문을 읽었습니다` })], tagTools: true, body, foot: answerFoot() });
+      const inner = dateHead1() + userMsgT1([], { overall: two ? '이 논문의 핵심 주장이 무엇인가요?' : ASKP, scope: scopeRow(scopeLineT1({ mats: 1 }), false) }) + ans;
+      const tooltip = lost ? wrapTip('para-chip', '이 쪽이 있던 판본을 찾을 수 없습니다') : '';
+      const stage = two
+        ? { paper: true, para: 'two-column', top: 16 }
+        : pa === 'fallback'
+          ? { pages: [42, 43], ring: 42, fallback: true }
+          : { pages: [42, 43], para: chip === 'current' || pa === 'fading' ? 'one-column' : null, fading: pa === 'fading' };
+      const tabOpts = two ? { tab: 'paper', noSidebar: true, page: '1', current: 1 } : {};
+      return win(conv(inner, {}, { tooltip }), { stage, ...tabOpts });
+    }
+    // ② the region tool
+    const tipK = q1('tip');
+    const region = rg === 'pressed' || rg === 'bar' || rg === 'drag' ? 'pressed' : tipK === 'opening' ? 'opening' : tipK === 'streaming' ? 'streaming' : tipK === 'images' ? 'images' : 'on';
+    if (tipK === 'opening') {
+      return win(panel({ head: { newDisabled: true }, body: emptyT1(), comp: composerT1({ region: 'opening', disabled: true, ph: 'PDF를 여는 중입니다' }), tooltip: whyTip('region-btn', '영역 붙이기', 'PDF를 여는 중입니다') }), { stage: { loading: true } });
+    }
+    if (tipK === 'streaming') {
+      const inner = dateHead1() + userMsgT1([], { overall: ASKP, scope: scopeRow(scopeLineT1({ mats: 1 }), false) }) + tutorMsg({ cls: 'is-streaming', tools: [tool('book-open-text', '42쪽 읽음', { title: '42쪽 본문을 읽었습니다' })], body: '<p>배율은 단계마다 더해지지 않고<span class="stream-caret"></span></p>' });
+      return win(conv(inner, { region: 'streaming', streaming: true, focus: false }, { tooltip: whyTip('region-btn', '영역 붙이기', '답을 받는 중입니다') }));
+    }
+    if (tipK === 'images') {
+      const four = [
+        { n: 1, kind: 'region', key: 'A', page: 7, label: '7쪽 영역', text: '', q: null },
+        { n: 2, kind: 'region', key: 'A', page: 12, label: '12쪽 영역', text: '', q: null },
+        { n: 3, kind: 'region', key: 'A', page: 42, label: '42쪽 영역', text: '', q: null },
+        { n: 4, kind: 'region', key: 'A', page: 44, label: '44쪽 영역', text: '', q: null },
+      ];
+      return win(empty({ chips: four, region: 'images' }, { tooltip: whyTip('region-btn', '영역 붙이기', '질문 하나에 그림은 4장까지 붙습니다') }));
+    }
+    if (rg === 'failed') return win(panel({ head: { newDisabled: true }, body: emptyT1(), comp: attachFail('이 영역을 붙이지 못했습니다. 다시 골라 주세요.') + composerT1({ multi: false }) }));
+    if (rg === 'marks') return win(empty({ chips: MARKS, multi: false }), { stage: { marks: ['text', 'region'] } });
+    if (rg === 'button') return win(empty({ region: 'on' }, { tooltip: tip('region-btn', '영역 붙이기', '⌥⌘A', { place: 'above' }) }));
+    return win(empty({ region, multi: false }, { tooltip: rg === 'pressed' ? tip('region-btn', '영역 붙이기', '⌥⌘A', { place: 'above' }) : '' }), { stage: { region: rg === 'drag' ? 'drag' : 'bar' } });
+  }
+
+  // ── palette.html ?m=t1b — the 세션 group (spec 9.2) ─────────────────────────────────────────────────────────
+  function paletteWindowT1b() {
+    const only = q1('sessions') === 'only';
+    const word = only ? '배율' : '신호';
+    const mark = (s) => esc(s).replace(word, `<mark>${word}</mark>`);
+    const item = (ic, title, meta, active) => `<div class="p-item ${active ? 'is-active' : ''}" role="option" aria-selected="${!!active}">${icon(ic)}<span class="p-title ellipsis">${mark(title)}</span><span class="p-meta">${meta}</span></div>`;
+    const sess = (r, active) => {
+      const ic = r.kind === 'multi' ? 'messages-square' : r.kind === 'fake' ? 'flask-conical' : 'message-square';
+      const home = r.others ? `${esc(r.home)} 외${NBSP1}${r.others}개` : esc(r.home);
+      const name = r.byQuestion ? esc(r.name) : mark(r.name); // matched by the first question only: nothing to mark in the name
+      return `<div class="p-item ${active ? 'is-active' : ''}" role="option" aria-selected="${!!active}" title="${esc(r.name)} · ${r.at}${r.others ? ` · 자료${NBSP1}${r.others + 1}개` : ''}">${icon(ic)}<span class="p-title ellipsis">${name}${r.kind === 'fake' ? '<span class="tail"> · 가짜 에이전트</span>' : ''}</span><span class="p-meta">${home} · ${r.at}${active ? `${kbd('↩')}` : ''}</span></div>`;
+    };
+    const rows = only
+      ? [t1.paletteSessions[0], t1.paletteSessions[1], { ...t1.paletteSessions[2], at: '2026. 10. 12.' }].map((r) => ({ ...r, byQuestion: false }))
+      : t1.paletteSessions;
+    const sessions = `<div ${ms('T1b', '팔레트 세션 결과(이름 · 첫 질문에서 찾음 — 이름에 맞은 낱말만 표시, 오른쪽에 집 자료와 날짜)')}>
+          <div class="p-group">세션</div>
+          ${rows.map((r, i) => sess(r, only && i === 0)).join('')}
+        </div>`;
+    const list = only
+      ? `${sessions}
+        <div class="p-group">명령</div>
+        ${item('list-filter', `라이브러리에서 ‘${word}’ 검색`, kbd('⌘', 'F'))}`
+      : `<div ${ms('M4', '팔레트 자료 결과')}>
+          <div class="p-group">자료</div>
+          ${item('file-text', '분자생물학 6장 · 신호 전달', `분자생물학 · 42쪽 ${kbd('↩')}`, true)}
+          ${item('clapperboard', '강의 04 · 세포 신호', '분자생물학 · 18:20')}
+          ${item('file-text', '신호 증폭의 정량 모델', '분자생물학')}
+        </div>
+        <div ${ms('M5', '팔레트 컬렉션 결과')}>
+          <div class="p-group">컬렉션</div>
+          ${item('folder', '6장 · 신호 전달', '분자생물학 안 · 14개')}
+        </div>
+        ${sessions}
+        <div class="p-group">명령</div>
+        ${item('list-filter', `라이브러리에서 ‘${word}’ 검색`, kbd('⌘', 'F'))}`;
+    const html = `<div class="scrim" style="opacity:0.55"></div>
+    <div class="palette" role="dialog" aria-label="명령 팔레트" ${ms('M3', '명령 팔레트')}>
+      <div class="p-input">${icon('search')}<span>${word}</span><span class="caret"></span><span class="p-scope">${kbd('esc')}</span></div>
+      <div class="p-list" role="listbox">${list}</div>
+      <div class="p-foot">
+        <span class="row">${kbd('↑')}${kbd('↓')}이동</span>
+        <span class="row">${kbd('↩')}열기</span>
+        <span class="row">${kbd('⌘', '↩')}새 탭에서 열기</span>
+        <span class="spacer"></span>
+        <span class="row">초성 검색 지원 · ㅅㅎ → 신호</span>
+      </div>
+    </div>`;
+    const w = Number(q1('w')) || 1440;
+    const lib = libraryWindow({ state: 'item', table: { focused: false }, overlays: html });
+    return w < 1440 ? `<div class="desktop">${lib.replace('<div class="', `<div style="--win-w:${w}px;--win-h:768px" class="`)}</div>` : lib;
+  }
+
+  // ── library.html ?m=t1b — the sidebar's 세션 묶음 with a session under two materials (spec 6.11) ────────────
+  const librarySessionsMulti = () => {
+    const multi = (indent = 1) => sessionRow({ title: t1.multi.title, at: MULTI_AT }, { indent, ic: 'messages-square' });
+    return `<div class="tu-lib-sessions" ${ms('T1b', '세션 묶음(같은 여러 자료 세션이 자료마다 — 활성 자료 아래마다 한 번씩)')}>
+      <div class="section-label">세션</div>
+      ${navRow({ label: t1.A, ic: 'file-text', children: true, open: true, muted: true })}${multi()}${sessionRow({ title: '신호를 끄는 반응이 없으면 배율이 끝없이 커지나요?', at: '오늘 오전 8:50' }, { indent: 1 })}
+      ${navRow({ label: t1.B, ic: 'clapperboard', children: true, open: true, muted: true })}${multi()}
+      ${navRow({ label: 'G Protein–Coupled Receptor Dynamics in Live Cells', ic: 'file-text', children: true, open: true, muted: true })}${sessionRow({ title: '초록을 한국어로 정리해 주세요', at: '어제 오후 4:52' }, { indent: 1 })}
+    </div>`;
+  };
+
+  // ── reader-video.html ?m=t1b — the transcript's marked range and the bar that attaches it (spec 3.4) ───────
+  const MARKED_CUES = ['18:20', '18:29', '18:41'];
+  const attachCuesBar = (o) => {
+    const off = o.nosubs;
+    const label = off ? '문장 붙이기' : o.marks === 'range' ? `문장${NBSP1}${MARKED_CUES.length}개 붙이기` : '문장 붙이기';
+    return `<div class="attach-cues" ${ms('T1b', '대본 칸 아래 막대(문장 붙이기 — 표시가 n행이면 "문장 n개 붙이기", 자막이 없으면 비활성)')}><span class="btn small has-icon ${off ? 'is-disabled' : ''}" id="attach-cues-btn" title="${off ? '문장 붙이기 — 자막이 없습니다' : '문장 붙이기 ⇧⌘A'}" aria-label="문장 붙이기">${icon('text-quote', 'sm')}${label}</span></div>`;
+  };
+  function tutorPanelT1b(o) {
+    return panel({ head: { newDisabled: true }, line: o.nosubs ? noSubsLine8b() : '', body: emptySession8b(o), comp: composerT1({ multi: false, region: null, frameBtn: o.audio ? null : 'on' }) });
+  }
+  const editMenuT1 = (audio) => `<div class="sim-menubar" aria-hidden="true"><b>Learn</b><span>파일</span><span class="on" id="mb-edit">편집</span><span>보기</span><span>이동</span><span>창</span><span>도움말</span></div>
+    <div class="menu" data-anchor="mb-edit" style="width:260px" role="menu" ${ms('T1b', '편집 메뉴의 붙이기 묶음(오디오는 "지금 문장 붙이기", 영역 붙이기는 PDF에서만)')}>
+      ${mi('실행 취소', { shortcut: '⌘Z', disabled: true })}${mi('다시 실행', { shortcut: '⇧⌘Z', disabled: true })}
+      <div class="msep"></div>
+      ${mi(audio ? '지금 문장 붙이기' : '지금 화면 붙이기', { shortcut: '⇧⌘A', active: true })}${mi('영역 붙이기', { shortcut: '⌥⌘A', disabled: true })}
+      <div class="msep"></div>
+      ${mi('잘라내기', { shortcut: '⌘X', disabled: true })}${mi('복사', { shortcut: '⌘C', disabled: true })}${mi('붙여넣기', { shortcut: '⌘V', disabled: true })}${mi('모두 선택', { shortcut: '⌘A', disabled: true })}
+    </div>
+    <div class="sim-note">네이티브${NBSP1}메뉴입니다. 모양은 시스템이 그립니다.</div>`;
 
   const screens = {
     library: () => libraryWindow({}),
@@ -4070,7 +4831,7 @@
     'reader-pdf': pdfWindow,
     'reader-video': () => videoWindow(),
     'reader-image': imageWindow,
-    palette: () => libraryWindow({ state: 'item', table: { focused: false }, overlays: palette() }),
+    palette: () => (params.get('m') === 't1b' ? paletteWindowT1b() : libraryWindow({ state: 'item', table: { focused: false }, overlays: palette() })),
     settings: () => libraryWindow({ state: 'item', table: { focused: false }, inactive: true, above: settingsWindow() }),
     components: componentsBoard,
     tutor: tutorScreen,

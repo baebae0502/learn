@@ -1722,7 +1722,7 @@
 - Modify (인용 그리기): `RT/markdown.ts`(`CITE_AT`, `OPEN_CITE` :214, `Inline`의 `cite`)(+ `.test.ts`), `RT/AnswerText.tsx:5`(`DrawCite`), `RT/CitationChip.tsx`.
 - Modify (답과 확인): `RT/Bubble.tsx`(`TutorBubble`의 `cite` · 복사 · `answerCheck`), `RT/failureCopy.ts`(+ `.test.ts`), `RT/UnverifiedNotice.tsx`, `RT/Conversation.tsx`(`CiteTarget.goTime`).
 - Modify (보낸 범위 · 동의): `RT/SentScope.tsx`(+ 새 `RT/sentScope.test.ts`), `RT/ConsentCard.tsx`.
-- Modify (문구 · 시험): `R/strings/tutor.ts`(명세 14절의 튜터 줄 전부), `R/strings/strings.test.ts:65`(`COMPOUNDS`에 "읽은 대본"), `E/tutor-time.spec.ts`(대화 부분).
+- Modify (문구 · 시험): `R/strings/tutor.ts`(명세 14절의 튜터 줄 전부), `R/strings/strings.test.ts:65`(`COMPOUNDS`에 "읽은 대본"), `E/tutor-time.spec.ts`(대화 부분 — 판본을 찾을 수 없는 시간 칩은 누를 수 없는 비활성 칩이고 툴팁 "이 시간이 있던 판본을 찾을 수 없습니다"를 말한다: 단위 시험 `CitationChip`의 `disabled` 상태와 이 spec의 한 줄. 목업에는 없는 상태라 구현 증거가 첫 그림이다).
 
 **Interfaces:**
 - Consumes: `Cite`·`checkStoredTimes`·`citationCopyText`·`regroundTargets`(Task 5), `SourceChip.atMs/startMs/frame`·`ToolChip.msFrom/msTo`(Task 4), `formatClock`, M8a의 `useTracks`·`VideoStore.transcript`.
@@ -1949,7 +1949,7 @@
 
 **요구 사항** (명세 16 · 17절)
 - `V/m8b-shots.evidence.ts`(`V/t1a-shots.evidence.ts`의 틀 — `TAG = { tag: '@m8b' }`, `THEMES`, `setTheme`, `shoot`/`shootBoth`, Mac `nativeWindowShot` + `pageShot`):
-  - 명세 15절 ①–⑥의 앱 상태를 라이트·다크로 찍는다.
+  - 명세 15절 ①–⑥의 앱 상태를 라이트·다크로 찍는다. 목업에 없던 두 상태도 찍는다: 판본을 찾을 수 없는 비활성 시간 칩(툴팁 "이 시간이 있던 판본을 찾을 수 없습니다", Task 14)과 오디오 리더에서 연 ⌘/ 시트("오디오" 묶음, 전체 화면·한 프레임 줄 없음).
   - Mac에서 일곱 오디오 형식의 실제 재생(`timeMs`가 느는지)을 `record`로 남긴다.
   - 캔버스 캡처(하드웨어 디코딩 프레임)의 썸네일 사진도 남긴다.
 - 워크플로:

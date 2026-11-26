@@ -1796,13 +1796,13 @@
   }
 
   /** Opening slide of lecture 05 (used where the lecture has not been played yet). */
-  function titleSlide() {
+  function titleSlide(lecture = null) {
     return `<svg viewBox="0 0 1600 900" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" font-family="Pretendard Variable, sans-serif" role="img" aria-label="강의 첫 슬라이드">
       <rect width="1600" height="900" fill="#1f3b3a"/>
       <rect x="96" y="360" width="80" height="8" fill="#7fd1c9"/>
-      <text x="96" y="460" font-size="84" font-weight="700" fill="#ffffff">2차 전령</text>
+      <text x="96" y="460" font-size="84" font-weight="700" fill="#ffffff">${lecture ? '세포 신호' : '2차 전령'}</text>
       <text x="96" y="530" font-size="32" fill="#b9d3d0">cAMP · 칼슘 · IP₃ — 신호를 세포 안으로 퍼뜨리는 분자들</text>
-      <text x="96" y="800" font-size="24" fill="#8fb1ad">분자생물학 · 강의 05 · 윤재하</text>
+      <text x="96" y="800" font-size="24" fill="#8fb1ad">분자생물학 · ${lecture ?? '강의 05'} · 윤재하</text>
     </svg>`;
   }
 
@@ -2078,7 +2078,7 @@
       const { list, active } = cueList8a(o);
       for (const i of active.slice(-3)) lines.push(list[i][1]);
     }
-    const slide = o.nosubs || o.jumped ? titleSlide() : lectureSlide();
+    const slide = o.jumped ? titleSlide('강의 04') : o.nosubs ? titleSlide() : lectureSlide();
     const style = lift ? `style="--lift:${lift}px;--lb:${lb}px"` : '';
     const sub = lines.length ? `<div class="subtitle ${lift ? 'is-lifted' : ''}" ${style} ${ms('M8a', '자막 오버레이(영상 높이 × 3.1%, 줄 높이 1.45)')}>${lines.map((l) => `<div class="sub-line">${esc(l)}</div>`).join('')}</div>` : '';
     return `<div class="video-stage ${o.focus === 'stage' ? 'is-focus' : ''}" tabindex="0" aria-label="강의 04 · 세포 신호" ${extra}><div class="video-frame">${slide}${sub}</div></div>`;

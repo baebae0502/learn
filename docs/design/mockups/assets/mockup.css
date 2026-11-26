@@ -5549,3 +5549,8 @@ h2,
   width: 20px;
   height: 20px;
 }
+
+.tu-msg .bubble b,
+.tu-msg .body b {
+  font-weight: var(--weight-semibold); /* the app draws strong at 600 (tutor.css) */
+}

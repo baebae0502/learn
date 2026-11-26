@@ -348,7 +348,7 @@ window.Mockup = (() => {
       for (const c of cols) {
         const bar = document.createElement('span');
         bar.className = `para-bar ${hl.classList.contains('is-fading') ? 'is-fading' : ''}`;
-        bar.style.left = `${(c.left - pr.left) / k - 8}px`;
+        bar.style.left = `${(c.left - pr.left) / k - 16}px`; // the attach bar's own offset (`.attach-bar { left: -16px }`)
         bar.style.top = `${(c.top - pr.top) / k + 2}px`;
         bar.style.height = `${(c.bottom - c.top) / k - 4}px`;
         page.appendChild(bar);

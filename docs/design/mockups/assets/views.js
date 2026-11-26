@@ -772,7 +772,7 @@
     ];
     const sessionsAudio = is8b && q('sidebar') === 'sessions-audio';
     const sessionsMulti = isT1b && q('sidebar') === 'sessions-multi';
-    return M.windowShell({ tabs, tabsCls: 'm7b', sidebar: sessionsAudio ? librarySidebar({ extra: librarySessions8b(), collapsed: true }) : sessionsMulti ? librarySidebar({ extra: librarySessionsMulti(), collapsed: true }) : librarySidebar(), main: header + table, inspector: insp, overlays });
+    return M.windowShell({ tabs, tabsCls: 'm7b', sidebar: sessionsAudio ? librarySidebar({ extra: librarySessions8b(), collapsed: true }) : sessionsMulti ? librarySidebar({ extra: librarySessionsMulti(), collapsed: true }).replace('<div class="sidebar-scroll" role="tree">', '<div class="sidebar-scroll" role="tree" data-scroll-to=".tu-lib-sessions > :last-child">') : librarySidebar(), main: header + table, inspector: insp, overlays });
   }
 
   function libraryWindow(opts = {}) {
@@ -4498,7 +4498,7 @@
   const QSEARCH = '‘세포 신호’가 나오는 곳을 찾아서 알려 주세요.';
 
   function tutorT1b() {
-    stickyText = q1('chip') === 'passages' ? t1.overall : q1('search') ? QSEARCH : QM;
+    stickyText = q1('chip') === 'passages' || q1('bubble') || q1('sent') ? t1.overall : q1('search') ? QSEARCH : QM;
     document.documentElement.dataset.msg = 'bubble';
     document.documentElement.dataset.page = M.isDark() ? 'dark' : 'original';
     const st = q1('state');
@@ -4671,7 +4671,8 @@
           ? `<p>교재는 증폭 배율이 곱해진다고 설명합니다. 강의에서는 같은 내용을 수백 배라는 말로 풀어 ${tail('설명합니다.', bad)}</p>`
           : multiBody({ a: bad, two: false });
         const notice = tipN === 'unread-para' ? mixedNotice(1) : outsideNotice(1);
-        const inner = dateHead1() + askM(QM, { mats: tipN === 'removed' ? 2 : 3 }) + tutorMsg({ tools: [toolK('A', 'book-open-text', '41–42쪽 읽음', 'A 자료의 41–42쪽 본문을 읽었습니다')], body, foot: answerFoot() + notice });
+        const readsOf = tipN === 'removed' ? [toolK('A', 'book-open-text', '41–42쪽 읽음', 'A 자료의 41–42쪽 본문을 읽었습니다')] : [toolK('A', 'book-open-text', '41–42쪽 읽음', 'A 자료의 41–42쪽 본문을 읽었습니다'), toolK('B', 'book-open-text', '18:20–18:50 대본 읽음', 'B 자료의 18:20–18:50 대본을 읽었습니다')]; // every go chip below has its read
+        const inner = dateHead1() + askM(QM, { mats: tipN === 'removed' ? 2 : 3 }) + tutorMsg({ tools: readsOf, body, foot: answerFoot() + notice });
         return win(conv(inner, tipN === 'removed' ? { row: [SESS1[0], SESS1[2]], multi: true } : base, { tooltip: wrapTip('cite-none', WHY1[tipN]) }));
       }
       if (q1('unverified') === '1') {
@@ -4823,7 +4824,6 @@
       ${navRow({ label: t1.A, ic: 'file-text', children: true, open: true, muted: true })}${multi()}${sessionRow({ title: '신호를 끄는 반응이 없으면 배율이 끝없이 커지나요?', at: '오늘 오전 8:50' }, { indent: 1 })}
       ${navRow({ label: t1.B, ic: 'clapperboard', children: true, open: true, muted: true })}${multi()}
       ${navRow({ label: t1.C, ic: 'file-text', children: true, open: true, muted: true })}${multi()}
-      ${navRow({ label: 'G Protein–Coupled Receptor Dynamics in Live Cells', ic: 'file-text', children: true, open: true, muted: true })}${sessionRow({ title: '초록을 한국어로 정리해 주세요', at: '어제 오후 4:52' }, { indent: 1 })}
     </div>`;
   };
 
@@ -4843,7 +4843,7 @@
       <div class="msep"></div>
       ${mi('오려두기', { shortcut: '⌘X', disabled: true })}${mi('복사하기', { shortcut: '⌘C', disabled: true })}${mi('붙여넣기', { shortcut: '⌘V', disabled: true })}${mi('모두 선택', { shortcut: '⌘A', disabled: true })}
       <div class="msep"></div>
-      ${mi('찾기', { shortcut: '⌘F', disabled: true })}${mi('다음 찾기', { shortcut: '⌘G', disabled: true })}${mi('이전 찾기', { shortcut: '⇧⌘G', disabled: true })}${mi('선택한 글로 찾기', { shortcut: '⌘E', disabled: true })}
+      ${mi('찾기', { shortcut: '⌘F' })}${mi('다음 찾기', { shortcut: '⌘G', disabled: true })}${mi('이전 찾기', { shortcut: '⇧⌘G', disabled: true })}${mi('선택한 글로 찾기', { shortcut: '⌘E', disabled: true })}
       <div class="msep"></div>
       ${mi(audio ? '지금 문장 붙이기' : '지금 화면 붙이기', { shortcut: '⇧⌘A', active: true })}${mi('영역 붙이기', { shortcut: '⌥⌘A', disabled: true })}
     </div>

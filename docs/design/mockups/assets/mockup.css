@@ -4770,3 +4770,201 @@ h2,
 .match-list.tracks .match-row {
   grid-template-columns: 92px minmax(0, 1fr); /* local: "18:14 · 한국어" is about 84 wide */
 }
+
+/* ── M8b: the audio reader's stage, the tutor beside video and audio, the still frame, the library's audio row ───────────── */
+/* The audio stage: the theme's content ground (no picture to surround), a centred column of tile · title · the current line.
+   The line's size follows the stage's height: clamp(17px, height × 3.6%, 28px) (spec 5.2, a starting point for the critique). */
+.audio-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--bg-content);
+  container-type: size;
+}
+.audio-stage.is-short {
+  flex: none;
+  height: 260px; /* local: spec 5.2 — below 280 the tile goes; drawn at 260 */
+}
+.audio-col {
+  width: min(640px, 80%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+.audio-tile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 72px; /* local: spec 5.2 */
+  height: 72px;
+  border-radius: var(--radius-lg);
+  background: var(--fill-hover);
+  color: var(--text-secondary);
+}
+.audio-tile .icon {
+  width: 32px;
+  height: 32px;
+  stroke-width: 1.25;
+}
+.audio-title {
+  margin-top: var(--space-16);
+  max-width: 100%;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font: var(--type-title2); /* user text: no text-wrap */
+  color: var(--text-primary);
+}
+.audio-stage.is-short .audio-title {
+  margin-top: 0;
+}
+.audio-lines {
+  margin-top: var(--space-24);
+  width: 100%;
+  /* The line's place is three lines high whenever the item has a track, so the tile and the title do not move (spec 5.2). */
+  min-height: calc(var(--line-size) * 1.45 * 3);
+  --line-size: clamp(17px, 3.6cqh, 28px); /* local: spec 5.2 */
+}
+.audio-lines.is-none {
+  display: none;
+}
+.audio-line {
+  font: 500 var(--line-size) / 1.45 var(--font-ui); /* local: spec 5.2 — medium 500 */
+  color: var(--text-primary);
+  word-break: keep-all;
+}
+.audio-stage.is-focus::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+.audio-stage.is-opening .audio-tile {
+  opacity: 0.6;
+}
+/* An audio that cannot be played: the notice on the content ground (the tile is volume-off). */
+.audio-stage .codec-notice .glyph {
+  color: var(--text-secondary);
+}
+
+/* The reader toolbar's right end: 자막 ▾, a separator, the right panel's toggle. */
+.reader-toolbar .inspector-toggle {
+  margin-left: 0;
+}
+
+/* A tooltip that wraps (the long reasons of a citation chip that cannot be checked). */
+.tooltip.is-wrap {
+  display: block;
+  height: auto;
+  max-width: 300px; /* local: inside a 320 panel */
+  padding: var(--space-4) var(--space-8);
+  white-space: normal;
+}
+
+/* "확인 중": a time mark whose answer has not ended yet — neutral, no warning colour, not pressable (J41). */
+.cite.is-checking {
+  background: var(--fill-hover);
+  color: var(--text-secondary);
+  font-weight: var(--weight-regular);
+}
+[data-msg='bubble'] .tu-msg.tutor .body .cite.is-checking {
+  background-color: var(--bg-content);
+}
+.cite .num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* The still frame: the composer's button, the chip over the field, and the picture in the user's bubble. */
+.attach.frame-chip {
+  gap: var(--space-8);
+  padding-left: var(--space-4);
+}
+.attach.frame-chip .thumb-frame {
+  flex: none;
+  width: 40px; /* local: spec 9.8 — 40 × 24 */
+  height: 24px;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--video-stage);
+}
+.attach.frame-chip .thumb-frame > svg,
+.bubble-frame > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.attach.frame-chip.is-hover {
+  background: var(--fill-pressed);
+}
+.tu-composer .attach-frame.is-disabled {
+  opacity: 0.45;
+}
+.tu-composer .foot .attach-frame {
+  margin-right: var(--space-4);
+}
+.tu-frame-fail {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  margin: 0 var(--space-16) var(--space-8);
+  color: var(--text-secondary);
+  font: var(--type-footnote);
+}
+.bubble-frame-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-6);
+  margin-bottom: var(--space-8);
+}
+.bubble-frame {
+  width: 160px; /* local: spec 9.8 — at most 160 × 90 */
+  height: 90px;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--video-stage);
+}
+.tu-scope-list dd .unsent {
+  color: var(--text-secondary);
+}
+
+/* The library's audio row and panel head share the item kinds' look; nothing else is new there. */
+.tu-line .l-text {
+  text-wrap: pretty;
+}
+/* A refused read ("범위 밖 요청을 거절함", T1a's chip): the warning colour; and "— 보내지 못함" in the frame's list row. */
+.tool.is-refused,
+.tool.is-refused .icon {
+  color: var(--warning-text);
+}
+/* The unplayable-audio notice stands on the content ground, not the always-dark stage: screen tokens instead of the fixed light-on-dark colours. */
+.audio-stage .codec-notice {
+  color: var(--text-primary);
+}
+.audio-stage .codec-notice .glyph {
+  width: 72px; /* local: the same tile as the stage's */
+  height: 72px;
+  border-radius: var(--radius-lg);
+  background: var(--fill-hover);
+  color: var(--text-secondary);
+}
+.audio-stage .codec-notice h2 {
+  color: var(--text-primary);
+}
+.audio-stage .codec-notice p,
+.audio-stage .codec-notice .file {
+  color: var(--text-secondary);
+}
+.audio-stage .codec-notice .btn {
+  background: var(--bg-control, var(--fill-hover));
+  color: var(--text-primary);
+}
+.audio-stage .codec-notice .btn .icon {
+  color: var(--text-secondary);
+}

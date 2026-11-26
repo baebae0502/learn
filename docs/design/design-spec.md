@@ -446,7 +446,7 @@
 
 이 표는 목업의 `data-ms` 태그와 **같은 목록**이다. 렌더 스크립트가 모든 대화형 요소(버튼, 필드, 탭, 행, 칩, 메뉴 항목, 컨트롤 …)가 태그 안에 있는지 검사하고(`report.json`의 `milestones.missing`, 현재 0건), 태그 목록을 `docs/design/renders/milestones.txt`에 쓴다. `?ms=1`로 열면 같은 태그가 점선 테두리와 배지로 보인다. 공통 셸: M3 사이드바 토글·⌘K 실행기·통합 도구 막대 제목, M7 탭 줄(M3–M6은 탭 하나라 탭 줄 없음).
 
-### 10.1 라이브러리 — `library.html` (`?state=none|multi|noresults|loading|empty-collection|trash|duplicates|edited`, M7a: `?columns=progress`; M7c는 `&m=7c`와 함께 `?search=scope-states|scope-menu`(`&indexing=1`), `?scope=fulltext&q=형광`, `?matches=3|many|loading|indexing|empty|locked|truncated|truncated-none`(many는 `&scroll=end`), `?panel=image|image-large|pdf-indexing|pdf-failed`, `?state=noresults&scope=fulltext`(`&indexing=1` | `&onechar=1`); M8a는 `&m=8a`와 함께 `?panel=video-subs|video-subs-many`, `?matches=time|time2|time-many`(`&scroll=end`), `?search=scope-menu`, `?state=noresults&scope=fulltext`, `?state=drop`, `?toast=unpaired`)
+### 10.1 라이브러리 — `library.html` (`?state=none|multi|noresults|loading|empty-collection|trash|duplicates|edited`, M7a: `?columns=progress`; M7c는 `&m=7c`와 함께 `?search=scope-states|scope-menu`(`&indexing=1`), `?scope=fulltext&q=형광`, `?matches=3|many|loading|indexing|empty|locked|truncated|truncated-none`(many는 `&scroll=end`), `?panel=image|image-large|pdf-indexing|pdf-failed`, `?state=noresults&scope=fulltext`(`&indexing=1` | `&onechar=1`); M8a는 `&m=8a`와 함께 `?panel=video-subs|video-subs-many`, `?matches=time|time2|time-many`(`&scroll=end`), `?search=scope-menu`, `?state=noresults&scope=fulltext`, `?state=drop`, `?toast=unpaired`; M8b: `?m=8b`와 함께 `&row=audio`, `&panel=audio`, `&matches=time-audio`, `&state=drop`, `&toast=unpaired|unsupported`, `&sidebar=sessions-audio`)
 | 요소 | 마일스톤 |
 |---|---|
 | 창(숨긴 제목 막대, 신호등, 비브런시, 테마, 밀도, 패널 크기 조절·기억), 사이드바 토글, ⌘K 실행기, 가져오기 단추·메뉴 | M3 |
@@ -476,7 +476,7 @@
 | 이미지 항목 패널(`?panel=image`): 머리 맨 위 미리보기(패널 내용 폭, 높이 min(160, 폭 ÷ 비율), 그림 전체가 보이게, 바탕 `--bg-sunken`, 체크무늬 없음, 끌 수 없음), 종류 줄 "이미지 · 4032 × 3024"(크기를 모르면 "이미지"). 5,000만 화소를 넘는 그림과 그릴 수 없는 그림은 아이콘 칸(`?panel=image-large`, `image` / `image-off`). 여러 개 선택 · 휴지통 보기에는 미리보기가 없다 | M7c |
 | 읽기 절의 이미지(그림이 한 번 보이면 막대 없이 "✓ 완료" + footnote 2차색 "열어 봄 · 어제" — 완료는 body 13, M7c R55) | M7c |
 
-### 10.2 첫 실행·드롭 — `library-empty.html` (`?state=drop`; M7c: `?m=7c`(지원 형식 줄), `?m=7c&w=1024`, `?m=7c&state=drop`)
+### 10.2 첫 실행·드롭 — `library-empty.html` (`?state=drop`; M7c: `?m=7c`(지원 형식 줄), `?m=7c&w=1024`, `?m=7c&state=drop`; M8b: `?m=8b`(오디오가 든 형식 줄·첫 줄), `?m=8b&w=1024`)
 | 요소 | 마일스톤 |
 |---|---|
 | 통합 도구 막대 제목(탭 하나), 빈 라이브러리 안내(설명, 가져오기 두 단추, 단축키 힌트, 지원 형식), 드롭 오버레이(⌥ 외부 연결 전환, 파일 수·종류) | M3 |
@@ -507,7 +507,7 @@
 | (`m=7a`) 상태: 암호로 보호된 PDF(암호 입력란, 틀리면 "암호가 맞지 않습니다."), 열기 실패, 원본 없음, 휴지통, 여는 중 — 창 도구 막대가 이미 제목을 보이므로 리더 도구 막대(여는 중에는 비활성으로 남김)와 인스펙터를 그리지 않는다(여는 중은 예외: 인스펙터가 자리를 지키고 번역 절이 비활성으로 보인다, M7b R39) | M7a |
 | (`m=7a`) 좁은 창: 1024(사이드바 240 + 리더 464 + 항목 패널 320, 리더 최소 440이라 펼침), 960(항목 패널 접힘) | M7a |
 
-### 10.4 동영상 리더 — `reader-video.html` (`?state=nosubs|nomatch`; M8a는 `&m=8a`와 함께 ① `?play=paused`, `?hover=1|far`, `?drag=1`, `?speed=1.25`, `?muted=1`, `?sub=two`, `?track=en`, `?tip=play|captions`, ② `?menu=subtitles|speed`(`&tracks=0`), ③ `?state=match|nomatch|nosubs`, `?follow=off`, `?cursor=1`, `?cue=long`, ④ `?drop=subs`, `?toast=attached|attach-failed|removed`, ⑤ `?full=1`(`&idle=1`), ⑥ `?w=1024|960`(`&volume=hover`), `?state=unplayable&w=1024`, `?state=opening`)
+### 10.4 동영상 리더 — `reader-video.html` (`?state=nosubs|nomatch`; M8a는 `&m=8a`와 함께 ① `?play=paused`, `?hover=1|far`, `?drag=1`, `?speed=1.25`, `?muted=1`, `?sub=two`, `?track=en`, `?tip=play|captions`, ② `?menu=subtitles|speed`(`&tracks=0`), ③ `?state=match|nomatch|nosubs`, `?follow=off`, `?cursor=1`, `?cue=long`, ④ `?drop=subs`, `?toast=attached|attach-failed|removed`, ⑤ `?full=1`(`&idle=1`), ⑥ `?w=1024|960`(`&volume=hover`), `?state=unplayable&w=1024`, `?state=opening`; M8b는 `&m=8b`와 함께 ① `&media=audio`(+ `&sub=two`, `&cue=long&at=18:29`, `&play=paused`, `&captions=off`, `&state=nosubs|opening|unplayable`, `&tip=captions`, `&short=1`, `&menu=subtitles|speed`, `&w=1024|960`), ② `&tutor=1`(`&media=video|audio`, `&w=1060|1024|960`, `&w=960&open=tutor`, `&mode=info`, `&nav=sessions`, `&step=consent|agents`, `&empty=subs|nosubs`, `&notice=nosubs`, `&full=1`), ③ `&tutor=1&state=conv`(`&chip=reading|failed`, `&cite=checking|none&tip=unread|outside`, `&unverified=1`, `&reground=1`, `&jumped=1`, `&refused=1`), ④ `&tutor=1&frame=button|tip-opening|tip-streaming|chip|chip-tip|failed|bubble|sent|sent-list|sent-unsupported`, `&sent=list`)
 | 요소 | 마일스톤 |
 |---|---|
 | 재생 컨트롤(재생, ±10초, 시간, 스크러버+버퍼, 속도, 자막 토글, 음량, 전체 화면), 자막 오버레이, 자막 메뉴, 대본 칸, 대본 검색, 대본 목록(현재 큐 강조), 현재 위치 따라가기, 위치 기억 | M8 |
@@ -565,7 +565,7 @@
 ### 10.8 컴포넌트·토큰 보드 — `components.html?part=1|2|3|4|5`
 상태 완비 확인용(구현 화면 아님, 마일스톤 없음). 1부 버튼·입력·메뉴·목록 행(키보드 커서 포함)·칩·토스트, 2부 토큰, 3부 탭·실행기·세그먼트·선택 컨트롤·칩·스크러버·썸네일 상태, 4부 튜터(인용 칩(패널 면과 말풍선 안)·도구 칩·보낸 범위 줄·제안 카드·입력창), 5부 튜터 목록(라디오·에이전트 행·세션 행·에이전트 메뉴·에이전트 단추) — 튜터 목업. M3에서 컴포넌트 단위 시각 테스트의 기준.
 
-### 10.9 튜터 — `tutor.html` (튜터 목업, 소유자 결정 2026-10-27 (1·2·4·5·6; 3 잠정) — `?state=1…10`, 결정 변형과 쿼리는 파일 머리 주석과 `mockups/tutor-decisions.md`; T1a 갱신(2026-11-12 소유자 승인 "목업 네 추천대로 승인함", 에이전트 Claude Code 하나): `?state=3&agents=list|blocked|searching|none`(+`&states=all` 다섯 상태 한 화면, `searching&rows=1` 다시 찾는 중), `?state=8&fail=offline|login|agent|notready|start|exited|lockdown|interrupted|busy|stopped`, `?state=5&scrolled=1`, `?state=6&reground=1`, `?state=4&text=empty|locked`(+`failed|large`), `?state=4&attach=multipage`, `?state=9&menu=session`, `?state=10&fold=collapsed|shrunk|open|960`(T1a 숫자 1060·1000·960), `?backend=fake`, `?view=library`는 T1a 아님(J1))
+### 10.9 튜터 — `tutor.html` (튜터 목업, 소유자 결정 2026-10-27 (1·2·4·5·6; 3 잠정) — `?state=1…10`, 결정 변형과 쿼리는 파일 머리 주석과 `mockups/tutor-decisions.md`; T1a 갱신(2026-11-12 소유자 승인 "목업 네 추천대로 승인함", 에이전트 Claude Code 하나): `?state=3&agents=list|blocked|searching|none`(+`&states=all` 다섯 상태 한 화면, `searching&rows=1` 다시 찾는 중), `?state=8&fail=offline|login|agent|notready|start|exited|lockdown|interrupted|busy|stopped`, `?state=5&scrolled=1`, `?state=6&reground=1`, `?state=4&text=empty|locked`(+`failed|large`), `?state=4&attach=multipage`, `?state=9&menu=session`, `?state=10&fold=collapsed|shrunk|open|960`(T1a 숫자 1060·1000·960), `?backend=fake`, `?view=library`는 T1a 아님(J1); M8b: `?m=8b&state=2`(동의 카드의 바뀐 문구, `&width=320`), `?m=8b&state=5`(PDF 보낸 범위 줄 회귀) — 시간 리더 옆 튜터는 10.4의 `&tutor=1`)
 | 요소 | 마일스톤 |
 |---|---|
 | 인스펙터 모드 전환 [정보 \| 튜터], 오른쪽 패널 보기·가리기, 새 세션, 첫 사용 동의(패널 카드)·튜터 꺼짐, 에이전트 고르기(Claude Code 행의 다섯 상태 — 준비됨·연결 도구 필요·로그인 필요·지원하지 않는 버전·설치 안 됨, 설치 명령 복사·Learn 전용 로그인 명령 복사, 다시 확인, 다시 찾기, 시작, 찾는 중과 다시 찾는 중의 비활성 행), 가짜 에이전트(고르기 행·띠·입력창 단추, 개발·데모 빌드), 빈 세션, 본문 없는 PDF 안내 줄 | T1a |

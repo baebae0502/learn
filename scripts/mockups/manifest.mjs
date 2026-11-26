@@ -460,11 +460,12 @@ export const VARIANTS = [
     // ⑨ reader-video.html (`m=t1b&tutor=1&marks=…`): the transcript's marked range.
     ...['1440', '1024', '960'].flatMap((w) => {
       const ex = w === '1440' ? {} : { w, ...(w === '960' ? { open: 'tutor' } : {}) };
+      const exBar = w === '1440' ? {} : { w }; // the bar shows with the tutor consented even when the slot is folded (spec 3.4)
       const sfx = w === '1440' ? '' : `-w${w}`;
       const at = w === '1440' ? '' : ` · 창 ${w}`;
       return [
-        ['reader-video', { m: 't1b', tutor: '1', marks: 'range', ...ex }, `t1b-video-range${sfx}`, `⑨ 대본 칸의 표시 범위 · 막대의 "문장 3개 붙이기"${at}`],
-        ['reader-video', { m: 't1b', tutor: '1', marks: 'disabled', state: 'nosubs', ...ex }, `t1b-video-disabled${sfx}`, `⑨ 막대 비활성 · 자막이 없습니다${at}`],
+        ['reader-video', { m: 't1b', tutor: '1', marks: 'range', ...exBar }, `t1b-video-range${sfx}`, `⑨ 대본 칸의 표시 범위 · 막대의 "문장 3개 붙이기"${at}`],
+        ['reader-video', { m: 't1b', tutor: '1', marks: 'disabled', state: 'nosubs', ...exBar }, `t1b-video-disabled${sfx}`, `⑨ 막대 비활성 · 자막이 없습니다${at}`],
         ...(w === '1440' ? [] : [['reader-video', { m: 't1b', tutor: '1', media: 'audio', menu: 'edit', ...ex }, `t1b-audio-menu-edit${sfx}`, `⑨ 오디오 · 편집 메뉴의 "지금 문장 붙이기"${at}`]]),
       ];
     }),

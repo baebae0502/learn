@@ -127,11 +127,16 @@ window.Mockup = (() => {
     }
     for (const tip of document.querySelectorAll('.tooltip[data-anchor]')) {
       const anchor = document.getElementById(tip.dataset.anchor);
-      if (!anchor) continue;
+      if (!anchor) {
+        if (params.get('m') === 't1b') tip.remove(); // a tooltip whose target is not drawn is not drawn either
+        continue;
+      }
       const r = anchor.getBoundingClientRect();
-      const host = tip.offsetParent.getBoundingClientRect();
+      const hostEl = tip.offsetParent;
+      const host = hostEl.getBoundingClientRect();
       const w = tip.offsetWidth;
-      const gut = tip.classList.contains('is-wrap') ? 16 : 4; // a wrapping tooltip stays inside the panel's 16 gutter
+      // T1b: inside the tutor panel a tooltip keeps the panel's 16 px margin; elsewhere 8 px from the window's edge.
+      const gut = tip.classList.contains('is-wrap') ? 16 : params.get('m') === 't1b' ? (hostEl.classList.contains('inspector') ? 16 : 8) : 4; // a wrapping tooltip stays inside the panel's 16 gutter
       const left = Math.max(gut, Math.min(r.left + r.width / 2 - w / 2 - host.left, host.width - w - gut));
       // data-place="above": a target at the window's bottom (the composer's chip) — open 6 px over it instead.
       tip.style.top = `${Math.round(tip.dataset.place === 'above' ? r.top - host.top - tip.offsetHeight - 6 : r.bottom - host.top + 6)}px`;
@@ -322,6 +327,35 @@ window.Mockup = (() => {
     }
   }
 
+
+  /**
+   * T1b paragraph highlight (spec 7.7): the fill follows each line rect; the 2 px bar is one per contiguous block per column, in the
+   * margin 6 px left of the column's text start (the attach mark's grammar, design-spec 2.6) — never one bar per line.
+   */
+  function paraBars() {
+    for (const hl of document.querySelectorAll('.cite-para')) {
+      const page = hl.closest('.pdf-page');
+      if (!page) continue;
+      const pr = page.getBoundingClientRect();
+      const k = pr.width / page.offsetWidth || 1;
+      const rects = [...hl.getClientRects()].filter((r) => r.width > 2);
+      const cols = [];
+      for (const r of rects) {
+        const c = cols.find((g) => Math.abs(g.mid - (r.left + r.right) / 2) < (pr.width * 0.18));
+        if (c) { c.left = Math.min(c.left, r.left); c.top = Math.min(c.top, r.top); c.bottom = Math.max(c.bottom, r.bottom); }
+        else cols.push({ mid: (r.left + r.right) / 2, left: r.left, top: r.top, bottom: r.bottom });
+      }
+      for (const c of cols) {
+        const bar = document.createElement('span');
+        bar.className = `para-bar ${hl.classList.contains('is-fading') ? 'is-fading' : ''}`;
+        bar.style.left = `${(c.left - pr.left) / k - 8}px`;
+        bar.style.top = `${(c.top - pr.top) / k + 2}px`;
+        bar.style.height = `${(c.bottom - c.top) / k - 4}px`;
+        page.appendChild(bar);
+      }
+    }
+  }
+
   async function mount(html) {
     document.body.innerHTML = html;
     await document.fonts.ready;
@@ -329,6 +363,7 @@ window.Mockup = (() => {
     scrollLists();
     scrollInto();
     placeMenus();
+    paraBars();
     milestones();
     copyLint();
     root.dataset.ready = '1';

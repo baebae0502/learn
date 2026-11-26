@@ -5077,9 +5077,6 @@ h2,
   padding-right: var(--space-8);
   background: transparent;
 }
-.mat-chip.is-gone .t {
-  color: var(--text-secondary);
-}
 .mat-chip.is-pending {
   box-shadow: inset 0 0 0 1px var(--border);
 }
@@ -5096,13 +5093,13 @@ h2,
   flex-wrap: wrap;
   align-content: flex-start;
   gap: var(--space-4);
-  max-height: 74px; /* local: spec 3.7 — 3 × 22 + 2 × 4 */
+  max-height: 100px; /* local: spec 3.7 — 4 × 22 + 3 × 4 (critique round 1: the five-passage basket shows whole at 380) */
   overflow-y: auto;
   scrollbar-width: none;
 }
 .passage-chips.is-scrolls {
-  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 6px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 6px), transparent);
 }
 .passage-chips-wrap .sb {
   position: absolute;
@@ -5354,15 +5351,24 @@ h2,
 }
 
 /* The paragraph a pressed chip points to (spec 7.7): a wash and a 2 px bar on each line block; fading for 300 ms. */
+/* The fill follows each line rect; the bar is one per block per column (`.para-bar`, placed by mockup.js, spec 7.7). */
 .pdf-page .cite-para {
   background: var(--accent-soft);
-  box-shadow: inset 2px 0 0 var(--accent);
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
 }
+
 .pdf-page .cite-para.is-fading {
   background: color-mix(in oklch, var(--accent-soft) 40%, transparent);
-  box-shadow: inset 2px 0 0 color-mix(in oklch, var(--accent) 40%, transparent);
+}
+.pdf-page .para-bar {
+  position: absolute;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--pg-attach-bar);
+}
+.pdf-page .para-bar.is-fading {
+  opacity: 0.4;
 }
 .pdf-page.cite-page.is-fallback {
   box-shadow: 0 0 0 1.5px var(--accent), var(--shadow-page); /* local: spec 4.5 / 7.7 — the 1.5 px region ring */
@@ -5503,4 +5509,43 @@ h2,
   border-radius: var(--radius-sm);
   background: var(--accent);
   color: var(--text-on-accent);
+}
+
+/* Critique round 1. */
+.materials-row.is-narrow .mat-chip .t {
+  max-width: 8em; /* local: spec 5.4 — below 380 a title stops at 8 characters; the tooltip has the whole title */
+}
+.passage-q {
+  gap: var(--space-4);
+}
+.bubble-passage .bp-main {
+  gap: var(--space-4);
+}
+.passage-q .field .value.is-tail {
+  display: flex;
+  justify-content: flex-end;
+  text-overflow: clip;
+}
+.passage-q .field .caret {
+  flex: none;
+  margin-left: 1px;
+}
+.passage-q .field .pq-count,
+.passage-q .field .pq-count.is-near {
+  color: var(--text-secondary);
+}
+.tu-msg.user .bubble .passage-more {
+  margin-left: calc(var(--space-8) * -1);
+}
+.region-cursor {
+  position: absolute;
+  z-index: 6;
+  width: 20px;
+  height: 20px;
+  color: var(--text-primary);
+  filter: drop-shadow(0 0 1px var(--bg-content));
+}
+.region-cursor .icon {
+  width: 20px;
+  height: 20px;
 }

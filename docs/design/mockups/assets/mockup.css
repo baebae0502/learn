@@ -4801,7 +4801,7 @@ h2,
   place-items: center;
   width: 72px; /* local: spec 5.2 */
   height: 72px;
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-xl); /* the notice tiles' family (56/12), drawn at 72 for the live stage */
   background: var(--fill-hover);
   color: var(--text-secondary);
 }
@@ -4826,9 +4826,10 @@ h2,
 .audio-lines {
   margin-top: var(--space-24);
   width: 100%;
-  /* The line's place is three lines high whenever the item has a track, so the tile and the title do not move (spec 5.2). */
-  min-height: calc(var(--line-size) * 1.45 * 3);
-  --line-size: clamp(17px, 3.6cqh, 28px); /* local: spec 5.2 */
+  /* The line's place is three lines high whenever the item has a track, so the tile and the title do not move (spec 5.2). A fourth
+     line grows downward out of the slot into the free stage; the column's height is the slot's, so nothing above it moves. */
+  height: calc(var(--line-size) * 1.45 * 3);
+  --line-size: clamp(20px, 3.6cqh, 28px); /* local: spec 5.2 — floor 20 so the line outranks the 17/600 title */
 }
 .audio-lines.is-none {
   display: none;
@@ -4943,15 +4944,13 @@ h2,
 .tool.is-refused .icon {
   color: var(--warning-text);
 }
-/* The unplayable-audio notice stands on the content ground, not the always-dark stage: screen tokens instead of the fixed light-on-dark colours. */
+/* The unplayable-audio notice stands on the content ground, not the always-dark stage: screen tokens, the 56/12 neutral notice tile, the standard secondary button. */
 .audio-stage .codec-notice {
   color: var(--text-primary);
 }
 .audio-stage .codec-notice .glyph {
-  width: 72px; /* local: the same tile as the stage's */
-  height: 72px;
-  border-radius: var(--radius-lg);
-  background: var(--fill-hover);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-e0);
   color: var(--text-secondary);
 }
 .audio-stage .codec-notice h2 {
@@ -4962,9 +4961,35 @@ h2,
   color: var(--text-secondary);
 }
 .audio-stage .codec-notice .btn {
-  background: var(--bg-control, var(--fill-hover));
+  background: var(--bg-control);
+  box-shadow: var(--shadow-e0);
   color: var(--text-primary);
 }
 .audio-stage .codec-notice .btn .icon {
   color: var(--text-secondary);
+}
+/* Fix round 1 */
+.tooltip.is-wrap {
+  max-width: min(300px, calc(var(--tutor-w, 380px) - 32px)); /* local: inside the conversation column (panel minus its two 16 gutters) */
+  text-wrap: balance;
+}
+.attach.frame-chip {
+  padding-left: 0;
+  gap: var(--space-6);
+}
+.attach.frame-chip .thumb-frame {
+  width: 32px; /* local: 16:9 at 18 high, inset 2 in the 22 chip */
+  height: 18px;
+  margin-left: 2px;
+}
+.toast .t-fail.is-wrap {
+  flex-wrap: wrap;
+  column-gap: var(--space-8);
+}
+.toast .t-fail.is-wrap .n {
+  flex: none;
+  max-width: 100%;
+}
+.toast .t-fail.is-wrap .c {
+  flex: 0 1 auto;
 }

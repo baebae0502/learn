@@ -143,6 +143,8 @@ window.MockupData = (() => {
     '18:29',
     '교과서 42쪽 그림 6-4를 같이 보시면 단계마다 화살표가 굵어지는데요, 이건 수용체 하나가 G 단백질 수백 개를 켜고, 그 하나하나가 다시 효소를 수백 개씩 켜기 때문에 생기는 차이라고 생각하시면 됩니다.',
   ];
+  // The audio reader's three-line version of the same cue (the gate scene `&cue=long`; the four-line one is `&cue=longer`).
+  const cueLong3 = '교과서 42쪽 그림 6-4를 같이 보시면 단계마다 화살표가 굵어지는데요, 이건 수용체 하나가 G 단백질 수백 개를 켜기 때문입니다.';
   // 18:14 and 18:20 are on screen together (the two-line subtitle): the English 18:14 cue runs to 18:26 as well.
   const cuesEn = [
     ['17:02', 'So, let me show you what happens once the receptor is activated.'],
@@ -224,7 +226,7 @@ window.MockupData = (() => {
         { title: '18:20 근처에서 말한 ‘수백 배’가 무슨 뜻인가요?', at: '오전 8:50' },
       ] },
       { group: '어제', rows: [{ title: '칼슘 펌프 설명을 세 줄로 요약해 주세요', at: '오후 9:12' }] },
-      { group: '지난 7일', rows: [{ title: 'IP₃는 어느 부분에서 나오나요?', at: '10월 22일' }] },
+      { group: '2026. 11. 19.', rows: [{ title: 'IP₃는 어느 부분에서 나오나요?', at: '10월 22일' }] },
     ],
     audio: [
       { group: '오늘', rows: [
@@ -232,7 +234,7 @@ window.MockupData = (() => {
         { title: '세포막의 수용체는 어디서 나오나요?', at: '오전 8:50' },
       ] },
       { group: '어제', rows: [{ title: '칼슘 펌프 설명을 세 줄로 요약해 주세요', at: '오후 9:12' }] },
-      { group: '지난 7일', rows: [{ title: 'IP₃는 어느 부분에서 나오나요?', at: '10월 22일' }] },
+      { group: '2026. 11. 19.', rows: [{ title: 'IP₃는 어느 부분에서 나오나요?', at: '10월 22일' }] },
     ],
   };
 
@@ -410,5 +412,5 @@ window.MockupData = (() => {
   ];
   const matchPages = [12, 14, 15, 21, 22, 27, 28, 30, 31, 33, 35, 36, 38, 40, 41, 44, 47, 49, 52, 55];
 
-  return { imageRows, imageItem, snippets, matchPages, tags, plainTags, dimTags, collections, items, selectedItem, outline, cues, cues8a, cues8b, audio8b, timeSessions, cueLong, cuesEn, timeMany, timeTwoTracks, memos, tutor, trash, duplicates, edited };
+  return { imageRows, imageItem, snippets, matchPages, tags, plainTags, dimTags, collections, items, selectedItem, outline, cues, cues8a, cues8b, audio8b, timeSessions, cueLong, cueLong3, cuesEn, timeMany, timeTwoTracks, memos, tutor, trash, duplicates, edited };
 })();

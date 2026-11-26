@@ -19,7 +19,7 @@
  *                  M8b (with &m=8b — the audio reader and the tutor beside video and audio): &media=audio &tutor=1 &w=1060|1024|960 &open=tutor &mode=info &nav=sessions
  *                  &step=consent|agents &empty=subs|nosubs &notice=nosubs &state=conv &chip=reading|failed &cite=checking|none (&tip=unread|outside) &unverified=1 &reground=1
  *                  &jumped=1 &refused=1 &frame=button|tip-opening|tip-streaming|chip|chip-tip|failed|bubble|sent|sent-list|sent-unsupported &sent=list &short=1
- *   library        ?m=8b (M8b): &row=audio &panel=audio &matches=time-audio &state=drop &toast=unpaired|unsupported &sidebar=sessions-audio   library-empty ?m=8b (&w=1024)
+ *   library        ?m=8b (M8b): &row=audio &matches=time-audio &state=drop &toast=unpaired|unsupported &sidebar=sessions-audio   library-empty ?m=8b (&w=1024)
  *                  tutor ?m=8b&state=2|5 (the consent card's copy; the PDF's sent-scope line)
  *   library        ?m=8a (M8a): &panel=video-subs|video-subs-many &matches=time|time2|time-many (&scroll=end) &search=scope-menu
  *                  &state=noresults&scope=fulltext &state=drop &toast=unpaired
@@ -743,7 +743,7 @@
         ic: 'circle-alert',
         tone: 'c-danger',
         title: '파일 1개를 가져오지 못했습니다',
-        body: `${failRow('week05.srt', '자막\u00a0파일은 동영상이나\u00a0오디오에 붙입니다')}<span class="t-next">동영상이나\u00a0오디오 탭에 끌어\u00a0놓거나 자막 메뉴의 ‘자막\u00a0파일\u00a0추가…’\u2060로 붙이세요.</span>`,
+        body: `${failRow('week05.srt', '자막\u00a0파일은 동영상이나\u00a0오디오에 붙입니다', true)}<span class="t-next">동영상이나\u00a0오디오 탭에 끌어\u00a0놓거나 자막 메뉴의 ‘자막\u00a0파일\u00a0추가…’\u2060로 붙이세요.</span>`,
         action: closeBtn,
       })}</div>`;
     } else if (is8b && q('toast') === 'unsupported') {
@@ -751,7 +751,7 @@
         ic: 'circle-alert',
         tone: 'c-danger',
         title: '파일 1개를 가져오지 못했습니다',
-        body: `${failRow('interview.wma', '지원하지 않는 형식입니다')}<span class="t-next">지금은 PDF, 동영상(MP4\u00a0·\u00a0MOV\u00a0·\u00a0WebM), 오디오(MP3\u00a0·\u00a0M4A\u00a0·\u00a0AAC\u00a0·\u00a0WAV\u00a0·\u00a0OGG\u00a0·\u00a0FLAC), 이미지(PNG\u00a0·\u00a0JPEG\u00a0·\u00a0WebP\u00a0·\u00a0GIF\u00a0·\u00a0AVIF)를 가져올 수 있습니다.</span>`,
+        body: `${failRow('interview.wma', '지원하지 않는 형식입니다', true)}<span class="t-next">지금은 PDF, 동영상\u2060(MP4\u00a0·\u00a0MOV\u00a0·\u00a0WebM), 오디오\u2060(MP3\u00a0·\u00a0M4A\u00a0·\u00a0AAC\u00a0·\u00a0WAV\u00a0·\u00a0OGG\u00a0·\u00a0FLAC), 이미지\u2060(PNG\u00a0·\u00a0JPEG\u00a0·\u00a0WebP\u00a0·\u00a0GIF\u00a0·\u00a0AVIF)를 가져올 수 있습니다.</span>`,
         action: closeBtn,
       })}</div>`;
     } else if (is8a && q('toast') === 'unpaired') {
@@ -899,7 +899,7 @@
         </div>
         <div class="hints">
           <div class="row"><span>파일 가져오기</span>${kbd('⌘', 'O')}<span style="width:12px"></span><span>명령 팔레트</span>${kbd('⌘', 'K')}</div>
-          ${m8b ? `<div class="row formats" ${ms('M8b', '지원 형식 줄(PDF · 동영상 · 오디오 · 이미지)')}>PDF, MP4&nbsp;·&nbsp;MOV&nbsp;·&nbsp;WebM 동영상, MP3&nbsp;·&nbsp;M4A&nbsp;·&nbsp;AAC&nbsp;·&nbsp;WAV&nbsp;·&nbsp;OGG&nbsp;·&nbsp;FLAC 오디오, PNG&nbsp;·&nbsp;JPEG&nbsp;·&nbsp;WebP&nbsp;·&nbsp;GIF&nbsp;·&nbsp;AVIF 이미지를 지원합니다.</div>` : m7c ? `<div class="row formats" ${ms('M7c', '지원 형식 줄(PDF · 동영상 · 이미지)')}>PDF, MP4&nbsp;·&nbsp;MOV&nbsp;·&nbsp;WebM 동영상, PNG&nbsp;·&nbsp;JPEG&nbsp;·&nbsp;WebP&nbsp;·&nbsp;GIF&nbsp;·&nbsp;AVIF 이미지를 지원합니다.</div>` : '<div class="row">PDF와 MP4 · MOV · WebM 동영상을 지원합니다.</div>'}
+          ${m8b ? `<div class="row formats" ${ms('M8b', '지원 형식 줄(PDF · 동영상 · 오디오 · 이미지)')}>PDF, MP4&nbsp;·&nbsp;MOV&nbsp;·&nbsp;WebM&nbsp;동영상, MP3&nbsp;·&nbsp;M4A&nbsp;·&nbsp;AAC&nbsp;·&nbsp;WAV&nbsp;·&nbsp;OGG&nbsp;·&nbsp;FLAC&nbsp;오디오, PNG&nbsp;·&nbsp;JPEG&nbsp;·&nbsp;WebP&nbsp;·&nbsp;GIF&nbsp;·&nbsp;AVIF&nbsp;이미지를 지원합니다.</div>` : m7c ? `<div class="row formats" ${ms('M7c', '지원 형식 줄(PDF · 동영상 · 이미지)')}>PDF, MP4&nbsp;·&nbsp;MOV&nbsp;·&nbsp;WebM 동영상, PNG&nbsp;·&nbsp;JPEG&nbsp;·&nbsp;WebP&nbsp;·&nbsp;GIF&nbsp;·&nbsp;AVIF 이미지를 지원합니다.</div>` : '<div class="row">PDF와 MP4 · MOV · WebM 동영상을 지원합니다.</div>'}
         </div>
       </div>`;
     const win = M.windowShell({
@@ -1933,7 +1933,9 @@
       drop: q('drop') === 'subs',
       follow: q('follow') !== 'off',
       cursor: q('cursor') === '1',
-      long: q('cue') === 'long',
+      long: q('cue') === 'long' || q('cue') === 'longer',
+      longer: q('cue') === 'longer',
+      jumped: q('jumped') === '1',
       volume: q('volume'),
       tip: q('tip'),
       focus: q('focus'),
@@ -1968,7 +1970,7 @@
       : `<div class="reader-nav-head"><div class="nav-title" ${ms('M8a', '대본 머리')}>대본</div></div>`;
     if (o.b && nav === 'sessions') return `${head}${timeSessions8b(o)}`;
     if (o.st === 'unplayable') {
-      return `<div class="pane-empty top" ${ms('M8a', '표시할 대본 없음(재생 불가·원본 없음·열기 실패)')}>${icon(o.audio ? 'captions-off' : 'video-off')}<div class="pe-title">표시할 대본이 없습니다</div></div>`;
+      return `<div class="pane-empty top" ${ms('M8a', '표시할 대본 없음(재생 불가·원본 없음·열기 실패)')}>${icon(o.audio ? 'volume-off' : 'video-off')}<div class="pe-title">표시할 대본이 없습니다</div></div>`;
     }
     if (o.st === 'opening') {
       const ph = Array.from({ length: 7 }, () => `<div class="cue ph"><span class="ts"></span><span class="tx"></span></div>`).join('');
@@ -2040,7 +2042,7 @@
       (o.tip === 'play' ? tip('play-btn', o.paused ? '재생' : '일시정지', 'K · 스페이스', { place: 'above' }) : '') +
       // The reason takes the shortcut's place on one line (design-spec 6); the name is what pressing would do.
       (o.tip === 'captions' ? `<span class="tooltip" data-anchor="caps-btn" data-place="above" role="tooltip">자막 켜기<span class="why">자막 없음</span></span>` : '');
-    const buffered = sec === 0 ? (o.st === 'opening' ? 6 : 6) : Math.max(58, played + 8);
+    const buffered = sec < 120 ? 6 : Math.max(58, played + 8);
     return `<div class="video-controls ${dis}" ${ms('M8a', '재생 컨트롤(±10초·재생·시간·속도·자막·음량·전체 화면)')}>
       <div class="scrubber${sc}" role="slider" aria-label="재생 위치" aria-valuetext="${o.at} / ${o.total}">
         <div class="track"><span class="buffered" style="width:${buffered}%"></span><span class="played" style="width:${played}%"></span><span class="knob" style="left:${played}%"></span></div>
@@ -2076,7 +2078,7 @@
       const { list, active } = cueList8a(o);
       for (const i of active.slice(-3)) lines.push(list[i][1]);
     }
-    const slide = o.nosubs ? titleSlide() : lectureSlide();
+    const slide = o.nosubs || o.jumped ? titleSlide() : lectureSlide();
     const style = lift ? `style="--lift:${lift}px;--lb:${lb}px"` : '';
     const sub = lines.length ? `<div class="subtitle ${lift ? 'is-lifted' : ''}" ${style} ${ms('M8a', '자막 오버레이(영상 높이 × 3.1%, 줄 높이 1.45)')}>${lines.map((l) => `<div class="sub-line">${esc(l)}</div>`).join('')}</div>` : '';
     return `<div class="video-stage ${o.focus === 'stage' ? 'is-focus' : ''}" tabindex="0" aria-label="강의 04 · 세포 신호" ${extra}><div class="video-frame">${slide}${sub}</div></div>`;
@@ -2106,17 +2108,17 @@
     return `<div class="menu menu-narrow" data-anchor="speed-btn" data-place="above" style="width:112px" role="menu" aria-label="재생 속도" ${ms('M8a', '속도 메뉴(0.5× … 2×)')}>${rows.map((r) => mi(r, { check: r === '1.25×' })).join('')}</div>`;
   }
 
-  const dropSubs8a = () => `<div class="drop-overlay in-reader after-sidebar" role="dialog" aria-label="자막 놓기" ${ms('M8a', '영상 탭 끌어 놓기 오버레이')}>
+  const dropSubs8a = (noun = '동영상') => `<div class="drop-overlay in-reader after-sidebar" role="dialog" aria-label="자막 놓기" ${ms('M8a', '영상 탭 끌어 놓기 오버레이')}>
       <div class="frame"></div>
       <div class="drop-panel">
         <div class="glyph">${icon('captions', 'xl')}</div>
         <h1>자막으로 붙이기</h1>
-        <div class="files">SRT${NB}· VTT 파일을 이${NB}동영상에 붙입니다</div>
+        <div class="files">SRT${NB}· VTT 파일을 이${NB}${noun}에 붙입니다</div>
       </div>
     </div>`;
 
   /** A failure toast row (the app's `failureBody`): the file name, cut first when the row is too long, and its cause. */
-  const failRow = (name, cause) => `<span class="t-fail"><span class="n ellipsis">${esc(name)}</span><span class="c">${esc(cause)}</span></span>`;
+  const failRow = (name, cause, wrap = false) => `<span class="t-fail ${wrap ? 'is-wrap' : ''}"><span class="n ellipsis">${esc(name)}</span><span class="c">${esc(cause)}</span></span>`;
   const closeBtn = `<div class="icon-btn sm" title="닫기">${icon('x', 'sm')}</div>`;
 
   /** The reader's toasts. `at`: where the owner is asked to choose — over the controls' right side, or the stage's top right. */
@@ -2916,7 +2918,8 @@
   const sessionTitle = ({ item = false, renamed = null } = {}) =>
     `<div class="tu-title">${renamed ? `<span class="t ellipsis" title="${esc(renamed)}">${esc(renamed)}</span>` : ''}<span class="m">${item ? `${icon('file-text', 'sm')}<span class="ellipsis">${esc(T.item)}</span> · ` : ''}<span style="flex:none">${T.started}</span></span></div>`;
   /** The session's name under the head once the conversation is scrolled away from its title (mockup.js scrollToEnd). */
-  const sticky = () => `<div class="tu-sticky" hidden><span class="ellipsis">${esc(T.session)}</span></div>`;
+  let stickyText = null; // M8b: the time reader's session is named after its own first question
+  const sticky = () => `<div class="tu-sticky" hidden><span class="ellipsis">${esc(stickyText ?? T.session)}</span></div>`;
   const thread = (inner, { end = !tu.top } = {}) =>
     `${sticky()}<div class="tu-scroll ${end ? 'to-end' : ''}" role="log" aria-label="대화" ${ms('T1a', '대화(메시지·스트리밍)')}>${inner}</div>`;
   /** The first exchange, finished. */
@@ -2960,7 +2963,7 @@
     const chips = [
       material ? `<div class="attach ctx" title="이 세션의 자료" ${tag ? ms('T1a', '세션의 자료 칩(라이브러리 보기)') : ''}>${icon('file-text', 'sm')}<span class="ellipsis">${esc(T.item)}</span></div>` : '',
       // M8b (spec 9.8): the still frame's chip — a 40 × 24 thumbnail, "지금 화면 · 18:20", × "화면 떼기".
-      frameChip ? `<div class="attach frame-chip ${frameChip.hover ? 'is-hover' : ''}" id="frame-chip" title="질문에 붙은 화면 · 18:20 — 질문과 함께 보냅니다" ${ms('M8b', '입력창의 화면 칩(썸네일 40×24 · 지금 화면 · 시각 · 화면 떼기)')}><span class="thumb-frame" aria-hidden="true">${lectureSlide()}</span><span class="ellipsis">지금&nbsp;화면 · 18:20</span><span class="x" title="화면 떼기">${icon('x', 'xs')}</span></div>` : '',
+      frameChip ? `<div class="attach frame-chip ${frameChip.hover ? 'is-hover' : ''}" id="frame-chip" title="질문에 붙은 화면 · 18:20 — 질문과 함께 보냅니다" ${ms('M8b', '입력창의 화면 칩(썸네일 32×18 · 지금 화면 · 시각 · 화면 떼기)')}><span class="thumb-frame" aria-hidden="true">${lectureSlide()}</span><span class="ellipsis">지금&nbsp;화면 · 18:20</span><span class="x" title="화면 떼기">${icon('x', 'xs')}</span></div>` : '',
       attach ? `<div class="attach ${attachHover ? 'is-hover' : ''}" id="attach-chip" title="질문에 붙은 구간 · 42쪽 — 질문과 함께 보냅니다">${icon('text-quote', 'sm')}<span class="ellipsis">42쪽 · ${esc(T.selection.text)}</span><span class="x" title="구간 떼기">${icon('x', 'xs')}</span></div>` : '',
     ].join('');
     const caret = focus ? '<span class="caret"></span>' : '';
@@ -3123,7 +3126,7 @@
   const consent8b = params.get('m') === '8b';
   const consentFacts = () => `<dl class="tu-facts">
       <dt>${icon('send')}</dt><dd><div class="f-title">보내는 것</div><div class="f-text">${consent8b ? '지금 질문, 질문에 붙인 구간이나 동영상&nbsp;화면, 이&nbsp;세션의 앞선 대화, 자료의 이름과 목차, 지금 보는 쪽이나 재생&nbsp;위치와 그때의 자막, 튜터가 이&nbsp;자료에서 찾아 읽은 쪽과 대본' : '지금 질문, 질문에 붙인 구간, 이&nbsp;세션의 앞선 대화, 자료의 이름과 목차, 지금 보는 쪽, 튜터가 이&nbsp;자료에서 찾아 읽은 쪽'}</div></dd>
-      <dt>${icon('eye-off')}</dt><dd><div class="f-title">보내지 않는 것</div><div class="f-text">${consent8b ? '다른&nbsp;자료와 라이브러리 전체는 보내지 않습니다. 동영상&nbsp;화면은 ‘지금&nbsp;화면 붙이기’를 누른 질문에만 보냅니다.' : '다른&nbsp;자료와 라이브러리 전체는 보내지 않습니다.'}</div></dd>
+      <dt>${icon('eye-off')}</dt><dd><div class="f-title">보내지 않는 것</div><div class="f-text">${consent8b ? '다른&nbsp;자료와 라이브러리 전체는 보내지 않습니다. 동영상&nbsp;화면은 ‘지금&nbsp;화면 붙이기’&#8288;를 누른 질문에만 보냅니다.' : '다른&nbsp;자료와 라이브러리 전체는 보내지 않습니다.'}</div></dd>
       <dt>${icon('shield-check')}</dt><dd><div class="f-title">에이전트의 도구</div><div class="f-text">파일·셸·웹 도구를 끄고, Learn이 허락한 이&nbsp;자료만 읽게 합니다.</div></dd>
       <dt>${icon('folder-cog')}</dt><dd><div class="f-title">Learn 전용 설정</div><div class="f-text">에이전트는 평소 설정과 따로, Learn 전용 설정&nbsp;폴더를 씁니다. 그래서 처음 한&nbsp;번 따로 로그인해야 합니다. 에이전트도 대화&nbsp;기록을 이&nbsp;폴더에 남깁니다.</div></dd>
       <dt>${icon('key-round')}</dt><dd><div class="f-title">로그인</div><div class="f-text">로그인 정보는 에이전트 프로그램이 직접 다룹니다. Learn은 이를 보거나 저장하지 않습니다.</div></dd>
@@ -3756,16 +3759,16 @@
     const lines = [];
     if (!o.nosubs && !o.captionsOff && !opening) {
       const { list, active } = cueList8a(o);
-      for (const i of active.slice(-3)) lines.push(list[i][1]);
+      for (const i of active.slice(-3)) lines.push(o.long && !o.longer && list[i][1] === D.cueLong[1] ? D.cueLong3 : list[i][1]);
     }
     const tile = short ? '' : `<div class="audio-tile" aria-hidden="true">${icon('audio-lines', 'xl')}</div>`;
-    const slot = o.nosubs ? '' : `<div class="audio-lines" data-testid="audio-line" aria-live="off" ${ms('M8b', '지금 줄(글 크기 = 무대 높이 × 3.6%, 17–28 · 자막 끔이어도 자리 그대로)')}>${lines.map((l) => `<div class="audio-line">${esc(l)}</div>`).join('')}</div>`;
-    return `<div class="audio-stage ${short ? 'is-short' : ''} ${opening ? 'is-opening' : ''} ${o.focus === 'stage' ? 'is-focus' : ''}" data-testid="audio-stage" tabindex="0" aria-label="${esc(title)}" aria-description="스페이스로 재생" ${opening ? 'aria-busy="true"' : ''} ${ms('M8b', '오디오 무대(타일 72 · 제목 · 지금 줄, 내용 바탕 · 누르면 재생/일시정지)')}>
+    const slot = o.nosubs ? '' : `<div class="audio-lines" data-testid="audio-line" aria-live="off" ${ms('M8b', '지금 줄(글 크기 = 무대 높이 × 3.6%, 20–28 · 자막 끔이어도 자리 그대로)')}>${lines.map((l) => `<div class="audio-line">${esc(l)}</div>`).join('')}</div>`;
+    return `<div class="audio-stage ${short ? 'is-short' : ''} ${opening ? 'is-opening' : ''} ${o.focus === 'stage' ? 'is-focus' : ''}" data-testid="audio-stage" tabindex="0" aria-label="${esc(title)}" aria-description="스페이스로 재생" ${opening ? 'aria-busy="true"' : ''} ${ms('M8b', '오디오 무대(타일 72(반경 12) · 제목 · 지금 줄, 내용 바탕 · 누르면 재생/일시정지)')}>
       <div class="audio-col">${tile}<div class="audio-title">${esc(title)}</div>${slot}</div>
     </div>`;
   }
   const audioUnplayable8b = () =>
-    `<div class="audio-stage"><div class="stage-center"><div class="codec-notice" role="status" ${ms('M8b', '오디오 재생 불가 안내(volume-off 타일, 내용 바탕)')}>
+    `<div class="audio-stage"><div class="stage-center"><div class="codec-notice" role="status" ${ms('M8b', '오디오 재생 불가 안내(안내 타일 56 · 12 volume-off, 내용 바탕)')}>
         <div class="glyph">${icon('volume-off', 'xl')}</div>
         <h2>이${NB}오디오는 재생할 수 없습니다</h2>
         <p>Learn의 재생 엔진이 이${NB}파일의 형식을 지원하지 않습니다. MP3나 M4A(AAC)&#8288;로 변환한 파일을 가져오면 재생할 수 있습니다. 원본${NB}파일은 그대로 보관됩니다.</p>
@@ -3783,13 +3786,15 @@
   const WHY_OUTSIDE = (len) => `확인되지 않은 인용 · 이 자료는 ${len}까지입니다`;
   const unverifiedTime = (why, id = '') =>
     `<span class="cite is-unverified" ${id ? `id="${id}"` : ''} tabindex="0" title="${why}" ${ms('M8b', '출처 없음 칩(확인되지 않은 시간 — 읽지 않음 · 길이 밖)')}>${icon('circle-help', 'xs')}출처 없음</span>`;
+  /** A disabled icon button's tooltip: the name, then the reason in the secondary slot (design-spec 6). */
+  const whyTip = (anchor, name, why) => `<span class="tooltip" data-anchor="${anchor}" data-place="above" role="tooltip">${name}<span class="why">${why}</span></span>`;
   const wrapTip = (anchor, text, place = '') => `<span class="tooltip is-wrap" data-anchor="${anchor}" ${place ? `data-place="${place}"` : ''} role="tooltip">${text}</span>`;
 
   const TOOL_WHERE = tool('map-pin', '위치 확인', { title: '사용자가 보거나 듣던 시간과 자료를 확인했습니다' });
   const toolRead = (a, b) => tool('book-open-text', `${a}–${b} 대본 읽음`, { title: `${a}–${b} 대본을 읽었습니다` });
   const TOOL_READING = tool('book-open-text', '0:00부터 대본 읽는 중', { st: 'is-running', title: '0:00부터 대본을 읽는 중입니다' });
   const TOOL_NOTRANSCRIPT = tool('circle-alert', '대본을 읽지 못함', { st: 'is-failed', title: '이 자료에 자막이 없어 대본을 읽지 못했습니다' });
-  const TOOL_REFUSED = tool('shield-alert', '범위 밖 요청을 거절함', { st: 'is-refused', title: '이 대화의 자료 밖을 읽으라는 요청을 거절했습니다' });
+  const TOOL_REFUSED = tool('shield-alert', '범위 밖 요청을 거절함', { st: 'is-refused', title: '이 대화의 범위 밖 자료를 읽으려 해 거절했습니다' });
 
   /** The sent-scope line (spec 10.3): a video says 화면 N · 자료 1, an audio only 자료 1 — no always-zero count. */
   function scopeLine8b(o, { frame = 0, open = false, list = null, id = '', hover = false } = {}) {
@@ -3818,6 +3823,7 @@
     amp: '증폭 단계는 몇 분쯤 나오나요?',
     end: '마무리 정리는 몇 분쯤 나오나요?',
     frame: '이 화면의 화살표가 굵어지는 이유가 뭔가요?',
+    next: '수용체가 바뀐 뒤에는 무엇을 설명하나요?',
   };
 
   /** First exchange: the tutor read 0:00–0:30 and cites two places in it — both verified. */
@@ -3841,8 +3847,10 @@
       foot: answerFoot(),
     });
 
-  const timeNotice8b = ({ n = 1, button = true, brief = false } = {}) =>
-    brief
+  const timeNotice8b = ({ n = 1, button = true, brief = false, outside = false } = {}) =>
+    outside
+      ? `<div class="tu-notice" role="status" ${ms('M8b', '확인 못 한 인용 안내(길이 밖 — 원인 한 줄, 단추 없음)')}>${icon('circle-help', 'c-warning')}<div class="nt">인용 ${n}개를 확인하지 못했습니다</div><div class="nt-text">튜터가 이&nbsp;자료의 길이(52:10) 밖의 시간을 가리켰습니다.</div></div>`
+    : brief
       ? `<div class="tu-notice is-brief" role="status" ${ms('M8b', '확인 못 한 인용 안내(제목 줄만)')}>${icon('circle-help', 'c-warning')}<div class="nt">인용 ${n}개를 확인하지 못했습니다</div></div>`
       : `<div class="tu-notice" role="status" ${ms('M8b', '원문 근거로 다시 묻기(시간)')}>${icon('circle-help', 'c-warning')}<div class="nt">인용 ${n}개를 확인하지 못했습니다</div>
       <div class="nt-text">튜터가 이번 답에서 읽지 않은 대본의 시간을 가리켰습니다. 원문 근거로 다시 물으면 튜터가 먼저 그&nbsp;시간의 대본을 읽고 답하게 합니다. 이번에도 읽지 않은 시간을 가리키면 다시 표시합니다.</div>
@@ -3867,7 +3875,7 @@
       tutorMsg({
         tools: [TOOL_WHERE],
         body: `<p>마무리 정리는 ${tail('58분 무렵에', unverifiedTime(WHY_OUTSIDE('52:10'), 'cite-outside'))} 나옵니다.</p>`,
-        foot: answerFoot() + timeNotice8b({ brief: true }),
+        foot: answerFoot() + timeNotice8b({ outside: true }),
       })
     );
   }
@@ -3883,13 +3891,13 @@
     );
   }
   const streamTime8b = (o, { cite = 'checking', reading = false } = {}) =>
-    userMsg8b(o, { text: Q8.first(o) }) +
+    userMsg8b(o, { text: Q8.next }) +
     (reading
       ? tutorMsg({ cls: 'is-streaming', tools: [TOOL_WHERE, TOOL_READING], body: '' })
       : tutorMsg({
           cls: 'is-streaming',
           tools: [TOOL_WHERE, toolRead('0:00', '0:30')],
-          body: `<p>강의는 세포가 바깥에서 오는 신호를 받아들이는 방법을 소개하며 ${tail('시작합니다.', checkingChip())} 이어서 신호 분자가 세포막의 수용체에 붙는 단계부터 ${tail('차례로', checkingChip())}<span class="stream-caret"></span></p>`,
+          body: `<p>수용체의 모양이 바뀌면 그 변화가 세포 안으로 이어지는 과정을 ${tail('다룹니다.', checkingChip())} 이어서 그 변화가 ${tail('단백질에', checkingChip())}<span class="stream-caret"></span></p>`,
         }));
   const generalAnswer8b = (o, { failed = false } = {}) =>
     userMsg8b(o, { text: '세포 안의 ATP는 대부분 어디서 만들어지나요?' }) +
@@ -3944,6 +3952,7 @@
   /** The tutor mode's whole panel for a scene. */
   function tutorPanel8b(o) {
     const q = (k) => params.get(k);
+    stickyText = Q8.first(o);
     const step = q('step');
     const frame = q('frame');
     const convo = (inner, opts = {}) => panel({ body: thread(inner, opts.thread), comp: (opts.before ?? '') + composer8b(o, opts.comp), ...opts.panel, ...(opts.line ? { line: opts.line } : {}) });
@@ -3955,13 +3964,13 @@
     if (frame) {
       const empty = (comp, extra = {}) => panel({ head: { newDisabled: true }, body: emptySession8b(o), comp: composer8b(o, { focus: true, ...comp }), ...extra });
       if (frame === 'button') return empty({}, { tooltip: tip('frame-btn', '지금 화면 붙이기', '⇧⌘A', { place: 'above' }) });
-      if (frame === 'tip-opening') return panel({ head: { newDisabled: true }, body: emptySession8b(o), comp: composer8b(o, { disabled: true, frameBtn: 'opening' }), tooltip: tip('frame-btn', '지금 화면 붙이기 — 동영상을 여는 중입니다', '', { place: 'above' }) });
-      if (frame === 'tip-streaming') return convo(dateHead + exchangeTime1(o, { tag: false }) + userMsg8b(o, { text: Q8.amp }) + tutorMsg({ cls: 'is-streaming', tools: [TOOL_WHERE], body: '<p>증폭 단계는 대본을 먼저 읽고<span class="stream-caret"></span></p>' }), { comp: { streaming: true }, panel: { tooltip: tip('frame-btn', '지금 화면 붙이기 — 답을 받는 중입니다', '', { place: 'above' }) } });
+      if (frame === 'tip-opening') return panel({ head: { newDisabled: true }, body: emptySession8b(o), comp: composer8b(o, { disabled: true, frameBtn: 'opening' }), tooltip: whyTip('frame-btn', '지금 화면 붙이기', '동영상을 여는 중입니다') });
+      if (frame === 'tip-streaming') return convo(dateHead + exchangeTime1(o, { tag: false }) + userMsg8b(o, { text: Q8.amp }) + tutorMsg({ cls: 'is-streaming', tools: [TOOL_WHERE], body: '<p>증폭 단계는 대본을 먼저 읽고<span class="stream-caret"></span></p>' }), { comp: { streaming: true }, panel: { tooltip: whyTip('frame-btn', '지금 화면 붙이기', '답을 받는 중입니다') } });
       if (frame === 'chip') return empty({ frameChip: {}, text: Q8.frame });
       if (frame === 'chip-tip') return empty({ frameChip: { hover: true }, text: Q8.frame }, { tooltip: tip('frame-chip', '질문에 붙은 화면 · 18:20 — 질문과 함께 보냅니다', '', { place: 'above' }) });
       if (frame === 'failed') return panel({ head: { newDisabled: true }, body: emptySession8b(o), comp: `<div class="tu-frame-fail" role="status" ${ms('M8b', '붙이기 실패 한 줄(3초)')}>${icon('circle-alert', 'sm')}<span>이 화면을 붙이지 못했습니다. 잠시 뒤 다시 누르세요.</span></div>${composer8b(o, { focus: true })}` });
-      if (frame === 'bubble') return convo(dateHead + frameExchange8b(o, { hoverChip: true }), { thread: { end: false }, panel: { tooltip: tip('bubble-chip', '18:20 지점으로 이동', '', { place: 'above' }) } });
-      if (frame === 'sent') return convo(dateHead + frameExchange8b(o, { hoverScope: true }), { thread: { end: false }, panel: { tooltip: wrapTip('scope-line', '보낸 것 화면 1개, 읽게 열어 둔 것 자료 1개 — 누르면 목록이 열립니다', 'above') } });
+      if (frame === 'bubble') return convo(dateHead + frameExchange8b(o, { hoverChip: true }), { thread: { end: false }, panel: { tooltip: tip('bubble-chip', '18:20 지점으로 이동', '', { place: 'above' }) /* the chip sits over the question: below would cover it */ } });
+      if (frame === 'sent') return convo(dateHead + frameExchange8b(o, { hoverScope: true }), { thread: { end: false }, panel: { tooltip: wrapTip('scope-line', '보낸 것 화면 1개, 읽게 열어 둔 것 자료 1개 — 누르면 목록이 열립니다') } });
       if (frame === 'sent-list') return convo(dateHead + frameExchange8b(o, { open: true }), { thread: { end: false } });
       if (frame === 'sent-unsupported') return convo(dateHead + frameExchange8b(o, { open: true, unsupported: true }), { thread: { end: false } });
     }
@@ -3977,7 +3986,7 @@
     if (cite === 'none') {
       const outside = q('tip') === 'outside';
       const body = dateHead + exchangeTime1(o, { tag: false }) + (outside ? outsideAnswer8b(o) : unreadAnswer8b(o));
-      const t = outside ? wrapTip('cite-outside', WHY_OUTSIDE('52:10'), 'above') : wrapTip('cite-none', WHY_UNREAD('18:20'), 'above');
+      const t = outside ? wrapTip('cite-outside', WHY_OUTSIDE('52:10')) : wrapTip('cite-none', WHY_UNREAD('18:20'));
       return convo(body, { panel: { tooltip: t } });
     }
     if (q('unverified') === '1') return convo(dateHead + exchangeTime1(o, { tag: false }) + unreadAnswer8b(o, { two: true, tag: true }));
@@ -3989,6 +3998,7 @@
 
   // ── The window ──
   function timeWindow8b() {
+    document.documentElement.dataset.msg = 'bubble'; // the owner's message shape (design-spec 2.6) — the same bubbles as tutor.html
     const o = video8aOpts();
     const q = (k) => params.get(k);
     const final = o.st === 'unplayable';
@@ -3999,7 +4009,7 @@
     const title = itemTitle8b(o);
     const media = o.audio ? 'audio' : 'video';
     // Right slot (spec 6.1): tutor 380 (shrinks to 320 under 1060), 정보 320; under 1000 it is folded — opening it folds the sidebar (T1a 8.10).
-    const slotW = mode === 'info' ? 320 : W >= 1060 ? 380 : 320;
+    const slotW = mode === 'info' ? 320 : Math.max(320, Math.min(380, W - 240 - 440)); // the tutor shrinks first, the reader holds at 440 (design-spec 2.5)
     const wantsOpen = q('open') === 'tutor';
     const slotOpen = tutorOn && !final && (W >= 1000 || wantsOpen) && !o.full;
     const noSidebar = slotOpen && W < 1000;
@@ -4018,6 +4028,8 @@
     let overlays = '';
     if (o.menu === 'subtitles') overlays = subtitleMenu8a(o);
     else if (o.menu === 'speed') overlays = speedMenu8a();
+    else if (o.drop) overlays = dropSubs8a(o.audio ? '오디오' : '동영상');
+    else if (o.toast) overlays = toast8a(o.toast, o.toastAt);
     if (o.full) {
       const vh = Math.min(window.innerHeight, (window.innerWidth * 9) / 16);
       const letterbox = Math.round((window.innerHeight - vh) / 2);
@@ -4035,11 +4047,11 @@
     const readerW = W - sbw - (slotOpen ? slotW : 0);
     const notes = [];
     if (W < 1440) {
-      if (shortH) notes.push(`창 높이 ${H_SHORT} · 무대 높이 260(280 아래라 타일이 없습니다) — 실제 창의 최소 높이 640에는 못 미치는 높이를 보이려고 그렸습니다`);
+      if (shortH) notes.push(`창 높이 ${H_SHORT} · 무대 높이 260(280 아래라 타일이 없습니다) — 실제 창의 최소 높이 600에는 못 미치는 높이를 보이는 보호 장치 장면입니다`);
       else if (!tutorOn) notes.push(`창 ${W} · 사이드바 ${sbw} + 리더 ${W - sbw}${o.st === 'unplayable' && W < 1000 ? ' — 창 최소 960에는 못 미치는 폭입니다' : ''}`);
       else if (!slotOpen) notes.push(`창 ${W} · 사이드바 240 + 리더 ${W - 240} — 240 + 320 + 리더 440 = 1000에 못 미쳐 오른쪽 패널이 접혔습니다`);
       else if (noSidebar) notes.push(`창 ${W} · 튜터를 펴면 사이드바가 접힙니다(자동, 저장하지 않음) — 리더 ${readerW} + 튜터 ${slotW}`);
-      else notes.push(`창 ${W} · 사이드바 240 + 리더 ${readerW} + ${mode === 'info' ? '정보' : '튜터'} ${slotW}${W < 1060 && mode === 'tutor' ? ' — 1060 아래에서 튜터가 줄어 320입니다' : ''}`);
+      else notes.push(`창 ${W} · 사이드바 240 + 리더 ${readerW} + ${mode === 'info' ? '정보' : '튜터'} ${slotW}${W < 1060 && mode === 'tutor' ? ` — 1060 아래에서 튜터가 줄고 리더는 440을 지킵니다(최소 320)` : ''}`);
     }
     if (shortH) {
       const h = H_SHORT;
@@ -4047,7 +4059,7 @@
     }
     const shell = (extra = {}) => M.windowShell({ tabs, tabsCls: 'm7b', sidebar: noSidebar ? '' : videoSidebar8a(o), main, overlays, inspector, cls, ...extra });
     if (W >= 1440) return shell({ style: `--tutor-w:${slotW}px` });
-    const h = W <= 960 ? 640 : 768;
+    const h = Number(q('h')) || (W <= 960 ? 640 : 768);
     return `<div class="desktop">${shell({ style: `--win-w:${W}px;--win-h:${h}px;--tutor-w:${slotW}px` })}<div class="sim-note">${notes[0]}</div></div>`;
   }
   const H_SHORT = 440; // local: the window height at which the audio stage is 260 (toolbar 52 + 44 + stage 260 + controls)

@@ -101,7 +101,7 @@ const pdfContext = z.object({
 }).strict();
 const timeMedia = z.enum(['video', 'audio']);
 const timeContext = z.object({
-  kind: z.literal('time'), media: timeMedia, durationMs: z.number().int(), readerMs: z.number().int(),
+  kind: z.literal('time'), media: timeMedia, durationMs: z.number().int().min(0).max(86_400_000), readerMs: z.number().int().min(0).max(86_400_000),
   track: z.object({ language: z.string().nullable(), cues: z.number().int() }).strict().nullable(),
   current: z.string().nullable(), frame: z.object({ atMs: z.number().int() }).strict().nullable(), materials: z.literal(1),
 }).strict();

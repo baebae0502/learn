@@ -147,6 +147,10 @@ describe('the time shapes', () => {
     const r = tutorEnvelope.safeParse(env);
     expect(r.error?.issues).toBeUndefined();
     expect(tutorEnvelope.safeParse({ ...env, context: { ...time, extra: 1 } }).success).toBe(false);
+    expect(tutorEnvelope.safeParse({ ...env, context: { ...time, durationMs: 86_400_001 } }).success).toBe(false);
+    expect(tutorEnvelope.safeParse({ ...env, context: { ...time, readerMs: -1 } }).success).toBe(false);
+    expect(tutorEnvelope.safeParse({ ...env, context: { ...time, readerMs: 86_400_001 } }).success).toBe(false);
+    expect(tutorEnvelope.safeParse({ ...env, context: { ...time, durationMs: 86_400_000, readerMs: 0 } }).success).toBe(true);
     expect(tutorEnvelope.safeParse({ ...env, next: { from_ms: 600_000 } }).success).toBe(true);
     expect(tutorEnvelope.safeParse({ ...env, next: { from: 2 } }).success).toBe(true);
     expect(tutorEnvelope.safeParse({ ...env, next: { from_ms: 1, from: 2 } }).success).toBe(false);

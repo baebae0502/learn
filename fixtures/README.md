@@ -21,6 +21,16 @@
 | `sample-h264-aac.mp4` | ffmpeg `testsrc2` + `sine`, 1280×720 30fps 10초, H.264 High/AAC, GOP 60, faststart | 재생·seek 정확도(AC05) |
 | `sample-mpeg4part2.mp4` | ffmpeg `testsrc2`, MPEG-4 Part 2 | Chromium 미지원 코덱 안내 |
 | `sample-hevc.mp4` | ffmpeg `libx265`(있을 때만) | 플랫폼 의존 코덱 기록용(판정 기준 아님) |
+| `lecture-60s.mp3` | ffmpeg `sine` 440 Hz 44.1 kHz 60초, `libmp3lame` 128k, ID3v2.3 | MP3 판별·가져오기, 자막 짝(`lecture-60s.ko.srt`) |
+| `lecture-60s.m4a` | ffmpeg `sine` 440 Hz 48 kHz 60초, AAC 64k, ipod 상자 | M4A 판별(`M4A ` 브랜드) |
+| `tone-5s.wav` | ffmpeg `sine` 440 Hz 48 kHz 5초, `pcm_s16le` | WAV 판별 |
+| `tone-5s-opus.ogg` | ffmpeg `sine` 5초, `libopus` 64k, Ogg | Ogg Opus 판별 |
+| `tone-5s-vorbis.ogg` | ffmpeg `sine` 5초, `libvorbis`, Ogg | Ogg Vorbis 판별 |
+| `tone-5s.flac` | ffmpeg `sine` 5초, FLAC | FLAC 판별 |
+| `tone-5s.aac` | ffmpeg `sine` 5초, AAC 64k, ADTS | ADTS 판별 |
+| `tone-5s-audio-only.mp4` | ffmpeg `sine` 5초, AAC 64k, mp4, faststart | 소리 트랙뿐인 `.mp4`는 오디오로 가져오기(상자의 트랙으로 판별) |
+
+위 오디오 여덟 개는 이 저장소가 ffmpeg `sine`으로 만든 것이다. 제3자 저작물이 아니다.
 
 ## 커밋하는 고정 자료
 

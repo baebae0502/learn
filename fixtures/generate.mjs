@@ -415,6 +415,21 @@ if (need('lecture-60s.mp4')) {
     path.join(out, 'lecture-60s.mp4'),
   ]);
 }
+// ---- audio: a sine tone per format; a missing encoder stops the run, so no format goes untested by a skipped file ----
+const SINE = (rate, seconds) => ['-f', 'lavfi', '-i', `sine=frequency=440:sample_rate=${rate}`, '-t', String(seconds)];
+const audio = (file, encoder, rate, seconds, rest) => {
+  if (!need(file)) return;
+  if (!has(encoder)) throw new Error(`${encoder} encoder not available — needed for ${file}`);
+  ffmpeg([...SINE(rate, seconds), '-c:a', encoder, ...rest, path.join(out, file)]);
+};
+audio('lecture-60s.mp3', 'libmp3lame', 44100, 60, ['-b:a', '128k', '-id3v2_version', '3', '-metadata', 'title=Lecture-60s']);
+audio('lecture-60s.m4a', 'aac', 48000, 60, ['-b:a', '64k', '-f', 'ipod']);
+audio('tone-5s.wav', 'pcm_s16le', 48000, 5, []);
+audio('tone-5s-opus.ogg', 'libopus', 48000, 5, ['-b:a', '64k', '-f', 'ogg']);
+audio('tone-5s-vorbis.ogg', 'libvorbis', 48000, 5, ['-f', 'ogg']);
+audio('tone-5s.flac', 'flac', 48000, 5, []);
+audio('tone-5s.aac', 'aac', 48000, 5, ['-b:a', '64k', '-f', 'adts']);
+audio('tone-5s-audio-only.mp4', 'aac', 48000, 5, ['-b:a', '64k', '-f', 'mp4', '-movflags', '+faststart']);
 for (const name of ['lecture-60s.ko.srt', 'lecture-60s.en.vtt', 'broken.srt', 'notes.ko.srt', 'cp949.srt']) {
   if (need(name)) fs.copyFileSync(path.join(here, 'static', 'subtitles', name), path.join(out, name));
 }

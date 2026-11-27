@@ -27,8 +27,8 @@ function codeRanges(text: string): Array<[number, number]> {
   let f = 0;
   const inline = /`[^`\n]+`/g;
   for (let m = inline.exec(text); m; m = inline.exec(text)) {
-    while (f < fences && ranges[f][1] <= m.index) f += 1;
-    if (f < fences && ranges[f][0] <= m.index) continue;
+    while (f < fences && ranges[f]![1] <= m.index) f += 1;
+    if (f < fences && ranges[f]![0] <= m.index) continue;
     ranges.push([m.index, m.index + m[0].length]);
   }
   return ranges.sort((a, b) => a[0] - b[0]);
@@ -41,8 +41,8 @@ function outsideCodeAt(code: ReadonlyArray<[number, number]>): (at: number) => b
   return (at) => {
     if (at < last) k = 0;
     last = at;
-    while (k < code.length && code[k][1] <= at) k += 1;
-    return !(k < code.length && code[k][0] <= at);
+    while (k < code.length && code[k]![1] <= at) k += 1;
+    return !(k < code.length && code[k]![0] <= at);
   };
 }
 

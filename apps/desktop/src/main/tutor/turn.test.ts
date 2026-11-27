@@ -45,7 +45,7 @@ beforeEach(() => { db = freshDb(); seed = seedItem(db); repo = new Conversations
 afterEach(() => db.close());
 
 function begin(beforeAnswer: TurnInput['beforeAnswer'] = 'drop-pair'): TurnInput {
-  const t = repo.beginTurn({ conversationId: null, itemId: seed.itemId, revisionId: seed.revisionId, agent: 'fake', openedAtPage: 3,
+  const t = repo.beginTurn({ conversationId: null, itemId: seed.itemId, revisionId: seed.revisionId, agent: 'fake', openedAt: { kind: 'page', pageIndex: 3 },
     user: { kind: 'question', text: 'q', sent: SENT, attached: null }, now: NOW });
   return { conversationId: t.conversationId, tutorMessageId: t.tutorMessageId, userMessageId: t.userMessageId, revisionId: seed.revisionId, pageCount: 120, blocks: BLOCKS, beforeAnswer };
 }
@@ -320,7 +320,7 @@ describe('runTurn', () => {
 
   it('checks the cite tokens against the pages read this turn when it ends', async () => {
     const t = begin();
-    repo.addToolRead(t.tutorMessageId, { tool: 'read_pdf_pages', outcome: 'ok', revisionId: seed.revisionId, pageFrom: 41, pageTo: 42, duplicatePages: 0, chars: 10, errorCode: null, ms: 1 }, NOW);
+    repo.addToolRead(t.tutorMessageId, { tool: 'read_pdf_pages', outcome: 'ok', revisionId: seed.revisionId, pageFrom: 41, pageTo: 42, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0, chars: 10, errorCode: null, ms: 1 }, NOW);
     const r = rig(async (on) => { on(learnTool); on(text('A [[p42]] B [[p57]] C [[p999]]')); return OK; });
     await runTurn(r.d, t);
     expect(r.events.at(-1)).toMatchObject({ kind: 'done', sources: [{ pageIndex: 41, label: '42쪽' }] });
@@ -331,7 +331,7 @@ describe('runTurn', () => {
     const t = begin();
     // 45 pages read in nine calls (earlier turns' pages come back as duplicates, free of the 40-page budget); 41 of them cited.
     for (let from = 0; from < 45; from += 5) {
-      repo.addToolRead(t.tutorMessageId, { tool: 'read_pdf_pages', outcome: from < 20 ? 'duplicate' : 'ok', revisionId: seed.revisionId, pageFrom: from, pageTo: from + 4, duplicatePages: from < 20 ? 5 : 0, chars: 10, errorCode: null, ms: 1 }, NOW);
+      repo.addToolRead(t.tutorMessageId, { tool: 'read_pdf_pages', outcome: from < 20 ? 'duplicate' : 'ok', revisionId: seed.revisionId, pageFrom: from, pageTo: from + 4, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: from < 20 ? 5 : 0, chars: 10, errorCode: null, ms: 1 }, NOW);
     }
     const cited = Array.from({ length: TUTOR_LIMITS.pagesPerTurn + 1 }, (_, p) => `[[p${p + 1}]]`).join(' ');
     const r = rig(async (on) => { on(learnTool); on(text(`요약: ${cited}`)); return OK; });

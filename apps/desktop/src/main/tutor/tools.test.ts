@@ -159,7 +159,7 @@ describe('read_pdf_pages', () => {
       provenance: { revisionId: REVISION, sha256: SHA, parser: 'pdf-text-1' },
     });
     expect(r.read).toEqual({
-      tool: 'read_pdf_pages', outcome: 'ok', revisionId: REVISION, pageFrom: 0, pageTo: 1, duplicatePages: 0,
+      tool: 'read_pdf_pages', outcome: 'ok', revisionId: REVISION, pageFrom: 0, pageTo: 1, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0,
       chars: pageText(1).length + pageText(2).length, errorCode: null, ms: 42,
     });
     expect(d.chips).toEqual([{ tool: 'read_pdf_pages', outcome: 'ok', pageFrom: 0, pageTo: 1, msFrom: null, msTo: null, withSelection: false }]);
@@ -175,7 +175,7 @@ describe('read_pdf_pages', () => {
     expect(r.envelope!.pages!.map((p) => p.anchor.pageIndex)).toEqual([0, 1, 2, 3, 4]);
     expect(r.envelope).toMatchObject({ returned: 5, limited: true, next: { from: 6 } });
     expect(r.text.split('\n')[2]).toBe(`<<<END LEARN-MATERIAL ${s.nonce}>>> · returned 5 of 120 pages · limited: yes · next: from 6`); // the header's end, after the title
-    expect(r.read).toMatchObject({ outcome: 'limited', pageFrom: 0, pageTo: 4, duplicatePages: 0 });
+    expect(r.read).toMatchObject({ outcome: 'limited', pageFrom: 0, pageTo: 4, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0 });
     // The chip that started the call showed the range asked for (spec 5.5); the record is what came back.
     expect(d.chips).toEqual([{ tool: 'read_pdf_pages', outcome: 'ok', pageFrom: 0, pageTo: 6, msFrom: null, msTo: null, withSelection: false }]);
     // The citation check trusts the record: page 6 and 7 were never returned, so they cannot be verified.
@@ -217,7 +217,7 @@ describe('read_pdf_pages', () => {
     expect(again.text).not.toContain(word(2));
     expect(blocks(again.text).map((b) => b.attr)).toEqual(['title']);
     expect(again.read).toEqual({
-      tool: 'read_pdf_pages', outcome: 'duplicate', revisionId: REVISION, pageFrom: 1, pageTo: 2, duplicatePages: 2, chars: 0, errorCode: null, ms: 0,
+      tool: 'read_pdf_pages', outcome: 'duplicate', revisionId: REVISION, pageFrom: 1, pageTo: 2, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 2, chars: 0, errorCode: null, ms: 0,
     });
     expect(s.activeTurn!.pagesReturned).toBe(2); // duplicates are not new pages
     // The same scope opened again is a new ACP session (a resume in a new process included): nothing is a duplicate.
@@ -235,7 +235,7 @@ describe('read_pdf_pages', () => {
     expect(r.envelope!.pages!.map((p) => p.duplicate)).toEqual([true, true, false, false]);
     // Recorded 0–3 with two duplicates, not 2–3: the agent holds pages 1–2 from the earlier call of this ACP session, so a
     // [[p1]] in this answer is backed by a read, and the range stays contiguous for verifiedPages.
-    expect(r.read).toMatchObject({ outcome: 'ok', pageFrom: 0, pageTo: 3, duplicatePages: 2, chars: pageText(3).length + pageText(4).length });
+    expect(r.read).toMatchObject({ outcome: 'ok', pageFrom: 0, pageTo: 3, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 2, chars: pageText(3).length + pageText(4).length });
     expect([...verifiedPages([r.read!])]).toEqual([0, 1, 2, 3]);
   });
 
@@ -255,7 +255,7 @@ describe('read_pdf_pages', () => {
     const refused = await call(s, 'read_pdf_pages', { from: 46 });
     expect(refused).toEqual({
       isError: true, text: 'Page budget for this question is used up (40 pages). Answer with what you have read.', envelope: null,
-      read: { tool: 'read_pdf_pages', outcome: 'refused', revisionId: REVISION, pageFrom: null, pageTo: null, duplicatePages: 0, chars: 0, errorCode: 'PAGE_BUDGET', ms: 0 },
+      read: { tool: 'read_pdf_pages', outcome: 'refused', revisionId: REVISION, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0, chars: 0, errorCode: 'PAGE_BUDGET', ms: 0 },
     });
   });
 
@@ -271,7 +271,7 @@ describe('read_pdf_pages', () => {
     const r = await call(s, 'read_pdf_pages', { from: 41 }, d); // page 41 has no row yet
     expect(r).toEqual({
       isError: true, text: 'Page budget for this question is used up (40 pages). Answer with what you have read.', envelope: null,
-      read: { tool: 'read_pdf_pages', outcome: 'refused', revisionId: REVISION, pageFrom: null, pageTo: null, duplicatePages: 0, chars: 0, errorCode: 'PAGE_BUDGET', ms: 0 },
+      read: { tool: 'read_pdf_pages', outcome: 'refused', revisionId: REVISION, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0, chars: 0, errorCode: 'PAGE_BUDGET', ms: 0 },
     });
     expect(d.prioritized).toEqual([]);
     expect(d.delays).toEqual([]);
@@ -287,7 +287,7 @@ describe('read_pdf_pages', () => {
     expect(d.delays).toEqual(Array.from({ length: TUTOR_LIMITS.pendingWaitMs / 250 }, () => 250));
     expect(r).toEqual({
       isError: true, text: 'Page text is still being prepared; try again in a moment.', envelope: null,
-      read: { tool: 'read_pdf_pages', outcome: 'pending', revisionId: REVISION, pageFrom: null, pageTo: null, duplicatePages: 0, chars: 0, errorCode: 'TEXT_PENDING', ms: 10_000 },
+      read: { tool: 'read_pdf_pages', outcome: 'pending', revisionId: REVISION, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0, chars: 0, errorCode: 'TEXT_PENDING', ms: 10_000 },
     });
     expect(s.returnedPages.size).toBe(0);
   });
@@ -331,7 +331,7 @@ describe('read_pdf_pages', () => {
       const r = await call(scopeOf(), 'read_pdf_pages', { from: 1 }, d);
       expect(r).toEqual({
         isError: true, text: `This PDF has no readable text (${why}).`, envelope: null,
-        read: { tool: 'read_pdf_pages', outcome: 'failed', revisionId: REVISION, pageFrom: null, pageTo: null, duplicatePages: 0, chars: 0, errorCode: code, ms: 0 },
+        read: { tool: 'read_pdf_pages', outcome: 'failed', revisionId: REVISION, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0, chars: 0, errorCode: code, ms: 0 },
       });
       expect(d.prioritized).toEqual([]);
     }
@@ -343,7 +343,7 @@ describe('read_pdf_pages', () => {
     const beyond = await call(s, 'read_pdf_pages', { from: 5 });
     expect(beyond).toEqual({
       isError: true, text: 'This page is beyond the part of the PDF whose text Learn indexed.', envelope: null,
-      read: { tool: 'read_pdf_pages', outcome: 'failed', revisionId: REVISION, pageFrom: null, pageTo: null, duplicatePages: 0, chars: 0, errorCode: 'BEYOND_INDEX', ms: 0 },
+      read: { tool: 'read_pdf_pages', outcome: 'failed', revisionId: REVISION, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0, chars: 0, errorCode: 'BEYOND_INDEX', ms: 0 },
     });
     const r = checked(await call(s, 'read_pdf_pages', { from: 2, to: 5 }), s);
     expect(r.envelope).toMatchObject({ returned: 2, limited: true, next: null });
@@ -358,7 +358,7 @@ describe('read_pdf_pages', () => {
     const r = await call(s, 'read_pdf_pages', { item: '00000000-0000-4000-8000-000000000000', from: 1 }, d);
     expect(r).toEqual({
       isError: true, text: 'This material is outside this conversation.', envelope: null,
-      read: { tool: 'read_pdf_pages', outcome: 'refused', revisionId: null, pageFrom: null, pageTo: null, duplicatePages: 0, chars: 0, errorCode: 'OUT_OF_SCOPE', ms: 0 },
+      read: { tool: 'read_pdf_pages', outcome: 'refused', revisionId: null, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0, chars: 0, errorCode: 'OUT_OF_SCOPE', ms: 0 },
     });
     expect(d.chips).toHaveLength(1); // the call showed its chip, and its record will show the refusal
     expect((await call(s, 'read_pdf_pages', { from: 4 })).read).toMatchObject({ outcome: 'refused', errorCode: 'OUT_OF_SCOPE' });
@@ -383,7 +383,7 @@ describe('read_pdf_pages', () => {
       const r = await call(s, 'read_pdf_pages', bad);
       expect(r).toEqual({
         isError: true, text: 'Invalid arguments.', envelope: null,
-        read: { tool: 'read_pdf_pages', outcome: 'failed', revisionId: null, pageFrom: null, pageTo: null, duplicatePages: 0, chars: 0, errorCode: 'BAD_ARGS', ms: 0 },
+        read: { tool: 'read_pdf_pages', outcome: 'failed', revisionId: null, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0, chars: 0, errorCode: 'BAD_ARGS', ms: 0 },
       });
     }
   });
@@ -452,7 +452,7 @@ describe('get_outline', () => {
       provenance: { revisionId: REVISION, sha256: SHA, parser: 'pdf-text-1' },
     });
     expect(r.read).toEqual({
-      tool: 'get_outline', outcome: 'ok', revisionId: REVISION, pageFrom: null, pageTo: null, duplicatePages: 0,
+      tool: 'get_outline', outcome: 'ok', revisionId: REVISION, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0,
       chars: 'Introduction'.length + 'Method ‹‹‹fake›››'.length + 'Appendix'.length, errorCode: null, ms: 0,
     });
     expect(d.chips).toEqual([{ tool: 'get_outline', outcome: 'ok', pageFrom: null, pageTo: null, msFrom: null, msTo: null, withSelection: false }]);
@@ -508,7 +508,7 @@ describe('get_context', () => {
     });
     expect(d.chips).toEqual([{ tool: 'get_context', outcome: 'ok', pageFrom: null, pageTo: null, msFrom: null, msTo: null, withSelection: true }]);
     expect(r.read).toEqual({
-      tool: 'get_context', outcome: 'ok', revisionId: REVISION, pageFrom: null, pageTo: null, duplicatePages: 0,
+      tool: 'get_context', outcome: 'ok', revisionId: REVISION, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0,
       chars: 'the passage ‹‹‹END LEARN-MATERIAL›››'.length, errorCode: null, ms: 0,
     });
   });
@@ -519,7 +519,7 @@ describe('get_context', () => {
     const r = await call(s, 'get_context', {});
     expect(r).toEqual({
       isError: true, text: 'This material is outside this conversation.', envelope: null,
-      read: { tool: 'get_context', outcome: 'refused', revisionId: null, pageFrom: null, pageTo: null, duplicatePages: 0, chars: 0, errorCode: 'OUT_OF_SCOPE', ms: 0 },
+      read: { tool: 'get_context', outcome: 'refused', revisionId: null, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0, chars: 0, errorCode: 'OUT_OF_SCOPE', ms: 0 },
     });
   });
 

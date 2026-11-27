@@ -46,7 +46,7 @@ beforeEach(() => {
   other = seedItem(db, { title: 'Other' }).itemId;
   seedPages(item.asset.sha256, PAGES);
   const b = repo.beginTurn({
-    conversationId: null, itemId: item.itemId, revisionId: item.revisionId, agent: 'fake', openedAtPage: 0,
+    conversationId: null, itemId: item.itemId, revisionId: item.revisionId, agent: 'fake', openedAt: { kind: 'page', pageIndex: 0 },
     user: { kind: 'question', text: '무엇을 다루나요?', sent: { selection: 0, replayedTurns: 0, preamble: true }, attached: null }, now: nowIso(),
   });
   tutorMessageId = b.tutorMessageId;
@@ -106,7 +106,7 @@ describe('tutorCall', () => {
     // A PDF whose text is still pending: the read waits, and the question ends meanwhile.
     const pending = seedItem(db, { title: 'Pending' });
     const b = repo.beginTurn({
-      conversationId: null, itemId: pending.itemId, revisionId: pending.revisionId, agent: 'fake', openedAtPage: 0,
+      conversationId: null, itemId: pending.itemId, revisionId: pending.revisionId, agent: 'fake', openedAt: { kind: 'page', pageIndex: 0 },
       user: { kind: 'question', text: '기다리는 질문', sent: { selection: 0, replayedTurns: 0, preamble: true }, attached: null }, now: nowIso(),
     });
     const s = createScopeRegistry().open({

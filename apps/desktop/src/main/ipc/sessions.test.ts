@@ -44,7 +44,7 @@ const notices = () => sent.filter(([ch]) => ch === CHANGED).map(([, p]) => p);
 function session(title = '어텐션이 뭐야?') {
   const item = seedItem(db);
   const b = ctx!.conversations.beginTurn({
-    conversationId: null, itemId: item.itemId, revisionId: item.revisionId, agent: 'fake', openedAtPage: 0,
+    conversationId: null, itemId: item.itemId, revisionId: item.revisionId, agent: 'fake', openedAt: { kind: 'page', pageIndex: 0 },
     user: { kind: 'question', text: title, sent: { selection: 0, replayedTurns: 0, preamble: true }, attached: null }, now: nowIso(),
   });
   return { itemId: item.itemId, conversationId: b.conversationId };

@@ -93,7 +93,7 @@ describe('citations', () => {
     const marks = citeMarks(text);
     expect(performance.now() - t0).toBeLessThan(200);
     expect(marks).toHaveLength(2 * n);
-    expect(marks[0].cite).toEqual({ kind: 'page', pageIndex: 0 });
-    expect(marks[2 * n - 1].cite).toEqual({ kind: 'time', atMs: 30_000 });
+    expect(marks[0]!.cite).toEqual({ kind: 'page', pageIndex: 0 });
+    expect(marks[2 * n - 1]!.cite).toEqual({ kind: 'time', atMs: 30_000 });
   });
 });

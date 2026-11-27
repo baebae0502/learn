@@ -293,7 +293,7 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
         const text = r.message(t.tutorMessageId)?.text ?? '';
         const verified = checkCitations(text, r.toolReads(t.tutorMessageId), { kind: 'pdf', pageCount: t.reader.pageCount }).verified
           .flatMap((v) => (v.kind === 'page' ? [v.pageIndex] : []))
-          .map((pageIndex) => ({ pageIndex, label: mainStrings.tutor.pageLabel(pageIndex + 1) }));
+          .map((pageIndex) => ({ kind: 'page' as const, pageIndex, label: mainStrings.tutor.pageLabel(pageIndex + 1) }));
         r.finishTurn(t.tutorMessageId, { status: 'failed', text, stopReason: null, errorCode: 'INTERNAL', revisionId: t.target.revisionId, verified }, d.now());
       } catch {
         // The row is gone or already ended; the event below still ends the turn on screen.
@@ -364,12 +364,12 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
     const selection = passage(i.selection);
     if (!guardPromptSelection({ revisionId: target.revisionId }, selection).ok) throw invalid();
     const b = ctx.conversations.beginTurn({
-      conversationId: i.conversationId, itemId: i.itemId, revisionId: target.revisionId, agent, openedAtPage: i.reader.pageIndex,
+      conversationId: i.conversationId, itemId: i.itemId, revisionId: target.revisionId, agent, openedAt: { kind: 'page', pageIndex: i.reader.pageIndex },
       user: {
         kind: 'question', text: i.text,
         // What was sent is known once the prompt is built.
         sent: { selection: selection ? 1 : 0, replayedTurns: 0, preamble: false },
-        attached: selection && { anchor: selection.anchor, quote: selection.text, label: mainStrings.tutor.pageLabel(selection.anchor.pageIndex + 1) },
+        attached: selection && { kind: 'span' as const, anchor: selection.anchor, quote: selection.text, label: mainStrings.tutor.pageLabel(selection.anchor.pageIndex + 1) },
       },
       now: d.now(),
     });
@@ -501,7 +501,7 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
       const conversation = conversationInput(c.id, agent, target, i.reader);
       launch({
         key, agent, target, conversationId: c.id, userMessageId: rt.userMessageId, tutorMessageId: rt.tutorMessageId,
-        userSeq: question.seq, question: question.text, selection: attached && { anchor: attached.anchor, text: attached.quote }, reader: i.reader,
+        userSeq: question.seq, question: question.text, selection: attached?.kind === 'span' ? { anchor: attached.anchor, text: attached.quote } : null, reader: i.reader,
         beforeAnswer: 'keep-failed', session: null, stopped: false,
       }, conversation);
       return { tutorMessageId: rt.tutorMessageId };
@@ -524,7 +524,7 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
       if (pages.length === 0) throw invalid();
       const text = regroundInstruction(pages.map((p) => p + 1));
       const b = ctx.conversations.beginTurn({
-        conversationId: c.id, itemId: c.itemId, revisionId: target.revisionId, agent, openedAtPage: i.reader.pageIndex,
+        conversationId: c.id, itemId: c.itemId, revisionId: target.revisionId, agent, openedAt: { kind: 'page', pageIndex: i.reader.pageIndex },
         user: { kind: 'reground', text, sent: { selection: 0, replayedTurns: 0, preamble: false }, attached: null }, now: d.now(),
       });
       const conversation = conversationInput(c.id, agent, target, i.reader);

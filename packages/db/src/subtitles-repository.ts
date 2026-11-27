@@ -1,4 +1,4 @@
-import { LearnError, SUBTITLE_MIMES, type Cue, type RemovedTrack, type SubtitleTrack } from '@learn/domain';
+import { LearnError, SUBTITLE_LIMITS, SUBTITLE_MIMES, type Cue, type RemovedTrack, type SubtitleTrack } from '@learn/domain';
 import type { Db } from './connection';
 import type { AssetRow } from './library-repository';
 import { removeUnusedAssets, type PurgedAsset } from './trash';
@@ -12,6 +12,14 @@ export interface NewSubtitle {
   cues: readonly Cue[];
   createdAt: string;
 }
+
+export interface TrackRef { assetId: string; sha256: string; language: string | null; cueCount: number }
+export interface CueRow { index: number; startMs: number; endMs: number; text: string }
+const CUE_COLUMNS = 'SELECT cue_index, start_ms, end_ms, text FROM cue_texts';
+const toCueRow = (r: { cue_index: number; start_ms: number; end_ms: number; text: string }): CueRow => ({ index: r.cue_index, startMs: r.start_ms, endMs: r.end_ms, text: r.text });
+/** A line that began longer ago is not "now" for a listener, however long it runs. */
+const NOW_LINE_WINDOW_MS = 600_000;
+const NOW_LINES = 3;
 
 const SUBTITLE_MIME_VALUES: readonly string[] = Object.values(SUBTITLE_MIMES);
 
@@ -64,6 +72,34 @@ export class SubtitlesRepository {
   list(itemId: string): SubtitleTrack[] {
     const rows = this.db.prepare(`${TRACK_SELECT} WHERE t.item_id = ? ORDER BY t.position, t.created_at, t.rowid`).all(itemId) as TrackRow[];
     return rows.map(toTrack);
+  }
+
+  /** The tutor's view of the tracks: sha and cue count in the one order the list shows. */
+  trackRefs(itemId: string): TrackRef[] {
+    const rows = this.db
+      .prepare(`SELECT t.asset_id, a.sha256, t.language, (SELECT COUNT(*) FROM cue_texts c WHERE c.sha256 = a.sha256) AS cue_count
+                FROM subtitle_tracks t JOIN assets a ON a.id = t.asset_id WHERE t.item_id = ? ORDER BY t.position, t.created_at, t.rowid`)
+      .all(itemId) as Array<{ asset_id: string; sha256: string; language: string | null; cue_count: number }>;
+    return rows.map((r) => ({ assetId: r.asset_id, sha256: r.sha256, language: r.language, cueCount: r.cue_count }));
+  }
+
+  /**
+   * From the first cue that ends after fromMs, every cue that starts before endMs, in index order: one contiguous run, so a short cue
+   * after a long one stays in it even when it lies before the window.
+   */
+  cueRun(sha256: string, fromMs: number, endMs: number): CueRow[] {
+    const first = this.db.prepare('SELECT MIN(cue_index) FROM cue_texts WHERE sha256 = ? AND end_ms > ?').pluck().get(sha256, fromMs) as number | null;
+    if (first === null) return [];
+    return (this.db.prepare(`${CUE_COLUMNS} WHERE sha256 = ? AND cue_index >= ? AND start_ms < ? ORDER BY cue_index LIMIT ?`)
+      .all(sha256, first, endMs, SUBTITLE_LIMITS.cues) as Parameters<typeof toCueRow>[0][]).map(toCueRow);
+  }
+
+  /** The last `max` cues (index order) that hold atMs and began less than ten minutes before it. */
+  cuesAt(sha256: string, atMs: number, max = NOW_LINES): CueRow[] {
+    const rows = this.db
+      .prepare(`${CUE_COLUMNS} WHERE sha256 = ? AND start_ms <= ? AND start_ms > ? AND end_ms > ? ORDER BY cue_index DESC LIMIT ?`)
+      .all(sha256, atMs, atMs - NOW_LINE_WINDOW_MS, atMs, max) as Parameters<typeof toCueRow>[0][];
+    return rows.reverse().map(toCueRow);
   }
 
   cues(itemId: string, assetId: string): Cue[] {

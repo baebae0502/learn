@@ -224,8 +224,8 @@ function rig(o: RigOptions = {}) {
   /** A conversation with one answered question, written as the repository would after a turn. */
   const answered = (text = ANSWER, over: { status?: 'complete' | 'stopped' | 'failed'; code?: ErrorCode | null; attached?: boolean; conversationId?: string } = {}) => {
     const t = repo.beginTurn({
-      conversationId: over.conversationId ?? null, itemId: seed.itemId, revisionId: seed.revisionId, agent: 'claude', openedAtPage: 0,
-      user: { kind: 'question', text: '어텐션이 뭐야?', sent: SENT, attached: over.attached ? { anchor: span(seed.revisionId), quote: '붙인 구간의 글', label: '2쪽' } : null }, now: NOW,
+      conversationId: over.conversationId ?? null, itemId: seed.itemId, revisionId: seed.revisionId, agent: 'claude', openedAt: { kind: 'page', pageIndex: 0 },
+      user: { kind: 'question', text: '어텐션이 뭐야?', sent: SENT, attached: over.attached ? { kind: 'span', anchor: span(seed.revisionId), quote: '붙인 구간의 글', label: '2쪽' } : null }, now: NOW,
     });
     const status = over.status ?? 'complete';
     repo.finishTurn(t.tutorMessageId, {

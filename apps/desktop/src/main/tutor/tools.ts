@@ -92,7 +92,7 @@ const yesNo = (b: boolean): string => (b ? 'yes' : 'no');
 const provenance = (s: AcpScope): TutorEnvelope['provenance'] => ({ revisionId: s.revisionId, sha256: s.sha256, parser: PDF_TEXT_EXTRACTOR });
 const itemOf = (s: AcpScope): TutorEnvelope['item'] => ({ id: s.itemId, title: wrapMaterial(s.title, s.nonce, 'title') });
 const row = (outcome: ToolOutcome, revisionId: string | null, errorCode: ReadCode | null, rest: Partial<Row> = {}): Row => ({
-  outcome, revisionId, pageFrom: null, pageTo: null, duplicatePages: 0, chars: 0, errorCode, ...rest,
+  outcome, revisionId, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0, chars: 0, errorCode, ...rest,
 });
 const failed = (text: string, r: Row): Built => ({ isError: true, text, envelope: null, row: r });
 

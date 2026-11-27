@@ -1,4 +1,4 @@
-import { ANCHOR_SCHEMA_VERSION, LearnError, newId, sourceAnchor, type SourceAnchor } from '@learn/domain';
+import { ANCHOR_SCHEMA_VERSION, LearnError, newId, sourceAnchor, type SourceAnchor, type TimeMedia } from '@learn/domain';
 import type { Db } from './connection';
 
 export interface AnchorRecord {
@@ -55,6 +55,17 @@ export function pageAnchorIn(db: Db, revisionId: string, pageIndex: number): Anc
   return insertAnchor(db, { kind: 'pdf', revisionId, precision: 'page', pageIndex });
 }
 
+/** Inside the caller's transaction: the time anchor of this revision and span without a frame or region, made the first time. */
+export function timeAnchorIn(db: Db, kind: TimeMedia, revisionId: string, startMs: number, endMs: number): AnchorRecord {
+  const found = db
+    .prepare(`${SELECT} WHERE revision_id = ? AND kind = ? AND precision = 'span' AND json_extract(locator_json, '$.startMs') = ? AND json_extract(locator_json, '$.endMs') = ?
+              AND json_extract(locator_json, '$.frame') IS NULL AND json_extract(locator_json, '$.rect') IS NULL ORDER BY rowid LIMIT 1`)
+    .get(revisionId, kind, startMs, endMs) as AnchorDbRow | undefined;
+  const record = found && toRecord(found);
+  if (record) return record;
+  return insertAnchor(db, { kind, revisionId, startMs, endMs });
+}
+
 /** Anchors: where in a source revision something points. Text lives in its own column so it can be searched and replaced alone. */
 export class AnchorsRepository {
   constructor(private readonly db: Db) {}
@@ -68,6 +79,10 @@ export class AnchorsRepository {
 
   pageAnchor(revisionId: string, pageIndex: number): AnchorRecord {
     return this.db.transaction(() => pageAnchorIn(this.db, revisionId, pageIndex))();
+  }
+
+  timeAnchor(kind: TimeMedia, revisionId: string, startMs: number, endMs: number): AnchorRecord {
+    return this.db.transaction(() => timeAnchorIn(this.db, kind, revisionId, startMs, endMs))();
   }
 
   get(id: string): AnchorRecord | undefined {

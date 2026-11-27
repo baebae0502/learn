@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { newId, nowIso, type PdfSpanAnchor } from '@learn/domain';
-import { ConversationsRepository, SubtitlesRepository, purgeTrash, type AssetRow, type BeginTurnInput, type Db, type FinishTurnInput, type ToolReadInput } from '../src/index';
+import { AnchorsRepository, ConversationsRepository, SubtitlesRepository, purgeTrash, type AssetRow, type BeginTurnInput, type Db, type FinishTurnInput, type ToolReadInput } from '../src/index';
 import { expectLearnError, freshDb, seedItem } from './fixtures';
 
 const SENT = { selection: 0, replayedTurns: 0, preamble: true } as const;
@@ -322,7 +322,10 @@ describe('ConversationsRepository', () => {
     const a = begin(repo, s); const b = begin(repo, s);
     // another item's answer cites a page of the purged item's revision (T1b can do this)
     const o = begin(repo, other);
-    repo.finishTurn(o.tutorMessageId, { ...FINISH, revisionId: s.revisionId, verified: [{ kind: 'page', pageIndex: 7, label: '8쪽' }] }, NOW);
+    // finishTurn refuses another item's revision now, so the row is written as T1b's cross-material cite will leave it.
+    const foreign = new AnchorsRepository(db).pageAnchor(s.revisionId, 7);
+    db.prepare(`INSERT INTO message_sources (message_id, role, ordinal, anchor_id, page_index, label) VALUES (?, 'cited', 0, ?, 7, '8쪽')`).run(o.tutorMessageId, foreign.id);
+    repo.finishTurn(o.tutorMessageId, { ...FINISH, revisionId: other.revisionId }, NOW);
     expect(repo.thread(o.conversationId).messages[1]!.sources[0]!.anchorId).toEqual(expect.any(String));
     db.prepare('UPDATE items SET deleted_at = ? WHERE id = ?').run(NOW, s.itemId);
     const result = purgeTrash(db, { itemIds: [s.itemId], collectionIds: [] });
@@ -558,5 +561,47 @@ describe('ConversationsRepository: time records', () => {
     db.prepare('UPDATE items SET deleted_at = ? WHERE id = ?').run(NOW, gone.itemId);
     purgeTrash(db, { itemIds: [gone.itemId], collectionIds: [] });
     expect(count(db, 'SELECT COUNT(*) FROM message_images')).toBe(0);
+  });
+
+  it('a later turn refuses a time source of a PDF conversation and a page source of a recording, and takes the matching kind', () => {
+    const db = freshDb(); const pdf = seedItem(db); const a = seedItem(db, { type: 'audio' }); const repo = new ConversationsRepository(db);
+    const cite = { kind: 'time' as const, atMs: 5000, startMs: 4500, endMs: 6000, label: '0:05' };
+    const page = { kind: 'page' as const, pageIndex: 1, label: '2쪽' };
+    const first = begin(repo, pdf); done(repo, pdf, first.tutorMessageId);
+    const later = begin(repo, pdf, { conversationId: first.conversationId });
+    for (const anchorKind of ['video', 'audio'] as const) {
+      expectLearnError(() => repo.finishTurn(later.tutorMessageId, { ...FINISH, revisionId: pdf.revisionId, anchorKind, verified: [cite] }, NOW), 'VALIDATION_FAILED');
+    }
+    expect(repo.message(later.tutorMessageId)).toMatchObject({ status: 'streaming' });
+    expect(repo.finishTurn(later.tutorMessageId, { ...FINISH, revisionId: pdf.revisionId, verified: [page] }, NOW)).toHaveLength(1);
+    const rec = begin(repo, a, { openedAt: { kind: 'time', ms: 0 } });
+    expectLearnError(() => repo.finishTurn(rec.tutorMessageId, { ...FINISH, revisionId: a.revisionId, verified: [page] }, NOW), 'VALIDATION_FAILED');
+    expectLearnError(() => repo.finishTurn(rec.tutorMessageId, { ...FINISH, revisionId: a.revisionId, anchorKind: 'video', verified: [cite] }, NOW), 'VALIDATION_FAILED');
+    expect(repo.finishTurn(rec.tutorMessageId, { ...FINISH, revisionId: a.revisionId, anchorKind: 'audio', verified: [cite] }, NOW)).toHaveLength(1);
+  });
+
+  it('finishing and beginning on another item\'s revision are refused, the item\'s own revision taken', () => {
+    const db = freshDb(); const v = seedItem(db, { type: 'video' }); const other = seedItem(db, { type: 'video' }); const repo = new ConversationsRepository(db);
+    const t = begin(repo, v, { openedAt: { kind: 'time', ms: 0 } });
+    const cite = { kind: 'time' as const, atMs: 5000, startMs: 4500, endMs: 6000, label: '0:05' };
+    expectLearnError(() => repo.finishTurn(t.tutorMessageId, { ...FINISH, revisionId: other.revisionId, anchorKind: 'video', verified: [cite] }, NOW), 'VALIDATION_FAILED');
+    expect(count(db, 'SELECT COUNT(*) FROM anchors WHERE revision_id = ' + `'${other.revisionId}'`)).toBe(0);
+    const f = begin(repo, v, { conversationId: t.conversationId });
+    expectLearnError(() => repo.beginTurn({ conversationId: t.conversationId, itemId: v.itemId, revisionId: other.revisionId, agent: 'fake', openedAt: { kind: 'time', ms: 0 },
+      user: { kind: 'question', text: 'q', sent: SENT, attached: frame() }, now: NOW }), 'VALIDATION_FAILED');
+    expect(count(db, `SELECT COUNT(*) FROM anchors WHERE revision_id = '${other.revisionId}'`)).toBe(0);
+    expect(count(db, 'SELECT COUNT(*) FROM message_images')).toBe(0);
+    // Positive control: the item's own revision takes the same frame and cite.
+    begin(repo, v, { conversationId: t.conversationId, user: { kind: 'question', text: 'q', sent: SENT, attached: frame() } });
+    expect(count(db, 'SELECT COUNT(*) FROM message_images')).toBe(1);
+    expect(repo.finishTurn(f.tutorMessageId, { ...FINISH, revisionId: v.revisionId, anchorKind: 'video', verified: [cite] }, NOW)).toHaveLength(1);
+  });
+
+  it('refuses a cue range longer than a track can hold', () => {
+    const db = freshDb(); const s = seedItem(db, { type: 'video' }); const repo = new ConversationsRepository(db);
+    const t = begin(repo, s, { openedAt: { kind: 'time', ms: 0 } });
+    const read = (cueTo: number) => tool({ pageFrom: null, pageTo: null, msFrom: 1000, msTo: 9000, cueFrom: 0, cueTo, trackSha256: SHA });
+    expectLearnError(() => repo.addToolRead(t.tutorMessageId, read(20_000), NOW), 'VALIDATION_FAILED');
+    expect(() => repo.addToolRead(t.tutorMessageId, read(19_999), NOW)).not.toThrow();
   });
 });

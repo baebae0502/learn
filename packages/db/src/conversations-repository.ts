@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import {
-  ERROR_CODES, FRAME_LIMITS, LearnError, STOP_REASONS, TOOL_OUTCOMES, TUTOR_LIMITS, TUTOR_TOOLS, agentIdSchema, newId, pdfSpanAnchor, sentScopeSchema,
+  ERROR_CODES, FRAME_LIMITS, LearnError, STOP_REASONS, SUBTITLE_LIMITS, TOOL_OUTCOMES, TUTOR_LIMITS, TUTOR_TOOLS, agentIdSchema, newId, pdfSpanAnchor, sentScopeSchema,
   type AgentId, type CueSpan, type ErrorCode, type MessageStatus, type MessageView, type PdfSpanAnchor, type PurgeVariant, type RecentSessions, type SentScope,
   type SessionSummary, type SessionThread, type SourceChip, type StopReason, type TimeMedia, type ToolChip, type ToolOutcome, type TutorTool,
 } from '@learn/domain';
@@ -8,6 +8,8 @@ import { AnchorsRepository, pageAnchorIn, timeAnchorIn } from './anchors-reposit
 import type { Db } from './connection';
 
 const ANSWER_COLUMN_MAX = 200_000;
+/** The revision is one of this item's own: a source or an anchor never reaches across materials. */
+const OWN_REVISION = `SELECT EXISTS (SELECT 1 FROM item_assets ia JOIN source_revisions r ON r.asset_id = ia.asset_id WHERE ia.item_id = ? AND ia.role = 'original' AND r.id = ?)`;
 const LABEL = z.string().min(1).max(32);
 const SHA256 = z.string().regex(/^[0-9a-f]{64}$/);
 
@@ -26,7 +28,7 @@ const beginTurnSchema = z.object({
     sent: sentScopeSchema,
     attached: z.discriminatedUnion('kind', [
       z.object({ kind: z.literal('span'), anchor: pdfSpanAnchor, quote: z.string().min(1).max(TUTOR_LIMITS.selectionChars), label: LABEL }).strict(),
-      // main read only the image's header; its size, bytes and sha are checked again where they are stored.
+      // main read only the image's header: here the size limits and the sha's form are checked again, not the sha against the bytes.
       z.object({
         kind: z.literal('frame'), atMs: z.number().int().min(0),
         decoded: z.object({ width: z.number().int().min(1).max(16_384), height: z.number().int().min(1).max(16_384) }).strict(),
@@ -91,7 +93,7 @@ const toolReadSchema = z.object({
   .refine((r) => r.pageFrom === null || r.msFrom === null, { message: 'a page range and a time range do not come together' })
   .refine((r) => (r.msFrom === null) === (r.msTo === null) && (r.msFrom === null || r.msTo! > r.msFrom), { message: 'a time range has both ends, in order' })
   .refine((r) => (r.cueFrom === null) === (r.cueTo === null) && (r.cueFrom === null) === (r.trackSha256 === null)
-    && (r.cueFrom === null || (r.msFrom !== null && r.cueTo! >= r.cueFrom)), { message: 'a cue range has both ends, a track and a time range' });
+    && (r.cueFrom === null || (r.msFrom !== null && r.cueTo! >= r.cueFrom && r.cueTo! - r.cueFrom < SUBTITLE_LIMITS.cues)), { message: 'a cue range has both ends, a track and a time range, within a track' });
 export interface ToolReadInput {
   tool: TutorTool; outcome: ToolOutcome; revisionId: string | null; pageFrom: number | null; pageTo: number | null;
   msFrom: number | null; msTo: number | null; cueFrom: number | null; cueTo: number | null; trackSha256: string | null;
@@ -179,6 +181,7 @@ export class ConversationsRepository {
       const timed = type === 'video' || type === 'audio';
       if (attached?.kind === 'frame' && type !== 'video') throw new LearnError('VALIDATION_FAILED', '화면을 붙일 수 없는 자료입니다.');
       if (attached?.kind === 'span' && type !== 'pdf') throw new LearnError('VALIDATION_FAILED', '선택을 붙일 수 없는 자료입니다.');
+      if (this.db.prepare(OWN_REVISION).pluck().get(i.itemId, i.revisionId) !== 1) throw new LearnError('VALIDATION_FAILED', '이 자료의 판본이 아닙니다.');
       let conversationId = i.conversationId;
       const created = conversationId === null;
       if (conversationId === null) {
@@ -302,6 +305,14 @@ export class ConversationsRepository {
       const row = this.db.prepare(`SELECT conversation_id, status FROM messages WHERE id = ? AND role = 'tutor'`).get(id) as { conversation_id: string; status: MessageStatus } | undefined;
       if (!row) throw new LearnError('NOT_FOUND', '답을 찾을 수 없습니다.');
       if (row.status !== 'streaming') throw new LearnError('VALIDATION_FAILED', '이미 끝난 답입니다.');
+      if (f.verified.length > 0) {
+        const item = this.db.prepare('SELECT i.id, i.type FROM conversations c JOIN items i ON i.id = c.item_id WHERE c.id = ?').get(row.conversation_id) as { id: string; type: string };
+        if (this.db.prepare(OWN_REVISION).pluck().get(item.id, f.revisionId) !== 1) throw new LearnError('VALIDATION_FAILED', '이 자료의 판본이 아닙니다.');
+        const kinds = f.verified.some((c) => c.kind === 'time') ? (f.verified.some((c) => c.kind === 'page') ? 'both' : 'time') : 'page';
+        if (kinds === 'both' || (kinds === 'time') !== (item.type === 'video' || item.type === 'audio') || (kinds === 'time' && f.anchorKind !== item.type)) {
+          throw new LearnError('VALIDATION_FAILED', '이 자료에 맞지 않는 출처입니다.');
+        }
+      }
       const insert = this.db.prepare(`INSERT INTO message_sources (message_id, role, ordinal, anchor_id, page_index, at_ms, label) VALUES (?, 'cited', ?, ?, ?, ?, ?)`);
       const chips = f.verified.map((cite, ordinal): SourceChip => {
         if (cite.kind === 'page') {

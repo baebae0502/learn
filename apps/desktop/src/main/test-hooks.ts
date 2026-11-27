@@ -471,6 +471,8 @@ export interface TutorHooksDeps {
   setFakeScript(name: FakeScript): void;
   fakeLog(): FakeLogEntry[];
   setNetwork(mode: 'online' | 'offline' | null): void;
+  /** The nonce of every ACP scope opened from now; null: random again. */
+  setNonce(nonce: string | null): void;
   sessions(): Pick<ConversationsRepository, 'toolReads'>;
   /** seedSessions in the open library, announced once. */
   seed(input: SeedSessionsInput): { conversationIds: string[] };
@@ -561,6 +563,8 @@ export interface LearnTestHooks {
   tutorFakeLog(): FakeLogEntry[];
   /** The network as the tutor sees it from now; null: Electron's net.isOnline() again. */
   tutorNetwork(mode: 'online' | 'offline' | null): void;
+  /** Every ACP scope opened after this carries `nonce` (12 lowercase hex digits) in its instructions; null: random again. */
+  tutorNonce(nonce: string | null): void;
   /** Shorter turn limits and idle close, for the timing tests. */
   tutorTimeouts(input: Partial<{ firstUpdateMs: number; betweenMs: number; idleMs: number }>): void;
   /** The live agent processes (0 or 1) and the most at once since launch, or since `resetMax` (which goes first). */
@@ -883,6 +887,10 @@ export function installTestHooks(deps: {
     tutorFakeScript: (name) => tutor('tutorFakeScript').setFakeScript(name),
     tutorFakeLog: () => tutor('tutorFakeLog').fakeLog(),
     tutorNetwork: (mode) => tutor('tutorNetwork').setNetwork(mode),
+    tutorNonce(nonce) {
+      if (nonce !== null && !/^[0-9a-f]{12}$/.test(nonce)) throw new Error('tutorNonce: 12 lowercase hex digits or null');
+      tutor('tutorNonce').setNonce(nonce);
+    },
     tutorTimeouts: (input) => tutor('tutorTimeouts').service.setTimeouts(input),
     tutorProcesses(input) {
       const t = tutor('tutorProcesses');

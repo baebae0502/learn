@@ -38,12 +38,14 @@ export interface ScopeRegistry {
 
 const TOKEN_BYTES = 32;
 
-export function createScopeRegistry(): ScopeRegistry {
+/** `nonce` is a seam for E2E, which fixes it to look for it in a prompt; the app always draws a random one. */
+export function createScopeRegistry(opts: { nonce?: () => string } = {}): ScopeRegistry {
+  const nonce = opts.nonce ?? newNonce;
   const scopes = new Map<string, AcpScope>();
   return {
     open(init) {
       const scope: AcpScope = {
-        ...init, token: randomBytes(TOKEN_BYTES).toString('hex'), nonce: newNonce(), activeTurn: null, returnedPages: new Set(), mcpSessionId: null,
+        ...init, token: randomBytes(TOKEN_BYTES).toString('hex'), nonce: nonce(), activeTurn: null, returnedPages: new Set(), mcpSessionId: null,
       };
       scopes.set(scope.token, scope);
       return scope;

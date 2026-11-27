@@ -656,6 +656,7 @@ describe('the tutor hooks (spec 12)', () => {
       ['tutorTimeouts', () => h.tutorTimeouts({ firstUpdateMs: 1 })],
       ['tutorProcesses', () => h.tutorProcesses()],
       ['tutorKillAgent', () => h.tutorKillAgent()],
+      ['tutorNonce', () => h.tutorNonce('abcdefabcdef')],
       ['seedSessions', () => h.seedSessions({ itemId: 'x', sessions: 1, messagesPerSession: 2, citationsPerAnswer: 1 })],
       ['toolReads', () => h.toolReads('x')],
     ];
@@ -681,6 +682,7 @@ describe('the tutor hooks (spec 12)', () => {
       setFakeScript: vi.fn(),
       fakeLog: vi.fn(() => log),
       setNetwork: vi.fn(),
+      setNonce: vi.fn(),
       sessions: vi.fn(() => ({ toolReads: vi.fn(() => reads) }) as never),
       seed: vi.fn(() => ({ conversationIds: ['a', 'b'] })),
     } satisfies TutorHooksDeps;
@@ -700,6 +702,11 @@ describe('the tutor hooks (spec 12)', () => {
     expect(order).toEqual(['processes', 'resetMax', 'processes']);
     h.tutorKillAgent();
     expect(tutor.service.killAgent).toHaveBeenCalledTimes(1);
+    for (const bad of ['', 'ABCDEFABCDEF', 'abcdefabcde', 'abcdefabcdeg', 'abcdefabcdef0']) expect(() => h.tutorNonce(bad), bad).toThrow('tutorNonce');
+    expect(tutor.setNonce).not.toHaveBeenCalled();
+    h.tutorNonce('abcdefabcdef');
+    h.tutorNonce(null);
+    expect(tutor.setNonce.mock.calls).toEqual([['abcdefabcdef'], [null]]);
     h.tutorFailAgents(2);
     expect(tutor.service.failNextAgents).toHaveBeenCalledWith(2);
     const input = { itemId: 'i', sessions: 2, messagesPerSession: 4, citationsPerAnswer: 3 };

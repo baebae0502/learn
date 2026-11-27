@@ -2029,6 +2029,9 @@ export const tutorFakeLog = (app: ElectronApplication) => app.evaluate(() => (gl
 /** The network as the tutor sees it; null: Electron's own again. */
 export const tutorNetwork = (app: ElectronApplication, mode: 'online' | 'offline' | null) =>
   app.evaluate((_e, arg) => (globalThis as unknown as WithTutorHooks).__learnTest.tutorNetwork(arg), mode);
+/** Every ACP scope opened from now carries `nonce` (12 hex digits); null: random again. */
+export const tutorNonce = (app: ElectronApplication, nonce: string | null) =>
+  app.evaluate((_e, arg) => (globalThis as unknown as WithTutorHooks).__learnTest.tutorNonce(arg), nonce);
 /** Shorter turn limits and idle close. */
 export const tutorTimeouts = (app: ElectronApplication, input: Partial<{ firstUpdateMs: number; betweenMs: number; idleMs: number }>) =>
   app.evaluate((_e, arg) => (globalThis as unknown as WithTutorHooks).__learnTest.tutorTimeouts(arg), input);

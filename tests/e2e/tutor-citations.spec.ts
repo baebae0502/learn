@@ -7,7 +7,7 @@ import { expect, test, type ElectronApplication, type Page } from '@playwright/t
 import { expectNoSeriousA11y } from './a11y';
 import type { LearnPdfProbe } from '../../apps/desktop/src/renderer/src/viewers/pdf/anchorProbe';
 import {
-  FIXTURES, closeReaderTab, expectDisabledReason, expectTooltipText, importPaths, launch, mainWindow, openItem, textExtraction, textIdle, tutorFakeLog, tutorFakeScript,
+  FIXTURES, closeReaderTab, expectDisabledReason, expectTooltipText, importPaths, launch, mainWindow, openItem, textExtraction, textIdle, tutorFakeLog, tutorFakeScript, tutorNonce,
   type Session,
 } from './helpers';
 import { holdReplies } from './dnd-helpers';
@@ -22,12 +22,15 @@ declare global {
 const PAPER = path.join(FIXTURES, 'paper-100.pdf');
 const NO_TEXT = path.join(FIXTURES, 'no-text.pdf');
 const LOCKED = path.join(FIXTURES, 'locked.pdf');
+const NONCE = 'abcdefabcdef';
 const UNSET = { env: { LEARN_E2E_SETTINGS: '' } };
 const nb = (s: string) => s.replace(/\u00a0/g, ' ').replace(/\u2060/g, '');
 
 /** `file` with its body text read (or found to have none), open at 1440 wide; the consent given and the fake chosen. */
 async function atSession(testInfo: { outputPath(...p: string[]): string }, file = PAPER, password?: string): Promise<Session & { itemId: string }> {
   const s = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'), UNSET);
+  // A fixed nonce: a random one in a new session's instructions could hold the digits the reground check looks for.
+  await tutorNonce(s.app, NONCE);
   await (await mainWindow(s.app)).evaluate((w) => w.setContentSize(1440, w.getContentSize()[1]!));
   const [item] = await importPaths(s.page, [file]);
   await textExtraction(s.app, 'now');
@@ -127,6 +130,8 @@ test('cites the answer did not read are 출처 없음; the notice under it asks 
     // What went to the agent: Learn's request for the page inside the document only.
     const said = (await prompts(app)).at(-1)!.blocks.map((b) => b.text).join('\n');
     expect(said).toContain('cited page(s) 1 without reading them');
+    // Positive control: the reground's new session carried the fixed nonce, so the check below looked at the instruction head.
+    expect(said).toContain(NONCE);
     expect(said).not.toContain('999');
     // Its sent list says what it was.
     await asked.getByTestId('sent-scope').click();

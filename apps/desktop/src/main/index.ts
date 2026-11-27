@@ -73,6 +73,7 @@ import { tutorEnvPolicy } from './tutor/env-policy';
 import type { FakeScript } from './tutor/fake-agent/fake-agent';
 import { createMcpTransport, type McpTransport } from './tutor/mcp/http';
 import { createMcpServer } from './tutor/mcp/server';
+import { newNonce } from './tutor/boundary';
 import { createScopeRegistry } from './tutor/scope';
 import { errorCode, tutorLog } from './tutor/log';
 import { createTutorQuitGate } from './tutor/quit';
@@ -563,7 +564,8 @@ if (!app.requestSingleInstanceLock()) {
         const win = liveMainWindow();
         if (win) sendEvent(win.webContents, 'tutor:turn', e);
       };
-      const scopes = createScopeRegistry();
+      let e2eNonce: string | null = null;
+      const scopes = createScopeRegistry(policy.e2e ? { nonce: () => e2eNonce ?? newNonce() } : {});
       const call = createTutorCall({
         deps: { text: openCtx.text, prioritize: (sha256) => text?.prioritize(sha256), delay: (ms) => new Promise((resolve) => setTimeout(resolve, ms)), now: () => Date.now() },
         conversations: () => openCtx.conversations,
@@ -610,6 +612,9 @@ if (!app.requestSingleInstanceLock()) {
           fakeLog: () => (fakeLog === null ? [] : readFakeLog(fakeLog)),
           setNetwork(mode) {
             network = mode;
+          },
+          setNonce(nonce) {
+            e2eNonce = nonce;
           },
           sessions: () => openCtx.conversations,
           seed(input) {

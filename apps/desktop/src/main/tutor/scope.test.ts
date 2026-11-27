@@ -17,6 +17,14 @@ const spanIn = (revisionId: string): PdfSpanAnchor => ({
 });
 
 describe('the scope registry', () => {
+  it('takes the nonce from where it is given, a random one otherwise', () => {
+    let next = 'abcdefabcdef';
+    const reg = createScopeRegistry({ nonce: () => next });
+    expect(reg.open(INIT).nonce).toBe('abcdefabcdef');
+    next = '012345012345';
+    expect(reg.open(INIT).nonce).toBe('012345012345');
+  });
+
   it('a 256-bit token per ACP session, found in constant time, gone when closed', () => {
     const reg = createScopeRegistry();
     const s = reg.open(INIT);

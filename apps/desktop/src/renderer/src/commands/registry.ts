@@ -4,7 +4,7 @@ import type { TextSize, TextSizeUpdate } from '../settings/textSize';
 import type { PendingJump, ReaderNav, ZoomValue } from '../viewers/pdf/readerStore';
 
 /** What a video command does to the shown video (the video reader's handle runs it). */
-export type VideoAction = 'playPause' | 'back10' | 'forward10' | 'back5' | 'forward5' | 'frameBack' | 'frameForward' | 'slower' | 'faster' | 'toggleMute';
+export type VideoAction = 'playPause' | 'back10' | 'forward10' | 'back5' | 'forward5' | 'frameBack' | 'frameForward' | 'slower' | 'faster' | 'toggleMute' | 'toggleFullScreen' | 'exitFullScreen' | 'toggleCaptions' | 'addSubtitles';
 
 /** What the main window can do now: its command context plus the handlers. Rebuilt every render; later tasks add handlers. */
 export interface CommandEnv extends CommandContextState {
@@ -39,8 +39,8 @@ export interface CommandEnv extends CommandContextState {
   back(): void;
   /** ↩, a double-click and ⌘↩: one tab per item (the first one's shown unless `background`); eleven or more ask first. */
   openItems(itemIds: readonly string[], opts?: { background?: boolean }): void;
-  /** A 본문 일치 row (M7c spec 5.8): item.open's way to the item's tab (an open edit asked first), its reader at that page with the find bar on the query. */
-  openAtPage(itemId: string, at: PendingJump): void;
+  /** A 본문 일치 row (M7c spec 5.8, M8a 8.3): item.open's way to the item's tab (an open edit asked first), its reader at that page or sentence with the search on the query. */
+  openAt(itemId: string, jump: PendingJump): void;
   /** ⌘W and the tab menu: the reader tab of this item, or the shown one (the library's tab closes the window). */
   closeTab(itemId?: string): void;
   /** ⇧⌘T. */
@@ -339,6 +339,10 @@ export const COMMAND_HANDLERS: Record<CommandId, Handler> = {
   'video.slower': (env) => env.video('slower'),
   'video.faster': (env) => env.video('faster'),
   'video.toggleMute': (env) => env.video('toggleMute'),
+  'video.toggleFullScreen': (env) => env.video('toggleFullScreen'),
+  'video.exitFullScreen': (env) => env.video('exitFullScreen'),
+  'video.toggleCaptions': (env) => env.video('toggleCaptions'),
+  'video.addSubtitles': (env) => env.video('addSubtitles'),
   'trash.empty': (env) => env.emptyTrash(),
   'view.nextPane': (env) => env.focusPane(1),
   'view.previousPane': (env) => env.focusPane(-1),
@@ -370,7 +374,7 @@ export function contextOf(env: CommandEnv): CommandContextState {
     trashCount: env.trashCount,
     ...(env.pdfOpen ? { pdfOpen: true } : {}),
     ...(env.imageOpen ? { imageOpen: true } : {}),
-    ...(env.videoOpen ? { videoOpen: true, videoPlaying: env.videoPlaying === true, videoMuted: env.videoMuted === true } : {}),
+    ...(env.videoOpen ? { videoOpen: true, videoPlaying: env.videoPlaying === true, videoMuted: env.videoMuted === true, videoStage: env.videoStage === true, videoCaptions: env.videoCaptions === true, videoCaptionsOn: env.videoCaptionsOn === true } : env.videoStage ? { videoStage: true } : {}),
     ...(env.pdfOpen && env.pdfScroll ? { pdfScroll: env.pdfScroll } : {}),
     ...(env.historyBack ? { historyBack: true } : {}),
     ...(env.historyForward ? { historyForward: true } : {}),

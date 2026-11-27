@@ -1,5 +1,5 @@
 import type { BrowserWindow } from 'electron';
-import { VIDEO_TIMING } from '@learn/domain';
+import { VIDEO_TIMING, toLearnError } from '@learn/domain';
 
 /** What the stage controller needs of a window: its full screen, the two events, and a way to re-push its state. */
 export interface StagePort {
@@ -8,6 +8,8 @@ export interface StagePort {
   onEnter(fn: () => void): void; // 'enter-full-screen'
   onLeave(fn: () => void): void; // 'leave-full-screen'
   changed(): void; // re-push the window state (resyncWindowState)
+  /** Keeps whether the window's full screen is the stage's (ui.stageFullScreen): the next launch makes its window without that display mode. */
+  remember?(full: boolean): void;
 }
 
 export interface StageController {
@@ -32,6 +34,13 @@ export function createStageController(port: StagePort, opts: { settleMs?: number
   const timers = opts.timers ?? DEFAULT_TIMERS;
   const want = { full: port.isFullScreen(), stage: false };
   let stage = false;
+  /** What the setting says now: main clears it as it makes the window (takeStageFullScreen). */
+  let remembered = false;
+  const remember = (on: boolean): void => {
+    if (on === remembered) return;
+    remembered = on;
+    port.remember?.(on);
+  };
   let pending: 'enter' | 'leave' | null = null;
   /** The stage put the window in full screen, so the window leaves with it; a window that was full screen before stays. */
   let fullForStage = false;
@@ -69,6 +78,7 @@ export function createStageController(port: StagePort, opts: { settleMs?: number
     }
     if (want.stage && !stage && full) {
       stage = true;
+      if (fullForStage) remember(true);
       port.changed();
     }
   }
@@ -100,6 +110,7 @@ export function createStageController(port: StagePort, opts: { settleMs?: number
     if (disposed) return;
     const awaited = pending === change;
     stopWaiting();
+    if (change === 'leave') remember(false);
     if (!awaited) {
       // A change nobody here asked for: the traffic light, the Linux menu's own full-screen role, the system.
       if (change === 'leave') {
@@ -164,9 +175,14 @@ const controllers = new WeakMap<BrowserWindow, StageController>();
 
 /**
  * Gives a main window its stage controller (index.ts openMainWindow); it goes with the window. `changed` re-pushes the
- * window's state (resyncWindowState).
+ * window's state (resyncWindowState). `remember` writes the setting that says the window's full screen is the stage's.
  */
-export function attachStageController(win: BrowserWindow, changed: () => void, opts?: { settleMs?: number; timers?: Timers }): StageController {
+export function attachStageController(
+  win: BrowserWindow,
+  changed: () => void,
+  opts: { settleMs?: number; timers?: Timers; remember?(full: boolean): void } = {},
+): StageController {
+  const { remember, ...options } = opts;
   const controller = createStageController(
     {
       isFullScreen: () => !win.isDestroyed() && win.isFullScreen(),
@@ -182,8 +198,9 @@ export function attachStageController(win: BrowserWindow, changed: () => void, o
       changed: () => {
         if (!win.isDestroyed()) changed();
       },
+      ...(remember ? { remember } : {}),
     },
-    opts,
+    options,
   );
   controllers.set(win, controller);
   win.once('closed', () => {
@@ -199,4 +216,55 @@ export const stageControllerOf = (win: BrowserWindow): StageController | undefin
 /** The stage of a main window, for windowStateOf: false for a window without a controller. */
 export function stageOf(win: BrowserWindow): boolean {
   return controllers.get(win)?.stage() ?? false;
+}
+
+/** The library setting that says the main window's full screen is the video stage's (ADR-0007; main writes it). */
+export const STAGE_FULL_SCREEN = 'ui.stageFullScreen';
+
+/** The library settings as the stage's setting needs them; none when the library did not open. */
+export interface StageSettings {
+  get(key: string): unknown;
+  set(key: string, value: unknown): void;
+}
+
+/** Writes the stage's setting; a failure costs only the next launch's display mode, so it is logged by its code and let go. */
+export function rememberStageFullScreen(settings: StageSettings | undefined, on: boolean, warn: (line: string) => void = console.warn): void {
+  try {
+    settings?.set(STAGE_FULL_SCREEN, on);
+  } catch (e) {
+    warn(`[stage] the stage's full screen was not recorded: ${toLearnError(e).code}`);
+  }
+}
+
+/**
+ * Whether the last run left the main window in a full screen of the stage's (it quit, or was killed, on the stage). A window made for
+ * that launch does not take its display mode back, so it opens as a window whatever order the system shows and restores it in; the
+ * setting is cleared as soon as the window is made. Without it the window comes back as the user left it, their own full screen too.
+ */
+export function stageFullScreenAtLaunch(settings: StageSettings | undefined, warn: (line: string) => void = console.warn): { restoreDisplayMode: boolean; made(): void } {
+  let left = false;
+  try {
+    left = settings?.get(STAGE_FULL_SCREEN) === true;
+  } catch (e) {
+    warn(`[stage] the stage's full screen was not read: ${toLearnError(e).code}`);
+  }
+  return {
+    restoreDisplayMode: !left,
+    made: () => {
+      if (left) rememberStageFullScreen(settings, false, warn);
+    },
+  };
+}
+
+/**
+ * E2E and evidence only: the window's display mode as it is made and shown, and each change after, one line each in main's log — the
+ * order macOS shows a window in and restores its full screen is what the stage's setting has to hold against.
+ */
+export function traceDisplayMode(win: Pick<BrowserWindow, 'isFullScreen' | 'on' | 'once'>, restoreDisplayMode: boolean, write: (line: string) => void): void {
+  const t0 = Date.now();
+  const line = (what: string) => write(`[stage] +${Date.now() - t0}ms ${what} fullScreen=${win.isFullScreen()}\n`);
+  line(`made restoreDisplayMode=${restoreDisplayMode}`);
+  win.once('show', () => line('show'));
+  win.on('enter-full-screen', () => line('enter-full-screen'));
+  win.on('leave-full-screen', () => line('leave-full-screen'));
 }

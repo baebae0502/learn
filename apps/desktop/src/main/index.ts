@@ -23,7 +23,7 @@ import { broadcast, onBroadcast, sendEvent } from './events';
 import { runFirstIdle, type FirstIdleReport } from './first-idle';
 import { registerAllIpc } from './ipc/all';
 import { revealBackupFolder, revealRestoredFolder } from './ipc/backup';
-import { IMPORT_FILTERS } from './ipc/library';
+import { IMPORT_FILTERS, SUBTITLE_FILTERS } from './ipc/library';
 import { attachAndAnnounce } from './ipc/subtitles';
 import { endPositionNotices } from './ipc/reader';
 import { removeFilesAfter } from './ipc/trash';
@@ -61,7 +61,7 @@ import { createGoogleWebEngine } from './translation/google-web';
 import { createTranslationNetIntercept } from './translation/net-intercept';
 import { createTranslationService } from './translation/service';
 import { applyChromeTheme, shouldUseVibrancy, type ChromeOptions } from './window-options';
-import { attachStageController, stageControllerOf } from './video-stage';
+import { attachStageController, rememberStageFullScreen, stageControllerOf, stageFullScreenAtLaunch, traceDisplayMode } from './video-stage';
 import { isSheetOpen, resyncAllWindowStates, resyncWindowState, sheetClosed, sheetShown } from './window-state';
 import { windowUrl } from './window-url';
 import { createTutorCall } from './tutor/call';
@@ -157,13 +157,18 @@ let autoCheck: AutoOutcome | 'pending' = 'pending';
 let firstIdle: FirstIdleReport | null = null;
 
 function openMainWindow(): BrowserWindow {
+  // A launch after one that quit on the stage makes its window without that full screen (video-stage.ts stageFullScreenAtLaunch).
+  const stageAtLaunch = stageFullScreenAtLaunch(ctx?.settings);
   const win = createMainWindow({
     preload: path.join(here, '../preload/main.cjs'),
     url: windowUrl(rendererBase, 'main', urlOptions),
     chrome: chrome(),
+    restoreDisplayMode: stageAtLaunch.restoreDisplayMode,
   });
+  stageAtLaunch.made();
+  if (isE2E(app.isPackaged, process.env)) traceDisplayMode(win, stageAtLaunch.restoreDisplayMode, (line) => void process.stderr.write(line));
   // Every full-screen change of ours goes through the window's stage controller, one at a time (spec 6.6, 9.1).
-  attachStageController(win, () => resyncWindowState(win));
+  attachStageController(win, () => resyncWindowState(win), { remember: (on) => rememberStageFullScreen(ctx?.settings, on) });
   // The macOS 전체 화면 item says what it will do (전체 화면 시작 / 종료).
   win.on('enter-full-screen', refreshFullScreenItem);
   win.on('leave-full-screen', refreshFullScreenItem);
@@ -213,6 +218,7 @@ const activation = createActivateGate({
   // R-22: only the main window counts. With just the settings window left (macOS keeps the app running), a dock click
   // still opens a main window.
   windowCount: () => (mainWindow && !mainWindow.isDestroyed() ? 1 : 0),
+  warn: (line) => console.warn(line),
 });
 
 /** The command context before the main window's renderer reports, and after it closed or crashed: nothing runs. */
@@ -638,8 +644,9 @@ if (!app.requestSingleInstanceLock()) {
       announce: announceAvailability,
       relinked: (itemIds) => broadcast('libraryChanged', { reason: 'relink', itemIds }),
       homeDir: app.getPath('home'),
-      pickFile: async (owner, words) => {
-        const res = await asSheet(owner, () => dialog.showOpenDialog(owner, { ...words, properties: ['openFile'], filters: IMPORT_FILTERS }));
+      pickFile: async (owner, words, accept) => {
+        const filters = accept === 'subtitles' ? SUBTITLE_FILTERS : IMPORT_FILTERS;
+        const res = await asSheet(owner, () => dialog.showOpenDialog(owner, { ...words, properties: ['openFile'], filters }));
         return res.canceled ? null : (res.filePaths[0] ?? null);
       },
       reveal: (file) => shell.showItemInFolder(file),

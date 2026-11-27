@@ -1,4 +1,4 @@
-import { CaptionsOff, FileX, Image, Lock, Trash2, VideoOff } from 'lucide-react';
+import { FileX, Image, Lock, Trash2, VideoOff } from 'lucide-react';
 import { acceleratorLabel, commandById, type ReaderNav } from '@learn/domain';
 import { saveSetting } from '../../data/saveSetting';
 import { t } from '../../strings';
@@ -10,6 +10,7 @@ import { OutlineTree } from './OutlineTree';
 import { useReader, type NoPages } from './readerStore';
 import { ThumbnailList } from './ThumbnailList';
 import { useReaderNav } from './useReaderNav';
+import { TranscriptPane } from '../video/TranscriptPane';
 
 const hint = (accelerator: string | undefined) => (accelerator ? acceleratorLabel(accelerator, currentPlatform()) : '');
 
@@ -18,7 +19,6 @@ const EMPTY: Record<NoPages, { icon: typeof FileX; title: string }> = {
   locked: { icon: Lock, title: t.reader.noPagesLocked },
   none: { icon: FileX, title: t.reader.noPages },
   image: { icon: Image, title: t.reader.noPagesImage },
-  noTranscript: { icon: CaptionsOff, title: t.video.noTranscript },
   /** The video itself cannot be shown (unplayable, did not open, original missing): the picture of its own notice. */
   noVideo: { icon: VideoOff, title: t.video.noTranscript },
 };
@@ -26,8 +26,9 @@ const EMPTY: Record<NoPages, { icon: typeof FileX; title: string }> = {
 /**
  * The sidebar while an item is read (spec 4.7): thumbnails, the outline or the item's tutor sessions (T1a spec 8.9) under a segment, in
  * the library sidebar's place and of its width. Without pages to list (trash, password, nothing to show) it says why instead.
+ * A video's is its transcript (spec 7): the pane stands where the segment and the list would.
  */
-export function ReaderSidebar() {
+export function ReaderSidebar({ video = false }: { video?: boolean }) {
   const nav = useReaderNav();
   // The video reader's own word for an unplayable file comes before the host's general one.
   const noPages = useReader((s) => (s.noPages.reader === 'noVideo' ? 'noVideo' : (s.noPages.host ?? s.noPages.reader)));
@@ -42,6 +43,13 @@ export function ReaderSidebar() {
     return (
       <div className="reader-sidebar" data-testid="reader-sidebar">
         <PaneEmpty icon={empty.icon} title={empty.title} top testId="reader-sidebar-empty" />
+      </div>
+    );
+  }
+  if (video) {
+    return (
+      <div className="reader-sidebar is-transcript" data-testid="reader-sidebar">
+        <TranscriptPane />
       </div>
     );
   }

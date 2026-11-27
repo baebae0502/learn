@@ -5,6 +5,9 @@ import { PDF_TEXT_EXTRACTOR } from './body-search';
 import type { ErrorCode } from './errors';
 import { SUBTITLE_PARSER } from './subtitles';
 
+/** A day or more is not a recording's time. */
+export const DAY_MS = 86_400_000;
+
 export const TUTOR_TOOLS = ['get_context', 'get_outline', 'read_pdf_pages'] as const;
 export type TutorTool = (typeof TUTOR_TOOLS)[number];
 export const TOOL_OUTCOMES = ['ok', 'limited', 'duplicate', 'refused', 'failed', 'pending'] as const;
@@ -101,7 +104,7 @@ const pdfContext = z.object({
 }).strict();
 const timeMedia = z.enum(['video', 'audio']);
 const timeContext = z.object({
-  kind: z.literal('time'), media: timeMedia, durationMs: z.number().int().min(0).max(86_400_000), readerMs: z.number().int().min(0).max(86_400_000),
+  kind: z.literal('time'), media: timeMedia, durationMs: z.number().int().min(0).max(DAY_MS), readerMs: z.number().int().min(0).max(DAY_MS),
   track: z.object({ language: z.string().nullable(), cues: z.number().int() }).strict().nullable(),
   current: z.string().nullable(), frame: z.object({ atMs: z.number().int() }).strict().nullable(), materials: z.literal(1),
 }).strict();
@@ -155,7 +158,7 @@ export type ReaderSnapshot = z.input<typeof readerSnapshotSchema>;
 export const timeSnapshotSchema = z.object({
   kind: z.literal('time'),
   timeMs: z.number().int().min(0).max(86_399_999),
-  durationMs: z.number().int().min(1).max(86_400_000),
+  durationMs: z.number().int().min(1).max(DAY_MS),
   trackId: z.uuid().nullable(),
 }).strict().refine((s) => s.timeMs <= s.durationMs, { message: 'the reader\'s time is inside the recording' });
 export type TimeSnapshot = z.input<typeof timeSnapshotSchema>;

@@ -1,4 +1,4 @@
-import type { ToolOutcome } from './tutor';
+import { DAY_MS, type ToolOutcome } from './tutor';
 import { formatClock } from './video';
 
 export const CITE_RE = /\[\[p([1-9][0-9]{0,5})\]\]/g;
@@ -8,10 +8,7 @@ export interface CiteMark { index: number; length: number; cite: Cite }
 export const citeToken = (pageIndex: number): string => `[[p${pageIndex + 1}]]`;
 export const timeCiteToken = (atMs: number, durationMs: number): string => `[[t${formatClock(atMs, durationMs)}]]`;
 
-/** A day or more is not a recording's time, so the text stays text. */
-const DAY_MS = 86_400_000;
-
-/** [start, end) of each code region: ``` fences (from a line-start fence to the next fence) and `inline` spans. */
+/** [start, end) of each code region, sorted by start and not overlapping: ``` fences (from a line-start fence to the next fence) and `inline` spans. */
 function codeRanges(text: string): Array<[number, number]> {
   const ranges: Array<[number, number]> = [];
   const fence = /^```/gm;
@@ -25,13 +22,28 @@ function codeRanges(text: string): Array<[number, number]> {
   }
   // An unclosed fence hides everything after it on purpose, so a streaming partial never mis-cites.
   if (open !== null) ranges.push([open, text.length]);
-  const inFence = (i: number): boolean => ranges.some(([a, b]) => i >= a && i < b);
+  const fences = ranges.length;
+  // Both lists are in text order, so one forward pointer over the fences replaces a scan of every range per match.
+  let f = 0;
   const inline = /`[^`\n]+`/g;
   for (let m = inline.exec(text); m; m = inline.exec(text)) {
-    if (inFence(m.index)) continue;
+    while (f < fences && ranges[f][1] <= m.index) f += 1;
+    if (f < fences && ranges[f][0] <= m.index) continue;
     ranges.push([m.index, m.index + m[0].length]);
   }
-  return ranges;
+  return ranges.sort((a, b) => a[0] - b[0]);
+}
+
+/** Whether each ascending index falls outside the ranges: one pointer moves forward, so n lookups cost n plus the ranges. */
+function outsideCodeAt(code: ReadonlyArray<[number, number]>): (at: number) => boolean {
+  let k = 0;
+  let last = -1;
+  return (at) => {
+    if (at < last) k = 0;
+    last = at;
+    while (k < code.length && code[k][1] <= at) k += 1;
+    return !(k < code.length && code[k][0] <= at);
+  };
 }
 
 const citeKey = (c: Cite): string => (c.kind === 'page' ? `p${c.pageIndex}` : `t${c.atMs}`);
@@ -40,12 +52,13 @@ const citeKey = (c: Cite): string => (c.kind === 'page' ? `p${c.pageIndex}` : `t
 export function citeMarks(text: string): CiteMark[] {
   const code = codeRanges(text);
   const marks: CiteMark[] = [];
-  const outsideCode = (at: number): boolean => !code.some(([a, b]) => at >= a && at < b);
+  const pageOutside = outsideCodeAt(code);
   for (const m of text.matchAll(CITE_RE)) {
-    if (outsideCode(m.index)) marks.push({ index: m.index, length: m[0].length, cite: { kind: 'page', pageIndex: Number(m[1]) - 1 } });
+    if (pageOutside(m.index)) marks.push({ index: m.index, length: m[0].length, cite: { kind: 'page', pageIndex: Number(m[1]) - 1 } });
   }
+  const timeOutside = outsideCodeAt(code);
   for (const m of text.matchAll(TIME_CITE_RE)) {
-    if (!outsideCode(m.index)) continue;
+    if (!timeOutside(m.index)) continue;
     const seconds = m[3] === undefined ? Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[4]) : Number(m[3]) * 60 + Number(m[4]);
     const atMs = seconds * 1000;
     if (atMs >= DAY_MS) continue;

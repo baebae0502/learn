@@ -86,4 +86,14 @@ describe('citations', () => {
     expect(check.verified.length).toBeGreaterThan(0);
     expect(ms).toBeLessThan(50);
   });
+  it('finds the marks of a long answer in one pass — 20k code spans beside 20k cites', () => {
+    const n = 20_000;
+    const text = `${'`x` [[p1]] '.repeat(n)}${'[[t0:30]] '.repeat(n)}`;
+    const t0 = performance.now();
+    const marks = citeMarks(text);
+    expect(performance.now() - t0).toBeLessThan(200);
+    expect(marks).toHaveLength(2 * n);
+    expect(marks[0].cite).toEqual({ kind: 'page', pageIndex: 0 });
+    expect(marks[2 * n - 1].cite).toEqual({ kind: 'time', atMs: 30_000 });
+  });
 });

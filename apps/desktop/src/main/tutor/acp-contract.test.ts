@@ -534,7 +534,7 @@ const CASES: Record<FakeScript, { name: string; run: () => Promise<void> }> = {
       expect(text).toContain('[[p5]]');
       expect(text).toContain('[[p999]]');
       expect(end.sources.map((s) => s.pageIndex)).toEqual([5, 6]);
-      const check = checkCitations(text, r.repo.toolReads(asked.tutorMessageId), PAGES);
+      const check = checkCitations(text, r.repo.toolReads(asked.tutorMessageId), { kind: 'pdf', pageCount: PAGES });
       expect(check.unverified).toEqual([{ pageIndex: 4, outside: false }, { pageIndex: 998, outside: true }]);
       await r.finish();
     },
@@ -591,7 +591,7 @@ const CASES: Record<FakeScript, { name: string; run: () => Promise<void> }> = {
       expect(text).toContain('[[p5]]');
       expect(text).toContain('[[p999]]');
       expect(end.sources.map((s) => s.pageIndex)).toEqual([5, 6]);
-      const check = checkCitations(text, r.repo.toolReads(asked.tutorMessageId), PAGES);
+      const check = checkCitations(text, r.repo.toolReads(asked.tutorMessageId), { kind: 'pdf', pageCount: PAGES });
       expect(check.unverified).toEqual([{ pageIndex: 4, outside: false }, { pageIndex: 998, outside: true }]);
       await r.finish();
     },
@@ -792,7 +792,7 @@ const CASES: Record<FakeScript, { name: string; run: () => Promise<void> }> = {
       expect(fs.readdirSync(workDirPath(r.userData, asked.conversationId))).toEqual(['.git']);
       expect(fs.readdirSync(path.join(workDirPath(r.userData, asked.conversationId), '.git'))).toEqual([]);
       const text = r.message(asked.tutorMessageId).text;
-      expect(checkCitations(text, r.repo.toolReads(asked.tutorMessageId), PAGES).unverified).toEqual([{ pageIndex: 998, outside: true }]);
+      expect(checkCitations(text, r.repo.toolReads(asked.tutorMessageId), { kind: 'pdf', pageCount: PAGES }).unverified).toEqual([{ cite: { kind: 'page', pageIndex: 998 }, outside: true }]);
       await r.finish();
     },
   },

@@ -192,8 +192,8 @@ export async function runTurn(d: TurnDeps, t: TurnInput): Promise<TurnEnd> {
     }
 
     flush();
-    const check = checkCitations(text, d.repo.toolReads(t.tutorMessageId), t.pageCount);
-    const verified = check.verified.map((pageIndex) => ({ pageIndex, label: mainStrings.tutor.pageLabel(pageIndex + 1) }));
+    const check = checkCitations(text, d.repo.toolReads(t.tutorMessageId), { kind: 'pdf', pageCount: t.pageCount });
+    const verified = check.verified.flatMap((v) => (v.kind === 'page' ? [v.pageIndex] : [])).map((pageIndex) => ({ pageIndex, label: mainStrings.tutor.pageLabel(pageIndex + 1) }));
     const sources = d.repo.finishTurn(t.tutorMessageId, {
       status, text, stopReason, errorCode: failedCode, revisionId: t.revisionId, verified,
       model: outcome?.model ?? null, inputTokens: outcome?.inputTokens ?? null, outputTokens: outcome?.outputTokens ?? null,

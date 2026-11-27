@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import {
-  CONSENT_VERSION, LearnError, TUTOR_TIMEOUTS, checkCitations, pdfSpanAnchor, regroundPages,
+  CONSENT_VERSION, LearnError, TUTOR_TIMEOUTS, checkCitations, pdfSpanAnchor, regroundTargets,
   type AgentId, type AgentsReport, type AgentStatus, type ErrorCode, type ReaderSnapshot, type SessionsChanged, type SourceChip, type TutorAgentsInput, type TutorAskAnswer,
   type TutorAskInput, type TutorPrefs, type TutorRetryInput, type TutorTurnEvent, type TutorWarmInput,
 } from '@learn/domain';
@@ -291,7 +291,8 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
         // What was saved while the answer came stays, as a turn failed during its answer keeps its text.
         const r = repo();
         const text = r.message(t.tutorMessageId)?.text ?? '';
-        const verified = checkCitations(text, r.toolReads(t.tutorMessageId), t.reader.pageCount).verified
+        const verified = checkCitations(text, r.toolReads(t.tutorMessageId), { kind: 'pdf', pageCount: t.reader.pageCount }).verified
+          .flatMap((v) => (v.kind === 'page' ? [v.pageIndex] : []))
           .map((pageIndex) => ({ pageIndex, label: mainStrings.tutor.pageLabel(pageIndex + 1) }));
         r.finishTurn(t.tutorMessageId, { status: 'failed', text, stopReason: null, errorCode: 'INTERNAL', revisionId: t.target.revisionId, verified }, d.now());
       } catch {
@@ -518,7 +519,8 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
       if (ctx.conversations.thread(c.id).messages.at(-1)?.id !== doubted.id) throw invalid();
       const target = targetOf(ctx, c.itemId, c.id);
       if (target === null) throw invalid();
-      const pages = regroundPages(checkCitations(doubted.text, ctx.conversations.toolReads(doubted.id), i.reader.pageCount));
+      const pages = regroundTargets(checkCitations(doubted.text, ctx.conversations.toolReads(doubted.id), { kind: 'pdf', pageCount: i.reader.pageCount }))
+        .flatMap((c) => (c.kind === 'page' ? [c.pageIndex] : []));
       if (pages.length === 0) throw invalid();
       const text = regroundInstruction(pages.map((p) => p + 1));
       const b = ctx.conversations.beginTurn({

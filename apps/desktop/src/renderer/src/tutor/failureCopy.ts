@@ -1,4 +1,4 @@
-import { checkCitations, regroundPages, type AgentId, type BodyTextState, type CitationCheck, type ErrorCode, type MessageStatus, type ReadSpan } from '@learn/domain';
+import { checkCitations, regroundTargets, type AgentId, type BodyTextState, type CitationCheck, type ErrorCode, type MessageStatus, type ReadSpan } from '@learn/domain';
 import { t } from '../strings';
 
 const { failure: words } = t.tutor;
@@ -76,6 +76,8 @@ export function failureTone(code: FailureCode): 'warning' | 'danger' {
   return code === 'OFFLINE' || code === 'AGENT_LOGIN' || code === 'AGENT_NOT_READY' || code === 'AGENT_BUSY' ? 'warning' : 'danger';
 }
 
+const regroundPages = (check: CitationCheck): number[] => regroundTargets(check).flatMap((c) => (c.kind === 'page' ? [c.pageIndex] : []));
+
 /** The reground button: a finished answer with unverified pages inside the document. */
 export function canReground(status: MessageStatus, check: CitationCheck): boolean {
   return (status === 'complete' || status === 'stopped') && regroundPages(check).length > 0;
@@ -99,7 +101,7 @@ export function knownPageCount(readerPages: number, text: BodyTextState | null |
 
 /** An answer's cites against the pages its turn read; null while the page count is not known (no cite can be told inside or past it). */
 export function answerCheck(answer: { text: string; tools: readonly ReadSpan[] }, pageCount: number): CitationCheck | null {
-  return pageCount > 0 ? checkCitations(answer.text, answer.tools, pageCount) : null;
+  return pageCount > 0 ? checkCitations(answer.text, answer.tools, { kind: 'pdf', pageCount }) : null;
 }
 
 /**

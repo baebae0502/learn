@@ -78,7 +78,7 @@ function CopyAnswer({ message }: { message: MessageView }) {
   const verified = useMemo(() => new Set(message.sources.flatMap((s) => (s.pageIndex === null ? [] : [s.pageIndex]))), [message.sources]);
   return (
     <>
-      <IconButton icon={copied ? Check : Copy} size="small" label={copied ? words.copied : words.copy} tooltipOpen={copied} onPress={() => copy(citationCopyText(message.text, verified, t.tutor.copy))} testId="tutor-copy" />
+      <IconButton icon={copied ? Check : Copy} size="small" label={copied ? words.copied : words.copy} tooltipOpen={copied} onPress={() => copy(citationCopyText(message.text, { pages: verified }, t.tutor.copy))} testId="tutor-copy" />
       <span className="visually-hidden" role="status">
         {copied ? words.copied : ''}
       </span>

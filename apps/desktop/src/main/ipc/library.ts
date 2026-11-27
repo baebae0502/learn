@@ -16,7 +16,7 @@ import type { Handle, IpcDeps } from './register';
 
 /** The open panels' type filters (import, relink, the library check's 다시 연결…). */
 export const IMPORT_FILTERS: OpenDialogOptions['filters'] = [
-  { name: mainStrings.importFilters.media, extensions: ['pdf', 'mp4', 'm4v', 'mov', 'webm', 'mkv', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'avif'] },
+  { name: mainStrings.importFilters.media, extensions: ['pdf', 'mp4', 'm4v', 'mov', 'webm', 'mkv', 'mp3', 'm4a', 'm4b', 'aac', 'wav', 'ogg', 'oga', 'opus', 'flac', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'avif'] },
   { name: mainStrings.importFilters.all, extensions: ['*'] },
 ];
 
@@ -28,7 +28,7 @@ export const SUBTITLE_FILTERS: OpenDialogOptions['filters'] = [
 
 /** 파일 가져오기…'s filters: the media, and the subtitle files that come in with their videos. */
 export const IMPORT_PICK_FILTERS: OpenDialogOptions['filters'] = [
-  { name: mainStrings.importFilters.media, extensions: ['pdf', 'mp4', 'm4v', 'mov', 'webm', 'mkv', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'srt', 'vtt'] },
+  { name: mainStrings.importFilters.media, extensions: ['pdf', 'mp4', 'm4v', 'mov', 'webm', 'mkv', 'mp3', 'm4a', 'm4b', 'aac', 'wav', 'ogg', 'oga', 'opus', 'flac', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'srt', 'vtt'] },
   { name: mainStrings.importFilters.all, extensions: ['*'] },
 ];
 

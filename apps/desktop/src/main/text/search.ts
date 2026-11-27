@@ -54,6 +54,6 @@ export function searchMatches(db: Db, itemId: string, query: string): BodyMatche
     const { pages, total } = bodyPages(db, row.sha256, words);
     return { matches: pages.map((p) => ({ kind: 'page' as const, pageIndex: p.pageIndex, snippet: p.snippet })), total };
   }
-  if (row.type === 'video') return cueMatches(db, itemId, words);
+  if (row.type === 'video' || row.type === 'audio') return cueMatches(db, itemId, words);
   return none;
 }

@@ -79,6 +79,25 @@ describe('attach and list', () => {
   });
 });
 
+describe('audio items take subtitles like videos', () => {
+  it('attaches, lists, reads cues, removes and restores a track on an audio item, and refuses a trashed one', () => {
+    const { db, subs, repo } = setup();
+    const audio = seedItem(db, { type: 'audio' });
+    const { track } = attachNew(subs, audio.itemId, { language: 'ko' });
+    expect(track).not.toBe('already');
+    expect(subs.list(audio.itemId)).toHaveLength(1);
+    const assetId = (track as { assetId: string }).assetId;
+    expect(subs.cues(audio.itemId, assetId)).toHaveLength(3);
+    const removed = subs.remove(audio.itemId, assetId);
+    expect(subs.list(audio.itemId)).toHaveLength(0);
+    subs.restore(audio.itemId, assetId, removed, nowIso());
+    expect(subs.list(audio.itemId)).toHaveLength(1);
+    const trashed = seedItem(db, { type: 'audio' });
+    repo.trash([trashed.itemId]);
+    expectLearnError(() => attachNew(subs, trashed.itemId), 'NOT_FOUND');
+  });
+});
+
 describe('attach refusals', () => {
   it('refuses a trashed video, a PDF, and a missing item with NOT_FOUND, writing nothing', () => {
     const { db, subs, repo } = setup();

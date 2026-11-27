@@ -126,7 +126,7 @@ describe('managed import', () => {
     fs.writeFileSync(src, ftyp('heic', 'mif1', 'heic'));
     expect(await importer.importOne(src, { mode: 'managed' })).toMatchObject({
       status: 'failed', code: 'UNSUPPORTED_TYPE',
-      message: '지원하지 않는 형식입니다. 지금은 PDF, 동영상(MP4\u00a0·\u00a0MOV\u00a0·\u00a0WebM), 이미지(PNG\u00a0·\u00a0JPEG\u00a0·\u00a0WebP\u00a0·\u00a0GIF\u00a0·\u00a0AVIF)를 가져올\u00a0수 있습니다.',
+      message: '지원하지 않는 형식입니다. 지금은 PDF, 동영상(MP4\u00a0·\u00a0MOV\u00a0·\u00a0WebM), 오디오(MP3\u00a0·\u00a0M4A\u00a0·\u00a0AAC\u00a0·\u00a0WAV\u00a0·\u00a0OGG\u00a0·\u00a0FLAC), 이미지(PNG\u00a0·\u00a0JPEG\u00a0·\u00a0WebP\u00a0·\u00a0GIF\u00a0·\u00a0AVIF)를 가져올\u00a0수 있습니다.',
     });
   });
 
@@ -240,7 +240,7 @@ describe('failures', () => {
     expect(await importer.importOne(txt, { mode: 'managed' })).toMatchObject({
       status: 'failed',
       code: 'UNSUPPORTED_TYPE',
-      message: '지원하지 않는 형식입니다. 지금은 PDF, 동영상(MP4\u00a0·\u00a0MOV\u00a0·\u00a0WebM), 이미지(PNG\u00a0·\u00a0JPEG\u00a0·\u00a0WebP\u00a0·\u00a0GIF\u00a0·\u00a0AVIF)를 가져올\u00a0수 있습니다.',
+      message: '지원하지 않는 형식입니다. 지금은 PDF, 동영상(MP4\u00a0·\u00a0MOV\u00a0·\u00a0WebM), 오디오(MP3\u00a0·\u00a0M4A\u00a0·\u00a0AAC\u00a0·\u00a0WAV\u00a0·\u00a0OGG\u00a0·\u00a0FLAC), 이미지(PNG\u00a0·\u00a0JPEG\u00a0·\u00a0WebP\u00a0·\u00a0GIF\u00a0·\u00a0AVIF)를 가져올\u00a0수 있습니다.',
     });
     expect(await importer.importOne(path.join(dir, 'nope.pdf'), { mode: 'managed' })).toMatchObject({ status: 'failed', code: 'NOT_FOUND' });
     expect(await importer.importOne(dir, { mode: 'managed' })).toMatchObject({ status: 'failed', code: 'UNSUPPORTED_TYPE', message: '일반 파일만 가져올\u00a0수 있습니다.' });

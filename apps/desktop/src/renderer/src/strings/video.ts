@@ -46,6 +46,7 @@ export const video = {
     'not-subtitle': '자막\u00a0파일(SRT\u00a0· VTT)만 붙일 수 있습니다',
     unpaired: '자막\u00a0파일은 동영상에 붙입니다',
     'video-failed': '동영상을 가져오지 못해 자막도 붙이지 않았습니다',
+    'audio-failed': '오디오를 가져오지 못해 자막도 붙이지 않았습니다',
     io: '파일을 읽지 못했습니다',
   },
   /** The next action under the failure rows: by what failed (spec 12). */

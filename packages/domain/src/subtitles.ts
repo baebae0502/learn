@@ -61,7 +61,7 @@ export interface RemovedTrack {
   position: number;
   language: string | null;
 }
-export type AttachFailureReason = SubtitleFailure | 'not-subtitle' | 'unpaired' | 'video-failed' | 'io';
+export type AttachFailureReason = SubtitleFailure | 'not-subtitle' | 'unpaired' | 'video-failed' | 'audio-failed' | 'io';
 export interface AttachFailure {
   name: string;
   reason: AttachFailureReason;

@@ -73,6 +73,22 @@ describe('cue queries', () => {
   });
 });
 
+describe('audio items are searched like videos', () => {
+  it('finds an audio item by its subtitle sentence, gives its time rows, and drops it in the trash', () => {
+    const audio = seedItem(db, { type: 'audio' }).itemId;
+    const other = video();
+    track(audio, ['미토콘드리아 이야기', '리보솜']);
+    track(other, ['다른 이야기']);
+    expect(find('미토콘드리아')).toEqual([audio]);
+    const hits = cueMatches(db, audio, bodyQueryWords('미토콘드리아'));
+    expect(hits.total).toBe(1);
+    expect(hits.matches[0]).toMatchObject({ startMs: 0 });
+    new LibraryRepository(db).trash([audio]);
+    expect(find('미토콘드리아')).toEqual([]);
+    expect(cueMatches(db, audio, bodyQueryWords('미토콘드리아'))).toEqual({ matches: [], total: 0 });
+  });
+});
+
 describe('cueMatches', () => {
   it('gives the cues in time order with marked snippets; track is the asset id only with two or more tracks', () => {
     const a = video();

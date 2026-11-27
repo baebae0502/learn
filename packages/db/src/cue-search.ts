@@ -12,7 +12,7 @@ const wholeCueLength = (marked: string): number => marked.replace(/[\ue000\ue001
 const LIVE_JOIN = `JOIN assets a ON a.sha256 = c.sha256
   JOIN item_assets ia ON ia.asset_id = a.id AND ia.role = 'subtitle'
   JOIN subtitle_tracks st ON st.item_id = ia.item_id AND st.asset_id = ia.asset_id
-  JOIN items i ON i.id = ia.item_id AND i.deleted_at IS NULL AND i.type = 'video'`;
+  JOIN items i ON i.id = ia.item_id AND i.deleted_at IS NULL AND i.type IN ('video','audio')`;
 /** The same join with the order fixed: cue_texts is the outer loop, so an id range reads only its own rows. */
 const CHUNK_JOIN = LIVE_JOIN.replace(/\bJOIN\b/g, 'CROSS JOIN');
 const LIKE_CLAUSE = " AND c.text LIKE ? ESCAPE '\\'";
@@ -49,7 +49,7 @@ export const CUE_WALK_MAX = 64;
 
 const TRACK_CUES = `subtitle_tracks st
   CROSS JOIN item_assets ia ON ia.item_id = st.item_id AND ia.asset_id = st.asset_id AND ia.role = 'subtitle'
-  CROSS JOIN items i ON i.id = st.item_id AND i.deleted_at IS NULL AND i.type = 'video'
+  CROSS JOIN items i ON i.id = st.item_id AND i.deleted_at IS NULL AND i.type IN ('video','audio')
   CROSS JOIN assets a ON a.id = st.asset_id
   CROSS JOIN cue_texts c ON c.sha256 = a.sha256`;
 const INDEX_CUES = `cue_texts_fts f
@@ -57,7 +57,7 @@ const INDEX_CUES = `cue_texts_fts f
   CROSS JOIN assets a ON a.sha256 = c.sha256
   CROSS JOIN subtitle_tracks st ON st.asset_id = a.id
   CROSS JOIN item_assets ia ON ia.item_id = st.item_id AND ia.asset_id = st.asset_id AND ia.role = 'subtitle'
-  CROSS JOIN items i ON i.id = st.item_id AND i.deleted_at IS NULL AND i.type = 'video'`;
+  CROSS JOIN items i ON i.id = st.item_id AND i.deleted_at IS NULL AND i.type IN ('video','audio')`;
 const CUES_FROM = (likes: number): string =>
   `FROM ${TRACK_CUES} CROSS JOIN cue_texts_fts f ON f.rowid = c.id WHERE st.item_id = ? AND cue_texts_fts MATCH ?${LIKE_CLAUSE.repeat(likes)}`;
 /**

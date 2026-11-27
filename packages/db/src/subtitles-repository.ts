@@ -32,8 +32,8 @@ export class SubtitlesRepository {
     if (rec.assetIsNew && !rec.revision) throw new Error('a new asset requires an initial revision');
     const a = rec.asset;
     return this.db.transaction((): SubtitleTrack | 'already' => {
-      const live = this.db.prepare(`SELECT 1 FROM items WHERE id = ? AND type = 'video' AND deleted_at IS NULL`).get(rec.itemId);
-      if (!live) throw new LearnError('NOT_FOUND', '동영상을 찾지 못했습니다.');
+      const live = this.db.prepare(`SELECT 1 FROM items WHERE id = ? AND type IN ('video','audio') AND deleted_at IS NULL`).get(rec.itemId);
+      if (!live) throw new LearnError('NOT_FOUND', '자료를 찾지 못했습니다.');
       if (this.isLinked(rec.itemId, a.sha256)) return 'already';
       if (rec.assetIsNew) {
         this.db
@@ -92,7 +92,7 @@ export class SubtitlesRepository {
       const existing = this.trackOf(itemId, assetId);
       if (existing) return existing;
       const asset = this.db.prepare('SELECT sha256 FROM assets WHERE id = ?').get(assetId) as { sha256: string } | undefined;
-      const item = this.db.prepare(`SELECT 1 FROM items WHERE id = ? AND type = 'video'`).get(itemId);
+      const item = this.db.prepare(`SELECT 1 FROM items WHERE id = ? AND type IN ('video','audio')`).get(itemId);
       if (!asset || !item || !this.hasCues(asset.sha256)) throw new LearnError('NOT_FOUND', '되돌릴 자막이 없습니다.');
       this.db.prepare(`INSERT INTO item_assets (item_id, asset_id, role) VALUES (?, ?, 'subtitle')`).run(itemId, assetId);
       this.db

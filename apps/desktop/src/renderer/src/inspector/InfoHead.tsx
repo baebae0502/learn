@@ -35,7 +35,7 @@ export function InfoHead({ item, probe = true, preview = true, trashedAt, inRead
       ? [t.library.type.pdf, facts.pages === undefined ? '' : t.inspector.pages(facts.pages)]
       : item.type === 'image'
         ? [t.inspector.imageKind(item.imageSize?.width, item.imageSize?.height)]
-        : [t.library.type.video, facts.durationMs === undefined ? '' : formatDuration(facts.durationMs)];
+        : [item.type === 'audio' ? t.library.type.audio : t.library.type.video, facts.durationMs === undefined ? '' : formatDuration(facts.durationMs)];
   const byline = [item.creators.join(', '), item.year === null ? '' : String(item.year)].filter(Boolean).join(' · ');
   return (
     <header className="item-head" data-testid="inspector-head">

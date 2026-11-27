@@ -25,7 +25,7 @@ export const SIDEBAR_EXPANDED_MAX = 2000;
 
 /** What a saved reader tab last showed of its item (R38): the strip names the tab from the first frame, before the library list has come. */
 export const SAVED_TAB_TITLE_MAX = 300;
-export const savedTabItemSchema = z.object({ title: z.string().max(SAVED_TAB_TITLE_MAX), type: z.enum(['pdf', 'video', 'image']) }).strict();
+export const savedTabItemSchema = z.object({ title: z.string().max(SAVED_TAB_TITLE_MAX), type: z.enum(['pdf', 'video', 'audio', 'image']) }).strict();
 export type SavedTabItem = z.infer<typeof savedTabItemSchema>;
 
 /** What the quick search reads (spec 5.8): the metadata only, or the metadata and the PDFs' body text. */

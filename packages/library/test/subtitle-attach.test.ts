@@ -146,6 +146,25 @@ describe('attachSubtitleFiles', () => {
     expect(r.failed).toEqual([{ name: 'pipe.srt', reason: 'io' }]);
   });
 
+  it('attaches to an audio item like to a video, and refuses an image item in the words of an item', async () => {
+    const { deps, importer, subtitles } = await setup();
+    const imported = async (name: string, bytes: Buffer) => {
+      const p = path.join(tempDir('src'), name);
+      fs.writeFileSync(p, bytes);
+      const out = await importer.importOne(p, { mode: 'managed' });
+      if (out.status !== 'imported') throw new Error(`${name} not imported`);
+      return out.item;
+    };
+    const audio = await imported('lecture-60s.mp3', Buffer.from([0xff, 0xfb, 0x90, 0x64, 1, 2, 3]));
+    expect(audio.type).toBe('audio');
+    const r = await attachSubtitleFiles(deps, audio.id, [sub('lecture-60s.ko.srt')]);
+    expect(r.added).toHaveLength(1);
+    expect(subtitles.list(audio.id)).toHaveLength(1);
+    const image = await imported('pic.png', Buffer.concat([Buffer.from([0x89]), Buffer.from('PNG\r\n'), Buffer.from([0x1a, 0x0a]), Buffer.alloc(20)]));
+    expect(image.type).toBe('image');
+    await expect(attachSubtitleFiles(deps, image.id, [sub('lecture-60s.ko.srt')])).rejects.toMatchObject({ code: 'NOT_FOUND', message: '자료를 찾지 못했습니다.' });
+  });
+
   it('refuses the whole call for an item that is not a live video', async () => {
     const { deps } = await setup();
     const out = await deps.importer.importOne(writePdf(tempDir('src'), 'p.pdf', 'p'), { mode: 'managed' });

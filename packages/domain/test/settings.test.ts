@@ -72,6 +72,8 @@ describe('ui.tabs', () => {
     expect(parseSetting('ui.tabs', { items: [a, b], active: a })).toEqual({ items: [a, b], active: a });
     const known = { [a]: { title: 'Attention Is All You Need', type: 'pdf' }, [b]: { title: '', type: 'video' } };
     expect(parseSetting('ui.tabs', { items: [a, b], active: b, known })).toEqual({ items: [a, b], active: b, known });
+    const audio = { [a]: { title: '녹음', type: 'audio' } };
+    expect(parseSetting('ui.tabs', { items: [a], active: a, known: audio })).toEqual({ items: [a], active: a, known: audio });
     const longest = parseSetting('ui.tabs', { items: [a], active: a, known: { [a]: { title: 'x'.repeat(SAVED_TAB_TITLE_MAX), type: 'pdf' } } }) as { known: Record<string, { title: string }> };
     expect(longest.known[a]!.title).toHaveLength(SAVED_TAB_TITLE_MAX);
     expect(code(() => parseSetting('ui.tabs', { items: [a], active: a, known: { [a]: { title: 'x'.repeat(SAVED_TAB_TITLE_MAX + 1), type: 'pdf' } } }))).toBe('VALIDATION_FAILED');

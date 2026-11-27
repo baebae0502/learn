@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupForCalls, pairSubtitles } from '../src/subtitle-pairing';
+import { groupForCalls, isAudioPath, isTimeMedia, pairSubtitles } from '../src/subtitle-pairing';
 
 describe('pairSubtitles', () => {
   it('pairs a stem, a language tail and a regional tail with the one video', () => {
@@ -35,6 +35,39 @@ describe('pairSubtitles', () => {
   it('does not take v2 for a language tail', () => {
     const r = pairSubtitles(['/a/강의.v2.srt', '/a/강의.mp4']);
     expect(r.unpaired).toEqual(['/a/강의.v2.srt']);
+  });
+});
+
+describe('pairSubtitles with audio', () => {
+  it('pairs a subtitle with the audio file of its stem', () => {
+    const r = pairSubtitles(['/a/lecture.mp3', '/a/lecture.ko.srt']);
+    expect(r.subtitlesOf.get('/a/lecture.mp3')).toEqual(['/a/lecture.ko.srt']);
+    expect(r.unpaired).toEqual([]);
+  });
+
+  it('takes the one in the subtitle\'s folder when a video and an audio file share a stem', () => {
+    const r = pairSubtitles(['/a/강의.mp4', '/b/강의.m4a', '/b/강의.srt']);
+    expect(r.subtitlesOf.get('/b/강의.m4a')).toEqual(['/b/강의.srt']);
+    expect(r.subtitlesOf.has('/a/강의.mp4')).toBe(false);
+  });
+
+  it('takes the one that comes first in the batch when none is in the subtitle\'s folder', () => {
+    const r = pairSubtitles(['/a/강의.mp4', '/a/강의.flac', '/c/강의.srt']);
+    expect(r.subtitlesOf.get('/a/강의.mp4')).toEqual(['/c/강의.srt']);
+  });
+
+  it('prefers the same folder and then the batch\'s order for a video and an audio file in one folder', () => {
+    const r = pairSubtitles(['/a/강의.mp4', '/a/강의.flac', '/a/강의.srt']);
+    expect(r.subtitlesOf.get('/a/강의.mp4')).toEqual(['/a/강의.srt']);
+  });
+
+  it('tells audio paths by extension, in any case', () => {
+    expect(isAudioPath('/x/A.OPUS')).toBe(true);
+    expect(isAudioPath('/x/a.mp4')).toBe(false);
+    expect(isAudioPath('/x/.mp3')).toBe(false);
+    expect(isTimeMedia('/x/a.mp4')).toBe(true);
+    expect(isTimeMedia('/x/a.oga')).toBe(true);
+    expect(isTimeMedia('/x/a.pdf')).toBe(false);
   });
 });
 

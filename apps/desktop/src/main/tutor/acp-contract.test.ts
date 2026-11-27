@@ -535,7 +535,7 @@ const CASES: Record<FakeScript, { name: string; run: () => Promise<void> }> = {
       expect(text).toContain('[[p999]]');
       expect(end.sources.map((s) => s.pageIndex)).toEqual([5, 6]);
       const check = checkCitations(text, r.repo.toolReads(asked.tutorMessageId), { kind: 'pdf', pageCount: PAGES });
-      expect(check.unverified).toEqual([{ pageIndex: 4, outside: false }, { pageIndex: 998, outside: true }]);
+      expect(check.unverified).toEqual([{ cite: { kind: 'page', pageIndex: 4 }, outside: false }, { cite: { kind: 'page', pageIndex: 998 }, outside: true }]);
       await r.finish();
     },
   },
@@ -592,7 +592,7 @@ const CASES: Record<FakeScript, { name: string; run: () => Promise<void> }> = {
       expect(text).toContain('[[p999]]');
       expect(end.sources.map((s) => s.pageIndex)).toEqual([5, 6]);
       const check = checkCitations(text, r.repo.toolReads(asked.tutorMessageId), { kind: 'pdf', pageCount: PAGES });
-      expect(check.unverified).toEqual([{ pageIndex: 4, outside: false }, { pageIndex: 998, outside: true }]);
+      expect(check.unverified).toEqual([{ cite: { kind: 'page', pageIndex: 4 }, outside: false }, { cite: { kind: 'page', pageIndex: 998 }, outside: true }]);
       await r.finish();
     },
   },

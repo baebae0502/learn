@@ -93,8 +93,8 @@ describe('tutorCall', () => {
     const r = await call()(scope, 'read_pdf_pages', { from: 2, to: 3 });
     expect(r.isError).toBe(false);
     expect(events).toEqual([
-      { conversationId, messageId: tutorMessageId, kind: 'tool', running: true, chip: { tool: 'read_pdf_pages', outcome: 'ok', pageFrom: 1, pageTo: 2, withSelection: false } },
-      { conversationId, messageId: tutorMessageId, kind: 'tool', running: false, chip: { tool: 'read_pdf_pages', outcome: 'ok', pageFrom: 1, pageTo: 2, withSelection: false } },
+      { conversationId, messageId: tutorMessageId, kind: 'tool', running: true, chip: { tool: 'read_pdf_pages', outcome: 'ok', pageFrom: 1, pageTo: 2, msFrom: null, msTo: null, withSelection: false } },
+      { conversationId, messageId: tutorMessageId, kind: 'tool', running: false, chip: { tool: 'read_pdf_pages', outcome: 'ok', pageFrom: 1, pageTo: 2, msFrom: null, msTo: null, withSelection: false } },
     ]);
     // The refused call has its chip too: the user sees the agent asked.
     events.length = 0;

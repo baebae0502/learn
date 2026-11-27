@@ -223,7 +223,7 @@ describe('ConversationsRepository', () => {
     const chips = [tool(), tool({ outcome: 'duplicate', duplicatePages: 2 }), tool({ tool: 'get_outline', pageFrom: null, pageTo: null })].map((r) => repo.addToolRead(plain.tutorMessageId, r, NOW));
     expect(repo.toolReads(plain.tutorMessageId).map((r) => [r.seq, r.tool, r.outcome])).toEqual([[0, 'read_pdf_pages', 'ok'], [1, 'read_pdf_pages', 'duplicate'], [2, 'get_outline', 'ok']]);
     expect(chips.map((c) => c.withSelection)).toEqual([false, false, false]);
-    expect(chips[0]).toEqual({ tool: 'read_pdf_pages', outcome: 'ok', pageFrom: 1, pageTo: 2, withSelection: false });
+    expect(chips[0]).toEqual({ tool: 'read_pdf_pages', outcome: 'ok', pageFrom: 1, pageTo: 2, msFrom: null, msTo: null, withSelection: false });
     const picked = begin(repo, s, { conversationId: plain.conversationId, user: { kind: 'question', text: 'q', sent: { ...SENT, selection: 1 }, attached: { anchor: spanAnchor(s.revisionId), quote: 'q', label: '42쪽' } } });
     expect(repo.addToolRead(picked.tutorMessageId, tool(), NOW).withSelection).toBe(true);
     expect(repo.thread(plain.conversationId).messages[3]!.tools).toHaveLength(1);
@@ -328,7 +328,7 @@ describe('ConversationsRepository', () => {
     const result = purgeTrash(db, { itemIds: [s.itemId], collectionIds: [] });
     expect(result.conversationIds.sort()).toEqual([a.conversationId, b.conversationId].sort());
     expect(count(db, `SELECT COUNT(*) FROM conversations WHERE item_id = '${s.itemId}'`)).toBe(0);
-    expect(repo.thread(o.conversationId).messages[1]!.sources[0]).toMatchObject({ pageIndex: 7, label: '8쪽', anchorId: null, revisionId: null });
+    expect(repo.thread(o.conversationId).messages[1]!.sources[0]).toMatchObject({ pageIndex: 7, atMs: null, startMs: null, frame: false, label: '8쪽', anchorId: null, revisionId: null });
   });
 
   it('counts the sessions a purge takes, whatever state their item is in, and leaves out deleted sessions', () => {

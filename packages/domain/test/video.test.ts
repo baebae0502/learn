@@ -3,7 +3,7 @@ import { LearnError } from '../src/errors';
 import { newId } from '../src/ids';
 import { readingLocatorSchema } from '../src/reading';
 import { SETTINGS, parseSetting } from '../src/settings';
-import { PLAYBACK_RATES, RATE_STEP, VIDEO_TIMING, isPlaybackRate } from '../src/video';
+import { PLAYBACK_RATES, RATE_STEP, VIDEO_TIMING, formatClock, isPlaybackRate } from '../src/video';
 
 const code = (fn: () => unknown): string | undefined => {
   try {
@@ -65,5 +65,15 @@ describe("the video locator's captions", () => {
     expect(readingLocatorSchema.safeParse({ kind: 'video', timeMs: 0, captions: { assetId: newId() } }).success).toBe(false);
     expect(readingLocatorSchema.safeParse({ kind: 'video', timeMs: 0, captions: { on: true } }).success).toBe(false);
     expect(readingLocatorSchema.safeParse({ kind: 'video', timeMs: 0, captions: { assetId: newId(), on: 'yes' } }).success).toBe(false);
+  });
+});
+
+describe('formatClock', () => {
+  it('is m:ss under an hour, and h:mm:ss for the whole recording once it lasts an hour', () => {
+    expect(formatClock(1_100_000, 3_130_000)).toBe('18:20');
+    expect(formatClock(18_900, 60_000)).toBe('0:18');
+    expect(formatClock(3_723_000, 4_000_000)).toBe('1:02:03');
+    expect(formatClock(5_000, 4_000_000)).toBe('0:00:05');
+    expect(formatClock(3_720_000, 3_599_000)).toBe('62:00');
   });
 });

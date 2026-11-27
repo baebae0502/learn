@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ToolChip } from '@learn/domain';
 import { mergeToolChips } from './toolChips';
 
-const c = (tool: ToolChip['tool'], outcome: ToolChip['outcome'], from: number | null = null, to: number | null = from, withSelection = false): ToolChip => ({ tool, outcome, pageFrom: from, pageTo: to, withSelection });
+const c = (tool: ToolChip['tool'], outcome: ToolChip['outcome'], from: number | null = null, to: number | null = from, withSelection = false): ToolChip => ({ tool, outcome, pageFrom: from, pageTo: to, msFrom: null, msTo: null, withSelection });
 
 describe('the tool chips over an answer', () => {
   it('merges the pages read into runs and names get_context by the selection', () => {

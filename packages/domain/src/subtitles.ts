@@ -71,3 +71,13 @@ export interface AttachResult {
   already: string[];
   failed: AttachFailure[];
 }
+
+/** The parser id the cue rows and a tool envelope's provenance carry. */
+export const SUBTITLE_PARSER = 'subtitle-1';
+
+const isKorean = (language: string | null): boolean => language === 'ko' || (language?.startsWith('ko-') ?? false);
+
+/** The track a recording opens on: the first Korean one (ko, ko-…) because the owner reads Korean, else the first; null for none. */
+export function defaultTrack<T extends { language: string | null }>(tracks: readonly T[]): T | null {
+  return tracks.find((t) => isKorean(t.language)) ?? tracks[0] ?? null;
+}

@@ -277,7 +277,7 @@ export async function callTool(
   const messageId = turn.tutorMessageId;
   const current = (): boolean => scope.activeTurn?.tutorMessageId === messageId;
   const asked = tool === 'read_pdf_pages' && args?.from !== undefined ? { from: args.from - 1, to: (args.to ?? args.from) - 1 } : null;
-  onStart?.({ tool, outcome: 'ok', pageFrom: asked?.from ?? null, pageTo: asked?.to ?? null, withSelection: turn.selection !== null });
+  onStart?.({ tool, outcome: 'ok', pageFrom: asked?.from ?? null, pageTo: asked?.to ?? null, msFrom: null, msTo: null, withSelection: turn.selection !== null });
 
   // The question ended (stopped, failed, or another began) before the result was ready: nothing is kept or recorded.
   const ended = (): ToolCallResult => ({ isError: true, text: SAY.ended, envelope: null, read: null });

@@ -1,6 +1,4 @@
-import type { SubtitleTrack } from '@learn/domain';
-
-const isKorean = (language: string | null): boolean => language === 'ko' || (language?.startsWith('ko-') ?? false);
+import { defaultTrack, type SubtitleTrack } from '@learn/domain';
 
 /**
  * The track a video opens on (spec 4.4): the remembered one if it is still attached, else the first Korean one (the owner reads Korean:
@@ -8,6 +6,6 @@ const isKorean = (language: string | null): boolean => language === 'ko' || (lan
  */
 export function pickTrack(tracks: readonly SubtitleTrack[], saved: { assetId: string; on: boolean } | undefined): { trackId: string | null; on: boolean } {
   if (saved && tracks.some((t) => t.assetId === saved.assetId)) return { trackId: saved.assetId, on: saved.on };
-  const first = tracks.find((t) => isKorean(t.language)) ?? tracks[0];
+  const first = defaultTrack(tracks);
   return first ? { trackId: first.assetId, on: true } : { trackId: null, on: false };
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { newId, nowIso, type PdfSpanAnchor } from '@learn/domain';
-import { AnchorsRepository, ConversationsRepository, SubtitlesRepository, purgeTrash, type AssetRow, type BeginTurnInput, type Db, type FinishTurnInput, type ToolReadInput } from '../src/index';
+import { AnchorsRepository, ConversationsRepository, LibraryRepository, SubtitlesRepository, purgeTrash, type AssetRow, type BeginTurnInput, type Db, type FinishTurnInput, type ToolReadInput } from '../src/index';
 import { expectLearnError, freshDb, seedItem } from './fixtures';
 
 const SENT = { selection: 0, replayedTurns: 0, preamble: true } as const;
@@ -464,6 +464,20 @@ describe('ConversationsRepository: time records', () => {
     expect(repo.attachedOf(t.userMessageId)).toEqual({ kind: 'frame', atMs: 12_000, label: '0:12', image: stored });
     expect(repo.messageImage(t.tutorMessageId)).toBeNull();
     expect(repo.thread(t.conversationId).messages[0]!.attached).toMatchObject({ pageIndex: null, atMs: 12_000, startMs: null, frame: true, label: '0:12', quote: null });
+  });
+
+  it('visibleMessageImage: the image of a message of a live session of a live item; none of a deleted session, an item in the trash or a message without one', () => {
+    const db = freshDb(); const s = seedItem(db, { type: 'video' }); const repo = new ConversationsRepository(db);
+    const t = begin(repo, s, { openedAt: { kind: 'time', ms: 12_000 }, user: { kind: 'question', text: '이 화면?', sent: SENT, attached: frame() } });
+    expect(repo.visibleMessageImage(t.userMessageId)).toEqual(repo.messageImage(t.userMessageId));
+    expect(repo.visibleMessageImage(t.userMessageId)).not.toBeNull();
+    expect(repo.visibleMessageImage(t.tutorMessageId)).toBeNull();
+    repo.remove(t.conversationId, NOW);
+    expect(repo.visibleMessageImage(t.userMessageId)).toBeNull();
+    repo.restore(t.conversationId);
+    expect(repo.visibleMessageImage(t.userMessageId)).not.toBeNull();
+    new LibraryRepository(db).trash([s.itemId]);
+    expect(repo.visibleMessageImage(t.userMessageId)).toBeNull();
   });
 
   it('attachedOf of a span is as it was, and a frame whose image is gone reads as none', () => {

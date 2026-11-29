@@ -620,6 +620,7 @@ if (!app.requestSingleInstanceLock()) {
             e2eNonce = nonce;
           },
           sessions: () => openCtx.conversations,
+          images: () => openCtx.conversations,
           seed(input) {
             const out = seedSessions({ db: openCtx.db, repo: openCtx.repo, conversations: openCtx.conversations }, input);
             broadcast('sessions:changed', { reason: 'created', itemIds: [input.itemId], conversationIds: out.conversationIds });

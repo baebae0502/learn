@@ -184,13 +184,13 @@ describe('the time shapes', () => {
 });
 
 describe('the tutor and sessions over IPC (spec 12)', () => {
-  it('names nine tutor channels and six session channels, ns:verb', () => {
+  it('names nine tutor channels and seven session channels, ns:verb', () => {
     expect(Channels.tutor).toEqual({
       consent: 'tutor:consent', agents: 'tutor:agents', chooseAgent: 'tutor:chooseAgent', view: 'tutor:view', warm: 'tutor:warm', ask: 'tutor:ask',
       stop: 'tutor:stop', resend: 'tutor:resend', reground: 'tutor:reground',
     });
     expect(Channels.sessions).toEqual({
-      list: 'sessions:list', recent: 'sessions:recent', get: 'sessions:get', rename: 'sessions:rename', delete: 'sessions:delete', restore: 'sessions:restore',
+      list: 'sessions:list', recent: 'sessions:recent', get: 'sessions:get', rename: 'sessions:rename', delete: 'sessions:delete', restore: 'sessions:restore', image: 'sessions:image',
     });
   });
   it('pushes the turn and the sessions notice on their own channels', () => {

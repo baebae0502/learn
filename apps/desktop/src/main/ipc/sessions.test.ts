@@ -47,7 +47,7 @@ function session(title = '어텐션이 뭐야?') {
     conversationId: null, itemId: item.itemId, revisionId: item.revisionId, agent: 'fake', openedAt: { kind: 'page', pageIndex: 0 },
     user: { kind: 'question', text: title, sent: { selection: 0, replayedTurns: 0, preamble: true }, attached: null }, now: nowIso(),
   });
-  return { itemId: item.itemId, conversationId: b.conversationId };
+  return { itemId: item.itemId, conversationId: b.conversationId, userMessageId: b.userMessageId };
 }
 
 beforeEach(() => {
@@ -63,8 +63,8 @@ afterEach(() => {
   db.close();
 });
 
-const CHANNELS = ['sessions:list', 'sessions:recent', 'sessions:get', 'sessions:rename', 'sessions:delete', 'sessions:restore'];
-const inputOf = (channel: string, s: { itemId: string; conversationId: string }): unknown =>
+const CHANNELS = ['sessions:list', 'sessions:recent', 'sessions:get', 'sessions:rename', 'sessions:delete', 'sessions:restore', 'sessions:image'];
+const inputOf = (channel: string, s: { itemId: string; conversationId: string; userMessageId: string }): unknown =>
   ({
     'sessions:list': { itemId: s.itemId },
     'sessions:recent': undefined,
@@ -72,10 +72,11 @@ const inputOf = (channel: string, s: { itemId: string; conversationId: string })
     'sessions:rename': { conversationId: s.conversationId, title: '새 이름' },
     'sessions:delete': { conversationId: s.conversationId },
     'sessions:restore': { conversationId: s.conversationId },
+    'sessions:image': { messageId: s.userMessageId },
   })[channel];
 
 describe('sessions:* (spec 12)', () => {
-  it('registers the six channels', () => {
+  it('registers the seven channels', () => {
     expect([...handlers.keys()].sort()).toEqual([...CHANNELS].sort());
   });
 
@@ -161,5 +162,32 @@ describe('sessions:* (spec 12)', () => {
     expect(await call('sessions:delete', { conversationId: s.conversationId })).toMatchObject({ ok: true });
     expect(await call('sessions:delete', { conversationId: s.conversationId })).toMatchObject({ ok: false, code: 'NOT_FOUND' });
     expect(notices()).toHaveLength(1);
+  });
+
+  it('image: the stored frame as base64 of its bytes; NOT_FOUND for a message without one, a deleted session and an item in the trash', async () => {
+    const bytes = Buffer.from([0xff, 0xd8, 1, 2, 3, 0xff, 0xd9]);
+    const withFrame = () => {
+      const item = seedItem(db, { type: 'video' });
+      const b = ctx!.conversations.beginTurn({
+        conversationId: null, itemId: item.itemId, revisionId: item.revisionId, agent: 'fake', openedAt: { kind: 'time', ms: 1000 },
+        user: { kind: 'question', text: '이 화면은?', sent: { selection: 0, replayedTurns: 0, preamble: true },
+          attached: { kind: 'frame', atMs: 1000, decoded: { width: 4, height: 3 }, image: { width: 4, height: 3, bytes: new Uint8Array(bytes), sha256: 'e'.repeat(64) }, label: '0:01' } },
+        now: nowIso(),
+      });
+      return { ...b, itemId: item.itemId };
+    };
+    const plain = session();
+    expect(await call('sessions:image', { messageId: plain.userMessageId })).toMatchObject({ ok: false, code: 'NOT_FOUND' });
+    const a = withFrame();
+    expect(await data('sessions:image', { messageId: a.userMessageId })).toEqual({ mime: 'image/jpeg', data: bytes.toString('base64'), width: 4, height: 3 });
+    expect(await call('sessions:image', { messageId: a.tutorMessageId })).toMatchObject({ ok: false, code: 'NOT_FOUND' });
+    expect(await call('sessions:image', { messageId: '9f2b8c1e-5d4a-4b6f-8a9e-1c2d3e4f5a6b' })).toMatchObject({ ok: false, code: 'NOT_FOUND' });
+    expect(notices()).toEqual([]);
+    ctx!.repo.trash([a.itemId]);
+    expect(await call('sessions:image', { messageId: a.userMessageId })).toMatchObject({ ok: false, code: 'NOT_FOUND' });
+    const b = withFrame();
+    expect(await call('sessions:image', { messageId: b.userMessageId })).toMatchObject({ ok: true });
+    ctx!.conversations.remove(b.conversationId, nowIso());
+    expect(await call('sessions:image', { messageId: b.userMessageId })).toMatchObject({ ok: false, code: 'NOT_FOUND' });
   });
 });

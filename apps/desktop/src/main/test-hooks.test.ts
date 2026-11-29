@@ -659,6 +659,7 @@ describe('the tutor hooks (spec 12)', () => {
       ['tutorNonce', () => h.tutorNonce('abcdefabcdef')],
       ['seedSessions', () => h.seedSessions({ itemId: 'x', sessions: 1, messagesPerSession: 2, citationsPerAnswer: 1 })],
       ['toolReads', () => h.toolReads('x')],
+      ['messageImage', () => h.messageImage('x')],
     ];
     for (const [name, run] of calls) expect(run, name).toThrow(`${name}: no tutor (the library is not open)`);
   });
@@ -684,6 +685,7 @@ describe('the tutor hooks (spec 12)', () => {
       setNetwork: vi.fn(),
       setNonce: vi.fn(),
       sessions: vi.fn(() => ({ toolReads: vi.fn(() => reads) }) as never),
+      images: vi.fn(() => ({ messageImage: vi.fn((id: string) => (id === 'm' ? { mime: 'image/jpeg' as const, width: 1280, height: 720, bytes: Buffer.alloc(9, 7), sha256: 'a'.repeat(64) } : null)) }) as never),
       seed: vi.fn(() => ({ conversationIds: ['a', 'b'] })),
     } satisfies TutorHooksDeps;
     install(tutor);
@@ -713,6 +715,9 @@ describe('the tutor hooks (spec 12)', () => {
     expect(h.seedSessions(input)).toEqual({ conversationIds: ['a', 'b'] });
     expect(tutor.seed).toHaveBeenCalledWith(input);
     expect(h.toolReads('m')).toBe(reads);
+    // What main stored, by size and sha: the bytes are not carried.
+    expect(h.messageImage('m')).toEqual({ sha256: 'a'.repeat(64), width: 1280, height: 720, bytes: 9 });
+    expect(h.messageImage('none')).toBeNull();
   });
 
   it('readFakeLog: one entry per line of the fake agent\'s log, none before it wrote one', () => {

@@ -281,6 +281,13 @@ export class ConversationsRepository {
     return r ?? null;
   }
 
+  /** The image of a message of a session the list shows (the same rule as the thread: not deleted, its item not in the trash). */
+  visibleMessageImage(messageId: string): StoredImage | null {
+    const id = parse(idSchema, messageId);
+    const visible = this.db.prepare(`SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.id = ? AND ${VISIBLE}`).get(id);
+    return visible ? this.messageImage(id) : null;
+  }
+
   /** The cues read_transcript returned in this answer's turn (ok, limited, duplicate), by start (spec 7.8). */
   returnedCues(tutorMessageId: string): CueSpan[] {
     return (this.db.prepare(`SELECT c.start_ms, c.end_ms FROM tool_reads r

@@ -176,6 +176,8 @@ export const mainStrings = {
   },
   /** An IPC call from a window that may not make it (the settings window's channels, main-window-only channels). */
   callerRefused: '허용되지 않은 호출자입니다.',
+  /** sessions:image for a message that has no picture, or whose session is gone. */
+  imageMissing: '그림을 찾을 수 없습니다.',
   /** The fake translation engine E2E runs on (translation/fake.ts): a table of the recorded sentences, and a mark for any other. */
   fakeTranslation: {
     pairs: [

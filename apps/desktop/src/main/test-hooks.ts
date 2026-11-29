@@ -474,6 +474,7 @@ export interface TutorHooksDeps {
   /** The nonce of every ACP scope opened from now; null: random again. */
   setNonce(nonce: string | null): void;
   sessions(): Pick<ConversationsRepository, 'toolReads'>;
+  images(): Pick<ConversationsRepository, 'messageImage'>;
   /** seedSessions in the open library, announced once. */
   seed(input: SeedSessionsInput): { conversationIds: string[] };
 }
@@ -577,6 +578,8 @@ export interface LearnTestHooks {
   seedSessions(input: SeedSessionsInput): { conversationIds: string[] };
   /** The tool reads recorded on an answer, in order. */
   toolReads(messageId: string): Array<ToolReadInput & { seq: number }>;
+  /** The frame a message carried, as what main stored of it (never its bytes), or null. */
+  messageImage(messageId: string): { sha256: string; width: number; height: number; bytes: number } | null;
   /** The main window's video stage, its full screen, and whether a full-screen change is in flight (video-stage.ts). */
   stageState(): StageHookState;
 }
@@ -901,6 +904,10 @@ export function installTestHooks(deps: {
     tutorFailAgents: (n) => tutor('tutorFailAgents').service.failNextAgents(n),
     seedSessions: (input) => tutor('seedSessions').seed(input),
     toolReads: (messageId) => tutor('toolReads').sessions().toolReads(messageId),
+    messageImage(messageId) {
+      const image = tutor('messageImage').images().messageImage(messageId);
+      return image && { sha256: image.sha256, width: image.width, height: image.height, bytes: image.bytes.byteLength };
+    },
     stageState() {
       if (!deps.stage) throw new Error('stageState: no stage to read');
       return deps.stage();

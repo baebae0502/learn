@@ -2105,6 +2105,8 @@ export async function seedSessions(app: ElectronApplication, input: SeedSessions
 }
 /** The tool reads recorded on an answer, in order. */
 export const toolReads = (app: ElectronApplication, messageId: string) => app.evaluate((_e, arg) => (globalThis as unknown as WithTutorHooks).__learnTest.toolReads(arg), messageId);
+/** The frame a message carried as main stored it (sha, size, byte count — not the bytes), or null. */
+export const messageImage = (app: ElectronApplication, messageId: string) => app.evaluate((_e, arg) => (globalThis as unknown as WithTutorHooks).__learnTest.messageImage(arg), messageId);
 
 /** The reader toolbar's smallest width (what READER_CONTENT_MIN must hold), at one text size. */
 export interface ToolbarMin {

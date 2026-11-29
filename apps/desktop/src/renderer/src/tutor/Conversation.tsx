@@ -209,7 +209,10 @@ export function Conversation({ conversationId, visible }: { conversationId: stri
       unread.current = false;
     } else if (el.scrollTop < lastTop.current) following.current = nextFollow(following.current, 'scrolled-up');
     lastTop.current = el.scrollTop;
-    geometry.current = { client: el.clientHeight, height: el.scrollHeight, top: el.scrollTop };
+    // Against the box the resize callback last judged: a scroll event dispatched after the box changed again but before that change is
+    // observed (the pin's own scroll, a frame into a live resize) would otherwise record the new box with the old place, and the resize
+    // would look as if the log had already left its bottom.
+    geometry.current = { client: geometry.current.client, height: el.scrollHeight, top: el.scrollTop };
     settle(true);
   };
 

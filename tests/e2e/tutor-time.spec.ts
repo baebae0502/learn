@@ -592,6 +592,48 @@ test('a log at its bottom stays there when the window is resized outside a strea
   }
 });
 
+test('a log at its bottom keeps it when its box changes again before the pin\'s own scroll event arrives (a live resize\'s next step)', async ({}, testInfo) => {
+  const { app, page } = await atTutor(testInfo, 'lecture-60s.mp4');
+  try {
+    for (const q of ['첫 질문', '둘째 질문', '셋째 질문']) await ask(page, q);
+    const log = page.getByTestId('tutor-log');
+    const near = () => log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+    await expect.poll(near).toBeLessThanOrEqual(24);
+    // Two shrinks of 100 px: the second lands in the task right after the first one's resize callbacks (the app's pin runs first, this
+    // observer after it), so the pin's scroll event is dispatched in the next frame after the box has changed again — as a window
+    // dragged smaller does from one frame to the next.
+    const steps = await log.evaluate((el) => new Promise<string[]>((done) => {
+      const seen: string[] = [];
+      const gap = () => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight);
+      let step = 0;
+      const onScroll = () => void (step === 2 && seen.push('scroll'));
+      el.addEventListener('scroll', onScroll);
+      const watch = new ResizeObserver(() => {
+        if (step === 1) {
+          seen.push(`pinned ${gap()}`);
+          setTimeout(() => {
+            el.style.maxHeight = `${el.clientHeight - 100}px`;
+            step = 2;
+          }, 0);
+        } else if (step === 2) {
+          seen.push('observed');
+          watch.disconnect();
+          el.removeEventListener('scroll', onScroll);
+          done(seen);
+        }
+      });
+      watch.observe(el);
+      el.style.maxHeight = `${el.clientHeight - 100}px`;
+      step = 1;
+    }));
+    // The first shrink was pinned (the control), and the pin's scroll event came after the second shrink, before it was observed.
+    expect(steps).toEqual(['pinned 0', 'scroll', 'observed']);
+    await expect.poll(near, { message: 'the log kept its bottom through the second shrink' }).toBeLessThanOrEqual(24);
+  } finally {
+    await app.close();
+  }
+});
+
 test('a video without subtitles: the line over the session and its own empty-session words, asking still goes (the tutor says it could not read the transcript)', async ({}, testInfo) => {
   const { app, page, itemId } = await atTutor(testInfo, 'sample-h264-aac.mp4', false);
   try {

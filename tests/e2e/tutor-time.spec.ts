@@ -157,8 +157,8 @@ test('a video that cannot be opened has no right panel and no segment: the notic
   const { app, page } = await launch(...dirs(testInfo));
   try {
     await contentWidth(app, 1440);
-    await importPaths(page, [path.join(FIXTURES, 'sample-hevc.mp4')]);
-    await openItem(page, 'sample-hevc');
+    await importPaths(page, [path.join(FIXTURES, 'sample-mpeg4part2.mp4')]);
+    await openItem(page, 'sample-mpeg4part2');
     await expect(page.getByTestId('reader-sidebar-empty')).toBeVisible();
     await expect(page.getByTestId('reader-nav-sessions')).toHaveCount(0);
     await expect.poll(() => shell(page, 'data-inspector')).toBeNull();

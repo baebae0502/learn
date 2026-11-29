@@ -335,6 +335,8 @@ test('menu: 편집 carries the native edit roles with Korean labels', async ({},
       [null, '다음 찾기'],
       [null, '이전 찾기'],
       [null, '선택한 글로 찾기'],
+      ['-', ''],
+      [null, '지금\u00a0화면 붙이기'],
     ]);
   } finally {
     await app.close();

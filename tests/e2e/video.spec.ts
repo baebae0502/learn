@@ -28,6 +28,13 @@ async function openLecture(page: Page) {
   await videoReady(page);
 }
 
+/** The right panel beside the video folded with the app's own command, so the reader is as wide as the volume bar needs (a Mac runner's window is narrower than 560 with it). */
+async function foldPanel(app: Parameters<typeof runMenuCommand>[0], page: Page) {
+  const shell = page.getByTestId('shell');
+  if ((await shell.getAttribute('data-inspector')) === 'shown') await runMenuCommand(app, 'view.toggleInspector');
+  await expect(shell).toHaveAttribute('data-inspector', 'hidden');
+}
+
 /** The point of a horizontal control at `fraction` of its width, at its vertical centre. */
 async function pointAt(box: Locator, fraction: number): Promise<{ x: number; y: number }> {
   const b = (await box.boundingBox())!;
@@ -217,6 +224,7 @@ test('the speed, the volume and the mute are remembered after a restart', async 
   let { app, page } = await launch(lib, ud);
   try {
     await openLecture(page);
+    await foldPanel(app, page);
     await page.getByTestId('video-speed').click();
     await page.getByTestId('video-speed-1.5').click();
     await expect.poll(async () => (await probe(page)).rate).toBe(1.5);
@@ -249,6 +257,7 @@ test('the volume bar folds when the row would overflow, and floats over its butt
   const { app, page } = await launch(...dirs(testInfo));
   try {
     await openLecture(page);
+    await foldPanel(app, page);
     await expect(page.getByTestId('video-volume')).toBeVisible();
     // The guard only: no M8a layout is narrower than 560, so the reader is made narrow (the window at its smallest, the text at its largest).
     await page.evaluate(() => window.learn.prefs.set({ fontSize: 15 }));
@@ -328,6 +337,7 @@ test('the volume bar changes the sound while it is dragged and saves the value w
   const { app, page } = await launch(...dirs(testInfo));
   try {
     await openLecture(page);
+    await foldPanel(app, page);
     const bar = page.getByTestId('video-volume');
     const from = await pointAt(bar, 0.9);
     const to = await pointAt(bar, 0.3);

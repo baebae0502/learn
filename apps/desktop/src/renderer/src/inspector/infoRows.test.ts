@@ -47,7 +47,7 @@ describe('the empty-info hint (critique C-3)', () => {
 
 describe('길이 (M8b spec 3.5)', () => {
   const meta = { creators: [{ name: '윤재하', role: 'lecturer' as const }], date: '2025', language: '한국어' };
-  const read = (ms: number) => ({ ms });
+  const read = (ms: number) => ({ ms, settled: true });
   it('is a read-only row after the date and before the language, for a video and an audio alike', () => {
     for (const type of ['video', 'audio'] as const) {
       const rows = infoRows(meta, { ...times, type }, now, read(3_130_000));
@@ -56,10 +56,13 @@ describe('길이 (M8b spec 3.5)', () => {
     }
     expect(infoRows({ creators: [] }, { ...times, type: 'audio' }, now, read(3_723_000)).map((r) => [r.field, r.value]).slice(0, 1)).toEqual([['duration', '1:02:03']]);
   });
-  it('holds its place with an empty value while the file is being read, and when the read gave nothing (nothing below moves)', () => {
+  it('holds its place with an empty value while the file is being read (nothing below moves)', () => {
     for (const type of ['video', 'audio'] as const) {
-      expect(infoRows(meta, { ...times, type }, now, { ms: undefined }).find((r) => r.field === 'duration'), type).toMatchObject({ value: '', kind: 'length' });
+      expect(infoRows(meta, { ...times, type }, now, { ms: undefined, settled: false }).find((r) => r.field === 'duration'), type).toMatchObject({ value: '', kind: 'length' });
     }
+  });
+  it('is gone once a read that failed or gave no length is over (one move, for a final failure)', () => {
+    for (const type of ['video', 'audio'] as const) expect(infoRows(meta, { ...times, type }, now, { ms: undefined, settled: true }).map((r) => r.field), type).not.toContain('duration');
   });
   it('is not there when nothing is read for it (a missing file, a several-item selection), or for a PDF or an image', () => {
     expect(infoRows(meta, { ...times, type: 'audio' }, now).map((r) => r.field)).not.toContain('duration');

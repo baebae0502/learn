@@ -487,3 +487,22 @@ test('the 길이 row holds its place while the file is read: the 태그 section 
     await app.close();
   }
 });
+
+test('a video the engine cannot read ends with no 길이 row, where a readable recording has one', async ({}, testInfo) => {
+  const { app, page } = await launch(...dirs(testInfo));
+  try {
+    const [ok, bad] = await importPaths(page, [fixture('lecture-60s.mp3'), fixture('sample-mpeg4part2.mp4')]);
+    await showItemPanel(app, page);
+    const duration = page.locator('[data-testid="info-row"][data-field="duration"]');
+    await selectRows(page, [ok!.title]);
+    await expect(duration).toContainText('1:00'); // the control: the row is there when the read gives a length
+    await page.evaluate(() => void ((window as unknown as { __learnProbes: unknown[] }).__learnProbes = []));
+    await selectRows(page, [bad!.title]);
+    await expect(page.getByTestId('inspector-head').locator('h2')).toHaveText(bad!.title);
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __learnProbes: unknown[] }).__learnProbes.length)).toBe(1);
+    await expect(duration).toHaveCount(0);
+    await expect(page.getByTestId('inspector-kind')).toHaveText('동영상');
+  } finally {
+    await app.close();
+  }
+});

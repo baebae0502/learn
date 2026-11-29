@@ -18,7 +18,7 @@ import { Section } from './Section';
  * (정보 편집, the registry command) turns the section into the form in place; while it is open the pencil is not drawn.
  * Read-only (a trashed item): no pencil.
  */
-export function InfoSection({ item, detail, length, readOnly = false }: { item: LibraryItem; detail: ItemDetail; /** The recording's length as the panel's read of the file has it; none given: no row (nothing is read for it). */ length?: { ms: number | undefined }; readOnly?: boolean }) {
+export function InfoSection({ item, detail, length, readOnly = false }: { item: LibraryItem; detail: ItemDetail; /** The recording's length as the panel's read of the file has it; none given: no row (nothing is read for it). */ length?: { ms: number | undefined; settled: boolean }; readOnly?: boolean }) {
   const now = useNow();
   const editing = useLibrary((s) => s.editingId === item.id);
   const { run, isEnabled } = useCommands();

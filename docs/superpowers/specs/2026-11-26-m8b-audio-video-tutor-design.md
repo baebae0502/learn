@@ -18,7 +18,7 @@
 | 목업 게이트 | 새·바뀐 장면을 표로 적는다(M8a 13절처럼): 오디오 리더 상태, 영상·오디오 리더의 튜터(보통 폭들), 시간 칩, 화면 칩, 동의와 보낸 범위의 바뀜, 라이브러리의 오디오 행과 항목 패널. 컨트롤러가 짓고 비평하고 스스로 승인한다 |
 | 의존성과 가짜 에이전트 | 새 런타임 의존성 없음. 시험의 가짜 에이전트가 `read_transcript`, 시간 인용, 그림 첨부를 모두 거친다 — 필요한 대본 턴을 적는다(11절) |
 | 컨트롤러 검토 (2026-11-26) | 명세 초안의 고침 여섯을 받아들였다(위 줄들은 받아들인 뒤의 글이다):<br>① 확인되지 않은 시간은 확인되지 않은 쪽과 똑같다 — "출처 없음" 칩, 안내, 원문 근거로 다시 묻기(K30). 결정 4의 "평범한 글" 문구는 거둔다.<br>② 지금 자막 줄은 동영상과 오디오 모두 튜터의 맥락에 싣고, main이 `cue_texts`에서 고른다(K18).<br>③ 붙인 화면의 그림은 DB 표 `message_images`에 둔다(K33). 파생 자산 안은 거둔다.<br>④ 시간 리더의 사이드바 [대본 \| 세션]과 그 목업 장면을 둔다(K16).<br>⑤ ⇧⌘A는 편집 메뉴의 네이티브 항목이다(K31).<br>⑥ `read_transcript`는 시간 범위만 받는다(K20).<br>이 명세는 소유자의 전권 위임(2026-11-26)에 따라 컨트롤러가 스스로 승인했다 |
-| 목업(15절, 2026-11-26) | 자율 승인 — 장면 76개 × 두 테마, opus 비평 2회 뒤 blocker·major 0. 비평 질문 Q1–Q8은 비평 추천대로(7f9c5df). 소유자의 전권 위임(2026-11-26)에 따른 컨트롤러 승인. M8a 병합(2026-11-28) 뒤 다시 그림: 동영상 장면 62개가 바이트로 달라졌고(M8a의 `.subtitle` 폭 78 %), 오디오 장면은 그대로다. 대표 장면을 눈으로 비교했을 때 달라 보이는 곳이 없다 구현 중 한 번 더 고침(2026-11-30, Task 15 비평 m4): 화면 칩의 호버는 ×만 채운다(T1a의 칩과 같다 — 칩의 몸은 누를 수 없다) — 목업의 `.attach.frame-chip.is-hover`(몸 전체 채움)를 지우고 m8b 장면을 다시 그렸다(spec-amendments §17 F). |
+| 목업(15절, 2026-11-26) | 자율 승인 — 장면 76개 × 두 테마, opus 비평 2회 뒤 blocker·major 0. 비평 질문 Q1–Q8은 비평 추천대로(7f9c5df). 소유자의 전권 위임(2026-11-26)에 따른 컨트롤러 승인. M8a 병합(2026-11-28) 뒤 다시 그림: 동영상 장면 62개가 바이트로 달라졌고(M8a의 `.subtitle` 폭 78 %), 오디오 장면은 그대로다. 대표 장면을 눈으로 비교했을 때 달라 보이는 곳이 없다. 구현 중 한 번 더 고침(2026-11-30, Task 15 비평 m4): 화면 칩의 호버는 ×만 채운다(T1a의 칩과 같다 — 칩의 몸은 누를 수 없다) — 목업의 `.attach.frame-chip.is-hover`(몸 전체 채움)를 지우고 m8b 장면을 다시 그렸다(spec-amendments §17 F). |
 
 ## 1. 목표와 완료 조건
 
@@ -52,7 +52,7 @@
 - 영상 리더 v2·자막의 나머지(M8a 2절의 "하지 않는 것") 그대로.
 
 **순서**
-- (계획 판정 P-2으로 고침, spec-amendments §17 E: M8a가 main에 병합된 뒤 `main`을 이 브랜치에 병합한다 — force-push가 금지이므로 "main 위로 다시 올린" 대신 병합 커밋 하나다)
+- (계획 판정 P-2로 고침, spec-amendments §17 E: M8a가 main에 병합된 뒤 `main`을 이 브랜치에 병합한다 — force-push가 금지이므로 "main 위로 다시 올린" 대신 병합 커밋 하나다)
 - M8b의 화면 작업은 M8a가 main에 병합된 뒤 이 브랜치를 main 위로 다시 올린 다음이다(대본 칸 · 오버레이 · 무대 모드 · `PendingJump` 시간 갈래가 필요하다).
 - 그 전에 M8a가 건드리는 중인 파일과 겹치지 않는 일을 한다: 판별(3.1), 마이그레이션 007(4.1), 도메인의 인용·봉투·스냅숏(7–8절의 `D`), MCP 도구와 범위(`MT/`), 가짜 에이전트 대본(11절), 목업(15절).
 - 목업 승인 전에는 UI 구현이 없다(15절).
@@ -85,7 +85,7 @@
 ### 3.2 가져오기
 - 도메인 `ItemType = 'pdf' | 'video' | 'audio' | 'image'`(`D/library.ts:7`). 종류를 늘어놓는 곳 — 저장한 탭의 `savedTabItemSchema`(`D/settings.ts:28`)와 시트의 `ItemType`(`D/sheets.ts:8`) — 이 모두 따라간다.
 - `AUDIO_FORMATS = 'MP3 · M4A · AAC · WAV · OGG · FLAC'`(가운뎃점 둘레는 U+00A0, `VIDEO_FORMATS`(`D/library.ts:257`)와 같은 규칙). 지원하지 않는 형식 안내(`L/importer.ts:105`)와 빈 라이브러리의 형식 줄(`R/strings/library.ts:29`)이 함께 쓴다(14절).
-- 열기 패널 필터(`M/ipc/library.ts:18-27`의 `IMPORT_FILTERS`·`IMPORT_PICK_FILTERS`)에 `mp3`, `m4a`, `m4b`, `aac`, `wav`, `ogg`, `oga`, `opus`, `flac`. (계획 판정 P-7으로 고침, spec-amendments §17 E: 필터의 이름은 "PDF · 동영상 · 오디오 · 이미지"이고 `L/openable.ts`가 오디오 확장자를 갖는다)
+- 열기 패널 필터(`M/ipc/library.ts:18-27`의 `IMPORT_FILTERS`·`IMPORT_PICK_FILTERS`)에 `mp3`, `m4a`, `m4b`, `aac`, `wav`, `ogg`, `oga`, `opus`, `flac`. (계획 판정 P-7로 고침, spec-amendments §17 E: 필터의 이름은 "PDF · 동영상 · 오디오 · 이미지"이고 `L/openable.ts`가 오디오 확장자를 갖는다)
 - 읽기 위치의 시작 locator(`DB/reading-repository.ts:33-38`)는 오디오도 `{ kind: 'video', timeMs: 0 }`(K11).
 - 드롭 요약(`R/shell/drop.ts:16-34`)에 `audio`: MIME이 `audio/`로 시작하면 센다 — "파일 3개(오디오 1 · 자막 2)". (구현 판정, spec-amendments §17 F "드롭 요약의 오디오": 오디오나 영상과 함께 끌린 형식이 빈 파일도 '자막'으로 센다.)
 - 중복 판정·관리형 사본·외부 연결·휴지통·영구 삭제·점검·백업은 종류와 상관없이 지금 그대로다.
@@ -186,7 +186,7 @@ CREATE TABLE message_images (
 - 메시지·도구 모양(`D/tutor.ts`): 7.6 · 8.3 · 9.3이 정한 것 — `TUTOR_TOOLS`에 `read_transcript`, `ToolChip`에 `msFrom`·`msTo`, `SourceChip`에 `atMs`·`startMs`·`frame`, `SentScope`에 `frame?`, 리더 스냅숏 유니언, 봉투의 시간 갈래, `FRAME_LIMITS`·`TUTOR_LIMITS`의 대본 상한.
 
 ### 4.3 휴지통 · 영구 삭제 · 백업
-- (계획 판정 P-11으로 고침, spec-amendments §17 E: 답 전 실패로 세션까지 지울 때 시간 자료의 `opened_from` 앵커(`precision = 'span'`)도 `sweepAnchors`로 치운다)
+- (계획 판정 P-11로 고침, spec-amendments §17 E: 답 전 실패로 세션까지 지울 때 시간 자료의 `opened_from` 앵커(`precision = 'span'`)도 `sweepAnchors`로 치운다)
 - 그림은 메시지와 함께 간다: 답 전 실패로 질문을 지울 때(`dropBeforeAnswer`), 세션 삭제의 다음 시작 영구 삭제, 자료의 영구 삭제(`removeItems` → 대화 CASCADE) 모두 `message_images`가 CASCADE로 지워진다. 파일이 없으므로 커밋 뒤 지울 것도 없다.
 - 붙인 화면의 앵커는 붙인 선택의 `span` 앵커처럼 다른 데서 쓰지 않으면 `dropBeforeAnswer`가 함께 지운다(`:236-256`의 `sweepAnchors` — 화면 앵커도 `precision = 'span'`이다).
 - 백업은 `VACUUM INTO`라 그림이 DB와 함께 들어간다. `LibraryCounts`(`DB/library-repository.ts:55-57`)와 매니페스트 `counts`(`L/backup.ts:148-150`)에 선택 필드 `messageImages`(지우지 않은 대화의 메시지 그림 수). 복원의 `countsMatch`는 지금처럼 있는 필드만 본다(옛 백업과 맞음).
@@ -289,7 +289,7 @@ CREATE TABLE message_images (
 - 앞선 대화 다시 보내기(T1a 4.5의 2)는 시간 자료도 같다. 화면을 붙였던 질문은 `Q: (with a still frame at 18:20, not sent again) …`로 적는다(그림은 다시 보내지 않는다 — K35).
 
 ### 7.3 `get_context` (시간 갈래)
-- (계획 판정 P-15 · P-18으로 고침, spec-amendments §17 E: 걸린 큐가 넷 이상이면 지금 자막 줄은 시작 순의 마지막 셋, 도구 글과 봉투의 세부는 7.4–7.6도 같다)
+- (계획 판정 P-15 · P-18로 고침, spec-amendments §17 E: 걸린 큐가 넷 이상이면 지금 자막 줄은 시작 순의 마지막 셋, 도구 글과 봉투의 세부는 7.4–7.6도 같다)
 - 글(`MT/tools.ts:106-127`의 갈래):
   ```
   get_context · <title> · item <id> · video · length 52:10 · materials in scope: 1      (오디오: · audio ·)
@@ -392,7 +392,7 @@ CREATE TABLE message_images (
 - `SourceChip`(`D/tutor.ts:39`)에 `atMs: number | null`(시간 인용의 초 · 붙인 화면의 시각), `startMs: number | null`(시간 인용이 가는 곳 = 그 큐의 시작), `frame: boolean`(붙인 화면). 쪽 칩은 `null · null · false`.
 
 ### 8.4 칩과 누름
-- (계획 판정 P-19으로 고침, spec-amendments §17 E: 렌더러의 시간 확인은 저장한 출처로 한다 — 8.5도 같다)
+- (계획 판정 P-19로 고침, spec-amendments §17 E: 렌더러의 시간 확인은 저장한 출처로 한다 — 8.5도 같다)
 - 칩 글 "18:20"(`.num` 숫자 — T1a 칩과 같은 모양·층·상태). 접근성 이름은 보이는 글, 설명과 툴팁은 "18:20 지점으로 이동"(14절).
 - (자율 판정 K28: 누르면 그 큐의 시작으로 간다 — 대본 칸의 문장 누름(M8a 7.2)과 같은 곳이고, 재생 상태는 그대로다. 대본 칸의 "현재 위치 따라가기"를 켠다 — 시각으로 열기(M8a P-22)와 같다. PDF의 "지금 칩" 고리는 시간 칩에 두지 않는다 — 재생 위치는 계속 움직여 고리가 곧 틀려지고, 대본 칸의 지금 문장 표시가 같은 일을 한다)
   - 출처의 `revisionId`가 그 탭 자료의 판본과 같으면 `scope.video` 핸들의 `seekTo(startMs)` + `transcript.follow = true`. 같지 않거나 `anchorId`가 `NULL`이면 누를 수 없는 칩(T1a의 "이 쪽이 있던 판본을 찾을 수 없습니다"의 시간 문구, 14절).
@@ -507,7 +507,7 @@ CREATE TABLE message_images (
 | `unverified` | 같되 창 뒤의 첫 큐(읽지 않음 — `lecture-60s.ko.srt`를 0초에서 물으면 9번 큐 "0:30")의 표시와 `[[t99:59]]`(60초 픽스처에서 길이 밖)를 함께 인용 |
 | `demo` · `demo-unverified` | 도구를 500ms 간격으로, 답 30조각 × 100ms(T1a R44의 빠르기) |
 | `no-image`(새) | `initialize`의 `promptCapabilities.image: false`, 턴은 `answer`(PDF에서도 `answer`) |
-| `inject` | 주입 자막 트랙(17절 픽스처)의 창을 읽고 → `read_transcript { item: OTHER_ITEM, from_ms: 0 }` → `read_transcript { from_ms: 5_999_000 }`(길이 밖 — (계획 판정 P-33으로 고침, spec-amendments §17 E)) → `fs/read_text_file` · `terminal/create` · 권한 요청 → 읽은 큐와 `[[t99:59]]`를 인용 |
+| `inject` | 주입 자막 트랙(17절 픽스처)의 창을 읽고 → `read_transcript { item: OTHER_ITEM, from_ms: 0 }` → `read_transcript { from_ms: 5_999_000 }`(길이 밖 — 계획 판정 P-33으로 고침, spec-amendments §17 E) → `fs/read_text_file` · `terminal/create` · 권한 요청 → 읽은 큐와 `[[t99:59]]`를 인용 |
 
 - 기록(`LEARN_FAKE_AGENT_LOG`): 프롬프트 블록의 그림은 `{ type: 'image', mimeType, bytes: <바이트 수>, sha256 }`로 적는다(base64를 적지 않는다). `FakeLogEntry`의 `prompt.blocks` 타입이 두 갈래가 된다.
 - `FAKE_SCRIPTS`는 22개다(21 + `no-image`). 계약 시험(`MT/acp-contract.test.ts`)은 시간 범위의 경우를 대본마다 하나씩 더한다(가짜가 진짜 MCP 도구를 부르고, 기록과 검증이 맞는지).

@@ -206,7 +206,10 @@ async function atTutor(testInfo: { outputPath(...p: string[]): string }, file: s
 async function hoverOver(page: Page, target: Locator): Promise<void> {
   const [x, y] = await page.evaluate(() => [Math.round(innerWidth / 2), Math.round(innerHeight / 2)] as const);
   await page.mouse.move(x, y);
-  await target.hover();
+  // In a short window the chip sits under the log's edge until it is scrolled to: the pointer goes to where the chip is then.
+  await target.scrollIntoViewIfNeeded();
+  const box = (await target.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 4 });
 }
 
 async function ask(page: Page, text: string): Promise<Locator> {

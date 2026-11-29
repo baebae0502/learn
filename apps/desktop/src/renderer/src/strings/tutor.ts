@@ -155,6 +155,8 @@ export const tutor = {
     transcriptReading: (from: string) => `${from}부터 대본 읽는 중`,
     noTranscript: '대본을 읽지 못함',
     noTranscriptTip: '이\u00a0자료에 자막이 없어 대본을 읽지 못했습니다',
+    /** Any other failed read (a malformed call): the material may well have subtitles, so the tip names no cause of its own. */
+    transcriptUnreadTip: '요청을 처리하지 못해 대본을 돌려주지 못했습니다',
     positionTimeTip: '사용자가 보거나 듣던 시간과 자료를 확인했습니다',
     outlineTimeTip: '이\u00a0자료에는 목차가 없습니다',
   },

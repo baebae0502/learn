@@ -223,7 +223,7 @@ describe('ConversationsRepository', () => {
     const chips = [tool(), tool({ outcome: 'duplicate', duplicatePages: 2 }), tool({ tool: 'get_outline', pageFrom: null, pageTo: null })].map((r) => repo.addToolRead(plain.tutorMessageId, r, NOW));
     expect(repo.toolReads(plain.tutorMessageId).map((r) => [r.seq, r.tool, r.outcome])).toEqual([[0, 'read_pdf_pages', 'ok'], [1, 'read_pdf_pages', 'duplicate'], [2, 'get_outline', 'ok']]);
     expect(chips.map((c) => c.withSelection)).toEqual([false, false, false]);
-    expect(chips[0]).toEqual({ tool: 'read_pdf_pages', outcome: 'ok', pageFrom: 1, pageTo: 2, msFrom: null, msTo: null, withSelection: false });
+    expect(chips[0]).toEqual({ tool: 'read_pdf_pages', outcome: 'ok', pageFrom: 1, pageTo: 2, msFrom: null, msTo: null, withSelection: false, errorCode: null });
     const picked = begin(repo, s, { conversationId: plain.conversationId, user: { kind: 'question', text: 'q', sent: { ...SENT, selection: 1 }, attached: { kind: 'span', anchor: spanAnchor(s.revisionId), quote: 'q', label: '42쪽' } } });
     expect(repo.addToolRead(picked.tutorMessageId, tool(), NOW).withSelection).toBe(true);
     expect(repo.thread(plain.conversationId).messages[3]!.tools).toHaveLength(1);
@@ -406,6 +406,16 @@ describe('ConversationsRepository: time records', () => {
     // Positive control above; a page read leaves the five null.
     repo.addToolRead(t.tutorMessageId, tool(), NOW);
     expect(repo.toolReads(t.tutorMessageId)[1]).toMatchObject({ msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null });
+  });
+
+  it('a tool chip carries its read\'s error code, live and as stored: a malformed call is told apart from a recording without subtitles', () => {
+    const db = freshDb(); const s = seedItem(db, { type: 'video' }); const repo = new ConversationsRepository(db);
+    const t = begin(repo, s, { openedAt: { kind: 'time', ms: 0 } });
+    const failedRead = (errorCode: string) => tool({ tool: 'read_transcript', outcome: 'failed', revisionId: null, pageFrom: null, pageTo: null, chars: 0, errorCode });
+    expect(repo.addToolRead(t.tutorMessageId, failedRead('BAD_ARGS'), NOW)).toMatchObject({ tool: 'read_transcript', outcome: 'failed', errorCode: 'BAD_ARGS' });
+    expect(repo.addToolRead(t.tutorMessageId, failedRead('NO_TRANSCRIPT'), NOW)).toMatchObject({ outcome: 'failed', errorCode: 'NO_TRANSCRIPT' });
+    expect(repo.addToolRead(t.tutorMessageId, tool({ tool: 'read_transcript', pageFrom: null, pageTo: null, msFrom: 0, msTo: 9000, cueFrom: 0, cueTo: 2, trackSha256: SHA }), NOW).errorCode).toBeNull();
+    expect(repo.thread(t.conversationId).messages[1]!.tools.map((c) => c.errorCode)).toEqual(['BAD_ARGS', 'NO_TRANSCRIPT', null]);
   });
 
   it('refuses the five wrong shapes of a time read', () => {

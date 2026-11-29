@@ -154,8 +154,8 @@ function toSummary(r: SummaryRow): SessionSummary {
   };
 }
 
-function toToolChip(r: { tool: TutorTool; outcome: ToolOutcome; page_from: number | null; page_to: number | null; ms_from: number | null; ms_to: number | null }, withSelection: boolean): ToolChip {
-  return { tool: r.tool, outcome: r.outcome, pageFrom: r.page_from, pageTo: r.page_to, msFrom: r.ms_from, msTo: r.ms_to, withSelection };
+function toToolChip(r: { tool: TutorTool; outcome: ToolOutcome; page_from: number | null; page_to: number | null; ms_from: number | null; ms_to: number | null; error_code: string | null }, withSelection: boolean): ToolChip {
+  return { tool: r.tool, outcome: r.outcome, pageFrom: r.page_from, pageTo: r.page_to, msFrom: r.ms_from, msTo: r.ms_to, withSelection, errorCode: r.error_code };
 }
 
 /** A span anchor a passage made is kept while a message, a session's context or an annotation still points at it. */
@@ -394,7 +394,7 @@ export class ConversationsRepository {
         .run(id, seq, r.tool, r.outcome, r.revisionId, r.pageFrom, r.pageTo, r.msFrom, r.msTo, r.cueFrom, r.cueTo, r.trackSha256, r.duplicatePages, r.chars, r.errorCode, r.ms, at);
       const withSelection = this.db.prepare(`SELECT EXISTS (SELECT 1 FROM messages u JOIN message_sources s ON s.message_id = u.id AND s.role = 'attached' AND s.at_ms IS NULL
                                                            WHERE u.conversation_id = ? AND u.seq = ? AND u.role = 'user')`).pluck().get(row.conversation_id, row.seq - 1) === 1;
-      return toToolChip({ tool: r.tool, outcome: r.outcome, page_from: r.pageFrom, page_to: r.pageTo, ms_from: r.msFrom, ms_to: r.msTo }, withSelection);
+      return toToolChip({ tool: r.tool, outcome: r.outcome, page_from: r.pageFrom, page_to: r.pageTo, ms_from: r.msFrom, ms_to: r.msTo, error_code: r.errorCode }, withSelection);
     })();
   }
 

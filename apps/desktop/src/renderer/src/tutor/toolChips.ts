@@ -2,7 +2,7 @@ import type { ToolChip, ToolOutcome } from '@learn/domain';
 
 /** One chip over an answer: what Learn's tools did in this turn (spec 8.3). `from` and `to` are 0-based page indexes. */
 export type ChipView =
-  | { kind: 'selection' | 'position' | 'outline' | 'refused' | 'unread' | 'noTranscript' }
+  | { kind: 'selection' | 'position' | 'outline' | 'refused' | 'unread' | 'noTranscript' | 'transcriptUnread' }
   | { kind: 'read' | 'reading'; from: number; to: number }
   // A time material's reads (K36): the milliseconds a read_transcript returned, 0-based like the cues'.
   | { kind: 'transcript'; fromMs: number; toMs: number }
@@ -24,8 +24,9 @@ function runs(spans: ReadonlyArray<readonly [number, number]>, gap = 1): Array<[
 
 /**
  * The chips of a turn's tool records, in the order each kind first came: get_context by whether the question carried a
- * selection, the outline, every page read joined into runs where the first read was, a refusal, a read that returned no pages (a transcript's: no transcript). Each
- * kind once. `running` (a call not yet recorded) adds "N쪽 읽는 중" when it is a read; a context or outline call is too quick to show.
+ * selection, the outline, every page read joined into runs where the first read was, a refusal, a read that returned no pages (a transcript's:
+ * no subtitles when that was why, else not read — a malformed call on a recording that has subtitles must not say it has none). Each kind
+ * once. `running` (a call not yet recorded) adds "N쪽 읽는 중" when it is a read; a context or outline call is too quick to show.
  */
 export function mergeToolChips(chips: readonly ToolChip[], running: ToolChip | null = null): ChipView[] {
   const order: Array<ChipView | 'reads' | 'heard'> = [];
@@ -43,7 +44,8 @@ export function mergeToolChips(chips: readonly ToolChip[], running: ToolChip | n
       if (DONE.has(c.outcome) && c.msFrom !== null) {
         once('heard', 'heard');
         heard.push([c.msFrom, c.msTo ?? c.msFrom]);
-      } else once('noTranscript', { kind: 'noTranscript' });
+      } else if (c.errorCode === 'NO_TRANSCRIPT') once('noTranscript', { kind: 'noTranscript' });
+      else once('transcriptUnread', { kind: 'transcriptUnread' });
     } else if (c.tool === 'read_pdf_pages') {
       if (DONE.has(c.outcome) && c.pageFrom !== null) {
         once('reads', 'reads');

@@ -26,6 +26,8 @@ function describe(v: ChipView, durationMs: number | null): { label: string; tip:
       return { label: tools.transcriptReading(formatClock(v.fromMs, durationMs ?? 0)), tip: null, icon: null };
     case 'noTranscript':
       return { label: tools.noTranscript, tip: tools.noTranscriptTip, icon: CircleAlert, tone: 'danger' };
+    case 'transcriptUnread':
+      return { label: tools.noTranscript, tip: tools.transcriptUnreadTip, icon: CircleAlert, tone: 'danger' };
     case 'read':
       return { label: tools.read(v.from + 1, v.to + 1), tip: tools.readTip(v.from + 1, v.to + 1), icon: BookOpenText };
     case 'reading':

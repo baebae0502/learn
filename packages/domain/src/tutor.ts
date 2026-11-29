@@ -56,6 +56,8 @@ export interface SourceChip {
 }
 export interface ToolChip {
   tool: TutorTool; outcome: ToolOutcome; pageFrom: number | null; pageTo: number | null; msFrom: number | null; msTo: number | null; withSelection: boolean;
+  /** The read's error code (a failed or refused one): what its chip says went wrong. */
+  errorCode: string | null;
 }
 export interface MessageView {
   id: string; seq: number; role: 'user' | 'tutor'; kind: 'question' | 'reground' | 'answer'; text: string; status: MessageStatus;

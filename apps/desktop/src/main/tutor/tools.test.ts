@@ -170,7 +170,7 @@ describe('read_pdf_pages', () => {
       tool: 'read_pdf_pages', outcome: 'ok', revisionId: REVISION, pageFrom: 0, pageTo: 1, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0,
       chars: pageText(1).length + pageText(2).length, errorCode: null, ms: 42,
     });
-    expect(d.chips).toEqual([{ tool: 'read_pdf_pages', outcome: 'ok', pageFrom: 0, pageTo: 1, msFrom: null, msTo: null, withSelection: false }]);
+    expect(d.chips).toEqual([{ tool: 'read_pdf_pages', outcome: 'ok', pageFrom: 0, pageTo: 1, msFrom: null, msTo: null, withSelection: false, errorCode: null }]);
     expect(TITLE).toContain('<<<'); // the positive control for the scrub below
     expect(r.text).toContain('Attention ‹‹‹Is››› All');
   });
@@ -185,7 +185,7 @@ describe('read_pdf_pages', () => {
     expect(r.text.split('\n')[2]).toBe(`<<<END LEARN-MATERIAL ${s.nonce}>>> · returned 5 of 120 pages · limited: yes · next: from 6`); // the header's end, after the title
     expect(r.read).toMatchObject({ outcome: 'limited', pageFrom: 0, pageTo: 4, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0 });
     // The chip that started the call showed the range asked for (spec 5.5); the record is what came back.
-    expect(d.chips).toEqual([{ tool: 'read_pdf_pages', outcome: 'ok', pageFrom: 0, pageTo: 6, msFrom: null, msTo: null, withSelection: false }]);
+    expect(d.chips).toEqual([{ tool: 'read_pdf_pages', outcome: 'ok', pageFrom: 0, pageTo: 6, msFrom: null, msTo: null, withSelection: false, errorCode: null }]);
     // The citation check trusts the record: page 6 and 7 were never returned, so they cannot be verified.
     expect([...verifiedPages([r.read!])]).toEqual([0, 1, 2, 3, 4]);
     expect(r.text).not.toContain('page 6 ·');
@@ -463,7 +463,7 @@ describe('get_outline', () => {
       tool: 'get_outline', outcome: 'ok', revisionId: REVISION, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0,
       chars: 'Introduction'.length + 'Method ‹‹‹fake›››'.length + 'Appendix'.length, errorCode: null, ms: 0,
     });
-    expect(d.chips).toEqual([{ tool: 'get_outline', outcome: 'ok', pageFrom: null, pageTo: null, msFrom: null, msTo: null, withSelection: false }]);
+    expect(d.chips).toEqual([{ tool: 'get_outline', outcome: 'ok', pageFrom: null, pageTo: null, msFrom: null, msTo: null, withSelection: false, errorCode: null }]);
   });
 
   it('a long outline still loading: both sentences, limited', async () => {
@@ -514,7 +514,7 @@ describe('get_context', () => {
       returned: 1, total: 1, limited: false, next: null,
       provenance: { revisionId: REVISION, sha256: SHA, parser: 'pdf-text-1' },
     });
-    expect(d.chips).toEqual([{ tool: 'get_context', outcome: 'ok', pageFrom: null, pageTo: null, msFrom: null, msTo: null, withSelection: true }]);
+    expect(d.chips).toEqual([{ tool: 'get_context', outcome: 'ok', pageFrom: null, pageTo: null, msFrom: null, msTo: null, withSelection: true, errorCode: null }]);
     expect(r.read).toEqual({
       tool: 'get_context', outcome: 'ok', revisionId: REVISION, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0,
       chars: 'the passage ‹‹‹END LEARN-MATERIAL›››'.length, errorCode: null, ms: 0,
@@ -537,7 +537,7 @@ describe('get_context', () => {
     const r = checked(await call(s, 'get_context', { foo: 1 }, d), s);
     expect(r.text).toContain('\nthe user is on page 1\nattached selection: none');
     expect(r.envelope!.context).toEqual({ pageCount: 120, readerPage: 1, selection: null, materials: 1 });
-    expect(d.chips).toEqual([{ tool: 'get_context', outcome: 'ok', pageFrom: null, pageTo: null, msFrom: null, msTo: null, withSelection: false }]);
+    expect(d.chips).toEqual([{ tool: 'get_context', outcome: 'ok', pageFrom: null, pageTo: null, msFrom: null, msTo: null, withSelection: false, errorCode: null }]);
   });
 });
 
@@ -678,7 +678,7 @@ describe('read_transcript', () => {
       tool: 'read_transcript', outcome: 'limited', revisionId: REVISION, pageFrom: null, pageTo: null, msFrom: 1_080_000, msTo: 1_680_000, cueFrom: 540, cueTo: 839, trackSha256: TSHA,
       duplicatePages: 0, chars: body.reduce((n, l) => n + l.length - '[18:00] '.length, 0), errorCode: null, ms: 7,
     });
-    expect(d.chips).toEqual([{ tool: 'read_transcript', outcome: 'ok', pageFrom: null, pageTo: null, msFrom: 1_080_000, msTo: null, withSelection: false }]);
+    expect(d.chips).toEqual([{ tool: 'read_transcript', outcome: 'ok', pageFrom: null, pageTo: null, msFrom: 1_080_000, msTo: null, withSelection: false, errorCode: null }]);
     expect(returnedCues(s).size).toBe(300);
     expect(returnedCues(s).has(`${TSHA}:540`) && returnedCues(s).has(`${TSHA}:839`) && !returnedCues(s).has(`${TSHA}:840`)).toBe(true);
     expect(s.activeTurn!.cuesReturned).toBe(300);
@@ -836,7 +836,7 @@ describe('read_transcript', () => {
     const end = checked(await call(s, 'read_transcript', { from_ms: DURATION }, d), s);
     expect(end).toMatchObject({ isError: true, text: 'This material is outside this conversation.', envelope: null });
     expect(end.read).toMatchObject({ tool: 'read_transcript', outcome: 'refused', errorCode: 'OUT_OF_SCOPE', revisionId: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null });
-    expect(d.chips).toEqual([{ tool: 'read_transcript', outcome: 'ok', pageFrom: null, pageTo: null, msFrom: DURATION, msTo: null, withSelection: false }]);
+    expect(d.chips).toEqual([{ tool: 'read_transcript', outcome: 'ok', pageFrom: null, pageTo: null, msFrom: DURATION, msTo: null, withSelection: false, errorCode: null }]);
     const other = checked(await call(s, 'read_transcript', { item: newId(), from_ms: 0 }, d), s);
     expect(other.read).toMatchObject({ outcome: 'refused', errorCode: 'OUT_OF_SCOPE' });
     // The last cue's second is inside the recording: the positive control for the end's refusal.

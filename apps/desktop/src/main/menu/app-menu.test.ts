@@ -1,7 +1,7 @@
 import type { MenuItemConstructorOptions } from 'electron';
 import { describe, expect, it, vi } from 'vitest';
 import { COMMANDS, NO_LIBRARY_VIEW, SUBMENUS, acceleratorLabel, availableMenuCommands, commandById, columnsMask, platformAccelerator, type CommandContextState, type CommandId, type CommandSpec } from '@learn/domain';
-import { FULL_SCREEN, applyFullScreenItem, applyMenuEnabled, applyMenuLabels, buildAppMenu, menuItemIds, menuLabelState, menuLabelsChanged, submenuShapeKey } from './app-menu';
+import { FULL_SCREEN, applyFullScreenItem, applyMenuEnabled, applyMenuLabels, buildAppMenu, menuItemIds, menuLabelState, menuLabelsChanged, submenuShapeKey, type MenuLabelState } from './app-menu';
 import { ALL_COMMANDS, ALL_SUBMENUS, LIBRARY } from './testing';
 
 // app-menu draws colour dots through dot-icon (Electron's nativeImage); the test observes the made icon's scale instead.
@@ -440,6 +440,19 @@ describe('both panes\' state labels and the menu bar\'s item commands (P-2, P-3)
     expect(menuLabelsChanged(base, next({ view: 'viewer' }))).toBe(true); // ⌘+ is 확대 in the reader (P-9)
     expect(menuLabelsChanged(base, next({ blocked: true, textSize: 15 }))).toBe(false);
     expect(menuLabelsChanged(base, next({ pdfOpen: true }))).toBe(false);
+  });
+  it('carries an open time reader and relabels when it comes or goes (⌥⌘3 is 대본 보기 there, X23)', () => {
+    expect(menuLabelState(next({ view: 'viewer', videoOpen: true }))).toEqual({ sidebar: 'shown', inspector: 'shown', scope: 'all', view: 'viewer', videoOpen: true });
+    expect(menuLabelState(next({ view: 'viewer' })).videoOpen).toBeUndefined();
+    expect(menuLabelsChanged(next({ view: 'viewer' }), next({ view: 'viewer', videoOpen: true }))).toBe(true);
+    expect(menuLabelsChanged(next({ view: 'viewer', videoOpen: true }), next({ view: 'viewer' }))).toBe(true);
+    expect(menuLabelsChanged(next({ view: 'viewer', videoOpen: true }), next({ view: 'viewer', videoOpen: true, videoPlaying: true }))).toBe(false);
+    const outline = commandById('reader.showOutline');
+    for (const platform of ['darwin', 'linux'] as const) {
+      const find = (labels: MenuLabelState) => buildAppMenu({ isDev: false, platform, commands: COMMANDS, enabled: ALL, onCommand: vi.fn(), labels });
+      expect(walk(find(menuLabelState(next({ view: 'viewer', videoOpen: true })))).find((i) => i.id === outline.id)?.label, platform).toBe('대본 보기');
+      expect(walk(find(menuLabelState(next({ view: 'viewer' })))).find((i) => i.id === outline.id)?.label, platform).toBe('목차 보기');
+    }
   });
   it('carries a focused session row and relabels when it comes or goes (⌘⌫ is 세션 삭제 then)', () => {
     expect(menuLabelState(next({ sessionFocused: true }))).toEqual({ sidebar: 'shown', inspector: 'shown', scope: 'all', view: 'library', sessionFocused: true });

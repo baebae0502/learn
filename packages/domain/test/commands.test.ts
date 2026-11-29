@@ -1183,6 +1183,15 @@ describe('the tutor beside a time reader (M8b spec 6.1, 12)', () => {
       expect(isCommandAvailable(id, { ...VIDEO, videoStage: true }), `${id} on the stage`).toBe(false);
       expect(isCommandAvailable(id, { ...VIEWER, pdfOpen: true }), `${id} pdf`).toBe(true);
     }
-    expect(isCommandAvailable('reader.showSessions', { ...VIDEO, videoStage: true })).toBe(true);
+  });
+  it('every panel and sidebar command is off on the video stage, which hides both, and on again after it (⌃⌘S, ⌥⌘I, ⌃⌘1, ⌃⌘2, ⌥⌘3, ⌥⌘5)', () => {
+    const PANE_IDS = ['view.toggleSidebar', 'view.toggleInspector', 'view.inspectorInfo', 'view.inspectorTutor', 'reader.showOutline', 'reader.showSessions'] as const;
+    for (const id of PANE_IDS) {
+      expect(isCommandAvailable(id, { ...VIDEO, videoStage: false }), `${id} off the stage`).toBe(true);
+      expect(isCommandAvailable(id, { ...VIDEO, videoStage: true }), `${id} on the stage`).toBe(false);
+      expect(isCommandAvailable(id, { ...VIEWER, pdfOpen: true }), `${id} pdf`).toBe(true);
+    }
+    // The library has no stage: its sidebar toggle never reads it.
+    expect(isCommandAvailable('view.toggleSidebar', LIB)).toBe(true);
   });
 });

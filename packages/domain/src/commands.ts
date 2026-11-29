@@ -1048,14 +1048,17 @@ const RULES: Partial<Record<CommandId, Rule>> = {
   'reader.findPrevious': pdfOpen,
   'reader.findSelection': pdfOpen,
   'reader.showThumbnails': pdfOpen,
-  'reader.showOutline': tutorMaterial,
-  'reader.showSessions': tutorMaterial,
+  // The stage hides the sidebar and the panel and gives their fold state back untouched, so every command that shows, folds or
+  // chooses in either is off there (⌃⌘S, ⌥⌘I, ⌃⌘1, ⌃⌘2, ⌥⌘3, ⌥⌘5).
+  'view.toggleSidebar': (c) => c.videoStage !== true,
+  'reader.showOutline': (c) => tutorMaterial(c) && c.videoStage !== true,
+  'reader.showSessions': (c) => tutorMaterial(c) && c.videoStage !== true,
   // A session row's (its menu, a focused row), or the session the tutor shows once it has a question (the palette).
   'session.rename': (c, t) => t.sessions.length > 0 || c.tutorHasMessages === true,
   // Only with a search to keep, and only from a view that narrows it (spec 7.1).
   'library.findEverywhere': (c) => c.searchActive && c.scope !== 'all',
   // An empty library has no panel (design-spec 2.4).
-  'view.toggleInspector': (c) => (c.view === 'viewer' ? tutorMaterial(c) : c.libraryCount > 0),
+  'view.toggleInspector': (c) => (c.view === 'viewer' ? tutorMaterial(c) && c.videoStage !== true : c.libraryCount > 0),
   // The video stage hides the panel, so choosing its mode would show nothing (⌘F is off there for the same reason).
   'view.inspectorInfo': (c) => tutorMaterial(c) && c.videoStage !== true,
   'view.inspectorTutor': (c) => tutorMaterial(c) && c.videoStage !== true,

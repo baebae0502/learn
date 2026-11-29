@@ -142,6 +142,9 @@ export type ImageBackground = (typeof IMAGE_BACKGROUNDS)[number];
 /** What the reader's sidebar lists (settings 'reader.nav'): the pages, the outline, or this item's tutor sessions. */
 export const READER_NAVS = ['thumbnails', 'outline', 'sessions'] as const;
 export type ReaderNav = (typeof READER_NAVS)[number];
+/** What a video's or an audio's sidebar lists (settings 'video.nav'): the transcript or this item's tutor sessions. */
+export const VIDEO_NAVS = ['transcript', 'sessions'] as const;
+export type VideoNav = (typeof VIDEO_NAVS)[number];
 
 /**
  * `app`: anywhere in the main window; `library` / `viewer`: the current view; `item` / `collection` / `tag` / `trash`: needs a
@@ -219,8 +222,11 @@ export interface CommandSpec {
     scope?: Readonly<Partial<Record<LibraryScope['kind'], string>>>;
     /** By the view shown (P-9): ⌘+ ⌘− ⌘0 size the library's text and zoom the reader's page, one command per key. */
     view?: Readonly<Record<'library' | 'viewer', string>>;
-    /** By what the reader shows: a picture names the fit 창에 맞춤 where a PDF says 한 쪽 전체 보기 (one command keeps one key rule for both). */
-    reader?: Readonly<{ image: string }>;
+    /**
+     * By what the reader shows: a picture names the fit 창에 맞춤 where a PDF says 한 쪽 전체 보기 (one command keeps one key rule for both);
+     * a video or an audio names 목차 보기 대본 보기.
+     */
+    reader?: Readonly<{ image?: string; time?: string }>;
     /** By the video's state (spec 10): the name says what the command does now — 재생 while paused, 일시정지 while playing. */
     video?: Readonly<{ field: VideoLabelField; on: string; off: string }>;
   };
@@ -593,6 +599,7 @@ export const COMMANDS: readonly CommandSpec[] = [
   },
   {
     id: 'reader.showOutline', label: '목차 보기', accelerator: 'Alt+CmdOrCtrl+3', menu: { menu: 'view', group: 2, order: 5 }, contexts: ['viewer'],
+    stateLabels: { reader: { time: '대본 보기' } },
     keywords: ['목차', '차례', '장', '절', '사이드바', 'outline', 'contents', 'table of contents'],
   },
   // This item's tutor sessions (T1a spec 8.9): the sidebar's third segment. ⌥⌘4 is left for the notes (M9), so the order sits after 목차 보기.
@@ -741,7 +748,7 @@ export function paletteListed(spec: CommandSpec, ctx: Pick<CommandContextState, 
   return slot === null || hasTagPosition(ctx.tagPositions, slot);
 }
 /** What a state label follows: the pane states and the view's scope, as reported (absent ones name nothing). */
-export type LabelState = Partial<Pick<CommandContextState, 'sidebar' | 'inspector' | 'scope' | 'duplicateGroups' | 'view' | 'selectionCount' | 'imageOpen' | 'sessionFocused'>> & Partial<Record<VideoLabelField, boolean>>;
+export type LabelState = Partial<Pick<CommandContextState, 'sidebar' | 'inspector' | 'scope' | 'duplicateGroups' | 'view' | 'selectionCount' | 'imageOpen' | 'sessionFocused' | 'videoOpen'>> & Partial<Record<VideoLabelField, boolean>>;
 
 /**
  * The label a menu, tooltip or palette shows: the state label when the command has one and the state is known (`state`
@@ -755,7 +762,8 @@ export function commandLabel(c: CommandSpec, platform: string, state: LabelState
   if (labels?.inspector && state.inspector) return labels.inspector[state.inspector];
   const scoped = labels?.scope && state.scope ? labels.scope[state.scope] : undefined;
   if (scoped !== undefined) return scoped;
-  if (labels?.reader && state.imageOpen === true) return labels.reader.image;
+  if (labels?.reader?.image !== undefined && state.imageOpen === true) return labels.reader.image;
+  if (labels?.reader?.time !== undefined && state.videoOpen === true) return labels.reader.time;
   if (labels?.view && state.view) return labels.view[state.view];
   if (labels?.video && state[labels.video.field] !== undefined) return state[labels.video.field] ? labels.video.on : labels.video.off;
   if (c.countLabel?.selection && state.selectionCount !== undefined && state.selectionCount > 1) return c.countLabel.selection(state.selectionCount);
@@ -1017,6 +1025,8 @@ const pdfOpen: Rule = (c) => c.pdfOpen === true;
 const imageOpen = (c: CommandContextState): boolean => c.imageOpen === true;
 /** The video reader's commands act on a video that can play. */
 const videoOpen: Rule = (c) => c.videoOpen === true;
+/** The tutor and the item panel stand beside a PDF with its pages and a video or an audio that plays (spec 6.1). */
+const tutorMaterial = (c: CommandContextState): boolean => c.pdfOpen === true || c.videoOpen === true;
 /** Esc leaves the stage: on the stage whatever the video does now (one that went unplayable still lets it go). */
 const videoStage: Rule = (c) => c.videoStage === true && c.audioOpen !== true;
 /** C turns a track on or off: there must be one. */
@@ -1038,17 +1048,17 @@ const RULES: Partial<Record<CommandId, Rule>> = {
   'reader.findPrevious': pdfOpen,
   'reader.findSelection': pdfOpen,
   'reader.showThumbnails': pdfOpen,
-  'reader.showOutline': pdfOpen,
-  'reader.showSessions': pdfOpen,
+  'reader.showOutline': tutorMaterial,
+  'reader.showSessions': tutorMaterial,
   // A session row's (its menu, a focused row), or the session the tutor shows once it has a question (the palette).
   'session.rename': (c, t) => t.sessions.length > 0 || c.tutorHasMessages === true,
   // Only with a search to keep, and only from a view that narrows it (spec 7.1).
   'library.findEverywhere': (c) => c.searchActive && c.scope !== 'all',
   // An empty library has no panel (design-spec 2.4).
-  'view.toggleInspector': (c) => (c.view === 'viewer' ? c.pdfOpen === true : c.libraryCount > 0),
-  'view.inspectorInfo': pdfOpen,
-  'view.inspectorTutor': pdfOpen,
-  'tutor.chooseAgent': (c) => c.tutorConsented === true && c.pdfOpen === true,
+  'view.toggleInspector': (c) => (c.view === 'viewer' ? tutorMaterial(c) : c.libraryCount > 0),
+  'view.inspectorInfo': tutorMaterial,
+  'view.inspectorTutor': tutorMaterial,
+  'tutor.chooseAgent': (c) => c.tutorConsented === true && tutorMaterial(c),
   'tutor.newSession': (c) => c.inspectorMode === 'tutor' && c.tutorHasMessages === true,
   'tutor.stop': (c) => c.tutorStreaming === true,
   'translation.translateSelection': (c) => c.pdfOpen === true && c.pdfSelection === true && c.translationOff !== true,
@@ -1081,7 +1091,7 @@ const RULES: Partial<Record<CommandId, Rule>> = {
   'item.openExternally': (_ctx, t) => t.items.length === 1 && t.items[0]!.availability === 'available',
   'item.exportCopy': (_ctx, t) => t.items.length === 1 && t.items[0]!.availability === 'available',
   // The reader's panel carries the pencil too (its target is the open item); the palette gives the reader no target.
-  'item.editInfo': (c, t) => t.items.length === 1 && (c.view === 'library' || c.pdfOpen === true),
+  'item.editInfo': (c, t) => t.items.length === 1 && (c.view === 'library' || tutorMaterial(c)),
   // Filing needs the selection only (any file state: the file is not touched); the library view, as the menu bar judges it.
   'collection.addItems': (c) => c.view === 'library',
   // Takes the selection out of the collection viewed and what is below it: nothing to take out of anywhere else.

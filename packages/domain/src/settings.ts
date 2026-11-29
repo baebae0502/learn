@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { COMMAND_IDS, IMAGE_BACKGROUNDS, PAGE_COLORS, READER_NAVS } from './commands';
+import { COMMAND_IDS, IMAGE_BACKGROUNDS, PAGE_COLORS, READER_NAVS, VIDEO_NAVS } from './commands';
 import { LearnError } from './errors';
 import { COLUMN_WIDTH_MAX, STORED_COLUMN_IDS_MAX, LIBRARY_SORT_COLUMNS } from './library-columns';
 import { libraryScopeSchema } from './organize';
@@ -70,6 +70,8 @@ export const SETTINGS = {
   'reader.inspectorMode': z.enum(['info', 'tutor']),
   /** What the reader's sidebar lists (spec 4.7): unset reads as the thumbnails. */
   'reader.nav': z.enum(READER_NAVS),
+  /** What a video's or an audio's sidebar lists (M8b 6.2), apart from the PDF's so a PDF's thumbnails do not spread: unset reads as the transcript. */
+  'video.nav': z.enum(VIDEO_NAVS),
   /** The fingerprint of the library check's list the user was last shown (spec 7.1): the same list never opens the sheet by itself again. */
   'recovery.lastShown': z.string().regex(/^[0-9a-f]{64}$/),
   /**

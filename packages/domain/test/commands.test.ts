@@ -1139,3 +1139,42 @@ describe('the subtitle commands (M8a spec 6.5, 10)', () => {
     expect(sameCommandContext(WITH_TRACK, OPEN)).toBe(false);
   });
 });
+
+describe('the tutor beside a time reader (M8b spec 6.1, 12)', () => {
+  const VIDEO: CommandContextState = { ...VIEWER, videoOpen: true };
+  const AUDIO: CommandContextState = { ...VIDEO, audioOpen: true };
+  const TUTOR_IDS = ['view.toggleInspector', 'view.inspectorInfo', 'view.inspectorTutor', 'reader.showOutline', 'reader.showSessions'] as const;
+
+  it('the panel, its two modes and the sessions list are on for a video and an audio, as for a PDF, and off for a picture and an unopened reader', () => {
+    for (const id of TUTOR_IDS) {
+      expect(isCommandAvailable(id, { ...VIEWER, pdfOpen: true }), `${id} pdf`).toBe(true);
+      expect(isCommandAvailable(id, VIDEO), `${id} video`).toBe(true);
+      expect(isCommandAvailable(id, AUDIO), `${id} audio`).toBe(true);
+      expect(isCommandAvailable(id, { ...VIDEO, blocked: true }), `${id} blocked`).toBe(false);
+      expect(isCommandAvailable(id, { ...VIEWER, imageOpen: true }), `${id} image`).toBe(false);
+      expect(isCommandAvailable(id, VIEWER), `${id} nothing open`).toBe(false);
+      expect(isCommandAvailable(id, { ...LIB, videoOpen: true }), `${id} library`).toBe(false);
+    }
+  });
+  it('the agent chooser needs the consent too; the item pencil needs one target', () => {
+    expect(isCommandAvailable('tutor.chooseAgent', { ...VIDEO, tutorConsented: true })).toBe(true);
+    expect(isCommandAvailable('tutor.chooseAgent', VIDEO)).toBe(false);
+    expect(isCommandAvailable('tutor.chooseAgent', { ...VIEWER, imageOpen: true, tutorConsented: true })).toBe(false);
+    expect(isCommandAvailable('item.editInfo', VIDEO, [{ kind: 'item', storageMode: 'managed', availability: 'available' }])).toBe(true);
+    expect(isCommandAvailable('item.editInfo', { ...VIEWER, imageOpen: true }, [{ kind: 'item', storageMode: 'managed', availability: 'available' }])).toBe(false);
+  });
+  it('the thumbnails stay the PDF’s alone', () => {
+    expect(isCommandAvailable('reader.showThumbnails', VIDEO)).toBe(false);
+    expect(isCommandAvailable('reader.showThumbnails', { ...VIEWER, pdfOpen: true })).toBe(true);
+  });
+  it('⌥⌘3 is named 대본 보기 where a time reader is open and 목차 보기 elsewhere', () => {
+    const outline = commandById('reader.showOutline');
+    expect(outline.stateLabels).toEqual({ reader: { time: '대본 보기' } });
+    for (const platform of ['darwin', 'linux']) {
+      expect(commandLabel(outline, platform, { view: 'viewer', videoOpen: true }), platform).toBe('대본 보기');
+      expect(commandLabel(outline, platform, { view: 'viewer' }), platform).toBe('목차 보기');
+      expect(commandLabel(outline, platform, { view: 'viewer', imageOpen: true }), platform).toBe('목차 보기');
+      expect(paletteLabel(outline, platform, { view: 'viewer', videoOpen: true }), platform).toBe('대본 보기');
+    }
+  });
+});

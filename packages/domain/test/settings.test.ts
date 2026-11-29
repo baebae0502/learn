@@ -170,3 +170,10 @@ describe('prefs.tutor', () => {
     expect(prefsPatchInput.safeParse({ tutor: { consent: { version: 2, at: '2026-11-10T00:00:00.000Z' }, agent: null } }).success).toBe(false);
   });
 });
+
+describe('video.nav', () => {
+  it('takes the transcript and the sessions, and not the PDF outline', () => {
+    for (const v of ['transcript', 'sessions']) expect(parseSetting('video.nav', v)).toBe(v);
+    for (const v of ['outline', 'thumbnails', '', 1, null]) expect(code(() => parseSetting('video.nav', v))).toBe('VALIDATION_FAILED');
+  });
+});

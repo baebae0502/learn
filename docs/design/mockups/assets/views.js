@@ -3942,10 +3942,10 @@
 
   /** [정보] on a time reader: the item's own panel (no 번역 section — there is no selection to translate). */
   function infoPanel8b(o) {
-    let item = inspectorItem(o.audio ? audio8bItem('한국어') : video8aItem('한국어 · 영어'));
+    // No 읽기 section in a reader's panel (M7a decision 5, M7b): it is the library panel's.
+    let item = inspectorItem({ ...(o.audio ? audio8bItem('한국어') : video8aItem('한국어 · 영어')), reading: undefined });
     item = item
-      .replace('<div class="btn primary" title="열기 ↩">열기</div>', '')
-      .replace(/<span class="num">([\d:]+)<\/span>에서[\s ]멈춤[\s ]·[^<]*/, '지금 <span class="num">$1</span>');
+      .replace('<div class="btn primary" title="열기 ↩">열기</div>', '');
     return `${inspHead({ mode: 'info', hover: 'tutor' })}${item}${tip('mode-tutor', '튜터', '⌃⌘2')}`;
   }
 
@@ -4009,11 +4009,13 @@
     const title = itemTitle8b(o);
     const media = o.audio ? 'audio' : 'video';
     // Right slot (spec 6.1): tutor 380 (shrinks to 320 under 1060), 정보 320; under 1000 it is folded — opening it folds the sidebar (T1a 8.10).
-    const slotW = mode === 'info' ? 320 : Math.max(320, Math.min(380, W - 240 - 440)); // the tutor shrinks first, the reader holds at 440 (design-spec 2.5)
     const wantsOpen = q('open') === 'tutor';
     const slotOpen = tutorOn && !final && (W >= 1000 || wantsOpen) && !o.full;
     const noSidebar = slotOpen && W < 1000;
     const sbw = noSidebar ? 0 : 240;
+    // The tutor shrinks first and the reader holds at 440 (design-spec 2.5); opened at 960 it takes the folded sidebar's room: reader 580 + tutor 380.
+    const slotW = mode === 'info' ? 320 : Math.max(320, Math.min(380, W - sbw - 440));
+    const readerW = W - sbw - (slotOpen ? slotW : 0);
     const subBtn = o.nosubs ? { ic: 'captions-off', label: '자막 없음' } : o.captionsOff ? { ic: 'captions-off', label: '자막 끔' } : { ic: 'captions', label: o.track === 'en' ? '영어' : '한국어' };
     const toolbar = final
       ? ''
@@ -4023,7 +4025,7 @@
           <span class="toolbar-sep"></span>
           <span class="icon-btn inspector-toggle ${slotOpen ? 'is-on' : ''}" id="slot-toggle" title="${SLOT_TOGGLE(slotOpen)}" ${ms('M8b', '오른쪽 패널 보기·가리기(자막 ▾ 다음)')}>${icon('panel-right')}</span>
         </div>`;
-    const controls = final ? '' : videoControls8a(o, { disabled: opening, folded: o.volume === 'hover' });
+    const controls = final ? '' : videoControls8a(o, { disabled: opening, folded: o.volume === 'hover' || readerW < 560 });
     const stage = final ? (o.audio ? audioUnplayable8b() : codecStage8a()) : o.audio ? audioStage8b(o) : videoStage8a(o);
     let overlays = '';
     if (o.menu === 'subtitles') overlays = subtitleMenu8a(o);
@@ -4044,7 +4046,6 @@
     const main = `${toolbar}${stage}${controls}`;
     const shortH = q('short') === '1';
     const cls = slotOpen && mode === 'tutor' ? 'has-tutor' : '';
-    const readerW = W - sbw - (slotOpen ? slotW : 0);
     const notes = [];
     if (W < 1440) {
       if (shortH) notes.push(`창 높이 ${H_SHORT} · 무대 높이 260(280 아래라 타일이 없습니다) — 실제 창의 최소 높이 600에는 못 미치는 높이를 보이는 보호 장치 장면입니다`);

@@ -89,6 +89,40 @@ describe('tutorCall', () => {
     ]);
   });
 
+  it('every kind of transcript read is recorded by the repository too, and the cues it returned are the ones verified', async () => {
+    const sha = 'e'.repeat(64);
+    const video = seedItem(db, { type: 'video' });
+    const asset = {
+      id: newId(), sha256: sha, storageMode: 'managed', relativePath: `assets/ee/${sha}`, externalPath: null, originalName: 'a.srt',
+      mime: 'application/x-subrip', size: 9, availability: 'available', createdAt: nowIso(), checkedAt: nowIso(),
+    } as const;
+    const cues = Array.from({ length: 1480 }, (_, i) => ({ startMs: i * 2000, endMs: i * 2000 + 2000, text: `cue ${i}` }));
+    new SubtitlesRepository(db).attach({ itemId: video.itemId, asset, assetIsNew: true, revision: { id: newId(), createdAt: nowIso() }, language: 'ko', cues, createdAt: nowIso() });
+    const b = repo.beginTurn({
+      conversationId: null, itemId: video.itemId, revisionId: video.revisionId, agent: 'fake', openedAt: { kind: 'time', ms: 0 },
+      user: { kind: 'question', text: '질문', sent: { selection: 0, replayedTurns: 0, preamble: true }, attached: null }, now: nowIso(),
+    } as never);
+    const s = createScopeRegistry().open({
+      conversationId: b.conversationId, itemId: video.itemId, revisionId: video.revisionId, sha256: video.asset.sha256, title: 'Lecture',
+      material: { kind: 'time', media: 'video', durationMs: 3_130_000, readerMs: 0, track: { assetId: asset.id, sha256: sha, language: 'ko', cues: cues.length } }, bindMcpSession: true,
+    });
+    s.activeTurn = { tutorMessageId: b.tutorMessageId, selection: null, pagesReturned: 0, cuesReturned: 0, frame: null };
+    const run = call();
+    await run(s, 'read_transcript', { from_ms: 1_080_000, to_ms: 3_000_000 }); // limited
+    await run(s, 'read_transcript', { from_ms: 1_080_000, to_ms: 1_200_000 }); // duplicate
+    await run(s, 'read_transcript', { from_ms: 3_129_999 }); // ok
+    await run(s, 'read_transcript', { from_ms: 3_130_000 }); // refused
+    await run(s, 'read_transcript', { from_ms: -1 }); // bad arguments
+    await run(s, 'read_pdf_pages', { from: 1 }); // the other kind
+    await run(s, 'get_context', {});
+    await run(s, 'get_outline', {});
+    expect(repo.toolReads(b.tutorMessageId).map((r) => [r.tool, r.outcome, r.errorCode])).toEqual([
+      ['read_transcript', 'limited', null], ['read_transcript', 'duplicate', null], ['read_transcript', 'ok', null], ['read_transcript', 'refused', 'OUT_OF_SCOPE'],
+      ['read_transcript', 'failed', 'BAD_ARGS'], ['read_pdf_pages', 'refused', 'OUT_OF_SCOPE'], ['get_context', 'ok', null], ['get_outline', 'ok', null],
+    ]);
+    expect(repo.returnedCues(b.tutorMessageId).length).toBeGreaterThan(300);
+  });
+
   it('tells the main window the chip running, then the chip as recorded', async () => {
     const r = await call()(scope, 'read_pdf_pages', { from: 2, to: 3 });
     expect(r.isError).toBe(false);

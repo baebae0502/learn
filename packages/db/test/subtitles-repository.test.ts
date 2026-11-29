@@ -268,6 +268,15 @@ describe('cue reads for the tutor', () => {
     expect(subs.cueRun(sha, 65_000, 80_000).map((c) => c.index)).toEqual([2]);
   });
 
+  it('cueRun: a cue that began more than ten minutes before the window does not start the run, however long it lasts', () => {
+    const { db, subs } = setup();
+    const sha = spans(db, seedItem(db, { type: 'audio' }).itemId, subs, [[0, 6_000_000], [4_000_000, 4_002_000], [4_800_000, 4_802_000]]);
+    expect(subs.cueRun(sha, 4_800_000, 5_000_000).map((c) => c.index)).toEqual([2]);
+    // Within ten minutes of its start the long cue is still the window's.
+    expect(subs.cueRun(sha, 500_000, 600_000).map((c) => c.index)).toEqual([0]);
+    expect(subs.cueRun(sha, 599_999, 600_000).map((c) => c.index)).toEqual([0]);
+  });
+
   it('cueRun: no cue in the window, or the window after the last cue, is an empty run', () => {
     const { db, subs } = setup();
     const sha = spans(db, seedItem(db, { type: 'audio' }).itemId, subs, [[0, 1000], [5000, 6000]]);

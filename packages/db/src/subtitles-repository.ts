@@ -84,11 +84,12 @@ export class SubtitlesRepository {
   }
 
   /**
-   * From the first cue that ends after fromMs, every cue that starts before endMs, in index order: one contiguous run, so a short cue
-   * after a long one stays in it even when it lies before the window.
+   * From the first cue that ends after fromMs and began less than ten minutes before it, every cue that starts before endMs, in index
+   * order: one contiguous run, so a short cue after a long one stays in it even when it lies before the window. The look-back is the
+   * one cuesAt keeps: a cue that spans the whole recording must not pull every window back to the start.
    */
   cueRun(sha256: string, fromMs: number, endMs: number): CueRow[] {
-    const first = this.db.prepare('SELECT MIN(cue_index) FROM cue_texts WHERE sha256 = ? AND end_ms > ?').pluck().get(sha256, fromMs) as number | null;
+    const first = this.db.prepare('SELECT MIN(cue_index) FROM cue_texts WHERE sha256 = ? AND end_ms > ? AND start_ms > ?').pluck().get(sha256, fromMs, fromMs - NOW_LINE_WINDOW_MS) as number | null;
     if (first === null) return [];
     return (this.db.prepare(`${CUE_COLUMNS} WHERE sha256 = ? AND cue_index >= ? AND start_ms < ? ORDER BY cue_index LIMIT ?`)
       .all(sha256, first, endMs, SUBTITLE_LIMITS.cues) as Parameters<typeof toCueRow>[0][]).map(toCueRow);

@@ -20,7 +20,7 @@ export const TUTOR_LIMITS = {
   pagesPerCall: 5, charsPerCall: 24_000, charsPerPage: 12_000, pagesPerTurn: 40, outlineEntries: 300, outlineTitle: 300, outlineDepth: 8,
   selectionChars: 4_000, questionChars: 8_000, replayChars: 16_000, answerChars: 100_000, saveEveryMs: 2_000, saveEveryChars: 2_000,
   textBatchMs: 33, pendingWaitMs: 10_000, sessionTitle: 200,
-  /** A transcript read: the span it may ask for, the cues one call returns and the cues one turn may read in all. */
+  /** A transcript read: the span it may ask for, the cues one call lists (duplicates too) and the new cues one turn may read in all. */
   transcriptWindowMs: 600_000, cuesPerCall: 400, cuesPerTurn: 2_000,
   idleCloseMs: 300_000, // a Claude process group holds 315–433 MB, so five minutes, not ten
 } as const;

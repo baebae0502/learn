@@ -311,9 +311,10 @@ CREATE TABLE message_images (
 - (자율 판정 K21: 한 호출이 돌려주는 큐는 번호가 이어져야 기록이 범위 하나가 된다. 겹치는 큐 때문에 "창과 겹치는 큐"는 번호가 끊길 수 있으므로, 시작을 "아직 끝나지 않은 첫 큐"로 잡는다) 고르는 규칙:
   1. 창 `[from_ms, min(to_ms, from_ms + 600,000, durationMs))`.
   2. 큐 번호 순으로, 끝이 `from_ms`보다 뒤인 첫 큐부터 시작이 창 끝보다 앞인 큐까지(그 사이의 짧은 큐는 창 밖이어도 든다 — 해롭지 않다).
-  3. 이 ACP 세션이 이미 돌려준 큐는 `duplicate`(글 없음, 상한에 세지 않음).
+  3. 이 ACP 세션이 이미 돌려준 큐는 `duplicate`(글 없음)다. 한 호출이 싣는 큐는 중복을 포함해 400개까지고, 글 24,000자와 턴의 2,000에는 새 큐만 센다.
   4. 새 큐는 400개 · 글 24,000자(큐 글 합, 큐 하나는 많아야 1,000자 — M8a 3.7) · 턴의 남은 몫(2,000 − 이번 턴에 돌려준 새 큐)까지. 넘으면 거기서 멈추고 `limited: true`, `next = { from_ms: max(멈춘 큐의 시작, from_ms + 1) }`(같은 자리에서 다시 부르는 고리를 막음). 창을 10분으로 줄였으면 `next = { from_ms: 창 끝 }`.
   5. 턴의 몫이 0이고 새 큐가 하나도 없으면 `refused` + "Transcript budget for this question is used up (2000 cues). Answer with what you have read." 코드 `TRANSCRIPT_BUDGET`.
+  - (계획 판정 R-T7a–d, 2026-11-29 — spec-amendments M8b 절) 2의 첫 큐는 `start_ms > from_ms − 600,000`인 것부터다(K18의 훑기 한도). 새 큐가 하나도 들지 못하고 멈췄고 호출이 가득 차지 않았으면 5처럼 거절한다. 새 큐 없이 멈춘 호출의 `next`는 멈춘 큐의 시작이 `from_ms`보다 뒤일 때만 있고 아니면 없다. 큐가 없는 창도 10분으로 줄였으면 `limited`이고 `next`는 창 끝이다.
 - (자율 판정 K22: 큐마다 경계 표시를 두면 표지가 글보다 길어진다. 그래서 한 호출의 새 큐를 경계 표시 하나로 감싼다. 표시는 M8a의 `formatClock`(`D/video.ts`)과 같다 — 대본 칸·스크러버의 시간과 같은 글자다) 글:
   ```
   read_transcript · <title> · 18:00–20:04 of 52:10 · subtitles ko · returned 31 of 1480 cues · limited: no · next: none

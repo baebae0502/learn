@@ -181,6 +181,8 @@ function getOutline(scope: AcpScope, m: PdfMaterial): Built {
 
 /** A cue's own line breaks as the model reads them. */
 const oneLine = (text: string): string => text.replace(/\r\n|\r|\n/g, ' / ');
+/** The track's language as the model reads it: only a language tag is printed outside a marker, anything else is as good as none. */
+const langOf = (language: string | null): string => (language !== null && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/.test(language) ? language : 'unlabelled');
 const cueKey = (m: TimeMaterial, c: CueRow): string => `${m.track?.sha256 ?? ''}:${c.index}`;
 
 function getTimeContext(scope: AcpScope, turn: ActiveTurn, m: TimeMaterial, deps: ToolDeps): Built {
@@ -192,7 +194,7 @@ function getTimeContext(scope: AcpScope, turn: ActiveTurn, m: TimeMaterial, deps
   const lines = [
     `get_context · ${it.title} · item ${scope.itemId} · ${m.media} · length ${clock(m.durationMs)} · materials in scope: 1`,
     `the user is at ${clock(m.readerMs)}`,
-    m.track === null ? SAY.noSubtitles : `subtitles: ${m.track.language ?? 'unlabelled'} · ${m.track.cues} cues`,
+    m.track === null ? SAY.noSubtitles : `subtitles: ${langOf(m.track.language)} · ${m.track.cues} cues`,
     ...(current === null ? [] : [`subtitle at ${clock(m.readerMs)}:`, current]),
     ...(m.media === 'video' ? [turn.frame === null ? 'attached still frame: none' : `attached still frame: ${clock(turn.frame.atMs)} (in the question)`] : []),
     SAY.citeTime,
@@ -223,8 +225,8 @@ function getTimeOutline(scope: AcpScope): Built {
 }
 
 /**
- * The cues of a window of at most ten minutes, whole, as far as every limit allows: 400 new cues a call, 24,000 characters
- * (cue text only; one cue is at most 1,000), the turn's 2,000. A cue this ACP session already returned comes back as a
+ * The cues of a window of at most ten minutes, whole, as far as every limit allows: 400 cues listed a call (duplicates too), 24,000 characters
+ * of new cues (text only; one cue is at most 1,000), the turn's 2,000 new cues. A cue this ACP session already returned comes back as a
  * duplicate, without its text and without counting. What comes back is one run of consecutive cue numbers, and that run is
  * what the read records — the citation check counts every cue in it as returned.
  */
@@ -256,7 +258,15 @@ function readTranscript(scope: AcpScope, m: TimeMaterial, turn: ActiveTurn, args
   let chars = 0;
   let fresh = 0;
   let stopAt: CueRow | null = null;
+  // Why the call stopped: the cues listed (duplicates included) reached the call's ceiling, or no new cue fit.
+  let listFull = false;
   for (const cue of run) {
+    // A crafted track must not make one call list thousands of duplicates: they count toward the call's cues, as pages do.
+    if (out.length >= TUTOR_LIMITS.cuesPerCall) {
+      stopAt = cue;
+      listFull = true;
+      break;
+    }
     if (m.returnedCues.has(cueKey(m, cue))) {
       out.push({ cue, duplicate: true });
       continue;
@@ -269,14 +279,17 @@ function readTranscript(scope: AcpScope, m: TimeMaterial, turn: ActiveTurn, args
     fresh += 1;
     out.push({ cue, duplicate: false });
   }
-  if (out.length === 0 && stopAt !== null) return failed(SAY.transcriptBudget, row('refused', scope.revisionId, 'TRANSCRIPT_BUDGET'));
+  // No new cue fit and the call is not full: only the turn's budget can be spent, and a next from here would walk on one cue at a time.
+  if (fresh === 0 && stopAt !== null && !listFull) return failed(SAY.transcriptBudget, row('refused', scope.revisionId, 'TRANSCRIPT_BUDGET'));
 
   const it = itemOf(scope);
   const limited = stopAt !== null || cutShort;
-  const next = stopAt !== null ? { from_ms: Math.max(stopAt.startMs, from + 1) } : cutShort ? { from_ms: end } : null;
+  // A call with no new cue goes on only where the next cue lies after its start: the same answer is never given twice.
+  const stopNext = stopAt === null ? null : fresh > 0 ? { from_ms: Math.max(stopAt.startMs, from + 1) } : stopAt.startMs > from ? { from_ms: stopAt.startMs } : null;
+  const next = stopAt !== null ? stopNext : cutShort ? { from_ms: end } : null;
   const msFrom = out.length === 0 ? from : out[0]!.cue.startMs;
   const msTo = out.length === 0 ? end : Math.max(...out.map((o) => o.cue.endMs));
-  const head = `read_transcript · ${it.title} · ${clock(msFrom)}–${clock(msTo)} of ${clock(m.durationMs)} · subtitles ${track.language ?? 'unlabelled'}`
+  const head = `read_transcript · ${it.title} · ${clock(msFrom)}–${clock(msTo)} of ${clock(m.durationMs)} · subtitles ${langOf(track.language)}`
     + ` · returned ${out.length} of ${track.cues} cues · limited: ${yesNo(limited)} · next: ${next === null ? 'none' : `from_ms ${next.from_ms}`}`;
 
   const news = out.filter((o) => !o.duplicate);

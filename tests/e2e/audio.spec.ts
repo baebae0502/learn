@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { expectNoSeriousA11y } from './a11y';
 import { FIXTURES, closeReaderTab, closeSheet, expectWindow, importPaths, launch, menuItemEnabled, rowByTitle, runMenuCommand, runPalette, seedSessions, selectRows, showItemPanel, stageState, stubOpenDialog, videoReady, videoState } from './helpers';
 
 const fixture = (name: string) => path.join(FIXTURES, name);
@@ -517,6 +518,72 @@ test('a video the engine cannot read ends with no 길이 row, where a readable r
     await expect(page.getByTestId('info-section').getByText('추가일', { exact: true })).toBeVisible();
     await expect(duration).toHaveCount(0);
     await expect(page.getByTestId('inspector-kind')).toHaveText('동영상');
+  } finally {
+    await app.close();
+  }
+});
+
+test('axe on the audio\'s states: playing with its line, paused, the text off, no subtitles, the unplayable notice, the 자막 and 속도 menus, the ⌘/ sheet, the library row and its panel, in both themes', async ({}, testInfo) => {
+  const { app, page } = await launch(...dirs(testInfo), { colorScheme: null });
+  try {
+    const item = await openMp3(page, app);
+    const stage = page.getByTestId('audio-stage');
+    const setTheme = async (theme: 'light' | 'dark') => {
+      await page.evaluate((t) => window.learn.prefs.set({ theme: t }), theme);
+      await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(theme === 'dark');
+    };
+    for (const theme of ['light', 'dark'] as const) {
+      await setTheme(theme);
+      await stage.focus();
+      await page.keyboard.press('k');
+      await expect.poll(() => paused(page)).toBe(false);
+      await expect(page.getByTestId('audio-line')).not.toHaveText('');
+      await expectNoSeriousA11y(page, `audio playing with its line (${theme})`);
+      await page.keyboard.press('k');
+      await expect.poll(() => paused(page)).toBe(true);
+      await expectNoSeriousA11y(page, `audio paused (${theme})`);
+      await page.keyboard.press('c');
+      await expect.poll(async () => (await probe(page)).captionsOn).toBe(false);
+      await expectNoSeriousA11y(page, `audio with the text off (${theme})`);
+      await page.keyboard.press('c');
+      await expect.poll(async () => (await probe(page)).captionsOn).toBe(true);
+      await page.getByTestId('subtitles-menu').click();
+      await expect(page.getByRole('menu')).toBeVisible();
+      await expectNoSeriousA11y(page, `the 자막 menu of an audio (${theme})`);
+      await page.keyboard.press('Escape');
+      await page.getByTestId('video-speed').click();
+      await expect(page.getByRole('menu', { name: '재생 속도' })).toBeVisible();
+      await expectNoSeriousA11y(page, `the 속도 menu of an audio (${theme})`);
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('menu')).toHaveCount(0);
+    }
+    const sheet = await expectWindow(app, 'sheet', () => runMenuCommand(app, 'app.shortcuts'));
+    await expect(sheet.locator('section[aria-label="오디오"]')).toBeVisible();
+    await expectNoSeriousA11y(sheet, 'the ⌘/ sheet from an audio');
+    await closeSheet(sheet, 'Escape');
+    await closeReaderTab(page);
+
+    // No subtitles, and a file the player cannot decode.
+    const [bare] = await importPaths(page, [fixture('tone-5s.wav')]);
+    await openById(page, bare!.id);
+    await videoReady(page);
+    await expect(page.getByTestId('video-captions')).toHaveAttribute('aria-disabled', 'true');
+    await expectNoSeriousA11y(page, 'an audio with no subtitles');
+    await closeReaderTab(page);
+    const broken = testInfo.outputPath('broken.mp3');
+    writeFileSync(broken, Buffer.concat([Buffer.from([0xff, 0xfb, 0x90, 0x00]), randomBytes(4096)]));
+    const [bad] = await importPaths(page, [broken]);
+    await openById(page, bad!.id);
+    await expect(page.getByTestId('audio-error')).toBeVisible();
+    await expectNoSeriousA11y(page, 'the notice for an audio that cannot be played');
+    await closeReaderTab(page);
+
+    // The library: the audio's row and its item panel (length, 자막 line).
+    await showItemPanel(app, page);
+    await selectRows(page, [item.title]);
+    await expect(page.getByTestId('inspector-head')).toContainText('오디오');
+    await expect(page.locator('[data-testid="file-row"][data-field="subtitles"]')).toBeVisible();
+    await expectNoSeriousA11y(page, 'the library with an audio row and its item panel');
   } finally {
     await app.close();
   }

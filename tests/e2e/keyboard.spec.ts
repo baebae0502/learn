@@ -1724,3 +1724,51 @@ test('the video tutor composer\'s Tab order: the frame chip\'s × → the text a
     await app.close();
   }
 });
+
+// M8b Task 16 (spec 17): from the video's stage into the right panel by the keyboard alone — F6 to the stage, F6 to the tutor's text area, Tab to
+// 지금 화면 붙이기, the agent button and 보내기, and Shift+Tab all the way back — with axe at each stop. The audio's panel has no frame button.
+for (const kind of ['video', 'audio'] as const) {
+  test(`the ${kind} reader's keyboard journey: F6 → the stage → F6 → the tutor's text area → Tab through ${kind === 'video' ? '지금 화면 붙이기 · ' : ''}에이전트 · 보내기, and Shift+Tab back`, async ({}, testInfo) => {
+    const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+    try {
+      await importPaths(page, [kind === 'video' ? LECTURE_MP4 : path.join(FIXTURES, 'lecture-60s.mp3')]);
+      await openItem(page, 'lecture-60s');
+      await videoReady(page);
+      await consentAndChoose(page, 'fake');
+      await runMenuAccelerator(app, 'view.inspectorTutor');
+      await expect(page.getByTestId('tutor-empty')).toBeVisible();
+      await expect(page.getByTestId('tutor-input')).toBeEnabled();
+
+      // The content pane first (the sidebar before it), whose landing is the stage; F6 once more is the right panel's text area.
+      await f6To(page, 'content');
+      const stage = page.getByTestId(kind === 'video' ? 'video-stage' : 'audio-stage');
+      await expect(stage).toBeFocused();
+      await expectNoSeriousA11y(page, `m8b-journey: the ${kind}'s stage with the focus`);
+      await page.keyboard.press('F6');
+      expect(await inPane(page)).toBe('inspector');
+      await expect(page.getByTestId('tutor-input')).toBeFocused();
+      await expectNoSeriousA11y(page, `m8b-journey: the tutor's text area with the focus (${kind})`);
+
+      const stops = kind === 'video' ? ['attach-frame', 'tutor-agent', 'tutor-send'] : ['tutor-agent', 'tutor-send'];
+      const forward: Array<string | null> = [];
+      for (let i = 0; i < stops.length; i++) {
+        await page.keyboard.press('Tab');
+        forward.push(await focusedTestId(page));
+        await expectNoSeriousA11y(page, `m8b-journey: ${forward.at(-1)} with the focus (${kind})`);
+      }
+      expect(forward).toEqual(stops);
+      const back: Array<string | null> = [];
+      for (let i = 0; i < stops.length; i++) {
+        await page.keyboard.press('Shift+Tab');
+        back.push(await focusedTestId(page));
+      }
+      expect(back).toEqual([...stops.slice(0, -1)].reverse().concat('tutor-input'));
+      // Shift+F6 goes back from the panel to the stage.
+      await page.keyboard.press('Shift+F6');
+      expect(await inPane(page)).toBe('content');
+      await expect(stage).toBeFocused();
+    } finally {
+      await app.close();
+    }
+  });
+}

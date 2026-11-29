@@ -226,8 +226,10 @@ async function scrollTrackShot(s: Session, theme: Theme, kind: string): Promise<
       return { track: at(g.right - g.gutter / 2, y), material: at(g.left - 5, y), scale };
     }, { rel: `data:image/png;base64,${fs.readFileSync(path.join(EVIDENCE_ROOT, file)).toString('base64')}`, g: geometry });
     const distance = Math.max(...sampled.track.map((v: number, i: number) => Math.abs(v - sampled.material[i]!)));
+    // Recorded, not asserted: in dark the material (#383838) and an opaque classic track (#2B2B2B) differ by only 13 a
+    // channel, so no fixed threshold tells them apart before a Mac run has been read; the controller judges the shot and
+    // these numbers.
     entry['sampled'] = { ...sampled, distance };
-    expect.soft(distance, `${kind} ${theme}: the track's pixels match the material beside the list (not an opaque band)`).toBeLessThanOrEqual(24);
   }
   scrollTracks[`${kind}-${theme}`] = entry;
   writeJson('m8b-scroll-track.json', { platform: `${process.platform}-${process.arch}`, tracks: scrollTracks }, 'M8b: the transcript scroll bar gutter and, on a Mac, the track\'s pixels against the sidebar material beside it');

@@ -2,34 +2,43 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, unwrap } from '../api';
 import { keys } from '../data/queries';
-import { sentFrameOf } from './tutorStore';
+import { sentFrameUrl, useTutorTab } from './tutorStore';
 
 const bytesOf = (base64: string): Uint8Array<ArrayBuffer> => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
 
 /**
- * The picture a question carried, for its bubble: the address its chip had when this window sent it (nothing is read), else the stored
- * one (sessions:image), as a blob: address that is let go when the bubble leaves the screen. Null while it is read, and when there
- * is none. `enabled`: only a question that sent a picture has one to read.
+ * The picture a question carried, for its bubble: while the tab's turn for it is sent, the address its chip had (nothing is read); else
+ * the stored one (sessions:image), as a blob: address that is let go when the bubble leaves the screen. Null while it is read, and when
+ * there is none. `enabled`: only a question that sent a picture has one to read.
  */
 export function useMessageImage(messageId: string, enabled: boolean): string | null {
-  const sent = sentFrameOf(messageId);
+  const sent = useTutorTab((s) => sentFrameUrl(s, messageId));
   const read = useQuery({
     queryKey: keys.sessionImage(messageId),
-    queryFn: () => unwrap(api().sessions.image({ messageId })),
+    // The bytes are kept as a blob, not as the base64 the IPC carries: a thread of pictures would hold every string.
+    queryFn: async () => {
+      const image = await unwrap(api().sessions.image({ messageId }));
+      return new Blob([bytesOf(image.data)], { type: image.mime });
+    },
     enabled: enabled && sent === null,
-    // The base64 is not kept past the bubble: a thread of pictures would hold them all.
     gcTime: 0,
   });
   const [url, setUrl] = useState<string | null>(null);
-  const image = read.data;
+  // The sent address stays on the element until the stored picture replaces it: the element keeps the picture it decoded, so the
+  // bubble does not go blank while the read is out.
+  const [held, setHeld] = useState<string | null>(null);
   useEffect(() => {
-    if (image === undefined) return;
-    const made = URL.createObjectURL(new Blob([bytesOf(image.data)], { type: image.mime }));
+    if (sent !== null) setHeld(sent);
+  }, [sent]);
+  const blob = read.data;
+  useEffect(() => {
+    if (blob === undefined) return;
+    const made = URL.createObjectURL(blob);
     setUrl(made);
     return () => {
       URL.revokeObjectURL(made);
       setUrl(null);
     };
-  }, [image]);
-  return sent?.url ?? url;
+  }, [blob]);
+  return sent ?? url ?? held;
 }

@@ -513,15 +513,53 @@ describe('the frame a question carries (spec 9.1, 9.7, K35)', () => {
     await going;
   }
 
-  it('carries the picture and its sizes without the address and the clock, empties the chip and keeps the address for the bubble', async () => {
+  it('carries the picture and its sizes without the address and the clock, empties the chip, and the question\'s bubble draws the address while the turn is sent', async () => {
     const f = shot('blob:one');
     ttab().setFrame(f);
     await send('이 화면은?');
     expect((asks[0]!.input as { frame: unknown }).frame).toEqual({ atMs: 12_000, width: 1280, height: 720, decodedWidth: 1920, decodedHeight: 1080, data: 'AAAA' });
     expect(ttab().frame).toBeNull();
+    expect(ttab().sent).toMatchObject({ userMessageId: MADE_F.userMessageId, frame: f });
     expect(revoke).not.toHaveBeenCalled();
-    const { sentFrameOf } = await import('./tutorStore');
-    expect(sentFrameOf(MADE_F.userMessageId)).toBe(f);
+    const { sentFrameUrl } = await import('./tutorStore');
+    expect(sentFrameUrl(ttab(), MADE_F.userMessageId)).toBe('blob:one');
+    expect(sentFrameUrl(ttab(), 'another-question')).toBeNull();
+  });
+  it('once the answer is stored the window lets go of the picture — its address revoked, its bytes held nowhere — and the bubble reads the stored one', async () => {
+    const { sentFrameUrl } = await import('./tutorStore');
+    for (const end of ['done', 'failed during'] as const) {
+      revoke.mockClear();
+      ttab().setSent(null);
+      ttab().setConversation(null);
+      const f = shot(`blob:${end}`);
+      ttab().setFrame(f);
+      await send('이 화면은?');
+      // Positive control: while its answer comes the turn holds the picture and the bubble draws it.
+      expect(sentFrameUrl(ttab(), MADE_F.userMessageId)).toBe(f.url);
+      hearTurn(end === 'done'
+        ? { conversationId: MADE_F.conversationId, messageId: MADE_F.tutorMessageId, kind: 'done', status: 'complete', stopReason: 'end_turn', sources: [] }
+        : { conversationId: MADE_F.conversationId, messageId: MADE_F.tutorMessageId, kind: 'failed', phase: 'during', code: 'AGENT_EXITED' });
+      expect(revoke, end).toHaveBeenCalledWith(f.url);
+      expect(ttab().sent, end).toBeNull();
+      expect(ttab().frame, end).toBeNull();
+      expect(sentFrameUrl(ttab(), MADE_F.userMessageId), end).toBeNull();
+    }
+  });
+  it('a closed tab lets go of its chip\'s address and of the one its sent turn holds', async () => {
+    const id = '7d3e4f50-6c7d-4e8f-9a01-a2b3c4d5e6f7';
+    const closing = readerScopes.get(id);
+    closing.video.getState().patch({ status: 'ready', durationMs: 60_000, timeMs: 12_000, trackId: null });
+    closing.tutor.getState().setFrame(shot('blob:going'));
+    closing.tutor.getState().setDraft(draftKey(null, id), '질문');
+    const going = sendQuestion(closing, '질문', 'fake');
+    await drain();
+    closing.tutor.getState().setConversation(MADE_F.conversationId);
+    asks.at(-1)!.settle(ok({ ...MADE_F, userMessageId: 'uf-closing', tutorMessageId: 'tf-closing' }));
+    await going;
+    closing.tutor.getState().setFrame(shot('blob:chip'));
+    revoke.mockClear();
+    readerScopes.drop(id);
+    expect(revoke.mock.calls.map((c) => c[0]).sort()).toEqual(['blob:chip', 'blob:going']);
   });
   it('carries none when no chip is on (the next question goes without)', async () => {
     await send('그 뒤는요?');
@@ -547,8 +585,8 @@ describe('the frame a question carries (spec 9.1, 9.7, K35)', () => {
     hearTurn({ conversationId: MADE_F.conversationId, messageId: MADE_F.tutorMessageId, kind: 'failed', phase: 'before', code: 'AGENT_EXITED' });
     expect(ttab().frame).toBe(f);
     expect(ttab().drafts).toEqual({ [draftKey(null, TIME)]: '질문' });
-    const { sentFrameOf } = await import('./tutorStore');
-    expect(sentFrameOf(MADE_F.userMessageId)).toBeNull();
+    const { sentFrameUrl } = await import('./tutorStore');
+    expect(sentFrameUrl(ttab(), MADE_F.userMessageId)).toBeNull();
     expect(revoke).not.toHaveBeenCalled();
   });
   it('a screen taken since stays, and the one that went is let go', async () => {

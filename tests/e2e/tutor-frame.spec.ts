@@ -320,6 +320,40 @@ test('the picture is read again: another tab and back keeps it, and after a rest
   }
 });
 
+test('once the answer is stored the window lets go of the picture it sent: the bubble reads the stored one through sessions:image and still shows it', async ({}, testInfo) => {
+  const { app, page } = await atTutor(testInfo, 'slow');
+  try {
+    await seekTo(page, 12);
+    await button(page).click();
+    const sentUrl = (await chip(page).getByTestId('frame-chip-thumb').getAttribute('src'))!;
+    expect(sentUrl).toMatch(/^blob:/);
+    /** Whether an address still gives a picture (a revoked blob: address fails to load). */
+    const loads = (url: string) => page.evaluate((u) => new Promise<boolean>((done) => {
+      const img = new Image();
+      img.onload = () => done(true);
+      img.onerror = () => done(false);
+      img.src = u;
+    }), url);
+    await send(page, '천천히 답해 주세요.');
+    await expect(page.getByTestId('tutor-answering')).toBeVisible();
+    // Positive control: while its answer comes, the bubble draws the address the chip had, and that address loads.
+    await expect(bubble(page).locator('img')).toHaveAttribute('src', sentUrl);
+    expect(await loads(sentUrl)).toBe(true);
+    await page.getByTestId('tutor-stop').click();
+    await expect(page.getByTestId('tutor-answer').last()).toHaveAttribute('data-status', 'stopped');
+    // The answer stored, the window holds the picture no more: the address is let go and the bubble draws the stored picture.
+    await expect.poll(() => bubble(page).locator('img').getAttribute('src')).not.toBe(sentUrl);
+    expect(await loads(sentUrl)).toBe(false);
+    await expect(bubble(page)).toHaveAttribute('data-loaded', '');
+    await expect.poll(async () => (await showsPicture(bubble(page).locator('img'))).width).toBe(1280);
+    expect(await showsPicture(bubble(page).locator('img'))).toEqual({ width: 1280, height: 720, flat: false });
+    await expect(page.getByTestId('bubble-frame-time')).toHaveText('0:12');
+    await noAgentLeft(app, page);
+  } finally {
+    await app.close();
+  }
+});
+
 test('an agent without images gets no picture block: the list says 지금 화면 · 0:12 — 보내지 못함, the sent line counts 화면 0, and the bubble still has its picture', async ({}, testInfo) => {
   const { app, page } = await atTutor(testInfo, 'no-image');
   try {

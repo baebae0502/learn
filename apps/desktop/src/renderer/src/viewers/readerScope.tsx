@@ -53,7 +53,7 @@ export const readerScopes = (() => {
       const scope = all.get(id);
       if (!scope) return;
       all.delete(id);
-      forgetTutorTab(id);
+      forgetTutorTab(id, scope.tutor.getState());
       if (active === scope) setActiveReaderScope(null);
     },
     ids: (): string[] => [...all.keys()],

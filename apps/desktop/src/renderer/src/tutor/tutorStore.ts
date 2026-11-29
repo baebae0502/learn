@@ -39,28 +39,23 @@ function keepSession(tabId: string, conversationId: string | null): void {
 export type AttachedFrame = CapturedFrame;
 
 /**
- * The pictures of the questions this window sent, by the question's message: its bubble draws the address the chip had (spec 9.8: no
- * read of the stored picture for a turn just sent). They are the tab's, and go with it; a failure before the answer takes one back.
+ * The address the bubble of question `messageId` draws while the tab's turn for it is sent (spec 9.8, P-26: nothing is read for a turn
+ * just sent). Once its answer is stored the turn goes, and the picture with it: the bubble reads the stored one (sessions:image).
  */
-const sentFrames = new Map<string, { tabId: string; frame: AttachedFrame }>();
-export const rememberSentFrame = (tabId: string, messageId: string, frame: AttachedFrame): void => void sentFrames.set(messageId, { tabId, frame });
-export const sentFrameOf = (messageId: string): AttachedFrame | null => sentFrames.get(messageId)?.frame ?? null;
-/** The picture of a question that is gone, or comes back to the chip: it stops being the bubble's. */
-export function takeSentFrame(frame: AttachedFrame): void {
-  for (const [id, sent] of sentFrames) if (sent.frame === frame) sentFrames.delete(id);
-}
-function revokeSentFrames(tabId: string): void {
-  for (const [id, sent] of sentFrames) {
-    if (sent.tabId !== tabId) continue;
-    URL.revokeObjectURL(sent.frame.url);
-    sentFrames.delete(id);
-  }
+export const sentFrameUrl = (tab: Pick<TutorTabStore, 'sent'>, messageId: string): string | null =>
+  tab.sent !== null && tab.sent.userMessageId === messageId ? (tab.sent.frame?.url ?? null) : null;
+
+/** A sent turn's picture let go (its answer is stored, or its tab is gone): unless the chip holds it again, its address is revoked. */
+export function letGoOfSentFrame(tab: Pick<TutorTabStore, 'frame'>, turn: SentTurn | null): void {
+  if (turn?.frame && tab.frame !== turn.frame) URL.revokeObjectURL(turn.frame.url);
 }
 
-/** The tab closed (or its item is gone): the session it showed is not its any more, and its pictures are let go. */
-export const forgetTutorTab = (tabId: string): void => {
+/** The tab closed (or its item is gone): the session it showed is not its any more, and its pictures — the chip's, the sent turn's — are let go. */
+export const forgetTutorTab = (tabId: string, tab?: Pick<TutorTabStore, 'frame' | 'sent'>): void => {
   keepSession(tabId, null);
-  revokeSentFrames(tabId);
+  if (tab === undefined) return;
+  letGoOfSentFrame(tab, tab.sent);
+  if (tab.frame !== null) URL.revokeObjectURL(tab.frame.url);
 };
 
 /** Where a session's draft is kept in its tab: under the session, or for a new empty one under its item. */
@@ -100,8 +95,10 @@ export interface SentTurn {
   from: string | null;
   text: string;
   attached: AttachableSelection | null;
-  /** The picture it carried, given back with it. */
+  /** The picture it carried, given back with it; its question's bubble draws it until the answer is stored. */
   frame: AttachedFrame | null;
+  /** The question's message (null for a 원문 근거 요청, or a send main refused). */
+  userMessageId: string | null;
   afterSeq: number;
   agent: AgentId;
 }

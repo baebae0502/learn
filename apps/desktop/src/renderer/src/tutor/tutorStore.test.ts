@@ -190,7 +190,7 @@ describe('a failure before the answer, and a resend main refused (spec 8.8)', ()
   });
   it('keeps the turn it sent until its answer begins or ends; another session does not drop it (its text still goes back)', () => {
     const a = createTutorTabStore();
-    const sent = { kind: 'question' as const, tutorMessageId: B, conversationId: A, from: null, text: '질문', attached: null, frame: null, afterSeq: 0, agent: 'fake' as const };
+    const sent = { kind: 'question' as const, tutorMessageId: B, conversationId: A, from: null, text: '질문', attached: null, frame: null, userMessageId: null, afterSeq: 0, agent: 'fake' as const };
     a.getState().setSent(sent);
     a.getState().setConversation(A);
     a.getState().setConversation(null);

@@ -13,7 +13,7 @@ const frameState = (s: SourceChip, target: CiteTarget): CiteState =>
 /**
  * The picture a question carried, on top of its bubble (spec 9.8): at most 160 × 90 on the stage's colour, contained, named "붙인 화면 · 18:20",
  * and under it the time as a chip that seeks the reader there. A press on the picture goes the same way; the chip is the keyboard's.
- * The picture is the address its chip had when this window sent it, or the stored one read once the bubble is drawn again.
+ * The picture is the address its chip had while this window's turn for it is sent, else the stored one, read.
  */
 export function BubbleFrame({ messageId, source, target }: { messageId: string; source: SourceChip; target: CiteTarget }) {
   const url = useMessageImage(messageId, true);

@@ -11,7 +11,7 @@ import { outlineSnapshot } from '../viewers/pdf/outlineCache';
 import { readerScopes, useReaderScope, type ReaderScope } from '../viewers/readerScope';
 import { afterBusy } from './composerKeys';
 import { useReaderOpening } from './material';
-import { draftKey, rememberSentFrame, takeSentFrame, useTutorTab, type AttachedFrame, type SentTurn, type WaitingQuestion } from './tutorStore';
+import { draftKey, letGoOfSentFrame, useTutorTab, type AttachedFrame, type SentTurn, type WaitingQuestion } from './tutorStore';
 import { recheckAgent, useAgentsRun } from './useAgents';
 import { answerComingIn, useAnswerComing } from './useSessionThread';
 import { useTutorPrefs } from './useTutorPrefs';
@@ -96,15 +96,15 @@ function giveBack(scope: ReaderScope, turn: SentTurn, code: ErrorCode): void {
   }
   if (turn.from === null && tab.conversationId === turn.conversationId) tab.setConversation(null);
   const now = scope.tutor.getState();
-  if (now.conversationId !== turn.from) return;
+  if (now.conversationId !== turn.from) {
+    letGoOfSentFrame(now, turn);
+    return;
+  }
   if (turn.kind === 'question' && turn.attached !== null && now.attached === null) now.setAttached(turn.attached);
   // The picture goes back to the chip as the passage does; a newer one the tab took meanwhile stays, and this one is let go. The chip
   // that never left (a refusal, an answer dropped before the question was cleared) is the tab's own.
-  if (turn.kind === 'question' && turn.frame !== null && now.frame !== turn.frame) {
-    takeSentFrame(turn.frame);
-    if (now.frame === null) now.setFrame(turn.frame);
-    else URL.revokeObjectURL(turn.frame.url);
-  }
+  if (turn.kind === 'question' && turn.frame !== null && now.frame === null) now.setFrame(turn.frame);
+  else letGoOfSentFrame(now, turn);
   now.setNotice({ code, afterSeq: turn.afterSeq, agent: turn.agent, ...(turn.kind === 'reground' ? { reground: true as const } : {}) });
   now.say({ code, phase: 'before', agent: turn.agent });
   if (turn.kind === 'question') now.focusComposer();
@@ -125,6 +125,8 @@ export function turnFailed(e: Extract<TutorTurnEvent, { kind: 'failed' }>): void
       giveBack(scope, turn, e.code);
       return;
     }
+    // The failed answer is stored with its question's picture: the window lets go of its own.
+    letGoOfSentFrame(scope.tutor.getState(), turn);
     agent = turn.agent;
     break;
   }
@@ -138,11 +140,17 @@ export function turnFailed(e: Extract<TutorTurnEvent, { kind: 'failed' }>): void
   }
 }
 
-/** An answer ended: the tab that sent its turn lets go of it (a notice of its text may still come before a failure before the answer). */
+/**
+ * An answer ended: the tab that sent its turn lets go of it (a notice of its text may still come before a failure before the answer), and
+ * of the picture it carried — the answer is stored, so its bubble reads the stored one.
+ */
 export function turnSettled(messageId: string): void {
   for (const id of readerScopes.ids()) {
     const tab = readerScopes.peek(id)?.tutor.getState();
-    if (tab?.sent?.tutorMessageId === messageId) tab.setSent(null);
+    const turn = tab?.sent ?? null;
+    if (tab === undefined || turn?.tutorMessageId !== messageId) continue;
+    tab.setSent(null);
+    letGoOfSentFrame(tab, turn);
   }
 }
 
@@ -202,7 +210,7 @@ async function ask(scope: ReaderScope, text: string): Promise<boolean> {
     tab.setWaiting(null);
     // The command of a login, or the state of an agent the window still thought ready, is in the report main has now.
     readAgainAfter(answer.code);
-    if (!quietRefusal(answer.code)) giveBack(scope, { kind: 'question', tutorMessageId: '', conversationId: from ?? '', from, text, attached: null, frame: null, afterSeq, agent }, answer.code);
+    if (!quietRefusal(answer.code)) giveBack(scope, { kind: 'question', tutorMessageId: '', conversationId: from ?? '', from, text, attached: null, frame: null, userMessageId: null, afterSeq, agent }, answer.code);
     return false;
   }
   if ('busyWith' in answer.data) {
@@ -217,7 +225,7 @@ async function ask(scope: ReaderScope, text: string): Promise<boolean> {
     return waiting.ended === true || afterBusy(status) === 'send-now';
   }
   const id = answer.data.tutorMessageId;
-  const turn: SentTurn = { kind: 'question', tutorMessageId: id, conversationId: answer.data.conversationId, from, text, attached, frame, afterSeq, agent };
+  const turn: SentTurn = { kind: 'question', tutorMessageId: id, conversationId: answer.data.conversationId, from, text, attached, frame, userMessageId: answer.data.userMessageId, afterSeq, agent };
   void queryClient.invalidateQueries({ queryKey: keys.sessionThread(answer.data.conversationId) });
   // Its failure before any answer came first: the question never left the composer, and there is nothing left to hear.
   const dropped = tab.droppedAnswers.find((d) => d.messageId === id);
@@ -230,11 +238,8 @@ async function ask(scope: ReaderScope, text: string): Promise<boolean> {
   // Only the text that went: a question let go of while it was on its way may have been edited since. The same for the chip.
   if ((tab.drafts[key] ?? '').trim() === text) tab.setDraft(key, '');
   if (attached !== null && tab.attached === attached) tab.setAttached(null);
-  // The picture went with the question: the chip is empty, and the address is the question's bubble's now.
-  if (frame !== null) {
-    if (tab.frame === frame) tab.setFrame(null, { release: false });
-    rememberSentFrame(scope.id, answer.data.userMessageId, frame);
-  }
+  // The picture went with the question: the chip is empty, and the address is the sent turn's now (its bubble draws it).
+  if (frame !== null && tab.frame === frame) tab.setFrame(null, { release: false });
   tab.setWaiting(null);
   tab.setSent(turn);
   if (tab.conversationId === from) tab.setConversation(answer.data.conversationId);
@@ -423,7 +428,7 @@ export async function regroundAnswer(scope: ReaderScope, messageId: string): Pro
     } catch {
       r = { ok: false, code: 'INTERNAL', message: '', retryable: false };
     }
-    const turn: SentTurn = { kind: 'reground', tutorMessageId: r.ok ? r.data.tutorMessageId : '', conversationId, from: conversationId, text: '', attached: null, frame: null, afterSeq, agent };
+    const turn: SentTurn = { kind: 'reground', tutorMessageId: r.ok ? r.data.tutorMessageId : '', conversationId, from: conversationId, text: '', attached: null, frame: null, userMessageId: null, afterSeq, agent };
     if (!r.ok) {
       console.warn(`[tutor] reground failed: ${r.code}`);
       readAgainAfter(r.code);

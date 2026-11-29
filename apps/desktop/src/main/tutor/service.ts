@@ -154,9 +154,12 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
       scopeInit: {
         conversationId, itemId: target.itemId, revisionId: target.revisionId, sha256: target.sha256, title: target.title,
         // A warm has no reader numbers yet; the turn sets them before its prompt.
-        pageCount: reader?.pageCount ?? 1,
-        outline: { entries: reader?.outline ?? [], complete: reader?.outlineComplete ?? false, total: reader?.outlineTotal ?? 0 },
-        readerPage: reader?.pageIndex ?? 0,
+        material: {
+          kind: 'pdf',
+          pageCount: reader?.pageCount ?? 1,
+          outline: { entries: reader?.outline ?? [], complete: reader?.outlineComplete ?? false, total: reader?.outlineTotal ?? 0 },
+          readerPage: reader?.pageIndex ?? 0,
+        },
       },
     };
   };
@@ -240,10 +243,11 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
       try {
         const scope = s.scope;
         if (scope === null) throw new LearnError('AGENT_START_FAILED', 'The ACP session has no scope.');
-        scope.pageCount = t.reader.pageCount;
-        scope.outline = { entries: t.reader.outline, complete: t.reader.outlineComplete, total: t.reader.outlineTotal };
-        scope.readerPage = t.reader.pageIndex;
-        scope.activeTurn = { tutorMessageId: t.tutorMessageId, selection: t.selection, pagesReturned: 0 };
+        if (scope.material.kind !== 'pdf') throw new LearnError('AGENT_START_FAILED', 'The ACP session reads another kind of material.');
+        scope.material.pageCount = t.reader.pageCount;
+        scope.material.outline = { entries: t.reader.outline, complete: t.reader.outlineComplete, total: t.reader.outlineTotal };
+        scope.material.readerPage = t.reader.pageIndex;
+        scope.activeTurn = { tutorMessageId: t.tutorMessageId, selection: t.selection, pagesReturned: 0, cuesReturned: 0, frame: null };
         if (d.context().text.stateOf(t.target.sha256).state === 'pending') d.prioritize(t.target.sha256);
         keepSession(t, s);
         // A new ACP session that is not a resume knows nothing of this conversation: its first prompt carries it.

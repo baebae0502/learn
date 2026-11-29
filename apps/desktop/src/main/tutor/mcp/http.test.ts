@@ -26,9 +26,9 @@ let call: Mock<() => Promise<ToolCallResult>>;
 function open(bindMcpSession = true): AcpScope {
   const s = reg.open({
     conversationId: newId(), itemId: ITEM, revisionId: REVISION, sha256: 'a'.repeat(64), title: 'Paper',
-    pageCount: 12, outline: { entries: [], complete: true, total: 0 }, readerPage: 0, bindMcpSession,
+    material: { kind: 'pdf', pageCount: 12, outline: { entries: [], complete: true, total: 0 }, readerPage: 0 }, bindMcpSession,
   });
-  s.activeTurn = { tutorMessageId: newId(), selection: null, pagesReturned: 0 };
+  s.activeTurn = { tutorMessageId: newId(), selection: null, pagesReturned: 0, cuesReturned: 0, frame: null };
   return s;
 }
 

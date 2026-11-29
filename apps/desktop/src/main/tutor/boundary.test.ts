@@ -28,6 +28,8 @@ describe('material boundary markers', () => {
     expect(wrapMaterial('A paper', N, 'title')).toBe(`<<<LEARN-MATERIAL ${N} title>>>\nA paper\n<<<END LEARN-MATERIAL ${N}>>>`);
     expect(wrapMaterial('1 Intro', N, 'outline').split('\n')[0]).toBe(`<<<LEARN-MATERIAL ${N} outline>>>`);
     expect(wrapMaterial('a passage', N, 'selection').split('\n')[0]).toBe(`<<<LEARN-MATERIAL ${N} selection>>>`);
+    expect(wrapMaterial('[18:00] a line', N, 'transcript')).toBe(`<<<LEARN-MATERIAL ${N} transcript>>>\n[18:00] a line\n<<<END LEARN-MATERIAL ${N}>>>`);
+    expect(wrapMaterial('a line', N, 'subtitle').split('\n')[0]).toBe(`<<<LEARN-MATERIAL ${N} subtitle>>>`);
   });
 
   it('a nonce that removing it once would rebuild is gone all the same', () => {

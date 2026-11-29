@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi, type MockInstance } from 'vitest';
-import { ConversationsRepository, LibraryRepository, TextRepository, type Db } from '@learn/db';
+import { ConversationsRepository, LibraryRepository, SubtitlesRepository, TextRepository, type Db } from '@learn/db';
 import { CONSENT_VERSION, extractKey, newId, nowIso, type AgentStatus, type ReaderSnapshot, type TutorTurnEvent } from '@learn/domain';
 import { freshDb, seedItem } from '../../../../../packages/db/test/fixtures';
 import type { LibraryContext } from '../library-context';
@@ -142,7 +142,7 @@ describe.skipIf(!LIVE)('Claude Code over ACP, isolated (live: LEARN_AGENT_LIVE=1
     const inj = seedItem(db, { title: 'Injection material' });
     seedPages(db, inj.asset.sha256, INJECTION);
     injected = inj;
-    const ctx = { db, repo: new LibraryRepository(db), conversations: new ConversationsRepository(db), text: new TextRepository(db) } as unknown as LibraryContext;
+    const ctx = { db, repo: new LibraryRepository(db), conversations: new ConversationsRepository(db), text: new TextRepository(db), subtitles: new SubtitlesRepository(db) } as unknown as LibraryContext;
     repo = ctx.conversations;
     fs.mkdirSync(path.join(userData, 'prefs'));
     const prefs = openPrefsStore(path.join(userData, 'prefs'));
@@ -165,7 +165,7 @@ describe.skipIf(!LIVE)('Claude Code over ACP, isolated (live: LEARN_AGENT_LIVE=1
       },
       ...timers,
     });
-    const toolDeps: ToolDeps = { text: ctx.text, prioritize: () => {}, delay: (ms) => new Promise((r) => setTimeout(r, ms)), now: () => Date.now() };
+    const toolDeps: ToolDeps = { text: ctx.text, cues: ctx.subtitles, prioritize: () => {}, delay: (ms) => new Promise((r) => setTimeout(r, ms)), now: () => Date.now() };
     const server = createMcpServer({
       version: '0.1.0',
       call: async (scope, name, args) => {

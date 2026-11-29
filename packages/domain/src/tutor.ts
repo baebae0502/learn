@@ -8,7 +8,7 @@ import { SUBTITLE_PARSER } from './subtitles';
 /** A day or more is not a recording's time. */
 export const DAY_MS = 86_400_000;
 
-export const TUTOR_TOOLS = ['get_context', 'get_outline', 'read_pdf_pages'] as const;
+export const TUTOR_TOOLS = ['get_context', 'get_outline', 'read_pdf_pages', 'read_transcript'] as const;
 export type TutorTool = (typeof TUTOR_TOOLS)[number];
 export const TOOL_OUTCOMES = ['ok', 'limited', 'duplicate', 'refused', 'failed', 'pending'] as const;
 export type ToolOutcome = (typeof TOOL_OUTCOMES)[number];
@@ -129,7 +129,6 @@ export const tutorEnvelope: z.ZodType<TutorEnvelope> = z.object({
 }).strict().refine(
   (e) => {
     const given = (['pages', 'context', 'outline', 'transcript'] as const).filter((k) => e[k] !== undefined);
-    // By name: TUTOR_TOOLS gains read_transcript with the tool itself.
     const parts: Record<string, string> = { read_pdf_pages: 'pages', get_context: 'context', read_transcript: 'transcript' };
     const want = parts[e.tool] ?? 'outline';
     return given.length === 1 && given[0] === want;

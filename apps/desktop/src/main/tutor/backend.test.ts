@@ -23,9 +23,9 @@ vi.mock('./log', async (importOriginal) => ({ ...(await importOriginal<typeof im
 const ITEM = '0d4f5b8e-1c2a-4e7f-9a3b-5c6d7e8f9a01';
 const CONV_ID = '6a1b2c3d-4e5f-4a7b-8c9d-0e1f2a3b4c5d';
 const KEY: SessionKey = { itemId: ITEM, conversationId: CONV_ID };
-const SCOPE_INIT = {
+const SCOPE_INIT: NonNullable<StartInput['conversation']>['scopeInit'] = {
   conversationId: CONV_ID, itemId: ITEM, revisionId: '9f8e7d6c-5b4a-4321-8fed-cba987654321', sha256: 'a'.repeat(64), title: 'Attention',
-  pageCount: 12, outline: { entries: [], complete: true, total: 0 }, readerPage: 0,
+  material: { kind: 'pdf', pageCount: 12, outline: { entries: [], complete: true, total: 0 }, readerPage: 0 },
 };
 const CONV: NonNullable<StartInput['conversation']> = { id: CONV_ID, agentSessionId: null, agentOfSession: 'claude', scopeInit: SCOPE_INIT };
 const STORED = (agentOfSession: AgentId = 'claude'): NonNullable<StartInput['conversation']> => ({ ...CONV, agentSessionId: 'stored-1', agentOfSession });

@@ -422,7 +422,7 @@ describe('the tutor service', () => {
         ['tutor', 'complete', ANSWER, null],
       ]);
       expect(r.repo.conversation(a.conversationId)).toMatchObject({ agent: 'claude', agentSessionId: s.sessionId });
-      expect(s.scope).toMatchObject({ pageCount: 12, readerPage: 2, outline: { entries: READER.outline, complete: true, total: 1 }, activeTurn: null });
+      expect(s.scope).toMatchObject({ material: { kind: 'pdf', pageCount: 12, readerPage: 2, outline: { entries: READER.outline, complete: true, total: 1 } }, activeTurn: null });
       expect(s.firstPrompt).toBe(false);
       expect(r.prioritize).toHaveBeenCalledWith(r.seed.asset.sha256);
       expect(r.events.map((e) => e.kind)).toEqual(['text', 'done']);
@@ -437,7 +437,7 @@ describe('the tutor service', () => {
       const a = askIds(await r.ask({ selection: { anchor: span(r.seed.revisionId), text: '붙인 구간의 글' } }));
       await vi.waitFor(() => expect(r.be.prompts).toHaveLength(1), { interval: 1 });
       const s = r.be.sessions.values().next().value!;
-      expect(s.scope!.activeTurn).toEqual({ tutorMessageId: a.tutorMessageId, selection: { anchor: span(r.seed.revisionId), text: '붙인 구간의 글' }, pagesReturned: 0 });
+      expect(s.scope!.activeTurn).toEqual({ tutorMessageId: a.tutorMessageId, selection: { anchor: span(r.seed.revisionId), text: '붙인 구간의 글' }, pagesReturned: 0, cuesReturned: 0, frame: null });
       answer.resolve(OK);
       await r.ended();
       expect(s.scope!.activeTurn).toBeNull();

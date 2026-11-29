@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
-import { ConversationsRepository, LibraryRepository, TextRepository, type Db } from '@learn/db';
+import { ConversationsRepository, LibraryRepository, SubtitlesRepository, TextRepository, type Db } from '@learn/db';
 import {
   CONSENT_VERSION, checkCitations, extractKey, newId, nowIso, type AgentId, type PdfSpanAnchor, type ReaderSnapshot, type TutorAskInput, type TutorTurnEvent,
 } from '@learn/domain';
@@ -205,7 +205,7 @@ async function makeRig(o: RigOptions = {}) {
   const other = seedItem(db, { title: OTHER_TITLE });
   seedPages(db, seed.asset.sha256, o.pages ?? ((p) => bodyTextPage(SEED, 0, p, 1500)));
   seedPages(db, other.asset.sha256, (p) => `${OTHER_WORD} page ${p + 1} of the other material.`);
-  const ctx = { db, repo: new LibraryRepository(db), conversations: new ConversationsRepository(db), text: new TextRepository(db) } as unknown as LibraryContext;
+  const ctx = { db, repo: new LibraryRepository(db), conversations: new ConversationsRepository(db), text: new TextRepository(db), subtitles: new SubtitlesRepository(db) } as unknown as LibraryContext;
   const repo = ctx.conversations;
   const prefs = openPrefsStore(path.join(root, 'prefs'));
   prefs.set({ tutor: { consent: { version: CONSENT_VERSION, at: nowIso() }, agent: o.agent ?? 'fake' } });
@@ -221,7 +221,7 @@ async function makeRig(o: RigOptions = {}) {
     ...timers,
   });
   // Task 14's tutorCall, kept to what the contract needs: a read is recorded on the answer whose question it served.
-  const toolDeps: ToolDeps = { text: ctx.text, prioritize: () => {}, delay: (ms) => new Promise((r) => setTimeout(r, ms)), now: () => Date.now() };
+  const toolDeps: ToolDeps = { text: ctx.text, cues: ctx.subtitles, prioritize: () => {}, delay: (ms) => new Promise((r) => setTimeout(r, ms)), now: () => Date.now() };
   const server = createMcpServer({
     version: '0.1.0',
     call: async (scope, name, args) => {

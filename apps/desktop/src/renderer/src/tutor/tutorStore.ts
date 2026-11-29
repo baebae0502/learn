@@ -39,8 +39,8 @@ function keepSession(tabId: string, conversationId: string | null): void {
 export type AttachedFrame = CapturedFrame;
 
 /**
- * The address the bubble of question `messageId` draws while the tab's turn for it is sent (spec 9.8, P-26: nothing is read for a turn
- * just sent). Once its answer is stored the turn goes, and the picture with it: the bubble reads the stored one (sessions:image).
+ * The address the bubble of question `messageId` draws while the tab's turn for it is sent (spec 9.8: nothing is read for a turn just
+ * sent). Once its answer is stored the turn goes, and the picture with it: the bubble reads the stored one (sessions:image).
  */
 export const sentFrameUrl = (tab: Pick<TutorTabStore, 'sent'>, messageId: string): string | null =>
   tab.sent !== null && tab.sent.userMessageId === messageId ? (tab.sent.frame?.url ?? null) : null;

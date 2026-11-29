@@ -598,7 +598,7 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
         openedAt = { kind: 'page', pageIndex: reader.pageIndex };
       } else {
         const reader = timeOf(i.reader);
-        // The answer's stored sources, as its bubble judges them (P-19): the cues read then may be gone with a track removed since.
+        // The answer's stored sources, as its bubble judges them: the cues read then may be gone with a track removed since.
         const times = regroundTargets(checkStoredTimes(doubted.text, storedTimes(last.sources), reader.durationMs))
           .flatMap((c) => (c.kind === 'time' ? [c.atMs] : []));
         if (times.length === 0) throw invalid();

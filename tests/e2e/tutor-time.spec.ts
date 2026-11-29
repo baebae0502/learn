@@ -394,6 +394,27 @@ test('the answer\'s time chips and tool chips come back after a restart: the sam
 });
 
 for (const { kind, file } of KINDS) {
+  test(`${kind}: 새 세션 is off in an empty session and on once a question is in it, and it starts an empty session that the sessions list keeps beside the first`, async ({}, testInfo) => {
+    const { app, page } = await atTutor(testInfo, file);
+    try {
+      const fresh = page.getByTestId('tutor-new-session');
+      await expect(page.getByTestId('tutor-empty')).toBeVisible();
+      await expect(fresh).toHaveAttribute('aria-disabled', 'true');
+      await ask(page, '세포막은 무엇인가요?');
+      await expect(fresh).not.toHaveAttribute('aria-disabled', 'true');
+      await fresh.click();
+      await expect(page.getByTestId('tutor-empty')).toBeVisible();
+      await expect(fresh).toHaveAttribute('aria-disabled', 'true');
+      await ask(page, '둘째 세션의 질문입니다.');
+      await runMenuCommand(app, 'reader.showSessions');
+      await expect(page.getByTestId('session-row')).toHaveCount(2);
+    } finally {
+      await app.close();
+    }
+  });
+}
+
+for (const { kind, file } of KINDS) {
   test(`${kind}: time chips by keyboard — Tab reaches the chip, its ring is drawn, ↩ follows it (paused stays paused), and a 출처 없음 chip is reached too`, async ({}, testInfo) => {
     const { app, page } = await atTutor(testInfo, file, true, 'unverified');
     try {

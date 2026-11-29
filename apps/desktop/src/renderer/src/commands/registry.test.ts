@@ -450,20 +450,25 @@ describe('renderer command registry', () => {
     expect(reportedContext(e)).toMatchObject({ videoOpen: true, tutorConsented: true });
     expect(reportedContext(env({ view: 'viewer', videoOpen: true, tutorConsented: true, tutorStreaming: true }))).toMatchObject({ tutorStreaming: true });
   });
-  it('새 세션 runs only while the tutor shows a session with a question, and the context reports that only with a PDF open', () => {
-    const e = env({ view: 'viewer', pdfOpen: true, inspectorMode: 'tutor', tutorHasMessages: true });
-    expect(runCommand('tutor.newSession', e)).toBe(true);
-    expect(e.newSession).toHaveBeenCalledTimes(1);
+  it('새 세션 runs only while the tutor shows a session with a question, beside a PDF, a video or an audio, and the context reports that only with one of them open', () => {
+    for (const open of [{ pdfOpen: true }, { videoOpen: true }, { videoOpen: true, audioOpen: true }]) {
+      const e = env({ view: 'viewer', ...open, inspectorMode: 'tutor', tutorHasMessages: true });
+      expect(runCommand('tutor.newSession', e)).toBe(true);
+      expect(e.newSession).toHaveBeenCalledTimes(1);
+      expect(reportedContext(e)).toMatchObject({ inspectorMode: 'tutor', tutorHasMessages: true });
+    }
     for (const off of [
       env({ view: 'viewer', pdfOpen: true, inspectorMode: 'tutor' }), // an empty session
+      env({ view: 'viewer', videoOpen: true, inspectorMode: 'tutor' }),
       env({ view: 'viewer', pdfOpen: true, inspectorMode: 'info', tutorHasMessages: true }), // 정보 is shown
-      env({ view: 'viewer', inspectorMode: 'tutor', tutorHasMessages: true }), // no PDF open
+      env({ view: 'viewer', videoOpen: true, inspectorMode: 'info', tutorHasMessages: true }),
+      env({ view: 'viewer', inspectorMode: 'tutor', tutorHasMessages: true }), // no reader that has a tutor open
       env({ view: 'viewer', pdfOpen: true, inspectorMode: 'tutor', tutorHasMessages: true, blocked: true }),
+      env({ view: 'viewer', videoOpen: true, inspectorMode: 'tutor', tutorHasMessages: true, blocked: true }),
     ]) {
       expect(runCommand('tutor.newSession', off)).toBe(false);
       expect(off.newSession).not.toHaveBeenCalled();
     }
-    expect(reportedContext(e)).toMatchObject({ tutorHasMessages: true });
     expect(reportedContext(env({ view: 'viewer', pdfOpen: true, inspectorMode: 'tutor' }))).not.toHaveProperty('tutorHasMessages');
     expect(reportedContext(env({ view: 'viewer', tutorHasMessages: true }))).not.toHaveProperty('tutorHasMessages');
   });

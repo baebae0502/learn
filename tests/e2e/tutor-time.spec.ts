@@ -599,6 +599,17 @@ test('a log at its bottom keeps it when its box changes again before the pin\'s 
     const log = page.getByTestId('tutor-log');
     const near = () => log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
     await expect.poll(near).toBeLessThanOrEqual(24);
+    // Quiet first, as the test above: without it the answers' end settle can pin on its own and the race goes unseen.
+    const still = () => log.evaluate((el) => new Promise<string>((done) => {
+      const read = () => `${el.scrollHeight},${el.scrollTop}`;
+      const a = read();
+      requestAnimationFrame(() => requestAnimationFrame(() => done(read() === a ? a : '')));
+    }));
+    await expect.poll(async () => {
+      const [x, y] = [await still(), await still()];
+      return x !== '' && x === y;
+    }, { message: 'the log stood still' }).toBe(true);
+    await expect.poll(near).toBeLessThanOrEqual(24);
     // Two shrinks of 100 px: the second lands in the task right after the first one's resize callbacks (the app's pin runs first, this
     // observer after it), so the pin's scroll event is dispatched in the next frame after the box has changed again — as a window
     // dragged smaller does from one frame to the next.

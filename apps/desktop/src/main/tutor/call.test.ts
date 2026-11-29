@@ -120,7 +120,7 @@ describe('tutorCall', () => {
       ['read_transcript', 'limited', null], ['read_transcript', 'duplicate', null], ['read_transcript', 'ok', null], ['read_transcript', 'refused', 'OUT_OF_SCOPE'],
       ['read_transcript', 'failed', 'BAD_ARGS'], ['read_pdf_pages', 'refused', 'OUT_OF_SCOPE'], ['get_context', 'ok', null], ['get_outline', 'ok', null],
     ]);
-    expect(repo.returnedCues(b.tutorMessageId).length).toBeGreaterThan(300);
+    expect(repo.returnedCues(b.tutorMessageId)).toHaveLength(360);
   });
 
   it('tells the main window the chip running, then the chip as recorded', async () => {

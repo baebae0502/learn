@@ -7,7 +7,8 @@ export interface OutlineSnapshot { entries: Array<{ title: string; depth: number
 export interface TurnSelection { anchor: PdfSpanAnchor; text: string }
 /** The question being answered: the answer's message, the passage it carried, the new pages and cues its tools returned and the frame it carried. */
 export interface ActiveTurn {
-  tutorMessageId: string; selection: TurnSelection | null; pagesReturned: number; cuesReturned: number; frame: { atMs: number } | null;
+  tutorMessageId: string; selection: TurnSelection | null; pagesReturned: number; cuesReturned: number; /** sent: whether the picture went to the agent; one that takes no images was only told of it. */
+  frame: { atMs: number; sent: boolean } | null;
 }
 
 /** The reader's numbers for the question being answered: pdf.js's page count, the outline it resolved, and the 0-based page it showed. */

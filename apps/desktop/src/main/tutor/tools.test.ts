@@ -962,12 +962,45 @@ describe('read_transcript', () => {
     const r = checked(await call(s, 'read_transcript', { from_ms: 4_800_000 }, trig(list)), s);
     expect(cueLines(r)[0]!.startsWith('[1:20:00]')).toBe(true);
     expect(r.text).not.toContain('zebra credit');
-    expect(r.read).toMatchObject({ outcome: 'ok', cueFrom: 2_400 > 0 ? expect.any(Number) : 0 });
+    expect(r.read).toMatchObject({ outcome: 'ok', cueFrom: 2_401 });
     expect(r.envelope!.transcript!.cues.every((c) => c.anchor.startMs >= 4_200_000)).toBe(true);
     // Positive control: within ten minutes of its start, the same cue is the window's first.
     const early = timeScope({ durationMs: D, cues: 3_000 });
     const e = checked(await call(early, 'read_transcript', { from_ms: 100_000 }, trig(list)), early);
     expect(cueLines(e)[0]).toBe('[0:00:00] zebra credit');
+  });
+
+  it('a long cue with more than 400 short ones before from_ms does not hold the read back: it restarts at the first cue that starts at or after from_ms (R-T7c)', async () => {
+    const F = 3_000_000;
+    const list: CueRow[] = [
+      { index: 0, startMs: F - 300_000, endMs: F + 1_000_000, text: 'zebra long' },
+      ...Array.from({ length: 500 }, (_, i) => ({ index: i + 1, startMs: F - 200_000 + i * 100, endMs: F - 200_000 + i * 100 + 50, text: `zebra short ${i}` })),
+      ...Array.from({ length: 1_000 }, (_, i) => ({ index: i + 501, startMs: F + i * 2_000, endMs: F + i * 2_000 + 2_000, text: `zebra after ${i}` })),
+    ];
+    const s = timeScope({ durationMs: 6_000_000, cues: list.length });
+    const r = checked(await call(s, 'read_transcript', { from_ms: F }, trig(list)), s);
+    const cues = r.envelope!.transcript!.cues;
+    expect(cues[0]!.anchor.startMs).toBe(F);
+    expect(cues.every((c) => c.anchor.startMs >= F)).toBe(true);
+    expect(r.text).not.toContain('zebra short');
+    expect(r.read).toMatchObject({ outcome: 'ok', cueFrom: 501 });
+    // Positive control: with fewer than 400 before it, the cues that began earlier are still the window's lead.
+    const few = timeScope({ durationMs: 6_000_000, cues: list.length });
+    const e = checked(await call(few, 'read_transcript', { from_ms: F - 200_000 + 10 * 100 }, trig(list)), few);
+    expect(cueLines(e)[0]).toContain('zebra long');
+  });
+
+  it('a read whose first 400 listed cues are all duplicates that begin at from_ms ends with next none, not a walk of one millisecond (R-T7c)', async () => {
+    const list: CueRow[] = Array.from({ length: 450 }, (_, i) => ({ index: i, startMs: 60_000, endMs: 60_010, text: cueText(i) }));
+    const s = timeScope({ durationMs: 700_000, cues: list.length });
+    const d = trig(list);
+    const first = checked(await call(s, 'read_transcript', { from_ms: 59_999 }, d), s);
+    expect(first.envelope!.transcript!.cues).toHaveLength(400);
+    expect(first.envelope).toMatchObject({ limited: true, next: { from_ms: 60_000 } });
+    const again = checked(await call(s, 'read_transcript', { from_ms: 60_000 }, d), s);
+    expect(again.envelope!.transcript!.cues).toHaveLength(400);
+    expect(again.envelope!.transcript!.cues.every((c) => c.duplicate)).toBe(true);
+    expect(again.envelope).toMatchObject({ limited: true, next: null });
   });
 
   it('a crafted track lists at most 400 cues a call, duplicates included, and following next always moves forward (R-T7c)', async () => {
@@ -1031,7 +1064,7 @@ describe('read_transcript', () => {
 });
 
 describe('get_context of a recording', () => {
-  const frame = { atMs: 1_100_000 };
+  const frame = { atMs: 1_100_000, sent: true };
   const contextLines = (s: AcpScope, current: string | null, o: { media?: string; frameLine?: string } = {}) => [
     `get_context · ${title(s)} · item ${ITEM} · ${o.media ?? 'video'} · length 52:10 · materials in scope: 1`,
     'the user is at 18:20',
@@ -1058,7 +1091,7 @@ describe('get_context of a recording', () => {
       tool: 'get_context', item: { id: ITEM, title: title(s) },
       context: {
         kind: 'time', media: 'video', durationMs: DURATION, readerMs: 1_100_000, track: { language: 'ko', cues: 1480 },
-        current: wrapped(s, 'zebra a / line two / zebra b / zebra c', 'subtitle'), frame, materials: 1,
+        current: wrapped(s, 'zebra a / line two / zebra b / zebra c', 'subtitle'), frame: { atMs: 1_100_000 }, materials: 1,
       },
       returned: 1, total: 1, limited: false, next: null, provenance: { revisionId: REVISION, sha256: SHA, parser: 'subtitle-1' },
     });
@@ -1068,6 +1101,19 @@ describe('get_context of a recording', () => {
     });
   });
 
+
+  it('says the frame was not sent when the agent takes no images, in the turn\'s own words, and the envelope holds only its time', async () => {
+    const s = timeScope();
+    s.activeTurn!.frame = { atMs: 1_100_000, sent: false };
+    const r = checked(await call(s, 'get_context', {}, trig([])), s);
+    expect(r.text).toBe(contextLines(s, null, { frameLine: 'attached still frame: 18:20 (in the question), but this agent cannot take images, so it was not sent' }).join('\n'));
+    expect(r.envelope!.context).toMatchObject({ frame: { atMs: 1_100_000 } });
+    expect(r.envelope!.context).not.toHaveProperty('frame.sent');
+    // Positive control: the same frame sent to an agent that takes images is the line as it was.
+    s.activeTurn!.frame = frame;
+    const sent = checked(await call(s, 'get_context', {}, trig([])), s);
+    expect(sent.text).toContain('attached still frame: 18:20 (in the question)\n');
+  });
   it('with no cue at that time there is no "subtitle at" line, and a video with no frame says none', async () => {
     const s = timeScope();
     const r = checked(await call(s, 'get_context', {}, trig(evenCues(10))), s);

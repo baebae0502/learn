@@ -89,6 +89,7 @@ const SAY = {
   transcriptBudget: `Transcript budget for this question is used up (${TUTOR_LIMITS.cuesPerTurn} cues). Answer with what you have read.`,
   noSubtitles: 'subtitles: none — read_transcript has nothing to read',
   noTimeOutline: 'No outline: a recording has no table of contents. Read the transcript with read_transcript from the user\'s time.',
+  frame: (clock: string, sent: boolean) => `attached still frame: ${clock} (in the question)${sent ? '' : ', but this agent cannot take images, so it was not sent'}`,
   citeTime: 'To cite a time, read the transcript there with read_transcript first.',
   noCues: (from: string, to: string) => `no cues between ${from} and ${to}`,
 } as const;
@@ -196,7 +197,7 @@ function getTimeContext(scope: AcpScope, turn: ActiveTurn, m: TimeMaterial, deps
     `the user is at ${clock(m.readerMs)}`,
     m.track === null ? SAY.noSubtitles : `subtitles: ${langOf(m.track.language)} · ${m.track.cues} cues`,
     ...(current === null ? [] : [`subtitle at ${clock(m.readerMs)}:`, current]),
-    ...(m.media === 'video' ? [turn.frame === null ? 'attached still frame: none' : `attached still frame: ${clock(turn.frame.atMs)} (in the question)`] : []),
+    ...(m.media === 'video' ? [turn.frame === null ? 'attached still frame: none' : SAY.frame(clock(turn.frame.atMs), turn.frame.sent)] : []),
     SAY.citeTime,
   ];
   return {
@@ -206,7 +207,7 @@ function getTimeContext(scope: AcpScope, turn: ActiveTurn, m: TimeMaterial, deps
       tool: 'get_context', item: it,
       context: {
         kind: 'time', media: m.media, durationMs: m.durationMs, readerMs: m.readerMs,
-        track: m.track === null ? null : { language: m.track.language, cues: m.track.cues }, current, frame: turn.frame, materials: 1,
+        track: m.track === null ? null : { language: m.track.language, cues: m.track.cues }, current, frame: turn.frame && { atMs: turn.frame.atMs }, materials: 1,
       },
       returned: 1, total: 1, limited: false, next: null, provenance: provenance(scope),
     },
@@ -247,6 +248,11 @@ function readTranscript(scope: AcpScope, m: TimeMaterial, turn: ActiveTurn, args
     if (run.length > 0 && c.index !== run[run.length - 1]!.index + 1) break;
     run.push(c);
   }
+  // A call that would fill its listing with cues that began before from_ms never reaches the window, and a next from there walks on one
+  // millisecond at a time: it restarts at the first cue that starts at or after from_ms.
+  const reached = run.findIndex((c) => c.startMs >= from);
+  const lead = reached >= 0 ? reached : run.length > TUTOR_LIMITS.cuesPerCall ? run.length : 0;
+  if (lead >= TUTOR_LIMITS.cuesPerCall) run.splice(0, lead);
   const budgetLeft = TUTOR_LIMITS.cuesPerTurn - turn.cuesReturned;
   // A used-up budget cannot return a new cue: refused unless the chunk begins with one already returned.
   if (run.length > 0 && budgetLeft <= 0 && !m.returnedCues.has(cueKey(m, run[0]!))) {

@@ -281,7 +281,7 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
           scope.material.outline = { entries: reader.outline, complete: reader.outlineComplete, total: reader.outlineTotal };
           scope.material.readerPage = reader.pageIndex;
         }
-        scope.activeTurn = { tutorMessageId: t.tutorMessageId, selection: t.selection, pagesReturned: 0, cuesReturned: 0, frame: t.frame && { atMs: t.frame.atMs } };
+        scope.activeTurn = { tutorMessageId: t.tutorMessageId, selection: t.selection, pagesReturned: 0, cuesReturned: 0, frame: t.frame && { atMs: t.frame.atMs, sent: s.images } };
         if (t.target.kind === 'pdf' && d.context().text.stateOf(t.target.sha256).state === 'pending') d.prioritize(t.target.sha256);
         keepSession(t, s);
         // A new ACP session that is not a resume knows nothing of this conversation: its first prompt carries it.

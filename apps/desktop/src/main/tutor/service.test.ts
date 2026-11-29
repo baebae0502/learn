@@ -1054,7 +1054,7 @@ describe('the tutor service on a recording', () => {
       const v = timed();
       const a = askIds(await askTime(r, v, { frame: frameOf(jpeg()) }));
       await vi.waitFor(() => expect(r.be.prompts).toHaveLength(1), { interval: 1 });
-      expect(r.be.sessions.values().next().value!.scope!.activeTurn).toEqual({ tutorMessageId: a.tutorMessageId, selection: null, pagesReturned: 0, cuesReturned: 0, frame: { atMs: 12_000 } });
+      expect(r.be.sessions.values().next().value!.scope!.activeTurn).toEqual({ tutorMessageId: a.tutorMessageId, selection: null, pagesReturned: 0, cuesReturned: 0, frame: { atMs: 12_000, sent: true } });
       answer.resolve(OK);
       await r.ended();
     });

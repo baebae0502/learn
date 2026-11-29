@@ -8,8 +8,9 @@
 // on screen (합니다체), and the chapters embedded in the video afterwards (scripts/finish-demo.sh on the server, scripts/record-demo-linux.sh
 // on Linux). Elsewhere (Linux CI) the same script runs at 1/10 pace, unrecorded. The app runs as a test build (LEARN_E2E) with the fake
 // agent (Claude Code is not installed for the recording), and reads PDF bodies as it does for a user (LEARN_TEXT_EXTRACTION=run). The
-// M7a, M7b, M7c, T1a and M8a demos stay in git history. The pauses between chapters are short on purpose: the M8a demo ran 5:00 on the
-// Mac against spec 15's 3–4 minutes (Linux 3:18, the Mac about 1.5 times that), so this one is measured on Linux at about 2:30.
+// M7a, M7b, M7c, T1a and M8a demos stay in git history. Each chapter's caption gets its reading time: the M8a demo ran 199 s on the Mac
+// (the raw file is always 300 s and trimmed later) against spec 15's 3–4 minutes, and the Mac runs about as long as Linux here, so this one is measured on
+// Linux at about 3:15.
 //
 // Honest, readable, polished, safe (as the T1a demo's fix rounds left it):
 // - Every synthetic step is said: a drop from Finder is reproduced by the test tool (the captions say so, and a lasting tag is on screen
@@ -770,6 +771,7 @@ async function demoAttempt(plan: DemoPlan, history: readonly string[]): Promise<
 
     // 1. The recording and its subtitle file dropped on the library together: it comes in as an audio item with its subtitles.
     await chapter('녹음 파일과 이름이 같은 자막 파일을 라이브러리에 함께 끌어 놓으면 오디오 자료로 들어오고 자막이 그 녹음에 붙습니다. (Finder의 끌어 놓기는 시험 도구로 재현합니다)', page, 6500);
+    await pause(4500); // the caption's reading time
     await scriptedTag('끌어 놓기는 스크립트로 재현');
     await pause(1500);
     await dropSource(page, [recording.audio, recording.ko]);
@@ -782,10 +784,11 @@ async function demoAttempt(plan: DemoPlan, history: readonly string[]): Promise<
     await expect(rowByTitle(page, AUDIO_TITLE)).toBeVisible();
     await scriptedTag(null);
     await park(page, 'main');
-    await pause(2500);
+    await pause(5000);
 
     // 2. The audio opened: the same controls and keys as the video, the stage with its title and the line now, the transcript following.
     await chapter('오디오는 영상과 같은 컨트롤과 키로 엽니다. 그림 대신 무대에 제목과 지금 자막 줄이 크게 나오고, 사이드바의 대본이 재생 위치를 따라갑니다.', page, 7000);
+    await pause(4500); // the caption's reading time
     await pause(800);
     const audioRow = rowByTitle(page, AUDIO_TITLE);
     const audioId = (await audioRow.getAttribute('data-item-id'))!;
@@ -805,12 +808,13 @@ async function demoAttempt(plan: DemoPlan, history: readonly string[]): Promise<
     await expect(page.getByTestId('audio-line')).toContainText('인지질 이중층', { timeout: 20_000 });
     await expect(cueRow(1)).toHaveAttribute('data-current', 'true');
     await park(page, 'main');
-    await pause(2000);
+    await pause(4000);
     await afterKey(await tap('k'), 1500);
     await expect.poll(async () => (await videoNow())?.paused).toBe(true);
 
     // 3. ⌃⌘2: the right panel turns to the tutor; a question is answered from the transcript, its tool chip says what was read.
     await chapter(`${accel('view.inspectorTutor')}로 오른쪽 패널을 튜터로 바꾸고 물으면, 튜터가 대본을 읽어 답합니다. 도구 칩에 읽은 대본의 구간이 나옵니다. (동의와 에이전트 선택은 녹화 전에 해 두었고, 가짜 에이전트가 정해 둔 답을 돌려줍니다)`, page, 8500);
+    await pause(4500); // the caption's reading time
     await pause(1200);
     const turned = await press('2', ['control', 'command'], 'view.inspectorTutor', async () => (await mode()) === 'tutor');
     await expect(page.getByTestId('tutor-empty')).toBeVisible();
@@ -818,10 +822,11 @@ async function demoAttempt(plan: DemoPlan, history: readonly string[]): Promise<
     const first = await ask(QUESTIONS.audio);
     await expect(first.getByTestId('tool-chip').filter({ hasText: '대본 읽음' })).toHaveCount(1);
     await park(page, 'main');
-    await pause(2500);
+    await pause(5000);
 
     // 4. A time chip pressed: the reader goes to that sentence, the transcript follows it.
     await chapter('답 안의 ‘0:04’ 같은 시간 칩은 튜터가 이번 답에서 실제로 읽은 대본의 시각만 가리킵니다. 누르면 리더가 그 문장의 처음으로 갑니다.', page, 6500);
+    await pause(4500); // the caption's reading time
     const timeChip = first.locator('[data-testid="cite-chip"][data-time="0:04"]');
     await expect(timeChip).toBeInViewport();
     await pause(800);
@@ -831,10 +836,11 @@ async function demoAttempt(plan: DemoPlan, history: readonly string[]): Promise<
     await atTime(4000, 600);
     await expect(cueRow(1)).toHaveAttribute('data-current', 'true');
     await park(page, 'main');
-    await pause(3500);
+    await pause(6000);
 
     // 5. The video: ⇧⌘A takes the frame now into the next question; a chip with its time and its picture.
     await chapter(`동영상에서는 ${accel('tutor.attachFrame')}로 지금 화면을 다음 질문에 붙일 수 있습니다. 누르지 않은 질문에는 화면이 가지 않습니다.`, page, 6500);
+    await pause(4500); // the caption's reading time
     const library = await press('1', ['command'], 'nav.back', async () => (await shownTab()) === 'library');
     await expect(page.getByTestId('library-table')).toBeVisible();
     await afterKey(library, 1200);
@@ -862,23 +868,25 @@ async function demoAttempt(plan: DemoPlan, history: readonly string[]): Promise<
 
     // 6. The question with its picture: the bubble holds the picture and its time, the sent line counts "화면 1".
     await chapter('질문과 함께 보낸 화면은 말풍선에 그 시각과 함께 남고, 보낸 범위 줄에 ‘화면 1’로 세어집니다. 답의 시간 칩은 이번에도 읽은 대본만 가리킵니다.', page, 7000);
+    await pause(4500); // the caption's reading time
     const framed = await ask(QUESTIONS.frame);
     await expect(frameChip).toHaveCount(0);
     await expect(page.getByTestId('bubble-frame').last()).toBeVisible();
     await expect(page.getByTestId('sent-scope').last()).toContainText(/화면\s1/);
     await page.getByTestId('bubble-frame').last().scrollIntoViewIfNeeded();
     await park(page, 'main');
-    await pause(4000);
+    await pause(6000);
     const sentLine = page.getByTestId('sent-scope').last();
     await sentLine.scrollIntoViewIfNeeded();
     await hoverRightThird(sentLine);
-    await pause(2500);
+    await pause(5000);
     expect(await framed.getByTestId('cite-chip').count()).toBeGreaterThan(0);
 
     // 7. An answer that cites a time it did not read: 출처 없음 and its notice; asking again from the transcript.
     await nextFakeScript(page, app, 'demo-unverified');
     // The caption stays until the 출처 없음 chips are there to see, and some seconds more (the next caption takes its place).
     await chapter('튜터가 읽지 않은 시각을 가리키면 그 인용은 ‘출처 없음’이 되고 답 아래에 안내가 붙습니다. (가짜 에이전트가 일부러 읽지 않은 시각을 가리키게 했습니다)', page, 60_000);
+    await pause(4500); // the caption's reading time
     const unverified = await ask(QUESTIONS.unread);
     const none = unverified.getByTestId('cite-chip').filter({ hasText: '출처 없음' });
     await expect(none).toHaveCount(2);
@@ -901,10 +909,11 @@ async function demoAttempt(plan: DemoPlan, history: readonly string[]): Promise<
     await expect(answers.last()).toHaveAttribute('data-status', 'complete', { timeout: 30_000 });
     await expect(answers.last().locator(`[data-testid="cite-chip"][data-cite="go"][data-time="${unreadClock}"]`)).toHaveCount(1);
     await park(page, 'main');
-    await pause(4000);
+    await pause(7000);
 
     // 8. The library: the audio row, and a word only the subtitles have finds it; its time row opens the audio at that sentence.
     await chapter('라이브러리에서 오디오는 종류 아이콘이 있는 한 행입니다. 검색 범위가 ‘정보와 본문’이면 자막에만 있는 낱말로도 찾고, 항목 패널의 시간 행을 누르면 그 시각에서 열립니다.', page, 8500);
+    await pause(4500); // the caption's reading time
     const toLibrary = await press('1', ['command'], 'nav.back', async () => (await shownTab()) === 'library');
     await expect(page.getByTestId('library-table')).toBeVisible();
     await afterKey(toLibrary, 1200);
@@ -924,7 +933,7 @@ async function demoAttempt(plan: DemoPlan, history: readonly string[]): Promise<
     const section = page.getByTestId('matches-section');
     await expect(section.getByTestId('matches-count')).toHaveText('문장 2개');
     await park(page, 'main');
-    await pause(3000);
+    await pause(5000);
     const timeRow = section.getByRole('listbox', { name: '본문 일치' }).locator('[data-testid="match-row"]').filter({ has: page.locator('.pg', { hasText: '0:34' }) });
     await expect(timeRow).toBeVisible();
     await glideClick(page, 'main', timeRow);
@@ -934,7 +943,7 @@ async function demoAttempt(plan: DemoPlan, history: readonly string[]): Promise<
     expect((await videoNow())!.paused).toBe(true);
     await expect(page.getByTestId('audio-line')).toContainText('칼슘 펌프');
     await park(page, 'main');
-    await pause(5000);
+    await pause(14000);
 
     demoSeconds = Math.round((Date.now() - started) / 100) / 10;
     stopIfLost(); // an exit that came during the last pause

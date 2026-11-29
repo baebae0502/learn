@@ -29,8 +29,8 @@ interface FileRow {
 export function FileSection({ detail, trashed = false, missing = false }: { detail: ItemDetail; trashed?: boolean; missing?: boolean }) {
   const home = useAppInfo().data?.homeDir;
   const f = detail.file;
-  // Only a video can have subtitles: the others do not ask.
-  const tracks = useTracks(detail.item.type === 'video' ? detail.item.id : null);
+  // Only a video or an audio can have subtitles: the others do not ask.
+  const tracks = useTracks(detail.item.type === 'video' || detail.item.type === 'audio' ? detail.item.id : null);
   const names = tracks && tracks.length > 0 ? trackNames(tracks) : null;
   const subtitleNames = tracks && names ? tracks.map((track) => names.get(track.assetId)!) : null;
   const rows: FileRow[] = [

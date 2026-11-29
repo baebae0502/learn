@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import { FIXTURES, closeReaderTab, closeSheet, expectWindow, importPaths, launch, menuItemEnabled, runMenuCommand, runPalette, stageState, stubOpenDialog, videoReady, videoState } from './helpers';
+import { FIXTURES, closeReaderTab, closeSheet, expectWindow, importPaths, launch, menuItemEnabled, rowByTitle, runMenuCommand, runPalette, seedSessions, selectRows, showItemPanel, stageState, stubOpenDialog, videoReady, videoState } from './helpers';
 
 const fixture = (name: string) => path.join(FIXTURES, name);
 const dirs = (testInfo: { outputPath(...p: string[]): string }) => [testInfo.outputPath('library'), testInfo.outputPath('userdata')] as const;
@@ -375,6 +375,61 @@ test('⌘F in the audio reader goes to the transcript search; with no subtitles 
     await page.getByTestId('audio-stage').focus();
     await runMenuCommand(app, 'library.find');
     await expect(page.getByTestId('transcript-search').getByRole('searchbox')).toBeFocused();
+  } finally {
+    await app.close();
+  }
+});
+
+test('the audio in the library: the audio-lines glyph and 오디오 in its row, between 동영상 and 이미지 when sorted by kind, its length and subtitles in the item panel (read from an audio element), and the same glyph in the sidebar\'s sessions', async ({}, testInfo) => {
+  const { app, page } = await launch(...dirs(testInfo));
+  try {
+    const items = await importPaths(page, [fixture('sample.pdf'), fixture('sample-h264-aac.mp4'), fixture('lecture-60s.mp3'), fixture('alpha.webp')]);
+    const audio = items.find((i) => i.type === 'audio')!;
+    const attached = await page.evaluate((input) => window.learn.subtitles.attach(input), { itemId: audio.id, paths: [fixture('lecture-60s.ko.srt')] });
+    expect(attached.ok && attached.data.added.length).toBe(1);
+    const row = rowByTitle(page, audio.title);
+    await expect(row).toBeVisible();
+    await expect(row.locator('svg.lucide-audio-lines')).toHaveCount(1);
+    await expect(row.locator('[data-col="type"]')).toHaveText('오디오');
+    // The kind column's first press sorts A to Z: PDF, 동영상, 오디오, 이미지.
+    await page.locator('[data-testid="column-header"][data-col="type"]').click();
+    await expect
+      .poll(() => page.locator('[data-testid="item-row"]').evaluateAll((els) => els.sort((a, b) => Number(a.getAttribute('data-index')) - Number(b.getAttribute('data-index'))).map((e) => e.getAttribute('data-title'))))
+      .toEqual(['sample', 'sample-h264-aac', 'lecture-60s', 'alpha']);
+
+    await page.evaluate(() => void ((window as unknown as { __learnProbes: unknown[] }).__learnProbes = []));
+    await showItemPanel(app, page);
+    await selectRows(page, [audio.title]);
+    const head = page.getByTestId('inspector-head');
+    await expect(head).toContainText('오디오');
+    await expect(head).toContainText('1:00');
+    await expect(head.locator('svg.lucide-audio-lines')).toHaveCount(1);
+    // The length came from the file as an audio (never a video element): the probe's kind says which.
+    expect(await page.evaluate(() => (window as unknown as { __learnProbes: Array<{ kind: string }> }).__learnProbes.map((p) => p.kind))).toEqual(['audio']);
+    const subtitles = page.locator('[data-testid="file-row"][data-field="subtitles"]');
+    await expect(subtitles).toContainText('자막');
+    await expect(subtitles).toContainText('한국어');
+
+    await seedSessions(app, { itemId: audio.id, sessions: 1, messagesPerSession: 2, citationsPerAnswer: 0, questions: ['이 녹음은 무엇입니까'] });
+    const line = page.getByTestId('library-sessions').locator('[data-testid="session-group"]', { hasText: audio.title }).getByTestId('session-item-line');
+    await expect(line).toBeVisible();
+    await expect(line.locator('svg.lucide-audio-lines')).toHaveCount(1);
+  } finally {
+    await app.close();
+  }
+});
+
+test('the audio stage still draws its column when the subtitle list cannot be read: the tile and the title, no place for a line', async ({}, testInfo) => {
+  const { app, page } = await launch(...dirs(testInfo));
+  try {
+    const [item] = await importPaths(page, [fixture('tone-5s.wav')]);
+    // The channel answers nothing from here on: the page's read of the list fails, as a main that could not read the table would.
+    await app.evaluate(({ ipcMain }) => ipcMain.removeHandler('subtitles:list'));
+    await openById(page, item!.id);
+    await videoReady(page);
+    await expect(page.getByTestId('audio-title')).toHaveText(item!.title);
+    await expect(page.getByTestId('audio-tile')).toBeVisible();
+    await expect(page.getByTestId('audio-line')).toHaveCount(0);
   } finally {
     await app.close();
   }

@@ -18,7 +18,7 @@ import { useShownAfter } from './useShownAfter';
 const LOADING_DELAY_MS = 300;
 
 /**
- * 본문 일치 (spec 5.8, M8a 8.2): in the library's panel for one PDF or video while the quick search looks in 정보와 본문 with a body
+ * 본문 일치 (spec 5.8, M8a 8.2): in the library's panel for one PDF, video or audio while the quick search looks in 정보와 본문 with a body
  * word — the pages (or a video's sentences, each at its start time) whose text has every word, each with its snippet, opening the
  * reader there. While the body is not read (or cannot be),
  * the state line in their place, unless the original is missing (nothing will read it); an index cut at a limit says so under its
@@ -27,8 +27,8 @@ const LOADING_DELAY_MS = 300;
 export function BodyMatchesSection({ item, text }: { item: LibraryItem; text: BodyTextState | null }) {
   // The query typed now, as the table's body answer has it: the list empties and fills with the table's body rows.
   const { target, settled } = useBodyTarget();
-  // A video's sentences are indexed when its subtitles are attached: there is no state to wait for.
-  const video = item.type === 'video';
+  // A video's or an audio's sentences are indexed when its subtitles are attached: there is no state to wait for.
+  const video = item.type === 'video' || item.type === 'audio';
   const on = target !== '' && (item.type === 'pdf' || video);
   const read = on && (video || text?.state === 'done');
   const pages = useQuery(bodyPagesOptions(item.id, target, settled, read));

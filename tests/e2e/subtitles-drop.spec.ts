@@ -1,6 +1,7 @@
 // Subtitle files dropped on a video tab (M8a spec 5.3), through the second drop gate; and in a library drop, the summary that names
 // subtitles and the import toast that counts them (5.2, 12). Drags are synthetic (helpers' `drag`): the names are hidden while a real drag
 // is over the window, so the tuples below are what the OS reports, and the real files of #drop-source carry the paths of the drop.
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
@@ -97,6 +98,48 @@ test('a video that cannot be played takes no subtitle drop', async ({}, testInfo
   }
 });
 
+test('a subtitle file dropped on an audio tab: the overlay says "이 오디오에", the drop attaches, the list has the English; an audio that cannot be played takes none', async ({}, testInfo) => {
+  const { app, page } = await launch(...dirs(testInfo));
+  try {
+    const [item] = await importPaths(page, [fixture('lecture-60s.mp3')]);
+    await openItem(page, 'lecture-60s');
+    await videoReady(page);
+    await dropSource(page, [EN]);
+    await expect(overlay(page)).toHaveCount(0);
+    await drag(page, 'dragenter', 'source');
+    await expect(overlay(page)).toBeVisible();
+    await expect(overlay(page)).toContainText('SRT · VTT 파일을 이 오디오에 붙입니다');
+    await expect(overlay(page)).not.toContainText('동영상');
+    await drag(page, 'drop', 'source');
+    await expect(overlay(page)).toHaveCount(0);
+    await expect(page.getByTestId('subtitle-attached')).toContainText('자막 1개를 붙였습니다');
+    await expect.poll(() => tracksOf(page, item!.id)).toEqual(['en']);
+    await page.getByTestId('subtitles-menu').click();
+    await expect(page.getByRole('menuitemradio', { name: '영어' })).toBeVisible();
+  } finally {
+    await app.close();
+  }
+});
+
+test('an audio that cannot be played takes no subtitle drop', async ({}, testInfo) => {
+  const { app, page } = await launch(...dirs(testInfo));
+  try {
+    const bad = testInfo.outputPath('broken.mp3');
+    // An MPEG frame header sniffs as MP3; the bytes after it are noise, so the engine cannot play it.
+    fs.writeFileSync(bad, Buffer.concat([Buffer.from([0xff, 0xfb, 0x90, 0x00]), randomBytes(4096)]));
+    await importPaths(page, [bad]);
+    await openItem(page, 'broken');
+    await expect(page.getByTestId('audio-error')).toBeVisible();
+    const subtitle: Array<[string, string]> = [['a.vtt', 'text/vtt']];
+    await drag(page, 'dragenter', subtitle);
+    expect(await drag(page, 'dragover', subtitle)).toBe('none');
+    await twoFrames(page);
+    await expect(overlay(page)).toHaveCount(0);
+  } finally {
+    await app.close();
+  }
+});
+
 test('a library drop of a video and two subtitles: the summary names them, the ⌥ card says subtitles are copies, the toast counts them', async ({}, testInfo) => {
   const { app, page } = await launch(...dirs(testInfo));
   try {
@@ -129,10 +172,10 @@ test('a subtitle file alone in a library drop: the failure toast names it with t
     await drag(page, 'drop', 'source');
     const toast = page.getByTestId('import-failures');
     await expect(toast).toContainText('notes.ko.srt');
-    await expect(toast).toContainText('자막 파일은 동영상에 붙입니다');
-    await expect(toast).toContainText(/동영상 탭에 끌어\s놓거나 자막 메뉴의 ‘자막\s파일\s추가…’\u2060로 붙이세요\./);
+    await expect(toast).toContainText('자막 파일은 동영상이나 오디오에 붙입니다');
+    await expect(toast).toContainText(/동영상이나 오디오 탭에 끌어\s놓거나 자막 메뉴의 ‘자막\s파일\s추가…’\u2060로 붙이세요\./);
     // The hint comes once, whatever the number of files it covers.
-    expect(((await toast.textContent()) ?? '').split('동영상 탭에 끌어').length).toBe(2);
+    expect(((await toast.textContent()) ?? '').split('동영상이나 오디오 탭에 끌어').length).toBe(2);
     await expect(page.getByTestId('import-done')).toHaveCount(0);
   } finally {
     await app.close();
@@ -185,7 +228,7 @@ test('a file that is no subtitle: its row says why, with no advice to drop it on
     const toast = page.getByTestId('subtitle-failed');
     await expect(toast).toContainText('notes.txt');
     await expect(toast).toContainText('자막 파일(SRT · VTT)만 붙일 수 있습니다');
-    await expect(toast).not.toContainText('동영상 탭에 끌어');
+    await expect(toast).not.toContainText('오디오 탭에 끌어');
   } finally {
     await app.close();
   }

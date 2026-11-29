@@ -1,12 +1,13 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { FileText, FlaskConical, MessageSquare } from 'lucide-react';
+import { FlaskConical, MessageSquare } from 'lucide-react';
 import { mergeProps, useFocusRing, useHover } from 'react-aria';
-import type { SessionSummary } from '@learn/domain';
+import type { ItemType, SessionSummary } from '@learn/domain';
 import { api, unwrap } from '../../api';
 import { useCommands } from '../../commands/CommandProvider';
 import { runPicked } from '../../commands/registry';
 import { formatDayAndTime } from '../../format';
+import { itemIcon } from '../../library/itemIcon';
 import { t } from '../../strings';
 import { Icon } from '../../ui/Icon';
 import { isComposingKey } from '../../ui/ime';
@@ -65,6 +66,8 @@ export interface SessionGroupView {
   key: string;
   label: string;
   item?: true;
+  /** The item's kind, for the glyph of its line (a group with no known kind reads as a PDF). */
+  type?: ItemType;
   sessions: readonly SessionSummary[];
 }
 
@@ -359,7 +362,7 @@ export function SessionTree(props: {
         <div key={g.key} role="group" aria-label={g.label} className="session-group" data-testid="session-group" data-label={g.label}>
           {g.item ? (
             <div className="nav-row session-item-line" aria-hidden="true" data-testid="session-item-line">
-              <Icon icon={FileText} />
+              <Icon icon={itemIcon(g.type ?? 'pdf')} />
               <span className="label ellipsis">{g.label}</span>
             </div>
           ) : (

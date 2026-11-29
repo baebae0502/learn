@@ -50,6 +50,23 @@ test('the overlay counts images next to the other kinds; other image types are �
   }
 });
 
+test('the overlay counts audio: an audio file with its subtitles is "오디오 1 · 자막 2", the kinds in the order PDF, 동영상, 오디오, 이미지, 자막, 기타; a nameless file beside an audio file is a subtitle', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+  try {
+    const lecture: Array<[string, string]> = [['lecture.mp3', 'audio/mpeg'], ['lecture.ko.srt', 'application/x-subrip'], ['lecture.en.vtt', 'text/vtt']];
+    await drag(page, 'dragenter', lecture);
+    await expect(page.getByTestId('drop-summary')).toHaveText('파일 3개(오디오 1 · 자막 2)');
+    await drag(page, 'dragleave', lecture);
+    await expect(page.getByTestId('drop-overlay')).toHaveCount(0);
+    const all: Array<[string, string]> = [['a.pdf', 'application/pdf'], ['b.mp4', 'video/mp4'], ['c.m4a', 'audio/mp4'], ['d.png', 'image/png'], ['e.srt', ''], ['f.txt', 'text/plain']];
+    await drag(page, 'dragenter', all);
+    await expect(page.getByTestId('drop-summary')).toHaveText('파일 6개(PDF 1 · 동영상 1 · 오디오 1 · 이미지 1 · 자막 1 · 기타 1)');
+    await drag(page, 'dragleave', all);
+  } finally {
+    await app.close();
+  }
+});
+
 test('dragging files in shows the window-wide overlay with counts; ⌥ switches to 외부 파일로 연결; leaving hides it', async ({}, testInfo) => {
   const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
   try {

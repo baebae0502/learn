@@ -797,7 +797,7 @@ export function MainWindow(_props: { info: AppInfo }) {
             <Palette />
             {/* Finder → window while the library shows and nothing holds the window; a file drag closes the palette. */}
             <DropOverlay enabled={dndOpen} onDrop={onDrop} intoName={intoRef.current?.name} />
-            <SubtitleDropOverlay enabled={subsDropOpen} onDrop={onSubtitleDrop} />
+            <SubtitleDropOverlay enabled={subsDropOpen} audio={audioReady} onDrop={onSubtitleDrop} />
             <Toasts />
             {/* Demo recordings only (main sets demo=1 for LEARN_DEMO_OVERLAY=1 in an unpackaged build). */}
             {readWindowParams(location.search).demo && <DemoOverlay />}

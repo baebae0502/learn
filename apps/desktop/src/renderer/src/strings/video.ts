@@ -44,7 +44,7 @@ export const video = {
     'too-large': '자막\u00a0파일이 너무 큽니다(5\u00a0MB까지)',
     'too-many-cues': '자막 문장이 너무 많습니다(2만\u00a0개까지)',
     'not-subtitle': '자막\u00a0파일(SRT\u00a0· VTT)만 붙일 수 있습니다',
-    unpaired: '자막\u00a0파일은 동영상에 붙입니다',
+    unpaired: '자막\u00a0파일은 동영상이나 오디오에 붙입니다',
     'video-failed': '동영상을 가져오지 못해 자막도 붙이지 않았습니다',
     'audio-failed': '오디오를 가져오지 못해 자막도 붙이지 않았습니다',
     io: '파일을 읽지 못했습니다',
@@ -54,7 +54,7 @@ export const video = {
   nextFormat: 'SRT\u00a0· VTT 형식인지 확인하세요.',
   nextBoth: 'UTF-8로 저장한 뒤 다시 붙이세요. SRT\u00a0· VTT 형식인지도 확인하세요.',
   /** For a file that is no subtitle or has no video beside it: where subtitles are put on. */
-  nextWhere: '동영상 탭에 끌어\u00a0놓거나 자막 메뉴의 ‘자막\u00a0파일\u00a0추가…’\u2060로 붙이세요.',
+  nextWhere: '동영상이나 오디오 탭에 끌어\u00a0놓거나 자막 메뉴의 ‘자막\u00a0파일\u00a0추가…’\u2060로 붙이세요.',
   /** ‘한국어’ 자막을 제거했습니다 (+ 실행 취소). */
   removed: (name: string) => `‘${name}’ 자막을 제거했습니다`,
   /** 대본 칸 (spec 7, 12). */

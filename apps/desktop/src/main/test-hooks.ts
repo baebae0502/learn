@@ -425,7 +425,10 @@ export function seedSessions(deps: SessionSeedDeps, input: SeedSessionsInput): {
     throw new Error(`seedSessions: 0 to ${TUTOR_LIMITS.pagesPerTurn} citations an answer`);
   }
   const item = deps.repo.getItem(input.itemId);
-  if (!item || item.type !== 'pdf') throw new Error('seedSessions: the item must be a PDF in the library');
+  // A recording has no pages to cite: its sessions carry no sources, and open at its start.
+  const timed = item?.type === 'video' || item?.type === 'audio';
+  if (!item || (!timed && item.type !== 'pdf')) throw new Error('seedSessions: the item must be a PDF, a video or an audio in the library');
+  if (timed && citationsPerAnswer > 0) throw new Error('seedSessions: a video or an audio has no pages to cite');
   const pages = Array.from({ length: citationsPerAnswer }, (_, p) => p);
   const verified = pages.map((p) => ({ kind: 'page' as const, pageIndex: p, label: mainStrings.tutor.pageLabel(p + 1) }));
   const base = input.startedAt === undefined ? Date.now() : Date.parse(input.startedAt);
@@ -438,7 +441,7 @@ export function seedSessions(deps: SessionSeedDeps, input: SeedSessionsInput): {
       let conversationId: string | null = null;
       for (let k = 0; k < messagesPerSession / 2; k += 1) {
         const b = deps.conversations.beginTurn({
-          conversationId, itemId: item.id, revisionId: item.revisionId, agent: input.agent ?? 'fake', openedAt: { kind: 'page', pageIndex: 0 },
+          conversationId, itemId: item.id, revisionId: item.revisionId, agent: input.agent ?? 'fake', openedAt: timed ? { kind: 'time', ms: 0 } : { kind: 'page', pageIndex: 0 },
           user: { kind: 'question', text: (k === 0 ? input.questions?.[s] : undefined) ?? `Seeded question ${k + 1} of session ${s + 1}`, sent: { selection: 0, replayedTurns: 0, preamble: k === 0 }, attached: null },
           now: at(),
         });

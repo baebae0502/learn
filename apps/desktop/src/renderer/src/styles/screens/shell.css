@@ -26,6 +26,12 @@
   :root[data-vibrancy='1'] .sidebar {
     background: transparent;
   }
+  /* A classic scroll bar's track is opaque over the material, so only the thumb is drawn there, at about the system thumb's
+     weight. scrollbar-color inherits, so every list in the sidebar (library, thumbnails, transcript) takes it (M8a and M8b
+     Mac critiques). */
+  :root[data-vibrancy='1'] .sidebar {
+    scrollbar-color: color-mix(in srgb, var(--text-tertiary) 50%, transparent) transparent;
+  }
   .sidebar-inner {
     display: flex;
     flex-direction: column;

@@ -47,3 +47,32 @@ export function audioLimits(values: Readonly<Record<keyof typeof AUDIO_BUDGET_MS
 export function videoLimits(values: Readonly<Record<keyof typeof VIDEO_BUDGET_MS, number>>): Limit[] {
   return (Object.keys(VIDEO_BUDGET_MS) as Array<keyof typeof VIDEO_BUDGET_MS>).map((k) => ({ what: VIDEO_WHAT[k], value: values[k], budget: VIDEO_BUDGET_MS[k] }));
 }
+
+/**
+ * M8b spec 16, the tutor's lines for a recording (tutor-perf.json, the second test); ms, p95 of 20 runs. The transcript read and the time
+ * check are main's own step times (`__learnLastMs`), the others are page times: the press to the thumbnail drawn, and the ↩ to the bubble with
+ * its picture drawn.
+ */
+export const TUTOR_TIME_BUDGET_MS = { readTranscriptMainP95: 20, timeCheckMainP95: 10, frameThumbP95: 150, frameSendP95: 100, frameAskMainP95: 30 } as const;
+
+const TUTOR_TIME_WHAT: Record<keyof typeof TUTOR_TIME_BUDGET_MS, string> = {
+  readTranscriptMainP95: 'read_transcript in main p95 (400 cues, 24,000 characters, the real database)',
+  timeCheckMainP95: 'the turn end\'s time check in main p95 (400 cues, 2 citations)',
+  frameThumbP95: '지금 화면 붙이기 pressed → its thumbnail drawn p95 (lecture-60s.mp4)',
+  frameSendP95: 'send with a frame → the bubble and its picture drawn p95',
+  frameAskMainP95: 'tutor:ask in main up to its rows p95 (with a frame)',
+};
+
+export function tutorTimeLimits(values: Readonly<Record<keyof typeof TUTOR_TIME_BUDGET_MS, number>>): Limit[] {
+  return (Object.keys(TUTOR_TIME_BUDGET_MS) as Array<keyof typeof TUTOR_TIME_BUDGET_MS>).map((k) => ({ what: TUTOR_TIME_WHAT[k], value: values[k], budget: TUTOR_TIME_BUDGET_MS[k] }));
+}
+
+/** M8b spec 16: the transcript's scroll and the playing list with the overlay, measured once more with the tutor open beside the video; p95 of the frame gap. */
+export const VIDEO_TUTOR_BUDGET_MS = { transcriptScrollTutorP95: 16.7, playingFollowTutorP95: 16.7 } as const;
+
+export function videoTutorLimits(values: Readonly<Record<keyof typeof VIDEO_TUTOR_BUDGET_MS, number>>): Limit[] {
+  return [
+    { what: 'transcript scroll frame gap p95 with the tutor open (2,000 cues, follow off)', value: values.transcriptScrollTutorP95, budget: VIDEO_TUTOR_BUDGET_MS.transcriptScrollTutorP95 },
+    { what: 'frame gap p95 while playing at 2× for 20 s with the tutor open (follow on, overlay on)', value: values.playingFollowTutorP95, budget: VIDEO_TUTOR_BUDGET_MS.playingFollowTutorP95 },
+  ];
+}

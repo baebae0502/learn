@@ -7,12 +7,15 @@
 //      reported beside it. The page's own probes, nothing added to the app (p95 ≤ one frame, 16.7 ms);
 //   4. the transcript search: `learn:transcript:search` (the debounce is over, the search begins) → `learn:transcript:painted` (the frame
 //      that paints its matches), p95 ≤ 50 ms. The input → painted time, 150 ms of debounce included, is reported beside it.
+//   5. (M8b spec 16) lines 1 and 2 once more with the tutor open beside the video (consent given, the fake agent chosen, the empty session
+//      shown): the same gaps, p95 ≤ 16.7 ms.
 // Linux CI fails beyond twice each budget (budget.ts); every other run reports.
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { FIXTURES, importPaths, launch, openItem, stubOpenDialog, videoReady } from '../e2e/helpers';
-import { VIDEO_BUDGET_MS, limitFailures, videoLimits } from './budget';
+import { FIXTURES, importPaths, launch, openItem, runMenuCommand, stubOpenDialog, videoReady } from '../e2e/helpers';
+import { consentAndChoose } from '../e2e/tutor-helpers';
+import { VIDEO_BUDGET_MS, VIDEO_TUTOR_BUDGET_MS, limitFailures, videoLimits, videoTutorLimits } from './budget';
 import { EVIDENCE_ROOT, writeJson } from './capture';
 import { frameGaps } from './reader-perf-math';
 import { spread, tenth } from './p1-perf-math';
@@ -44,7 +47,7 @@ function save(patch: Record<string, unknown>): void {
   writeJson(
     RESULT,
     {
-      ...readSaved(), ...patch, run: process.ppid, budgetMs: VIDEO_BUDGET_MS, linuxCiFactor: 2,
+      ...readSaved(), ...patch, run: process.ppid, budgetMs: VIDEO_BUDGET_MS, tutorOpenBudgetMs: VIDEO_TUTOR_BUDGET_MS, linuxCiFactor: 2,
       linuxCiLimitMs: Object.fromEntries(Object.entries(VIDEO_BUDGET_MS).map(([k, v]) => [k, tenth(v * 2)])),
       platform: `${process.platform}-${process.arch}`, ci: process.env['CI'] ?? null, updatedAt: new Date().toISOString(),
     },
@@ -64,6 +67,52 @@ async function openLong(page: Page, app: Parameters<typeof stubOpenDialog>[0]): 
   await expect.poll(async () => (await page.evaluate(() => window.__learnVideo!.state()))?.trackId).not.toBeNull();
 }
 
+/** Every animation frame's own time while the transcript list scrolls a constant distance a frame (the switch is off, so the list does only what the scroll asks). */
+async function scrollStamps(page: Page): Promise<number[]> {
+  return await page.evaluate(
+    async ({ px, frames }) => {
+      const scroller = document.querySelector<HTMLElement>('[data-testid="transcript"]')!;
+      const out: number[] = [];
+      scroller.scrollTop = 0;
+      await new Promise((r) => requestAnimationFrame(r));
+      return await new Promise<number[]>((resolve) => {
+        const step = (t: number) => {
+          out.push(t);
+          scroller.scrollTop += px;
+          if (out.length >= frames) resolve(out);
+          else requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      });
+    },
+    { px: SCROLL_PX_PER_FRAME, frames: SCROLL_FRAMES },
+  );
+}
+
+/** Play from the start for PLAY_MS: every animation frame's gap, with the list following and the overlay changing every 1.5 media seconds. */
+function playStamps(page: Page) {
+  return page.evaluate(
+    async (ms) => {
+      const v = document.querySelector<HTMLVideoElement>('[data-testid="video"]')!;
+      const stamps: number[] = [];
+      const shown = new Set<string>();
+      return await new Promise<{ stamps: number[]; shown: number; endTime: number }>((resolve) => {
+        void v.play();
+        const t0 = performance.now();
+        const step = (t: number) => {
+          stamps.push(t);
+          const text = document.querySelector('[data-testid="subtitle-overlay"]')?.textContent;
+          if (text) shown.add(text);
+          if (t - t0 >= ms) resolve({ stamps, shown: shown.size, endTime: v.currentTime });
+          else requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      });
+    },
+    PLAY_MS,
+  );
+}
+
 test.beforeAll(() => {
   for (const f of [LECTURE, LONG]) if (!fs.existsSync(f)) throw new Error(`fixture missing: ${f} — run \`pnpm fixtures\``);
 });
@@ -78,24 +127,7 @@ test('video budgets @1: the transcript list\'s scroll frames (2,000 cues, follow
     //    the list only does what the scroll asks of it.
     await page.getByTestId('transcript-follow').click();
     await expect(page.getByTestId('transcript-follow')).not.toHaveAttribute('data-selected');
-    const stamps = await page.evaluate(
-      async ({ px, frames }) => {
-        const scroller = document.querySelector<HTMLElement>('[data-testid="transcript"]')!;
-        const out: number[] = [];
-        scroller.scrollTop = 0;
-        await new Promise((r) => requestAnimationFrame(r));
-        return await new Promise<number[]>((resolve) => {
-          const step = (t: number) => {
-            out.push(t);
-            scroller.scrollTop += px;
-            if (out.length >= frames) resolve(out);
-            else requestAnimationFrame(step);
-          };
-          requestAnimationFrame(step);
-        });
-      },
-      { px: SCROLL_PX_PER_FRAME, frames: SCROLL_FRAMES },
-    );
+    const stamps = await scrollStamps(page);
     const moved = await page.getByTestId('transcript').evaluate((el) => el.scrollTop);
     expect(moved, 'the list scrolled the distance asked').toBeGreaterThanOrEqual(SCROLL_PX_PER_FRAME * SCROLL_FRAMES * 0.9);
     const gaps = frameGaps(stamps);
@@ -167,26 +199,7 @@ test('video budgets @2: 2× playback for 20 s with follow and the overlay (frame
 
     // 2. Play from the start for 20 s: every animation frame's gap, with the list following and the overlay changing every 1.5 media seconds.
     await page.getByTestId('video-stage').focus();
-    const play = page.evaluate(
-      async (ms) => {
-        const v = document.querySelector<HTMLVideoElement>('[data-testid="video"]')!;
-        const stamps: number[] = [];
-        const shown = new Set<string>();
-        return await new Promise<{ stamps: number[]; shown: number; endTime: number }>((resolve) => {
-          void v.play();
-          const t0 = performance.now();
-          const step = (t: number) => {
-            stamps.push(t);
-            const text = document.querySelector('[data-testid="subtitle-overlay"]')?.textContent;
-            if (text) shown.add(text);
-            if (t - t0 >= ms) resolve({ stamps, shown: shown.size, endTime: v.currentTime });
-            else requestAnimationFrame(step);
-          };
-          requestAnimationFrame(step);
-        });
-      },
-      PLAY_MS,
-    );
+    const play = playStamps(page);
     const played = await play;
     expect(played.endTime, 'the video played on at 2×').toBeGreaterThan(30);
     expect(played.shown, 'the overlay changed with the cues').toBeGreaterThan(15);
@@ -249,6 +262,51 @@ test('video budgets @2: 2× playback for 20 s with follow and the overlay (frame
     const overBudget = limits.filter((l) => l.value > l.budget).map((l) => `${l.what}: ${l.value} ms over its budget ${l.budget} ms`);
     save({ values, overBudget, overBudgetOnLinuxCiLine: failures });
     console.log('[measure] video', JSON.stringify(values), overBudget.length ? `over budget: ${overBudget.join('; ')}` : 'within budget', failures.length ? `| over the 2x line: ${failures.join('; ')}` : '| within the 2x line');
+    if (linuxCi) expect(failures).toEqual([]);
+  } finally {
+    await app.close();
+  }
+});
+
+test('video budgets @3: the scroll and the 2× playing frames with the tutor open beside the video', { tag: ['@perf', '@m8b'] }, async ({}, testInfo) => {
+  test.setTimeout(linuxCi ? 150_000 : 240_000);
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'), { env: { LEARN_E2E_SETTINGS: '' } });
+  try {
+    await openLong(page, app);
+    await consentAndChoose(page, 'fake');
+    await runMenuCommand(app, 'view.inspectorTutor');
+    await expect(page.getByTestId('tutor-empty')).toBeVisible();
+
+    await page.getByTestId('transcript-follow').click();
+    await expect(page.getByTestId('transcript-follow')).not.toHaveAttribute('data-selected');
+    const stamps = await scrollStamps(page);
+    expect(await page.getByTestId('transcript').evaluate((el) => el.scrollTop), 'the list scrolled the distance asked').toBeGreaterThanOrEqual(SCROLL_PX_PER_FRAME * SCROLL_FRAMES * 0.9);
+    const scroll = frameGaps(stamps);
+
+    await page.getByTestId('transcript-follow').click();
+    await expect(page.getByTestId('transcript-follow')).toHaveAttribute('data-selected');
+    await page.getByTestId('video-speed').click();
+    await page.getByTestId('video-speed-2').click();
+    await expect(page.getByTestId('video-speed')).toHaveText('2×');
+    await page.evaluate(() => void (document.querySelector<HTMLVideoElement>('[data-testid="video"]')!.currentTime = 0));
+    await expect.poll(async () => (await page.evaluate(() => window.__learnVideo!.state()))!.timeMs).toBeLessThan(500);
+    await page.getByTestId('video-stage').focus();
+    const played = await playStamps(page);
+    expect(played.endTime, 'the video played on at 2×').toBeGreaterThan(30);
+    expect(played.shown, 'the overlay changed with the cues').toBeGreaterThan(15);
+    await expect(page.getByTestId('tutor-input')).toBeVisible();
+    const playing = frameGaps(played.stamps);
+
+    const values = { transcriptScrollTutorP95: spread(scroll).p95, playingFollowTutorP95: spread(playing).p95 };
+    const failures = limitFailures(videoTutorLimits(values));
+    save({
+      tutorOpen: {
+        transcriptScroll: { ...spread(scroll), frames: stamps.length, over33ms: scroll.filter((g) => g > 33.4).length },
+        playingFollow: { ...spread(playing), frames: played.stamps.length, overlayTextsSeen: played.shown, mediaSeconds: tenth(played.endTime), over33ms: playing.filter((g) => g > 33.4).length },
+        values, overBudgetOnLinuxCiLine: failures,
+      },
+    });
+    console.log('[measure] video with the tutor open', JSON.stringify(values), failures.length ? `| over the 2x line: ${failures.join('; ')}` : '| within the 2x line');
     if (linuxCi) expect(failures).toEqual([]);
   } finally {
     await app.close();

@@ -8,10 +8,14 @@ export interface SeedCuesInput {
   cuesEach: number;
   /** The first this many videos get a second track ('en') of `cuesEach` cues, written after every video's first: a subtitle attached later. */
   lateTracks?: number;
+  /** Milliseconds between one cue's start and the next (default 3,000); a cue ends 2,500 after its start, or just before the next when that is sooner. */
+  everyMs?: number;
 }
 
 const TITLE = 'lecture';
 const CUE_CHARS = 60;
+const CUE_EVERY_MS = 3000;
+const CUE_SPAN_MS = 2500;
 const COMMIT_EVERY = 5000;
 
 /**
@@ -19,8 +23,9 @@ const COMMIT_EVERY = 5000;
  * files: the library of subtitles that search runs over. Cue texts are the synthetic words of seedBodyText. E2E only.
  */
 export function seedCues(deps: SeedAssetsDeps, input: SeedCuesInput): { itemIds: string[] } {
-  const { videos, cuesEach, lateTracks = 0 } = input;
+  const { videos, cuesEach, lateTracks = 0, everyMs = CUE_EVERY_MS } = input;
   for (const [name, v] of Object.entries({ videos, cuesEach, lateTracks })) if (!Number.isInteger(v) || v < 0) throw new Error(`seedCues: ${name} must be a whole number`);
+  if (!Number.isInteger(everyMs) || everyMs < 1) throw new Error('seedCues: everyMs must be a whole number of at least 1');
   if (lateTracks > videos) throw new Error('seedCues: lateTracks must not exceed videos');
   const batch = newId();
   const base = Date.now();
@@ -37,7 +42,7 @@ export function seedCues(deps: SeedAssetsDeps, input: SeedCuesInput): { itemIds:
   let inBatch = 0;
   const cues = (sha: string, v: number, page: number): void => {
     for (let c = 0; c < cuesEach; c++) {
-      insertCue.run(sha, c, c * 3000, c * 3000 + 2500, bodyTextPage(page, v, c, CUE_CHARS));
+      insertCue.run(sha, c, c * everyMs, c * everyMs + Math.min(CUE_SPAN_MS, everyMs - 1), bodyTextPage(page, v, c, CUE_CHARS));
       if (++inBatch >= COMMIT_EVERY) {
         deps.db.exec('COMMIT');
         deps.db.exec('BEGIN');

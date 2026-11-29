@@ -12,9 +12,9 @@
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import { FIXTURES, backFromReader, importPaths, launch, mainWindow, openItem, readerTab, seedBodyText, seedSessions, textExtraction, textIdle, tutorFakeLog, tutorFakeScript, tutorProcesses } from '../e2e/helpers';
-import { askViaApi, consentAndChoose, turnEnded } from '../e2e/tutor-helpers';
-import { limitFailures, type Limit } from './budget';
+import { FIXTURES, backFromReader, importPaths, launch, mainWindow, openItem, readerTab, runMenuCommand, seedBodyText, seedCues, seedSessions, textExtraction, textIdle, tutorFakeLog, tutorFakeScript, tutorProcesses, videoReady, videoState } from '../e2e/helpers';
+import { askViaApi, consentAndChoose, timeReader, turnEnded } from '../e2e/tutor-helpers';
+import { TUTOR_TIME_BUDGET_MS, limitFailures, tutorTimeLimits, type Limit } from './budget';
 import { writeJson } from './capture';
 import { summarizeLongFrames, type LongFrame } from './long-frames';
 import { spread, tenth } from './p1-perf-math';
@@ -43,9 +43,11 @@ const STREAMS = 3;
 const SWITCH_MESSAGES = 100;
 const PANE_SESSIONS = 200;
 const PAPER = path.join(FIXTURES, 'paper-100.pdf');
+const LECTURE = path.join(FIXTURES, 'lecture-60s.mp4');
+const LECTURE_SRT = path.join(FIXTURES, 'lecture-60s.ko.srt');
 const LONG_OUTLINE = path.join(FIXTURES, 'long-outline.pdf');
 
-type LastMs = Partial<Record<'tutorAsk' | 'tutorInitialize' | 'tutorReadPages', number>>;
+type LastMs = Partial<Record<'tutorAsk' | 'tutorInitialize' | 'tutorReadPages' | 'tutorReadTranscript' | 'tutorTimeCheck', number>>;
 const lastMs = (app: ElectronApplication): Promise<LastMs> => app.evaluate(() => ({ ...((globalThis as { __learnLastMs?: LastMs }).__learnLastMs ?? {}) }));
 const forget = (app: ElectronApplication, step: keyof LastMs) => app.evaluate((_e, k) => void delete (globalThis as unknown as { __learnLastMs: LastMs }).__learnLastMs[k], step);
 /** The newest time of `step` once it has one again (forget it first). */
@@ -415,6 +417,135 @@ test('the tutor with the fake agent: send → bubble and first text, streaming f
       ];
       expect(limitFailures(limits)).toEqual([]);
     }
+  } finally {
+    await app.close();
+  }
+});
+
+/** The shown video stands at `seconds` with its picture decoded (the element's own clock, no seek on its way). */
+async function seekTo(page: Page, seconds: number): Promise<void> {
+  const video = '[data-testid="tab-panel"][data-active="true"] [data-testid="video"]';
+  await page.evaluate(([sel, s]) => void ((document.querySelector(sel as string) as HTMLVideoElement).currentTime = s as number), [video, seconds]);
+  await expect.poll(async () => (await videoState(page))!.timeMs).toBe(seconds * 1000);
+  await expect.poll(() => page.evaluate((sel) => { const v = document.querySelector(sel) as HTMLVideoElement; return !v.seeking && v.readyState >= 2; }, video)).toBe(true);
+}
+
+/** From the press of 지금 화면 붙이기 (its pointerdown's timeStamp) to the first frame whose chip holds a decoded thumbnail. */
+async function pressToThumb(page: Page): Promise<number> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __thumb: Promise<number> };
+    w.__thumb = new Promise<number>((resolve) => {
+      addEventListener('pointerdown', (ev) => {
+        const pressedAt = ev.timeStamp;
+        const look = () => {
+          const img = document.querySelector<HTMLImageElement>('[data-testid="frame-chip-thumb"]');
+          if (img !== null && img.complete && img.naturalWidth > 0) resolve(performance.now() - pressedAt);
+          else requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+      }, { capture: true, once: true });
+    });
+  });
+  await page.getByTestId('attach-frame').click();
+  return page.evaluate(() => (window as unknown as { __thumb: Promise<number> }).__thumb);
+}
+
+/** From the ↩ (its keydown's timeStamp) to the first frame with one more question whose bubble holds its decoded picture. */
+async function sendToPicture(page: Page, text: string): Promise<number> {
+  await composer(page).click();
+  await page.keyboard.insertText(text);
+  await expect(composer(page)).toHaveValue(text);
+  await page.evaluate(() => {
+    const w = window as unknown as { __picture: Promise<number> };
+    const before = document.querySelectorAll('[data-testid="bubble-frame"]').length;
+    w.__picture = new Promise<number>((resolve) => {
+      let pressedAt = 0;
+      addEventListener('keydown', (e) => void (e.key === 'Enter' && (pressedAt = e.timeStamp)), { capture: true, once: true });
+      const look = () => {
+        const all = document.querySelectorAll('[data-testid="bubble-frame"]');
+        const img = all.length > before ? all[all.length - 1]!.querySelector('img') : null;
+        if (pressedAt !== 0 && img !== null && img.complete && img.naturalWidth > 0) resolve(performance.now() - pressedAt);
+        else requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+  });
+  await page.keyboard.press('Enter');
+  return page.evaluate(() => (window as unknown as { __picture: Promise<number> }).__picture);
+}
+
+test('the tutor beside a recording (M8b): read_transcript against the real database and the turn end\'s time check in main, 지금 화면 붙이기 → its thumbnail, a send with the frame → the bubble with its picture, tutor:ask with a frame', { tag: ['@perf', '@m8b'] }, async ({}, testInfo) => {
+  test.setTimeout(600_000);
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'), { env: { LEARN_E2E_SETTINGS: '' } });
+  try {
+    await (await mainWindow(app)).evaluate((w) => w.setContentSize(1440, 900));
+    const [lecture] = await importPaths(page, [LECTURE]);
+    // One recording of 2,000 cues, one every 150 ms (60-character texts): the fake's minute round 30 s holds 400 of them (24,000 characters).
+    const seeded = await seedCues(app, { videos: 1, cuesEach: 2000, everyMs: 150 });
+    await openItem(page, 'lecture-60s');
+    await videoReady(page);
+    const attached = await page.evaluate((i) => window.learn.subtitles.attach(i), { itemId: lecture!.id, paths: [LECTURE_SRT] });
+    expect(attached.ok).toBe(true);
+    await consentAndChoose(page, 'fake');
+    await runMenuCommand(app, 'view.inspectorTutor');
+    await expect(page.getByTestId('tutor-empty')).toBeVisible();
+
+    // ---- read_transcript (a minute of the seeded recording from the stored cues) and the time check of its answer's two citations, in main ----
+    const reader = timeReader({ timeMs: 30_000, durationMs: 300_000, trackId: null });
+    const ask = async (text: string) => {
+      const asked = await askViaApi(page, { itemId: seeded.itemIds[0]!, conversationId: null, text, selection: null, reader });
+      if ('busyWith' in asked) throw new Error('tutor.ask on the seeded recording waited for another answer');
+      return turnEnded(page, asked.conversationId, asked.tutorMessageId);
+    };
+    // One question first, not counted: the statements and the code paths are warm after it.
+    await ask('이 구간은 무엇을 다루나요?');
+    const readTranscript: number[] = [];
+    const timeCheck: number[] = [];
+    for (let i = 0; i < RUNS; i++) {
+      await forget(app, 'tutorReadTranscript');
+      await forget(app, 'tutorTimeCheck');
+      const ended = await ask(`구간 ${i + 1}: 이 부분의 요점은 무엇인가요?`);
+      // The chip's end is the last cue's (59,999: the cue at 59,850 ends just before the next would start).
+      expect(ended.tools.filter((t) => t.tool === 'read_transcript').map((t) => [t.outcome, t.msFrom, Math.round((t.msTo ?? 0) / 1000)]), `run ${i + 1} read its minute`).toEqual([['ok', 0, 60]]);
+      // Its two citations are the first two cues, 150 ms apart: one clock, so one source chip.
+      expect(ended.sources.length, `run ${i + 1} cited the cues it read`).toBeGreaterThanOrEqual(1);
+      readTranscript.push(await newest(app, 'tutorReadTranscript'));
+      timeCheck.push(await newest(app, 'tutorTimeCheck'));
+    }
+
+    // ---- 지금 화면 붙이기 and a send with the frame, on lecture-60s.mp4's own tab ----
+    await readerTab(page, lecture!.id).click();
+    await videoReady(page);
+    await expect(page.getByTestId('tutor-empty')).toBeVisible();
+    const thumb: number[] = [];
+    const picture: number[] = [];
+    const frameAsk: number[] = [];
+    for (let i = 0; i < RUNS + 1; i++) {
+      await seekTo(page, 1 + (i % 50));
+      const ms = await pressToThumb(page);
+      await forget(app, 'tutorAsk');
+      const sent = await sendToPicture(page, `화면 ${i + 1}: 이 장면은 무엇인가요?`);
+      await expect(page.getByTestId('tutor-answer').last()).toHaveAttribute('data-status', 'complete', { timeout: 60_000 });
+      await expect(page.getByTestId('frame-chip')).toHaveCount(0);
+      // The first is the warm-up: the capture path, the encoder and the bubble's address are cold in it.
+      if (i === 0) continue;
+      thumb.push(ms);
+      picture.push(sent);
+      frameAsk.push(await newest(app, 'tutorAsk'));
+    }
+
+    const p95 = (xs: number[]) => spread(xs).p95;
+    const values = { readTranscriptMainP95: p95(readTranscript), timeCheckMainP95: p95(timeCheck), frameThumbP95: p95(thumb), frameSendP95: p95(picture), frameAskMainP95: p95(frameAsk) };
+    writeJson('tutor-perf-time.json', {
+      budgetMs: TUTOR_TIME_BUDGET_MS, values,
+      readTranscriptMainMs: { ...spread(readTranscript), cues: 400, chars: 24_000, cuesInItem: 2000, everyMs: 150 },
+      timeCheckMainMs: { ...spread(timeCheck), cues: 400, citations: 2 },
+      frameThumbMs: spread(thumb), frameSendMs: spread(picture), frameAskMainMs: spread(frameAsk),
+      overBudget: Object.entries(values).filter(([k, v]) => v > TUTOR_TIME_BUDGET_MS[k as keyof typeof TUTOR_TIME_BUDGET_MS]).map(([k]) => k),
+      platform: `${process.platform}-${process.arch}`, ci: process.env['CI'] ?? null,
+    }, 'M8b spec 16: the tutor beside a recording — read_transcript (real database) and the time check in main, the frame button → thumbnail, send with a frame → bubble with its picture, tutor:ask with a frame');
+    console.log('[measure] tutor-perf recording', JSON.stringify(values));
+    if (process.platform === 'linux' && process.env['CI']) expect(limitFailures(tutorTimeLimits(values))).toEqual([]);
   } finally {
     await app.close();
   }

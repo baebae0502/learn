@@ -1,6 +1,6 @@
 // V/budget.test.ts
 import { describe, expect, it } from 'vitest';
-import { limitFailures, videoLimits } from './budget';
+import { limitFailures, tutorTimeLimits, videoLimits, videoTutorLimits } from './budget';
 
 describe('the Linux CI limit is twice the budget', () => {
   it('passes at the limit and fails above it, naming the measurement, its value and both numbers', () => {
@@ -40,5 +40,21 @@ describe('the video lines (M8a spec 14)', () => {
       'transcript search → matches painted p95 (2,000 cues)',
     ]);
     expect(limitFailures(videoLimits({ ...ok, transcriptSearchP95: 100 }))).toEqual([]);
+  });
+});
+
+describe('the tutor lines for a recording (M8b spec 16)', () => {
+  const ok = { readTranscriptMainP95: 20, timeCheckMainP95: 10, frameThumbP95: 150, frameSendP95: 100, frameAskMainP95: 30 };
+  it('names each measurement with its budget and fails only beyond twice it', () => {
+    expect(tutorTimeLimits(ok).map((l) => l.budget)).toEqual([20, 10, 150, 100, 30]);
+    expect(limitFailures(tutorTimeLimits({ ...ok, readTranscriptMainP95: 40, timeCheckMainP95: 21 })).map((f) => f.split(':')[0])).toEqual([
+      'read_transcript in main p95 (400 cues, 24,000 characters, the real database)',
+      'the turn end\'s time check in main p95 (400 cues, 2 citations)',
+    ]);
+    expect(limitFailures(tutorTimeLimits({ ...ok, frameThumbP95: 300, frameSendP95: 200, frameAskMainP95: 60 }))).toEqual([]);
+  });
+  it('holds the transcript lines with the tutor open to one frame, failing beyond two', () => {
+    expect(limitFailures(videoTutorLimits({ transcriptScrollTutorP95: 33.4, playingFollowTutorP95: 16.7 }))).toEqual([]);
+    expect(limitFailures(videoTutorLimits({ transcriptScrollTutorP95: 16.7, playingFollowTutorP95: 33.5 }))).toHaveLength(1);
   });
 });

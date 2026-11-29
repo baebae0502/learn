@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import {
-  CONSENT_VERSION, LearnError, TUTOR_TIMEOUTS, checkCitations, defaultTrack, formatClock, isTimeSnapshot, pdfSpanAnchor, regroundTargets,
+  CONSENT_VERSION, LearnError, TUTOR_TIMEOUTS, checkCitations, checkStoredTimes, defaultTrack, formatClock, isTimeSnapshot, pdfSpanAnchor, regroundTargets, storedTimes,
   type AgentId, type AgentsReport, type AgentStatus, type ErrorCode, type ItemType, type MaterialSnapshot, type SessionsChanged, type SourceChip, type TimeMedia, type TimeSnapshot, type TutorAgentsInput,
   type TutorAskAnswer, type TutorAskInput, type TutorPrefs, type TutorRetryInput, type TutorTurnEvent, type TutorWarmInput,
 } from '@learn/domain';
@@ -583,7 +583,8 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
       refuseBusy({ itemId: c.itemId, conversationId: c.id });
       if (doubted.role !== 'tutor' || (doubted.status !== 'complete' && doubted.status !== 'stopped') || c.deleted || c.itemTrashed) throw invalid();
       // Only the conversation's last answer: the turn goes at the end, and its instruction asks about the answer right before it.
-      if (ctx.conversations.thread(c.id).messages.at(-1)?.id !== doubted.id) throw invalid();
+      const last = ctx.conversations.thread(c.id).messages.at(-1);
+      if (last?.id !== doubted.id) throw invalid();
       const target = targetOf(ctx, c.itemId, c.id);
       if (target === null || !fits(target, i.reader)) throw invalid();
       let text: string;
@@ -597,8 +598,8 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
         openedAt = { kind: 'page', pageIndex: reader.pageIndex };
       } else {
         const reader = timeOf(i.reader);
-        const cues = ctx.conversations.returnedCues(doubted.id);
-        const times = regroundTargets(checkCitations(doubted.text, ctx.conversations.toolReads(doubted.id), { kind: 'time', durationMs: reader.durationMs, cues }))
+        // The answer's stored sources, as its bubble judges them (P-19): the cues read then may be gone with a track removed since.
+        const times = regroundTargets(checkStoredTimes(doubted.text, storedTimes(last.sources), reader.durationMs))
           .flatMap((c) => (c.kind === 'time' ? [c.atMs] : []));
         if (times.length === 0) throw invalid();
         text = regroundTimeInstruction(times.map((ms) => formatClock(ms, reader.durationMs)));

@@ -1270,6 +1270,25 @@ describe('the tutor service on a recording', () => {
       expect(r.repo.message(g.tutorMessageId)).toMatchObject({ status: 'complete' });
       expect(r.prioritize).not.toHaveBeenCalled();
     });
+    it('decides what to read again from the answer\'s stored sources, as its bubble does: a track removed since (its cues swept) does not make a verified time unread', async () => {
+      const r = rig();
+      const v = timed();
+      const [track] = v.assets;
+      const t = r.repo.beginTurn({ conversationId: null, itemId: v.itemId, revisionId: v.revisionId, agent: 'claude', openedAt: { kind: 'time', ms: 0 }, user: { kind: 'question', text: '질문', sent: SENT, attached: null }, now: NOW });
+      // The answer read the first cue only: 0:03 is verified and stored, 18:20 was cited without its cue being read.
+      r.repo.addToolRead(t.tutorMessageId, { tool: 'read_transcript', outcome: 'ok', revisionId: v.revisionId, pageFrom: null, pageTo: null, msFrom: 1_000, msTo: 4_000, cueFrom: 0, cueTo: 0, trackSha256: track!.sha256, duplicatePages: 0, chars: 4, errorCode: null, ms: 1 }, NOW);
+      r.repo.finishTurn(t.tutorMessageId, { status: 'complete', text: '처음 [[t0:03]] 그리고 [[t18:20]]', stopReason: 'end_turn', errorCode: null, revisionId: v.revisionId,
+        verified: [{ kind: 'time', atMs: 3_000, startMs: 1_000, endMs: 4_000, label: '0:03' }], anchorKind: 'video' }, NOW);
+      const subtitles = new SubtitlesRepository(db);
+      subtitles.remove(v.itemId, track!.id);
+      subtitles.sweepOrphans();
+      // Positive control: the cues are gone, the stored source is not.
+      expect(subtitles.cueTextCount({ sha256: track!.sha256 })).toBe(0);
+      expect(r.repo.thread(t.conversationId).messages[1]!.sources).toMatchObject([{ atMs: 3_000, frame: false }]);
+      const g = await r.service.reground({ messageId: t.tutorMessageId, reader: TIME });
+      await r.ended();
+      expect(r.repo.message(g.userMessageId)).toMatchObject({ kind: 'reground', text: regroundTimeInstruction(['18:20']) });
+    });
     it('is refused when every cite is read or past the end', async () => {
       const r = rig();
       const v = timed();

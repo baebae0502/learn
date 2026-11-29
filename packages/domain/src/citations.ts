@@ -150,7 +150,11 @@ export function checkCitations(text: string, reads: readonly ReadSpan[], materia
   return check;
 }
 
-/** The renderer's check of a finished time answer (P-19): a cited second is verified when a stored source holds it. */
+/** The seconds a finished answer's stored time sources hold (a frame the question carried is no cite). */
+export const storedTimes = (sources: ReadonlyArray<{ atMs: number | null; frame: boolean }>): Set<number> =>
+  new Set(sources.flatMap((s) => (s.atMs !== null && !s.frame ? [s.atMs] : [])));
+
+/** The check of a finished time answer by its stored sources (P-19), main's and the renderer's: a cited second is verified when a source holds it. */
 export function checkStoredTimes(text: string, stored: ReadonlySet<number>, durationMs: number): Pick<CitationCheck, 'unverified'> {
   const unverified: UnverifiedCite[] = [];
   for (const cite of distinctCites(text)) {

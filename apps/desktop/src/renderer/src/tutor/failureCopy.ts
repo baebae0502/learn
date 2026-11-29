@@ -1,4 +1,4 @@
-import { checkCitations, checkStoredTimes, formatClock, regroundTargets, type AgentId, type BodyTextState, type CitationCheck, type ErrorCode, type MessageStatus, type ReadSpan, type SourceChip } from '@learn/domain';
+import { checkCitations, checkStoredTimes, formatClock, regroundTargets, storedTimes, type AgentId, type BodyTextState, type CitationCheck, type ErrorCode, type MessageStatus, type ReadSpan, type SourceChip } from '@learn/domain';
 import { t } from '../strings';
 
 const { failure: words } = t.tutor;
@@ -120,7 +120,7 @@ export type AnswerMaterial = { kind: 'pdf'; pageCount: number } | { kind: 'time'
 export function answerCheck(answer: { text: string; tools: readonly ReadSpan[]; sources: readonly SourceChip[] }, m: AnswerMaterial): Unverified | null {
   if (m.kind === 'pdf') return m.pageCount > 0 ? checkCitations(answer.text, answer.tools, { kind: 'pdf', pageCount: m.pageCount }) : null;
   if (m.durationMs < 1) return null;
-  return checkStoredTimes(answer.text, new Set(answer.sources.flatMap((s) => (s.atMs !== null && !s.frame ? [s.atMs] : []))), m.durationMs);
+  return checkStoredTimes(answer.text, storedTimes(answer.sources), m.durationMs);
 }
 
 /**

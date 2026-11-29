@@ -66,9 +66,9 @@ describe('shortcut sheet content (design-spec 7.4 from the registry)', () => {
     expect(height()).toBe(height('library'));
     expect(height('library') + 136).toBe(772);
     expect(height('viewer') + 136).toBe(754);
-    // It lists only the keys a video uses (the PDF's and the picture's rows are left out); ⌘F, the transcript search, opens its 리더 group
-    // (a header and a line), which leaves two pixels of the room: a later video row must make room first.
-    expect(height('video') + 136).toBe(772);
+    // It lists only the keys a video uses (the PDF's and the picture's rows are left out). Its find, panel and sidebar keys (⌘F, ⌃⌘1 / ⌃⌘2,
+    // ⌥⌘3 / ⌥⌘5) join its playback group and F with esc share a line, which leaves the room 20 px to spare (R-D13).
+    expect(height('video') + 136).toBe(754);
     // An audio's sheet loses the frame, full-screen and esc rows of the video's, so it has room to spare; a row added to it must say so here.
     expect(height('audio') + 136).toBe(714);
     for (const view of ['library', 'viewer', 'video'] as const) expect(height(view) + 136, view).toBeLessThanOrEqual(774);
@@ -79,6 +79,9 @@ describe('shortcut sheet content (design-spec 7.4 from the registry)', () => {
     expect(rows('library')).toBeUndefined();
     expect(rows('viewer')).toBeUndefined(); // a PDF's or a picture's reader
     expect(rows('video')).toEqual([
+      { label: '찾기', keys: ['⌘', 'F'], spoken: '⌘F' },
+      { label: '정보 / 튜터 보기', keys: ['⌃', '⌘', '1'], pairKeys: ['⌃', '⌘', '2'], spoken: '⌃⌘1 / ⌃⌘2' },
+      { label: '대본 / 세션 보기', keys: ['⌥', '⌘', '3'], pairKeys: ['⌥', '⌘', '5'], spoken: '⌥⌘3 / ⌥⌘5' },
       { label: '재생/일시정지', keys: ['K', '스페이스'], spoken: 'K · 스페이스', alternatives: true },
       { label: '10초 뒤로 / 앞으로', keys: ['J'], pairKeys: ['L'], spoken: 'J / L' },
       { label: '5초 뒤로 / 앞으로', keys: ['←'], pairKeys: ['→'], spoken: '← / →' },
@@ -86,29 +89,33 @@ describe('shortcut sheet content (design-spec 7.4 from the registry)', () => {
       { label: '재생 속도 느리게 / 빠르게', keys: ['⇧', ','], pairKeys: ['⇧', '.'], spoken: '⇧, / ⇧.' },
       { label: '음소거', keys: ['M'], spoken: 'M' },
       { label: '자막 켜기/끄기', keys: ['C'], spoken: 'C' },
-      { label: '전체 화면', keys: ['F'], spoken: 'F' },
-      { label: '전체 화면 끝내기', keys: ['esc'], spoken: 'esc' },
+      { label: '전체 화면 / 끝내기', keys: ['F'], pairKeys: ['esc'], spoken: 'F / esc' },
     ]);
     const titles = shortcutGroups('darwin', 'video').map((g) => g.title);
-    expect(titles).toEqual(['앱', '라이브러리', '자료', '정리', '탭', '리더', '동영상', '팔레트·대화상자']);
-    // The reader group of a video's sheet is ⌘F alone: the transcript's search (the PDF's find bar is not its).
-    expect(shortcutGroups('darwin', 'video').find((g) => g.title === '리더')!.rows).toEqual([{ label: '찾기', keys: ['⌘', 'F'], spoken: '⌘F' }]);
+    // A time reader's find and panel keys are in its own group: no 리더 group beside it.
+    expect(titles).toEqual(['앱', '라이브러리', '자료', '정리', '탭', '동영상', '팔레트·대화상자']);
   });
   it('an audio sheet names its group 오디오 and leaves out the frame steps and the full screen, keeping the rest of a video sheet', () => {
     const group = (view: 'video' | 'audio', title: string) => shortcutGroups('darwin', view).find((g) => g.title === title)?.rows.map((r) => r.label);
     // Positive control: the video sheet has the lines the audio sheet lacks.
-    expect(group('video', '동영상')).toEqual(expect.arrayContaining(['한 프레임 뒤로 / 앞으로', '전체 화면', '전체 화면 끝내기']));
+    expect(group('video', '동영상')).toEqual(expect.arrayContaining(['한 프레임 뒤로 / 앞으로', '전체 화면 / 끝내기']));
     expect(group('video', '오디오')).toBeUndefined();
     expect(group('audio', '동영상')).toBeUndefined();
-    expect(group('audio', '오디오')).toEqual(group('video', '동영상')!.filter((l) => !['한 프레임 뒤로 / 앞으로', '전체 화면', '전체 화면 끝내기'].includes(l)));
-    expect(shortcutGroups('darwin', 'audio').find((g) => g.title === '리더')!.rows).toEqual([{ label: '찾기', keys: ['⌘', 'F'], spoken: '⌘F' }]);
+    expect(group('audio', '오디오')).toEqual(group('video', '동영상')!.filter((l) => !['한 프레임 뒤로 / 앞으로', '전체 화면 / 끝내기'].includes(l)));
+    // Positive control above: the group is there; the 리더 group is not drawn beside it, its keys are in it.
+    expect(group('audio', '리더')).toBeUndefined();
+    expect(group('audio', '오디오')).toEqual(expect.arrayContaining(['찾기', '정보 / 튜터 보기', '대본 / 세션 보기']));
   });
   it('lists the keys of the reader it was opened from: a video\'s sheet leaves the PDF\'s and the picture\'s rows out, theirs leave 동영상 out', () => {
     const rows = (view: 'library' | 'viewer' | 'video') => shortcutGroups('darwin', view).flatMap((g) => g.rows.map((r) => r.spoken));
     const pdfOnly = ['⌘G', '⌘E', '⌥⌘G', '⌘R', '⌥⌘2', '⌥⌘5', '⌃⌘1', '⌘+', '⌘['];
+    // The panel modes are a time reader's too; the sidebar's two lists are the line ⌥⌘3 / ⌥⌘5, not a line that starts with ⌥⌘5.
+    const alsoTime = ['⌃⌘1'];
     for (const key of pdfOnly) expect(rows('viewer').some((r) => r.startsWith(key)), `PDF sheet: ${key}`).toBe(true);
     const video = rows('video');
-    for (const key of pdfOnly) expect(video.some((r) => r.startsWith(key)), `video sheet: ${key}`).toBe(false);
+    for (const key of pdfOnly) expect(video.some((r) => r.startsWith(key)), `video sheet: ${key}`).toBe(alsoTime.includes(key));
+    expect(video).toEqual(expect.arrayContaining(['⌃⌘1 / ⌃⌘2', '⌥⌘3 / ⌥⌘5']));
+    expect(video.some((r) => r.startsWith('⌥⌘2'))).toBe(false); // the thumbnails stay the PDF's
     expect(rows('viewer').some((r) => r.startsWith('K'))).toBe(false);
     expect(video.some((r) => r.startsWith('K'))).toBe(true);
   });

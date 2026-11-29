@@ -26,9 +26,13 @@ export const sheets = {
     find: '다음 / 이전 찾기',
     rotate: '시계 / 반시계 방향으로 회전',
     nav: '썸네일 / 목차 보기',
+    /** A video's or an audio's sidebar has the transcript and the sessions (⌥⌘3 / ⌥⌘5). */
+    timeNav: '대본 / 세션 보기',
     skip10: '10초 뒤로 / 앞으로',
     skip5: '5초 뒤로 / 앞으로',
     frame: '한 프레임 뒤로 / 앞으로',
+    /** F enters the stage and esc leaves it. */
+    stage: '전체 화면 / 끝내기',
     speed: '재생 속도 느리게 / 빠르게',
     history: '뒤로 / 앞으로',
     inspectorModes: '정보 / 튜터 보기',

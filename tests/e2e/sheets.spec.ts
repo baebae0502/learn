@@ -488,14 +488,17 @@ test('the ⌘/ sheet opened from a video reader lists the video\'s keys and not 
     const sheet = await expectWindow(s.app, 'sheet', () => runMenuCommand(s.app, 'app.shortcuts'));
     const titles = await sheet.locator('section[aria-label]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
     expect(titles).toContain('동영상');
-    // 리더 holds ⌘F alone (the transcript's search): the PDF's and the picture's other rows are not a video's.
-    expect(titles).toContain('리더');
+    // Its find, panel modes and sidebar lists are lines of 동영상 (no 리더 group: the room is 774); the PDF's other rows are not a video's.
+    expect(titles).not.toContain('리더');
     const spoken = await sheet.locator('[data-testid="shortcut-row"] .visually-hidden').evaluateAll((els) => els.map((e) => e.textContent ?? ''));
     expect(spoken.some((x) => x.includes('K'))).toBe(true);
     expect(spoken.some((x) => x.includes('⌘G') || x.includes('Ctrl+G'))).toBe(false);
     expect(spoken.some((x) => x.includes('Ctrl+F') || x.includes('⌘F'))).toBe(true);
+    // The tutor's panel and sidebar lines are usable in a video reader (M8b): ⌃⌘1 / ⌃⌘2 and ⌥⌘3 / ⌥⌘5, one line each.
+    expect(spoken.filter((x) => x.includes('1 / ') && x.includes('2')).length).toBeGreaterThan(0);
+    expect(spoken.some((x) => x.includes('3 / ') && x.includes('5'))).toBe(true);
     const { natural } = await sheetRule(s.app, sheet, await parentHeightOf(s.app));
-    // 772: two pixels of room are left; the unit pin (shortcuts.test.ts) holds the same number.
+    // 754: twenty pixels of room are left; the unit pin (shortcuts.test.ts) holds the same number.
     expect(natural).toBeLessThanOrEqual(774);
     await closeSheet(sheet, 'Escape');
   } finally {

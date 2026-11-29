@@ -103,6 +103,7 @@ const PAIRS: readonly PairSpec[] = [
   pair('video.back10', 'video.forward10', () => t.sheets.pairs.skip10),
   pair('video.back5', 'video.forward5', () => t.sheets.pairs.skip5),
   pair('video.frameBack', 'video.frameForward', () => t.sheets.pairs.frame),
+  pair('video.toggleFullScreen', 'video.exitFullScreen', () => t.sheets.pairs.stage),
   pair('video.slower', 'video.faster', () => t.sheets.pairs.speed),
   pair('nav.historyBack', 'nav.historyForward', () => t.sheets.pairs.history),
   // ⌃⌘1 / ⌃⌘2 is one line of the design-spec 7.4 table: the two modes of the reader's right panel.
@@ -110,6 +111,8 @@ const PAIRS: readonly PairSpec[] = [
   // ⌘1 is the library tab, ⌘2…⌘8 the numbered ones, ⌘9 the last: "⌘1…⌘8 / ⌘9" (the chords below are spelled by tabNumbersRow).
   { anchor: 'tab.goTo2', takes: ['nav.back', ...TAB_NUMBER_IDS] as unknown as PairSpec['takes'], label: () => t.sheets.pairs.tabNumbers, a: 'nav.back', b: 'tab.last' },
 ];
+/** A time reader's sheet: 대본 ⌥⌘3 and 세션 ⌥⌘5 share a line, where a PDF's has the thumbnails and the outline on one and the sessions on its own. */
+const TIME_NAV = pair('reader.showOutline', 'reader.showSessions', () => t.sheets.pairs.timeNav);
 const PAIR_BY_ANCHOR = new Map(PAIRS.map((p) => [p.anchor, p]));
 /** Every command a pair row stands for (its anchor included): none of them is also a row of its own. */
 const PAIR_TAKEN = new Set<CommandId>(PAIRS.flatMap((p) => p.takes));
@@ -153,6 +156,8 @@ export function shortcutGroups(platform: string, shown?: 'library' | 'viewer' | 
     rows: COMMANDS.filter((c) => groupOf(c, view) === ctx && (ctx !== 'video' || timed) && !(ctx === 'viewer' && timed && unusableInVideo(c)) && !(shown === 'audio' && (ctx === 'viewer' || ctx === 'video') && unusableInAudio(c)))
       .sort((a, b) => sheetRank(a.id) - sheetRank(b.id)) // stable: the rest keep the registry order
       .flatMap((c): ShortcutRow[] => {
+        if (timed && c.id === TIME_NAV.anchor) return [pairRow(TIME_NAV, platform, view)];
+        if (timed && TIME_NAV.takes.includes(c.id)) return [];
         const stands = PAIR_BY_ANCHOR.get(c.id);
         if (stands) return [pairRow(stands, platform, view)];
         if (PAIR_TAKEN.has(c.id) || (c.accelerator === undefined && c.key === undefined) || tagSlot(c.id) !== null || c.menu?.hidden) return [];
@@ -171,6 +176,14 @@ export function shortcutGroups(platform: string, shown?: 'library' | 'viewer' | 
     // The eight colour keys are one line, last in 정리 (spec 4.2).
     .map((g, i) => (ORDER[i] === 'organize' ? { ...g, rows: [...g.rows, colorKeysRow(platform)] } : g))
     .filter((g) => g.rows.length > 0);
+  // A time reader's sheet keeps its find, panel and sidebar keys with its playback keys, in the one group of its kind: two groups would not
+  // fit the 774 room beside the 정보 / 튜터 and 대본 / 세션 lines (R-D13).
+  const reader = groups.findIndex((g) => g.title === t.sheets.groups.viewer);
+  const playback = groups.findIndex((g) => g.title === t.sheets.groups.video || g.title === t.sheets.groups.audio);
+  if (timed && reader >= 0 && playback >= 0) {
+    groups[playback] = { ...groups[playback]!, rows: [...groups[reader]!.rows, ...groups[playback]!.rows] };
+    groups.splice(reader, 1);
+  }
   const dialogs: ShortcutGroup = {
     title: t.sheets.groups.dialogs,
     rows: DIALOG_KEYS.map((r) => ({

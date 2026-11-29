@@ -1,6 +1,7 @@
 // M8b Task 13: the right panel [정보 | 튜터] and the sidebar [대본 | 세션] beside a video and an audio (spec 6.1, 6.2): the panel stands,
 // its info mode has no 번역 section, its toggle is in the reader's toolbar, the stage hides it and gives it back as it was; ⌥⌘3 and ⌥⌘5
 // choose the sidebar's list, and ⌘F goes from the sessions list to the transcript's search. Fixtures: lecture-60s.{mp4,mp3} with .ko.srt.
+import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { expectNoSeriousA11y } from './a11y';
@@ -185,7 +186,8 @@ const toolChips = (page: Page) => page.getByTestId('tool-chip').evaluateAll((els
 /** A time reader with its subtitles (when `srt`), the consent given, the fake chosen and the tutor mode shown. */
 async function atTutor(testInfo: { outputPath(...p: string[]): string }, file: string, srt = true, script: Parameters<typeof tutorFakeScript>[1] = 'answer'): Promise<{ app: ElectronApplication; page: Page; itemId: string }> {
   const { app, page } = await launch(...dirs(testInfo), UNSET);
-  // Before any panel can start an agent ahead: the script an agent starts with is the one set then.
+  // Before any panel can start an agent ahead: the script an agent starts with is the one set then, and one agent serves the whole test
+  // (a reground asks the same agent again; a different script would need a new agent, which this helper does not make).
   await tutorFakeScript(app, script);
   let itemId: string;
   if (srt) itemId = await openTime(page, app, file);
@@ -290,9 +292,20 @@ for (const { kind, file } of KINDS) {
       await expect(none.first()).toHaveText('출처 없음');
       await hoverOver(page, none.first());
       await expectTooltipText(page, '확인되지 않은 인용 · 튜터가 가리킨 0:30 대본을 이번 답에서 읽지 않았습니다', 'cite-chip');
+      // The long reason wraps (padding 4·8, balanced) and stays inside the panel's 16 px gutters, whatever the chip's place in the column.
+      const inPanel = async () => {
+        const tip = (await page.getByRole('tooltip').boundingBox())!;
+        const panel = (await page.locator('[data-pane="inspector"]').boundingBox())!;
+        expect(tip.x, 'the box starts inside the left gutter').toBeGreaterThanOrEqual(panel.x + 16 - 1);
+        expect(tip.x + tip.width, 'the box ends inside the right gutter').toBeLessThanOrEqual(panel.x + panel.width - 16 + 1);
+        expect(tip.width).toBeLessThanOrEqual(300 + 1);
+        expect(await page.getByRole('tooltip').evaluate((el) => [getComputedStyle(el).paddingTop, getComputedStyle(el).paddingLeft, getComputedStyle(el).textWrap])).toEqual(['4px', '8px', 'balance']);
+      };
+      await inPanel();
       await page.mouse.move(5, 5);
       await hoverOver(page, none.last());
       await expectTooltipText(page, '확인되지 않은 인용 · 이 자료는 1:00까지입니다', 'cite-chip');
+      await inPanel();
       await page.mouse.move(5, 5);
       const notice = page.getByTestId('tutor-unverified');
       await expect(page.getByTestId('tutor-unverified-title')).toHaveText('인용 2개를 확인하지 못했습니다');
@@ -314,7 +327,7 @@ for (const { kind, file } of KINDS) {
   });
 }
 
-test('the answer\'s time chips and tool chips come back after a restart: the same session, the same chips', async ({}, testInfo) => {
+test('the answer\'s time chips and tool chips come back after a restart: the same session, the same chips; a chip whose anchor is gone is 판본 없음 and goes nowhere', async ({}, testInfo) => {
   const first = await atTutor(testInfo, 'lecture-60s.mp4');
   let before: string[];
   try {
@@ -324,8 +337,8 @@ test('the answer\'s time chips and tool chips come back after a restart: the sam
   } finally {
     await first.app.close();
   }
-  const { app, page } = await launch(...dirs(testInfo), UNSET);
-  try {
+  const reopen = async (): Promise<{ app: ElectronApplication; page: Page; answer: Locator }> => {
+    const { app, page } = await launch(...dirs(testInfo), UNSET);
     await page.locator('[data-testid="tab"][data-item-id="library"]').click();
     await openItem(page, 'lecture-60s');
     await videoReady(page);
@@ -334,8 +347,107 @@ test('the answer\'s time chips and tool chips come back after a restart: the sam
     await page.getByTestId('session-row').first().click();
     const answer = page.getByTestId('tutor-answer').last();
     await expect(answer).toHaveAttribute('data-status', 'complete');
-    await expect.poll(() => chipsOf(answer)).toEqual(['go:0:00', 'go:0:04']);
-    expect(await toolChips(page)).toEqual(before);
+    return { app, page, answer };
+  };
+  const same = await reopen();
+  try {
+    await expect.poll(() => chipsOf(same.answer)).toEqual(['go:0:00', 'go:0:04']);
+    expect(await toolChips(same.page)).toEqual(before);
+  } finally {
+    await same.app.close();
+  }
+
+  // The 0:04 source loses its anchor (its revision cannot be found): the chip is a disabled link with its reason, and a press goes nowhere.
+  const db = new DatabaseSync(path.join(testInfo.outputPath('library'), 'library.sqlite'));
+  try {
+    expect(db.prepare('UPDATE message_sources SET anchor_id = NULL WHERE at_ms = 4000').run().changes).toBeGreaterThan(0);
+  } finally {
+    db.close();
+  }
+  const { app, page, answer } = await reopen();
+  try {
+    await expect.poll(() => chipsOf(answer)).toEqual(['go:0:00', 'lost:0:04']);
+    const lost = answer.locator('[data-cite="lost"]');
+    await expect(lost).toHaveAttribute('aria-disabled', 'true');
+    await expect(lost).toHaveAccessibleName('0:04');
+    // By keyboard (the ring shows for it only): from the log, Tab goes on through the tool chips and the chips to this one.
+    await page.getByTestId('tutor-log').focus();
+    for (let k = 0; k < 15 && !(await lost.evaluate((el) => el === document.activeElement)); k += 1) await page.keyboard.press('Tab');
+    await expect(lost).toBeFocused();
+    await expectTooltipText(page, '이 시간이 있던 판본을 찾을 수 없습니다', 'cite-chip');
+    // The focus ring is drawn at full strength: only the label is dimmed.
+    const style = await lost.evaluate((el) => ({ opacity: getComputedStyle(el).opacity, outline: getComputedStyle(el).outlineStyle, width: getComputedStyle(el).outlineWidth, label: getComputedStyle(el.querySelector('.cite-label')!).opacity }));
+    expect(style).toEqual({ opacity: '1', outline: 'solid', width: expect.stringMatching(/^[1-9]/), label: '0.45' });
+    await lost.click({ force: true });
+    await page.waitForTimeout(300);
+    expect((await videoState(page))!.timeMs).toBeLessThan(1_000);
+    await expectNoSeriousA11y(page, 'a time chip whose revision is gone');
+  } finally {
+    await app.close();
+  }
+});
+
+for (const { kind, file } of KINDS) {
+  test(`${kind}: time chips by keyboard — Tab reaches the chip, its ring is drawn, ↩ follows it (paused stays paused), and a 출처 없음 chip is reached too`, async ({}, testInfo) => {
+    const { app, page } = await atTutor(testInfo, file, true, 'unverified');
+    try {
+      const answer = await ask(page, '세포막은 무엇인가요?');
+      await expect.poll(() => chipsOf(answer)).toEqual(['go:0:00', 'go:0:04', 'none:0:30', 'none:99:59']);
+      const ring = (loc: Locator) => loc.evaluate((el) => getComputedStyle(el).outlineStyle !== 'none' && parseFloat(getComputedStyle(el).outlineWidth) >= 2);
+      // From the log (one Tab stop), Tab goes through the chips in reading order.
+      await page.getByTestId('tutor-log').focus();
+      const seen: string[] = [];
+      for (let k = 0; k < 12 && seen.length < 4; k += 1) {
+        await page.keyboard.press('Tab');
+        const at = await page.evaluate(() => (document.activeElement?.getAttribute('data-testid') === 'cite-chip' ? `${document.activeElement.getAttribute('data-cite')}:${document.activeElement.getAttribute('data-time')}` : ''));
+        if (at !== '') seen.push(at);
+      }
+      expect(seen).toEqual(['go:0:00', 'go:0:04', 'none:0:30', 'none:99:59']);
+      // Back to the second chip: its ring, then ↩.
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press('Shift+Tab');
+      const second = answer.locator('[data-testid="cite-chip"][data-time="0:04"]');
+      await expect(second).toBeFocused();
+      expect(await ring(second)).toBe(true);
+      expect((await videoState(page))!.paused).toBe(true);
+      await page.keyboard.press('Enter');
+      await expect.poll(async () => (await videoState(page))!.timeMs).toBeGreaterThanOrEqual(3_900);
+      expect((await videoState(page))!.timeMs).toBeLessThan(4_500);
+      expect((await videoState(page))!.paused).toBe(true);
+      // A 출처 없음 chip has the ring too, and ↩ on it does nothing.
+      const none = answer.locator('[data-cite="none"]').first();
+      await page.keyboard.press('Tab');
+      await expect(none).toBeFocused();
+      expect(await ring(none)).toBe(true);
+      await page.keyboard.press('Enter');
+      await page.waitForTimeout(300);
+      expect((await videoState(page))!.timeMs).toBeLessThan(4_500);
+    } finally {
+      await app.close();
+    }
+  });
+}
+
+test('a list the user opens under the last question is brought into view; the log keeps its bottom only while an answer arrives (positive control: three answers leave it at the bottom)', async ({}, testInfo) => {
+  const { app, page } = await atTutor(testInfo, 'lecture-60s.mp4');
+  try {
+    for (const q of ['첫 질문', '둘째 질문', '셋째 질문']) await ask(page, q);
+    const log = page.getByTestId('tutor-log');
+    const near = () => log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+    // Control: the log overflows and was held at its bottom while the answers came.
+    expect(await log.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+    await expect.poll(near).toBeLessThanOrEqual(24);
+    const toggle = page.getByTestId('sent-scope').last();
+    await toggle.click();
+    const list = page.getByTestId('sent-scope-list').last();
+    await expect(list).toContainText('읽은 대본');
+    const inside = async (loc: Locator) => {
+      const [box, area] = [(await loc.boundingBox())!, (await log.boundingBox())!];
+      return box.y >= area.y - 1 && box.y + box.height <= area.y + area.height + 1;
+    };
+    await expect.poll(() => inside(list)).toBe(true);
+    await expect.poll(() => inside(toggle)).toBe(true);
+    await expect(list.getByText('0:00–0:30')).toBeVisible();
   } finally {
     await app.close();
   }

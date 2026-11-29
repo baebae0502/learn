@@ -459,6 +459,40 @@ test('a list the user opens under the last question is brought into view; the lo
   }
 });
 
+test('a log at its bottom stays there when the window is resized outside a stream, and one scrolled up keeps its place (positive control first)', async ({}, testInfo) => {
+  const { app, page } = await atTutor(testInfo, 'lecture-60s.mp4');
+  try {
+    for (const q of ['첫 질문', '둘째 질문', '셋째 질문']) await ask(page, q);
+    const log = page.getByTestId('tutor-log');
+    const near = () => log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+    const height = () => log.evaluate((el) => el.clientHeight);
+    const resizeBy = async (delta: number) => {
+      const before = await height();
+      await (await mainWindow(app)).evaluate((w, d) => w.setContentSize(w.getContentSize()[0]!, w.getContentSize()[1]! + d), delta);
+      await expect.poll(height, { message: 'the log took its new height' }).not.toBe(before);
+    };
+    expect(await log.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+    await expect.poll(near).toBeLessThanOrEqual(24);
+    // At the bottom: a shorter window keeps the bottom in view (no answer is arriving, no list is open).
+    await resizeBy(-150);
+    await expect.poll(near).toBeLessThanOrEqual(24);
+    // Scrolled up: a taller window leaves the place alone — the control above shows the pin acts, so this "not moved" is the rule's own.
+    await log.evaluate((el) => void (el.scrollTop = 0));
+    await expect.poll(() => log.evaluate((el) => el.scrollTop)).toBe(0);
+    await expect.poll(near).toBeGreaterThan(24);
+    await resizeBy(150);
+    expect(await log.evaluate((el) => el.scrollTop)).toBe(0);
+    await expect.poll(near).toBeGreaterThan(24);
+    // Back at the bottom by the user's own scroll, it follows the next resize again.
+    await log.evaluate((el) => void (el.scrollTop = el.scrollHeight));
+    await expect.poll(near).toBeLessThanOrEqual(24);
+    await resizeBy(-150);
+    await expect.poll(near).toBeLessThanOrEqual(24);
+  } finally {
+    await app.close();
+  }
+});
+
 test('a video without subtitles: the line over the session and its own empty-session words, asking still goes (the tutor says it could not read the transcript)', async ({}, testInfo) => {
   const { app, page, itemId } = await atTutor(testInfo, 'sample-h264-aac.mp4', false);
   try {

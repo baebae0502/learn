@@ -133,6 +133,15 @@ export function Conversation({ conversationId, visible }: { conversationId: stri
   const noticeRef = useRef(false);
   noticeRef.current = notice !== null;
   const endSettling = useRef(false);
+  // The end-settle window closes two frames after the column last changed size: each change while it is open starts the count again.
+  const settleFrame = useRef(0);
+  const armSettle = useCallback(() => {
+    cancelAnimationFrame(settleFrame.current);
+    settleFrame.current = requestAnimationFrame(() => {
+      settleFrame.current = requestAnimationFrame(() => void (endSettling.current = false));
+    });
+  }, []);
+  useEffect(() => () => cancelAnimationFrame(settleFrame.current), []);
   const wasStreaming = useRef(streaming);
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
@@ -199,15 +208,18 @@ export function Conversation({ conversationId, visible }: { conversationId: stri
     const el = logRef.current;
     const content = contentRef.current;
     if (!el || !content) return;
-    const watch = new ResizeObserver(() => {
+    const watch = new ResizeObserver((entries) => {
       if (!visibleRef.current) return;
+      if (endSettling.current) armSettle();
+      // The log's own box changed (a panel or window width or height change): what sat at the bottom stays there, a stream or not.
+      const resized = entries.some((entry) => entry.target === el);
       const grew = el.scrollHeight > lastHeight.current;
       lastHeight.current = el.scrollHeight;
       following.current = nextFollow(following.current, 'append');
-      // Only while an answer arrives (for the frames its end settles in, and while a failure's notice stands at the end: its command
-      // arrives after it): a list the user opens grows the column too, and keeping the
-      // bottom then would push the list and its toggle out of view.
-      if (following.current && (streamingRef.current || endSettling.current || noticeRef.current)) toBottom();
+      // While an answer arrives (for the frames its end settles in, and while a failure's notice stands at the end: its command
+      // arrives after it), and when the log itself was resized: a list the user opens grows the column's content only, and keeping the
+      // bottom then would push the list and its toggle out of view (it holds the follow as it opens).
+      if (following.current && (streamingRef.current || endSettling.current || noticeRef.current || resized)) toBottom();
       // What the answer wrote below, not a list opened above, is unread.
       else if (grew && streamingRef.current) unread.current = true;
       // Not flushed: the observer runs after layout and before paint, and a commit forced inside it resizes what it watches (the
@@ -218,7 +230,7 @@ export function Conversation({ conversationId, visible }: { conversationId: stri
     watch.observe(el);
     watch.observe(content);
     return () => watch.disconnect();
-  }, [loaded, toBottom, settle]);
+  }, [loaded, toBottom, settle, armSettle]);
 
   // Another session, or a new question asked: the column starts at its bottom, following.
   const questions = thread?.messages.filter((m) => m.role === 'user').length ?? 0;
@@ -248,10 +260,10 @@ export function Conversation({ conversationId, visible }: { conversationId: stri
     if (wasStreaming.current && !streaming) {
       endSettling.current = true;
       if (following.current && visibleRef.current) toBottom();
-      requestAnimationFrame(() => requestAnimationFrame(() => void (endSettling.current = false)));
+      armSettle();
     }
     wasStreaming.current = streaming;
-  }, [streaming, toBottom]);
+  }, [streaming, toBottom, armSettle]);
   // The name's row takes its height from the top of the log: the log scrolls by that much too, so the text in view stays where it was.
   useLayoutEffect(() => {
     const el = logRef.current;

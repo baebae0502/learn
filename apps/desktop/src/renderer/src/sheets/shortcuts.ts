@@ -176,12 +176,16 @@ export function shortcutGroups(platform: string, shown?: 'library' | 'viewer' | 
     // The eight colour keys are one line, last in 정리 (spec 4.2).
     .map((g, i) => (ORDER[i] === 'organize' ? { ...g, rows: [...g.rows, colorKeysRow(platform)] } : g))
     .filter((g) => g.rows.length > 0);
-  // A time reader's sheet keeps its find, panel and sidebar keys with its playback keys, in the one group of its kind: two groups would not
-  // fit the 774 room beside the 정보 / 튜터 and 대본 / 세션 lines (R-D13).
+  // A time reader's sheet has no 리더 group (design-spec 7.4): the panel modes and the sidebar's lists stand in 앱 after ⌃⌘S, where 7.4 has
+  // them, and ⌘F ends its own group after the playback keys (R-D13: video 772, audio 743 within the 774 room).
   const reader = groups.findIndex((g) => g.title === t.sheets.groups.viewer);
   const playback = groups.findIndex((g) => g.title === t.sheets.groups.video || g.title === t.sheets.groups.audio);
-  if (timed && reader >= 0 && playback >= 0) {
-    groups[playback] = { ...groups[playback]!, rows: [...groups[reader]!.rows, ...groups[playback]!.rows] };
+  const app = groups.findIndex((g) => g.title === t.sheets.groups.app);
+  if (timed && reader >= 0 && playback >= 0 && app >= 0) {
+    const panelLines = new Set<string>([t.sheets.pairs.inspectorModes, t.sheets.pairs.timeNav]);
+    const moved = groups[reader]!.rows.filter((r) => panelLines.has(r.label));
+    groups[playback] = { ...groups[playback]!, rows: [...groups[playback]!.rows, ...groups[reader]!.rows.filter((r) => !panelLines.has(r.label))] };
+    groups[app] = { ...groups[app]!, rows: [...groups[app]!.rows.slice(0, SHEET_ORDER.length), ...moved, ...groups[app]!.rows.slice(SHEET_ORDER.length)] };
     groups.splice(reader, 1);
   }
   const dialogs: ShortcutGroup = {

@@ -1013,8 +1013,15 @@ test('the video reader by keyboard: F6 to the stage, Tab through the controls in
 
     // F6: sidebar, then the stage. Tab: the scrubber, the controls in their order (the speed button is the fifth stop), and on past
     // them into the transcript's search field, its switch and the list.
-    // The panes in turn: the sidebar (its segment first), the stage, and since M8b the right panel.
-    for (let i = 0; i < 4 && (await focusedTestId(page)) !== 'video-stage'; i++) await page.keyboard.press('F6');
+    // The panes in turn, from the window's start: the right panel (since M8b), the sidebar (its segment first), the stage, the panel again.
+    const panes: Array<string | null> = [];
+    for (let i = 0; i < 4; i++) {
+      await page.keyboard.press('F6');
+      panes.push(await focusedTestId(page));
+    }
+    expect(panes).toEqual(['inspector-mode-info', 'reader-nav-transcript', 'video-stage', 'inspector-mode-info']);
+    await page.keyboard.press('F6');
+    await page.keyboard.press('F6');
     expect(await focusedTestId(page)).toBe('video-stage');
     const order: string[] = [];
     for (let i = 0; i < 30; i++) {

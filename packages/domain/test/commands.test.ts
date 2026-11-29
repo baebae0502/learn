@@ -1177,4 +1177,12 @@ describe('the tutor beside a time reader (M8b spec 6.1, 12)', () => {
       expect(paletteLabel(outline, platform, { view: 'viewer', videoOpen: true }), platform).toBe('대본 보기');
     }
   });
+  it('⌃⌘1 / ⌃⌘2 are off on the video stage, which hides the panel, and back once it ends; the toggle and the lists keep their rules', () => {
+    for (const id of ['view.inspectorInfo', 'view.inspectorTutor'] as const) {
+      expect(isCommandAvailable(id, { ...VIDEO, videoStage: false }), `${id} off the stage`).toBe(true);
+      expect(isCommandAvailable(id, { ...VIDEO, videoStage: true }), `${id} on the stage`).toBe(false);
+      expect(isCommandAvailable(id, { ...VIEWER, pdfOpen: true }), `${id} pdf`).toBe(true);
+    }
+    expect(isCommandAvailable('reader.showSessions', { ...VIDEO, videoStage: true })).toBe(true);
+  });
 });

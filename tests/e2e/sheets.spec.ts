@@ -488,7 +488,7 @@ test('the ⌘/ sheet opened from a video reader lists the video\'s keys and not 
     const sheet = await expectWindow(s.app, 'sheet', () => runMenuCommand(s.app, 'app.shortcuts'));
     const titles = await sheet.locator('section[aria-label]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
     expect(titles).toContain('동영상');
-    // Its find, panel modes and sidebar lists are lines of 동영상 (no 리더 group: the room is 774); the PDF's other rows are not a video's.
+    // No 리더 group: ⌘F ends 동영상 and the panel modes and sidebar lists are lines of 앱 (design-spec 7.4); the PDF's other rows are not a video's.
     expect(titles).not.toContain('리더');
     const spoken = await sheet.locator('[data-testid="shortcut-row"] .visually-hidden').evaluateAll((els) => els.map((e) => e.textContent ?? ''));
     expect(spoken.some((x) => x.includes('K'))).toBe(true);
@@ -498,7 +498,7 @@ test('the ⌘/ sheet opened from a video reader lists the video\'s keys and not 
     expect(spoken.filter((x) => x.includes('1 / ') && x.includes('2')).length).toBeGreaterThan(0);
     expect(spoken.some((x) => x.includes('3 / ') && x.includes('5'))).toBe(true);
     const { natural } = await sheetRule(s.app, sheet, await parentHeightOf(s.app));
-    // 754: twenty pixels of room are left; the unit pin (shortcuts.test.ts) holds the same number.
+    // 772: two pixels of room are left; the unit pin (shortcuts.test.ts) holds the same number.
     expect(natural).toBeLessThanOrEqual(774);
     await closeSheet(sheet, 'Escape');
   } finally {

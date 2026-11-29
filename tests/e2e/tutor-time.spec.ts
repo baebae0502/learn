@@ -3,7 +3,7 @@
 // choose the sidebar's list, and ⌘F goes from the sessions list to the transcript's search. Fixtures: lecture-60s.{mp4,mp3} with .ko.srt.
 import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import { FIXTURES, importPaths, launch, mainWindow, openItem, runMenuCommand, videoReady } from './helpers';
+import { FIXTURES, importPaths, launch, mainWindow, menuItemEnabled, openItem, runMenuCommand, videoReady } from './helpers';
 
 const KINDS = [
   { kind: 'video', file: 'lecture-60s.mp4' },
@@ -113,12 +113,18 @@ test('the stage hides the right panel and gives it back as it was: shown comes b
     await openTime(page, app, 'lecture-60s.mp4');
     await expect.poll(() => shell(page, 'data-inspector')).toBe('shown');
     await expect(page.getByTestId('inspector-panel')).toBeVisible();
+    // Positive control: the mode keys are on off the stage; the stage hides the panel, so they are off there and back after it.
+    await expect.poll(() => menuItemEnabled(app, 'view.inspectorInfo')).toBe(true);
+    await expect.poll(() => menuItemEnabled(app, 'view.inspectorTutor')).toBe(true);
     await page.keyboard.press('f');
     await expect(page.locator('html')).toHaveAttribute('data-video-stage', '');
     await expect.poll(() => shell(page, 'data-inspector')).toBe('hidden');
+    await expect.poll(() => menuItemEnabled(app, 'view.inspectorInfo')).toBe(false);
+    await expect.poll(() => menuItemEnabled(app, 'view.inspectorTutor')).toBe(false);
     await page.keyboard.press('Escape');
     await expect(page.locator('html')).not.toHaveAttribute('data-video-stage');
     await expect.poll(() => shell(page, 'data-inspector')).toBe('shown');
+    await expect.poll(() => menuItemEnabled(app, 'view.inspectorInfo')).toBe(true);
     await expect(page.getByTestId('inspector-panel')).toBeVisible();
 
     // Folded before the stage, folded after it (the stage did not store its fold).

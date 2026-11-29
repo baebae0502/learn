@@ -1056,8 +1056,9 @@ const RULES: Partial<Record<CommandId, Rule>> = {
   'library.findEverywhere': (c) => c.searchActive && c.scope !== 'all',
   // An empty library has no panel (design-spec 2.4).
   'view.toggleInspector': (c) => (c.view === 'viewer' ? tutorMaterial(c) : c.libraryCount > 0),
-  'view.inspectorInfo': tutorMaterial,
-  'view.inspectorTutor': tutorMaterial,
+  // The video stage hides the panel, so choosing its mode would show nothing (⌘F is off there for the same reason).
+  'view.inspectorInfo': (c) => tutorMaterial(c) && c.videoStage !== true,
+  'view.inspectorTutor': (c) => tutorMaterial(c) && c.videoStage !== true,
   'tutor.chooseAgent': (c) => c.tutorConsented === true && tutorMaterial(c),
   'tutor.newSession': (c) => c.inspectorMode === 'tutor' && c.tutorHasMessages === true,
   'tutor.stop': (c) => c.tutorStreaming === true,

@@ -253,7 +253,7 @@ test('the ⌘/ sheet from an audio names its group 오디오 and has no frame or
     const audio = await labels('오디오');
     expect(audio.titles).toContain('오디오');
     expect(audio.titles).not.toContain('동영상');
-    expect(audio.rows).toEqual(expect.arrayContaining(['찾기', '정보 / 튜터 보기', '대본 / 세션 보기', '재생/일시정지', '자막 켜기/끄기']));
+    expect(audio.rows).toEqual(expect.arrayContaining(['재생/일시정지', '자막 켜기/끄기', '찾기']));
     expect(audio.rows.filter((r) => /프레임|전체 화면/.test(r))).toEqual([]);
   } finally {
     await app.close();

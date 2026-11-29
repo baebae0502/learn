@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { FileX, Image, Lock, Trash2, VideoOff, VolumeOff } from 'lucide-react';
 import { acceleratorLabel, commandById, commandLabel, type ReaderNav, type VideoNav } from '@learn/domain';
 import { saveSetting } from '../../data/saveSetting';
@@ -44,6 +45,11 @@ export function ReaderSidebar({ video = false }: { video?: boolean }) {
   const outline = commandById('reader.showOutline');
   const sessions = commandById('reader.showSessions');
   const empty = noPages ? EMPTY[noPages] : null;
+  // A ⌘F that asked for the transcript's field while the sidebar shows only a notice has no pane to answer it: the request ends here, so it
+  // does not fire at a later mount.
+  useEffect(() => {
+    if (empty !== null) useVideo.getState().patch({ transcriptFocus: false });
+  }, [empty]);
   // Without pages there is nothing to choose between: the message alone (reader-pdf.html ?state=locked|trashed). While the
   // document opens the segment stays, disabled (?state=loading).
   if (empty) {

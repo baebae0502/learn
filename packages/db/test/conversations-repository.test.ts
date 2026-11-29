@@ -460,6 +460,17 @@ describe('ConversationsRepository: time records', () => {
     expect(count(db, 'SELECT COUNT(*) FROM conversations')).toBe(2);
   });
 
+  it('a frame is no selection: its question\'s tool chips say withSelection false, live and as stored; a span is the positive control for both', () => {
+    const db = freshDb(); const repo = new ConversationsRepository(db);
+    const pdf = seedItem(db); const video = seedItem(db, { type: 'video' });
+    const read = () => tool({ tool: 'get_context', pageFrom: null, pageTo: null });
+    const span = begin(repo, pdf, { user: { kind: 'question', text: 'q', sent: { ...SENT, selection: 1 }, attached: { kind: 'span', anchor: spanAnchor(pdf.revisionId), quote: 'q', label: '42쪽' } } });
+    expect(repo.addToolRead(span.tutorMessageId, read(), NOW).withSelection).toBe(true);
+    expect(repo.thread(span.conversationId).messages[1]!.tools.map((c) => c.withSelection)).toEqual([true]);
+    const framed = begin(repo, video, { openedAt: { kind: 'time', ms: 12_000 }, user: { kind: 'question', text: '이 화면?', sent: SENT, attached: frame() } });
+    expect(repo.addToolRead(framed.tutorMessageId, read(), NOW).withSelection).toBe(false);
+    expect(repo.thread(framed.conversationId).messages[1]!.tools.map((c) => c.withSelection)).toEqual([false]);
+  });
   it('attaches a frame: a video anchor with the decoded size, a source at its time and the image row, read back by attachedOf and messageImage', () => {
     const db = freshDb(); const s = seedItem(db, { type: 'video' }); const repo = new ConversationsRepository(db);
     const t = begin(repo, s, { openedAt: { kind: 'time', ms: 12_000 }, user: { kind: 'question', text: '이 화면?', sent: SENT, attached: frame() } });

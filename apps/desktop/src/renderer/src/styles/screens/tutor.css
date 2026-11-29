@@ -466,6 +466,7 @@
     flex-direction: column;
     align-items: flex-start;
     gap: var(--space-6);
+    margin-bottom: var(--space-8); /* with the bubble's gap: the time chip stays the picture's caption, 16 over the question (mockup .bubble-frame-wrap) */
   }
   .tutor-bubble-frame .picture {
     width: 160px; /* local: spec 9.8 — at most 160 × 90 */
@@ -732,6 +733,9 @@
     margin: 0;
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+  .tutor-scope-list dd .unsent {
+    color: var(--text-secondary);
   }
   .tutor-scope-list dd.agent {
     display: flex;

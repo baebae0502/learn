@@ -378,7 +378,7 @@ export class ConversationsRepository {
       this.db.prepare(`INSERT INTO tool_reads (message_id, seq, tool, outcome, revision_id, page_from, page_to, ms_from, ms_to, cue_from, cue_to, track_sha256, duplicate_pages, chars, error_code, ms, created_at)
                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(id, seq, r.tool, r.outcome, r.revisionId, r.pageFrom, r.pageTo, r.msFrom, r.msTo, r.cueFrom, r.cueTo, r.trackSha256, r.duplicatePages, r.chars, r.errorCode, r.ms, at);
-      const withSelection = this.db.prepare(`SELECT EXISTS (SELECT 1 FROM messages u JOIN message_sources s ON s.message_id = u.id AND s.role = 'attached'
+      const withSelection = this.db.prepare(`SELECT EXISTS (SELECT 1 FROM messages u JOIN message_sources s ON s.message_id = u.id AND s.role = 'attached' AND s.at_ms IS NULL
                                                            WHERE u.conversation_id = ? AND u.seq = ? AND u.role = 'user')`).pluck().get(row.conversation_id, row.seq - 1) === 1;
       return toToolChip({ tool: r.tool, outcome: r.outcome, page_from: r.pageFrom, page_to: r.pageTo, ms_from: r.msFrom, ms_to: r.msTo }, withSelection);
     })();
@@ -446,7 +446,7 @@ export class ConversationsRepository {
       else tools.set(t.message_id, [t]);
     }
     const chip = (s: SourceRow): SourceChip => ({ pageIndex: s.page_index, atMs: s.at_ms, startMs: s.role === 'cited' ? s.start_ms : null, frame: s.role === 'attached' && s.at_ms !== null, label: s.label, anchorId: s.anchor_id, revisionId: s.revision_id, quote: s.quote_snapshot });
-    const attachedBySeq = new Map(rows.map((m) => [m.seq, (sources.get(m.id) ?? []).some((s) => s.role === 'attached')] as const));
+    const attachedBySeq = new Map(rows.map((m) => [m.seq, (sources.get(m.id) ?? []).some((s) => s.role === 'attached' && s.at_ms === null)] as const));
     const messages = rows.map((m): MessageView => {
       const own = sources.get(m.id) ?? [];
       const attached = own.find((s) => s.role === 'attached');

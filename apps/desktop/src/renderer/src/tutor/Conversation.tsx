@@ -14,7 +14,7 @@ import { TutorBubble, UserBubble, type CiteTarget } from './Bubble';
 import { materialOf } from './Bubble';
 import { answerCheck, knownPageCount, regroundBubble } from './failureCopy';
 import { useDurationMs, useItemKind } from './material';
-import { nearBottom, nextFollow } from './follow';
+import { FOLLOW_SLACK, nearBottom, nextFollow } from './follow';
 import { createLogFocus } from './logFocus';
 import { HOLD_FOLLOW } from './SentScope';
 import { SessionHead, StickyName } from './SessionHead';
@@ -127,6 +127,10 @@ export function Conversation({ conversationId, visible }: { conversationId: stri
   const unread = useRef(false);
   const lastTop = useRef(0);
   const lastHeight = useRef(0);
+  // The log's geometry as the last callback or scroll saw it: a resize is judged by where the log stood before it, not by the follow latch.
+  // A list the user opened holds the bottom off until the next question or answer: the sticky name row it brings in resizes the log too.
+  const listHeld = useRef(false);
+  const geometry = useRef({ client: 0, height: 0, top: 0 });
   const streamingRef = useRef(streaming);
   streamingRef.current = streaming;
   // The answer ended: what its end adds (the foot, a notice, the sources) is part of it, so the bottom is kept for the two frames it takes.
@@ -181,7 +185,10 @@ export function Conversation({ conversationId, visible }: { conversationId: stri
   useEffect(() => {
     const el = logRef.current;
     if (!el) return;
-    const hold = () => void (following.current = nextFollow(following.current, 'scrolled-up'));
+    const hold = () => {
+      following.current = nextFollow(following.current, 'scrolled-up');
+      listHeld.current = true;
+    };
     el.addEventListener(HOLD_FOLLOW, hold);
     return () => el.removeEventListener(HOLD_FOLLOW, hold);
   }, [thread !== null]);
@@ -190,6 +197,7 @@ export function Conversation({ conversationId, visible }: { conversationId: stri
     if (!el) return;
     el.scrollTop = el.scrollHeight;
     lastTop.current = el.scrollTop;
+    geometry.current = { client: el.clientHeight, height: el.scrollHeight, top: el.scrollTop };
   }, []);
   const onScroll = () => {
     const el = logRef.current;
@@ -199,6 +207,7 @@ export function Conversation({ conversationId, visible }: { conversationId: stri
       unread.current = false;
     } else if (el.scrollTop < lastTop.current) following.current = nextFollow(following.current, 'scrolled-up');
     lastTop.current = el.scrollTop;
+    geometry.current = { client: el.clientHeight, height: el.scrollHeight, top: el.scrollTop };
     settle(true);
   };
 
@@ -211,15 +220,18 @@ export function Conversation({ conversationId, visible }: { conversationId: stri
     const watch = new ResizeObserver((entries) => {
       if (!visibleRef.current) return;
       if (endSettling.current) armSettle();
-      // The log's own box changed (a panel or window width or height change): what sat at the bottom stays there, a stream or not.
-      const resized = entries.some((entry) => entry.target === el);
+      // The log's own box changed (a panel or window width or height change) while it stood at its bottom (judged by the geometry before the
+      // resize: a stale scroll event may have cleared the follow latch): it stays there, a stream or not.
+      const before = geometry.current;
+      const resized = entries.some((entry) => entry.target === el) && !listHeld.current && before.height - before.top - before.client <= FOLLOW_SLACK;
+      geometry.current = { client: el.clientHeight, height: el.scrollHeight, top: el.scrollTop };
       const grew = el.scrollHeight > lastHeight.current;
       lastHeight.current = el.scrollHeight;
       following.current = nextFollow(following.current, 'append');
       // While an answer arrives (for the frames its end settles in, and while a failure's notice stands at the end: its command
       // arrives after it), and when the log itself was resized: a list the user opens grows the column's content only, and keeping the
       // bottom then would push the list and its toggle out of view (it holds the follow as it opens).
-      if (following.current && (streamingRef.current || endSettling.current || noticeRef.current || resized)) toBottom();
+      if (resized || (following.current && (streamingRef.current || endSettling.current || noticeRef.current))) toBottom();
       // What the answer wrote below, not a list opened above, is unread.
       else if (grew && streamingRef.current) unread.current = true;
       // Not flushed: the observer runs after layout and before paint, and a commit forced inside it resizes what it watches (the
@@ -236,6 +248,7 @@ export function Conversation({ conversationId, visible }: { conversationId: stri
   const questions = thread?.messages.filter((m) => m.role === 'user').length ?? 0;
   useLayoutEffect(() => {
     following.current = true;
+    listHeld.current = false;
     unread.current = false;
     if (visibleRef.current) toBottom();
     settle();
@@ -255,7 +268,10 @@ export function Conversation({ conversationId, visible }: { conversationId: stri
     if (following.current) toBottom();
     settle();
   }, [visible, toBottom, settle]);
-  useEffect(settle, [streaming, settle]);
+  useEffect(() => {
+    if (streaming) listHeld.current = false;
+    settle();
+  }, [streaming, settle]);
   useLayoutEffect(() => {
     if (wasStreaming.current && !streaming) {
       endSettling.current = true;

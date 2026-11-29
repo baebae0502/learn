@@ -85,7 +85,12 @@ export function SentScope({ question, answer, itemTitle, agent, kind, durationMs
           <dd>
             <div>{question.kind === 'reground' ? scope.reground : scope.question}</div>
             {question.attached?.pageIndex != null && <div>{scope.selectionAt(question.attached.pageIndex + 1)}</div>}
-            {question.attached?.frame === true && <div data-testid="sent-scope-frame">{question.sent?.frame === 'unsupported' ? t.tutor.frame.unsent(question.attached.label) : t.tutor.frame.sent(question.attached.label)}</div>}
+            {question.attached?.frame === true && (
+              <div data-testid="sent-scope-frame">
+                {t.tutor.frame.sent(question.attached.label)}
+                {question.sent?.frame === 'unsupported' && <span className="unsent">{t.tutor.frame.unsentTail}</span>}
+              </div>
+            )}
             {replayed > 0 && <div>{scope.replayed(replayed)}</div>}
           </dd>
           <dt>{scope.open}</dt>

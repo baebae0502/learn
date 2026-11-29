@@ -18,7 +18,7 @@ describe('frameSize (spec 9.2: the long side cut to 1280, never enlarged, the ra
 
 const MIB = 1_048_576;
 const bytesOf = (n: number): Blob => new Blob([new Uint8Array(n).fill(7)], { type: 'image/jpeg' });
-const video = (over: Partial<{ currentTime: number; videoWidth: number; videoHeight: number }> = {}) => ({ currentTime: 12.3456, videoWidth: 1920, videoHeight: 1080, ...over }) as HTMLVideoElement;
+const video = (over: Partial<{ currentTime: number; videoWidth: number; videoHeight: number; readyState: number }> = {}) => ({ currentTime: 12.3456, videoWidth: 1920, videoHeight: 1080, readyState: 4, ...over }) as HTMLVideoElement;
 
 /** A canvas whose toBlob answers by quality, and remembers what it was asked. */
 function fakeCanvas(sizes: Record<number, number | 'taint' | 'null'>) {
@@ -74,6 +74,12 @@ describe('captureFrame (spec 9.2)', () => {
   });
   it('throws while the video has no decoded picture yet', async () => {
     await expect(captureFrame(video({ videoWidth: 0, videoHeight: 0 }), 60_000, () => fakeCanvas({ 0.85: 10 }).canvas)).rejects.toThrow();
+  });
+  it('throws while the size is known but no frame is decoded yet (readyState below 2), and draws at 2', async () => {
+    await expect(captureFrame(video({ readyState: 1 }), 60_000, () => fakeCanvas({ 0.85: 10 }).canvas)).rejects.toThrow();
+    const f = fakeCanvas({ 0.85: 10 });
+    await captureFrame(video({ readyState: 2 }), 60_000, () => f.canvas);
+    expect(f.asked).toEqual([0.85]);
   });
   it('reads an hour-long recording\'s clock in its own form', async () => {
     const f = fakeCanvas({ 0.85: 10 });

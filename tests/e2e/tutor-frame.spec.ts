@@ -109,6 +109,17 @@ async function showsPicture(img: ReturnType<Page['getByTestId']>): Promise<{ wid
   });
 }
 
+/** The open tooltip lies inside the right panel, 4 px in from each edge (once its position has settled). */
+async function insidePanel(page: Page): Promise<void> {
+  await expect
+    .poll(async () => {
+      const tip = (await page.getByRole('tooltip').boundingBox())!;
+      const panel = (await page.locator('[data-pane="inspector"]').boundingBox())!;
+      return [tip.x >= panel.x + 4 - 1, tip.x + tip.width <= panel.x + panel.width - 4 + 1];
+    }, { message: 'the tooltip stays inside the panel' })
+    .toEqual([true, true]);
+}
+
 async function noAgentLeft(app: ElectronApplication, page: Page): Promise<void> {
   expect(await page.evaluate(() => window.learn.tutor.view({ view: null }))).toMatchObject({ ok: true });
   await expect.poll(async () => (await tutorProcesses(app)).count, { message: 'no agent process left' }).toBe(0);
@@ -182,6 +193,10 @@ test('a frame goes with its question only: the picture block is the stored one (
     expect(question.sent).toMatchObject({ frame: 'sent' });
     // The picture went to the agent as a picture: the fake says it saw one.
     await expect(answer).toContainText('붙인 화면도 함께 받았습니다.');
+    // A frame is no selection: the context chip says 위치 확인, not 선택한 구간 확인 (spec 10.2) — live, and read again from the stored thread.
+    const kinds = () => page.getByTestId('tool-chip').evaluateAll((els) => els.map((e) => e.getAttribute('data-kind')));
+    await expect.poll(kinds).toContain('position');
+    expect(await kinds()).not.toContain('selection');
 
     // The bubble: the picture at most 160 × 90 on the stage's colour, its name, and its time chip under it.
     await expect(bubble(page)).toHaveAttribute('role', 'img');
@@ -193,6 +208,19 @@ test('a frame goes with its question only: the picture block is the stored one (
     const timeChip = page.getByTestId('bubble-frame-time');
     await expect(timeChip).toHaveText('0:12');
     await expect(timeChip).toHaveAttribute('data-cite', 'go');
+    // Its tooltip stands above the chip: below it would cover the question's first line.
+    // The column may still settle at the end of an answer: the pointer goes to where the chip is now, and again if it moved.
+    await expect(async () => {
+      await page.mouse.move(700, 450);
+      await timeChip.scrollIntoViewIfNeeded();
+      const at = (await timeChip.boundingBox())!;
+      await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2, { steps: 4 });
+      expect(await timeChip.evaluate((el) => el.matches(':hover'))).toBe(true);
+    }).toPass({ timeout: 10_000 });
+    await expectTooltipText(page, '0:12 지점으로 이동', 'bubble-frame-time');
+    const [tip, chipBox] = [(await page.getByRole('tooltip').boundingBox())!, (await timeChip.boundingBox())!];
+    expect(tip.y + tip.height, 'the tooltip ends above the chip').toBeLessThanOrEqual(chipBox.y);
+    await page.mouse.move(5, 5);
     // The sent line counts the screen that went, and its list names it.
     const scope = page.getByTestId('sent-scope');
     await expect(scope).toHaveText(nb('화면 1 · 자료 1'));
@@ -422,6 +450,13 @@ test('an audio and a PDF have no button, and ⇧⌘A is off in the menu there (t
     await expect(input(page)).toBeVisible();
     await expect(button(page)).toHaveCount(0);
     await expect.poll(() => menuItemEnabled(app, 'tutor.attachFrame')).toBe(false);
+    // The PDF tutor's tooltips stay inside the panel too (the agent button, the send button).
+    for (const id of ['tutor-agent', 'tutor-send']) {
+      await page.mouse.move(5, 5);
+      await hoverLikeUser(page, id);
+      await expect(page.getByRole('tooltip')).toBeVisible();
+      await insidePanel(page);
+    }
     await noAgentLeft(app, page);
   } finally {
     await app.close();
@@ -438,6 +473,7 @@ test('while an answer comes the button is off with its reason after the name (it
     await expect.poll(() => menuItemEnabled(app, 'tutor.attachFrame')).toBe(false);
     await hoverLikeUser(page, 'attach-frame');
     await expectTooltipText(page, '지금 화면 붙이기답을 받는 중입니다', 'attach-frame');
+    await insidePanel(page);
     await expectNoSeriousA11y(page, 'the frame button off while an answer comes');
     // A press does nothing: no chip.
     await button(page).click({ force: true });
@@ -464,12 +500,15 @@ test('the button and the chip say what they are: the tooltip carries ⇧⌘A, th
     await seekTo(page, 12);
     await hoverLikeUser(page, 'attach-frame');
     await expectTooltipText(page, /^지금\s화면 붙이기(⇧⌘A|Ctrl\+Shift\+A)$/, 'attach-frame');
+    // The composer's left-most control: its tooltip is kept 4 px inside the panel (it is centred, and wider than the button's half of the panel).
+    await insidePanel(page);
     await button(page).click();
     await expect(chip(page)).toBeVisible();
     await page.mouse.move(5, 5);
     await expect(page.getByRole('tooltip')).toHaveCount(0);
     await hoverLikeUser(page, 'frame-chip-label');
     await expectTooltipText(page, '질문에 붙은 화면 · 0:12 — 질문과 함께 보냅니다', 'frame-chip-label');
+    await insidePanel(page);
     await expectNoSeriousA11y(page, 'the frame chip with its tooltip');
     await page.mouse.move(5, 5);
     await hoverLikeUser(page, 'frame-chip-remove');

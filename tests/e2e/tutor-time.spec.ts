@@ -473,6 +473,17 @@ test('a log at its bottom stays there when the window is resized outside a strea
     };
     expect(await log.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
     await expect.poll(near).toBeLessThanOrEqual(24);
+    // Quiet first: the answers' ends settle (fonts, markdown, scroll events) before the window is touched, so the test starts from a still log.
+    const still = () => log.evaluate((el) => new Promise<string>((done) => {
+      const read = () => `${el.scrollHeight},${el.scrollTop}`;
+      const a = read();
+      requestAnimationFrame(() => requestAnimationFrame(() => done(read() === a ? a : '')));
+    }));
+    await expect.poll(async () => {
+      const [x, y] = [await still(), await still()];
+      return x !== '' && x === y;
+    }, { message: 'the log stood still' }).toBe(true);
+    await expect.poll(near).toBeLessThanOrEqual(24);
     // At the bottom: a shorter window keeps the bottom in view (no answer is arriving, no list is open).
     await resizeBy(-150);
     await expect.poll(near).toBeLessThanOrEqual(24);

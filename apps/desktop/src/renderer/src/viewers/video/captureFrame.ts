@@ -48,7 +48,8 @@ function base64(bytes: Uint8Array): string {
 export async function captureFrame(video: HTMLVideoElement, durationMs: number, makeCanvas: () => CanvasLike = () => document.createElement('canvas')): Promise<CapturedFrame> {
   const decodedWidth = video.videoWidth;
   const decodedHeight = video.videoHeight;
-  if (!(decodedWidth > 0 && decodedHeight > 0)) throw new Error('the video has no picture yet');
+  // The size is known from the metadata on; only HAVE_CURRENT_DATA (2) means a decoded frame is there to draw.
+  if (!(decodedWidth > 0 && decodedHeight > 0) || video.readyState < 2) throw new Error('the video has no picture yet');
   const atMs = Math.round(video.currentTime * 1000);
   const { width, height } = frameSize(decodedWidth, decodedHeight);
   const canvas = makeCanvas();

@@ -236,7 +236,8 @@ export const tutor = {
     failed: '이\u00a0화면을 붙이지 못했습니다. 잠시 뒤 다시 누르세요.',
     bubble: (clock: string) => `붙인\u00a0화면 · ${clock}`,
     sent: (clock: string) => `지금\u00a0화면 · ${clock}`,
-    unsent: (clock: string) => `지금\u00a0화면 · ${clock} — 보내지 못함`,
+    /** After the sent list's line when the agent takes no pictures: its own words, in the secondary colour. */
+    unsentTail: ' — 보내지 못함',
   },
   /**
    * The composer's agent button and its menu (spec 8.4, 8.7; the approved mockup: the button's tooltip, the disabled row's reason by

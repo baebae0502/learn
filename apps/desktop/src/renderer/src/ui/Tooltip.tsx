@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type ReactElement, type RefObject } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactElement, type RefObject } from 'react';
 import { Tooltip as AriaTooltip, TooltipTrigger } from 'react-aria-components';
 import { acceleratorLabel } from '@learn/domain';
 import { currentPlatform } from './platform';
@@ -27,6 +27,8 @@ export function TooltipText({ label, accelerator, keys, reason, note }: { label:
 /** The wrapping variant's reach: a long reason is as wide as the panel's column (its width minus the 16 gutters, 300 at most). */
 const WRAP_MAX = 300;
 const WRAP_GUTTER = 16;
+/** How far inside the right panel's edges any other tooltip of a control there is kept. */
+const PANEL_GUTTER = 4;
 
 /**
  * Where a wrapping tooltip stands so it stays inside the right panel's gutters: its width, and how far from centred on `anchor` it must
@@ -94,6 +96,27 @@ export function Tooltip({
     if (next && tooltipsBlocked()) return;
     setOpen(next);
   };
+  // A plain tooltip of a control in the right panel is kept 4 px inside the panel's edges (design-spec 6): measured once it stands, and moved
+  // by what it is over (the panel's left-most control, the attach button, centres a tooltip wider than its own half of the panel).
+  const box = useRef<HTMLDivElement>(null);
+  const [shift, setShift] = useState(0);
+  useEffect(() => {
+    if (!shown) {
+      setShift(0);
+      return;
+    }
+    if (wrap) return;
+    const id = requestAnimationFrame(() => {
+      const tip = box.current?.getBoundingClientRect();
+      const panel = document.querySelector('[data-pane="inspector"]')?.getBoundingClientRect();
+      if (!tip || !panel || tip.width === 0) return;
+      const centre = tip.left + tip.width / 2;
+      if (centre < panel.left || centre > panel.right) return;
+      const need = Math.max(panel.left + PANEL_GUTTER - tip.left, 0) || Math.min(panel.right - PANEL_GUTTER - tip.right, 0);
+      if (Math.abs(need) >= 1) setShift((v) => v + need);
+    });
+    return () => cancelAnimationFrame(id);
+  }, [shown, wrap, shift]);
   let geometry: { width: number; crossOffset: number } | null = null;
   const anchor = anchorRef?.current ?? null;
   if (wrap && shown && anchor !== null) {
@@ -114,7 +137,8 @@ export function Tooltip({
           className={wrap ? 'tooltip is-wrap' : note === undefined ? 'tooltip' : 'tooltip has-note'}
           placement={placement}
           offset={6}
-          {...(geometry ? { crossOffset: geometry.crossOffset, containerPadding: 0, style: { '--tip-max': `${geometry.width}px` } as CSSProperties } : {})}
+          ref={box}
+          {...(geometry ? { crossOffset: geometry.crossOffset, containerPadding: 0, style: { '--tip-max': `${geometry.width}px` } as CSSProperties } : shift !== 0 ? { crossOffset: shift } : {})}
           {...(anchorRef ? { triggerRef: anchorRef } : {})}
         >
           <TooltipText label={label} accelerator={accelerator} keys={keys} reason={reason} note={note} />

@@ -68,7 +68,7 @@ describe('shortcut sheet content (design-spec 7.4 from the registry)', () => {
     expect(height('library') + 136).toBe(772);
     expect(height('viewer') + 136).toBe(754);
     // It lists only the keys a video uses (the PDF's and the picture's rows are left out). The panel modes and the sidebar's lists stand in 앱,
-    // ⌘F ends its own group, and F with esc share a line: 772, two pixels of room, and a row more (T15's ⇧⌘A, 29 px) needs the cut again (R-D13).
+    // ⌘F ends its own group, and F with esc share a line: 772, two pixels of room, and ⇧⌘A (T15) is in it already, so a row more needs the cut (R-D13).
     expect(height('video') + 136).toBe(772);
     // An audio's sheet loses the frame and full-screen rows of the video's and has room to spare; a row added to it must say so here.
     expect(height('audio') + 136).toBe(743);

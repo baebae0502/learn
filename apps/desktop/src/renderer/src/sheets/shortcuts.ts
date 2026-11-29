@@ -132,7 +132,7 @@ function pairRow(p: PairSpec, platform: string, view?: 'library' | 'viewer'): Sh
 const VIDEO_READER: CommandContextState = { view: 'viewer', blocked: false, textSize: 13, libraryCount: 0, selectionCount: 0, selectionAvailable: 0, selectionRelinkable: 0, ...NO_LIBRARY_VIEW, videoOpen: true, videoCaptions: true, tutorConsented: true };
 /** A row of the reader group that a video reader cannot use (the PDF's and the picture's own keys): left out of its sheet. */
 const unusableInVideo = (c: (typeof COMMANDS)[number]): boolean => !isCommandAvailable(c.id, VIDEO_READER);
-/** A key of the video's tutor alone (the frame): a PDF's or the library's sheet has no use for it, as it has none for the video's keys. */
+/** A key of the video's tutor alone (the frame): the sheets of the PDF and the library (not time readers) leave it out, as they leave out the video's keys. The audio sheet is told by the rules above. */
 const VIDEO_TUTOR_KEYS: ReadonlySet<CommandId> = new Set<CommandId>(['tutor.attachFrame']);
 /**
  * An audio reader keeps what a video reader has except the frame steps and the full screen. Those are told apart by the same rules the
@@ -140,7 +140,11 @@ const VIDEO_TUTOR_KEYS: ReadonlySet<CommandId> = new Set<CommandId>(['tutor.atta
  */
 const VIDEO_READER_ALL: CommandContextState = { ...VIDEO_READER, videoCaptionsOn: true, videoStage: true };
 const AUDIO_READER_ALL: CommandContextState = { ...VIDEO_READER_ALL, audioOpen: true };
-const unusableInAudio = (c: (typeof COMMANDS)[number]): boolean => isCommandAvailable(c.id, VIDEO_READER_ALL) && !isCommandAvailable(c.id, AUDIO_READER_ALL);
+/** The same pair off the stage, where the stage's own rule (esc) is off and a key that needs the panel (the frame) is on. */
+const VIDEO_READER_PANEL: CommandContextState = { ...VIDEO_READER, videoCaptionsOn: true };
+const AUDIO_READER_PANEL: CommandContextState = { ...VIDEO_READER_PANEL, audioOpen: true };
+const unusableInAudio = (c: (typeof COMMANDS)[number]): boolean =>
+  (isCommandAvailable(c.id, VIDEO_READER_ALL) && !isCommandAvailable(c.id, AUDIO_READER_ALL)) || (isCommandAvailable(c.id, VIDEO_READER_PANEL) && !isCommandAvailable(c.id, AUDIO_READER_PANEL));
 
 /**
  * The ⌘/ sheet: every registry shortcut by its first context (labelled as the menus label it), the system's 전체 화면
@@ -155,7 +159,7 @@ export function shortcutGroups(platform: string, shown?: 'library' | 'viewer' | 
     title: ctx === 'video' && shown === 'audio' ? t.sheets.groups.audio : t.sheets.groups[ctx],
     // The video's keys are listed from a video's reader only: a PDF's or the library's sheet has no use for them, and they would lengthen it.
     // Opened from a reader, the list holds that reader's keys: a video's shows 동영상 and not the PDF's and the picture's; theirs not 동영상.
-    rows: COMMANDS.filter((c) => groupOf(c, view) === ctx && (ctx !== 'video' || timed) && (timed || !VIDEO_TUTOR_KEYS.has(c.id)) && !(ctx === 'viewer' && timed && unusableInVideo(c)) && !(shown === 'audio' && (ctx === 'viewer' || ctx === 'video') && (unusableInAudio(c) || VIDEO_TUTOR_KEYS.has(c.id))))
+    rows: COMMANDS.filter((c) => groupOf(c, view) === ctx && (ctx !== 'video' || timed) && (timed || !VIDEO_TUTOR_KEYS.has(c.id)) && !(ctx === 'viewer' && timed && unusableInVideo(c)) && !(shown === 'audio' && (ctx === 'viewer' || ctx === 'video') && unusableInAudio(c)))
       .sort((a, b) => sheetRank(a.id) - sheetRank(b.id)) // stable: the rest keep the registry order
       .flatMap((c): ShortcutRow[] => {
         if (timed && c.id === TIME_NAV.anchor) return [pairRow(TIME_NAV, platform, view)];

@@ -22,9 +22,9 @@ export type CiteState = { kind: 'go'; onPress(): void } | { kind: 'checking' } |
  * say it twice. The chips that cannot be pressed stay in the Tab order with their reason as the tooltip (a link that is disabled):
  * "확인 중" while the answer comes, "출처 없음" once it ended unverified, the page or time dimmed when its revision is gone. `current`: the
  * reader was sent here by this chip and still shows its page (a ring; a time chip has none, K28). A time chip needs `durationMs`, which
- * sets its clock's form (h:mm:ss from an hour) and its "길이 밖" tooltip. `testId`: the bubble's picture names its own time chip.
+ * sets its clock's form (h:mm:ss from an hour) and its "길이 밖" tooltip. `testId`: the bubble's picture names its own time chip; `placement` 'top' keeps its tooltip off the question under it.
  */
-export function CitationChip({ cite: c, state, current = false, durationMs = 0, testId = 'cite-chip' }: { cite: Cite; state: CiteState; current?: boolean; durationMs?: number; testId?: string }) {
+export function CitationChip({ cite: c, state, current = false, durationMs = 0, testId = 'cite-chip', placement }: { cite: Cite; state: CiteState; current?: boolean; durationMs?: number; testId?: string; placement?: 'bottom' | 'top' }) {
   const described = useId();
   const chipRef = useRef<HTMLSpanElement>(null);
   const time = c.kind === 'time';
@@ -36,7 +36,7 @@ export function CitationChip({ cite: c, state, current = false, durationMs = 0, 
   if (state.kind === 'go') {
     return (
       <>
-        <Tooltip label={go}>
+        <Tooltip label={go} {...(placement ? { placement } : {})}>
           <Link
             className={current ? 'cite is-current' : 'cite'}
             aria-describedby={described}
@@ -58,7 +58,7 @@ export function CitationChip({ cite: c, state, current = false, durationMs = 0, 
   const none = time ? (state.kind === 'none' && state.outside && durationMs > 0 ? cite.timeOutsideTip(formatClock(durationMs, durationMs)) : cite.timeNoneTip(clock)) : state.kind === 'none' && state.outside ? cite.outsideTip(n) : cite.noneTip(n);
   const tip = state.kind === 'checking' ? cite.checkingTip : state.kind === 'lost' ? (time ? cite.timeLostTip : cite.lostTip) : none;
   return (
-    <Tooltip label={tip} wrap={state.kind !== 'checking'} anchorRef={chipRef}>
+    <Tooltip label={tip} wrap={state.kind !== 'checking'} anchorRef={chipRef} {...(placement ? { placement } : {})}>
       <Focusable>
         <span
           ref={chipRef}

@@ -1209,4 +1209,16 @@ describe('the tutor beside a time reader (M8b spec 6.1, 12)', () => {
     // The library has no stage: its sidebar toggle never reads it.
     expect(isCommandAvailable('view.toggleSidebar', LIB)).toBe(true);
   });
+  it('the palette\'s keyless panel and sidebar commands are off on the stage too (에이전트 고르기…, 새 세션, 세션 이름 바꾸기): each would show or choose in what the stage hides', () => {
+    const TALKED: CommandContextState = { ...VIDEO, tutorConsented: true, tutorHasMessages: true, inspectorMode: 'tutor' };
+    for (const id of ['tutor.chooseAgent', 'tutor.newSession', 'session.rename'] as const) {
+      expect(isCommandAvailable(id, { ...TALKED, videoStage: false }), `${id} off the stage`).toBe(true);
+      expect(isCommandAvailable(id, { ...TALKED, videoStage: true }), `${id} on the stage`).toBe(false);
+      expect(isCommandAvailable(id, { ...VIEWER, pdfOpen: true, tutorConsented: true, tutorHasMessages: true, inspectorMode: 'tutor' }), `${id} pdf`).toBe(true);
+    }
+    // A session row's rename: on the stage no row is drawn to name; the library's section has no stage and keeps it.
+    expect(isCommandAvailable('session.rename', { ...VIDEO, videoStage: true, sessionFocused: true }, [SESSION_TARGET])).toBe(false);
+    expect(isCommandAvailable('session.rename', { ...VIDEO, sessionFocused: true }, [SESSION_TARGET])).toBe(true);
+    expect(isCommandAvailable('session.rename', { ...LIB, libraryCount: 3, sessionFocused: true, videoStage: true }, [SESSION_TARGET])).toBe(true);
+  });
 });

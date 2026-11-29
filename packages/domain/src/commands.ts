@@ -1055,12 +1055,13 @@ const RULES: Partial<Record<CommandId, Rule>> = {
   'reader.findSelection': pdfOpen,
   'reader.showThumbnails': pdfOpen,
   // The stage hides the sidebar and the panel and gives their fold state back untouched, so every command that shows, folds or
-  // chooses in either is off there (⌃⌘S, ⌥⌘I, ⌃⌘1, ⌃⌘2, ⌥⌘3, ⌥⌘5).
+  // chooses in either is off there (⌃⌘S, ⌥⌘I, ⌃⌘1, ⌃⌘2, ⌥⌘3, ⌥⌘5, and the palette's 에이전트 고르기… · 새 세션 · 세션 이름 바꾸기).
   'view.toggleSidebar': (c) => c.videoStage !== true,
   'reader.showOutline': (c) => tutorMaterial(c) && c.videoStage !== true,
   'reader.showSessions': (c) => tutorMaterial(c) && c.videoStage !== true,
-  // A session row's (its menu, a focused row), or the session the tutor shows once it has a question (the palette).
-  'session.rename': (c, t) => t.sessions.length > 0 || c.tutorHasMessages === true,
+  // A session row's (its menu, a focused row), or the session the tutor shows once it has a question (the palette). In the reader it
+  // shows the 세션 pane first, which the stage hides; the library's section has no stage.
+  'session.rename': (c, t) => (t.sessions.length > 0 || c.tutorHasMessages === true) && (c.view !== 'viewer' || c.videoStage !== true),
   // Only with a search to keep, and only from a view that narrows it (spec 7.1).
   'library.findEverywhere': (c) => c.searchActive && c.scope !== 'all',
   // An empty library has no panel (design-spec 2.4).
@@ -1068,8 +1069,8 @@ const RULES: Partial<Record<CommandId, Rule>> = {
   // The video stage hides the panel, so choosing its mode would show nothing (⌘F is off there for the same reason).
   'view.inspectorInfo': (c) => tutorMaterial(c) && c.videoStage !== true,
   'view.inspectorTutor': (c) => tutorMaterial(c) && c.videoStage !== true,
-  'tutor.chooseAgent': (c) => c.tutorConsented === true && tutorMaterial(c),
-  'tutor.newSession': (c) => c.inspectorMode === 'tutor' && c.tutorHasMessages === true,
+  'tutor.chooseAgent': (c) => c.tutorConsented === true && tutorMaterial(c) && c.videoStage !== true,
+  'tutor.newSession': (c) => c.inspectorMode === 'tutor' && c.tutorHasMessages === true && c.videoStage !== true,
   'tutor.stop': (c) => c.tutorStreaming === true,
   // Only a video's own picture is taken (an audio has none; the stage hides the panel the chip stands in), once the tutor is consented to, and not while an answer comes.
   'tutor.attachFrame': (c) => c.videoOpen === true && c.audioOpen !== true && c.videoStage !== true && c.tutorConsented === true && c.tutorStreaming !== true,

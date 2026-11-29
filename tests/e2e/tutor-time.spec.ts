@@ -153,6 +153,63 @@ test('the stage hides the right panel and gives it back as it was: shown comes b
   }
 });
 
+test('on the stage the palette offers none of 에이전트 고르기…, 새 세션 and 세션 이름 바꾸기 (each shows or chooses in a hidden pane), and the folds come back as they were', async ({}, testInfo) => {
+  const { app, page } = await atTutor(testInfo, 'lecture-60s.mp4');
+  try {
+    // A question makes the session the three would act on.
+    await ask(page, '세포막은 무엇인가요?');
+    const field = page.getByTestId('palette-input');
+    const row = (id: string) => page.locator(`[data-testid="palette-item"][data-command-id="${id}"]`);
+    // Positive control: off the stage the palette lists all three for these words.
+    await runMenuCommand(app, 'app.palette');
+    await field.fill('에이전트 고르기');
+    await expect(row('tutor.chooseAgent')).toHaveCount(1);
+    await field.fill('세션');
+    await expect(row('tutor.newSession')).toHaveCount(1);
+    await expect(row('session.rename')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('palette')).toHaveCount(0);
+
+    // Folded panel, the sidebar on its 대본.
+    await page.getByTestId('inspector-toggle').click();
+    await expect.poll(() => shell(page, 'data-inspector')).toBe('hidden');
+    const sidebarBefore = await shell(page, 'data-sidebar');
+    const navBefore = await savedNav(page);
+    await expect(page.getByTestId('reader-nav-transcript')).toBeChecked();
+
+    await page.getByTestId('video-stage').focus();
+    await page.keyboard.press('f');
+    await expect(page.locator('html')).toHaveAttribute('data-video-stage', '');
+    await runMenuCommand(app, 'app.palette');
+    // The palette works on the stage (its full-screen row is listed); each query's list replaces that row before it is read.
+    for (const [query, absent] of [['에이전트 고르기', ['tutor.chooseAgent']], ['세션', ['tutor.newSession', 'session.rename', 'reader.showSessions']]] as const) {
+      await field.fill('전체 화면');
+      await expect(row('video.toggleFullScreen')).toHaveCount(1);
+      await field.fill(query);
+      await expect(row('video.toggleFullScreen')).toHaveCount(0);
+      for (const id of absent) await expect(row(id), `${id} on the stage`).toHaveCount(0);
+    }
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('palette')).toHaveCount(0);
+    await page.getByTestId('video-stage').focus();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('html')).not.toHaveAttribute('data-video-stage');
+
+    // The folds and the sidebar's list are as they were; the session is the one asked in, not a new one, and no chooser waits.
+    await expect.poll(() => shell(page, 'data-sidebar')).toBe(sidebarBefore);
+    expect(await shell(page, 'data-inspector')).toBe('hidden');
+    expect(await savedNav(page)).toBe(navBefore);
+    await expect(page.getByTestId('reader-nav-transcript')).toBeChecked();
+    await page.getByTestId('inspector-toggle').click();
+    await expect.poll(() => shell(page, 'data-inspector')).toBe('shown');
+    await expect(page.getByTestId('tutor-question')).toHaveCount(1);
+    await expect(page.getByTestId('tutor-chooser')).toHaveCount(0);
+    await expect(page.getByTestId('session-name-input')).toHaveCount(0);
+  } finally {
+    await app.close();
+  }
+});
+
 test('a video that cannot be opened has no right panel and no segment: the notice alone', async ({}, testInfo) => {
   const { app, page } = await launch(...dirs(testInfo));
   try {

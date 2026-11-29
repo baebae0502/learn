@@ -194,11 +194,14 @@ export const tutorAskInput = z.object({
   conversationId: z.uuid().nullable(),
   text: nfc(1, TUTOR_LIMITS.questionChars),
   selection: z.object({ anchor: pdfSpanAnchor, text: nfc(1, TUTOR_LIMITS.selectionChars) }).strict().nullable(),
-  reader: readerSnapshotSchema,
-}).strict();
+  reader: z.union([readerSnapshotSchema, timeSnapshotSchema]),
+  frame: frameInputSchema.nullable().default(null),
+}).strict().refine((i) => !(isTimeSnapshot(i.reader) && i.selection !== null), { message: 'a recording has no passage to attach', path: ['selection'] })
+  // Main checks the item is a video; here only that a frame comes with a time reader.
+  .refine((i) => i.frame === null || isTimeSnapshot(i.reader), { message: 'a frame belongs to a recording', path: ['frame'] });
 export const tutorStopInput = z.object({ messageId: z.uuid() }).strict();
 /** Resend and reground: the failed or doubted answer, and the reader as it is now. */
-export const tutorRetryInput = z.object({ messageId: z.uuid(), reader: readerSnapshotSchema }).strict();
+export const tutorRetryInput = z.object({ messageId: z.uuid(), reader: z.union([readerSnapshotSchema, timeSnapshotSchema]) }).strict();
 export const sessionsListInput = z.object({ itemId: z.uuid() }).strict();
 /** sessions:get, delete and restore. */
 export const sessionIdInput = z.object({ conversationId: z.uuid() }).strict();

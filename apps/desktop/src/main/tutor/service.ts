@@ -1,23 +1,25 @@
 import fs from 'node:fs';
 import {
-  CONSENT_VERSION, LearnError, TUTOR_TIMEOUTS, checkCitations, pdfSpanAnchor, regroundTargets,
-  type AgentId, type AgentsReport, type AgentStatus, type ErrorCode, type ReaderSnapshot, type SessionsChanged, type SourceChip, type TutorAgentsInput, type TutorAskAnswer,
-  type TutorAskInput, type TutorPrefs, type TutorRetryInput, type TutorTurnEvent, type TutorWarmInput,
+  CONSENT_VERSION, LearnError, TUTOR_TIMEOUTS, checkCitations, defaultTrack, formatClock, isTimeSnapshot, pdfSpanAnchor, regroundTargets,
+  type AgentId, type AgentsReport, type AgentStatus, type ErrorCode, type ItemType, type MaterialSnapshot, type SessionsChanged, type SourceChip, type TimeMedia, type TimeSnapshot, type TutorAgentsInput,
+  type TutorAskAnswer, type TutorAskInput, type TutorPrefs, type TutorRetryInput, type TutorTurnEvent, type TutorWarmInput,
 } from '@learn/domain';
+import type { BeginTurnInput } from '@learn/db';
 import type { LibraryContext } from '../library-context';
 import type { PrefsStore } from '../prefs';
 import { timeLast } from '../perf';
 import { mainStrings } from '../strings';
-import type { PromptOutcome } from './acp/client';
+import type { PromptBlock, PromptOutcome } from './acp/client';
 import type { AgentDetector } from './agents/detect';
 import { agentHomePath, historyDirs, isLoginRequired, workDirPath } from './agents/isolation';
 import type { Supervisor } from './agents/supervisor';
 import type { AgentSession, StartInput, TutorBackend } from './backend';
+import { checkFrame } from './frame';
 import { codeOf, tutorLog } from './log';
-import { buildPrompt, regroundInstruction, replayWindow } from './prompts';
+import { buildPrompt, promptMaterialOf, regroundInstruction, regroundTimeInstruction, replayWindow } from './prompts';
 import { guardPromptSelection, type ScopeRegistry, type TurnSelection } from './scope';
 import { sameKey, type SessionKey } from './session-key';
-import { runTurn, type TurnDeps, type TurnEnd } from './turn';
+import { runTurn, verifiedSources, type TurnDeps, type TurnEnd, type TurnMaterial } from './turn';
 
 export interface TutorServiceDeps {
   context(): LibraryContext; prefs: PrefsStore; prefsChanged(): void;
@@ -52,8 +54,8 @@ export interface TutorService {
   shutdown(maxMs: number): Promise<void>;
 }
 
-/** The item a turn reads: a PDF outside the trash, as of now. */
-interface Target { itemId: string; revisionId: string; sha256: string; title: string }
+/** The item a turn reads: a PDF, video or audio outside the trash, as of now. */
+interface Target { itemId: string; revisionId: string; sha256: string; title: string; kind: ItemType }
 
 /** The one turn that may run: the supervisor lets one key answer at a time. */
 interface Turn {
@@ -66,7 +68,9 @@ interface Turn {
   readonly userSeq: number;
   readonly question: string;
   readonly selection: TurnSelection | null;
-  readonly reader: ReaderSnapshot;
+  readonly reader: MaterialSnapshot;
+  /** The still frame the question carries, main's checked bytes; a resend takes it from the stored one. */
+  readonly frame: { atMs: number; clock: string; bytes: Buffer } | null;
   /** A question or a reground drops its pair when it fails before an answer; a resend leaves a failed answer. */
   readonly beforeAnswer: 'drop-pair' | 'keep-failed';
   session: AgentSession | null;
@@ -79,6 +83,12 @@ const invalid = () => new LearnError('VALIDATION_FAILED', 'This tutor request do
 /** Learn is quitting: never told as a failure, and nothing is written or started. */
 const quitting = () => new LearnError('CANCELLED', 'Learn is quitting.');
 const consented = (t: TutorPrefs): boolean => t.consent?.version === CONSENT_VERSION;
+
+/** What the turn's cites are checked against once its answer is in. */
+const turnMaterial = (t: Turn): TurnMaterial =>
+  isTimeSnapshot(t.reader)
+    ? { kind: 'time', media: t.target.kind as TimeMedia, durationMs: t.reader.durationMs }
+    : { kind: 'pdf', pageCount: t.reader.pageCount };
 
 /** A start's failure as the answer tells it: the agent's own code, else the start failed. */
 function startCode(e: unknown): ErrorCode {
@@ -135,18 +145,28 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
 
   const targetOf = (ctx: LibraryContext, itemId: string, conversationId: string | null): Target | null => {
     const item = ctx.repo.getItem(itemId);
-    if (!item || item.type !== 'pdf') return null;
+    if (!item || (item.type !== 'pdf' && item.type !== 'video' && item.type !== 'audio')) return null;
     if (conversationId !== null) {
       const c = ctx.conversations.conversation(conversationId);
       if (!c || c.itemId !== itemId || c.deleted) return null;
     }
     const asset = ctx.repo.getAsset(item.assetId);
     if (!asset) return null;
-    return { itemId, revisionId: item.revisionId, sha256: asset.sha256, title: item.title };
+    return { itemId, revisionId: item.revisionId, sha256: asset.sha256, title: item.title, kind: item.type };
   };
 
-  const conversationInput = (conversationId: string, agent: AgentId, target: Target, reader: ReaderSnapshot | null): NonNullable<StartInput['conversation']> => {
+  /** A document is read with a page snapshot and a recording with a time one: no other pairing is a request this session can answer. */
+  const fits = (target: Target, reader: MaterialSnapshot): boolean => isTimeSnapshot(reader) === (target.kind !== 'pdf');
+
+  const timeOf = (reader: MaterialSnapshot): TimeSnapshot => {
+    if (!isTimeSnapshot(reader)) throw invalid();
+    return reader;
+  };
+
+  const conversationInput = (conversationId: string, agent: AgentId, target: Target, reader: MaterialSnapshot | null): NonNullable<StartInput['conversation']> => {
     const c = repo().conversation(conversationId);
+    const pdf = reader !== null && !isTimeSnapshot(reader) ? reader : null;
+    const time = reader !== null && isTimeSnapshot(reader) ? reader : null;
     return {
       id: conversationId,
       agentSessionId: c?.agentSessionId ?? null,
@@ -154,12 +174,14 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
       scopeInit: {
         conversationId, itemId: target.itemId, revisionId: target.revisionId, sha256: target.sha256, title: target.title,
         // A warm has no reader numbers yet; the turn sets them before its prompt.
-        material: {
-          kind: 'pdf',
-          pageCount: reader?.pageCount ?? 1,
-          outline: { entries: reader?.outline ?? [], complete: reader?.outlineComplete ?? false, total: reader?.outlineTotal ?? 0 },
-          readerPage: reader?.pageIndex ?? 0,
-        },
+        material: target.kind === 'pdf'
+          ? {
+            kind: 'pdf',
+            pageCount: pdf?.pageCount ?? 1,
+            outline: { entries: pdf?.outline ?? [], complete: pdf?.outlineComplete ?? false, total: pdf?.outlineTotal ?? 0 },
+            readerPage: pdf?.pageIndex ?? 0,
+          }
+          : { kind: 'time', media: target.kind as TimeMedia, durationMs: time?.durationMs ?? 1, readerMs: time?.timeMs ?? 0, track: null },
       },
     };
   };
@@ -219,7 +241,7 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
     if (c && s.sessionId !== null && (c.agentSessionId !== s.sessionId || c.agent !== t.agent)) repo().setAgentSession(t.conversationId, t.agent, s.sessionId, d.now());
   };
 
-  /** Everything after the start was called: nothing here may throw, and the turn always ends. */
+    /** Everything after the start was called: nothing here may throw, and the turn always ends. */
   const play = async (t: Turn, started: Promise<AgentSession>): Promise<void> => {
     /** The conversation went with the turn's pair: nothing can ever purge what the agent kept of it, so it goes now. */
     let gone = false;
@@ -239,20 +261,38 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
         return;
       }
       t.session = s;
-      let blocks: Array<{ type: 'text'; text: string }>;
+      let blocks: PromptBlock[];
       try {
         const scope = s.scope;
         if (scope === null) throw new LearnError('AGENT_START_FAILED', 'The ACP session has no scope.');
-        if (scope.material.kind !== 'pdf') throw new LearnError('AGENT_START_FAILED', 'The ACP session reads another kind of material.');
-        scope.material.pageCount = t.reader.pageCount;
-        scope.material.outline = { entries: t.reader.outline, complete: t.reader.outlineComplete, total: t.reader.outlineTotal };
-        scope.material.readerPage = t.reader.pageIndex;
-        scope.activeTurn = { tutorMessageId: t.tutorMessageId, selection: t.selection, pagesReturned: 0, cuesReturned: 0, frame: null };
-        if (d.context().text.stateOf(t.target.sha256).state === 'pending') d.prioritize(t.target.sha256);
+        const reader = t.reader;
+        if (isTimeSnapshot(reader)) {
+          const m = scope.material;
+          if (m.kind !== 'time') throw new LearnError('AGENT_START_FAILED', 'The ACP session reads another kind of material.');
+          // A track the reader showed that is gone now is no refusal: the recording's default one is read instead.
+          const refs = d.context().subtitles.trackRefs(t.target.itemId);
+          const ref = refs.find((x) => x.assetId === reader.trackId) ?? defaultTrack(refs);
+          m.durationMs = reader.durationMs;
+          m.readerMs = reader.timeMs;
+          m.track = ref && { assetId: ref.assetId, sha256: ref.sha256, language: ref.language, cues: ref.cueCount };
+        } else {
+          if (scope.material.kind !== 'pdf') throw new LearnError('AGENT_START_FAILED', 'The ACP session reads another kind of material.');
+          scope.material.pageCount = reader.pageCount;
+          scope.material.outline = { entries: reader.outline, complete: reader.outlineComplete, total: reader.outlineTotal };
+          scope.material.readerPage = reader.pageIndex;
+        }
+        scope.activeTurn = { tutorMessageId: t.tutorMessageId, selection: t.selection, pagesReturned: 0, cuesReturned: 0, frame: t.frame && { atMs: t.frame.atMs } };
+        if (t.target.kind === 'pdf' && d.context().text.stateOf(t.target.sha256).state === 'pending') d.prioritize(t.target.sha256);
         keepSession(t, s);
         // A new ACP session that is not a resume knows nothing of this conversation: its first prompt carries it.
         const replay = s.firstPrompt && s.resumedBy === 'new' ? replayWindow(repo().replayTurns(t.conversationId, t.userSeq)) : null;
-        const built = buildPrompt({ nonce: scope.nonce, first: s.firstPrompt, replay, selection: t.selection && { pageIndex: t.selection.anchor.pageIndex, text: t.selection.text }, question: t.question });
+        const built = buildPrompt({
+          nonce: scope.nonce, material: promptMaterialOf(scope), first: s.firstPrompt, replay,
+          selection: t.selection && { pageIndex: t.selection.anchor.pageIndex, text: t.selection.text },
+          // An agent that takes no images is told of the frame and sent none.
+          frame: t.frame && { clock: t.frame.clock, data: s.images ? t.frame.bytes.toString('base64') : null },
+          question: t.question,
+        });
         repo().setSent(t.userMessageId, built.sent);
         blocks = built.blocks;
       } catch (e) {
@@ -277,7 +317,7 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
         shuttingDown: () => shuttingDown,
       }, {
         conversationId: t.conversationId, tutorMessageId: t.tutorMessageId, userMessageId: t.userMessageId, revisionId: t.target.revisionId,
-        pageCount: t.reader.pageCount, blocks, beforeAnswer: t.beforeAnswer,
+        material: turnMaterial(t), blocks, beforeAnswer: t.beforeAnswer,
       });
       if (end.phase === 'abandoned' || shuttingDown) return;
       // A turn the agent never answered may not have reached it: the next prompt carries the head again. One never
@@ -295,10 +335,8 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
         // What was saved while the answer came stays, as a turn failed during its answer keeps its text.
         const r = repo();
         const text = r.message(t.tutorMessageId)?.text ?? '';
-        const verified = checkCitations(text, r.toolReads(t.tutorMessageId), { kind: 'pdf', pageCount: t.reader.pageCount }).verified
-          .flatMap((v) => (v.kind === 'page' ? [v.pageIndex] : []))
-          .map((pageIndex) => ({ kind: 'page' as const, pageIndex, label: mainStrings.tutor.pageLabel(pageIndex + 1) }));
-        r.finishTurn(t.tutorMessageId, { status: 'failed', text, stopReason: null, errorCode: 'INTERNAL', revisionId: t.target.revisionId, verified }, d.now());
+        const { verified, anchorKind } = verifiedSources(text, r, t.tutorMessageId, turnMaterial(t));
+        r.finishTurn(t.tutorMessageId, { status: 'failed', text, stopReason: null, errorCode: 'INTERNAL', revisionId: t.target.revisionId, verified, ...(anchorKind && { anchorKind }) }, d.now());
       } catch {
         // The row is gone or already ended; the event below still ends the turn on screen.
       }
@@ -344,6 +382,7 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
     if (!question) throw invalid();
     // The passage goes again with the question: it must still be of the revision the tools read.
     if (question.attached?.revisionId != null && question.attached.revisionId !== target.revisionId) throw invalid();
+    if (!fits(target, i.reader)) throw invalid();
     return { agent, ctx, c, key, target, question };
   };
 
@@ -365,15 +404,37 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
     const ctx = d.context();
     const target = targetOf(ctx, i.itemId, i.conversationId);
     if (target === null) throw invalid();
+    if (!fits(target, i.reader)) throw invalid();
     const selection = passage(i.selection);
+    // A recording has no passage; the snapshot schema says so too, and this holds for a caller that did not parse it.
+    if (selection !== null && target.kind !== 'pdf') throw invalid();
     if (!guardPromptSelection({ revisionId: target.revisionId }, selection).ok) throw invalid();
+    const time = isTimeSnapshot(i.reader) ? i.reader : null;
+    const given = i.frame ?? null;
+    let frame: Turn['frame'] = null;
+    let attachedFrame: Extract<NonNullable<BeginTurnInput['user']['attached']>, { kind: 'frame' }> | null = null;
+    if (given !== null) {
+      const checked = target.kind === 'video' && time !== null ? checkFrame(given, time.durationMs) : null;
+      if (checked === null || time === null) {
+        // Only the size of what was refused: the picture and its base64 never reach a log.
+        tutorLog('frame-refused', { code: 'VALIDATION_FAILED', bytes: Math.floor((given.data.length * 3) / 4) });
+        throw invalid();
+      }
+      const label = formatClock(given.atMs, time.durationMs);
+      frame = { atMs: given.atMs, clock: label, bytes: checked.bytes };
+      attachedFrame = {
+        kind: 'frame', atMs: given.atMs, decoded: { width: given.decodedWidth, height: given.decodedHeight },
+        image: { width: given.width, height: given.height, bytes: checked.bytes, sha256: checked.sha256 }, label,
+      };
+    }
     const b = ctx.conversations.beginTurn({
-      conversationId: i.conversationId, itemId: i.itemId, revisionId: target.revisionId, agent, openedAt: { kind: 'page', pageIndex: i.reader.pageIndex },
+      conversationId: i.conversationId, itemId: i.itemId, revisionId: target.revisionId, agent,
+      openedAt: time ? { kind: 'time', ms: time.timeMs } : { kind: 'page', pageIndex: (i.reader as { pageIndex: number }).pageIndex },
       user: {
         kind: 'question', text: i.text,
         // What was sent is known once the prompt is built.
         sent: { selection: selection ? 1 : 0, replayedTurns: 0, preamble: false },
-        attached: selection && { kind: 'span' as const, anchor: selection.anchor, quote: selection.text, label: mainStrings.tutor.pageLabel(selection.anchor.pageIndex + 1) },
+        attached: attachedFrame ?? (selection && { kind: 'span' as const, anchor: selection.anchor, quote: selection.text, label: mainStrings.tutor.pageLabel(selection.anchor.pageIndex + 1) }),
       },
       now: d.now(),
     });
@@ -385,7 +446,7 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
     const conversation = conversationInput(b.conversationId, agent, target, i.reader);
     launch({
       key, agent, target, conversationId: b.conversationId, userMessageId: b.userMessageId, tutorMessageId: b.tutorMessageId,
-      userSeq: ctx.conversations.message(b.userMessageId)!.seq, question: i.text, selection, reader: i.reader, beforeAnswer: 'drop-pair', session: null, stopped: false,
+      userSeq: ctx.conversations.message(b.userMessageId)!.seq, question: i.text, selection, reader: i.reader, frame, beforeAnswer: 'drop-pair', session: null, stopped: false,
     }, conversation);
     return { conversationId: b.conversationId, userMessageId: b.userMessageId, tutorMessageId: b.tutorMessageId };
   };
@@ -471,7 +532,7 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
         if (target === null) return;
         const conversation = i.conversationId === null ? null : conversationInput(i.conversationId, agent, target, null);
         d.backend.start({ key, agent, conversation }).catch(() => {});
-        if (ctx.text.stateOf(target.sha256).state === 'pending') d.prioritize(target.sha256);
+        if (target.kind === 'pdf' && ctx.text.stateOf(target.sha256).state === 'pending') d.prioritize(target.sha256);
       } catch {
         // A warm is a guess at the next question: it never fails or says anything.
       }
@@ -506,6 +567,8 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
       launch({
         key, agent, target, conversationId: c.id, userMessageId: rt.userMessageId, tutorMessageId: rt.tutorMessageId,
         userSeq: question.seq, question: question.text, selection: attached?.kind === 'span' ? { anchor: attached.anchor, text: attached.quote } : null, reader: i.reader,
+        // The same picture goes again, from the stored row: it is the one the question was asked with.
+        frame: attached?.kind === 'frame' ? { atMs: attached.atMs, clock: attached.label, bytes: attached.image.bytes } : null,
         beforeAnswer: 'keep-failed', session: null, stopped: false,
       }, conversation);
       return { tutorMessageId: rt.tutorMessageId };
@@ -522,19 +585,33 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
       // Only the conversation's last answer: the turn goes at the end, and its instruction asks about the answer right before it.
       if (ctx.conversations.thread(c.id).messages.at(-1)?.id !== doubted.id) throw invalid();
       const target = targetOf(ctx, c.itemId, c.id);
-      if (target === null) throw invalid();
-      const pages = regroundTargets(checkCitations(doubted.text, ctx.conversations.toolReads(doubted.id), { kind: 'pdf', pageCount: i.reader.pageCount }))
-        .flatMap((c) => (c.kind === 'page' ? [c.pageIndex] : []));
-      if (pages.length === 0) throw invalid();
-      const text = regroundInstruction(pages.map((p) => p + 1));
+      if (target === null || !fits(target, i.reader)) throw invalid();
+      let text: string;
+      let openedAt: Parameters<typeof ctx.conversations.beginTurn>[0]['openedAt'];
+      if (target.kind === 'pdf') {
+        const reader = i.reader as Exclude<MaterialSnapshot, TimeSnapshot>;
+        const pages = regroundTargets(checkCitations(doubted.text, ctx.conversations.toolReads(doubted.id), { kind: 'pdf', pageCount: reader.pageCount }))
+          .flatMap((c) => (c.kind === 'page' ? [c.pageIndex] : []));
+        if (pages.length === 0) throw invalid();
+        text = regroundInstruction(pages.map((p) => p + 1));
+        openedAt = { kind: 'page', pageIndex: reader.pageIndex };
+      } else {
+        const reader = timeOf(i.reader);
+        const cues = ctx.conversations.returnedCues(doubted.id);
+        const times = regroundTargets(checkCitations(doubted.text, ctx.conversations.toolReads(doubted.id), { kind: 'time', durationMs: reader.durationMs, cues }))
+          .flatMap((c) => (c.kind === 'time' ? [c.atMs] : []));
+        if (times.length === 0) throw invalid();
+        text = regroundTimeInstruction(times.map((ms) => formatClock(ms, reader.durationMs)));
+        openedAt = { kind: 'time', ms: reader.timeMs };
+      }
       const b = ctx.conversations.beginTurn({
-        conversationId: c.id, itemId: c.itemId, revisionId: target.revisionId, agent, openedAt: { kind: 'page', pageIndex: i.reader.pageIndex },
+        conversationId: c.id, itemId: c.itemId, revisionId: target.revisionId, agent, openedAt,
         user: { kind: 'reground', text, sent: { selection: 0, replayedTurns: 0, preamble: false }, attached: null }, now: d.now(),
       });
       const conversation = conversationInput(c.id, agent, target, i.reader);
       launch({
         key: { itemId: c.itemId, conversationId: c.id }, agent, target, conversationId: c.id, userMessageId: b.userMessageId, tutorMessageId: b.tutorMessageId,
-        userSeq: ctx.conversations.message(b.userMessageId)!.seq, question: text, selection: null, reader: i.reader, beforeAnswer: 'drop-pair', session: null, stopped: false,
+        userSeq: ctx.conversations.message(b.userMessageId)!.seq, question: text, selection: null, reader: i.reader, frame: null, beforeAnswer: 'drop-pair', session: null, stopped: false,
       }, conversation);
       return { userMessageId: b.userMessageId, tutorMessageId: b.tutorMessageId };
     },

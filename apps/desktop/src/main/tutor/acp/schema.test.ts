@@ -147,6 +147,8 @@ describe('acpOut: what Learn sends is strict', () => {
     expect(acpOut.resumeParams.parse({ sessionId: 's1', cwd: '/w/c1', mcpServers: [] })).toEqual({ sessionId: 's1', cwd: '/w/c1', mcpServers: [] });
     expect(acpOut.setModeParams.parse({ sessionId: 's1', modeId: 'default' })).toEqual({ sessionId: 's1', modeId: 'default' });
     expect(acpOut.promptParams.parse({ sessionId: 's1', prompt: [text('q')] })).toEqual({ sessionId: 's1', prompt: [text('q')] });
+    const image = { type: 'image', mimeType: 'image/jpeg', data: 'AA==' };
+    expect(acpOut.promptParams.parse({ sessionId: 's1', prompt: [text('q'), image] })).toEqual({ sessionId: 's1', prompt: [text('q'), image] });
     expect(acpOut.cancelParams.parse({ sessionId: 's1' })).toEqual({ sessionId: 's1' });
     expect(acpOut.permissionResult.parse({ outcome: { outcome: 'cancelled' } })).toEqual({ outcome: { outcome: 'cancelled' } });
     expect(acpOut.errorReply.parse({ code: -32601, message: 'Method not found' })).toEqual({ code: -32601, message: 'Method not found' });
@@ -166,7 +168,9 @@ describe('acpOut: what Learn sends is strict', () => {
     ['an MCP server with another header', acpOut.resumeParams, { sessionId: 's1', cwd: '/w', mcpServers: [{ ...SERVER, headers: [...SERVER.headers, { name: 'X', value: 'y' }] }] }],
     ['a second MCP server', acpOut.newSessionParams, { cwd: '/w', mcpServers: [SERVER, SERVER] }],
     ['a mode other than default', acpOut.setModeParams, { sessionId: 's1', modeId: 'bypassPermissions' }],
-    ['an image block in a prompt', acpOut.promptParams, { sessionId: 's1', prompt: [{ type: 'image', data: 'AA', mimeType: 'image/png' }] }],
+    ['an image block of another type in a prompt', acpOut.promptParams, { sessionId: 's1', prompt: [{ type: 'image', data: 'AA', mimeType: 'image/png' }] }],
+    ['an image block with an unknown field', acpOut.promptParams, { sessionId: 's1', prompt: [{ type: 'image', data: 'AA', mimeType: 'image/jpeg', uri: 'x' }] }],
+    ['an image block with no data', acpOut.promptParams, { sessionId: 's1', prompt: [{ type: 'image', data: '', mimeType: 'image/jpeg' }] }],
     ['an empty prompt', acpOut.promptParams, { sessionId: 's1', prompt: [] }],
     ['an unknown key in a cancel', acpOut.cancelParams, { sessionId: 's1', extra: 1 }],
     ['an allow in a permission answer', acpOut.permissionResult, { outcome: { outcome: 'allowed' } }],

@@ -1,14 +1,18 @@
-import { LearnError, TUTOR_LIMITS, checkCitations, type ErrorCode, type StopReason, type TutorTurnEvent } from '@learn/domain';
-import type { ConversationsRepository } from '@learn/db';
+import { LearnError, TUTOR_LIMITS, checkCitations, formatClock, type ErrorCode, type StopReason, type TimeMedia, type TutorTurnEvent } from '@learn/domain';
+import type { ConversationsRepository, FinishTurnInput } from '@learn/db';
 import { mainStrings } from '../strings';
-import type { PromptOutcome, SessionUpdate } from './acp/client';
+import { timeLast } from '../perf';
+import type { PromptBlock, PromptOutcome, SessionUpdate } from './acp/client';
 import { RpcError } from './acp/jsonrpc';
 import { isLoginRequired } from './agents/isolation';
 import { tutorLog } from './log';
 
+/** What a finished answer's cites are checked against: the document's pages, or the recording's length and the cues it read. */
+export type TurnMaterial = { kind: 'pdf'; pageCount: number } | { kind: 'time'; media: TimeMedia; durationMs: number };
+
 export interface TurnInput {
-  conversationId: string; tutorMessageId: string; userMessageId: string; revisionId: string; pageCount: number;
-  blocks: Array<{ type: 'text'; text: string }>;
+  conversationId: string; tutorMessageId: string; userMessageId: string; revisionId: string; material: TurnMaterial;
+  blocks: PromptBlock[];
   /** What a failure before the answer does: a question or a reground drops its pair; a resend keeps the question and leaves a failed answer. */
   beforeAnswer: 'drop-pair' | 'keep-failed';
 }
@@ -18,7 +22,7 @@ export interface TurnDeps {
   prompt(blocks: TurnInput['blocks'], on: (u: SessionUpdate) => void): Promise<PromptOutcome>;
   /** Cancel and kill: 'always' after a lockdown, 'if-not-ended' after a stop, a timeout or the length limit. */
   interrupt(kill: 'always' | 'if-not-ended'): void;
-  repo: Pick<ConversationsRepository, 'saveText' | 'finishTurn' | 'dropBeforeAnswer' | 'toolReads'>;
+  repo: Pick<ConversationsRepository, 'saveText' | 'finishTurn' | 'dropBeforeAnswer' | 'toolReads' | 'returnedCues'>;
   emit(e: TutorTurnEvent): void;
   timers: { setTimer(fn: () => void, ms: number): unknown; clearTimer(id: unknown): void };
   now(): string;
@@ -51,6 +55,22 @@ export function stripErrorTail(text: string, message: string): string {
     if (m.trimEnd().length > 0 && trimmed.endsWith(m.trimEnd())) return trimmed.slice(0, trimmed.length - m.trimEnd().length).trimEnd();
   }
   return text;
+}
+
+/** The sources a finished answer stores: its verified cites, labelled (pages by mainStrings, times by formatClock). */
+export function verifiedSources(text: string, repo: TurnDeps['repo'], tutorMessageId: string, m: TurnMaterial): { verified: FinishTurnInput['verified']; anchorKind?: TimeMedia } {
+  const reads = repo.toolReads(tutorMessageId);
+  if (m.kind === 'pdf') {
+    const check = checkCitations(text, reads, { kind: 'pdf', pageCount: m.pageCount });
+    return { verified: check.verified.flatMap((v) => (v.kind === 'page' ? [{ kind: 'page' as const, pageIndex: v.pageIndex, label: mainStrings.tutor.pageLabel(v.pageIndex + 1) }] : [])) };
+  }
+  const cues = repo.returnedCues(tutorMessageId);
+  const check = timeLast('tutorTimeCheck', () => checkCitations(text, reads, { kind: 'time', durationMs: m.durationMs, cues }));
+  return {
+    verified: check.verified.flatMap((v) => (v.kind === 'time'
+      ? [{ kind: 'time' as const, atMs: v.atMs, startMs: v.cue.startMs, endMs: v.cue.endMs, label: formatClock(v.atMs, m.durationMs) }] : [])),
+    anchorKind: m.media,
+  };
 }
 
 /** What separates text that ends here from a new paragraph: nothing when it already ends one, the rest of the blank line otherwise. */
@@ -192,10 +212,9 @@ export async function runTurn(d: TurnDeps, t: TurnInput): Promise<TurnEnd> {
     }
 
     flush();
-    const check = checkCitations(text, d.repo.toolReads(t.tutorMessageId), { kind: 'pdf', pageCount: t.pageCount });
-    const verified = check.verified.flatMap((v) => (v.kind === 'page' ? [v.pageIndex] : [])).map((pageIndex) => ({ kind: 'page' as const, pageIndex, label: mainStrings.tutor.pageLabel(pageIndex + 1) }));
+    const { verified, anchorKind } = verifiedSources(text, d.repo, t.tutorMessageId, t.material);
     const sources = d.repo.finishTurn(t.tutorMessageId, {
-      status, text, stopReason, errorCode: failedCode, revisionId: t.revisionId, verified,
+      status, text, stopReason, errorCode: failedCode, revisionId: t.revisionId, verified, ...(anchorKind && { anchorKind }),
       model: outcome?.model ?? null, inputTokens: outcome?.inputTokens ?? null, outputTokens: outcome?.outputTokens ?? null,
     }, d.now());
     if (status === 'failed') {

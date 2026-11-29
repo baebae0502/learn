@@ -53,6 +53,23 @@ describe('tutorAskInput', () => {
   });
 });
 
+describe('tutorAskInput on a recording', () => {
+  const time = { kind: 'time' as const, timeMs: 1_100_000, durationMs: 3_130_000, trackId: null };
+  const frame = { atMs: 5000, width: 1280, height: 720, decodedWidth: 1920, decodedHeight: 1080, data: 'AAAA' };
+  it('takes a time reader, with or without a frame, and a frame omitted is none', () => {
+    expect(tutorAskInput.parse({ ...ask, reader }).frame).toBeNull();
+    expect(tutorAskInput.safeParse({ ...ask, reader: time }).success).toBe(true);
+    expect(tutorAskInput.parse({ ...ask, reader: time, frame }).frame).toEqual(frame);
+    expect(tutorRetryInput.safeParse({ messageId: ID, reader: time }).success).toBe(true);
+    expect(tutorRetryInput.safeParse({ messageId: ID, reader: { ...time, timeMs: 3_130_001 } }).success).toBe(false);
+  });
+  it('refuses a passage on a recording and a frame on a document', () => {
+    expect(tutorAskInput.safeParse({ ...ask, reader: time, selection: { anchor: span, text: 'x' } }).success).toBe(false);
+    expect(tutorAskInput.safeParse({ ...ask, reader, frame }).success).toBe(false);
+    expect(tutorAskInput.safeParse({ ...ask, reader: time, frame: { ...frame, extra: 1 } }).success).toBe(false);
+  });
+});
+
 describe('the other inputs', () => {
   it('recheck names its agent', () => {
     expect(tutorAgentsInput.safeParse({ mode: 'recheck' }).success).toBe(false);

@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ConversationsRepository, type Db } from '@learn/db';
-import { LearnError, TUTOR_LIMITS, TUTOR_TIMEOUTS, type TutorTurnEvent } from '@learn/domain';
+import { ConversationsRepository, SubtitlesRepository, type AssetRow, type Db } from '@learn/db';
+import { LearnError, TUTOR_LIMITS, TUTOR_TIMEOUTS, newId, nowIso, type TutorTurnEvent } from '@learn/domain';
 import { freshDb, seedItem } from '../../../../../packages/db/test/fixtures';
 import { RpcError } from './acp/jsonrpc';
 import type { PromptOutcome, SessionUpdate } from './acp/client';
+import { lastMs } from '../perf';
 import { classifyFailure, runTurn, stripErrorTail, type TurnDeps, type TurnEnd, type TurnInput } from './turn';
 
 // The log line is watched; its code helpers stay real.
@@ -47,7 +48,7 @@ afterEach(() => db.close());
 function begin(beforeAnswer: TurnInput['beforeAnswer'] = 'drop-pair'): TurnInput {
   const t = repo.beginTurn({ conversationId: null, itemId: seed.itemId, revisionId: seed.revisionId, agent: 'fake', openedAt: { kind: 'page', pageIndex: 3 },
     user: { kind: 'question', text: 'q', sent: SENT, attached: null }, now: NOW });
-  return { conversationId: t.conversationId, tutorMessageId: t.tutorMessageId, userMessageId: t.userMessageId, revisionId: seed.revisionId, pageCount: 120, blocks: BLOCKS, beforeAnswer };
+  return { conversationId: t.conversationId, tutorMessageId: t.tutorMessageId, userMessageId: t.userMessageId, revisionId: seed.revisionId, material: { kind: 'pdf', pageCount: 120 }, blocks: BLOCKS, beforeAnswer };
 }
 
 interface Rig { d: TurnDeps; t: ReturnType<typeof fakeTimers>; events: TutorTurnEvent[]; interrupts: string[]; spies: { saveText: ReturnType<typeof vi.spyOn>; finishTurn: ReturnType<typeof vi.spyOn>; dropBeforeAnswer: ReturnType<typeof vi.spyOn> } }
@@ -405,5 +406,49 @@ describe('runTurn', () => {
       await runTurn(r.d, t);
       expect(r.t.count(), how).toBe(0);
     }
+  });
+
+  describe('a recording', () => {
+    const SHA = 'c'.repeat(64);
+    /** A video with one track of three cues, and an answer turn that read the first two of them. */
+    function timed(media: 'video' | 'audio' = 'video') {
+      const v = seedItem(db, { type: media });
+      const asset: AssetRow = { id: newId(), sha256: SHA, storageMode: 'managed', relativePath: `assets/cc/${SHA}`, externalPath: null, originalName: 'a.srt', mime: 'application/x-subrip', size: 9,
+        availability: 'available', createdAt: nowIso(), checkedAt: nowIso() };
+      new SubtitlesRepository(db).attach({ itemId: v.itemId, asset, assetIsNew: true, revision: { id: newId(), createdAt: nowIso() }, language: 'ko',
+        cues: [[1_000, 4_000], [1_100_000, 1_104_000], [2_000_000, 2_003_000]].map(([startMs, endMs], i) => ({ startMs: startMs!, endMs: endMs!, text: `큐 ${i}` })), createdAt: nowIso() });
+      const b = repo.beginTurn({ conversationId: null, itemId: v.itemId, revisionId: v.revisionId, agent: 'fake', openedAt: { kind: 'time', ms: 0 }, user: { kind: 'question', text: 'q', sent: SENT, attached: null }, now: NOW });
+      db.prepare(`INSERT INTO tool_reads (message_id, seq, tool, outcome, revision_id, page_from, page_to, duplicate_pages, chars, error_code, ms, created_at, ms_from, ms_to, cue_from, cue_to, track_sha256)
+                  VALUES (?, 1, 'read_transcript', 'ok', NULL, NULL, NULL, 0, 0, NULL, 1, ?, 0, 1_200_000, 0, 1, ?)`).run(b.tutorMessageId, NOW, SHA);
+      const input: TurnInput = { conversationId: b.conversationId, tutorMessageId: b.tutorMessageId, userMessageId: b.userMessageId, revisionId: v.revisionId,
+        material: { kind: 'time', media, durationMs: 3_000_000 }, blocks: BLOCKS, beforeAnswer: 'drop-pair' };
+      return { input, b };
+    }
+
+    it('stores the cites it read as time sources with their cue span and clock label, and drops those it did not read', async () => {
+      const { input } = timed();
+      // 0:03 is in the first cue, 18:21 in the second, 33:21 in a cue that was never read, 99:00 past no cue.
+      const r = rig(async (on) => { on(learnTool); on(text('A [[t0:03]] B [[t18:21]] C [[t33:21]] D [[t99:00]]')); return OK; });
+      delete lastMs.tutorTimeCheck;
+      await runTurn(r.d, input);
+      expect(r.spies.finishTurn).toHaveBeenCalledWith(input.tutorMessageId, expect.objectContaining({
+        anchorKind: 'video',
+        verified: [{ kind: 'time', atMs: 3_000, startMs: 1_000, endMs: 4_000, label: '0:03' }, { kind: 'time', atMs: 1_101_000, startMs: 1_100_000, endMs: 1_104_000, label: '18:21' }],
+      }), NOW);
+      expect(r.events.at(-1)).toMatchObject({ kind: 'done', sources: [{ atMs: 3_000, startMs: 1_000, label: '0:03', pageIndex: null }, { atMs: 1_101_000, label: '18:21' }] });
+      expect(lastMs.tutorTimeCheck).toBeGreaterThanOrEqual(0);
+    });
+    it('labels an audio recording\'s times too, and keeps a page cite out of it', async () => {
+      const { input } = timed('audio');
+      const r = rig(async (on) => { on(learnTool); on(text('A [[t0:03]] B [[p2]]')); return OK; });
+      await runTurn(r.d, input);
+      expect(r.spies.finishTurn).toHaveBeenCalledWith(input.tutorMessageId, expect.objectContaining({ anchorKind: 'audio', verified: [{ kind: 'time', atMs: 3_000, startMs: 1_000, endMs: 4_000, label: '0:03' }] }), NOW);
+    });
+    it('does not time a document\'s answer', async () => {
+      const t = begin();
+      delete lastMs.tutorTimeCheck;
+      await runTurn(rig(async (on) => { on(text('x')); return OK; }).d, t);
+      expect(lastMs.tutorTimeCheck).toBeUndefined();
+    });
   });
 });

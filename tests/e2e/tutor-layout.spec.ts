@@ -323,7 +323,7 @@ test('나중에 is for the run: every PDF tab shows the off state, and 튜터 �
   }
 });
 
-test('a tutor shown on demand pushes the sidebar away only beside a PDF: a video tab has the sidebar back (960)', async ({}, testInfo) => {
+test('a tutor shown on demand pushes the sidebar away beside a PDF and beside a video alike (960)', async ({}, testInfo) => {
   const { app, page } = await launch(...dirs(testInfo), UNSET);
   try {
     await contentWidth(app, 960);
@@ -339,9 +339,12 @@ test('a tutor shown on demand pushes the sidebar away only beside a PDF: a video
     await openItem(page, 'sample-h264-aac');
     await expect(page.getByTestId('pdf-viewer')).toHaveCount(0);
     await expect.poll(() => page.locator('[data-testid="tab"][aria-selected="true"]').getAttribute('data-item-id')).not.toBe('library');
-    await expect.poll(() => shell(page, 'data-inspector')).toBeNull(); // no right panel in a video tab
-    await expect.poll(() => shell(page, 'data-sidebar')).toBe('shown');
-    await expect.poll(() => menuLabel(app, 'view.toggleSidebar')).toBe('사이드바 가리기');
+    await expect(page.getByTestId('video-toolbar')).toBeVisible();
+    // A video tab has the right panel since M8b: the slot is one state for every reader, so the tutor shown on demand stays shown beside the
+    // video and pushes the sidebar away there as well.
+    await expect.poll(() => shell(page, 'data-inspector')).toBe('shown');
+    await expect.poll(() => shell(page, 'data-sidebar')).toBe('hidden');
+    await expect.poll(() => menuLabel(app, 'view.toggleSidebar')).toBe('사이드바 보기');
     // Back on the PDF tab the tutor is still shown on demand and pushes the sidebar again.
     await page.locator('[data-testid="tab"]:has-text("paper-100")').click();
     await expect.poll(() => shell(page, 'data-inspector')).toBe('shown');
@@ -416,6 +419,79 @@ test('the reader toolbar\'s smallest width, at 13, 14 and 15 pt (what READER_CON
       expect(m.withoutCount, `${m.pt} pt, without the page count`).toBeGreaterThan(300);
       expect(m.withCount, `${m.pt} pt, with the page count`).toBeGreaterThanOrEqual(m.withoutCount);
     }
+  } finally {
+    await app.close();
+  }
+});
+
+const LECTURE = path.join(FIXTURES, 'lecture-60s.mp4');
+const AUDIO = path.join(FIXTURES, 'lecture-60s.mp3');
+/** What a reader's control row and its toolbar hold: nothing wider than its box. */
+const rowsFit = (page: Page) =>
+  page.evaluate(() => ['video-controls', 'video-toolbar'].map((id) => {
+    const el = document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+    return el === null ? `${id}: missing` : el.scrollWidth <= el.clientWidth ? 'fits' : `${id}: ${el.scrollWidth} > ${el.clientWidth}`;
+  }));
+
+test('beside a video the right panel has the PDF\'s thresholds (1060 whole, 1000 at 320, 999 folded, 960 on demand pushes the sidebar), the volume bar folds where the reader is 440, and nothing overflows', async ({}, testInfo) => {
+  const { app, page } = await launch(...dirs(testInfo), UNSET);
+  try {
+    const screenWidth = await page.evaluate(() => screen.availWidth);
+    const fits = (w: number) => w <= screenWidth;
+    const size = async (w: number) => {
+      await contentWidth(app, w);
+      await expect.poll(() => page.evaluate(() => innerWidth)).toBe(w);
+    };
+    await size(Math.min(1100, screenWidth));
+    await importPaths(page, [LECTURE]);
+    await openItem(page, 'lecture-60s');
+    await expect.poll(async () => (await page.evaluate(() => window.__learnVideo!.state()))?.status).toBe('ready');
+    await expect(page.getByTestId('tutor-consent')).toBeVisible();
+    const folded = () => page.locator('.volume').evaluate((el) => el.classList.contains('is-folded'));
+    if (fits(1440)) {
+      await size(1440);
+      await expect.poll(() => slotWidth(page)).toBe(380);
+      await expect.poll(folded).toBe(false); // the reader is wide: the bar stays
+    }
+    if (fits(1060)) {
+      await size(1060);
+      await expect.poll(() => slotWidth(page)).toBe(380);
+      await expect.poll(() => readerWidth(page)).toBe(440);
+      // The reader is 440, under the 560 the bar needs: it folds, and the rows still fit.
+      await expect.poll(folded).toBe(true);
+    }
+    for (const w of [1024, 1000]) {
+      if (!fits(w)) continue;
+      await size(w);
+      await expect.poll(() => readerWidth(page)).toBe(440);
+      await expect.poll(() => rowsFit(page)).toEqual(['fits', 'fits']);
+    }
+    await size(1000);
+    await expect.poll(() => slotWidth(page)).toBe(320);
+    expect(await shell(page, 'data-sidebar')).toBe('shown');
+    await size(999);
+    await expect.poll(() => shell(page, 'data-inspector')).toBe('hidden');
+    expect(await shell(page, 'data-sidebar')).toBe('shown');
+    await size(960);
+    await expect.poll(() => shell(page, 'data-inspector')).toBe('hidden');
+    await expect.poll(() => readerWidth(page)).toBe(720);
+    await expect.poll(() => rowsFit(page)).toEqual(['fits', 'fits']);
+    // On demand the tutor takes the sidebar's place, the reader 580; the sidebar brought back folds it again.
+    await runMenuCommand(app, 'view.toggleInspector');
+    await expect.poll(() => shell(page, 'data-inspector')).toBe('shown');
+    await expect.poll(() => shell(page, 'data-sidebar')).toBe('hidden');
+    await expect.poll(() => readerWidth(page)).toBe(580);
+    await expect.poll(() => rowsFit(page)).toEqual(['fits', 'fits']);
+    await runMenuCommand(app, 'view.toggleSidebar');
+    await expect.poll(() => shell(page, 'data-inspector')).toBe('hidden');
+    // The same room beside an audio: the controls have no full-screen button, the rows fit as well.
+    await runMenuCommand(app, 'view.toggleInspector');
+    await expect.poll(() => shell(page, 'data-inspector')).toBe('shown');
+    const [audio] = await importPaths(page, [AUDIO]);
+    await page.locator('[data-testid="tab"][data-item-id="library"]').click();
+    await page.locator(`[data-testid="item-row"][data-item-id="${audio!.id}"]`).dblclick();
+    await expect.poll(async () => (await page.evaluate(() => window.__learnVideo!.state()))?.media).toBe('audio');
+    await expect.poll(() => rowsFit(page)).toEqual(['fits', 'fits']);
   } finally {
     await app.close();
   }

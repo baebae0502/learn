@@ -341,8 +341,8 @@ test('the transcript lists the track\'s sentences with their times; a press seek
     await expect(row(page, 4)).toContainText(ko[4]!.text);
     await expect(row(page, 4).locator('.ts')).toHaveText('0:15');
     expect(await row(page, 4).evaluate((el) => [...el.querySelectorAll('*')].map((c) => c.className))).toEqual(['ts num', 'tx']);
-    // The head, the field with its placeholder, and the switch (on when a tab opens) under the list.
-    await expect(page.locator('.nav-title')).toHaveText('대본');
+    // The segment (대본 chosen), the field with its placeholder, and the switch (on when a tab opens) under the list.
+    await expect(page.getByTestId('reader-nav-transcript')).toBeChecked();
     await expect(searchInput(page)).toHaveAttribute('placeholder', '대본에서 찾기');
     await expect(follow(page)).toHaveAttribute('data-selected');
     await expect(follow(page)).toHaveText('현재 위치 따라가기');
@@ -659,7 +659,7 @@ test('a video with no subtitles: the sidebar says so with the button that attach
     const empty = page.getByTestId('transcript-empty');
     await expect(empty).toContainText('자막이 없습니다');
     await expect(empty).toContainText('SRT나 VTT 자막 파일을 추가하면 대본이 여기에 표시되고, 문장을 눌러 그 시간으로 이동할 수 있습니다.');
-    await expect(page.locator('.nav-title')).toHaveText('대본');
+    await expect(page.getByTestId('reader-nav-transcript')).toBeChecked();
     await expect(list(page)).toHaveCount(0);
     await stubOpenDialog(app, [KO]);
     await page.getByTestId('transcript-add').click();

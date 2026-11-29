@@ -64,8 +64,8 @@ export interface VideoStore {
   captionsOn: boolean;
   cueText: string | null;
   transcript: TranscriptState;
-  /** ⌘F: counted up to take the transcript search field's focus (the pane answers when it is shown). */
-  transcriptFocus: number;
+  /** ⌘F asked for the transcript search field's focus: the pane takes it and clears it, so a pane that is drawn only after the request (from 세션) answers too. */
+  transcriptFocus: boolean;
   handle: VideoHandle | null;
   patch(p: Partial<Omit<VideoStore, 'patch' | 'setHandle'>>): void;
   setHandle(h: VideoHandle | null): void;
@@ -87,7 +87,7 @@ export function createVideoStore(): StoreApi<VideoStore> {
     captionsOn: false,
     cueText: null,
     transcript: INITIAL_TRANSCRIPT,
-    transcriptFocus: 0,
+    transcriptFocus: false,
     handle: null,
     patch: (p) => set(p),
     setHandle: (handle) => set({ handle }),

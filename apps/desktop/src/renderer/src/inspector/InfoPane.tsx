@@ -8,6 +8,7 @@ import { useScopeViewContext } from '../library/ScopeViewContext';
 import { useLibrarySettings } from '../library/useLibrarySettings';
 import { EmptyCollectionPanel } from '../sidebar/EmptyCollectionPanel';
 import { useLibrary } from '../state/library-store';
+import { useTabKind } from '../shell/useTabItem';
 import { useShell } from '../state/shell-store';
 import { t } from '../strings';
 import { TranslationSection } from '../translation/TranslationSection';
@@ -43,14 +44,17 @@ export function InfoPane() {
   return view.kind === 'reader' ? <ReaderInfo itemId={view.itemId} /> : <LibraryInfo />;
 }
 
-/** The reader's panel: 번역 first, then the item that is open, with the library's own sections and editing (the 읽기 section is the library's). */
+/** The reader's panel: a PDF's 번역 first, then the item that is open, with the library's own sections and editing (the 읽기 section is the library's). */
 function ReaderInfo({ itemId }: { itemId: string }) {
   // The list's row names the item before its own read has come: a PDF that is opening shows its info at once (R39).
   const listed = useItems().data?.find((i) => i.id === itemId);
   const item = useItem(itemId).data ?? listed;
   // Until the pages are drawn the 번역 section is there but cannot be used (nothing is selected to translate yet).
   const opening = useReader((s) => s.pdf?.ready !== true);
-  const translation = <TranslationSection disabled={opening} />;
+  // A video or an audio has no text to select, so no 번역 section (M8b spec 6.1): the item's info alone.
+  const kind = useTabKind(itemId);
+  const timeReader = kind === 'video' || kind === 'audio';
+  const translation = timeReader ? undefined : <TranslationSection disabled={opening} />;
   if (!item) return <div className="inspector-scroll">{translation}</div>;
   return <ItemInfo key={item.id} item={item} before={translation} inReader />;
 }

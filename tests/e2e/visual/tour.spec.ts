@@ -3008,6 +3008,7 @@ const seekVideo = (page: Page, ms: number) => page.evaluate((m) => void (documen
 const videoAtTime = (page: Page, ms: number) => expect.poll(async () => Math.abs(((await page.evaluate(() => window.__learnVideo!.state()))?.timeMs ?? -1e9) - ms)).toBeLessThan(300);
 const videoNow = (page: Page) => page.evaluate(() => window.__learnVideo!.state());
 
+// The right panel stands beside a video since M8b: its dates move, so the scenes mask them as the PDF reader's do.
 test('M8a video reader: no subtitles, a sentence while it plays, 자막 ▾ and 속도 ▾ open, the transcript search, the keyboard\'s row', async ({}, testInfo) => {
   const home = tourHome(testInfo.outputPath());
   const s = await launchTour(home, { HOME: home });
@@ -3021,10 +3022,10 @@ test('M8a video reader: no subtitles, a sentence while it plays, 자막 ▾ and 
     await expect.poll(async () => (await videoNow(page))?.status).toBe('ready');
     for (const theme of THEMES) {
       await setTheme(page, theme);
-      await shoot(page, `m8a-video-nosubs-${theme}`, { style });
+      await shoot(page, `m8a-video-nosubs-${theme}`, { style, mask: panelMasks(page) });
       await page.getByTestId('subtitles-menu').click();
       await expect(page.getByRole('menu')).toBeVisible();
-      await shoot(page, `m8a-video-menu-none-${theme}`, { style });
+      await shoot(page, `m8a-video-menu-none-${theme}`, { style, mask: panelMasks(page) });
       await page.keyboard.press('Escape');
       await expect(page.getByRole('menu')).toHaveCount(0);
     }
@@ -3040,7 +3041,7 @@ test('M8a video reader: no subtitles, a sentence while it plays, 자막 ▾ and 
       await page.keyboard.press('k');
       await expect.poll(async () => (await videoNow(page))?.paused).toBe(false);
       await expect.poll(async () => (await videoNow(page))?.cueText ?? '').toContain('세포막');
-      await shoot(page, `m8a-video-playing-${theme}`, { style, mask: [page.getByTestId('video-scrubber'), page.getByTestId('video-time')] });
+      await shoot(page, `m8a-video-playing-${theme}`, { style, mask: [page.getByTestId('video-scrubber'), page.getByTestId('video-time'), ...panelMasks(page)] });
       await page.keyboard.press('k');
       await expect.poll(async () => (await videoNow(page))?.paused).toBe(true);
 
@@ -3048,21 +3049,21 @@ test('M8a video reader: no subtitles, a sentence while it plays, 자막 ▾ and 
       await videoAtTime(page, 1000);
       await page.getByTestId('subtitles-menu').click();
       await expect(page.getByRole('menu')).toBeVisible();
-      await shoot(page, `m8a-video-menu-subtitles-${theme}`, { style });
+      await shoot(page, `m8a-video-menu-subtitles-${theme}`, { style, mask: panelMasks(page) });
       await page.keyboard.press('Escape');
       await expect(page.getByRole('menu')).toHaveCount(0);
       await page.getByTestId('video-speed').click();
       await expect(page.getByRole('menu', { name: '재생 속도' })).toBeVisible();
-      await shoot(page, `m8a-video-menu-speed-${theme}`, { style });
+      await shoot(page, `m8a-video-menu-speed-${theme}`, { style, mask: panelMasks(page) });
       await page.keyboard.press('Escape');
       await expect(page.getByRole('menu', { name: '재생 속도' })).toHaveCount(0);
 
       await field.fill('칼슘 펌프');
       await expect(page.getByTestId('transcript-count')).toHaveText('2개');
-      await shoot(page, `m8a-video-transcript-match-${theme}`, { style });
+      await shoot(page, `m8a-video-transcript-match-${theme}`, { style, mask: panelMasks(page) });
       await field.fill('없는말');
       await expect(page.getByTestId('transcript-empty')).toBeVisible();
-      await shoot(page, `m8a-video-transcript-nomatch-${theme}`, { style });
+      await shoot(page, `m8a-video-transcript-nomatch-${theme}`, { style, mask: panelMasks(page) });
       await field.fill('');
       await field.press('Escape');
 
@@ -3074,7 +3075,7 @@ test('M8a video reader: no subtitles, a sentence while it plays, 자막 ▾ and 
       await page.keyboard.press('ArrowDown');
       await page.keyboard.press('ArrowDown');
       await expect(page.locator('[data-testid="cue-row"]:focus')).toHaveCount(1);
-      await shoot(page, `m8a-video-transcript-cursor-${theme}`, { style, keepPointer: true });
+      await shoot(page, `m8a-video-transcript-cursor-${theme}`, { style, keepPointer: true, mask: panelMasks(page) });
       await page.evaluate(() => void (document.activeElement as HTMLElement | null)?.blur());
     }
   } finally {
@@ -3105,7 +3106,7 @@ test('M8a video reader: the stage mode, the 1024 window, and the video that cann
       await page.mouse.move(700, 300);
       await expect.poll(async () => (await videoNow(page))?.cueText ?? '').toContain('인지질');
       // The stage fills the screen the run has; the pointer rests inside it, on the bar.
-      await shoot(page, `m8a-video-stage-${theme}`, { style, keepPointer: true });
+      await shoot(page, `m8a-video-stage-${theme}`, { style, keepPointer: true, mask: panelMasks(page) });
       await page.getByTestId('video-stage').focus();
       await page.keyboard.press('Escape');
       await expect.poll(() => stageState(app)).toMatchObject({ stage: false, fullScreen: false, pending: false });
@@ -3119,7 +3120,7 @@ test('M8a video reader: the stage mode, the 1024 window, and the video that cann
       await setTheme(page, theme);
       await seekVideo(page, 1000);
       await videoAtTime(page, 1000);
-      await shoot(page, `m8a-video-w1024-${theme}`, { style });
+      await shoot(page, `m8a-video-w1024-${theme}`, { style, mask: panelMasks(page) });
     }
     await page.locator('[data-testid="tab"][data-item-id="library"]').click();
     await openItem(page, 'sample-mpeg4part2');

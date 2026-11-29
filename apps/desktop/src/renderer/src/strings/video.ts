@@ -59,6 +59,8 @@ export const video = {
   removed: (name: string) => `‘${name}’ 자막을 제거했습니다`,
   /** 대본 칸 (spec 7, 12). */
   transcript: '대본',
+  /** The segment's name above the sidebar's list: 대본 or 세션 (M8b 6.2). */
+  navLabel: '대본·세션',
   transcriptSearch: '대본에서 찾기',
   transcriptSearchLabel: '대본 검색',
   /** The head's count: the sentences the query is in. */

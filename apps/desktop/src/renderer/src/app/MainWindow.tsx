@@ -415,7 +415,9 @@ export function MainWindow(_props: { info: AppInfo }) {
   const readerKind = useTabKind(view.kind === 'reader' ? view.itemId : null);
   const pdfEnded = useReader((s) => (s.noPages.host ?? s.noPages.reader) !== null);
   const pdfOpening = view.kind === 'reader' && readerKind === 'pdf' && !pdfEnded && !pdfOpen;
-  const showsInspector = showsTable || (view.kind === 'reader' && (pdfOpen || pdfOpening));
+  // A video or an audio that is opening keeps the panel's place the same way; the ends that need the person have none.
+  const timeOpening = view.kind === 'reader' && (readerKind === 'video' || readerKind === 'audio') && !pdfEnded && !videoReady;
+  const showsInspector = showsTable || (view.kind === 'reader' && (pdfOpen || pdfOpening || videoReady || timeOpening));
   const inspectorHidden = useInspectorHidden(showsInspector);
   // The right panel's mode: the reader's remembered one (튜터 until one is chosen), the library's 정보 alone.
   const inspectorMode = useInspectorMode();
@@ -508,8 +510,8 @@ export function MainWindow(_props: { info: AppInfo }) {
     sidebar: sidebarHidden ? 'hidden' : 'shown',
     // The 보기 menu names what ⌥⌘I does now; where there is no panel no state is reported, so it says the neutral name.
     inspector: showsInspector ? (inspectorHidden ? 'hidden' : 'shown') : undefined,
-    // The reader's right panel mode, reported while a PDF is open (⌃⌘1 / ⌃⌘2 and the menu bar follow it).
-    ...(pdfOpen ? { inspectorMode } : {}),
+    // The reader's right panel mode, reported while a PDF or a time reader is open (⌃⌘1 / ⌃⌘2 and the menu bar follow it).
+    ...(pdfOpen || videoReady ? { inspectorMode } : {}),
     ...(tutorConsented ? { tutorConsented: true } : {}),
     ...(tutorHasMessages ? { tutorHasMessages: true } : {}),
     ...(tutorStreaming ? { tutorStreaming: true } : {}),

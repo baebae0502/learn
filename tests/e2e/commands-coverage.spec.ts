@@ -1067,3 +1067,45 @@ test('the commands an audio reader does not have: no frame step and no full scre
     await app.close();
   }
 });
+
+/**
+ * The tutor beside a time reader's rule ledger (M8b spec 12): the panel, its two modes and the sidebar's lists are the reader's with a PDF, a
+ * video or an audio shown, and nothing else — the thumbnails stay the PDF's, a picture and the library have none of them.
+ */
+const TUTOR_BESIDE = ['view.toggleInspector', 'view.inspectorInfo', 'view.inspectorTutor', 'reader.showOutline', 'reader.showSessions'] as const;
+
+test('the panel and the sidebar commands are on for a video, an audio and a PDF, and off for a picture; the thumbnails are the PDF\'s alone', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+  try {
+    const items = await importPaths(page, [path.join(FIXTURES, 'lecture-60s.mp4'), path.join(FIXTURES, 'lecture-60s.mp3'), PDF, PHOTO]);
+    const open = async (type: string) => {
+      // A window with no reader tab has no strip: the library is already shown.
+      if ((await libraryTab(page).count()) > 0) await libraryTab(page).click();
+      await page.locator(`[data-testid="item-row"][data-item-id="${items.find((i) => i.type === type)!.id}"]`).dblclick();
+    };
+    const enabled = async () => new Set(await enabledMenuCommands(app));
+
+    await open('pdf');
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
+    await expect.poll(async () => (await enabled()).has('reader.showThumbnails')).toBe(true);
+    for (const id of TUTOR_BESIDE) expect(await enabled(), `pdf: ${id}`).toContain(id);
+
+    await open('video');
+    await videoReady(page);
+    await expect.poll(async () => (await enabled()).has('reader.showSessions')).toBe(true);
+    for (const id of TUTOR_BESIDE) expect(await enabled(), `video: ${id}`).toContain(id);
+    expect(await enabled(), 'video: thumbnails').not.toContain('reader.showThumbnails');
+
+    await open('audio');
+    await videoReady(page);
+    await expect.poll(async () => (await enabled()).has('reader.showSessions')).toBe(true);
+    for (const id of TUTOR_BESIDE) expect(await enabled(), `audio: ${id}`).toContain(id);
+    expect(await enabled(), 'audio: thumbnails').not.toContain('reader.showThumbnails');
+
+    await open('image');
+    await expect.poll(async () => (await imageState(page))?.status).toBe('shown');
+    for (const id of [...TUTOR_BESIDE, 'reader.showThumbnails']) expect(await enabled(), `image: ${id}`).not.toContain(id);
+  } finally {
+    await app.close();
+  }
+});

@@ -351,15 +351,6 @@
     }
   }
 
-  /* The transcript pane (spec 7, mockup .transcript): the head is one line of the headline role, the same place as the PDF tab's segment,
-     so the search field below does not move between the two. */
-  .nav-title {
-    display: flex;
-    align-items: center;
-    height: 28px; /* local: the segment's height, which this head stands in for */
-    padding: 0 var(--space-4);
-    font: var(--type-headline);
-  }
   /* The pane changes its content while the video opens (the placeholder, then the list or the empty state); on a layer of its own that
      repaint cannot reach the sidebar's top, whose launcher corners would otherwise be drawn over twice (layout B's pixel identity, seen
      on Linux). A transform layer keeps its alpha, so the vibrancy behind the window shows as before: to be confirmed on a Mac run. The

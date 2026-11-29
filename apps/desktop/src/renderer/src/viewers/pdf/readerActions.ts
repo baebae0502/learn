@@ -10,6 +10,7 @@ import { focusPageField } from './pageField';
 import type { ImageZoom } from '../image/imageFit';
 import { useReader, type ZoomValue } from './readerStore';
 import { useVideo } from '../video/videoStore';
+import { videoNavNow } from '../video/useVideoNav';
 
 /** A folded sidebar opens (the same fold ⌃⌘S undoes); the focus it held is carried across. */
 function unfoldSidebar(): void {
@@ -60,7 +61,9 @@ export const readerActions: Pick<CommandEnv, 'zoom' | 'setZoom' | 'rotate' | 'se
     const video = useVideo.getState();
     if (video.handle) {
       unfoldSidebar();
-      video.patch({ transcriptFocus: video.transcriptFocus + 1 });
+      // The sessions list shows the transcript first; the pane it mounts finds the request waiting.
+      if (videoNavNow() !== 'transcript') saveSetting('video.nav', 'transcript');
+      video.patch({ transcriptFocus: true });
       return;
     }
     if (useReader.getState().handle) useFind.getState().openBar();
@@ -82,7 +85,9 @@ export const readerActions: Pick<CommandEnv, 'zoom' | 'setZoom' | 'rotate' | 'se
     if (query !== '') dispatchFind(bus, query, '');
   },
   showReaderNav: (kind) => {
-    saveSetting('reader.nav', kind);
+    // A video's or an audio's sidebar has its own two lists: 목차 is its transcript.
+    if (useVideo.getState().handle) saveSetting('video.nav', kind === 'sessions' ? 'sessions' : 'transcript');
+    else saveSetting('reader.nav', kind);
     // The list is for looking at: a folded sidebar opens.
     unfoldSidebar();
   },

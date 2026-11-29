@@ -75,5 +75,16 @@ SQLite는 CHECK를 고칠 수 없어 `items`와 `anchors`를 다시 만든다. `
 
 백업은 대기 중인 첫 마이그레이션 앞에서 `library.sqlite.pre-v6.bak`. 자막 사본은 `allAssets()`에 이미 들어가므로 백업이 그대로 복사하고, 매니페스트 개수에 `subtitleTracks`를 더했다(복원 뒤 일치 확인, AC15).
 
+## 스키마 v7 (M8b, `packages/db/src/migrations/007-audio-time.ts`, 이름 `audio-time`, `foreignKeysOff: true`)
+`items`와 `anchors`의 CHECK에 `'audio'`를 더해야 하는데 SQLite는 CHECK를 바꾸지 못하므로 두 표를 004 · 005와 같은 길로 다시 만든다 — 순서 규칙(새 표 → 열과 rowid를 그대로 옮기기 → 옛 표 지우기 → 이름 바꾸기)을 지킨다. 옛 표 이름을 먼저 바꾸면 SQLite 3.26+는 외래 키를 꺼도 자식 표의 `REFERENCES`를 옛 이름으로 다시 쓴다. 나머지는 열 더하기와 새 표라서 같은 마이그레이션에 넣어 대기 중인 마이그레이션이 하나면 `.pre-v7.bak`도 하나다.
+- `items.type`: `('pdf','video','epub','slides','web','image','audio')`. `anchors.kind`: `('pdf','video','epub','web','slides','image','audio')`, 005의 `CHECK (precision <> 'page' OR kind = 'pdf')`는 그대로. 색인 `items_deleted_at` · `anchors_revision`은 다시 만든다. rowid를 지킨다(정렬이 `i.rowid`로 동점을 가르고 `listByRevision`이 `ORDER BY rowid`).
+- `tool_reads`에 대본 읽기가 돌려준 것: `ms_from` · `ms_to`(둘은 함께, `ms_to > ms_from`, 쪽 범위와 함께 오지 않는다) · `cue_from` · `cue_to`(돌려준 큐 번호, 이어진다) · `track_sha256`(큐 범위와 함께, 64자). 대본 글은 담지 않는다. 시간 검증은 `returnedCues`가 이 열로 `cue_texts`를 범위로 읽는다(`UNIQUE (sha256, cue_index)`가 받친다).
+- `message_sources.at_ms`: `cited`이면 인용한 초 × 1000, `attached`이면 붙인 화면의 시각(쪽 `page_index`와 함께 오지 않는다). 부분 고유 색인 `message_sources_cited_time(message_id, at_ms) WHERE role = 'cited' AND at_ms IS NOT NULL` — 시간 인용은 쪽 인용처럼 답마다 한 번이다.
+- **새 표 `message_images(message_id, ordinal, mime, width, height, bytes, sha256, created_at)`**: 기본 키 `(message_id, ordinal)`(T1b의 여러 그림이 표를 다시 만들지 않게 — M8b는 늘 `ordinal` 0), `message_id`는 `messages`에 `CASCADE`, `mime = 'image/jpeg'`, 너비·높이 1–1280, `bytes`는 BLOB 1 B–1 MiB(`typeof(bytes) = 'blob'`), `sha256` 64자.
+
+**붙인 화면의 그림을 DB에 두는 이유(K33)**: `derived/`는 다시 만들 수 있는 것만 두는 곳이라 백업에 들지 않는다. 관리형 자산으로 두면 `item_assets`로 자료와 이어져, 역할을 가리지 않는 가용성 알림과 점검(M8a P-9)이 그림 파일이 없을 때 그 동영상을 문제로 보고하고 세션을 지울 때 따로 치워야 한다. DB 행은 메시지와 함께 `CASCADE`로 지워지고(답 전 실패의 `dropBeforeAnswer` · 세션 삭제의 다음 시작 영구 삭제 · 자료의 영구 삭제) `VACUUM INTO` 백업에 그대로 들어간다 — 백업과 영구 삭제를 코드 없이 지킨다. 그림은 파일이 아니므로 라이브러리 점검은 보지 않는다(`PRAGMA quick_check`가 DB를 본다). 비용: 그림만큼 커지는 DB(장당 많아야 1 MiB — 많이 붙이는 사용자는 `VACUUM INTO` 백업이 길어진다. 지운 그림의 자리는 SQLite가 다음 쓰기에 다시 쓴다). 백업 매니페스트 `counts`에 선택 필드 `messageImages`를 더했다(복원의 `countsMatch`는 있는 필드만 보므로 옛 백업과 맞는다).
+
+검증: `migrate.test.ts` "migration v7" — v6 실데이터(PDF · 동영상 · 이미지, 휴지통, 쪽 글, 자막과 큐, 대화 · 메시지 · 출처 · 도구 기록, 쪽 앵커, 필기)에서 모든 행과 rowid가 같고 `foreign_key_check`가 비며 트리거가 남고 `.pre-v7.bak`이 v6인 것, `items` · `anchors` CHECK(`audio` 들어감 · 쪽과 시간 범위 함께 거절 · `ms_to ≤ ms_from` 거절 · 1 MiB 넘는 그림 거절), `message_images`의 `CASCADE`, 실패하는 007이 v6을 남기는 것, 1만 항목 · 1만 앵커 · 1만 도구 기록이 2초 안(단위 상한)이다. 이전 마이그레이션의 시험은 `version <= 6`(`<= 4`, `<= 5`)으로 고정했다.
+
 ## 근거
 원본 불변·재시작 복구·빈 프로필 복원(AC01·AC06·AC15)을 파일 시스템과 DB 양쪽에서 단순하게 보장하기 위해서다.

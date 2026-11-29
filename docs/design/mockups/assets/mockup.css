@@ -4903,9 +4903,6 @@ h2,
   width: 100%;
   height: 100%;
 }
-.attach.frame-chip.is-hover {
-  background: var(--fill-pressed);
-}
 .tu-composer .attach-frame.is-disabled {
   opacity: 0.45;
 }

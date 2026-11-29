@@ -49,9 +49,9 @@ export function videoLimits(values: Readonly<Record<keyof typeof VIDEO_BUDGET_MS
 }
 
 /**
- * M8b spec 16, the tutor's lines for a recording (tutor-perf.json, the second test); ms, p95 of 20 runs. The transcript read and the time
- * check are main's own step times (`__learnLastMs`), the others are page times: the press to the thumbnail drawn, and the ↩ to the bubble with
- * its picture drawn.
+ * M8b spec 16, the tutor's lines for a recording (tutor-perf.json, the second test); ms, p95 of 20 runs. The transcript read and the tutor:ask
+ * line are main's own step times (`__learnLastMs`); the time check is not main's step: the test process times `checkCitations` itself (2,000
+ * cues, 50 citations, 20 runs); the others are page times: the press to the thumbnail drawn, and the ↩ to the bubble with its picture drawn.
  */
 export const TUTOR_TIME_BUDGET_MS = { readTranscriptMainP95: 20, timeCheckP95: 10, frameThumbP95: 150, frameSendP95: 100, frameAskMainP95: 30 } as const;
 

@@ -18,7 +18,7 @@ import { Section } from './Section';
  * (정보 편집, the registry command) turns the section into the form in place; while it is open the pencil is not drawn.
  * Read-only (a trashed item): no pencil.
  */
-export function InfoSection({ item, detail, durationMs, readOnly = false }: { item: LibraryItem; detail: ItemDetail; /** The recording's length as the panel's read of the file has it; none until it answers. */ durationMs?: number; readOnly?: boolean }) {
+export function InfoSection({ item, detail, length, readOnly = false }: { item: LibraryItem; detail: ItemDetail; /** The recording's length as the panel's read of the file has it; none given: no row (nothing is read for it). */ length?: { ms: number | undefined }; readOnly?: boolean }) {
   const now = useNow();
   const editing = useLibrary((s) => s.editingId === item.id);
   const { run, isEnabled } = useCommands();
@@ -46,8 +46,8 @@ export function InfoSection({ item, detail, durationMs, readOnly = false }: { it
             </p>
           )}
           <dl className="kv">
-            {infoRows(detail.metadata, item, now, durationMs).map((row) => (
-              <div key={row.field} className="kv-row" data-testid="info-row" data-field={row.field}>
+            {infoRows(detail.metadata, item, now, length).map((row) => (
+              <div key={row.field} className={cx('kv-row', row.kind === 'length' && row.value === '' && 'reserved')} aria-hidden={row.kind === 'length' && row.value === '' ? true : undefined} data-testid="info-row" data-field={row.field}>
                 <dt>{row.label}</dt>
                 <dd>
                   <RowValue row={row} />
@@ -72,7 +72,8 @@ function RowValue({ row }: { row: InfoRow }) {
   if (row.kind === 'long') return <LongText text={row.value} />;
   return (
     <span className={cx(row.kind === 'note' && 'note', (row.kind === 'time' || row.kind === 'length') && 'num')} title={row.title}>
-      {row.value}
+      {/* A length still being read keeps the row's height: an empty span would be a line shorter than the label. */}
+      {row.value === '' ? '\u00a0' : row.value}
     </span>
   );
 }

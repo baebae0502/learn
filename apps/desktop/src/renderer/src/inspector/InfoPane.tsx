@@ -167,7 +167,7 @@ export function ItemInfo({ item, probe = true, preview = true, matches = true, t
         <>
           {matches && !inReader && trashedAt === undefined && <BodyMatchesSection item={item} text={detail.data.text} />}
           {!inReader && trashedAt === undefined && <ReadingSection itemId={item.id} />}
-          <InfoSection item={item} detail={detail.data} durationMs={facts.durationMs} readOnly={trashedAt !== undefined} />
+          <InfoSection item={item} detail={detail.data} length={facts.durationMs !== undefined || (probe && item.availability !== 'missing') ? { ms: facts.durationMs } : undefined} readOnly={trashedAt !== undefined} />
           <TagsSection ids={ids} readOnly={trashedAt !== undefined} />
           <CollectionsSection ids={ids} />
           <FileSection detail={detail.data} trashed={trashedAt !== undefined} missing={item.availability === 'missing'} />

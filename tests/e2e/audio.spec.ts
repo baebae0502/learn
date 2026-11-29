@@ -446,3 +446,44 @@ test('the audio stage still draws its column when the subtitle list cannot be re
     await app.close();
   }
 });
+
+test('the 길이 row holds its place while the file is read: the 태그 section stands at one top from the selection until the length is known', async ({}, testInfo) => {
+  const { app, page } = await launch(...dirs(testInfo));
+  try {
+    const [item] = await importPaths(page, [fixture('lecture-60s.mp3')]);
+    await showItemPanel(app, page);
+    // A frame-by-frame sampler: every frame notes the section's top and whether the row has its value yet.
+    await page.evaluate(() => {
+      const w = window as unknown as { __tops: Set<number>; __pending: number; __stop: boolean };
+      w.__tops = new Set();
+      w.__pending = 0;
+      w.__stop = false;
+      const tick = () => {
+        const tags = document.querySelector('[data-testid="tags-section"]');
+        const row = document.querySelector('[data-testid="info-row"][data-field="duration"]');
+        if (tags) w.__tops.add(Math.round(tags.getBoundingClientRect().top));
+        if (tags && row && (row.querySelector('dd')?.textContent ?? '').trim() === '') w.__pending += 1;
+        if (!w.__stop) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    await selectRows(page, [item!.title]);
+    const duration = page.locator('[data-testid="info-row"][data-field="duration"]');
+    await expect(duration).toContainText('1:00');
+    const seen = () => page.evaluate(() => { const w = window as unknown as { __tops: Set<number>; __pending: number }; return { tops: [...w.__tops], pending: w.__pending }; });
+    const first = await seen();
+    // The row was drawn empty first (the sampler saw the waiting state), and nothing below it moved.
+    expect(first.pending).toBeGreaterThan(0);
+    expect(first.tops).toHaveLength(1);
+    // The control: a real 24 px move is seen by the same sampler.
+    await page.evaluate(() => {
+      const spacer = document.createElement('div');
+      spacer.style.height = '24px';
+      document.querySelector('[data-testid="info-section"]')!.append(spacer);
+    });
+    await expect.poll(async () => (await seen()).tops.length).toBe(2);
+    await page.evaluate(() => void ((window as unknown as { __stop: boolean }).__stop = true));
+  } finally {
+    await app.close();
+  }
+});

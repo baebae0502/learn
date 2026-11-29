@@ -36,7 +36,7 @@ const fullTime = (iso: string): string => {
 };
 
 /** The 정보 rows with a value, in the spec's order (§5.3), then 추가일 · 수정일, which are always there. */
-export function infoRows(meta: ItemMetadata, item: Pick<LibraryItem, 'createdAt' | 'updatedAt' | 'type'>, now: Date, durationMs?: number): InfoRow[] {
+export function infoRows(meta: ItemMetadata, item: Pick<LibraryItem, 'createdAt' | 'updatedAt' | 'type'>, now: Date, length?: { ms: number | undefined }): InfoRow[] {
   const f = t.inspector.fields;
   const rows: InfoRow[] = [];
   if (meta.creators.length > 0) {
@@ -44,8 +44,11 @@ export function infoRows(meta: ItemMetadata, item: Pick<LibraryItem, 'createdAt'
     rows.push({ field: 'creators', label: f.creators, value: names.join(', '), kind: 'text' });
   }
   if (filled(meta.date)) rows.push({ field: 'date', ...partialDate(meta.date), kind: 'text' });
-  // A recording's length (M8b spec 3.5): read from the file, so the row waits for it; the head's kind line says the same value.
-  if ((item.type === 'video' || item.type === 'audio') && durationMs !== undefined) rows.push({ field: 'duration', label: f.duration, value: formatDuration(durationMs), kind: 'length' });
+  // A recording's length (M8b spec 3.5): read from the file. `length` is given while the panel reads it or has it: the row holds its place
+  // with an empty value until the read answers (M4 spec 5.3: nothing below moves). A read that gave nothing keeps the empty row, so
+  // a file the engine cannot read does not move the panel a second time.
+  if ((item.type === 'video' || item.type === 'audio') && length !== undefined)
+    rows.push({ field: 'duration', label: f.duration, value: length.ms !== undefined ? formatDuration(length.ms) : '', kind: 'length' });
   if (filled(meta.publisher)) rows.push({ field: 'publisher', label: f.publisher, value: meta.publisher, kind: 'text' });
   if (filled(meta.language)) rows.push({ field: 'language', label: f.language, value: meta.language, kind: 'text' });
   if (filled(meta.url)) rows.push({ field: 'url', label: f.url, value: meta.url, kind: 'link' });

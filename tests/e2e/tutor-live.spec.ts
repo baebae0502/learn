@@ -9,7 +9,7 @@
 // What a run found is written as the test's annotations (the agent's state; the answer's page chips).
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
-import { FIXTURES, importPaths, launch, mainWindow, openItem, runMenuCommand, textExtraction, textIdle, videoReady, videoState } from './helpers';
+import { FIXTURES, importPaths, launch, mainWindow, menuItemEnabled, openItem, runMenuCommand, textExtraction, textIdle, videoReady, videoState } from './helpers';
 
 const LIVE = process.env.LEARN_AGENT_LIVE === '1';
 const PAPER = path.join(FIXTURES, 'paper-100.pdf');
@@ -112,6 +112,8 @@ test('the video\'s frame with Claude Code: 12 s, ⇧⌘A, "이 화면에 무엇�
       (document.querySelector('[data-testid="tab-panel"][data-active="true"] [data-testid="video"]') as HTMLVideoElement).currentTime = 12;
     });
     await expect.poll(async () => (await videoState(page))!.timeMs).toBe(12_000);
+    // A real agent takes seconds to start; the command is off until the tutor reports it ready (main's menu state).
+    await expect.poll(() => menuItemEnabled(app, 'tutor.attachFrame'), { timeout: 60_000 }).toBe(true);
     await runMenuCommand(app, 'tutor.attachFrame');
     await expect(page.getByTestId('frame-chip')).toBeVisible();
     await page.getByTestId('tutor-input').click();

@@ -13,6 +13,11 @@ const focusedTestId = (page: Page) => page.evaluate(() => document.activeElement
 const probe = async (page: Page) => (await videoState(page))!;
 const timeMs = async (page: Page) => (await probe(page)).timeMs;
 const paused = async (page: Page) => (await probe(page)).paused;
+/** The element's paused flag beside the store's play state, which the keys' rules read (videoPlaying) and which follows the element's events. */
+const playState = async (page: Page) => {
+  const p = await probe(page);
+  return { paused: p.paused, playing: p.playing };
+};
 
 /** The speed menu is open and has taken the focus (react-aria moves it a frame after the pop-up shows). */
 const menuHasFocus = (page: Page) => expect.poll(() => page.evaluate(() => document.activeElement?.closest('[role="menu"]') !== null && document.activeElement?.closest('[role="menu"]') !== undefined)).toBe(true);
@@ -98,16 +103,17 @@ test('the keys with the stage focused: K and Space, J L, the arrows, the frame s
     const stage = page.getByTestId('video-stage');
     await stage.focus();
 
+    // Each press waits for the store as well as the element: the frame keys' rule reads the store's play state (videoPaused), which
+    // follows the element's play and pause events, and those can arrive tens of ms after the element's own paused flag. Waiting for
+    // `playing` false alone can pass before a late play event, which then turns the frame keys off for the "." below.
     await page.keyboard.press('k');
-    await expect.poll(() => paused(page)).toBe(false);
+    await expect.poll(() => playState(page)).toEqual({ paused: false, playing: true });
     await page.keyboard.press('k');
-    await expect.poll(() => paused(page)).toBe(true);
+    await expect.poll(() => playState(page)).toEqual({ paused: true, playing: false });
     await page.keyboard.press('Space');
-    await expect.poll(() => paused(page)).toBe(false);
+    await expect.poll(() => playState(page)).toEqual({ paused: false, playing: true });
     await page.keyboard.press('Space');
-    await expect.poll(() => paused(page)).toBe(true);
-    // The frame keys' rule reads the store's play state (videoPaused), which follows the element's pause event a task later.
-    await expect.poll(async () => (await probe(page)).playing).toBe(false);
+    await expect.poll(() => playState(page)).toEqual({ paused: true, playing: false });
 
     const at = await timeMs(page);
     await page.keyboard.press('l');
@@ -124,7 +130,7 @@ test('the keys with the stage focused: K and Space, J L, the arrows, the frame s
     // Frame steps, paused: one frame on is a step of at most 100 ms, one back is the same the other way.
     const before = await timeMs(page);
     await page.keyboard.press('.');
-    await expect.poll(() => timeMs(page), { message: `one frame on from ${before} ms` }).toBeGreaterThan(before);
+    await expect.poll(() => timeMs(page), { message: `one frame on from ${before} ms (the frame keys are on only while the store's play state is paused)` }).toBeGreaterThan(before);
     const forward = await timeMs(page);
     expect(forward - before).toBeLessThanOrEqual(100);
     await page.keyboard.press(',');

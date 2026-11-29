@@ -968,6 +968,22 @@ test('the video reader: axe (Learn draws the subtitles itself, so video-caption 
   }
 });
 
+test('the audio reader: axe and F6 lands on the stage', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+  try {
+    const [item] = await importPaths(page, [path.join(FIXTURES, 'lecture-60s.mp3')]);
+    await openItem(page, item!.title);
+    await videoReady(page);
+    await expect(page.getByTestId('audio-stage')).toBeVisible();
+    await expectNoSeriousA11y(page, 'audio reader');
+    await page.keyboard.press('F6'); // sidebar
+    await page.keyboard.press('F6'); // content: the stage
+    expect(await focusedTestId(page)).toBe('audio-stage');
+  } finally {
+    await app.close();
+  }
+});
+
 const LECTURE_MP4 = path.join(FIXTURES, 'lecture-60s.mp4');
 const LECTURE_KO = path.join(FIXTURES, 'lecture-60s.ko.srt');
 const LECTURE_EN = path.join(FIXTURES, 'lecture-60s.en.vtt');

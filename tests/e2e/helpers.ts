@@ -19,6 +19,7 @@ import { describeTextState, jobCounts, type TextStateSnapshot } from './text-sta
 /** What the image reader shows (viewers/readerScope.tsx learnImageHook): its state, whose it is, and the picture point at the stage's centre. */
 /** What the video reader reports of its element (viewers/video/videoStore.ts VideoProbe, with the tab's item). */
 export interface VideoProbe {
+  media: 'video' | 'audio';
   status: 'opening' | 'ready' | 'unplayable' | 'failed';
   timeMs: number;
   paused: boolean;

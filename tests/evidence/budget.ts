@@ -35,6 +35,15 @@ const VIDEO_WHAT: Record<keyof typeof VIDEO_BUDGET_MS, string> = {
   transcriptSearchP95: 'transcript search → matches painted p95 (2,000 cues)',
 };
 
+/**
+ * M8b spec 16: an audio tab opened → playable (`loadeddata`); ms. The same 3 s as the MP4's line (AC16); Linux CI fails beyond twice it.
+ */
+export const AUDIO_BUDGET_MS = { audioOpenMs: 3000 } as const;
+
+export function audioLimits(values: Readonly<Record<keyof typeof AUDIO_BUDGET_MS, number>>): Limit[] {
+  return [{ what: 'audio tab open → loadeddata (median of 5)', value: values.audioOpenMs, budget: AUDIO_BUDGET_MS.audioOpenMs }];
+}
+
 export function videoLimits(values: Readonly<Record<keyof typeof VIDEO_BUDGET_MS, number>>): Limit[] {
   return (Object.keys(VIDEO_BUDGET_MS) as Array<keyof typeof VIDEO_BUDGET_MS>).map((k) => ({ what: VIDEO_WHAT[k], value: values[k], budget: VIDEO_BUDGET_MS[k] }));
 }

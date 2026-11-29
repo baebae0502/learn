@@ -1,0 +1,308 @@
+// The audio reader (M8b spec 5): the video reader's controls, keys, transcript and memory on a hidden <audio>, a stage with the tile, the
+// title and the line, no frame steps and no full screen. Fixtures: pnpm fixtures (lecture-60s.mp3 is 60 s; its .ko.srt pairs by name).
+import { randomBytes } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { FIXTURES, closeReaderTab, closeSheet, expectWindow, importPaths, launch, runMenuCommand, runPalette, stageState, stubOpenDialog, videoReady, videoState } from './helpers';
+
+const fixture = (name: string) => path.join(FIXTURES, name);
+const dirs = (testInfo: { outputPath(...p: string[]): string }) => [testInfo.outputPath('library'), testInfo.outputPath('userdata')] as const;
+const probe = async (page: Page) => (await videoState(page))!;
+const timeMs = async (page: Page) => (await probe(page)).timeMs;
+const paused = async (page: Page) => (await probe(page)).paused;
+
+const FORMATS = ['lecture-60s.mp3', 'lecture-60s.m4a', 'tone-5s.wav', 'tone-5s-opus.ogg', 'tone-5s-vorbis.ogg', 'tone-5s.flac', 'tone-5s.aac'] as const;
+
+/** A key as the Korean input source sends it: the physical key is K, the character is ㅏ, and no composition is on. */
+async function pressHangul(page: Page, code: string, key: string, keyCode: number): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, text: key, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode });
+  await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode });
+  await cdp.detach();
+}
+
+/** Whether the keymap takes a key pressed on the stage (a command ran for it): the event's default is prevented. */
+const taken = (page: Page, stageId: string, code: string, key: string) =>
+  page.evaluate(
+    ([id, c, k]) => {
+      const e = new KeyboardEvent('keydown', { code: c!, key: k!, bubbles: true, cancelable: true });
+      document.querySelector(`[data-testid="${id}"]`)!.dispatchEvent(e);
+      return e.defaultPrevented;
+    },
+    [stageId, code, key],
+  );
+
+/** Opens the row of an item by its id: several fixtures share a title. */
+async function openById(page: Page, id: string): Promise<void> {
+  const row = page.locator(`[data-testid="item-row"][data-item-id="${id}"]`);
+  await row.scrollIntoViewIfNeeded();
+  await row.dblclick();
+}
+
+/** The mp3 with its Korean subtitles attached the way the owner does it (자막 파일 추가…), open and ready. */
+async function openMp3(page: Page, app: ElectronApplication) {
+  const [item] = await importPaths(page, [fixture('lecture-60s.mp3')]);
+  await openById(page, item!.id);
+  await videoReady(page);
+  await stubOpenDialog(app, [fixture('lecture-60s.ko.srt')]);
+  await runPalette(page, app, '자막', 'video.addSubtitles');
+  await expect.poll(async () => (await probe(page)).captionsOn).toBe(true);
+  return item!;
+}
+
+test('the seven formats each open as an audio reader, play, and show the tile and the title; the mp4 with only a sound is one too', async ({}, testInfo) => {
+  const { app, page } = await launch(...dirs(testInfo));
+  try {
+    const items = await importPaths(page, [...FORMATS.map(fixture), fixture('tone-5s-audio-only.mp4')]);
+    expect(items.filter((i) => i.type === 'audio')).toHaveLength(8);
+    for (const item of items) {
+      await openById(page, item.id);
+      const ready = await videoReady(page);
+      expect(ready.media, item.originalName).toBe('audio');
+      await expect(page.getByTestId('audio-stage'), item.originalName).toBeVisible();
+      await expect(page.getByTestId('audio-tile')).toBeVisible();
+      await expect(page.getByTestId('audio-title')).toHaveText(item.title);
+      await expect(page.getByTestId('audio')).toHaveCount(1);
+      await expect(page.getByTestId('video')).toHaveCount(0);
+      await page.getByTestId('video-play').click();
+      await expect.poll(() => timeMs(page), { message: `${item.originalName} plays` }).toBeGreaterThan(300);
+      await page.getByTestId('video-play').click();
+      await expect.poll(() => paused(page)).toBe(true);
+      await closeReaderTab(page);
+    }
+  } finally {
+    await app.close();
+  }
+});
+
+test('the line follows the cues: at the start cue 1, at 5 s cue 2, and while it plays it moves on by itself; C empties the place without moving it', async ({}, testInfo) => {
+  const { app, page } = await launch(...dirs(testInfo));
+  try {
+    await openMp3(page, app);
+    const stage = page.getByTestId('audio-stage');
+    const line = page.getByTestId('audio-line');
+    await expect(line).toContainText('세포막은 물질의 출입을 조절합니다.');
+    await stage.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(() => timeMs(page)).toBeGreaterThanOrEqual(4_500);
+    await expect(line).toContainText('인지질 이중층');
+    await expect(line).not.toContainText('세포막은 물질');
+
+    // The same line while playing: from 5 s it reaches cue 5 (15.5 s) on the clock alone.
+    const before = (await line.boundingBox())!;
+    await page.keyboard.press('l');
+    await page.keyboard.press('k');
+    await expect.poll(() => timeMs(page)).toBeGreaterThanOrEqual(15_500);
+    await expect(line).toContainText('포도당은 운반 단백질');
+    await page.keyboard.press('k');
+    await expect.poll(() => paused(page)).toBe(true);
+
+    // C: the text goes, the place stays as high as it was (nothing above it moves).
+    const on = (await line.boundingBox())!;
+    expect(on.height).toBeCloseTo(before.height, 0);
+    await page.keyboard.press('c');
+    await expect.poll(async () => (await probe(page)).captionsOn).toBe(false);
+    await expect(line).toHaveText('');
+    const off = (await line.boundingBox())!;
+    expect(off.height).toBe(on.height);
+    expect(off.y).toBe(on.y);
+    await page.keyboard.press('c');
+    await expect(line).toContainText('포도당은 운반 단백질');
+  } finally {
+    await app.close();
+  }
+});
+
+test('no subtitles: the button says so, the transcript says so, and the stage has no place for a line', async ({}, testInfo) => {
+  const { app, page } = await launch(...dirs(testInfo));
+  try {
+    const [item] = await importPaths(page, [fixture('tone-5s.wav')]);
+    await openById(page, item!.id);
+    await videoReady(page);
+    await expect(page.getByTestId('video-captions')).toHaveAttribute('aria-disabled', 'true');
+    await page.getByTestId('video-captions').hover();
+    await expect(page.getByRole('tooltip')).toContainText('자막 없음');
+    await expect(page.getByTestId('transcript-empty')).toContainText('자막이 없습니다');
+    await expect(page.getByTestId('audio-title')).toBeVisible();
+    await expect(page.getByTestId('audio-line')).toHaveCount(0);
+  } finally {
+    await app.close();
+  }
+});
+
+test('the keys with the stage focused are the video reader\'s: K and Space, J L, the arrows, ⇧, ⇧., M, C, and a Korean input source', async ({}, testInfo) => {
+  const { app, page } = await launch(...dirs(testInfo));
+  try {
+    await openMp3(page, app);
+    await page.getByTestId('audio-stage').focus();
+    await page.keyboard.press('k');
+    await expect.poll(() => paused(page)).toBe(false);
+    await page.keyboard.press('k');
+    await expect.poll(() => paused(page)).toBe(true);
+    await page.keyboard.press('Space');
+    await expect.poll(() => paused(page)).toBe(false);
+    await page.keyboard.press('Space');
+    await expect.poll(() => paused(page)).toBe(true);
+    await pressHangul(page, 'KeyK', 'ㅏ', 75);
+    await expect.poll(() => paused(page)).toBe(false);
+    await pressHangul(page, 'KeyK', 'ㅏ', 75);
+    await expect.poll(() => paused(page)).toBe(true);
+
+    const at = await timeMs(page);
+    await page.keyboard.press('l');
+    await expect.poll(() => timeMs(page)).toBeGreaterThanOrEqual(at + 9_500);
+    await page.keyboard.press('j');
+    await expect.poll(() => timeMs(page)).toBeLessThanOrEqual(at + 500);
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(() => timeMs(page)).toBeGreaterThanOrEqual(at + 4_500);
+    await page.keyboard.press('ArrowLeft');
+    await expect.poll(async () => Math.abs((await timeMs(page)) - at)).toBeLessThanOrEqual(500);
+    await page.keyboard.press('Shift+Period');
+    await expect.poll(async () => (await probe(page)).rate).toBe(1.25);
+    await page.keyboard.press('Shift+Comma');
+    await expect.poll(async () => (await probe(page)).rate).toBe(1);
+    await page.keyboard.press('m');
+    await expect.poll(async () => (await probe(page)).muted).toBe(true);
+    await page.keyboard.press('m');
+    await expect.poll(async () => (await probe(page)).muted).toBe(false);
+    await page.keyboard.press('c');
+    await expect.poll(async () => (await probe(page)).captionsOn).toBe(false);
+    await page.keyboard.press('c');
+    await expect.poll(async () => (await probe(page)).captionsOn).toBe(true);
+
+    // A press on the stage plays and pauses.
+    await page.getByTestId('audio-stage').click();
+    await expect.poll(() => paused(page)).toBe(false);
+    await page.getByTestId('audio-stage').click();
+    await expect.poll(() => paused(page)).toBe(true);
+  } finally {
+    await app.close();
+  }
+});
+
+test('the frame keys and F do nothing on an audio, and do their work on a video in the same window; the controls have no full-screen button there', async ({}, testInfo) => {
+  const { app, page } = await launch(...dirs(testInfo));
+  try {
+    const items = await importPaths(page, [fixture('lecture-60s.mp4'), fixture('lecture-60s.mp3')]);
+    const video = items.find((i) => i.type === 'video')!;
+    const audio = items.find((i) => i.type === 'audio')!;
+
+    // Positive control: the video steps a frame, takes the stage, and has the button.
+    await openById(page, video.id);
+    await videoReady(page);
+    await expect(page.getByTestId('video-fullscreen')).toBeVisible();
+    await page.getByTestId('video-stage').focus();
+    const v0 = await timeMs(page);
+    await page.keyboard.press('.');
+    await expect.poll(() => timeMs(page)).toBeGreaterThan(v0);
+    expect(await taken(page, 'video-stage', 'Period', '.')).toBe(true);
+    await page.keyboard.press('f');
+    await expect.poll(async () => (await stageState(app)).stage).toBe(true);
+    // esc is a command only once the window's context says it is on the stage (a render after the main's state): press until it leaves.
+    await expect
+      .poll(async () => {
+        await page.keyboard.press('Escape');
+        return (await stageState(app)).stage;
+      })
+      .toBe(false);
+    await closeReaderTab(page);
+
+    await openById(page, audio.id);
+    await videoReady(page);
+    await expect(page.getByTestId('video-controls')).toBeVisible();
+    await expect(page.getByTestId('video-fullscreen')).toHaveCount(0);
+    await page.getByTestId('audio-stage').focus();
+    const a0 = await timeMs(page);
+    await page.keyboard.press('.');
+    await page.keyboard.press(',');
+    await page.keyboard.press('f');
+    // The keymap leaves these keys alone (a command that ran would have prevented the default), and nothing moved or went to the stage.
+    expect(await taken(page, 'audio-stage', 'Period', '.')).toBe(false);
+    expect(await taken(page, 'audio-stage', 'Comma', ',')).toBe(false);
+    expect(await taken(page, 'audio-stage', 'KeyF', 'f')).toBe(false);
+    expect((await stageState(app)).stage).toBe(false);
+    expect(await timeMs(page)).toBe(a0);
+  } finally {
+    await app.close();
+  }
+});
+
+test('the ⌘/ sheet from an audio names its group 오디오 and has no frame or full-screen line; the one from a video has them', async ({}, testInfo) => {
+  const { app, page } = await launch(...dirs(testInfo));
+  try {
+    const items = await importPaths(page, [fixture('lecture-60s.mp4'), fixture('lecture-60s.mp3')]);
+    const labels = async (group: string) => {
+      const sheet = await expectWindow(app, 'sheet', () => runMenuCommand(app, 'app.shortcuts'));
+      await expect(sheet.locator('section[aria-label="앱"]')).toBeVisible();
+      const groupRows = sheet.locator(`section[aria-label="${group}"] .sr-label`);
+      const rows = await groupRows.allTextContents();
+      const titles = await sheet.locator('section').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
+      await closeSheet(sheet, 'Escape');
+      return { rows, titles };
+    };
+    await openById(page, items.find((i) => i.type === 'video')!.id);
+    await videoReady(page);
+    const video = await labels('동영상');
+    expect(video.rows).toEqual(expect.arrayContaining(['한 프레임 뒤로 / 앞으로', '전체 화면']));
+    expect(video.titles).not.toContain('오디오');
+    await closeReaderTab(page);
+
+    await openById(page, items.find((i) => i.type === 'audio')!.id);
+    await videoReady(page);
+    const audio = await labels('오디오');
+    expect(audio.titles).toContain('오디오');
+    expect(audio.titles).not.toContain('동영상');
+    expect(audio.rows).toEqual(expect.arrayContaining(['재생/일시정지', '자막 켜기/끄기']));
+    expect(audio.rows.filter((r) => /프레임|전체 화면/.test(r))).toEqual([]);
+  } finally {
+    await app.close();
+  }
+});
+
+test('an unplayable audio: the notice alone on the stage, no controls, and the sidebar says there is no transcript', async ({}, testInfo) => {
+  const { app, page } = await launch(...dirs(testInfo));
+  try {
+    // An MPEG frame header sniffs as MP3; the bytes after it are noise, so the engine cannot play it.
+    const broken = testInfo.outputPath('broken.mp3');
+    writeFileSync(broken, Buffer.concat([Buffer.from([0xff, 0xfb, 0x90, 0x00]), randomBytes(4096)]));
+    const [item] = await importPaths(page, [broken]);
+    expect(item!.type).toBe('audio');
+    await openById(page, item!.id);
+    await expect(page.getByTestId('audio-error')).toBeVisible();
+    await expect(page.getByTestId('audio-error')).toContainText('이 오디오는 재생할 수 없습니다');
+    await expect(page.getByTestId('reader-sidebar-empty')).toHaveText('표시할 대본이 없습니다');
+    // The sidebar's glyph is the audio's own (volume-off), as the notice's tile is.
+    await expect(page.getByTestId('reader-sidebar-empty').locator('svg.lucide-volume-off')).toHaveCount(1);
+    await expect(page.getByTestId('video-controls')).toHaveCount(0);
+    await expect(page.getByTestId('video-toolbar')).toHaveCount(0);
+    expect((await videoState(page))?.status).toBe('unplayable');
+  } finally {
+    await app.close();
+  }
+});
+
+test('the place is remembered: 18 s in, a restart opens at the same place', async ({}, testInfo) => {
+  const [lib, ud] = dirs(testInfo);
+  let { app, page } = await launch(lib, ud);
+  try {
+    await openMp3(page, app);
+    // 30 % of the 60 s scrubber is 18 s.
+    const box = (await page.getByTestId('video-scrubber').boundingBox())!;
+    await page.mouse.click(box.x + box.width * 0.3, box.y + box.height / 2);
+    await expect.poll(async () => Math.abs((await timeMs(page)) - 18_000)).toBeLessThanOrEqual(500);
+    const at = await timeMs(page);
+    // The seek is saved at once; the library list's progress shows it reached main before the app goes.
+    await expect
+      .poll(async () => page.evaluate(async (id) => { const r = await window.learn.library.list(); return r.ok ? (r.data.find((i) => i.id === id)?.progress ?? null) : null; }, (await probe(page)).itemId))
+      .toBeCloseTo(at / 60_000, 2);
+    await app.close();
+
+    ({ app, page } = await launch(lib, ud));
+    await videoReady(page); // the session reopens the reader tab
+    expect((await probe(page)).media).toBe('audio');
+    await expect.poll(async () => Math.abs((await timeMs(page)) - at)).toBeLessThanOrEqual(500);
+  } finally {
+    await app.close().catch(() => {});
+  }
+});

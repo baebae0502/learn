@@ -10,7 +10,7 @@ import { askViaApi, consentAndChoose, turnEnded } from './tutor-helpers';
 import {
   FIXTURES, assignTag, clickToCloseSheet, closeSheet, confirmCalls, createCollection, enabledMenuCommands, expectWindow, importPause, importPaths, isCloseNoise, importResume, importWaiting, imageState, launch, makeTags,
   libraryTab, menuItemEnabled, menuSnapshot, openDialogCalls, openItem, organizeSnapshot, readerTab, recordedPopups, rowByTitle, runMenuCommand, runPalette, saveDialogCalls, sheetReleased, shellCalls, specialRow, stubConfirm,
-  stageState, stubContextMenu, stubFolderPicker, stubFolderPicks, stubOpenDialog, stubSaveDialog, stubShell, tagChip, trashItems, treeRow, tutorFakeScript, videoState, waitImportIdle,
+  closeReaderTab, stageState, stubContextMenu, stubFolderPicker, stubFolderPicks, stubOpenDialog, stubSaveDialog, stubShell, tagChip, trashItems, treeRow, tutorFakeScript, videoReady, videoState, waitImportIdle,
   type MenuNode,
 } from './helpers';
 
@@ -1026,6 +1026,43 @@ test('every registry command runs without a page error (library and reader menus
       expect(fs.readFileSync(path.join(import.meta.dirname, file), 'utf8'), `${id}: ${where}`).toContain(`test('${title}'`);
     }
     expect(errors).toEqual([]);
+  } finally {
+    await app.close();
+  }
+});
+
+/**
+ * The audio reader's rule ledger (M8b K14): the video commands are the time reader's, and four of them need a picture — the two frame steps and
+ * the full screen (esc is no palette row). A paused video lists them, a paused audio does not, and what an audio shares stays.
+ */
+const NEEDS_A_PICTURE = ['video.frameBack', 'video.frameForward', 'video.toggleFullScreen'] as const;
+const SHARED = ['video.playPause', 'video.back10', 'video.forward10', 'video.back5', 'video.forward5', 'video.slower', 'video.faster', 'video.toggleMute', 'video.addSubtitles'] as const;
+
+test('the commands an audio reader does not have: no frame step and no full screen in the palette or the key map; the rest of the video commands stay', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+  try {
+    const items = await importPaths(page, [path.join(FIXTURES, 'lecture-60s.mp4'), path.join(FIXTURES, 'lecture-60s.mp3')]);
+    const listed = async (): Promise<string[]> => {
+      await runMenuCommand(app, 'app.palette');
+      await page.getByTestId('palette-input').fill('');
+      const rows = page.locator('[data-testid="palette-item"]');
+      await expect(rows.first()).toBeVisible();
+      const ids = await rows.evaluateAll((els) => els.map((e) => e.getAttribute('data-command-id') ?? ''));
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('palette-input')).toHaveCount(0);
+      return ids;
+    };
+    await page.locator(`[data-testid="item-row"][data-item-id="${items.find((i) => i.type === 'video')!.id}"]`).dblclick();
+    await videoReady(page);
+    const onVideo = await listed();
+    for (const id of [...NEEDS_A_PICTURE, ...SHARED]) expect(onVideo, `video: ${id}`).toContain(id);
+    await closeReaderTab(page);
+
+    await page.locator(`[data-testid="item-row"][data-item-id="${items.find((i) => i.type === 'audio')!.id}"]`).dblclick();
+    await videoReady(page);
+    const onAudio = await listed();
+    for (const id of SHARED) expect(onAudio, `audio: ${id}`).toContain(id);
+    for (const id of NEEDS_A_PICTURE) expect(onAudio, `audio: ${id}`).not.toContain(id);
   } finally {
     await app.close();
   }

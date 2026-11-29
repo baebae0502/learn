@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { FIXTURES, closeReaderTab, dragAlong, importPaths, launch, openItem, runMenuCommand, translationCalls, translationFake } from '../e2e/helpers';
-import { limitFailures } from './budget';
+import { AUDIO_BUDGET_MS, audioLimits, limitFailures } from './budget';
 import { EVIDENCE_ROOT, writeJson } from './capture';
 import { READER_BUDGET_MS, frameGaps, readerLimits } from './reader-perf-math';
 import { spread, summary, tenth } from './p1-perf-math';
@@ -23,7 +23,7 @@ const PHOTO = path.join(FIXTURES, 'photo-4032.jpg'); // 4032 × 3024
 const S1 = 'Attention is all you need.';
 const K1 = '주의가 필요한 전부입니다.';
 /** spec 11: how many times each is measured. */
-const RUNS = { firstPage: 5, zoomStep: 10, find: 5, thumbnails: 5, popup: 10, imageOpen: 5 } as const;
+const RUNS = { firstPage: 5, zoomStep: 10, find: 5, thumbnails: 5, popup: 10, imageOpen: 5, audioOpen: 5 } as const;
 /** The scroll: pixels per animation frame, over this many pages. */
 const SCROLL_PX_PER_FRAME = 40;
 const SCROLL_PAGES = 30;
@@ -356,6 +356,54 @@ test('reader budgets @3: an image tab opened (5 times, each a 4032 × 3024 JPEG 
     }
     save({ imageFirstFrame: { ...summary(opens), first: tenth(first) } });
     console.log('[measure] image tab open → first frame', JSON.stringify({ ...summary(opens), first: tenth(first) }));
+  } finally {
+    await app.close();
+  }
+});
+
+// ---- the audio tab ---------------------------------------------------------------------------------------------------------------
+
+/** Opens an audio from the library list; returns the time from the double click to the element's `loadeddata` (playable). */
+async function openAudio(page: Page, title: string): Promise<number> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __open?: number; __loaded?: Promise<number> };
+    w.__open = undefined;
+    window.addEventListener('dblclick', (e) => (w.__open = e.timeStamp), { capture: true, once: true });
+    w.__loaded = new Promise<number>((resolve) => {
+      // Media events do not bubble: the capture phase on the window sees the element's.
+      const on = (e: Event) => {
+        if (!(e.target instanceof HTMLAudioElement)) return;
+        window.removeEventListener('loadeddata', on, true);
+        resolve(e.timeStamp);
+      };
+      window.addEventListener('loadeddata', on, true);
+    });
+  });
+  await openItem(page, title);
+  return page.evaluate(async () => {
+    const w = window as unknown as { __open: number; __loaded: Promise<number> };
+    return (await w.__loaded) - w.__open;
+  });
+}
+
+test('reader budgets @3b: an audio tab opened (lecture-60s.m4a, 5 times) → loadeddata', { tag: '@perf' }, async ({}, testInfo) => {
+  test.setTimeout(linuxCi ? 90_000 : 150_000);
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+  try {
+    const [item] = await importPaths(page, [path.join(FIXTURES, 'lecture-60s.m4a')]);
+    const first = await openAudio(page, item!.title);
+    await closeReaderTab(page);
+    const opens: number[] = [];
+    for (let i = 0; i < RUNS.audioOpen; i++) {
+      opens.push(await openAudio(page, item!.title));
+      await closeReaderTab(page);
+    }
+    const stats = { ...summary(opens), first: tenth(first) };
+    const limits = audioLimits({ audioOpenMs: stats.median });
+    const failures = limitFailures(limits);
+    save({ audioOpen: stats, audioBudgetMs: AUDIO_BUDGET_MS, audioOverTheLine: failures });
+    console.log('[measure] audio tab open → loadeddata', JSON.stringify(stats), failures.length ? `| over the 2x line: ${failures.join('; ')}` : '| within the 2x line');
+    if (linuxCi) expect(failures).toEqual([]);
   } finally {
     await app.close();
   }

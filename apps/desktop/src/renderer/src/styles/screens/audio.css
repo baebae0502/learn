@@ -6,8 +6,9 @@
     flex: 1 1 auto;
     min-height: 0;
     display: grid;
-    place-items: center;
-    overflow: hidden;
+    place-items: safe center;
+    overflow-y: auto; /* a sentence too long even at the floor is scrolled to, never cut (spec 5.2) */
+    overflow-x: hidden;
     background: var(--bg-content);
     cursor: default;
   }
@@ -55,20 +56,16 @@
     margin-top: var(--space-24);
     width: 100%;
     /* Three lines high whenever the item has a track, so the tile and the title do not move (spec 5.2). A fourth line grows downward out of
-       the slot into the free stage; the column's height is the slot's. --line-size is set by AudioStage from the stage's height. */
-    height: calc(var(--line-size, 20px) * 1.45 * 3); /* local: spec 5.2 — three lines of 1.45 */
+       the slot into the free stage; the column's height is the slot's. --slot-line is the layout's size and --line-size the glyphs' (AudioStage). */
+    height: calc(var(--slot-line, 20px) * 1.45 * 3); /* local: spec 5.2 — three lines of 1.45 at the layout's size, whatever the glyphs shrink to */
   }
   .audio-line {
     font-family: var(--font-ui);
-    font-size: var(--line-size, 20px); /* local: spec 5.2 */
+    font-size: var(--line-size, var(--slot-line, 20px)); /* local: spec 5.2 */
     font-weight: var(--weight-medium);
     line-height: 1.45; /* local: spec 5.2 */
     color: var(--text-primary);
     word-break: keep-all;
     user-select: none;
-  }
-  /* A classic scroll bar's track is opaque over the macOS vibrancy material; the thumb alone is drawn there (M8a Mac critique). */
-  :root[data-vibrancy='1'] .transcript {
-    scrollbar-color: var(--text-tertiary) transparent;
   }
 }

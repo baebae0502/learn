@@ -62,13 +62,15 @@ describe('shortcut sheet content (design-spec 7.4 from the registry)', () => {
     expect(where()).toMatchObject({ 라이브러리: 3, 리더: 0 });
   });
   it('keeps the sheet within a real 1440 × 900 room (774) in both views: 772 from the library since the ⌥⌘5 line, over the 770 it kept to, so a smaller room scrolls its list (sheets.spec); the natural height is the taller column plus 136 px of title, foot and padding', () => {
-    const height = (view?: 'library' | 'viewer' | 'video') => Math.max(...shortcutColumns(shortcutGroups('darwin', view)).map((c) => c.reduce((h, g, i) => h + 31 + 29 * g.rows.length + (i > 0 ? 16 : 0), 0)));
+    const height = (view?: 'library' | 'viewer' | 'video' | 'audio') => Math.max(...shortcutColumns(shortcutGroups('darwin', view)).map((c) => c.reduce((h, g, i) => h + 31 + 29 * g.rows.length + (i > 0 ? 16 : 0), 0)));
     expect(height()).toBe(height('library'));
     expect(height('library') + 136).toBe(772);
     expect(height('viewer') + 136).toBe(754);
     // It lists only the keys a video uses (the PDF's and the picture's rows are left out); ⌘F, the transcript search, opens its 리더 group
     // (a header and a line), which leaves two pixels of the room: a later video row must make room first.
     expect(height('video') + 136).toBe(772);
+    // An audio's sheet loses the frame, full-screen and esc rows of the video's, so it has room to spare; a row added to it must say so here.
+    expect(height('audio') + 136).toBe(714);
     for (const view of ['library', 'viewer', 'video'] as const) expect(height(view) + 136, view).toBeLessThanOrEqual(774);
   });
   it('lists the video keys under 동영상 from a video reader only, a pair to a line, K and the space bar as one', () => {
@@ -100,8 +102,6 @@ describe('shortcut sheet content (design-spec 7.4 from the registry)', () => {
     expect(group('audio', '동영상')).toBeUndefined();
     expect(group('audio', '오디오')).toEqual(group('video', '동영상')!.filter((l) => !['한 프레임 뒤로 / 앞으로', '전체 화면', '전체 화면 끝내기'].includes(l)));
     expect(shortcutGroups('darwin', 'audio').find((g) => g.title === '리더')!.rows).toEqual([{ label: '찾기', keys: ['⌘', 'F'], spoken: '⌘F' }]);
-    const height = Math.max(...shortcutColumns(shortcutGroups('darwin', 'audio')).map((c) => c.reduce((h, g, i) => h + 31 + 29 * g.rows.length + (i > 0 ? 16 : 0), 0)));
-    expect(height + 136).toBeLessThanOrEqual(774);
   });
   it('lists the keys of the reader it was opened from: a video\'s sheet leaves the PDF\'s and the picture\'s rows out, theirs leave 동영상 out', () => {
     const rows = (view: 'library' | 'viewer' | 'video') => shortcutGroups('darwin', view).flatMap((g) => g.rows.map((r) => r.spoken));

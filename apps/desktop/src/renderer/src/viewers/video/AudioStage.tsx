@@ -1,27 +1,27 @@
-import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { AudioLines } from 'lucide-react';
 import type { Cue, LibraryItem } from '@learn/domain';
 import { t } from '../../strings';
 import { Icon } from '../../ui/Icon';
 import { cx } from '../../ui/cx';
 import { useReaderShown } from '../readerScope';
-import { audioStageLayout } from './audioStage';
+import { LINE_MIN_PX, audioStageLayout } from './audioLayout';
 import { useCueLines } from './useCueLines';
 import { useVideo } from './videoStore';
 
 /** The gap the line keeps from the stage's bottom edge when it grows past its three-line place (--space-24). */
 const BOTTOM_MARGIN_PX = 24; // local: the 24 token as the number the measure needs
-/** The line's floor (audioStage.ts): a long sentence is brought down to it before it would touch the edge. */
-const FLOOR_PX = 20; // local: spec 5.2's floor
 
 /**
  * The audio reader's stage (spec 5.2): the theme's content ground with one centred column: the tile, the item's title and, while the item has
  * a track, the current line in a place three lines high (so nothing above it moves as the sentences change or the subtitles go off).
- * The stage takes the focus (F6 reaches it) and a press on it plays or pauses. Its height is watched only while the tab is shown, and the
+ * `tracks` is the item's subtitle list as main has it (undefined until read): the column is drawn once it is known, with the slot when the list is
+ * not empty, so the tile and the title never move on open. The stage takes the focus (F6 reaches it) and a press on it plays or pauses. Its height is watched only while the tab is shown, and the
  * line's size follows it. A file that cannot be played is the notice in the stage's place of the column.
  */
-export function AudioStage({ item, stageRef, hintId, cues, final, onPress, notice }: {
+export function AudioStage({ item, tracks, stageRef, hintId, cues, final, onPress, notice }: {
   item: LibraryItem;
+  tracks: readonly unknown[] | undefined;
   stageRef: RefObject<HTMLDivElement | null>;
   hintId: string;
   cues: readonly Cue[] | undefined;
@@ -31,10 +31,10 @@ export function AudioStage({ item, stageRef, hintId, cues, final, onPress, notic
 }) {
   const shown = useReaderShown();
   const status = useVideo((s) => s.status);
-  const hasTrack = useVideo((s) => s.trackId !== null);
+  const hasTrack = tracks !== undefined && tracks.length > 0;
   const on = useVideo((s) => s.trackId !== null && s.captionsOn && s.status === 'ready');
   const lines = useCueLines(cues, on);
-  const [layout, setLayout] = useState({ lineSizePx: FLOOR_PX, tile: true });
+  const [layout, setLayout] = useState({ lineSizePx: LINE_MIN_PX, tile: true });
   const slot = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
@@ -51,7 +51,9 @@ export function AudioStage({ item, stageRef, hintId, cues, final, onPress, notic
     return () => observer.disconnect();
   }, [shown, stageRef, final]);
 
-  // A sentence longer than the place grows down into the free stage; when it would reach the bottom margin it is set at the floor instead.
+  // A sentence longer than the place grows down into the free stage (the slot keeps its height: it is three lines of the layout's size). When its
+  // last line would reach the bottom margin the glyphs step down toward the floor, one pixel at a time, to the largest size that fits. One that
+  // still does not fit at the floor is not cut: the stage scrolls.
   const text = lines.join('\n');
   useLayoutEffect(() => {
     const el = slot.current;
@@ -60,7 +62,11 @@ export function AudioStage({ item, stageRef, hintId, cues, final, onPress, notic
     el.style.setProperty('--line-size', `${layout.lineSizePx}px`);
     const last = el.lastElementChild;
     if (!last || box.clientHeight === 0) return;
-    if (last.getBoundingClientRect().bottom > box.getBoundingClientRect().bottom - BOTTOM_MARGIN_PX) el.style.setProperty('--line-size', `${FLOOR_PX}px`);
+    const limit = box.getBoundingClientRect().bottom - BOTTOM_MARGIN_PX;
+    for (let size = Math.floor(layout.lineSizePx); last.getBoundingClientRect().bottom > limit && size > LINE_MIN_PX; ) {
+      size = Math.max(LINE_MIN_PX, size - 1);
+      el.style.setProperty('--line-size', `${size}px`);
+    }
   }, [layout, text, hasTrack, stageRef]);
 
   return (
@@ -74,7 +80,7 @@ export function AudioStage({ item, stageRef, hintId, cues, final, onPress, notic
     >
       {final ? (
         <div className="stage-center">{notice}</div>
-      ) : (
+      ) : tracks === undefined ? null : (
         <div className="audio-col">
           {layout.tile && (
             <div className="audio-tile" data-testid="audio-tile" aria-hidden="true">
@@ -85,7 +91,7 @@ export function AudioStage({ item, stageRef, hintId, cues, final, onPress, notic
             {item.title}
           </div>
           {hasTrack && (
-            <div ref={slot} className="audio-lines" data-testid="audio-line" aria-live="off">
+            <div ref={slot} className="audio-lines" data-testid="audio-line" aria-live="off" style={{ '--slot-line': `${layout.lineSizePx}px` } as CSSProperties}>
               {lines.map((line, i) => (
                 <div key={i} className="audio-line">
                   {line}
@@ -93,10 +99,12 @@ export function AudioStage({ item, stageRef, hintId, cues, final, onPress, notic
               ))}
             </div>
           )}
-          <span id={hintId} className="visually-hidden">
-            {t.video.stageHint}
-          </span>
         </div>
+      )}
+      {!final && (
+        <span id={hintId} className="visually-hidden">
+          {t.video.stageHint}
+        </span>
       )}
     </div>
   );

@@ -1,5 +1,5 @@
 /** The line's floor keeps it ahead of the 17 px title; the ceiling keeps a tall stage from shouting. */
-const LINE_MIN_PX = 20;
+export const LINE_MIN_PX = 20;
 const LINE_MAX_PX = 28;
 const LINE_PER_HEIGHT = 0.036;
 /** Under this stage height the tile is not drawn: the title and the line need the room. */

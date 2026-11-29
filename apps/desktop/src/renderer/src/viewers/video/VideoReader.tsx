@@ -347,7 +347,7 @@ export function VideoReader({ item }: { item: LibraryItem }) {
       {audio ? (
         <>
           <audio ref={setRef} data-testid="audio" crossOrigin="anonymous" {...mediaProps} />
-          <AudioStage item={item} stageRef={stageRef} hintId={hintId} cues={cues} final={final} onPress={press} notice={notice} />
+          <AudioStage item={item} tracks={listed} stageRef={stageRef} hintId={hintId} cues={cues} final={final} onPress={press} notice={notice} />
         </>
       ) : (
         <div

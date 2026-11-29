@@ -150,7 +150,7 @@ export function shortcutGroups(platform: string, shown?: 'library' | 'viewer' | 
     title: ctx === 'video' && shown === 'audio' ? t.sheets.groups.audio : t.sheets.groups[ctx],
     // The video's keys are listed from a video's reader only: a PDF's or the library's sheet has no use for them, and they would lengthen it.
     // Opened from a reader, the list holds that reader's keys: a video's shows 동영상 and not the PDF's and the picture's; theirs not 동영상.
-    rows: COMMANDS.filter((c) => groupOf(c, view) === ctx && (ctx !== 'video' || timed) && !(ctx === 'viewer' && timed && unusableInVideo(c)) && !(timed && (ctx === 'viewer' || ctx === 'video') && shown === 'audio' && unusableInAudio(c)))
+    rows: COMMANDS.filter((c) => groupOf(c, view) === ctx && (ctx !== 'video' || timed) && !(ctx === 'viewer' && timed && unusableInVideo(c)) && !(shown === 'audio' && (ctx === 'viewer' || ctx === 'video') && unusableInAudio(c)))
       .sort((a, b) => sheetRank(a.id) - sheetRank(b.id)) // stable: the rest keep the registry order
       .flatMap((c): ShortcutRow[] => {
         const stands = PAIR_BY_ANCHOR.get(c.id);

@@ -475,4 +475,8 @@
   :root[data-vibrancy='1'] .transcript-foot {
     border-top-color: var(--separator-on-surface);
   }
+  /* A classic scroll bar's track is opaque over the macOS vibrancy material; the thumb alone is drawn there (M8a Mac critique). */
+  :root[data-vibrancy='1'] .transcript {
+    scrollbar-color: var(--text-tertiary) transparent;
+  }
 }

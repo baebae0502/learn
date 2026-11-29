@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { audioStageLayout } from './audioStage';
+import { audioStageLayout } from './audioLayout';
 
 describe('audioStageLayout (spec 5.2)', () => {
   it('draws the tile from a stage of 280 up, not below', () => {

@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import { FIXTURES, closeReaderTab, closeSheet, expectWindow, importPaths, launch, runMenuCommand, runPalette, stageState, stubOpenDialog, videoReady, videoState } from './helpers';
+import { FIXTURES, closeReaderTab, closeSheet, expectWindow, importPaths, launch, menuItemEnabled, runMenuCommand, runPalette, stageState, stubOpenDialog, videoReady, videoState } from './helpers';
 
 const fixture = (name: string) => path.join(FIXTURES, name);
 const dirs = (testInfo: { outputPath(...p: string[]): string }) => [testInfo.outputPath('library'), testInfo.outputPath('userdata')] as const;
@@ -304,5 +304,78 @@ test('the place is remembered: 18 s in, a restart opens at the same place', asyn
     await expect.poll(async () => Math.abs((await timeMs(page)) - at)).toBeLessThanOrEqual(500);
   } finally {
     await app.close().catch(() => {});
+  }
+});
+
+test('the column does not move on open: with subtitles the slot is there from the first drawn frame (tile and title at one place), without them the tile stands lower', async ({}, testInfo) => {
+  const { app, page } = await launch(...dirs(testInfo));
+  try {
+    const [withTrack] = await importPaths(page, [fixture('lecture-60s.mp3')]);
+    const [plain] = await importPaths(page, [fixture('tone-5s.wav')]);
+    // The subtitles are attached the owner's way, then the tab is closed: the next open starts from the saved state.
+    await openById(page, withTrack!.id);
+    await videoReady(page);
+    await stubOpenDialog(app, [fixture('lecture-60s.ko.srt')]);
+    await runPalette(page, app, '자막', 'video.addSubtitles');
+    await expect.poll(async () => (await probe(page)).captionsOn).toBe(true);
+    await closeReaderTab(page);
+
+    /** Every distinct top the tile has had on screen, from the click on, one sample per drawn frame. */
+    const watch = () =>
+      page.evaluate(() => {
+        const w = window as unknown as { __tops: number[]; __stop: boolean };
+        w.__tops = [];
+        w.__stop = false;
+        const tick = () => {
+          const el = document.querySelector('[data-testid="audio-tile"]');
+          if (el) {
+            const top = Math.round(el.getBoundingClientRect().top);
+            if (w.__tops[w.__tops.length - 1] !== top) w.__tops.push(top);
+          }
+          if (!w.__stop) requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      });
+    const tops = () => page.evaluate(() => { (window as unknown as { __stop: boolean }).__stop = true; return (window as unknown as { __tops: number[] }).__tops; });
+
+    await watch();
+    await openById(page, withTrack!.id);
+    await expect(page.getByTestId('audio-tile')).toBeVisible();
+    await videoReady(page);
+    await expect.poll(async () => (await probe(page)).captionsOn).toBe(true); // the tracks and the saved place are settled
+    await expect(page.getByTestId('audio-line')).toBeVisible();
+    const settled = Math.round((await page.getByTestId('audio-tile').boundingBox())!.y);
+    expect(await tops(), 'the tile never stood anywhere but its final place').toEqual([settled]);
+    await closeReaderTab(page);
+
+    // Positive control: an item without subtitles has no slot, so its tile stands lower (the column is shorter), and it too stays put.
+    await watch();
+    await openById(page, plain!.id);
+    await videoReady(page);
+    await expect(page.getByTestId('audio-line')).toHaveCount(0);
+    const bare = Math.round((await page.getByTestId('audio-tile').boundingBox())!.y);
+    expect(bare).toBeGreaterThan(settled);
+    expect(await tops()).toEqual([bare]);
+  } finally {
+    await app.close();
+  }
+});
+
+test('⌘F in the audio reader goes to the transcript search; with no subtitles the command is off', async ({}, testInfo) => {
+  const { app, page } = await launch(...dirs(testInfo));
+  try {
+    const [item] = await importPaths(page, [fixture('lecture-60s.mp3')]);
+    await openById(page, item!.id);
+    await videoReady(page);
+    await expect.poll(() => menuItemEnabled(app, 'library.find')).toBe(false); // no track yet
+    await stubOpenDialog(app, [fixture('lecture-60s.ko.srt')]);
+    await runPalette(page, app, '자막', 'video.addSubtitles');
+    await expect.poll(async () => (await probe(page)).captionsOn).toBe(true);
+    await expect.poll(() => menuItemEnabled(app, 'library.find')).toBe(true);
+    await page.getByTestId('audio-stage').focus();
+    await runMenuCommand(app, 'library.find');
+    await expect(page.getByTestId('transcript-search').getByRole('searchbox')).toBeFocused();
+  } finally {
+    await app.close();
   }
 });

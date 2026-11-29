@@ -354,6 +354,38 @@ test('once the answer is stored the window lets go of the picture it sent: the b
   }
 });
 
+test('⇧⌘A from 정보, from a folded panel and from both: the panel opens on 튜터, the chip comes and the text area has the focus (spec 9.1)', async ({}, testInfo) => {
+  const { app, page } = await atTutor(testInfo);
+  try {
+    const shown = () => page.getByTestId('shell').getAttribute('data-inspector');
+    let at = 10;
+    for (const start of ['info', 'folded', 'folded on info'] as const) {
+      await seekTo(page, at);
+      if (start !== 'folded') {
+        await runMenuCommand(app, 'view.inspectorInfo');
+        await expect(page.getByTestId('inspector')).toHaveAttribute('data-mode', 'info');
+        await expect(page.getByTestId('tutor-panel'), start).toHaveCount(0);
+      }
+      if (start !== 'info') {
+        await page.getByTestId('inspector-toggle').click();
+        await expect.poll(shown, { message: start }).toBe('hidden');
+      }
+      await page.getByTestId('video-stage').focus();
+      await runMenuAccelerator(app, 'tutor.attachFrame');
+      await expect.poll(shown, { message: start }).toBe('shown');
+      await expect(page.getByTestId('inspector'), start).toHaveAttribute('data-mode', 'tutor');
+      await expect(chip(page), start).toHaveAttribute('data-at-ms', String(at * 1000));
+      await expect(input(page), start).toBeFocused();
+      await chip(page).getByTestId('frame-chip-remove').click();
+      await expect(chip(page)).toHaveCount(0);
+      at += 10;
+    }
+    await noAgentLeft(app, page);
+  } finally {
+    await app.close();
+  }
+});
+
 test('an agent without images gets no picture block: the list says 지금 화면 · 0:12 — 보내지 못함, the sent line counts 화면 0, and the bubble still has its picture', async ({}, testInfo) => {
   const { app, page } = await atTutor(testInfo, 'no-image');
   try {

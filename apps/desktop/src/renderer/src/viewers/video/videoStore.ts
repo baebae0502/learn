@@ -47,6 +47,8 @@ export interface TranscriptState {
 export const INITIAL_TRANSCRIPT: TranscriptState = { follow: true, query: '', hits: [], hit: -1, arrived: false, cursor: -1, wrapped: false };
 
 export interface VideoStore {
+  /** What the reader plays: the picture's stage or the audio's. Set when the reader mounts; the commands' rules and the controls read it. */
+  media: 'video' | 'audio';
   status: VideoStatus;
   playing: boolean;
   timeMs: number;
@@ -72,6 +74,7 @@ export interface VideoStore {
 /** One video reader's state; the store of each document is made with its scope (viewers/readerScope). */
 export function createVideoStore(): StoreApi<VideoStore> {
   return createStore<VideoStore>()((set) => ({
+    media: 'video',
     status: 'opening',
     playing: false,
     timeMs: 0,
@@ -101,6 +104,7 @@ export { useVideoScoped as useVideo } from '../readerScope';
 
 /** What a test reads of the video: the element's own values beside the store's (E2E only, window.__learnVideo). */
 export interface VideoProbe {
+  media: 'video' | 'audio';
   status: VideoStatus;
   timeMs: number;
   paused: boolean;

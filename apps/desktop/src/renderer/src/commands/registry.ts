@@ -374,7 +374,7 @@ export function contextOf(env: CommandEnv): CommandContextState {
     trashCount: env.trashCount,
     ...(env.pdfOpen ? { pdfOpen: true } : {}),
     ...(env.imageOpen ? { imageOpen: true } : {}),
-    ...(env.videoOpen ? { videoOpen: true, videoPlaying: env.videoPlaying === true, videoMuted: env.videoMuted === true, videoStage: env.videoStage === true, videoCaptions: env.videoCaptions === true, videoCaptionsOn: env.videoCaptionsOn === true } : env.videoStage ? { videoStage: true } : {}),
+    ...(env.videoOpen ? { videoOpen: true, ...(env.audioOpen ? { audioOpen: true } : {}), videoPlaying: env.videoPlaying === true, videoMuted: env.videoMuted === true, videoStage: env.videoStage === true, videoCaptions: env.videoCaptions === true, videoCaptionsOn: env.videoCaptionsOn === true } : env.videoStage ? { videoStage: true } : {}),
     ...(env.pdfOpen && env.pdfScroll ? { pdfScroll: env.pdfScroll } : {}),
     ...(env.historyBack ? { historyBack: true } : {}),
     ...(env.historyForward ? { historyForward: true } : {}),

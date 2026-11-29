@@ -1,4 +1,4 @@
-import { FileX, Image, Lock, Trash2, VideoOff } from 'lucide-react';
+import { FileX, Image, Lock, Trash2, VideoOff, VolumeOff } from 'lucide-react';
 import { acceleratorLabel, commandById, type ReaderNav } from '@learn/domain';
 import { saveSetting } from '../../data/saveSetting';
 import { t } from '../../strings';
@@ -21,17 +21,19 @@ const EMPTY: Record<NoPages, { icon: typeof FileX; title: string }> = {
   image: { icon: Image, title: t.reader.noPagesImage },
   /** The video itself cannot be shown (unplayable, did not open, original missing): the picture of its own notice. */
   noVideo: { icon: VideoOff, title: t.video.noTranscript },
+  /** The same words with the audio's own icon: the notice beside it is a volume-off tile. */
+  noAudio: { icon: VolumeOff, title: t.video.noTranscript },
 };
 
 /**
  * The sidebar while an item is read (spec 4.7): thumbnails, the outline or the item's tutor sessions (T1a spec 8.9) under a segment, in
  * the library sidebar's place and of its width. Without pages to list (trash, password, nothing to show) it says why instead.
- * A video's is its transcript (spec 7): the pane stands where the segment and the list would.
+ * A video's or an audio's is its transcript (spec 7): the pane stands where the segment and the list would.
  */
 export function ReaderSidebar({ video = false }: { video?: boolean }) {
   const nav = useReaderNav();
   // The video reader's own word for an unplayable file comes before the host's general one.
-  const noPages = useReader((s) => (s.noPages.reader === 'noVideo' ? 'noVideo' : (s.noPages.host ?? s.noPages.reader)));
+  const noPages = useReader((s) => (s.noPages.reader === 'noVideo' || s.noPages.reader === 'noAudio' ? s.noPages.reader : (s.noPages.host ?? s.noPages.reader)));
   const ready = useReader((s) => s.pdf?.ready === true);
   const thumbnails = commandById('reader.showThumbnails');
   const outline = commandById('reader.showOutline');

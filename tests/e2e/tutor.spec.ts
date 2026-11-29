@@ -16,7 +16,7 @@ import {
   menuSnapshot, openItem, readClipboard, readerTab, recordedPopups, renderCounts, rowByTitle, runMenuAccelerator, runMenuCommand, runPalette, seedSessions, setPdfZoom, specialRow, stubContextMenu,
   stubFolderPicker, stubFolderPicks, textExtraction, textIdle, trashItems, tutorFailAgents, tutorFakeLog, tutorFakeScript, tutorProcesses, watchRenders, windowReach, type MenuNode, type Session,
 } from './helpers';
-import { READER_100, askViaApi, consentAndChoose, installFakeAgents, nextFakeScript, turnEnded } from './tutor-helpers';
+import { READER_100, askViaApi, consentAndChoose, installFakeAgents, nextFakeScript, promptText, turnEnded } from './tutor-helpers';
 
 declare global {
   interface Window {
@@ -2040,7 +2040,7 @@ test('a selection in the reader attaches itself to the next question: one chip o
     expect(await page.evaluate(() => performance.getEntriesByName('learn:tutor:first-text-paint').length), 'the answer was drawn as it came').toBeGreaterThan(0);
     await expect(page.getByTestId('tutor-answer').getByTestId('tool-chip').first()).toHaveText('선택한 구간 확인');
     await expect(question.getByTestId('sent-scope')).toHaveAccessibleName(/^선택\s1\s·\s자료\s1$/);
-    const said = (await tutorFakeLog(app)).filter((e) => e.t === 'prompt').at(-1)!.blocks.map((b) => b.text).join('\n');
+    const said = promptText((await tutorFakeLog(app)).filter((e) => e.t === 'prompt').at(-1)!);
     expect(said).toContain('The user attached this passage from page 1. To cite page 1, read it with read_pdf_pages first:');
     expect(said).toContain(passage);
     await expectNoSeriousA11y(page, 'tutor question sent with an attached passage');

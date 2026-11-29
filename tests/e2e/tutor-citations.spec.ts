@@ -11,7 +11,7 @@ import {
   type Session,
 } from './helpers';
 import { holdReplies } from './dnd-helpers';
-import { consentAndChoose } from './tutor-helpers';
+import { consentAndChoose, promptText } from './tutor-helpers';
 
 declare global {
   interface Window {
@@ -128,7 +128,7 @@ test('cites the answer did not read are 출처 없음; the notice under it asks 
     await expect.poll(() => chipsOf(again)).toEqual(expect.arrayContaining(['go:1']));
     expect((await chipsOf(again)).filter((c) => c.startsWith('none:'))).toEqual([]);
     // What went to the agent: Learn's request for the page inside the document only.
-    const said = (await prompts(app)).at(-1)!.blocks.map((b) => b.text).join('\n');
+    const said = promptText((await prompts(app)).at(-1)!);
     expect(said).toContain('cited page(s) 1 without reading them');
     // Positive control: the reground's new session carried the fixed nonce, so the check below looked at the instruction head.
     expect(said).toContain(NONCE);

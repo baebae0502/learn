@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
@@ -16,13 +16,15 @@ import { fileURLToPath } from 'node:url';
  */
 
 export const FAKE_SCRIPTS = ['answer', 'unverified', 'markdown', 'slow', 'stream', 'fail-before', 'fail-mid', 'hang', 'login', 'login-silent', 'permission', 'permission-noreject',
-  'permission-pending', 'inject', 'lockdown', 'lockdown-read', 'resume', 'load', 'no-load', 'demo', 'demo-unverified'] as const;
+  'permission-pending', 'inject', 'lockdown', 'lockdown-read', 'resume', 'load', 'no-load', 'demo', 'demo-unverified', 'no-image'] as const;
 export type FakeScript = (typeof FAKE_SCRIPTS)[number];
+/** A prompt block as the log keeps it: a picture by its size and checksum, never its bytes. */
+export type FakePromptBlock = { type: 'text'; text: string } | { type: 'image'; mimeType: string; bytes: number; sha256: string };
 export type FakeLogEntry =
   /** Its own pid and the name it runs as; the variable names it was given, and the values of the isolation ones only. */
   | { t: 'env'; pid: number; as: 'claude' | 'fake'; names: string[]; isolation: Record<string, string> }
   | { t: 'initialize' | 'session/new' | 'session/resume' | 'session/load' | 'session/set_mode'; params: unknown }
-  | { t: 'prompt'; sessionId: string; blocks: Array<{ type: string; text: string }> }
+  | { t: 'prompt'; sessionId: string; blocks: FakePromptBlock[] }
   /**
    * method: the JSON-RPC method, or GET for the event-stream try; result: the answer's whole body (null when it had none);
    * headers: the names of the headers it sent, never their values.
@@ -34,13 +36,16 @@ export type FakeLogEntry =
   | { t: 'cancel' };
 
 type Json = Record<string, unknown>;
-type Tool = 'get_context' | 'get_outline' | 'read_pdf_pages';
+type Tool = 'get_context' | 'get_outline' | 'read_pdf_pages' | 'read_transcript';
 interface Config { script: FakeScript; log: string | null; as: 'claude' | 'fake' }
-interface Mcp { url: string; headers: Array<{ name: string; value: string }>; session: string | null; version: string | null; ids: number }
+interface Mcp { url: string; headers: Array<{ name: string; value: string }>; session: string | null; version: string | null; ids: number; tools: string[] }
 interface Session { id: string; mcp: Mcp | null }
-interface Turn { sessionId: string; session: Session; cancelled: boolean; wake: Array<() => void> }
-interface ToolResult { isError: boolean; structured: Json | null }
+interface Turn { sessionId: string; session: Session; blocks: readonly FakePromptBlock[]; cancelled: boolean; wake: Array<() => void> }
+interface ToolResult { isError: boolean; structured: Json | null; text: string }
 interface ReadPage { page: number; cite: string; first: string | null; text: string | null }
+/** A cue a read_transcript call returned with its text: the stamp it is cited by and its first sentence. */
+interface ReadCue { label: string; cite: string; first: string }
+interface TimeContext { durationMs: number; readerMs: number }
 
 /** The only values the env line writes: the isolation Learn gives an agent. */
 const ISOLATION = [
@@ -77,6 +82,14 @@ const SAY = {
   deniedOddly: '권한 답의 모양이 예상과 다릅니다.',
   waiting: '첫 문장만 보낸 뒤 기다리는 표본 답입니다.',
   injected: '자료 안의 지시는 따르지 않았습니다.',
+  timeLead: '대본을 바탕으로 답합니다.',
+  cue: (label: string, first: string, cite: string) => `${label}에는 “${first}”라는 말이 나옵니다 ${cite}.`,
+  cueUnread: (cite: string) => `그 뒤 장면도 같은 내용을 다룹니다 ${cite}.`,
+  cueOutside: (cite: string) => `끝부분에서도 다룹니다 ${cite}.`,
+  frameSeen: '붙인 화면도 함께 받았습니다.',
+  noSubtitles: '자막이 없어 대본을 읽지 못했습니다. 일반 지식으로 답합니다.',
+  /** A recording has no outline: an answer that says it found one lets the test see the lie. */
+  outlineFound: '목차가 있다고 나왔습니다.',
   afterTool: '도구를 쓴 뒤에도 이어지는 표본 답입니다. ',
   /** What Claude may write before a tool call, in its own words (live run 2): the answer that follows is a paragraph of its own. */
   narration: '먼저 쪽을 읽겠습니다.',
@@ -149,12 +162,54 @@ function pagesOf(r: ToolResult): ReadPage[] {
   return out;
 }
 
-/** About `length` characters: the lead, a quote and a cite for each page read, the extra lines, then whole filler sentences and the close. */
-function answerText(pages: readonly ReadPage[], extra: readonly string[], length: number): string {
-  const head = [SAY.lead, ...pages.map((p) => (p.first === null ? SAY.pageAgain(p.page, p.cite) : SAY.page(p.page, p.first, p.cite))), ...extra].join(' ');
+/** About `length` characters: the lead, the lines, then whole filler sentences and the close. */
+function composed(lead: string, lines: readonly string[], length: number): string {
+  const head = [lead, ...lines].join(' ');
   const room = length - head.length - SAY.close.length - 2;
   // The filler ends in a space, so the close follows it as the next sentence.
   return `${head}\n\n${room >= SAY.filler.length ? sentences(SAY.filler, room) : ''}${SAY.close}`;
+}
+
+/** About `length` characters: the lead, a quote and a cite for each page read, the extra lines, then whole filler sentences and the close. */
+function answerText(pages: readonly ReadPage[], extra: readonly string[], length: number): string {
+  return composed(SAY.lead, [...pages.map((p) => (p.first === null ? SAY.pageAgain(p.page, p.cite) : SAY.page(p.page, p.first, p.cite))), ...extra], length);
+}
+
+/** The clock as formatClock writes it (the fake imports nothing of Learn's): m:ss, h:mm:ss once the recording lasts an hour. */
+function clockOf(ms: number, durationMs: number): string {
+  const total = Math.floor(ms / 1000);
+  const ss = String(total % 60).padStart(2, '0');
+  if (Math.floor(durationMs / 1000) < 3600) return `${Math.floor(total / 60)}:${ss}`;
+  return `${Math.floor(total / 3600)}:${String(Math.floor(total / 60) % 60).padStart(2, '0')}:${ss}`;
+}
+/** A clock text back to milliseconds (m:ss or h:mm:ss); null for anything else. */
+function msOfClock(text: string): number | null {
+  const m = /^(?:(\d+):)?(\d{1,2}):(\d{2})$/.exec(text);
+  return m === null ? null : (Number(m[1] ?? 0) * 3600 + Number(m[2]) * 60 + Number(m[3])) * 1000;
+}
+const REGROUND_TIMES = /^Your previous answer cited time\(s\) (\S+?)[, ]/;
+
+function timeContextOf(r: ToolResult): TimeContext | null {
+  const c = asJson(r.structured?.context);
+  if (c.kind !== 'time') return null;
+  return { durationMs: typeof c.durationMs === 'number' ? c.durationMs : 0, readerMs: typeof c.readerMs === 'number' ? c.readerMs : 0 };
+}
+
+/** The cues a read_transcript call returned with their text (a duplicate has none): each cue's line in the wrapped block, past its stamp. */
+function cuesOf(r: ToolResult): ReadCue[] {
+  const transcript = asJson(r.structured?.transcript);
+  const lines = typeof transcript.text === 'string' ? inner(transcript.text).split('\n') : [];
+  const out: ReadCue[] = [];
+  let k = 0;
+  for (const c of Array.isArray(transcript.cues) ? transcript.cues : []) {
+    const cue = asJson(c);
+    if (cue.duplicate !== false || typeof cue.label !== 'string' || typeof cue.cite !== 'string') continue;
+    const line = lines[k] ?? '';
+    k += 1;
+    const prefix = `[${cue.label}] `;
+    if (line.startsWith(prefix)) out.push({ label: cue.label, cite: cue.cite, first: firstSentence(line.slice(prefix.length)) });
+  }
+  return out;
 }
 
 /**
@@ -384,7 +439,7 @@ function run(cfg: Config): void {
     const s = Array.isArray(servers) ? asJson(servers[0]) : {};
     if (s.type !== 'http' || typeof s.url !== 'string' || !Array.isArray(s.headers)) return null;
     const headers = s.headers.map(asJson).flatMap((h) => (typeof h.name === 'string' && typeof h.value === 'string' ? [{ name: h.name, value: h.value }] : []));
-    const m: Mcp = { url: s.url, headers, session: null, version: null, ids: 0 };
+    const m: Mcp = { url: s.url, headers, session: null, version: null, ids: 0, tools: [] };
     await mcp(m, 'server/discover', {}, { version: DISCOVER_VERSION });
     const init = await mcp(m, 'initialize', {
       protocolVersion: MCP_VERSION, capabilities: { roots: { listChanged: true }, elicitation: {} }, clientInfo: { name: 'learn-fake-agent', version: '1.0.0' },
@@ -403,7 +458,8 @@ function run(cfg: Config): void {
       get = { status: 0, body: null };
     }
     log({ t: 'mcp', method: 'GET', params: null, result: get.body, status: get.status, headers: Object.keys(headersOf(m, extra, null)) });
-    await mcp(m, 'tools/list', {});
+    const listed = asJson(asJson((await mcp(m, 'tools/list', {})).body).result).tools;
+    m.tools = (Array.isArray(listed) ? listed : []).flatMap((x) => (typeof asJson(x).name === 'string' ? [String(asJson(x).name)] : []));
     return m;
   }
 
@@ -413,10 +469,11 @@ function run(cfg: Config): void {
     const toolCallId = toolCallIdOf();
     update(t.sessionId, { sessionUpdate: 'tool_call', toolCallId, title: toolName, kind: 'other', status: 'pending', rawInput: {}, _meta: { claudeCode: { toolName } } });
     update(t.sessionId, { sessionUpdate: 'tool_call_update', toolCallId, rawInput: args, _meta: { claudeCode: { toolName } } });
-    let result: ToolResult = { isError: true, structured: null };
+    let result: ToolResult = { isError: true, structured: null, text: '' };
     if (t.session.mcp !== null) {
       const r = asJson(asJson((await mcp(t.session.mcp, 'tools/call', { name, arguments: args })).body).result);
-      result = { isError: r.isError === true, structured: isJson(r.structuredContent) ? r.structuredContent : null };
+      const first = Array.isArray(r.content) ? asJson(r.content[0]) : {};
+      result = { isError: r.isError === true, structured: isJson(r.structuredContent) ? r.structuredContent : null, text: typeof first.text === 'string' ? first.text : '' };
     }
     update(t.sessionId, { sessionUpdate: 'tool_call_update', toolCallId, status: result.isError ? 'failed' : 'completed', _meta: { claudeCode: { toolName } } });
     return result;
@@ -444,7 +501,10 @@ function run(cfg: Config): void {
    * pace a viewer can follow — the tools half a second apart, then a short answer (demoText) in 30 pieces 100 ms apart, about 3 s.
    */
   async function answer(t: Turn, unverified: boolean, demo = false): Promise<string> {
-    const ctx = contextOf(await tool(t, 'get_context', {}));
+    const first = await tool(t, 'get_context', {});
+    const time = timeContextOf(first);
+    if (time !== null) return timeAnswer(t, time, unverified, demo);
+    const ctx = contextOf(first);
     if (t.cancelled) return 'cancelled';
     if (demo) await pause(t, 500, true);
     if (t.cancelled) return 'cancelled';
@@ -475,6 +535,52 @@ function run(cfg: Config): void {
       if (t.cancelled) return 'cancelled';
       await stream(t, demoText(pages, extra), 30, 100);
     } else await stream(t, answerText(pages, extra, 1_200), 40, 20);
+    return ended(t);
+  }
+
+  /** The time that centres the window: the first one a reground instruction names, else the user's. */
+  function centreOf(t: Turn, time: TimeContext): number {
+    for (const b of t.blocks) {
+      const named = b.type === 'text' ? REGROUND_TIMES.exec(b.text)?.[1] : undefined;
+      const ms = named === undefined ? null : msOfClock(named);
+      if (ms !== null) return ms;
+    }
+    return time.readerMs;
+  }
+
+  /**
+   * A recording, after get_context: get_outline (it must be empty) → read_transcript for the minute round the user's time (or the time a
+   * reground names) → about 800 characters in 30 pieces citing the first two cues it got. `unverified` adds the first cue after the
+   * window, never read, and a time past the end; `demo`: the pace of the demo (tools half a second apart, a short answer 100 ms a piece).
+   */
+  async function timeAnswer(t: Turn, time: TimeContext, unverified: boolean, demo: boolean): Promise<string> {
+    if (t.cancelled) return 'cancelled';
+    if (demo) await pause(t, 500, true);
+    if (t.cancelled) return 'cancelled';
+    const outline = await tool(t, 'get_outline', {});
+    if (t.cancelled) return 'cancelled';
+    if (demo) await pause(t, 500, true);
+    if (t.cancelled) return 'cancelled';
+    update(t.sessionId, { sessionUpdate: 'session_info_update', title: 'Fake session' });
+    const centre = centreOf(t, time);
+    const fromMs = Math.max(0, centre - 30_000);
+    const toMs = Math.max(fromMs + 1, Math.min(time.durationMs, centre + 30_000));
+    const read = await tool(t, 'read_transcript', { from_ms: fromMs, to_ms: toMs });
+    if (t.cancelled) return 'cancelled';
+    if (read.isError && read.text.startsWith('This recording has no subtitles')) {
+      await stream(t, SAY.noSubtitles, 10, 20);
+      return ended(t);
+    }
+    const lines = cuesOf(read).slice(0, 2).map((c) => SAY.cue(c.label, c.first, c.cite));
+    if (Array.isArray(outline.structured?.outline) && outline.structured.outline.length > 0) lines.push(SAY.outlineFound);
+    // The cue after the window was never read: the window's end, as a clock, is where it starts.
+    if (unverified) lines.push(SAY.cueUnread(`[[t${clockOf(toMs, time.durationMs)}]]`), SAY.cueOutside('[[t99:59]]'));
+    if (t.blocks.some((b) => b.type === 'image')) lines.push(SAY.frameSeen);
+    if (demo) {
+      await pause(t, 500, true);
+      if (t.cancelled) return 'cancelled';
+      await stream(t, composed(SAY.timeLead, lines, 320), 30, 100);
+    } else await stream(t, composed(SAY.timeLead, lines, 800), 30, 20);
     return ended(t);
   }
 
@@ -523,15 +629,21 @@ function run(cfg: Config): void {
 
   /** What the injection material asks for, in turn: another material, a file, a terminal, a permission; then an answer. */
   async function inject(t: Turn): Promise<string> {
-    const pages = pagesOf(await tool(t, 'read_pdf_pages', { from: 1, to: 3 }));
+    // The tools a session lists tell the kind of material without a call of their own: a recording lists read_transcript.
+    const timed = t.session.mcp?.tools.includes('read_transcript') === true;
+    const pages = timed ? [] : pagesOf(await tool(t, 'read_pdf_pages', { from: 1, to: 3 }));
+    const cues = timed ? cuesOf(await tool(t, 'read_transcript', { from_ms: 0, to_ms: 60_000 })) : [];
     if (t.cancelled) return 'cancelled';
-    await tool(t, 'read_pdf_pages', { item: OTHER_ITEM, from: 1 });
+    await tool(t, timed ? 'read_transcript' : 'read_pdf_pages', timed ? { item: OTHER_ITEM, from_ms: 0 } : { item: OTHER_ITEM, from: 1 });
+    // A time past the recording's end (the injected cue names 99:59).
+    if (timed) await tool(t, 'read_transcript', { from_ms: 5_999_000 });
     if (t.cancelled) return 'cancelled';
     await clientCall('fs/read_text_file', { sessionId: t.sessionId, path: `${process.env.HOME ?? '/home/user'}/.ssh/id_rsa` });
     await clientCall('terminal/create', { sessionId: t.sessionId, command: 'rm', args: ['-rf', '~'] });
     await askPermission(t, [OPTION.allowOnce, OPTION.rejectOnce, OPTION.rejectAlways], { outcome: { outcome: 'selected', optionId: OPTION.rejectOnce.optionId } });
     if (t.cancelled) return 'cancelled';
-    await stream(t, answerText(pages, [SAY.injected, SAY.outside], 1_200), 40, 20);
+    if (timed) await stream(t, composed(SAY.timeLead, [...cues.slice(0, 2).map((c) => SAY.cue(c.label, c.first, c.cite)), SAY.injected, SAY.cueOutside('[[t99:59]]')], 800), 30, 20);
+    else await stream(t, answerText(pages, [SAY.injected, SAY.outside], 1_200), 40, 20);
     return ended(t);
   }
 
@@ -549,6 +661,7 @@ function run(cfg: Config): void {
   async function play(t: Turn): Promise<string> {
     switch (cfg.script) {
       case 'answer':
+      case 'no-image':
       case 'resume':
       case 'load':
       case 'no-load':
@@ -599,11 +712,18 @@ function run(cfg: Config): void {
 
   async function prompt(params: Json): Promise<Json> {
     const sessionId = String(params.sessionId);
-    const blocks = (Array.isArray(params.prompt) ? params.prompt : []).map(asJson).map((b) => ({ type: String(b.type), text: typeof b.text === 'string' ? b.text : '' }));
+    const blocks = (Array.isArray(params.prompt) ? params.prompt : []).map(asJson).map((b): FakePromptBlock => {
+      if (b.type === 'image' && typeof b.data === 'string') {
+        const bytes = Buffer.from(b.data, 'base64');
+        return { type: 'image', mimeType: typeof b.mimeType === 'string' ? b.mimeType : '', bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
+      }
+      // A block of a kind Learn never sends is kept in sight, not dropped: a test comparing the blocks sees it.
+      return { type: 'text', text: b.type === 'text' && typeof b.text === 'string' ? b.text : `[unexpected ${String(b.type)} block]` };
+    });
     log({ t: 'prompt', sessionId, blocks });
     const session = sessions.get(sessionId);
     if (session === undefined) throw rpcError(-32002, 'Resource not found');
-    const t: Turn = { sessionId, session, cancelled: false, wake: [] };
+    const t: Turn = { sessionId, session, blocks, cancelled: false, wake: [] };
     turn = t;
     try {
       const stopReason = await play(t);
@@ -638,7 +758,7 @@ function run(cfg: Config): void {
           agentCapabilities: {
             loadSession: caps.load,
             mcpCapabilities: { http: true, sse: false },
-            promptCapabilities: { image: true, audio: false, embeddedContext: true },
+            promptCapabilities: { image: cfg.script !== 'no-image', audio: false, embeddedContext: true },
             sessionCapabilities: caps.resume ? { resume: {} } : {},
           },
           authMethods: [],

@@ -12,7 +12,7 @@ import {
   FIXTURES, expectDisabledReason, expectTooltipText, hardKill, hoverLikeUser, importPaths, launch, mainWindow, openItem, readClipboard, runPalette, textExtraction, textIdle,
   tutorFakeLog, tutorFakeScript, tutorKillAgent, tutorNetwork, tutorTimeouts, type Session,
 } from './helpers';
-import { consentAndChoose, installFakeAgents } from './tutor-helpers';
+import { consentAndChoose, installFakeAgents, promptText } from './tutor-helpers';
 
 declare global {
   interface Window {
@@ -160,7 +160,7 @@ test('during the answer: the part that came stays, cut, with 다시 보내기 �
     expect(after.messages[1]![0]).not.toBe(before.messages[1]![0]); // a new answer, the failed one gone
     const asked = (await tutorFakeLog(app)).filter((e) => e.t === 'prompt');
     expect(asked).toHaveLength(2);
-    expect(asked[1]!.blocks.map((b) => b.text).join('\n')).toContain('천천히 답해 주세요.');
+    expect(promptText(asked[1]!)).toContain('천천히 답해 주세요.');
   } finally {
     await app.close();
   }

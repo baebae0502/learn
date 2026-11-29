@@ -11,7 +11,7 @@ import {
   FIXTURES, expectTooltipText, hardKill, importPaths, launch, mainWindow, openItem, pageTextCount, runMenuCommand, textExtraction, textIdle, toolReads, tutorFakeLog,
   tutorFakeScript, tutorProcesses, type Session,
 } from './helpers';
-import { READER_100, askViaApi, consentAndChoose, installFakeAgents, turnEnded } from './tutor-helpers';
+import { READER_100, askViaApi, consentAndChoose, installFakeAgents, promptTexts, turnEnded } from './tutor-helpers';
 
 declare global {
   interface Window {
@@ -248,7 +248,7 @@ test('what the agent was handed is in scope: the head, the attached passage and 
     expect(opened.mcpServers[0]!.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/);
     expect(opened.cwd).toBe(path.join(userData, 'Tutor', 'work', q1.conversationId));
     const nonce = nonceOf(opened);
-    const prompts = pick(log, 'prompt').map((p) => p.blocks.map((b) => b.text));
+    const prompts = pick(log, 'prompt').map(promptTexts);
     expect(prompts).toHaveLength(2);
     // The first: the instruction head, the attached passage inside the session's marker, the question — nothing else.
     expect(prompts[0]).toHaveLength(3);

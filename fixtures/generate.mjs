@@ -397,6 +397,10 @@ if (need('sample-h264-aac.mp4')) {
 if (need('photo-4032.jpg')) {
   ffmpeg(['-f', 'lavfi', '-i', 'testsrc2=size=4032x3024', '-frames:v', '1', '-q:v', '3', path.join(out, 'photo-4032.jpg')]);
 }
+// A still frame of the size the player draws at the app's default window (1280 × 720): the live test's image block for the tutor.
+if (need('frame-1280x720.jpg')) {
+  ffmpeg(['-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=1', '-frames:v', '1', '-q:v', '3', path.join(out, 'frame-1280x720.jpg')]);
+}
 if (need('sample-mpeg4part2.mp4')) {
   ffmpeg(['-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30', '-t', '3', '-c:v', 'mpeg4', path.join(out, 'sample-mpeg4part2.mp4')]);
 }

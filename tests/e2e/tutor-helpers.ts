@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { expect, type ElectronApplication, type Page } from '@playwright/test';
 import type { AgentId } from '../../packages/domain/src/agents';
 import type { MessageView, TutorAskAnswer, TutorAskInput } from '../../packages/domain/src/tutor';
-import type { FakeScript } from '../../apps/desktop/src/main/tutor/fake-agent/fake-agent';
+import type { FakeLogEntry, FakeScript } from '../../apps/desktop/src/main/tutor/fake-agent/fake-agent';
 import type { LearnPdfProbe } from '../../apps/desktop/src/renderer/src/viewers/pdf/anchorProbe';
 import { ROOT, tutorFakeScript, tutorProcesses } from './helpers';
 
@@ -51,6 +51,14 @@ export function installFakeAgents(dir: string, layout: { cli: string | null; ada
  * The fake's next script, set while nothing is on its way: the focus let go first (a composer with the focus starts a fake ahead, with
  * the script it has then), and the fake that ended its turn closed, so the next question's start runs `name`.
  */
+type PromptEntry = Extract<FakeLogEntry, { t: 'prompt' }>;
+/** The text blocks of a logged prompt, one string each: a picture is logged by size and checksum, it has no text. */
+export const promptTexts = (entry: PromptEntry): string[] => entry.blocks.flatMap((b) => (b.type === 'text' ? [b.text] : []));
+/** The text blocks of a logged prompt, joined by line breaks (P-22). */
+export function promptText(entry: PromptEntry): string {
+  return promptTexts(entry).join('\n');
+}
+
 export async function nextFakeScript(page: Page, app: ElectronApplication, name: FakeScript): Promise<void> {
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await tutorFakeScript(app, name);

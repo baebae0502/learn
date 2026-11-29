@@ -86,5 +86,8 @@ SQLite는 CHECK를 고칠 수 없어 `items`와 `anchors`를 다시 만든다. `
 
 검증: `migrate.test.ts` "migration v7" — v6 실데이터(PDF · 동영상 · 이미지, 휴지통, 쪽 글, 자막과 큐, 대화 · 메시지 · 출처 · 도구 기록, 쪽 앵커, 필기)에서 모든 행과 rowid가 같고 `foreign_key_check`가 비며 트리거가 남고 `.pre-v7.bak`이 v6인 것, `items` · `anchors` CHECK(`audio` 들어감 · 쪽과 시간 범위 함께 거절 · `ms_to ≤ ms_from` 거절 · 1 MiB 넘는 그림 거절), `message_images`의 `CASCADE`, 실패하는 007이 v6을 남기는 것, 1만 항목 · 1만 앵커 · 1만 도구 기록이 2초 안(단위 상한)이다. 이전 마이그레이션의 시험은 `version <= 6`(`<= 4`, `<= 5`)으로 고정했다.
 
+## 마이그레이션 번호 (M8b 계획의 사전 점검, 2026-11-27)
+병합 순서 M8a → M8b → T1b → M9대로 번호를 정해 두었다: M8a `006`(`subtitles`), M8b `007`(`audio-time`), T1b `008`(`tutor-materials`, T1b 명세 10.1), M9 `009`(`annotations`, M9 명세 14.1). 이름이 저마다 다르고 스냅숏도 `.pre-v7.bak` · `.pre-v8.bak` · `.pre-v9.bak`로 따로다. 한 마이그레이션의 시험은 `version <=` 그 번호로 고정해 다음 번호가 들어와도 그대로 돈다(M8b 계획 P-10 · T1b 계획 P-5).
+
 ## 근거
 원본 불변·재시작 복구·빈 프로필 복원(AC01·AC06·AC15)을 파일 시스템과 DB 양쪽에서 단순하게 보장하기 위해서다.

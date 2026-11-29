@@ -208,12 +208,16 @@ async function atTutor(testInfo: { outputPath(...p: string[]): string }, file: s
 
 /** The pointer over this element as a person brings it there, for a hover tooltip. */
 async function hoverOver(page: Page, target: Locator): Promise<void> {
-  const [x, y] = await page.evaluate(() => [Math.round(innerWidth / 2), Math.round(innerHeight / 2)] as const);
-  await page.mouse.move(x, y);
-  // In a short window the chip sits under the log's edge until it is scrolled to: the pointer goes to where the chip is then.
-  await target.scrollIntoViewIfNeeded();
-  const box = (await target.boundingBox())!;
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 4 });
+  // The column may still settle (the end of an answer brings its foot and notice, and the log keeps its bottom for two frames): the
+  // pointer goes to where the chip is now, and again if it moved meanwhile.
+  await expect(async () => {
+    const [x, y] = await page.evaluate(() => [Math.round(innerWidth / 2), Math.round(innerHeight / 2)] as const);
+    await page.mouse.move(x, y);
+    await target.scrollIntoViewIfNeeded();
+    const box = (await target.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 4 });
+    expect(await target.evaluate((el) => el.matches(':hover'))).toBe(true);
+  }).toPass({ timeout: 10_000 });
 }
 
 async function ask(page: Page, text: string): Promise<Locator> {

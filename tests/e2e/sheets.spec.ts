@@ -124,10 +124,12 @@ test('⌘/ lists every registry shortcut in a sheet; only the main window opens 
     // The eight colour keys are one line, 1–8 under 정리, not eight rows.
     // The pair lines of design-spec 7.4 ("⌘G / ⇧⌘G") stand for two commands each; every accelerator is in exactly one line.
     const spoken = await sheet.locator('[data-testid="shortcut-row"] .visually-hidden').evaluateAll((els) => els.map((e) => e.textContent ?? ''));
-    for (const c of COMMANDS.filter((x) => x.accelerator && !/^tag\.color\d$/.test(x.id) && !/^tab\.goTo[2-8]$/.test(x.id))) {
+    // 지금 화면 붙이기 is a video's own key: only the video's sheet lists it (the next test), the library's has no room for a row it cannot use.
+    for (const c of COMMANDS.filter((x) => x.accelerator && !/^tag\.color\d$/.test(x.id) && !/^tab\.goTo[2-8]$/.test(x.id) && x.id !== 'tutor.attachFrame')) {
       const key = acceleratorLabel(c.accelerator!, process.platform);
       expect(spoken.filter((sp) => sp.split(/ \/ |부터 /).includes(key)), c.id).toHaveLength(1);
     }
+    expect(spoken.filter((sp) => sp === acceleratorLabel('Shift+CmdOrCtrl+A', process.platform)), 'the video\'s frame key is not on the library sheet').toHaveLength(0);
     await expect(sheet.getByTestId('shortcut-row').filter({ hasText: '색 태그 붙이기/떼기' })).toHaveCount(1);
     // design-spec 7.4's ⌃⌘F 전체 화면(시스템): one static row, marked as the system's (main builds it outside the registry).
     const system = sheet.locator('[data-testid="shortcut-row"][data-system]');
@@ -497,6 +499,8 @@ test('the ⌘/ sheet opened from a video reader lists the video\'s keys and not 
     // The tutor's panel and sidebar lines are usable in a video reader (M8b): ⌃⌘1 / ⌃⌘2 and ⌥⌘3 / ⌥⌘5, one line each.
     expect(spoken.filter((x) => x.includes('1 / ') && x.includes('2')).length).toBeGreaterThan(0);
     expect(spoken.some((x) => x.includes('3 / ') && x.includes('5'))).toBe(true);
+    // 지금 화면 붙이기 (M8b): after ⌘F, in 동영상, with the consent the sheet assumes for a video reader.
+    expect(spoken.filter((sp) => sp === acceleratorLabel('Shift+CmdOrCtrl+A', process.platform))).toHaveLength(1);
     const { natural } = await sheetRule(s.app, sheet, await parentHeightOf(s.app));
     // 772: two pixels of room are left; the unit pin (shortcuts.test.ts) holds the same number.
     expect(natural).toBeLessThanOrEqual(774);

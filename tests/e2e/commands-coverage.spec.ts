@@ -136,6 +136,12 @@ const M8A_COMMANDS: readonly CommandId[] = [
 const T1A_COMMANDS: readonly CommandId[] = ['view.inspectorInfo', 'view.inspectorTutor', 'reader.showSessions', 'tutor.newSession', 'tutor.chooseAgent', 'tutor.stop', 'session.rename'];
 
 /**
+ * M8b's command (the video's frame for the next question, spec 9.1): it has a menu item (편집), so the video block below runs it from the menu bar
+ * with the consent given, and the ledger reads this list. Its audio rules (off for an audio, the stage, an answer coming) are tutor-frame.spec's.
+ */
+const M8B_COMMANDS: readonly CommandId[] = ['tutor.attachFrame'];
+
+/**
  * Enabled in the library with one row selected, but running them here would trash the one sample the rest of the loop
  * (and the reader pass) needs: ⌘⌫ is 휴지통으로 이동. Their test is the COVERED_ELSEWHERE entry of the same id.
  */
@@ -970,6 +976,12 @@ test('every registry command runs without a page error (library and reader menus
       await page.getByTestId('palette-input').fill('한 프레임');
       await expect(page.locator('[data-testid="palette-item"][data-command-id="video.frameForward"]')).toHaveCount(0);
       await page.keyboard.press('Escape');
+      // 지금 화면 붙이기 (M8b): the consent is given above, so the video's 편집 item is on, and running it puts the frame on the composer as a chip.
+      await expect.poll(() => menuItemEnabled(app, 'tutor.attachFrame')).toBe(true);
+      await expect(page.getByTestId('frame-chip')).toHaveCount(0);
+      await runMenuCommand(app, 'tutor.attachFrame');
+      await expect(page.getByTestId('frame-chip')).toBeVisible();
+      ran.add('tutor.attachFrame');
       await runMenuCommand(app, 'tab.close');
       // The library view has no video: the keys are not commands there.
       await runMenuCommand(app, 'app.palette');
@@ -1007,6 +1019,11 @@ test('every registry command runs without a page error (library and reader menus
     expect(T1A_COMMANDS.filter((id) => !all.includes(id)), 'T1a commands gone from the registry').toEqual([]);
     expect(T1A_COMMANDS.filter((id) => !ran.has(id)), 'T1a commands this test did not run itself').toEqual([]);
     expect(Object.keys(COVERED_ELSEWHERE).filter((id) => T1A_COMMANDS.includes(id as CommandId)), 'T1a commands left to another test').toEqual([]);
+    // The M8b command (the frame): ran in the video block, none is left to another test, and it is in the registry.
+    expect(M8B_COMMANDS.filter((id) => !all.includes(id)), 'M8b commands gone from the registry').toEqual([]);
+    expect(M8B_COMMANDS.filter((id) => !ran.has(id)), 'M8b commands this test did not run itself').toEqual([]);
+    expect(Object.keys(COVERED_ELSEWHERE).filter((id) => M8B_COMMANDS.includes(id as CommandId)), 'M8b commands left to another test').toEqual([]);
+    expect(all.filter((id) => id.startsWith('tutor.attach')).sort(), 'the frame commands in the registry').toEqual([...M8B_COMMANDS].sort());
     expect(sessionWay, 'item.trash ran its session way (세션 삭제) from a session row\'s menu').toBe(true);
     // The M7a commands: each ran here or is named in COVERED_ELSEWHERE with the test that runs it. The reader's and the translation's commands
     // are exactly the two lists' (M7a's and M7b's), compared by id: a new one is added to the list of the milestone that made it.

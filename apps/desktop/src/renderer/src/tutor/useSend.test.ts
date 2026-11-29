@@ -455,3 +455,32 @@ describe('다시 보내기 and 원문 근거로 다시 묻기', () => {
     warn.mockRestore();
   });
 });
+
+describe('a time reader\'s snapshot (spec 7.1)', () => {
+  const TIME = '7a1d2e3f-4b5c-4d6e-8f70-81920a3b4c5d';
+  const time = readerScopes.get(TIME);
+  const reader = () => (asks.at(-1)!.input as { reader: unknown }).reader;
+  const ask = async (): Promise<void> => {
+    time.tutor.getState().setDraft(draftKey(null, TIME), '이 부분은?');
+    void sendQuestion(time, '이 부분은?', 'fake');
+    await drain();
+  };
+  it('while the video opens nothing is sent: no snapshot', async () => {
+    time.video.getState().patch({ status: 'opening', durationMs: 0 });
+    await ask();
+    expect(asks).toHaveLength(0);
+    time.video.getState().patch({ status: 'ready', durationMs: 0 });
+    await ask();
+    expect(asks).toHaveLength(0);
+  });
+  it('once it plays the question carries the clock, the length and the shown track, the time never past the length', async () => {
+    time.video.getState().patch({ status: 'ready', durationMs: 60_000.4, timeMs: 12_345.6, trackId: '3b8f1c2d-0a4e-4f6b-9c7d-5e1a2b3c4d5e' });
+    await ask();
+    expect(reader()).toEqual({ kind: 'time', timeMs: 12_346, durationMs: 60_000, trackId: '3b8f1c2d-0a4e-4f6b-9c7d-5e1a2b3c4d5e' });
+    asks.at(-1)!.settle(fail('CANCELLED'));
+    await drain();
+    time.video.getState().patch({ timeMs: 99_000, trackId: null });
+    await ask();
+    expect(reader()).toEqual({ kind: 'time', timeMs: 60_000, durationMs: 60_000, trackId: null });
+  });
+});

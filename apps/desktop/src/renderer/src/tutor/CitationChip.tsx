@@ -1,6 +1,7 @@
 import { useId } from 'react';
 import { CircleHelp } from 'lucide-react';
 import { Focusable, Link } from 'react-aria-components';
+import { formatClock, type Cite } from '@learn/domain';
 import { t } from '../strings';
 import { Icon } from '../ui/Icon';
 import { Tooltip } from '../ui/Tooltip';
@@ -8,45 +9,53 @@ import { Tooltip } from '../ui/Tooltip';
 const { cite } = t.tutor;
 
 /**
- * What a cite chip can do (spec 7, 8.3): `go` — the page is verified and its revision is the document open in this tab, a press
+ * What a cite chip can do (spec 7, 8.3): `go` — the page (or time) is verified and its revision is the document open in this tab, a press
  * goes there; `checking` — the answer is still coming and no tool of this turn has returned the page yet; `none` — the turn ended and
  * the page was not read (or is past the last page: `outside`); `lost` — verified, but the anchor or its revision is not this document's.
  */
 export type CiteState = { kind: 'go'; onPress(): void } | { kind: 'checking' } | { kind: 'none'; outside: boolean } | { kind: 'lost' };
 
 /**
- * A citation of one page as a chip: "42쪽", a link that says "42쪽으로 이동" in its tooltip and its description. Its name is the words it
- * shows (label in name, WCAG 2.5.3 — a name of "42쪽으로 이동" alone does not hold the word "42쪽"); the description is a hidden element, so
- * reading the answer through does not say it twice. The chips that cannot be pressed stay in the Tab order with their reason as the
- * tooltip (a link that is disabled): "확인 중" while the answer comes, "출처 없음" once it ended unverified, the page dimmed when its
- * revision is gone. `current`: the reader was sent here by this chip and still shows its page (a ring). `pageIndex` is 0-based.
+ * A citation as a chip: a page's "42쪽" or a time's "18:20" (`.num` digits, the same shape, layer and states). A link that says "42쪽으로
+ * 이동" ("18:20 지점으로 이동") in its tooltip and its description. Its name is the words it shows (label in name, WCAG 2.5.3 — a name
+ * of "42쪽으로 이동" alone does not hold the word "42쪽"); the description is a hidden element, so reading the answer through does not
+ * say it twice. The chips that cannot be pressed stay in the Tab order with their reason as the tooltip (a link that is disabled):
+ * "확인 중" while the answer comes, "출처 없음" once it ended unverified, the page or time dimmed when its revision is gone. `current`: the
+ * reader was sent here by this chip and still shows its page (a ring; a time chip has none, K28). A time chip needs `durationMs`, which
+ * sets its clock's form (h:mm:ss from an hour) and its "길이 밖" tooltip.
  */
-export function CitationChip({ pageIndex, state, current = false }: { pageIndex: number; state: CiteState; current?: boolean }) {
-  const n = pageIndex + 1;
+export function CitationChip({ cite: c, state, current = false, durationMs = 0 }: { cite: Cite; state: CiteState; current?: boolean; durationMs?: number }) {
   const described = useId();
+  const time = c.kind === 'time';
+  const n = c.kind === 'page' ? c.pageIndex + 1 : 0;
+  const clock = c.kind === 'time' ? formatClock(c.atMs, durationMs) : '';
+  const label = time ? clock : cite.page(n);
+  const where = time ? { 'data-time': clock } : { 'data-page': n };
+  const go = time ? cite.timeGo(clock) : cite.go(n);
   if (state.kind === 'go') {
     return (
       <>
-        <Tooltip label={cite.go(n)}>
+        <Tooltip label={go}>
           <Link
             className={current ? 'cite is-current' : 'cite'}
             aria-describedby={described}
             onPress={state.onPress}
             data-testid="cite-chip"
             data-cite="go"
-            data-page={n}
+            {...where}
             data-current={current ? '' : undefined}
           >
-            {cite.page(n)}
+            {time ? <span className="num">{label}</span> : label}
           </Link>
         </Tooltip>
         <span id={described} hidden>
-          {cite.go(n)}
+          {go}
         </span>
       </>
     );
   }
-  const tip = state.kind === 'checking' ? cite.checkingTip : state.kind === 'lost' ? cite.lostTip : state.outside ? cite.outsideTip(n) : cite.noneTip(n);
+  const none = time ? (state.kind === 'none' && state.outside ? cite.timeOutsideTip(formatClock(durationMs, durationMs)) : cite.timeNoneTip(clock)) : state.kind === 'none' && state.outside ? cite.outsideTip(n) : cite.noneTip(n);
+  const tip = state.kind === 'checking' ? cite.checkingTip : state.kind === 'lost' ? (time ? cite.timeLostTip : cite.lostTip) : none;
   return (
     <Tooltip label={tip}>
       <Focusable>
@@ -57,10 +66,10 @@ export function CitationChip({ pageIndex, state, current = false }: { pageIndex:
           tabIndex={0}
           data-testid="cite-chip"
           data-cite={state.kind}
-          data-page={n}
+          {...where}
         >
           {state.kind === 'none' && <Icon icon={CircleHelp} size="xs" />}
-          {state.kind === 'none' ? cite.none : state.kind === 'checking' ? cite.checking : cite.page(n)}
+          {state.kind === 'none' ? cite.none : state.kind === 'checking' ? cite.checking : time ? <span className="num">{label}</span> : label}
         </span>
       </Focusable>
     </Tooltip>

@@ -1,7 +1,7 @@
-import { useId, useState } from 'react';
+import { Fragment, useId, useState } from 'react';
 import { BookOpen, ChevronDown, ChevronUp, FlaskConical, Send } from 'lucide-react';
 import { Button } from 'react-aria-components';
-import type { AgentId, MessageView } from '@learn/domain';
+import { formatClock, type AgentId, type ItemType, type MessageView, type SentScope as Sent } from '@learn/domain';
 import { t } from '../strings';
 import { Icon } from '../ui/Icon';
 import { mergeToolChips } from './toolChips';
@@ -14,32 +14,58 @@ function pagesRead(answer: MessageView): string {
   return runs.length === 0 ? scope.none : runs.join(', ');
 }
 
+/** The transcript the answer read, merged like its chips: "0:00–0:30, 1:10–1:40", or "없음". */
+function transcriptRead(answer: MessageView, durationMs: number): string {
+  const runs = mergeToolChips(answer.tools).flatMap((v) => (v.kind === 'transcript' ? [`${formatClock(v.fromMs, durationMs)}–${formatClock(v.toMs, durationMs)}`] : []));
+  return runs.length === 0 ? scope.none : runs.join(', ');
+}
+
+/**
+ * The sent line's counts per material (K37): a PDF counts its selection and the material, a video the screen that went and the material,
+ * an audio — with nothing to attach — the material alone (no count that is always 0).
+ */
+export function sentSummary(kind: ItemType, sent: Sent): Array<{ icon: 'send' | 'book-open'; label: string }> {
+  const material = { icon: 'book-open' as const, label: scope.material };
+  if (kind === 'audio') return [material];
+  if (kind === 'video') return [{ icon: 'send', label: scope.screen(sent.frame === 'sent' ? 1 : 0) }, material];
+  return [{ icon: 'send', label: scope.selection(sent.selection) }, material];
+}
+
 /**
  * The sent-scope line under a question (spec 8.5, ADR-0013 1): what went out — the selection, 0 or 1 — and what the agent was let
  * read — this one item. No memory count until there is one to count. Its name is the words it shows (label in name); the approved
  * sentence that says what they count is its description. A press opens the list: what was sent (the question or the
  * reground request, the selection's page, the earlier turns sent again), the item, the pages the answer read once it ended, the agent.
  */
-export function SentScope({ question, answer, itemTitle, agent }: { question: MessageView; answer: MessageView | null; itemTitle: string; agent: AgentId }) {
+export function SentScope({ question, answer, itemTitle, agent, kind, durationMs }: { question: MessageView; answer: MessageView | null; itemTitle: string; agent: AgentId; kind: ItemType; durationMs: number }) {
   const [open, setOpen] = useState(false);
   const listId = useId();
   const describedBy = useId();
   const n = question.sent?.selection ?? (question.attached === null ? 0 : 1);
+  const counts = sentSummary(kind, { selection: n, replayedTurns: 0, preamble: false, ...(question.sent?.frame === undefined ? {} : { frame: question.sent.frame }) });
+  const frames = question.sent?.frame === 'sent' ? 1 : 0;
   const replayed = question.sent?.replayedTurns ?? 0;
   const ended = answer !== null && answer.status !== 'streaming';
   const by = answer?.agent ?? agent;
   return (
     <div className="tutor-scope-row">
       <Button className="tutor-scope" aria-describedby={describedBy} aria-expanded={open} aria-controls={open ? listId : undefined} onPress={() => setOpen((o) => !o)} data-testid="sent-scope">
-        <Icon icon={Send} size="sm" />
-        <span className="num">{scope.selection(n)}</span>{' '}
-        <span className="dot">·</span>{' '}
-        <Icon icon={BookOpen} size="sm" />
-        <span className="num">{scope.material}</span>
+        {counts.map((c, k) => (
+          <Fragment key={c.icon}>
+            {k > 0 && (
+              <>
+                <span className="dot">·</span>{' '}
+              </>
+            )}
+            <Icon icon={c.icon === 'send' ? Send : BookOpen} size="sm" />
+            <span className="num">{c.label}</span>
+            {k < counts.length - 1 && ' '}
+          </Fragment>
+        ))}
         <Icon icon={open ? ChevronUp : ChevronDown} size="xs" />
       </Button>
       <span id={describedBy} hidden>
-        {scope.name(n)}
+        {kind === 'audio' ? scope.audioName : kind === 'video' ? scope.videoName(frames) : scope.name(n)}
       </span>
       {open && (
         <dl className="tutor-scope-list" id={listId} data-testid="sent-scope-list">
@@ -53,8 +79,8 @@ export function SentScope({ question, answer, itemTitle, agent }: { question: Me
           <dd>{itemTitle}</dd>
           {ended && (
             <>
-              <dt>{scope.read}</dt>
-              <dd>{pagesRead(answer)}</dd>
+              <dt>{kind === 'pdf' ? scope.read : scope.transcript}</dt>
+              <dd>{kind === 'pdf' ? pagesRead(answer) : transcriptRead(answer, durationMs)}</dd>
             </>
           )}
           <dt>{scope.agent}</dt>

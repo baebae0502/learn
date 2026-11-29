@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { create } from 'zustand';
-import type { AgentId, AgentsReport, ErrorCode, MessageStatus, Prefs, SessionThread, TutorAskInput, TutorTurnEvent } from '@learn/domain';
+import { DAY_MS, type AgentId, type AgentsReport, type ErrorCode, type MessageStatus, type Prefs, type SessionThread, type TutorAskInput, type TutorTurnEvent } from '@learn/domain';
 import { api } from '../api';
 import { keys } from '../data/queries';
 import { queryClient } from '../data/query-client';
@@ -8,9 +8,9 @@ import { useLearnEvent } from '../events';
 import { t } from '../strings';
 import { perfMarkLatest } from '../ui/perfMarks';
 import { outlineSnapshot } from '../viewers/pdf/outlineCache';
-import { useReader } from '../viewers/pdf/readerStore';
 import { readerScopes, useReaderScope, type ReaderScope } from '../viewers/readerScope';
 import { afterBusy } from './composerKeys';
+import { useReaderOpening } from './material';
 import { draftKey, useTutorTab, type SentTurn, type WaitingQuestion } from './tutorStore';
 import { recheckAgent, useAgentsRun } from './useAgents';
 import { answerComingIn, useAnswerComing } from './useSessionThread';
@@ -36,13 +36,21 @@ async function carrying(id: string, run: () => Promise<void>): Promise<void> {
 }
 
 /**
- * The reader's numbers a question carries: its page, its page count and its outline as far as the tab's cache has resolved it — never
- * waited for (spec 5.1). Null while the PDF is still opening.
+ * The reader's numbers a question carries: a PDF's page, page count and outline as far as the tab's cache has resolved it — never
+ * waited for (spec 5.1) — or a video's or audio's time, length and track. Null while the material is still opening.
  */
 function readerNow(scope: ReaderScope): TutorAskInput['reader'] | null {
   const { pdf, outline } = scope.reader.getState();
-  if (pdf?.ready !== true || pdf.pagesCount < 1) return null;
+  if (pdf?.ready !== true || pdf.pagesCount < 1) return timeNow(scope);
   return { pageIndex: Math.min(Math.max(pdf.pageNumber, 1), pdf.pagesCount) - 1, pageCount: pdf.pagesCount, ...outlineSnapshot(outline, pdf.pagesCount) };
+}
+
+/** A video or an audio that plays: where it is, how long it is and the track it shows (spec 7.1); null while it opens — or for a PDF. */
+function timeNow(scope: ReaderScope): TutorAskInput['reader'] | null {
+  const v = scope.video.getState();
+  if (v.status !== 'ready' || v.durationMs < 1) return null;
+  const durationMs = Math.min(Math.round(v.durationMs), DAY_MS);
+  return { kind: 'time', timeMs: Math.min(Math.round(v.timeMs), durationMs, DAY_MS - 1), durationMs, trackId: v.trackId };
 }
 
 /** The highest seq of the session as this window read it (0 for none, or a new session): where a turn that is gone stood after. */
@@ -291,7 +299,7 @@ export const useQuestionOnTheWay = (): boolean => {
  * null when it can. 다시 보내기 and 원문 근거로 다시 묻기 wait with it.
  */
 export function useTurnHeld(): string | null {
-  const opening = useReader((s) => s.pdf?.ready !== true);
+  const opening = useReaderOpening();
   const conversationId = useTutorTab((s) => s.conversationId);
   const waiting = useTutorTab((s) => s.waiting !== null);
   const coming = useAnswerComing(conversationId) !== null;
@@ -424,7 +432,7 @@ export async function regroundAnswer(scope: ReaderScope, messageId: string): Pro
  */
 export function useSend(): { send(text: string): Promise<void>; stop(): void; cancelWaiting(): void; disabledReason: 'empty' | 'opening' | null } {
   const scope = useReaderScope();
-  const opening = useReader((s) => s.pdf?.ready !== true);
+  const opening = useReaderOpening();
   const empty = useTutorTab((s) => (s.drafts[draftKey(s.conversationId, scope.id)] ?? '').trim() === '');
   const agent = useTutorPrefs().agent;
   return {

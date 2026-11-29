@@ -7,9 +7,12 @@ import { useLearnEvent } from '../events';
 import { t } from '../strings';
 import { Button } from '../ui/Button';
 import { useReader } from '../viewers/pdf/readerStore';
+import { patchTranscript } from '../viewers/video/videoStore';
 import { useReaderScope } from '../viewers/readerScope';
 import { TutorBubble, UserBubble, type CiteTarget } from './Bubble';
+import { materialOf } from './Bubble';
 import { answerCheck, knownPageCount, regroundBubble } from './failureCopy';
+import { useDurationMs, useItemKind } from './material';
 import { nearBottom, nextFollow } from './follow';
 import { createLogFocus } from './logFocus';
 import { SessionHead, StickyName } from './SessionHead';
@@ -23,12 +26,12 @@ const { conversation: words } = t.tutor;
 const answerTo = (messages: readonly MessageView[], k: number): MessageView | null => (messages[k + 1]?.role === 'tutor' ? messages[k + 1]! : null);
 
 /**
- * What a 원문 근거 요청's bubble says: the pages the answer before it cited without reading them, inside the document; while the page
- * count is not known (no page can be told past the last one), and where no page can be named, what the request is.
+ * What a 원문 근거 요청's bubble says: the pages (or times) the answer before it cited without reading them, inside the material; while its
+ * size is not known (no cite can be told past the end), and where none can be named, what the request is.
  */
-function regroundWords(before: MessageView | undefined, pageCount: number): string {
-  const check = before?.role === 'tutor' ? answerCheck(before, pageCount) : null;
-  return (check === null ? null : regroundBubble(check)) ?? t.tutor.scope.reground;
+function regroundWords(before: MessageView | undefined, target: CiteTarget): string {
+  const check = before?.role === 'tutor' ? answerCheck(before, materialOf(target)) : null;
+  return (check === null ? null : regroundBubble(check, target.kind === 'pdf' ? undefined : target.durationMs)) ?? t.tutor.scope.reground;
 }
 
 /** Where a failure before the answer stands: after the last message at or before its place (-1: before them all). */
@@ -88,12 +91,21 @@ export function Conversation({ conversationId, visible }: { conversationId: stri
   // Until pdf.js has the document, the body index's page count (a whole index read every page); 0 while neither is known.
   const pageCount = knownPageCount(useReader((s) => s.pdf?.pagesCount ?? 0), useItemDetail(scope.id).data?.text);
   // The ringed chip's key alone: the chip's other changes (its page shown) and the reader's page do not draw the column again.
+  const kind = useItemKind();
+  const durationMs = useDurationMs();
   const ringed = useTutorTab((s) => ringedChip(s.currentCite, revisionId));
   const setCurrentCite = useTutorTab((s) => s.setCurrentCite);
   const target = useMemo<CiteTarget>(
     () => ({
+      kind,
       revisionId,
       pageCount,
+      durationMs,
+      goTime: (startMs) => {
+        // The sentence's start (K28): the playback state stays, and the transcript follows the playhead again, as a search hit's open does.
+        scope.video.getState().handle?.seekTo(startMs);
+        patchTranscript(scope.video, { follow: true });
+      },
       go: (pageIndex, key, revision) => {
         setCurrentCite({ key, pageIndex, revisionId: revision, shown: false });
         const handle = scope.reader.getState().handle;
@@ -102,7 +114,7 @@ export function Conversation({ conversationId, visible }: { conversationId: stri
       },
       current: ringed,
     }),
-    [revisionId, pageCount, scope, setCurrentCite, ringed],
+    [kind, revisionId, pageCount, durationMs, scope, setCurrentCite, ringed],
   );
   const streaming = live !== null || (thread?.messages.some((m) => m.role === 'tutor' && m.status === 'streaming') ?? false);
 
@@ -274,7 +286,7 @@ export function Conversation({ conversationId, visible }: { conversationId: stri
                   itemTitle={item.title}
                   agent={session.agent}
                   target={target}
-                  shown={m.kind === 'reground' ? regroundWords(messages[k - 1], pageCount) : undefined}
+                  shown={m.kind === 'reground' ? regroundWords(messages[k - 1], target) : undefined}
                 />
               ) : (
                 <TutorBubble

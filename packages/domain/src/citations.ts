@@ -99,14 +99,21 @@ export type VerifiedCite = { kind: 'page'; pageIndex: number } | { kind: 'time';
 export interface UnverifiedCite { cite: Cite; outside: boolean }
 export interface CitationCheck { verified: VerifiedCite[]; unverified: UnverifiedCite[] }
 
-/** The cue a cited second meets: one second of the cue's span counts (the cite names a second, not an instant), earliest start first. */
-function cueAt(atMs: number, cues: readonly CueSpan[]): CueSpan | null {
-  let best: CueSpan | null = null;
-  for (const c of cues) {
-    if (!(c.startMs < atMs + 1000 && c.endMs > atMs)) continue;
-    if (best === null || c.startMs < best.startMs || (c.startMs === best.startMs && c.endMs < best.endMs)) best = c;
+/**
+ * The cue each cited second meets: one second of the cue's span counts (the cite names a second, not an instant), earliest start, then
+ * earliest end. One sweep of the seconds in order over the cues in start order, so an answer's cost is its cues plus its cites, not
+ * their product: a cue that ends by a second ends by every later one, so the first cue still open only moves forward.
+ */
+function cuesAt(seconds: readonly number[], cues: readonly CueSpan[]): Map<number, CueSpan> {
+  const byStart = [...cues].sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs);
+  const met = new Map<number, CueSpan>();
+  let open = 0;
+  for (const atMs of [...seconds].sort((a, b) => a - b)) {
+    while (open < byStart.length && byStart[open]!.endMs <= atMs) open += 1;
+    const cue = byStart[open];
+    if (cue !== undefined && cue.startMs < atMs + 1000) met.set(atMs, cue);
   }
-  return best;
+  return met;
 }
 
 /** Every distinct cite once, in the order the text first names it. */
@@ -125,7 +132,9 @@ function distinctCites(text: string): Cite[] {
 export function checkCitations(text: string, reads: readonly ReadSpan[], material: CiteMaterial): CitationCheck {
   const read = material.kind === 'pdf' ? verifiedPages(reads) : null;
   const check: CitationCheck = { verified: [], unverified: [] };
-  for (const cite of distinctCites(text)) {
+  const cites = distinctCites(text);
+  const met = material.kind === 'time' ? cuesAt(cites.flatMap((c) => (c.kind === 'time' && c.atMs < material.durationMs ? [c.atMs] : [])), material.cues) : null;
+  for (const cite of cites) {
     if (cite.kind === 'page') {
       if (material.kind !== 'pdf') check.unverified.push({ cite, outside: true });
       else if (cite.pageIndex < material.pageCount && read?.has(cite.pageIndex)) check.verified.push({ kind: 'page', pageIndex: cite.pageIndex });
@@ -133,7 +142,7 @@ export function checkCitations(text: string, reads: readonly ReadSpan[], materia
     } else if (material.kind !== 'time' || cite.atMs >= material.durationMs) {
       check.unverified.push({ cite, outside: true });
     } else {
-      const cue = cueAt(cite.atMs, material.cues);
+      const cue = met?.get(cite.atMs);
       if (cue) check.verified.push({ kind: 'time', atMs: cite.atMs, cue });
       else check.unverified.push({ cite, outside: false });
     }

@@ -120,7 +120,10 @@ describe('tutorCall', () => {
       ['read_transcript', 'limited', null], ['read_transcript', 'duplicate', null], ['read_transcript', 'ok', null], ['read_transcript', 'refused', 'OUT_OF_SCOPE'],
       ['read_transcript', 'failed', 'BAD_ARGS'], ['read_pdf_pages', 'refused', 'OUT_OF_SCOPE'], ['get_context', 'ok', null], ['get_outline', 'ok', null],
     ]);
-    expect(repo.returnedCues(b.tutorMessageId)).toHaveLength(360);
+    // The limited read's 300 cues, each once: the duplicate read listed 60 of them again.
+    const returned = repo.returnedCues(b.tutorMessageId);
+    expect(returned).toHaveLength(300);
+    expect([returned[0]!.startMs, returned.at(-1)!.startMs]).toEqual([1_080_000, 1_678_000]);
   });
 
   it('tells the main window the chip running, then the chip as recorded', async () => {

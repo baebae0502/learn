@@ -288,13 +288,23 @@ export class ConversationsRepository {
     return visible ? this.messageImage(id) : null;
   }
 
-  /** The cues read_transcript returned in this answer's turn (ok, limited, duplicate), by start (spec 7.8). */
+  /** The cues read_transcript returned in this answer's turn (ok, limited, duplicate), each once, by start (spec 7.8). */
   returnedCues(tutorMessageId: string): CueSpan[] {
-    return (this.db.prepare(`SELECT c.start_ms, c.end_ms FROM tool_reads r
-                             JOIN cue_texts c ON c.sha256 = r.track_sha256 AND c.cue_index BETWEEN r.cue_from AND r.cue_to
-                             WHERE r.message_id = ? AND r.tool = 'read_transcript' AND r.outcome IN ('ok', 'limited', 'duplicate')
-                             ORDER BY c.start_ms, c.end_ms`).all(parse(idSchema, tutorMessageId)) as Array<{ start_ms: number; end_ms: number }>)
-      .map((r) => ({ startMs: r.start_ms, endMs: r.end_ms }));
+    // Nothing bounds how often a turn reads the same window again, so the reads' ranges are joined first: each cue is fetched once,
+    // and the result is at most the tracks' cues, however many reads listed them.
+    const ranges = this.db.prepare(`SELECT DISTINCT track_sha256 AS sha, cue_from AS cueFrom, cue_to AS cueTo FROM tool_reads
+                                    WHERE message_id = ? AND tool = 'read_transcript' AND outcome IN ('ok', 'limited', 'duplicate') AND track_sha256 IS NOT NULL
+                                    ORDER BY sha, cueFrom, cueTo`).all(parse(idSchema, tutorMessageId)) as Array<{ sha: string; cueFrom: number; cueTo: number }>;
+    const joined: typeof ranges = [];
+    for (const r of ranges) {
+      const last = joined.at(-1);
+      if (last !== undefined && last.sha === r.sha && r.cueFrom <= last.cueTo + 1) last.cueTo = Math.max(last.cueTo, r.cueTo);
+      else joined.push({ ...r });
+    }
+    const cues = this.db.prepare('SELECT start_ms, end_ms FROM cue_texts WHERE sha256 = ? AND cue_index BETWEEN ? AND ?');
+    return joined
+      .flatMap((r) => (cues.all(r.sha, r.cueFrom, r.cueTo) as Array<{ start_ms: number; end_ms: number }>).map((c) => ({ startMs: c.start_ms, endMs: c.end_ms })))
+      .sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs);
   }
 
   /** The partial answer, while it comes. The session's time is left alone: it moves at a turn's start and end only. */

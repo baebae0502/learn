@@ -86,6 +86,50 @@ describe('citations', () => {
     expect(check.verified.length).toBeGreaterThan(0);
     expect(ms).toBeLessThan(50);
   });
+  it('picks the same cue as a scan of every cue for every cite: earliest start, then earliest end, in the cues\' any order', () => {
+    // The rule as stated, one cite at a time: the reference the sweep must match.
+    const scan = (atMs: number, cues: readonly CueSpan[]): CueSpan | null => {
+      let best: CueSpan | null = null;
+      for (const c of cues) {
+        if (!(c.startMs < atMs + 1000 && c.endMs > atMs)) continue;
+        if (best === null || c.startMs < best.startMs || (c.startMs === best.startMs && c.endMs < best.endMs)) best = c;
+      }
+      return best;
+    };
+    let seed = 7;
+    const rand = (n: number) => {
+      seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+      return seed % n;
+    };
+    for (let trial = 0; trial < 200; trial += 1) {
+      const cues = Array.from({ length: 1 + rand(40) }, () => {
+        const startMs = rand(120) * 500;
+        return cue(startMs, startMs + 1 + rand(8) * 700);
+      });
+      const seconds = [...new Set(Array.from({ length: 1 + rand(30) }, () => rand(70)))];
+      const text = seconds.map((s) => timeCiteToken(s * 1000, 60_000)).join(' ');
+      const check = checkCitations(text, [], timed(60_000, ...cues));
+      const expected = seconds.flatMap((s) => {
+        const atMs = s * 1000;
+        const hit = atMs < 60_000 ? scan(atMs, cues) : null;
+        return hit === null ? [] : [{ kind: 'time' as const, atMs, cue: hit }];
+      });
+      expect(check.verified, `trial ${trial}`).toEqual(expected);
+      expect(check.verified.length + check.unverified.length, `trial ${trial}`).toBe(seconds.length);
+    }
+  });
+  it('checks 600 cites in one sweep, not a scan of every cue for every cite: 400 cues each listed 401 times (one window read again and again)', () => {
+    const window = Array.from({ length: 400 }, (_, i) => cue(i * 1500, i * 1500 + 1400));
+    const cues = window.flatMap((c) => Array.from({ length: 401 }, () => c));
+    const text = Array.from({ length: 600 }, (_, n) => `[[t${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}]]`).join(' ');
+    const t0 = performance.now();
+    const check = checkCitations(text, [], { kind: 'time', durationMs: 3_600_000, cues });
+    const ms = performance.now() - t0;
+    console.log('[measure] time-check 160,400 cues × 600 cites', ms);
+    expect(check.verified).toHaveLength(600);
+    expect(check.verified[599]).toEqual({ kind: 'time', atMs: 599_000, cue: cue(598_500, 599_900) });
+    expect(ms).toBeLessThan(50);
+  });
   it('finds the marks of a long answer in one pass — 20k code spans beside 20k cites', () => {
     const n = 20_000;
     const text = `${'`x` [[p1]] '.repeat(n)}${'[[t0:30]] '.repeat(n)}`;

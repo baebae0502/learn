@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { newId, nowIso, type PdfSpanAnchor } from '@learn/domain';
+import { checkCitations, newId, nowIso, type PdfSpanAnchor } from '@learn/domain';
 import { AnchorsRepository, ConversationsRepository, LibraryRepository, SubtitlesRepository, purgeTrash, type AssetRow, type BeginTurnInput, type Db, type FinishTurnInput, type ToolReadInput } from '../src/index';
 import { expectLearnError, freshDb, seedItem } from './fixtures';
 
@@ -439,6 +439,28 @@ describe('ConversationsRepository: time records', () => {
     expect(repo.returnedCues(other.tutorMessageId)).toEqual([]);
     db.prepare('DELETE FROM cue_texts WHERE sha256 = ?').run(SHA);
     expect(repo.returnedCues(t.tutorMessageId)).toEqual([]);
+  });
+
+  it('returnedCues gives each cue once however often a read listed it, and the turn end\'s check stays fast: one window read 1,001 times, 600 cited seconds', () => {
+    const db = freshDb(); const s = seedItem(db, { type: 'video' }); const repo = new ConversationsRepository(db);
+    seedCues(db, s.itemId, Array.from({ length: 400 }, (_, i): [number, number] => [i * 1500, i * 1500 + 1400]));
+    const t = begin(repo, s, { openedAt: { kind: 'time', ms: 0 } });
+    const read = (outcome: 'ok' | 'duplicate'): ToolReadInput => tool({ tool: 'read_transcript', outcome, revisionId: s.revisionId, pageFrom: null, pageTo: null,
+      msFrom: 0, msTo: 399 * 1500 + 1400, cueFrom: 0, cueTo: 399, trackSha256: SHA, duplicatePages: outcome === 'duplicate' ? 400 : 0, chars: 0 });
+    repo.addToolRead(t.tutorMessageId, read('ok'), NOW);
+    // The same window again and again, every cue a duplicate: what a looping agent sends, each call cheap.
+    for (let k = 0; k < 1000; k += 1) repo.addToolRead(t.tutorMessageId, read('duplicate'), NOW);
+    const text = Array.from({ length: 600 }, (_, n) => `[[t${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}]]`).join(' ');
+    const t0 = performance.now();
+    const cues = repo.returnedCues(t.tutorMessageId);
+    const check = checkCitations(text, repo.toolReads(t.tutorMessageId), { kind: 'time', durationMs: 3_600_000, cues });
+    const ms = performance.now() - t0;
+    console.log('[measure] returnedCues + time check, 1,001 reads × 600 cites', ms);
+    expect(cues).toHaveLength(400);
+    expect(new Set(cues.map((c) => c.startMs)).size).toBe(400);
+    expect(cues[0]).toEqual({ startMs: 0, endMs: 1400 });
+    expect(check.verified).toHaveLength(600);
+    expect(ms).toBeLessThan(50);
   });
 
   it('opens a session at a time: the anchor is the item\'s own media kind, one instant', () => {

@@ -179,6 +179,8 @@ export const commandContextInput = z
     imageOpen: z.boolean().optional(),
     /** A video that can play is shown: the video commands are on; absent otherwise. */
     videoOpen: z.boolean().optional(),
+    /** The shown time reader plays audio: no frame step, no full screen; absent otherwise. */
+    audioOpen: z.boolean().optional(),
     /** The shown video is playing / muted: the toggles' names and the frame steps follow; absent unless a video is open. */
     videoPlaying: z.boolean().optional(),
     videoMuted: z.boolean().optional(),

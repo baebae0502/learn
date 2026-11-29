@@ -92,6 +92,17 @@ describe('shortcut sheet content (design-spec 7.4 from the registry)', () => {
     // The reader group of a video's sheet is ⌘F alone: the transcript's search (the PDF's find bar is not its).
     expect(shortcutGroups('darwin', 'video').find((g) => g.title === '리더')!.rows).toEqual([{ label: '찾기', keys: ['⌘', 'F'], spoken: '⌘F' }]);
   });
+  it('an audio sheet names its group 오디오 and leaves out the frame steps and the full screen, keeping the rest of a video sheet', () => {
+    const group = (view: 'video' | 'audio', title: string) => shortcutGroups('darwin', view).find((g) => g.title === title)?.rows.map((r) => r.label);
+    // Positive control: the video sheet has the lines the audio sheet lacks.
+    expect(group('video', '동영상')).toEqual(expect.arrayContaining(['한 프레임 뒤로 / 앞으로', '전체 화면', '전체 화면 끝내기']));
+    expect(group('video', '오디오')).toBeUndefined();
+    expect(group('audio', '동영상')).toBeUndefined();
+    expect(group('audio', '오디오')).toEqual(group('video', '동영상')!.filter((l) => !['한 프레임 뒤로 / 앞으로', '전체 화면', '전체 화면 끝내기'].includes(l)));
+    expect(shortcutGroups('darwin', 'audio').find((g) => g.title === '리더')!.rows).toEqual([{ label: '찾기', keys: ['⌘', 'F'], spoken: '⌘F' }]);
+    const height = Math.max(...shortcutColumns(shortcutGroups('darwin', 'audio')).map((c) => c.reduce((h, g, i) => h + 31 + 29 * g.rows.length + (i > 0 ? 16 : 0), 0)));
+    expect(height + 136).toBeLessThanOrEqual(774);
+  });
   it('lists the keys of the reader it was opened from: a video\'s sheet leaves the PDF\'s and the picture\'s rows out, theirs leave 동영상 out', () => {
     const rows = (view: 'library' | 'viewer' | 'video') => shortcutGroups('darwin', view).flatMap((g) => g.rows.map((r) => r.spoken));
     const pdfOnly = ['⌘G', '⌘E', '⌥⌘G', '⌘R', '⌥⌘2', '⌥⌘5', '⌃⌘1', '⌘+', '⌘['];

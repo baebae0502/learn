@@ -840,6 +840,8 @@ export interface CommandContextState {
   imageOpen?: boolean;
   /** A video that can play is shown (first frame decoded, not unplayable): the video commands need it. Absent otherwise. */
   videoOpen?: boolean;
+  /** The visible time reader plays audio (videoOpen is true for it as well): no frame step and no full screen. Absent otherwise. */
+  audioOpen?: boolean;
   /** The shown video is playing: 재생/일시정지 is named by it and a frame step needs it off. Absent unless a video is open. */
   videoPlaying?: boolean;
   /** The shown video is muted: 음소거 is named by it. Absent unless a video is open. */
@@ -1016,11 +1018,13 @@ const imageOpen = (c: CommandContextState): boolean => c.imageOpen === true;
 /** The video reader's commands act on a video that can play. */
 const videoOpen: Rule = (c) => c.videoOpen === true;
 /** Esc leaves the stage: on the stage whatever the video does now (one that went unplayable still lets it go). */
-const videoStage: Rule = (c) => c.videoStage === true;
+const videoStage: Rule = (c) => c.videoStage === true && c.audioOpen !== true;
 /** C turns a track on or off: there must be one. */
 const videoCaptions: Rule = (c) => c.videoOpen === true && c.videoCaptions === true;
 /** A frame step is for a paused video: while it plays the key does nothing (and is not taken). */
-const videoPaused: Rule = (c) => c.videoOpen === true && c.videoPlaying !== true;
+const videoPaused: Rule = (c) => c.videoOpen === true && c.videoPlaying !== true && c.audioOpen !== true;
+/** A picture is what a full screen and a frame step are for: an audio has none. */
+const videoPicture: Rule = (c) => c.videoOpen === true && c.audioOpen !== true;
 /** The zoom, the two fits and the turns act on a drawn picture as on a PDF; the rest of the reader's view is the PDF's. */
 const pdfOrImage = (c: CommandContextState): boolean => c.pdfOpen === true || c.imageOpen === true;
 /** A horizontal scroll has no spreads (two pages side by side along a row are hard to read), so the three are off then. */
@@ -1153,7 +1157,7 @@ const RULES: Partial<Record<CommandId, Rule>> = {
   'video.slower': videoOpen,
   'video.faster': videoOpen,
   'video.toggleMute': videoOpen,
-  'video.toggleFullScreen': videoOpen,
+  'video.toggleFullScreen': videoPicture,
   'video.exitFullScreen': videoStage,
   'video.toggleCaptions': videoCaptions,
   'video.addSubtitles': videoOpen,

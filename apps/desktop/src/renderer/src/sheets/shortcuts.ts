@@ -129,20 +129,28 @@ function pairRow(p: PairSpec, platform: string, view?: 'library' | 'viewer'): Sh
 const VIDEO_READER: CommandContextState = { view: 'viewer', blocked: false, textSize: 13, libraryCount: 0, selectionCount: 0, selectionAvailable: 0, selectionRelinkable: 0, ...NO_LIBRARY_VIEW, videoOpen: true, videoCaptions: true };
 /** A row of the reader group that a video reader cannot use (the PDF's and the picture's own keys): left out of its sheet. */
 const unusableInVideo = (c: (typeof COMMANDS)[number]): boolean => !isCommandAvailable(c.id, VIDEO_READER);
+/**
+ * An audio reader keeps what a video reader has except the frame steps and the full screen. Those are told apart by the same rules the
+ * keys run on, with a video that has a track and is on its stage (esc is a command only there), so no list of ids is kept here.
+ */
+const VIDEO_READER_ALL: CommandContextState = { ...VIDEO_READER, videoCaptionsOn: true, videoStage: true };
+const AUDIO_READER_ALL: CommandContextState = { ...VIDEO_READER_ALL, audioOpen: true };
+const unusableInAudio = (c: (typeof COMMANDS)[number]): boolean => isCommandAvailable(c.id, VIDEO_READER_ALL) && !isCommandAvailable(c.id, AUDIO_READER_ALL);
 
 /**
  * The ⌘/ sheet: every registry shortcut by its first context (labelled as the menus label it), the system's 전체 화면
  * after the app rows, then the palette and dialog keys. `view`: ⌘F ⌘+ ⌘− ⌘0 are named as that view's menu names them, and from
  * the reader they are listed under 리더 (moved from 라이브러리, not repeated).
  */
-export function shortcutGroups(platform: string, shown?: 'library' | 'viewer' | 'video'): ShortcutGroup[] {
-  // A video's reader is a viewer whose list also holds the video's keys.
-  const view = shown === 'video' ? 'viewer' : shown;
+export function shortcutGroups(platform: string, shown?: 'library' | 'viewer' | 'video' | 'audio'): ShortcutGroup[] {
+  // A video's or an audio's reader is a viewer whose list also holds the video's keys.
+  const timed = shown === 'video' || shown === 'audio';
+  const view = timed ? 'viewer' : shown;
   const groups = ORDER.map((ctx) => ({
-    title: t.sheets.groups[ctx],
+    title: ctx === 'video' && shown === 'audio' ? t.sheets.groups.audio : t.sheets.groups[ctx],
     // The video's keys are listed from a video's reader only: a PDF's or the library's sheet has no use for them, and they would lengthen it.
     // Opened from a reader, the list holds that reader's keys: a video's shows 동영상 and not the PDF's and the picture's; theirs not 동영상.
-    rows: COMMANDS.filter((c) => groupOf(c, view) === ctx && (ctx !== 'video' || shown === 'video') && !(ctx === 'viewer' && shown === 'video' && unusableInVideo(c)))
+    rows: COMMANDS.filter((c) => groupOf(c, view) === ctx && (ctx !== 'video' || timed) && !(ctx === 'viewer' && timed && unusableInVideo(c)) && !(timed && (ctx === 'viewer' || ctx === 'video') && shown === 'audio' && unusableInAudio(c)))
       .sort((a, b) => sheetRank(a.id) - sheetRank(b.id)) // stable: the rest keep the registry order
       .flatMap((c): ShortcutRow[] => {
         const stands = PAIR_BY_ANCHOR.get(c.id);

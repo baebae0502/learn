@@ -1059,6 +1059,15 @@ describe('video commands (M8a spec 6.3, 10)', () => {
     }
     expect(isCommandAvailable('video.slower', PLAYING)).toBe(true);
   });
+  it('an audio reader has no frame step and no full screen, and keeps the rest (K14)', () => {
+    const AUDIO: CommandContextState = { ...OPEN, audioOpen: true, videoCaptions: true };
+    const FOUR = ['video.frameBack', 'video.frameForward', 'video.toggleFullScreen', 'video.exitFullScreen'] as const;
+    // Positive control: a video reader still has the four.
+    for (const id of ['video.frameBack', 'video.frameForward', 'video.toggleFullScreen'] as const) expect(isCommandAvailable(id, { ...OPEN, videoCaptions: true }), id).toBe(true);
+    expect(isCommandAvailable('video.exitFullScreen', { ...OPEN, videoStage: true })).toBe(true);
+    for (const id of FOUR) expect(isCommandAvailable(id, { ...AUDIO, videoStage: true }), id).toBe(false);
+    for (const id of ['video.playPause', 'video.toggleCaptions', 'video.back10', 'video.toggleMute'] as const) expect(isCommandAvailable(id, AUDIO), id).toBe(true);
+  });
   it('names a toggle by what it does now', () => {
     const play = commandById('video.playPause');
     const mute = commandById('video.toggleMute');

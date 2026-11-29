@@ -1,0 +1,65 @@
+import { FRAME_LIMITS, formatClock, type FrameInput } from '@learn/domain';
+
+/** The part of a canvas the capture uses, so a test can stand one in. */
+export interface CanvasLike {
+  width: number;
+  height: number;
+  getContext(kind: '2d'): { drawImage(image: CanvasImageSource, x: number, y: number, w: number, h: number): void } | null;
+  toBlob(done: (blob: Blob | null) => void, type: string, quality: number): void;
+}
+
+/** A frame as the question carries it, with the thumbnail's address and the clock the chip says. */
+export interface CapturedFrame extends FrameInput {
+  /** A blob: address of the same JPEG, for the chip and the bubble (the caller revokes it). */
+  url: string;
+  clock: string;
+}
+
+/** Spec 9.2: the long side cut to FRAME_LIMITS.maxSide (never enlarged), ratio kept, rounded, at least 1. */
+export function frameSize(width: number, height: number): { width: number; height: number } {
+  const long = Math.max(width, height);
+  if (long <= FRAME_LIMITS.maxSide) return { width, height };
+  const scale = FRAME_LIMITS.maxSide / long;
+  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
+}
+
+const encode = (canvas: CanvasLike, quality: number): Promise<Blob> =>
+  new Promise((resolve, reject) => {
+    try {
+      canvas.toBlob((blob) => (blob === null ? reject(new Error('the frame could not be encoded')) : resolve(blob)), 'image/jpeg', quality);
+    } catch (e) {
+      // A canvas tainted by a cross-origin picture throws here (SecurityError): nothing is sent.
+      reject(e);
+    }
+  });
+
+/** Base64 of the bytes, in pieces so a large picture does not overrun the argument limit. */
+function base64(bytes: Uint8Array): string {
+  let out = '';
+  for (let at = 0; at < bytes.length; at += 0x8000) out += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+  return btoa(out);
+}
+
+/**
+ * Draws the video's current frame (no pause) at the cut size and encodes it as JPEG 0.85, once more at 0.70 when it is over 1 MiB;
+ * throws when the canvas is tainted, the video has no picture yet, or the picture is still too large. Only the element's own decoded
+ * frame is drawn: Learn's overlay and controls are not in it.
+ */
+export async function captureFrame(video: HTMLVideoElement, durationMs: number, makeCanvas: () => CanvasLike = () => document.createElement('canvas')): Promise<CapturedFrame> {
+  const decodedWidth = video.videoWidth;
+  const decodedHeight = video.videoHeight;
+  if (!(decodedWidth > 0 && decodedHeight > 0)) throw new Error('the video has no picture yet');
+  const atMs = Math.round(video.currentTime * 1000);
+  const { width, height } = frameSize(decodedWidth, decodedHeight);
+  const canvas = makeCanvas();
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d');
+  if (context === null) throw new Error('no 2d canvas');
+  context.drawImage(video, 0, 0, width, height);
+  let blob = await encode(canvas, FRAME_LIMITS.quality);
+  if (blob.size > FRAME_LIMITS.maxBytes) blob = await encode(canvas, FRAME_LIMITS.retryQuality);
+  if (blob.size > FRAME_LIMITS.maxBytes) throw new Error('the frame is too large');
+  const data = base64(new Uint8Array(await blob.arrayBuffer()));
+  return { atMs, width, height, decodedWidth, decodedHeight, data, url: URL.createObjectURL(blob), clock: formatClock(atMs, durationMs) };
+}

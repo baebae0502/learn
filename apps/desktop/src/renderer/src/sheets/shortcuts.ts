@@ -129,9 +129,11 @@ function pairRow(p: PairSpec, platform: string, view?: 'library' | 'viewer'): Sh
 }
 
 /** What a video reader reports while a video plays or waits: the commands the reader's list keeps for it are the ones this says yes to. */
-const VIDEO_READER: CommandContextState = { view: 'viewer', blocked: false, textSize: 13, libraryCount: 0, selectionCount: 0, selectionAvailable: 0, selectionRelinkable: 0, ...NO_LIBRARY_VIEW, videoOpen: true, videoCaptions: true };
+const VIDEO_READER: CommandContextState = { view: 'viewer', blocked: false, textSize: 13, libraryCount: 0, selectionCount: 0, selectionAvailable: 0, selectionRelinkable: 0, ...NO_LIBRARY_VIEW, videoOpen: true, videoCaptions: true, tutorConsented: true };
 /** A row of the reader group that a video reader cannot use (the PDF's and the picture's own keys): left out of its sheet. */
 const unusableInVideo = (c: (typeof COMMANDS)[number]): boolean => !isCommandAvailable(c.id, VIDEO_READER);
+/** A key of the video's tutor alone (the frame): a PDF's or the library's sheet has no use for it, as it has none for the video's keys. */
+const VIDEO_TUTOR_KEYS: ReadonlySet<CommandId> = new Set<CommandId>(['tutor.attachFrame']);
 /**
  * An audio reader keeps what a video reader has except the frame steps and the full screen. Those are told apart by the same rules the
  * keys run on, with a video that has a track and is on its stage (esc is a command only there), so no list of ids is kept here.
@@ -153,7 +155,7 @@ export function shortcutGroups(platform: string, shown?: 'library' | 'viewer' | 
     title: ctx === 'video' && shown === 'audio' ? t.sheets.groups.audio : t.sheets.groups[ctx],
     // The video's keys are listed from a video's reader only: a PDF's or the library's sheet has no use for them, and they would lengthen it.
     // Opened from a reader, the list holds that reader's keys: a video's shows 동영상 and not the PDF's and the picture's; theirs not 동영상.
-    rows: COMMANDS.filter((c) => groupOf(c, view) === ctx && (ctx !== 'video' || timed) && !(ctx === 'viewer' && timed && unusableInVideo(c)) && !(shown === 'audio' && (ctx === 'viewer' || ctx === 'video') && unusableInAudio(c)))
+    rows: COMMANDS.filter((c) => groupOf(c, view) === ctx && (ctx !== 'video' || timed) && (timed || !VIDEO_TUTOR_KEYS.has(c.id)) && !(ctx === 'viewer' && timed && unusableInVideo(c)) && !(shown === 'audio' && (ctx === 'viewer' || ctx === 'video') && (unusableInAudio(c) || VIDEO_TUTOR_KEYS.has(c.id))))
       .sort((a, b) => sheetRank(a.id) - sheetRank(b.id)) // stable: the rest keep the registry order
       .flatMap((c): ShortcutRow[] => {
         if (timed && c.id === TIME_NAV.anchor) return [pairRow(TIME_NAV, platform, view)];

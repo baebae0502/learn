@@ -220,6 +220,25 @@ export const tutor = {
     remove: '구간 떼기',
   },
   /**
+   * The video's frame attached to the next question (spec 9.1, 9.8, 14): the composer's button (its name is the command's; off, its reason
+   * after the name), the chip over the text area, the one line when it could not be taken, the bubble's picture and the sent list's
+   * line. A clock takes no particle; "지금 화면" and "붙인 화면" are one word each.
+   */
+  frame: {
+    button: '지금\u00a0화면 붙이기',
+    opening: '동영상을 여는 중입니다',
+    receiving: '답을 받는 중입니다',
+    /** The button's description while it is off: its name, then why. */
+    off: (reason: string) => `지금\u00a0화면 붙이기 — ${reason}`,
+    chip: (clock: string) => `지금\u00a0화면 · ${clock}`,
+    tip: (clock: string) => `질문에 붙은 화면 · ${clock} — 질문과 함께 보냅니다`,
+    remove: '화면 떼기',
+    failed: '이\u00a0화면을 붙이지 못했습니다. 잠시 뒤 다시 누르세요.',
+    bubble: (clock: string) => `붙인\u00a0화면 · ${clock}`,
+    sent: (clock: string) => `지금\u00a0화면 · ${clock}`,
+    unsent: (clock: string) => `지금\u00a0화면 · ${clock} — 보내지 못함`,
+  },
+  /**
    * The composer's agent button and its menu (spec 8.4, 8.7; the approved mockup: the button's tooltip, the disabled row's reason by
    * state, the fake row's tooltip). The agent's name is one piece wherever a tooltip may wrap.
    */

@@ -22,9 +22,9 @@ export type CiteState = { kind: 'go'; onPress(): void } | { kind: 'checking' } |
  * say it twice. The chips that cannot be pressed stay in the Tab order with their reason as the tooltip (a link that is disabled):
  * "확인 중" while the answer comes, "출처 없음" once it ended unverified, the page or time dimmed when its revision is gone. `current`: the
  * reader was sent here by this chip and still shows its page (a ring; a time chip has none, K28). A time chip needs `durationMs`, which
- * sets its clock's form (h:mm:ss from an hour) and its "길이 밖" tooltip.
+ * sets its clock's form (h:mm:ss from an hour) and its "길이 밖" tooltip. `testId`: the bubble's picture names its own time chip.
  */
-export function CitationChip({ cite: c, state, current = false, durationMs = 0 }: { cite: Cite; state: CiteState; current?: boolean; durationMs?: number }) {
+export function CitationChip({ cite: c, state, current = false, durationMs = 0, testId = 'cite-chip' }: { cite: Cite; state: CiteState; current?: boolean; durationMs?: number; testId?: string }) {
   const described = useId();
   const chipRef = useRef<HTMLSpanElement>(null);
   const time = c.kind === 'time';
@@ -41,7 +41,7 @@ export function CitationChip({ cite: c, state, current = false, durationMs = 0 }
             className={current ? 'cite is-current' : 'cite'}
             aria-describedby={described}
             onPress={state.onPress}
-            data-testid="cite-chip"
+            data-testid={testId}
             data-cite="go"
             {...where}
             data-current={current ? '' : undefined}
@@ -66,7 +66,7 @@ export function CitationChip({ cite: c, state, current = false, durationMs = 0 }
           role="link"
           aria-disabled="true"
           tabIndex={0}
-          data-testid="cite-chip"
+          data-testid={testId}
           data-cite={state.kind}
           {...where}
         >

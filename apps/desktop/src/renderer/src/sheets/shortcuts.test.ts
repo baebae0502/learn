@@ -7,7 +7,8 @@ describe('shortcut sheet content (design-spec 7.4 from the registry)', () => {
     const groups = shortcutGroups('darwin');
     const spoken = groups.flatMap((g) => g.rows.map((r) => r.spoken));
     // ⌘2…⌘8 are hidden menu items inside the "⌘1…⌘8 / ⌘9" line.
-    for (const c of COMMANDS.filter((x) => x.accelerator && tagSlot(x.id) === null && !/^tab\.goTo[2-8]$/.test(x.id))) {
+    // 지금 화면 붙이기 is a video's own key: only a video's sheet lists it (below).
+    for (const c of COMMANDS.filter((x) => x.accelerator && tagSlot(x.id) === null && !/^tab\.goTo[2-8]$/.test(x.id) && x.id !== 'tutor.attachFrame')) {
       const key = acceleratorLabel(c.accelerator!, 'darwin');
       expect(spoken.filter((sp) => sp.split(/ \/ |부터 /).includes(key)), c.id).toHaveLength(1);
     }
@@ -88,6 +89,7 @@ describe('shortcut sheet content (design-spec 7.4 from the registry)', () => {
       { label: '자막 켜기/끄기', keys: ['C'], spoken: 'C' },
       { label: '전체 화면 / 끝내기', keys: ['F'], pairKeys: ['esc'], spoken: 'F / esc' },
       { label: '찾기', keys: ['⌘', 'F'], spoken: '⌘F' },
+      { label: '지금\u00a0화면 붙이기', keys: ['⇧', '⌘', 'A'], spoken: '⇧⌘A' },
     ]);
     // 앱 holds the panel modes and the sidebar's lists right after ⌃⌘S, where design-spec 7.4 has them.
     const app = shortcutGroups('darwin', 'video').find((g) => g.title === '앱')!.rows.map((r) => r.label);
@@ -96,13 +98,20 @@ describe('shortcut sheet content (design-spec 7.4 from the registry)', () => {
     // A time reader has no 리더 group: ⌘F ends its own group and the panel keys are in 앱.
     expect(titles).toEqual(['앱', '라이브러리', '자료', '정리', '탭', '동영상', '팔레트·대화상자']);
   });
-  it('an audio sheet names its group 오디오 and leaves out the frame steps and the full screen, keeping the rest of a video sheet', () => {
+  it('⇧⌘A is a video sheet\'s row alone, after ⌘F: the audio, PDF and library sheets do not list it, and the video sheet keeps its 772', () => {
+    const has = (view?: 'library' | 'viewer' | 'video' | 'audio') => shortcutGroups('darwin', view).some((g) => g.rows.some((r) => r.spoken === '⇧⌘A'));
+    expect(has('video')).toBe(true);
+    for (const view of [undefined, 'library', 'viewer', 'audio'] as const) expect(has(view), String(view)).toBe(false);
+    const rows = shortcutGroups('darwin', 'video').find((g) => g.title === '동영상')!.rows.map((r) => r.spoken);
+    expect(rows.indexOf('⇧⌘A')).toBe(rows.indexOf('⌘F') + 1);
+  });
+  it('an audio sheet names its group 오디오 and leaves out the frame steps, the full screen and the frame attach, keeping the rest of a video sheet', () => {
     const group = (view: 'video' | 'audio', title: string) => shortcutGroups('darwin', view).find((g) => g.title === title)?.rows.map((r) => r.label);
     // Positive control: the video sheet has the lines the audio sheet lacks.
-    expect(group('video', '동영상')).toEqual(expect.arrayContaining(['한 프레임 뒤로 / 앞으로', '전체 화면 / 끝내기']));
+    expect(group('video', '동영상')).toEqual(expect.arrayContaining(['한 프레임 뒤로 / 앞으로', '전체 화면 / 끝내기', '지금\u00a0화면 붙이기']));
     expect(group('video', '오디오')).toBeUndefined();
     expect(group('audio', '동영상')).toBeUndefined();
-    expect(group('audio', '오디오')).toEqual(group('video', '동영상')!.filter((l) => !['한 프레임 뒤로 / 앞으로', '전체 화면 / 끝내기'].includes(l)));
+    expect(group('audio', '오디오')).toEqual(group('video', '동영상')!.filter((l) => !['한 프레임 뒤로 / 앞으로', '전체 화면 / 끝내기', '지금\u00a0화면 붙이기'].includes(l)));
     // Positive control above: the group is there; the 리더 group is not drawn beside it, its keys are in it.
     expect(group('audio', '리더')).toBeUndefined();
     expect(group('audio', '오디오')).toContain('찾기');

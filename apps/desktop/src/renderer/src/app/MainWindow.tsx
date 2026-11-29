@@ -59,6 +59,7 @@ import { useAgentsReread } from '../tutor/useAgents';
 import { useTutorPanelState } from '../tutor/TutorPanel';
 import { useTutorTab } from '../tutor/tutorStore';
 import { useTurnEvents } from '../tutor/useTurnEvents';
+import { attachFrame } from '../tutor/attachFrame';
 import { stopAnswer, useWaitingSends } from '../tutor/useSend';
 import { useAnswerComing } from '../tutor/useSessionThread';
 import { useTutorView } from '../tutor/useTutorView';
@@ -609,6 +610,8 @@ export function MainWindow(_props: { info: AppInfo }) {
     newSession: () => currentScope().tutor.getState().setConversation(null),
     // The answer the shown tab's session receives stops (the panel's esc and 중지 do the same).
     stopAnswer: () => stopAnswer(currentScope()),
+    // The shown video's picture goes to the next question of the shown tab; the panel shows the tutor first.
+    attachFrame: () => void attachFrame(currentScope(), () => showInspectorMode('tutor')),
     // A session's row becomes its name field: in the reader the 세션 pane shows first (the palette names the tutor's session).
     renameSession: (conversationId) => {
       if (viewKind === 'reader') readerActions.showReaderNav('sessions');

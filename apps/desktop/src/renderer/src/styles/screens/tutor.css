@@ -460,6 +460,31 @@
   .tutor-quote .cite {
     margin: -1px 0 0;
   }
+  /* The picture a question carried, over its text, and its time chip under it (mockup .bubble-frame): at most 160 × 90 on the stage's colour. */
+  .tutor-bubble-frame {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-6);
+  }
+  .tutor-bubble-frame .picture {
+    width: 160px; /* local: spec 9.8 — at most 160 × 90 */
+    height: 90px; /* local: spec 9.8 — at most 160 × 90 */
+    max-width: 100%;
+    border-radius: var(--radius-md);
+    overflow: hidden;
+    background: var(--video-stage);
+    cursor: default;
+  }
+  .tutor-bubble-frame .picture img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+  .tutor-bubble-frame .cite {
+    margin-left: 0;
+  }
   /* The tutor's turn on the left in --fill-hover; full width while the answer comes; its tail corner bottom left. Tools, the foot and
      the lines under it span the column. */
   .tutor-msg.tutor {
@@ -917,6 +942,38 @@
   .tutor-attach.is-held .x {
     background: transparent;
     opacity: 0.4;
+  }
+  /* The video's frame attached to the question (spec 9.8; mockup .attach.frame-chip): the same chip, its thumbnail 16:9 at 18 high inset 2. */
+  .tutor-frame-chip {
+    padding-left: 0;
+    gap: var(--space-6);
+  }
+  .tutor-frame-chip .attach-label {
+    gap: var(--space-6);
+  }
+  .tutor-frame-chip .thumb {
+    display: block;
+    flex: none;
+    width: 32px; /* local: 16:9 at 18 high, inset 2 in the 22 chip */
+    height: 18px; /* local: 16:9 at 18 high, inset 2 in the 22 chip */
+    margin-left: 2px; /* local: the inset in the 22 chip */
+    border-radius: var(--radius-sm);
+    background: var(--video-stage);
+    object-fit: cover;
+  }
+  /* A capture that failed: one line over the composer for 3 s (mockup .tu-frame-fail). */
+  .tutor-frame-fail {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    margin: 0 var(--space-16) var(--space-8);
+    color: var(--text-secondary);
+    font: var(--type-footnote);
+  }
+  /* The foot's first button sits close to the agent's (mockup .attach-frame). */
+  .tutor-composer .foot > [data-testid='attach-frame'] {
+    margin-right: var(--space-4);
   }
   /* Two lines at rest, growing with its text to eight, then scrolling. */
   .tutor-input {

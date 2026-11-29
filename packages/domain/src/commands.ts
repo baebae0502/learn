@@ -82,6 +82,7 @@ export type CommandId =
   | 'tutor.chooseAgent'
   | 'tutor.newSession'
   | 'tutor.stop'
+  | 'tutor.attachFrame'
   | 'app.shortcuts'
   | 'app.palette'
   | 'app.settings'
@@ -340,6 +341,11 @@ export const COMMANDS: readonly CommandSpec[] = [
   {
     id: 'reader.findSelection', label: '선택한 글로 찾기', accelerator: 'CmdOrCtrl+E', menu: { menu: 'edit', group: 1, order: 4 }, contexts: ['viewer'],
     keywords: ['찾기', '검색', '선택', '선택한 글', 'use selection for find'],
+  },
+  // 지금 화면 붙이기 (M8b spec 9.1): a ⌘ chord, so the menu owns it and it reaches a text area that has the focus; 편집, in a group after 찾기.
+  {
+    id: 'tutor.attachFrame', label: '지금\u00a0화면 붙이기', accelerator: 'Shift+CmdOrCtrl+A', menu: { menu: 'edit', group: 2, order: 1 }, contexts: ['viewer'],
+    keywords: ['화면', '지금 화면', '붙이기', '캡처', '프레임', '튜터', '질문', 'frame', 'screenshot', 'attach', 'tutor'],
   },
   // 내 라이브러리 전체에서 찾기 (spec 7.1): the no-results state's second button and a palette command — the view returns to
   // 내 라이브러리 and the query stays. No menu bar item, key or context menu: the design spec draws none for it.
@@ -1065,6 +1071,8 @@ const RULES: Partial<Record<CommandId, Rule>> = {
   'tutor.chooseAgent': (c) => c.tutorConsented === true && tutorMaterial(c),
   'tutor.newSession': (c) => c.inspectorMode === 'tutor' && c.tutorHasMessages === true,
   'tutor.stop': (c) => c.tutorStreaming === true,
+  // Only a video's own picture is taken (an audio has none; the stage hides the panel the chip stands in), once the tutor is consented to, and not while an answer comes.
+  'tutor.attachFrame': (c) => c.videoOpen === true && c.audioOpen !== true && c.videoStage !== true && c.tutorConsented === true && c.tutorStreaming !== true,
   'translation.translateSelection': (c) => c.pdfOpen === true && c.pdfSelection === true && c.translationOff !== true,
   // The sort acts on the table, which the empty library does not have (its first-run screen replaces it).
   'library.sortBy': (c) => c.libraryCount > 0,

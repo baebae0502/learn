@@ -1,5 +1,6 @@
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import type { PlaybackRate, SubtitleTrack } from '@learn/domain';
+import type { CapturedFrame } from './captureFrame';
 import type { CueHit } from './transcriptSearch';
 
 /** opening: before the first frame; ready: it plays; unplayable: the engine cannot decode it; failed: it did not open for another reason. */
@@ -26,6 +27,8 @@ export interface VideoHandle {
   attachPaths(paths: readonly string[]): void;
   /** 이 자막 제거: takes the shown track off, with a toast that brings it back. `name` is how the screen calls it. */
   removeTrack(name: string): void;
+  /** The picture on screen now, for the tutor's next question (spec 9.2): a video's own frame; rejects for an audio and when the picture cannot be read. */
+  captureFrame(): Promise<CapturedFrame>;
 }
 
 /**

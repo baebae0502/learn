@@ -91,6 +91,9 @@ const EDIT: Shape = {
     { id: 'reader.findNext', label: '다음 찾기', accelerator: 'CmdOrCtrl+G' },
     { id: 'reader.findPrevious', label: '이전 찾기', accelerator: 'Shift+CmdOrCtrl+G' },
     { id: 'reader.findSelection', label: '선택한 글로 찾기', accelerator: 'CmdOrCtrl+E' },
+    SEP,
+    // The video's frame for the next question (M8b): its own group after 찾기.
+    { id: 'tutor.attachFrame', label: '지금\u00a0화면 붙이기', accelerator: 'Shift+CmdOrCtrl+A' },
   ],
 };
 const VIEW = (platform: NodeJS.Platform): Shape => ({

@@ -9,6 +9,7 @@ import { countRender } from '../ui/renderCount';
 import { useCopyFeedback } from '../ui/useCopyFeedback';
 import { useReaderScope } from '../viewers/readerScope';
 import { AnswerText } from './AnswerText';
+import { BubbleFrame } from './BubbleFrame';
 import { CitationChip, type CiteState } from './CitationChip';
 import { pageSourceState as sourceState, timeSourceState } from './citeState';
 import { answerCheck, unverifiedForm, type AnswerMaterial } from './failureCopy';
@@ -51,7 +52,8 @@ function endLine(m: MessageView): string | null {
 }
 
 /**
- * The user's turn (design-spec 2.6): on the right in the accent wash, the passage it carried on top (two lines, its page's chip), then
+ * The user's turn (design-spec 2.6): on the right in the accent wash, the passage it carried on top (two lines, its page's chip) or the
+ * video's frame it carried (its picture and its time chip), then
  * the sent-scope line at its right end. `shown`: the words the bubble says when they are not the stored text (a 원문 근거 요청 says
  * which pages to read first, in the user's words; its stored text is the agent's instruction). Memoised, as TutorBubble is.
  */
@@ -61,7 +63,8 @@ export const UserBubble = memo(function UserBubble({ message, answer, itemTitle,
   return (
     <div className="tutor-msg user" data-testid="tutor-question">
       <div className="bubble">
-        {attached !== null && (
+        {attached !== null && attached.frame && <BubbleFrame messageId={message.id} source={attached} target={target} />}
+        {attached !== null && !attached.frame && (
           <div className="tutor-quote">
             <span className="q">{attached.quote ?? ''}</span>
             {attached.pageIndex !== null && (

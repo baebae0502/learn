@@ -3,6 +3,7 @@ import { createStore, type StoreApi } from 'zustand/vanilla';
 import type { AgentId, ErrorCode } from '@learn/domain';
 import type { AttachableSelection } from '../viewers/pdf/selectionAnchor';
 import { useReaderScope } from '../viewers/readerScope';
+import type { CapturedFrame } from '../viewers/video/captureFrame';
 import type { LiveTurn } from './useSessionThread';
 
 /**
@@ -34,8 +35,33 @@ function keepSession(tabId: string, conversationId: string | null): void {
     // A refused storage only loses the session at a reload; the tab keeps it in memory.
   }
 }
-/** The tab closed (or its item is gone): the session it showed is not its any more. */
-export const forgetTutorTab = (tabId: string): void => keepSession(tabId, null);
+/** The frame a question carries: the capture, with the address its chip and its bubble draw. */
+export type AttachedFrame = CapturedFrame;
+
+/**
+ * The pictures of the questions this window sent, by the question's message: its bubble draws the address the chip had (spec 9.8: no
+ * read of the stored picture for a turn just sent). They are the tab's, and go with it; a failure before the answer takes one back.
+ */
+const sentFrames = new Map<string, { tabId: string; frame: AttachedFrame }>();
+export const rememberSentFrame = (tabId: string, messageId: string, frame: AttachedFrame): void => void sentFrames.set(messageId, { tabId, frame });
+export const sentFrameOf = (messageId: string): AttachedFrame | null => sentFrames.get(messageId)?.frame ?? null;
+/** The picture of a question that is gone, or comes back to the chip: it stops being the bubble's. */
+export function takeSentFrame(frame: AttachedFrame): void {
+  for (const [id, sent] of sentFrames) if (sent.frame === frame) sentFrames.delete(id);
+}
+function revokeSentFrames(tabId: string): void {
+  for (const [id, sent] of sentFrames) {
+    if (sent.tabId !== tabId) continue;
+    URL.revokeObjectURL(sent.frame.url);
+    sentFrames.delete(id);
+  }
+}
+
+/** The tab closed (or its item is gone): the session it showed is not its any more, and its pictures are let go. */
+export const forgetTutorTab = (tabId: string): void => {
+  keepSession(tabId, null);
+  revokeSentFrames(tabId);
+};
 
 /** Where a session's draft is kept in its tab: under the session, or for a new empty one under its item. */
 export const draftKey = (conversationId: string | null, itemId: string): string => conversationId ?? `new:${itemId}`;
@@ -74,6 +100,8 @@ export interface SentTurn {
   from: string | null;
   text: string;
   attached: AttachableSelection | null;
+  /** The picture it carried, given back with it. */
+  frame: AttachedFrame | null;
   afterSeq: number;
   agent: AgentId;
 }
@@ -123,6 +151,16 @@ export interface TutorTabStore {
    */
   attached: AttachableSelection | null;
   setAttached(a: AttachableSelection | null): void;
+  /**
+   * The video's frame the next question carries (spec 9.1): one chip over the composer, marked by its time. A new capture replaces it
+   * (one picture to a question); × or the question that took it clears it. Replacing or clearing lets go of its address — but a
+   * picture sent with a question is the bubble's then (`release: false`).
+   */
+  frame: AttachedFrame | null;
+  setFrame(f: AttachedFrame | null, opts?: { release?: boolean }): void;
+  /** Counts the captures that failed: the composer says so in one line for 3 s (each failure is a new one). */
+  frameFailed: number;
+  failFrame(): void;
   /**
    * The answers of this tab's sessions that failed before any answer (their rows may be gone): the newest few, so a question whose
    * failure notice came before tutor:ask's own answer does not start a live answer that nothing would end.
@@ -194,6 +232,14 @@ export function createTutorTabStore(tabId = ''): StoreApi<TutorTabStore> {
     setWaiting: (waiting) => set({ waiting }),
     attached: null,
     setAttached: (attached) => set({ attached }),
+    frame: null,
+    setFrame: (frame, opts) => {
+      const old = get().frame;
+      if (old !== null && old !== frame && opts?.release !== false) URL.revokeObjectURL(old.url);
+      set({ frame });
+    },
+    frameFailed: 0,
+    failFrame: () => set(({ frameFailed }) => ({ frameFailed: frameFailed + 1 })),
     droppedAnswers: [],
     noteDropped: (messageId, code) =>
       set(({ droppedAnswers }) => ({ droppedAnswers: [...droppedAnswers.filter((d) => d.messageId !== messageId), { messageId, code }].slice(-DROPPED_KEPT) })),

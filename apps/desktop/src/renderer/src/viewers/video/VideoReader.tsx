@@ -14,6 +14,7 @@ import { chipStep, jumpSearch, jumpTrack } from './timeJump';
 import { useCues, useTracksRead } from './useSubtitles';
 import { useStageToasts } from './useStageToasts';
 import { useSubtitleState } from './useSubtitleState';
+import { captureFrame } from './captureFrame';
 import { frameDurationMs } from './frameStep';
 import { useIdleControls } from './useIdleControls';
 import { useVideoSettings } from './useVideoSettings';
@@ -210,6 +211,11 @@ export function VideoReader({ item }: { item: LibraryItem }) {
       addSubtitles: () => subtitleHandle.current.addSubtitles(),
       attachPaths: (paths) => subtitleHandle.current.attachPaths(paths),
       removeTrack: (name) => subtitleHandle.current.removeTrack(name),
+      captureFrame: async () => {
+        const v = el();
+        if (audio || !(v instanceof HTMLVideoElement)) throw new Error('only a video has a frame');
+        return captureFrame(v, store.getState().durationMs);
+      },
     };
     store.getState().setHandle(handle);
     scope.videoProbe.current = () => {
@@ -370,7 +376,7 @@ export function VideoReader({ item }: { item: LibraryItem }) {
           aria-busy={status === 'opening' || undefined}
           onClick={press}
         >
-          <video ref={setRef} data-testid="video" hidden={final} data-frame={frame || undefined} {...mediaProps} />
+          <video ref={setRef} data-testid="video" crossOrigin="anonymous" hidden={final} data-frame={frame || undefined} {...mediaProps} />
           {!final && <SubtitleOverlay stage={stageRef} video={videoRef as RefObject<HTMLVideoElement | null>} cues={cues} />}
           {!final && <span id={hintId} className="visually-hidden">{t.video.stageHint}</span>}
           {!final && status === 'opening' && slow && (

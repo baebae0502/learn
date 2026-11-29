@@ -484,3 +484,88 @@ describe('a time reader\'s snapshot (spec 7.1)', () => {
     expect(reader()).toEqual({ kind: 'time', timeMs: 60_000, durationMs: 60_000, trackId: null });
   });
 });
+
+describe('the frame a question carries (spec 9.1, 9.7, K35)', () => {
+  const TIME = '6c2e3f40-5b6c-4e7f-9a81-92a3b4c5d6e7';
+  const time = readerScopes.get(TIME);
+  const ttab = () => time.tutor.getState();
+  const MADE_F = { conversationId: '1d2e3f40-5a6b-4c7d-8e9f-0a1b2c3d4e5f', userMessageId: 'uf-1', tutorMessageId: 'tf-1' };
+  const shot = (url: string) => ({ atMs: 12_000, width: 1280, height: 720, decodedWidth: 1920, decodedHeight: 1080, data: 'AAAA', url, clock: '0:12' });
+  const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  beforeEach(() => {
+    time.video.getState().patch({ status: 'ready', durationMs: 60_000, timeMs: 12_000, trackId: null });
+    ttab().setConversation(null);
+    ttab().setFrame(null);
+    ttab().setSent(null);
+    ttab().setNotice(null);
+    ttab().setWaiting(null);
+    ttab().setLive(null);
+    ttab().setDraft(draftKey(null, TIME), '');
+    time.tutor.setState({ droppedAnswers: [] });
+    revoke.mockClear();
+  });
+  async function send(text: string, made = MADE_F): Promise<void> {
+    ttab().setDraft(draftKey(null, TIME), text);
+    const going = sendQuestion(time, text, 'fake');
+    await drain();
+    if (ttab().conversationId === null) ttab().setConversation(made.conversationId);
+    asks.at(-1)!.settle(ok(made));
+    await going;
+  }
+
+  it('carries the picture and its sizes without the address and the clock, empties the chip and keeps the address for the bubble', async () => {
+    const f = shot('blob:one');
+    ttab().setFrame(f);
+    await send('이 화면은?');
+    expect((asks[0]!.input as { frame: unknown }).frame).toEqual({ atMs: 12_000, width: 1280, height: 720, decodedWidth: 1920, decodedHeight: 1080, data: 'AAAA' });
+    expect(ttab().frame).toBeNull();
+    expect(revoke).not.toHaveBeenCalled();
+    const { sentFrameOf } = await import('./tutorStore');
+    expect(sentFrameOf(MADE_F.userMessageId)).toBe(f);
+  });
+  it('carries none when no chip is on (the next question goes without)', async () => {
+    await send('그 뒤는요?');
+    expect((asks[0]!.input as { frame: unknown }).frame).toBeNull();
+  });
+  it('a refusal leaves the chip as it was, address kept', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const f = shot('blob:refused');
+    ttab().setFrame(f);
+    ttab().setDraft(draftKey(null, TIME), '질문');
+    const going = sendQuestion(time, '질문', 'fake');
+    await drain();
+    asks[0]!.settle(fail('OFFLINE'));
+    await going;
+    expect(ttab().frame).toBe(f);
+    expect(revoke).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+  it('a failure before the answer gives the picture back to the chip with the text, and it is no bubble\'s any more', async () => {
+    const f = shot('blob:back');
+    ttab().setFrame(f);
+    await send('질문');
+    hearTurn({ conversationId: MADE_F.conversationId, messageId: MADE_F.tutorMessageId, kind: 'failed', phase: 'before', code: 'AGENT_EXITED' });
+    expect(ttab().frame).toBe(f);
+    expect(ttab().drafts).toEqual({ [draftKey(null, TIME)]: '질문' });
+    const { sentFrameOf } = await import('./tutorStore');
+    expect(sentFrameOf(MADE_F.userMessageId)).toBeNull();
+    expect(revoke).not.toHaveBeenCalled();
+  });
+  it('a screen taken since stays, and the one that went is let go', async () => {
+    const f = shot('blob:old');
+    ttab().setFrame(f);
+    await send('질문');
+    const since = shot('blob:newer');
+    ttab().setFrame(since);
+    hearTurn({ conversationId: MADE_F.conversationId, messageId: MADE_F.tutorMessageId, kind: 'failed', phase: 'before', code: 'AGENT_EXITED' });
+    expect(ttab().frame).toBe(since);
+    expect(revoke).toHaveBeenCalledWith('blob:old');
+  });
+  it('replacing the chip lets go of the old address; clearing it too; sending does not', () => {
+    ttab().setFrame(shot('blob:a'));
+    ttab().setFrame(shot('blob:b'));
+    expect(revoke).toHaveBeenCalledWith('blob:a');
+    ttab().setFrame(null);
+    expect(revoke).toHaveBeenCalledWith('blob:b');
+  });
+});

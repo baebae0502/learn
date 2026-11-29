@@ -237,9 +237,10 @@ test('the ⌘/ sheet from an audio names its group 오디오 and has no frame or
       await expect(sheet.locator('section[aria-label="앱"]')).toBeVisible();
       const groupRows = sheet.locator(`section[aria-label="${group}"] .sr-label`);
       const rows = await groupRows.allTextContents();
+      const appRows = await sheet.locator('section[aria-label="앱"] .sr-label').allTextContents();
       const titles = await sheet.locator('section').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
       await closeSheet(sheet, 'Escape');
-      return { rows, titles };
+      return { rows, appRows, titles };
     };
     await openById(page, items.find((i) => i.type === 'video')!.id);
     await videoReady(page);
@@ -255,6 +256,11 @@ test('the ⌘/ sheet from an audio names its group 오디오 and has no frame or
     expect(audio.titles).not.toContain('동영상');
     expect(audio.rows).toEqual(expect.arrayContaining(['재생/일시정지', '자막 켜기/끄기', '찾기']));
     expect(audio.rows.filter((r) => /프레임|전체 화면/.test(r))).toEqual([]);
+    // The panel and sidebar lines stand in 앱, after 사이드바 보기/가리기 (cut B′), and not in 오디오.
+    const side = audio.appRows.findIndex((r) => r.includes('사이드바'));
+    expect(side).toBeGreaterThanOrEqual(0);
+    expect(audio.appRows.slice(side + 1, side + 3)).toEqual(['정보 / 튜터 보기', '대본 / 세션 보기']);
+    expect(audio.rows.filter((r) => /튜터|세션/.test(r))).toEqual([]);
   } finally {
     await app.close();
   }
@@ -454,15 +460,19 @@ test('the 길이 row holds its place while the file is read: the 태그 section 
     await showItemPanel(app, page);
     // A frame-by-frame sampler: every frame notes the section's top and whether the row has its value yet.
     await page.evaluate(() => {
-      const w = window as unknown as { __tops: Set<number>; __pending: number; __stop: boolean };
+      const w = window as unknown as { __tops: Set<number>; __pending: number; __filled: number; __stop: boolean };
       w.__tops = new Set();
       w.__pending = 0;
+      w.__filled = 0;
       w.__stop = false;
       const tick = () => {
         const tags = document.querySelector('[data-testid="tags-section"]');
         const row = document.querySelector('[data-testid="info-row"][data-field="duration"]');
         if (tags) w.__tops.add(Math.round(tags.getBoundingClientRect().top));
-        if (tags && row && (row.querySelector('dd')?.textContent ?? '').trim() === '') w.__pending += 1;
+        if (tags && row) {
+          if ((row.querySelector('dd')?.textContent ?? '').trim() === '') w.__pending += 1;
+          else w.__filled += 1;
+        }
         if (!w.__stop) requestAnimationFrame(tick);
       };
       requestAnimationFrame(tick);
@@ -470,7 +480,9 @@ test('the 길이 row holds its place while the file is read: the 태그 section 
     await selectRows(page, [item!.title]);
     const duration = page.locator('[data-testid="info-row"][data-field="duration"]');
     await expect(duration).toContainText('1:00');
-    const seen = () => page.evaluate(() => { const w = window as unknown as { __tops: Set<number>; __pending: number }; return { tops: [...w.__tops], pending: w.__pending }; });
+    const seen = () => page.evaluate(() => { const w = window as unknown as { __tops: Set<number>; __pending: number; __filled: number }; return { tops: [...w.__tops], pending: w.__pending, filled: w.__filled }; });
+    // The frame after the fill is sampled too: the tops are read once the sampler has seen the filled row on two frames.
+    await expect.poll(async () => (await seen()).filled).toBeGreaterThanOrEqual(2);
     const first = await seen();
     // The row was drawn empty first (the sampler saw the waiting state), and nothing below it moved.
     expect(first.pending).toBeGreaterThan(0);
@@ -500,6 +512,9 @@ test('a video the engine cannot read ends with no 길이 row, where a readable r
     await selectRows(page, [bad!.title]);
     await expect(page.getByTestId('inspector-head').locator('h2')).toHaveText(bad!.title);
     await expect.poll(() => page.evaluate(() => (window as unknown as { __learnProbes: unknown[] }).__learnProbes.length)).toBe(1);
+    // The panel has drawn the selected item's info (the probe has started, not ended): its rows are there, then the length row is not.
+    await expect(page.getByTestId('info-section')).toBeVisible();
+    await expect(page.getByTestId('info-section').getByText('추가일', { exact: true })).toBeVisible();
     await expect(duration).toHaveCount(0);
     await expect(page.getByTestId('inspector-kind')).toHaveText('동영상');
   } finally {

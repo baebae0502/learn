@@ -3942,7 +3942,7 @@
 
   /** [정보] on a time reader: the item's own panel (no 번역 section — there is no selection to translate). */
   function infoPanel8b(o) {
-    // No 읽기 section in a reader's panel (M7a decision 5, M7b): it is the library panel's.
+    // No 읽기 section in a reader's panel (M7a decision 5, M7b): it is the library panel's. The 지금 N rewrite of its 멈춤 line went with it: nothing is left to match.
     let item = inspectorItem({ ...(o.audio ? audio8bItem('한국어') : video8aItem('한국어 · 영어')), reading: undefined });
     item = item
       .replace('<div class="btn primary" title="열기 ↩">열기</div>', '');

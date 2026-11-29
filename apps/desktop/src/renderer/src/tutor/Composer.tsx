@@ -15,7 +15,7 @@ import { Tooltip } from '../ui/Tooltip';
 import { useReaderScope } from '../viewers/readerScope';
 import { AgentMenu } from './AgentMenu';
 import { AttachedChip, useAttachSelection } from './AttachedChip';
-import { composerKey } from './composerKeys';
+import { composerKey, frameOffReason } from './composerKeys';
 import { FrameChip } from './FrameChip';
 import { useItemKind } from './material';
 import { draftKey, useTutorTab } from './tutorStore';
@@ -139,8 +139,9 @@ export function Composer({ visible }: { visible: boolean }) {
   const held = waiting !== null;
   const readOnly = streaming || held || onTheWay;
   const reason = opening ? words.sendOpening : held ? words.sendWaiting : checking ? agents.searchingTip : disabledReason === 'empty' ? words.sendEmpty : null;
-  // 지금 화면 붙이기 waits for the video, and for any answer or question on its way (the chip is part of that question).
-  const frameReason = opening ? frameWords.opening : streaming || onTheWay ? frameWords.receiving : held ? words.sendWaiting : null;
+  // 지금 화면 붙이기 waits for the video, and for any answer, question on its way or question waiting for another session (the chip is part of that question).
+  const frameOff = frameOffReason({ opening, streaming, onTheWay, held });
+  const frameReason = frameOff === 'opening' ? frameWords.opening : frameOff === 'receiving' ? frameWords.receiving : null;
   const placeholder = streaming ? words.receiving : opening ? words.opening : words.placeholder;
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {

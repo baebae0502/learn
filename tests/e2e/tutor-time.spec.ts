@@ -499,6 +499,16 @@ test('a log at its bottom stays there when the window is resized outside a strea
     await expect.poll(near).toBeLessThanOrEqual(24);
     await resizeBy(-150);
     await expect.poll(near).toBeLessThanOrEqual(24);
+    // A list the user opens holds the pin; scrolling the log back to its bottom by hand lets go of it, so the next resize pins again.
+    await page.getByTestId('sent-scope').last().click();
+    await expect(page.getByTestId('sent-scope-list').last()).toContainText('읽은 대본');
+    // The browser's scroll anchoring can keep a bottom edge by itself: it is off here, so what holds the bottom is the app's pin alone.
+    await log.evaluate((el) => void (el.style.overflowAnchor = 'none'));
+    await log.evaluate((el) => void (el.scrollTop = el.scrollHeight));
+    await expect.poll(near).toBeLessThanOrEqual(24);
+    await resizeBy(150);
+    await resizeBy(-150);
+    await expect.poll(near).toBeLessThanOrEqual(24);
   } finally {
     await app.close();
   }

@@ -204,6 +204,8 @@ export function Conversation({ conversationId, visible }: { conversationId: stri
     if (!el) return;
     if (nearBottom(el)) {
       following.current = nextFollow(following.current, 'reached-bottom');
+      // Back at the bottom by hand: the next resize pins again.
+      listHeld.current = false;
       unread.current = false;
     } else if (el.scrollTop < lastTop.current) following.current = nextFollow(following.current, 'scrolled-up');
     lastTop.current = el.scrollTop;

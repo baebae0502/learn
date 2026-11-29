@@ -174,6 +174,8 @@ const nb = (s: string) => s.replace(/\u00a0/g, ' ').replace(/\u2060/g, '');
 const composerInput = (page: Page) => page.getByTestId('tutor-input');
 const prompts = async (app: ElectronApplication) => (await tutorFakeLog(app)).filter((e) => e.t === 'prompt');
 async function sendFromComposer(page: Page, text: string): Promise<void> {
+  // The composer is read-only while an answer arrives: the question is typed once it takes text again.
+  await expect(composerInput(page)).toBeEditable();
   await composerInput(page).click();
   await page.keyboard.insertText(text);
   await expect(composerInput(page)).toHaveValue(text);

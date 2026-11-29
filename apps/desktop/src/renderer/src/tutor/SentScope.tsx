@@ -8,6 +8,9 @@ import { mergeToolChips } from './toolChips';
 
 const { scope } = t.tutor;
 
+/** What a control inside the conversation log says when the user's reading there should not be moved by the log following its bottom. */
+export const HOLD_FOLLOW = 'tutor-hold-follow';
+
 /** The pages the answer read, as the list says them once its turn ended: "41–42쪽, 57쪽", or "없음". */
 function pagesRead(answer: MessageView): string {
   const runs = mergeToolChips(answer.tools).flatMap((v) => (v.kind === 'read' ? [scope.pages(v.from + 1, v.to + 1)] : []));
@@ -42,7 +45,11 @@ export function SentScope({ question, answer, itemTitle, agent, kind, durationMs
   const listRef = useRef<HTMLDListElement>(null);
   // The list opens below its line: it is brought into view, so a line at the log's bottom does not hide the list it just opened.
   useEffect(() => {
-    if (open) listRef.current?.scrollIntoView({ block: 'nearest' });
+    const list = listRef.current;
+    if (!open || list === null) return;
+    // The user is reading what they opened: the column stops following the bottom (the answer under the list would push it out again).
+    list.closest('[role="log"]')?.dispatchEvent(new CustomEvent(HOLD_FOLLOW));
+    list.scrollIntoView({ block: 'nearest' });
   }, [open]);
   const listId = useId();
   const describedBy = useId();

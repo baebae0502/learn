@@ -53,11 +53,11 @@ export function videoLimits(values: Readonly<Record<keyof typeof VIDEO_BUDGET_MS
  * check are main's own step times (`__learnLastMs`), the others are page times: the press to the thumbnail drawn, and the ↩ to the bubble with
  * its picture drawn.
  */
-export const TUTOR_TIME_BUDGET_MS = { readTranscriptMainP95: 20, timeCheckMainP95: 10, frameThumbP95: 150, frameSendP95: 100, frameAskMainP95: 30 } as const;
+export const TUTOR_TIME_BUDGET_MS = { readTranscriptMainP95: 20, timeCheckP95: 10, frameThumbP95: 150, frameSendP95: 100, frameAskMainP95: 30 } as const;
 
 const TUTOR_TIME_WHAT: Record<keyof typeof TUTOR_TIME_BUDGET_MS, string> = {
   readTranscriptMainP95: 'read_transcript in main p95 (400 cues, 24,000 characters, the real database)',
-  timeCheckMainP95: 'the turn end\'s time check in main p95 (400 cues, 2 citations)',
+  timeCheckP95: 'the turn end\'s time check p95 (2,000 returned cues, 50 citations)',
   frameThumbP95: '지금 화면 붙이기 pressed → its thumbnail drawn p95 (lecture-60s.mp4)',
   frameSendP95: 'send with a frame → the bubble and its picture drawn p95',
   frameAskMainP95: 'tutor:ask in main up to its rows p95 (with a frame)',

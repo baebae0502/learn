@@ -44,12 +44,12 @@ describe('the video lines (M8a spec 14)', () => {
 });
 
 describe('the tutor lines for a recording (M8b spec 16)', () => {
-  const ok = { readTranscriptMainP95: 20, timeCheckMainP95: 10, frameThumbP95: 150, frameSendP95: 100, frameAskMainP95: 30 };
+  const ok = { readTranscriptMainP95: 20, timeCheckP95: 10, frameThumbP95: 150, frameSendP95: 100, frameAskMainP95: 30 };
   it('names each measurement with its budget and fails only beyond twice it', () => {
     expect(tutorTimeLimits(ok).map((l) => l.budget)).toEqual([20, 10, 150, 100, 30]);
-    expect(limitFailures(tutorTimeLimits({ ...ok, readTranscriptMainP95: 41, timeCheckMainP95: 21 })).map((f) => f.split(':')[0])).toEqual([
+    expect(limitFailures(tutorTimeLimits({ ...ok, readTranscriptMainP95: 41, timeCheckP95: 21 })).map((f) => f.split(':')[0])).toEqual([
       'read_transcript in main p95 (400 cues, 24,000 characters, the real database)',
-      'the turn end\'s time check in main p95 (400 cues, 2 citations)',
+      'the turn end\'s time check p95 (2,000 returned cues, 50 citations)',
     ]);
     expect(limitFailures(tutorTimeLimits({ ...ok, frameThumbP95: 300, frameSendP95: 200, frameAskMainP95: 60 }))).toEqual([]);
   });

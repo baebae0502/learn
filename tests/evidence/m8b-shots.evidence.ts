@@ -23,7 +23,7 @@ import {
   videoState, type Session,
 } from '../e2e/helpers';
 import { consentAndChoose, nextFakeScript } from '../e2e/tutor-helpers';
-import { IS_MAC, focusApp, movePointer, nativeWindowShot, outFile, pageShot, record, writeJson } from './capture';
+import { EVIDENCE_ROOT, IS_MAC, focusApp, movePointer, nativeWindowShot, outFile, pageShot, record, writeJson } from './capture';
 
 const TAG = { tag: '@m8b' };
 const LECTURE = path.join(FIXTURES, 'lecture-60s.mp4');
@@ -158,7 +158,7 @@ interface Shot {
  * The state on screen, settled, in pictures: on macOS the window (screencapture; a failed one is a soft failure) and then the page, as
  * the other suites take both; elsewhere the page. The state itself is the caller's to have checked.
  */
-async function shoot(s: Session, theme: Theme, shot: Shot): Promise<void> {
+async function shoot(s: Session, theme: Theme, shot: Shot): Promise<string | null> {
   const { app, page } = s;
   if (shot.toast !== true) await expect(page.locator('[data-pane="toasts"] .toast'), 'no toast left from a step before').toHaveCount(0, { timeout: 12_000 });
   if (shot.front !== false) await front(s);
@@ -168,17 +168,69 @@ async function shoot(s: Session, theme: Theme, shot: Shot): Promise<void> {
   }
   const name = `m8b-${shot.name}-${theme}`;
   const style = await page.addStyleTag({ content: NO_CARET });
+  let windowFile: string | null = null;
   try {
     await settle(page);
     const description = `M8b ${shot.what} — ${theme}; ${await where(page, shot.subjects)}`;
     if (IS_MAC) {
       const entry = await nativeWindowShot(app, name, description, { focus: false });
       expect.soft(entry.file, `${name}: the window shot (${entry.error ?? 'no error'})`).not.toBeNull();
+      windowFile = entry.file ?? null;
     }
     await pageShot(page, name, description);
   } finally {
     await style.evaluate((el) => (el as Element).remove());
   }
+  return windowFile;
+}
+
+/** What the transcript's scroll bar gutter looks like, per shot: measured in the page, and on a Mac sampled from the window shot (m8b-scroll-track.json). */
+const scrollTracks: Record<string, unknown> = {};
+
+/**
+ * The transcript's classic scroll bar over the sidebar's vibrancy material (carry-over from M8a's Mac critique: the track was an opaque band; the fix
+ * is \`scrollbar-color: <thumb> transparent\`). The gutter must be there (a bar drawn at all: the workflow's "Always show scroll bars"), and on a Mac the
+ * track's pixels, sampled low in the list where no thumb stands, must match the material beside the list. Linux has no material: it records the
+ * gutter and the colours it has, and asserts only the gutter.
+ */
+async function scrollTrackShot(s: Session, theme: Theme, kind: string): Promise<void> {
+  const { page } = s;
+  const geometry = await page.evaluate(() => {
+    const el = document.querySelector<HTMLElement>('[data-testid="transcript"]')!;
+    const r = el.getBoundingClientRect();
+    return { gutter: el.offsetWidth - el.clientWidth, overflow: el.scrollHeight - el.clientHeight, left: r.left, right: r.right, top: r.top, height: r.height, w: innerWidth, h: innerHeight };
+  });
+  expect(geometry.overflow, 'the transcript overflows, so its bar is drawn').toBeGreaterThan(0);
+  expect(geometry.gutter, 'a classic scroll bar is drawn (the gutter is not 0)').toBeGreaterThan(0);
+  await page.getByTestId('transcript').evaluate((el) => void (el.scrollTop = 0));
+  // The focus a closed menu returned to a button would keep its tooltip in the picture.
+  await blur(page);
+  await park(page);
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  const file = await shoot(s, theme, { name: `${kind}-transcript-scrollbar`, what: `the long transcript with its classic scroll bar over the sidebar material (the track must be transparent; gutter ${geometry.gutter} px)`, subjects: [['the transcript', page.getByTestId('transcript')]] });
+  const entry: Record<string, unknown> = { ...geometry, window: file };
+  if (file !== null) {
+    const sampled = await page.evaluate(async ({ rel, g }) => {
+      const img = new Image();
+      img.src = rel;
+      await img.decode();
+      const scale = img.naturalWidth / g.w;
+      const top = img.naturalHeight - g.h * scale;
+      const c = document.createElement('canvas');
+      c.width = img.naturalWidth;
+      c.height = img.naturalHeight;
+      const ctx = c.getContext('2d')!;
+      ctx.drawImage(img, 0, 0);
+      const at = (x: number, y: number) => [...ctx.getImageData(Math.round(x * scale), Math.round(top + y * scale), 1, 1).data.slice(0, 3)];
+      const y = g.top + g.height * 0.85;
+      return { track: at(g.right - g.gutter / 2, y), material: at(g.left - 5, y), scale };
+    }, { rel: `data:image/png;base64,${fs.readFileSync(path.join(EVIDENCE_ROOT, file)).toString('base64')}`, g: geometry });
+    const distance = Math.max(...sampled.track.map((v: number, i: number) => Math.abs(v - sampled.material[i]!)));
+    entry['sampled'] = { ...sampled, distance };
+    expect.soft(distance, `${kind} ${theme}: the track's pixels match the material beside the list (not an opaque band)`).toBeLessThanOrEqual(24);
+  }
+  scrollTracks[`${kind}-${theme}`] = entry;
+  writeJson('m8b-scroll-track.json', { platform: `${process.platform}-${process.arch}`, tracks: scrollTracks }, 'M8b: the transcript scroll bar gutter and, on a Mac, the track\'s pixels against the sidebar material beside it');
 }
 
 /** The state in light, then in dark; `check` holds before each picture (the state is still there after the theme changed). */
@@ -369,6 +421,7 @@ test('M8b ①: the audio reader — a one-line, two-line and three-line sentence
       await shoot(s, theme, { name: 'audio-menu-speed', what: '1 the 속도 ▾ menu over the audio controls', subjects: [['the menu', page.getByRole('menu', { name: '재생 속도' })]] });
       await page.keyboard.press('Escape');
       await noMenu(page);
+      await scrollTrackShot(s, theme, 'audio');
     }
 
     // The ⌘/ sheet from an audio reader: the 오디오 group, no full-screen and no frame line (a mockup never had it).
@@ -487,6 +540,10 @@ for (const kind of ['video', 'audio'] as const) {
       await expect(page.getByTestId('translation-section')).toHaveCount(0);
       await shootBoth(s, { name: `${kind}-info`, what: `2 the right panel's 정보 mode beside a ${kind}: no 번역 section`, subjects: [['the panel', page.getByTestId('inspector')]] });
       await runMenuCommand(app, 'view.inspectorTutor');
+      for (const theme of THEMES) {
+        await setTheme(page, theme);
+        await scrollTrackShot(s, theme, kind);
+      }
 
       await seedSessions(app, { itemId, sessions: 3, messagesPerSession: 4, citationsPerAnswer: 0, questions: ['세포막은 무엇인가요', '이 구간을 요약해 주세요', '0:30의 설명을 알려 주세요'] });
       await runMenuCommand(app, 'reader.showSessions');

@@ -14,6 +14,7 @@ import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { FIXTURES, backFromReader, importPaths, launch, mainWindow, openItem, readerTab, runMenuCommand, seedBodyText, seedCues, seedSessions, textExtraction, textIdle, tutorFakeLog, tutorFakeScript, tutorProcesses, videoReady, videoState } from '../e2e/helpers';
 import { askViaApi, consentAndChoose, timeReader, turnEnded } from '../e2e/tutor-helpers';
+import { checkCitations, type CueSpan } from '../../packages/domain/src/citations';
 import { TUTOR_TIME_BUDGET_MS, limitFailures, tutorTimeLimits, type Limit } from './budget';
 import { writeJson } from './capture';
 import { summarizeLongFrames, type LongFrame } from './long-frames';
@@ -534,12 +535,24 @@ test('the tutor beside a recording (M8b): read_transcript against the real datab
       frameAsk.push(await newest(app, 'tutorAsk'));
     }
 
+    // The turn end's check at spec 16's load: 2,000 returned cues and 50 citations (the fake's turn returns 400 and cites 2, timed above in main).
+    const specCues: CueSpan[] = Array.from({ length: 2000 }, (_, i) => ({ startMs: i * 1500, endMs: i * 1500 + 1200 }));
+    const specText = Array.from({ length: 50 }, (_, i) => `[[t${Math.floor((i * 55) / 60)}:${String((i * 55) % 60).padStart(2, '0')}]]`).join(' ');
+    const specCheck: number[] = [];
+    for (let i = 0; i < RUNS + 1; i++) {
+      const t0 = performance.now();
+      const checked = checkCitations(specText, [], { kind: 'time', durationMs: 3_000_000, cues: specCues });
+      if (i > 0) specCheck.push(performance.now() - t0);
+      expect(checked.verified.length + checked.unverified.length).toBe(50);
+    }
+
     const p95 = (xs: number[]) => spread(xs).p95;
-    const values = { readTranscriptMainP95: p95(readTranscript), timeCheckMainP95: p95(timeCheck), frameThumbP95: p95(thumb), frameSendP95: p95(picture), frameAskMainP95: p95(frameAsk) };
+    const values = { readTranscriptMainP95: p95(readTranscript), timeCheckP95: p95(specCheck), frameThumbP95: p95(thumb), frameSendP95: p95(picture), frameAskMainP95: p95(frameAsk) };
     writeJson('tutor-perf-time.json', {
       budgetMs: TUTOR_TIME_BUDGET_MS, values,
       readTranscriptMainMs: { ...spread(readTranscript), cues: 400, chars: 24_000, cuesInItem: 2000, everyMs: 150 },
-      timeCheckMainMs: { ...spread(timeCheck), cues: 400, citations: 2 },
+      timeCheckMs: { ...spread(specCheck), cues: 2000, citations: 50, how: 'checkCitations itself, the function main runs at a turn end, at spec 16\'s load' },
+      timeCheckMainFakeTurnMs: { ...spread(timeCheck), cues: 400, citations: 2, how: 'main\'s own mark (__learnLastMs.tutorTimeCheck) on the fake agent\'s turn' },
       frameThumbMs: spread(thumb), frameSendMs: spread(picture), frameAskMainMs: spread(frameAsk),
       overBudget: Object.entries(values).filter(([k, v]) => v > TUTOR_TIME_BUDGET_MS[k as keyof typeof TUTOR_TIME_BUDGET_MS]).map(([k]) => k),
       platform: `${process.platform}-${process.arch}`, ci: process.env['CI'] ?? null,

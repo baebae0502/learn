@@ -103,11 +103,11 @@ jobs:
 
       # 스크롤 막대 항상 보기: the table's header sits outside its vertical scroller so a classic scroll bar
       # starts under it. The runner already draws classic bars (a virtual display with a mouse); this makes it explicit
-      # for the two suites that look at it. App domains only, not -g: nothing else on the machine changes, and the VM is
+      # for the suites that look at it (organize's table, m8b's transcript track over the vibrancy material). App domains only, not -g: nothing else on the machine changes, and the VM is
       # gone after the run. AppKit reads it when the app starts, so it comes before the suite. The evidence test measures
       # the bar and fails when none is drawn.
       - name: Always show scroll bars
-        if: ${{ inputs.suite == 'organize' || inputs.suite == 'all' }}
+        if: ${{ inputs.suite == 'organize' || inputs.suite == 'm8b' || inputs.suite == 'all' }}
         run: |
           defaults write com.github.Electron AppleShowScrollBars -string Always
           defaults write app.learn.desktop AppleShowScrollBars -string Always
@@ -236,7 +236,7 @@ jobs:
         # global timeout a minute under it.
         # M8a: run 45968030204 ran 695 of 796 tests in its 61 min (5.27 s each on that runner) and stopped there with none failed:
         # 796 × 5.27 s = 70 min, + 25 % = 88 for the global timeout (5280 s), the step a minute over it.
-        # M8b: 872 tests now (Linux: 866 passed, 5 skipped and 1 failed, the 편집 menu spec fixed since, in 1.2 h): 872 × 5.27 s = 76.6 min, + 25 % = 95.7 —
+        # M8b: 872 tests now (Linux: 866 passed, 5 skipped and 1 failed, the 편집 menu spec fixed since, in 1.2 h): 872 × 5.27 s = 76.6 min, + 25 % = 95.7 (rounded down to 95, 0.7 min of the margin) —
         # the global timeout 95 min (5700 s), the step a minute over it.
         timeout-minutes: 96
         env:

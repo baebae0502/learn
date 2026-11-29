@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, useRef } from 'react';
 import { CircleHelp } from 'lucide-react';
 import { Focusable, Link } from 'react-aria-components';
 import { formatClock, type Cite } from '@learn/domain';
@@ -26,6 +26,7 @@ export type CiteState = { kind: 'go'; onPress(): void } | { kind: 'checking' } |
  */
 export function CitationChip({ cite: c, state, current = false, durationMs = 0 }: { cite: Cite; state: CiteState; current?: boolean; durationMs?: number }) {
   const described = useId();
+  const chipRef = useRef<HTMLSpanElement>(null);
   const time = c.kind === 'time';
   const n = c.kind === 'page' ? c.pageIndex + 1 : 0;
   const clock = c.kind === 'time' ? formatClock(c.atMs, durationMs) : '';
@@ -54,12 +55,13 @@ export function CitationChip({ cite: c, state, current = false, durationMs = 0 }
       </>
     );
   }
-  const none = time ? (state.kind === 'none' && state.outside ? cite.timeOutsideTip(formatClock(durationMs, durationMs)) : cite.timeNoneTip(clock)) : state.kind === 'none' && state.outside ? cite.outsideTip(n) : cite.noneTip(n);
+  const none = time ? (state.kind === 'none' && state.outside && durationMs > 0 ? cite.timeOutsideTip(formatClock(durationMs, durationMs)) : cite.timeNoneTip(clock)) : state.kind === 'none' && state.outside ? cite.outsideTip(n) : cite.noneTip(n);
   const tip = state.kind === 'checking' ? cite.checkingTip : state.kind === 'lost' ? (time ? cite.timeLostTip : cite.lostTip) : none;
   return (
-    <Tooltip label={tip}>
+    <Tooltip label={tip} wrap={state.kind !== 'checking'} anchorRef={chipRef}>
       <Focusable>
         <span
+          ref={chipRef}
           className={state.kind === 'none' ? 'cite is-unverified' : state.kind === 'lost' ? 'cite is-disabled' : 'cite is-checking'}
           role="link"
           aria-disabled="true"
@@ -69,7 +71,7 @@ export function CitationChip({ cite: c, state, current = false, durationMs = 0 }
           {...where}
         >
           {state.kind === 'none' && <Icon icon={CircleHelp} size="xs" />}
-          {state.kind === 'none' ? cite.none : state.kind === 'checking' ? cite.checking : time ? <span className="num">{label}</span> : label}
+          {state.kind === 'none' ? cite.none : state.kind === 'checking' ? cite.checking : <span className={time ? 'cite-label num' : 'cite-label'}>{label}</span>}
         </span>
       </Focusable>
     </Tooltip>

@@ -40,4 +40,12 @@ describe('the time chip', () => {
     expect(page).toContain('data-page="42"');
     expect(page).toContain('42쪽');
   });
+  it('a time cite where the material has no length (a PDF conversation) says the generic not-read reason, never "이 자료는 0:00까지입니다"', () => {
+    const out = html(time, { kind: 'none', outside: true }, 0);
+    expect(out).toContain('data-tip="확인되지 않은 인용 · 튜터가 가리킨 18:20 대본을 이번 답에서 읽지 않았습니다"');
+    expect(out).not.toContain('0:00까지');
+  });
+  it('a lost chip dims its label, not the chip (its focus ring keeps full strength)', () => {
+    expect(html(time, { kind: 'lost' })).toContain('<span class="cite-label num">18:20</span>');
+  });
 });

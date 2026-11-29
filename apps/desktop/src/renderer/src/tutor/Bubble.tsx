@@ -1,6 +1,6 @@
 import { memo, useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { Check, Copy } from 'lucide-react';
-import { citationCopyText, formatClock, verifiedPages, type AgentId, type Cite, type ErrorCode, type ItemType, type MessageView, type SourceChip } from '@learn/domain';
+import { citationCopyText, formatClock, verifiedPages, type AgentId, type Cite, type ErrorCode, type ItemType, type MessageView } from '@learn/domain';
 import { t } from '../strings';
 import { IconButton } from '../ui/Button';
 import { cx } from '../ui/cx';
@@ -10,6 +10,7 @@ import { useCopyFeedback } from '../ui/useCopyFeedback';
 import { useReaderScope } from '../viewers/readerScope';
 import { AnswerText } from './AnswerText';
 import { CitationChip, type CiteState } from './CitationChip';
+import { pageSourceState as sourceState, timeSourceState } from './citeState';
 import { answerCheck, unverifiedForm, type AnswerMaterial } from './failureCopy';
 import { SentScope } from './SentScope';
 import { ToolChipRow } from './ToolChipRow';
@@ -35,14 +36,6 @@ export interface CiteTarget {
   goTime(startMs: number, revisionId: string | null): void;
   current: string | null;
 }
-
-/** A stored source's chip: it goes where its anchor's revision is the document open here, else it says that revision is gone. */
-const sourceState = (s: SourceChip, target: CiteTarget, key: string): CiteState =>
-  s.anchorId !== null && s.pageIndex !== null && s.revisionId === target.revisionId ? { kind: 'go', onPress: () => target.go(s.pageIndex!, key, s.revisionId) } : { kind: 'lost' };
-
-/** A stored time source's chip: it seeks to its cue where its revision is the one open here, else it says that revision is gone. */
-const timeSourceState = (s: SourceChip, target: CiteTarget): CiteState =>
-  s.anchorId !== null && s.startMs !== null && s.revisionId === target.revisionId ? { kind: 'go', onPress: () => target.goTime(s.startMs!, s.revisionId) } : { kind: 'lost' };
 
 /** What the answer's cites are checked against: the page count of a PDF, the length of a video or an audio. */
 export const materialOf = (target: Pick<CiteTarget, 'kind' | 'pageCount' | 'durationMs'>): AnswerMaterial => (target.kind === 'pdf' ? { kind: 'pdf', pageCount: target.pageCount } : { kind: 'time', durationMs: target.durationMs });

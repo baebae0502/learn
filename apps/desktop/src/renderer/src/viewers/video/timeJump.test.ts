@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Cue } from '@learn/domain';
-import { jumpSearch, jumpTrack } from './timeJump';
+import { chipJump, chipStep, jumpSearch, jumpTrack } from './timeJump';
 
 const cue = (startMs: number, endMs: number, text: string): Cue => ({ startMs, endMs, text });
 const CUES = [cue(0, 3500, '세포막'), cue(19_000, 22_500, '칼슘 펌프는'), cue(23_000, 26_500, 'ATP'), cue(34_500, 38_000, '칼슘 이온과 펌프가')];
@@ -43,5 +43,20 @@ describe('jumpTrack: which track a time row shows', () => {
   it('none for a video with no track', () => {
     expect(jumpTrack('gone', [], null)).toBeNull();
     expect(jumpTrack(null, [], null)).toBeNull();
+  });
+});
+
+describe('chipJump / chipStep: a tutor answer\'s time chip goes the way a 본문 일치 row does', () => {
+  it('asks for the sentence\'s start in the cited revision, with no query and no track, and says it is a chip\'s', () => {
+    expect(chipJump(4000, 'r1')).toEqual({ kind: 'time', startMs: 4000, query: '', track: null, from: { revisionId: 'r1' } });
+  });
+  it('waits for a placed reader with a player that answers (a chip pressed while the video opens), then goes', () => {
+    expect(chipStep({ revisionId: 'r1' }, 'r1', false)).toBe('wait');
+    expect(chipStep({ revisionId: 'r1' }, 'r1', true)).toBe('go');
+  });
+  it('drops a jump into a revision that is not the reader\'s, ready or not', () => {
+    expect(chipStep({ revisionId: 'r1' }, 'r2', true)).toBe('drop');
+    expect(chipStep({ revisionId: 'r1' }, 'r2', false)).toBe('drop');
+    expect(chipStep({ revisionId: null }, 'r2', true)).toBe('drop');
   });
 });

@@ -1,4 +1,4 @@
-import { Fragment, useId, useState } from 'react';
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { BookOpen, ChevronDown, ChevronUp, FlaskConical, Send } from 'lucide-react';
 import { Button } from 'react-aria-components';
 import { formatClock, type AgentId, type ItemType, type MessageView, type SentScope as Sent } from '@learn/domain';
@@ -39,6 +39,11 @@ export function sentSummary(kind: ItemType, sent: Sent): Array<{ icon: 'send' | 
  */
 export function SentScope({ question, answer, itemTitle, agent, kind, durationMs }: { question: MessageView; answer: MessageView | null; itemTitle: string; agent: AgentId; kind: ItemType; durationMs: number }) {
   const [open, setOpen] = useState(false);
+  const listRef = useRef<HTMLDListElement>(null);
+  // The list opens below its line: it is brought into view, so a line at the log's bottom does not hide the list it just opened.
+  useEffect(() => {
+    if (open) listRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [open]);
   const listId = useId();
   const describedBy = useId();
   const n = question.sent?.selection ?? (question.attached === null ? 0 : 1);
@@ -68,7 +73,7 @@ export function SentScope({ question, answer, itemTitle, agent, kind, durationMs
         {kind === 'audio' ? scope.audioName : kind === 'video' ? scope.videoName(frames) : scope.name(n)}
       </span>
       {open && (
-        <dl className="tutor-scope-list" id={listId} data-testid="sent-scope-list">
+        <dl ref={listRef} className="tutor-scope-list" id={listId} data-testid="sent-scope-list">
           <dt>{scope.sent}</dt>
           <dd>
             <div>{question.kind === 'reground' ? scope.reground : scope.question}</div>

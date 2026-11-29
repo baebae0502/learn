@@ -40,9 +40,9 @@ export const tutor = {
     lead: `튜터는 이 Mac에 설치한 에이전트 프로그램 ${AGENT_NAMES.claude}로 답합니다. 질문은 Anthropic이 처리합니다. 사용량과 요금은 ${AGENT_NAMES.claude}에 로그인한 계정에서 나갑니다.`,
     sends: {
       title: '보내는 것',
-      text: '지금 질문, 질문에 붙인 구간이나 동영상 화면, 이\u00a0세션의 앞선 대화, 자료의 이름과 목차, 지금 보는 쪽이나 재생 위치와 그때의 자막, 튜터가 이\u00a0자료에서 찾아 읽은 쪽과 대본',
+      text: '지금 질문, 질문에 붙인 구간이나 동영상\u00a0화면, 이\u00a0세션의 앞선 대화, 자료의 이름과 목차, 지금 보는 쪽이나 재생\u00a0위치와 그때의 자막, 튜터가 이\u00a0자료에서 찾아 읽은 쪽과 대본',
     },
-    notSent: { title: '보내지 않는 것', text: '다른\u00a0자료와 라이브러리 전체는 보내지 않습니다. 동영상 화면은 ‘지금\u00a0화면\u00a0붙이기’\u2060를 누른 질문에만 보냅니다.' },
+    notSent: { title: '보내지 않는 것', text: '다른\u00a0자료와 라이브러리 전체는 보내지 않습니다. 동영상\u00a0화면은 ‘지금\u00a0화면\u00a0붙이기’\u2060를 누른 질문에만 보냅니다.' },
     tools: { title: '에이전트의 도구', text: '파일·셸·웹 도구를 끄고, Learn이 허락한 이 자료만 읽게 합니다.' },
     config: { title: 'Learn 전용 설정', text: consentConfigText(SPIKE_FACTS) },
     login: { title: '로그인', text: '로그인 정보는 에이전트 프로그램이 직접 다룹니다. Learn은 이를 보거나 저장하지 않습니다.' },
@@ -102,9 +102,9 @@ export const tutor = {
     noText: '이\u00a0자료에 대해 물어보세요. 튜터는 일반\u00a0지식으로 답하고, 답의 쪽은 확인되지 않습니다.',
     unread: '이\u00a0자료에 대해 물어보세요. 본문에서 구간을 선택하면 질문에 붙지만, 답의 쪽은 확인되지 않습니다.',
     /** A video or an audio (M8b spec 14): with subtitles the answer's times are checked; without, the tutor answers from what it knows. */
-    video: '이\u00a0동영상에 대해 물어보세요. 지금 화면을 붙여 물을 수 있고, 답에는 근거가 된 대본의 시간이 함께 표시됩니다.',
+    video: '이\u00a0동영상에 대해 물어보세요. 지금\u00a0화면을 붙여 물을 수 있고, 답에는 근거가 된 대본의 시간이 함께 표시됩니다.',
     audio: '이\u00a0오디오에 대해 물어보세요. 답에는 근거가 된 대본의 시간이 함께 표시됩니다.',
-    videoNoSubtitles: '이\u00a0동영상에 대해 물어보세요. 자막이 없어 튜터는 일반\u00a0지식과 붙인 화면으로 답하고, 답의 시간은 확인되지 않습니다.',
+    videoNoSubtitles: '이\u00a0동영상에 대해 물어보세요. 자막이 없어 튜터는 일반\u00a0지식과 붙인\u00a0화면으로 답하고, 답의 시간은 확인되지 않습니다.',
     audioNoSubtitles: '이\u00a0오디오에 대해 물어보세요. 자막이 없어 튜터는 일반\u00a0지식으로 답하고, 답의 시간은 확인되지 않습니다.',
   },
   /** The line over the session when a video or an audio has no subtitles (spec 10.1, 14); asking is not held back. */

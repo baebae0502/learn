@@ -591,8 +591,8 @@
     font-weight: var(--weight-regular);
   }
   /* Its revision is gone: dimmed, nothing to press. */
-  .cite.is-disabled {
-    opacity: 0.45;
+  .cite.is-disabled .cite-label {
+    opacity: 0.45; /* the label only: a ring on the chip keeps its full strength (design-spec 6) */
   }
   /* Not verified: the tutor pointed at a page Learn's tools did not return in this turn. */
   .tutor-msg :is(.bubble, .body) .cite.is-unverified {

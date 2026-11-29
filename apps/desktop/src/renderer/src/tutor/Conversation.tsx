@@ -2,12 +2,13 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { flushSync } from 'react-dom';
 import { ArrowDown, CircleAlert } from 'lucide-react';
 import type { MessageView } from '@learn/domain';
+import { useCommands } from '../commands/CommandProvider';
 import { useItem, useItemDetail } from '../data/queries';
 import { useLearnEvent } from '../events';
 import { t } from '../strings';
 import { Button } from '../ui/Button';
 import { useReader } from '../viewers/pdf/readerStore';
-import { patchTranscript } from '../viewers/video/videoStore';
+import { chipJump } from '../viewers/video/timeJump';
 import { useReaderScope } from '../viewers/readerScope';
 import { TutorBubble, UserBubble, type CiteTarget } from './Bubble';
 import { materialOf } from './Bubble';
@@ -91,6 +92,7 @@ export function Conversation({ conversationId, visible }: { conversationId: stri
   // Until pdf.js has the document, the body index's page count (a whole index read every page); 0 while neither is known.
   const pageCount = knownPageCount(useReader((s) => s.pdf?.pagesCount ?? 0), useItemDetail(scope.id).data?.text);
   // The ringed chip's key alone: the chip's other changes (its page shown) and the reader's page do not draw the column again.
+  const { env } = useCommands();
   const kind = useItemKind();
   const durationMs = useDurationMs();
   const ringed = useTutorTab((s) => ringedChip(s.currentCite, revisionId));
@@ -101,11 +103,9 @@ export function Conversation({ conversationId, visible }: { conversationId: stri
       revisionId,
       pageCount,
       durationMs,
-      goTime: (startMs) => {
-        // The sentence's start (K28): the playback state stays, and the transcript follows the playhead again, as a search hit's open does.
-        scope.video.getState().handle?.seekTo(startMs);
-        patchTranscript(scope.video, { follow: true });
-      },
+      // The sentence's start (K28), the way a 본문 일치 row goes (openAt): a chip pressed before the player is ready waits for it, the tab
+      // of the item is shown, and a reader of another revision drops it. The playback state stays; the transcript follows again.
+      goTime: (startMs, revision) => env.openAt(scope.id, chipJump(startMs, revision)),
       go: (pageIndex, key, revision) => {
         setCurrentCite({ key, pageIndex, revisionId: revision, shown: false });
         const handle = scope.reader.getState().handle;
@@ -114,7 +114,7 @@ export function Conversation({ conversationId, visible }: { conversationId: stri
       },
       current: ringed,
     }),
-    [kind, revisionId, pageCount, durationMs, scope, setCurrentCite, ringed],
+    [kind, revisionId, pageCount, durationMs, scope, setCurrentCite, ringed, env],
   );
   const streaming = live !== null || (thread?.messages.some((m) => m.role === 'tutor' && m.status === 'streaming') ?? false);
 
@@ -127,6 +127,9 @@ export function Conversation({ conversationId, visible }: { conversationId: stri
   const lastHeight = useRef(0);
   const streamingRef = useRef(streaming);
   streamingRef.current = streaming;
+  // The answer ended: what its end adds (the foot, a notice, the sources) is part of it, so the bottom is kept for the two frames it takes.
+  const endSettling = useRef(false);
+  const wasStreaming = useRef(streaming);
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
   const [latest, setLatest] = useState(false);
@@ -190,7 +193,9 @@ export function Conversation({ conversationId, visible }: { conversationId: stri
       const grew = el.scrollHeight > lastHeight.current;
       lastHeight.current = el.scrollHeight;
       following.current = nextFollow(following.current, 'append');
-      if (following.current) toBottom();
+      // Only while an answer arrives (and for the frames its end settles in): a list the user opens grows the column too, and keeping the
+      // bottom then would push the list and its toggle out of view.
+      if (following.current && (streamingRef.current || endSettling.current)) toBottom();
       // What the answer wrote below, not a list opened above, is unread.
       else if (grew && streamingRef.current) unread.current = true;
       // Not flushed: the observer runs after layout and before paint, and a commit forced inside it resizes what it watches (the
@@ -227,6 +232,14 @@ export function Conversation({ conversationId, visible }: { conversationId: stri
     settle();
   }, [visible, toBottom, settle]);
   useEffect(settle, [streaming, settle]);
+  useLayoutEffect(() => {
+    if (wasStreaming.current && !streaming) {
+      endSettling.current = true;
+      if (following.current && visibleRef.current) toBottom();
+      requestAnimationFrame(() => requestAnimationFrame(() => void (endSettling.current = false)));
+    }
+    wasStreaming.current = streaming;
+  }, [streaming, toBottom]);
   // The name's row takes its height from the top of the log: the log scrolls by that much too, so the text in view stays where it was.
   useLayoutEffect(() => {
     const el = logRef.current;

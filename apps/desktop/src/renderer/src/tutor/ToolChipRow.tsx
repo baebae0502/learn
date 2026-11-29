@@ -1,4 +1,4 @@
-import { BookOpenText, CircleAlert, ListTree, Locate, ShieldX, TextSelect, type LucideIcon } from 'lucide-react';
+import { BookOpenText, CircleAlert, ListTree, MapPin, ShieldX, TextSelect, type LucideIcon } from 'lucide-react';
 import { Focusable } from 'react-aria-components';
 import { formatClock, type ToolChip } from '@learn/domain';
 import { t } from '../strings';
@@ -15,7 +15,7 @@ function describe(v: ChipView, durationMs: number | null): { label: string; tip:
     case 'selection':
       return { label: tools.selection, tip: tools.selectionTip, icon: TextSelect };
     case 'position':
-      return { label: tools.position, tip: durationMs === null ? tools.positionTip : tools.positionTimeTip, icon: Locate };
+      return { label: tools.position, tip: durationMs === null ? tools.positionTip : tools.positionTimeTip, icon: MapPin };
     case 'outline':
       return { label: tools.outline, tip: durationMs === null ? tools.outlineTip : tools.outlineTimeTip, icon: ListTree };
     case 'transcript': {

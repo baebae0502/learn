@@ -10,7 +10,7 @@ import { usePosition } from '../usePosition';
 import { useVideoStage } from '../../shell/videoStage';
 import { AudioStage } from './AudioStage';
 import { SubtitleOverlay } from './SubtitleOverlay';
-import { jumpSearch, jumpTrack } from './timeJump';
+import { chipStep, jumpSearch, jumpTrack } from './timeJump';
 import { useCues, useTracksRead } from './useSubtitles';
 import { useStageToasts } from './useStageToasts';
 import { useSubtitleState } from './useSubtitleState';
@@ -113,10 +113,21 @@ export function VideoReader({ item }: { item: LibraryItem }) {
   const jump = useReader((s) => (s.pendingJump?.kind === 'time' ? s.pendingJump : null));
   const { tracks: listed, failed: listFailed } = useTracksRead(item.id);
   const shownTracks = useVideo((s) => s.tracks);
+  const handle = useVideo((s) => s.handle);
   useEffect(() => {
     if (!jump) return;
     const reader = scope.reader.getState();
     if (!keepsPendingJump(error ? 'failed' : 'ready', false)) {
+      reader.setPendingJump(null);
+      return;
+    }
+    if (jump.from !== undefined) {
+      const step = chipStep(jump.from, item.revisionId, placed && handle !== null);
+      if (step === 'wait') return;
+      if (step === 'go') {
+        handle!.seekTo(jump.startMs);
+        patchTranscript(store, { follow: true });
+      }
       reader.setPendingJump(null);
       return;
     }
@@ -136,7 +147,7 @@ export function VideoReader({ item }: { item: LibraryItem }) {
     const found = want !== null && cues ? jumpSearch(cues, jump.query, jump.startMs) : { query: jump.query, hits: [], hit: -1 };
     patchTranscript(store, { query: found.query, hits: found.hits, hit: found.hit, arrived: false, wrapped: false, follow: true, cursor: -1 });
     reader.setPendingJump(null);
-  }, [jump, placed, listed, shownTracks, trackId, cues, error, scope, store]);
+  }, [jump, placed, handle, item.revisionId, listed, shownTracks, trackId, cues, error, scope, store]);
 
   // Metadata can arrive before the saved position does (or the other way round).
   useEffect(() => {

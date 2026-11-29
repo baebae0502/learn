@@ -62,6 +62,8 @@ export function AudioStage({ item, tracks, stageRef, hintId, cues, final, onPres
     el.style.setProperty('--line-size', `${layout.lineSizePx}px`);
     const last = el.lastElementChild;
     if (!last || box.clientHeight === 0) return;
+    // A stage left scrolled by the previous sentence would put the measured rectangles above the bottom margin they are compared with.
+    box.scrollTop = 0;
     const limit = box.getBoundingClientRect().bottom - BOTTOM_MARGIN_PX;
     for (let size = Math.floor(layout.lineSizePx); last.getBoundingClientRect().bottom > limit && size > LINE_MIN_PX; ) {
       size = Math.max(LINE_MIN_PX, size - 1);

@@ -11,7 +11,7 @@ import { useVideoStage } from '../../shell/videoStage';
 import { AudioStage } from './AudioStage';
 import { SubtitleOverlay } from './SubtitleOverlay';
 import { jumpSearch, jumpTrack } from './timeJump';
-import { useCues, useTracks } from './useSubtitles';
+import { useCues, useTracksRead } from './useSubtitles';
 import { useStageToasts } from './useStageToasts';
 import { useSubtitleState } from './useSubtitleState';
 import { frameDurationMs } from './frameStep';
@@ -111,7 +111,7 @@ export function VideoReader({ item }: { item: LibraryItem }) {
   // the sentence's start (paused: the row never starts playback), and the transcript search holds the query with that sentence marked,
   // following on. A reader that cannot show its file drops the row, as the PDF reader does.
   const jump = useReader((s) => (s.pendingJump?.kind === 'time' ? s.pendingJump : null));
-  const listed = useTracks(item.id);
+  const { tracks: listed, failed: listFailed } = useTracksRead(item.id);
   const shownTracks = useVideo((s) => s.tracks);
   useEffect(() => {
     if (!jump) return;
@@ -347,7 +347,7 @@ export function VideoReader({ item }: { item: LibraryItem }) {
       {audio ? (
         <>
           <audio ref={setRef} data-testid="audio" crossOrigin="anonymous" {...mediaProps} />
-          <AudioStage item={item} tracks={listed} stageRef={stageRef} hintId={hintId} cues={cues} final={final} onPress={press} notice={notice} />
+          <AudioStage item={item} tracks={listed ?? (listFailed ? [] : undefined)} stageRef={stageRef} hintId={hintId} cues={cues} final={final} onPress={press} notice={notice} />
         </>
       ) : (
         <div

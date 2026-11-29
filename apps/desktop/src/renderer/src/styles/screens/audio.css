@@ -9,6 +9,7 @@
     place-items: safe center;
     overflow-y: auto; /* a sentence too long even at the floor is scrolled to, never cut (spec 5.2) */
     overflow-x: hidden;
+    padding-block: var(--space-24); /* the scrolled end keeps the margin the step-down measures against */
     background: var(--bg-content);
     cursor: default;
   }

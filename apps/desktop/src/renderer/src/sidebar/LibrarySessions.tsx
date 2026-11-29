@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import type { ItemType, RecentSessions, SessionSummary } from '@learn/domain';
+import type { RecentSessions, SessionSummary } from '@learn/domain';
 import { api, unwrap } from '../api';
 import { useCommands } from '../commands/CommandProvider';
 import { isCommandEnabled } from '../commands/registry';
@@ -11,10 +11,8 @@ import { SessionTree, type SessionGroupView } from '../tutor/sessions/SessionRow
 export const useRecentSessions = () => useQuery({ queryKey: keys.sessionsRecent, queryFn: () => unwrap(api().sessions.recent()) });
 
 /** The section's groups: one an item, its line a label, its sessions under it. */
-export const recentGroups = (recent: RecentSessions | undefined, typeOf: ReadonlyMap<string, ItemType> = new Map()): SessionGroupView[] =>
-  (recent?.groups ?? [])
-    .filter((g) => g.sessions.length > 0)
-    .map((g) => ({ key: g.item.id, label: g.item.title, item: true as const, ...(typeOf.has(g.item.id) ? { type: typeOf.get(g.item.id)! } : {}), sessions: g.sessions }));
+export const recentGroups = (recent: RecentSessions | undefined): SessionGroupView[] =>
+  (recent?.groups ?? []).filter((g) => g.sessions.length > 0).map((g) => ({ key: g.item.id, label: g.item.title, item: true as const, type: g.item.type, sessions: g.sessions }));
 
 /**
  * The library sidebar's 세션 section (T1a spec 8.9; the approved mockup's place, under the collections): the five items talked about

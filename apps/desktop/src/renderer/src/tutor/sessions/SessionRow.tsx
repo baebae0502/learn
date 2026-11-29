@@ -66,7 +66,7 @@ export interface SessionGroupView {
   key: string;
   label: string;
   item?: true;
-  /** The item's kind, for the glyph of its line (a group with no known kind reads as a PDF). */
+  /** The item's kind, for the glyph of its line (the sessions of one item, grouped by date, have no item line). */
   type?: ItemType;
   sessions: readonly SessionSummary[];
 }

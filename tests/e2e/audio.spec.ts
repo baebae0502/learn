@@ -406,6 +406,18 @@ test('the audio in the library: the audio-lines glyph and 오디오 in its row, 
     await expect(head.locator('svg.lucide-audio-lines')).toHaveCount(1);
     // The length came from the file as an audio (never a video element): the probe's kind says which.
     expect(await page.evaluate(() => (window as unknown as { __learnProbes: Array<{ kind: string }> }).__learnProbes.map((p) => p.kind))).toEqual(['audio']);
+    // Spec 3.5: the same length is a read-only row of 정보, before 추가일.
+    const duration = page.locator('[data-testid="info-row"][data-field="duration"]');
+    await expect(duration).toContainText('길이');
+    await expect(duration).toContainText('1:00');
+    await expect(page.getByTestId('info-section').locator('[data-testid="info-row"]').first()).toHaveAttribute('data-field', 'duration');
+    // A video's panel has it too (M8a's gap), and a PDF's does not.
+    await selectRows(page, ['sample-h264-aac']);
+    await expect(duration).toContainText('0:');
+    await selectRows(page, ['sample']);
+    await expect(page.getByTestId('inspector-head').locator('h2')).toHaveText('sample');
+    await expect(duration).toHaveCount(0);
+    await selectRows(page, [audio.title]);
     const subtitles = page.locator('[data-testid="file-row"][data-field="subtitles"]');
     await expect(subtitles).toContainText('자막');
     await expect(subtitles).toContainText('한국어');

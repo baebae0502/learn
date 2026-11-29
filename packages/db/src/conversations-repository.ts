@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import {
   ERROR_CODES, FRAME_LIMITS, LearnError, STOP_REASONS, SUBTITLE_LIMITS, TOOL_OUTCOMES, TUTOR_LIMITS, TUTOR_TOOLS, agentIdSchema, newId, pdfSpanAnchor, sentScopeSchema,
-  type AgentId, type CueSpan, type ErrorCode, type MessageStatus, type MessageView, type PdfSpanAnchor, type PurgeVariant, type RecentSessions, type SentScope,
+  type AgentId, type CueSpan, type ErrorCode, type ItemType, type MessageStatus, type MessageView, type PdfSpanAnchor, type PurgeVariant, type RecentSessions, type SentScope,
   type SessionSummary, type SessionThread, type SourceChip, type StopReason, type TimeMedia, type ToolChip, type ToolOutcome, type TutorTool,
 } from '@learn/domain';
 import { AnchorsRepository, pageAnchorIn, timeAnchorIn } from './anchors-repository';
@@ -417,9 +417,9 @@ export class ConversationsRepository {
   }
 
   recent(items = 5, perItem = 3): RecentSessions {
-    const itemRows = this.db.prepare(`SELECT i.id, i.title FROM items i JOIN
+    const itemRows = this.db.prepare(`SELECT i.id, i.title, i.type FROM items i JOIN
         (SELECT c.item_id, MAX(c.updated_at) AS last FROM conversations c WHERE ${VISIBLE} GROUP BY c.item_id) l ON l.item_id = i.id
-      ORDER BY l.last DESC, i.rowid DESC LIMIT ?`).all(items) as Array<{ id: string; title: string }>;
+      ORDER BY l.last DESC, i.rowid DESC LIMIT ?`).all(items) as Array<{ id: string; title: string; type: ItemType }>;
     const sessions = this.db.prepare(`${SUMMARY} WHERE c.item_id = ? AND c.deleted_at IS NULL ORDER BY c.updated_at DESC, c.rowid DESC LIMIT ?`);
     return { groups: itemRows.map((item) => ({ item, sessions: (sessions.all(item.id, perItem) as SummaryRow[]).map(toSummary) })) };
   }

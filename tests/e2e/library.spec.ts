@@ -61,7 +61,25 @@ test('import, duplicate prompt, failure toast, missing linked file and relink', 
   await expect(s.page.getByTestId('import-failures')).toContainText('notes.txt');
   await expect(s.page.getByTestId('import-failures')).toContainText('지원하지 않는 형식');
   // The kinds the library takes, audio among them (M8b spec 3.2): the formats of each, one kind to a clause.
-  await expect(s.page.getByTestId('import-failures')).toContainText(/오디오\(MP3\s·\sM4A\s·\sAAC\s·\sWAV\s·\sOGG\s·\sFLAC\)/);
+  await expect(s.page.getByTestId('import-failures')).toContainText(/오디오\u2060\(MP3\s·\sM4A\s·\sAAC\s·\sWAV\s·\sOGG\s·\sFLAC\)/);
+  // Each kind name stays on the line of its "(" (U+2060): no line of the hint starts with "(".
+  const splits = await s.page.getByTestId('import-failures').evaluate((root) => {
+    const found: string[] = [];
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
+      for (let i = n.data.indexOf('\u2060('); i >= 0; i = n.data.indexOf('\u2060(', i + 1)) {
+        const top = (at: number) => {
+          const r = document.createRange();
+          r.setStart(n, at);
+          r.setEnd(n, at + 1);
+          return Math.round(r.getClientRects()[0]!.top);
+        };
+        found.push(top(i - 1) === top(i + 1) ? 'same' : `split at ${n.data.slice(Math.max(0, i - 3), i + 4)}`);
+      }
+    }
+    return found;
+  });
+  expect(splits).toEqual(['same', 'same', 'same']);
   await s.page.getByTestId('import-failures').getByTestId('toast-close').click();
   await expect(s.page.getByTestId('import-failures')).toHaveCount(0);
 

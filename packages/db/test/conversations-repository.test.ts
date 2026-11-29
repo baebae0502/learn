@@ -265,6 +265,15 @@ describe('ConversationsRepository', () => {
     expect(repo.recent().groups).toHaveLength(1);
   });
 
+  it('recent() names each item\'s kind, so the sidebar draws its glyph with the first answer', () => {
+    const db = freshDb(); const repo = new ConversationsRepository(db);
+    const audio = seedItem(db, { type: 'audio', title: '녹음' });
+    const pdf = seedItem(db, { title: '문서' });
+    begin(repo, pdf, { now: at(10) });
+    begin(repo, audio, { now: at(20), openedAt: { kind: 'time', ms: 0 } });
+    expect(repo.recent().groups.map((g) => [g.item.title, g.item.type])).toEqual([['녹음', 'audio'], ['문서', 'pdf']]);
+  });
+
   it('a rename is no talk: the session keeps its last turn\'s time and its place in the lists', () => {
     const db = freshDb(); const s = seedItem(db); const repo = new ConversationsRepository(db);
     const older = begin(repo, s, { now: at(10) });
@@ -363,7 +372,7 @@ describe('ConversationsRepository', () => {
     expect(groups.map((g) => g.item.id)).toEqual([5, 4, 3, 2, 1].map((i) => items[i]!.itemId));
     expect(groups[0]!.sessions.map((x) => x.id)).toEqual([...ids[5]!].reverse().slice(0, 3));
     expect(groups.every((g) => g.sessions.length === 3)).toBe(true);
-    expect(groups[0]!.item).toEqual({ id: items[5]!.itemId, title: expect.any(String) });
+    expect(groups[0]!.item).toEqual({ id: items[5]!.itemId, title: expect.any(String), type: 'pdf' });
   });
 });
 

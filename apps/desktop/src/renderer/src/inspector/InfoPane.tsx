@@ -22,6 +22,7 @@ import { BodyMatchesSection } from './BodyMatchesSection';
 import { CollectionsSection } from './CollectionsSection';
 import { FileSection } from './FileSection';
 import { InfoHead } from './InfoHead';
+import { useFileFacts } from './useFileFacts';
 import { InfoSection } from './InfoSection';
 import { ReadingSection } from './ReadingSection';
 import { TagsSection } from './TagsSection';
@@ -152,6 +153,7 @@ function MultiSelection({ items }: { items: readonly LibraryItem[] }) {
  */
 export function ItemInfo({ item, probe = true, preview = true, matches = true, trashedAt, before, inReader = false }: { item: LibraryItem; probe?: boolean; preview?: boolean; matches?: boolean; trashedAt?: string; before?: ReactNode; inReader?: boolean }) {
   const detail = useItemDetail(item.id);
+  const facts = useFileFacts(item, probe);
   const ids = useMemo(() => [item.id], [item.id]);
   const loading = useShownAfter(detail.isPending, LOADING_DELAY_MS);
   useEffect(() => {
@@ -160,12 +162,12 @@ export function ItemInfo({ item, probe = true, preview = true, matches = true, t
   return (
     <div className="inspector-scroll" data-testid="inspector-item" data-item-id={item.id}>
       {before}
-      <InfoHead item={item} probe={probe} preview={preview} trashedAt={trashedAt} inReader={inReader} />
+      <InfoHead item={item} facts={facts} preview={preview} trashedAt={trashedAt} inReader={inReader} />
       {detail.data ? (
         <>
           {matches && !inReader && trashedAt === undefined && <BodyMatchesSection item={item} text={detail.data.text} />}
           {!inReader && trashedAt === undefined && <ReadingSection itemId={item.id} />}
-          <InfoSection item={item} detail={detail.data} readOnly={trashedAt !== undefined} />
+          <InfoSection item={item} detail={detail.data} durationMs={facts.durationMs} readOnly={trashedAt !== undefined} />
           <TagsSection ids={ids} readOnly={trashedAt !== undefined} />
           <CollectionsSection ids={ids} />
           <FileSection detail={detail.data} trashed={trashedAt !== undefined} missing={item.availability === 'missing'} />

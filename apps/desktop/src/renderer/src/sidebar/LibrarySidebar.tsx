@@ -27,7 +27,7 @@ export function LibrarySidebar({ onFilesDrop }: { onFilesDrop: FilesDropHandler 
   const { dragAndDropHooks } = useSidebarDnd(onFilesDrop);
   // The tutor's sessions, a section of their own under the collections (T1a spec 8.9): none, no section.
   const recent = useRecentSessions().data;
-  const sessions = useMemo(() => recentGroups(recent, new Map(items.map((i) => [i.id, i.type]))), [recent, items]);
+  const sessions = useMemo(() => recentGroups(recent), [recent]);
   return (
     <SidebarTree
       model={model}

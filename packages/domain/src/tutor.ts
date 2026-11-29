@@ -3,6 +3,7 @@ import { agentIdSchema, type AgentId } from './agents';
 import { pdfPageAnchor, pdfSpanAnchor, type PdfPageAnchor } from './anchors';
 import { PDF_TEXT_EXTRACTOR } from './body-search';
 import type { ErrorCode } from './errors';
+import type { ItemType } from './library';
 import { SUBTITLE_PARSER } from './subtitles';
 
 /** A day or more is not a recording's time. */
@@ -63,7 +64,7 @@ export interface MessageView {
 }
 export interface SessionSummary { id: string; itemId: string; title: string; renamed: boolean; agent: AgentId; mixedAgents: boolean; createdAt: string; updatedAt: string }
 export interface SessionThread { session: SessionSummary; item: { id: string; title: string }; messages: MessageView[] }
-export interface RecentSessions { groups: Array<{ item: { id: string; title: string }; sessions: SessionSummary[] }> }
+export interface RecentSessions { groups: Array<{ item: { id: string; title: string; type: ItemType }; sessions: SessionSummary[] }> }
 export type TutorTurnEvent = { conversationId: string; messageId: string } & (
   | { kind: 'text'; append: string }
   | { kind: 'tool'; chip: ToolChip; running: boolean }

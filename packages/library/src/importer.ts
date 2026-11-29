@@ -102,7 +102,7 @@ export class Importer {
     const st = await fs.stat(src);
     if (!st.isFile()) throw new LearnError('UNSUPPORTED_TYPE', '일반 파일만 가져올\u00a0수 있습니다.');
     const kind = await sniffFile(src);
-    if (!kind) throw new LearnError('UNSUPPORTED_TYPE', `지원하지 않는 형식입니다. 지금은 PDF, 동영상(${VIDEO_FORMATS}), 오디오(${AUDIO_FORMATS}), 이미지(${IMAGE_FORMATS})를 가져올\u00a0수 있습니다.`);
+    if (!kind) throw new LearnError('UNSUPPORTED_TYPE', `지원하지 않는 형식입니다. 지금은 PDF, 동영상\u2060(${VIDEO_FORMATS}), 오디오\u2060(${AUDIO_FORMATS}), 이미지\u2060(${IMAGE_FORMATS})를 가져올\u00a0수 있습니다.`);
     const sha256 = await sha256File(src, { signal: opts.signal, onBytes: opts.onBytes });
     // First checkpoint: nothing has been written yet.
     opts.signal?.throwIfAborted();

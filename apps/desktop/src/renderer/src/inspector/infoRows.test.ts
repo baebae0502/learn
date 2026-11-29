@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { formatDate } from '../format';
 import { hasInfo, infoRows, partialDate, showsInfoHint } from './infoRows';
 
-const times = { createdAt: '2026-10-20T11:40:00.000Z', updatedAt: '2026-10-21T00:30:00.000Z' };
+const times = { createdAt: '2026-10-20T11:40:00.000Z', updatedAt: '2026-10-21T00:30:00.000Z', type: 'pdf' as const };
 const now = new Date(2026, 9, 23, 12, 0);
 
 describe('정보 rows (spec §5.3)', () => {
@@ -42,5 +42,22 @@ describe('the empty-info hint (critique C-3)', () => {
     expect(showsInfoHint({ creators: [] }, false)).toBe(true);
     expect(showsInfoHint({ creators: [] }, true)).toBe(false);
     expect(showsInfoHint({ creators: [{ name: 'A' }] } as never, false)).toBe(false);
+  });
+});
+
+describe('길이 (M8b spec 3.5)', () => {
+  const meta = { creators: [{ name: '윤재하', role: 'lecturer' as const }], date: '2025', language: '한국어' };
+  it('is a read-only row after the date and before the language, for a video and an audio alike', () => {
+    for (const type of ['video', 'audio'] as const) {
+      const rows = infoRows(meta, { ...times, type }, now, 3_130_000);
+      expect(rows.map((r) => r.field), type).toEqual(['creators', 'date', 'duration', 'language', 'createdAt', 'updatedAt']);
+      expect(rows.find((r) => r.field === 'duration'), type).toMatchObject({ label: '길이', value: '52:10', kind: 'length' });
+    }
+    expect(infoRows({ creators: [] }, { ...times, type: 'audio' }, now, 3_723_000).map((r) => [r.field, r.value]).slice(0, 1)).toEqual([['duration', '1:02:03']]);
+  });
+  it('is not there for an item with no known length, or for a PDF or an image', () => {
+    expect(infoRows(meta, { ...times, type: 'audio' }, now).map((r) => r.field)).not.toContain('duration');
+    expect(infoRows(meta, { ...times, type: 'video' }, now, undefined).map((r) => r.field)).not.toContain('duration');
+    for (const type of ['pdf', 'image'] as const) expect(infoRows(meta, { ...times, type }, now, 60_000).map((r) => r.field), type).not.toContain('duration');
   });
 });

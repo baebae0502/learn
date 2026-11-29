@@ -561,6 +561,24 @@ describe('ConversationsRepository: time records', () => {
     expect(count(db, `SELECT COUNT(*) FROM anchors WHERE kind = 'audio' AND json_extract(locator_json, '$.startMs') = 1100400`)).toBe(1);
   });
 
+  it('a resend takes the failed answer\'s time anchors with it, and keeps the one an earlier answer still cites and the session\'s opening', () => {
+    const db = freshDb(); const s = seedItem(db, { type: 'audio' }); const repo = new ConversationsRepository(db);
+    const cite = (atMs: number, startMs: number, endMs: number, label: string) => ({ kind: 'time' as const, atMs, startMs, endMs, label });
+    const first = begin(repo, s, { openedAt: { kind: 'time', ms: 0 } });
+    repo.finishTurn(first.tutorMessageId, { ...FINISH, revisionId: s.revisionId, anchorKind: 'audio', verified: [cite(1_000, 1_000, 1_900, '0:01')] }, NOW);
+    const second = begin(repo, s, { conversationId: first.conversationId });
+    // Failed during its answer: the cites it had verified are stored with it (the partial answer shows them).
+    repo.finishTurn(second.tutorMessageId, { status: 'failed', text: '부분 [[t0:01]] [[t0:05]]', stopReason: null, errorCode: 'AGENT_EXITED', revisionId: s.revisionId, anchorKind: 'audio',
+      verified: [cite(1_000, 1_000, 1_900, '0:01'), cite(5_000, 5_000, 5_900, '0:05')] }, NOW);
+    const spans = () => db.prepare(`SELECT json_extract(locator_json, '$.startMs') FROM anchors WHERE kind = 'audio' AND precision = 'span' ORDER BY 1`).pluck().all();
+    // Positive control: the failed answer's own anchor is there before the resend.
+    expect(spans()).toEqual([0, 1_000, 5_000]);
+    const r = repo.retryTurn(second.tutorMessageId, 'fake', NOW);
+    expect(spans()).toEqual([0, 1_000]);
+    expect(repo.thread(first.conversationId).messages[1]!.sources).toMatchObject([{ atMs: 1_000 }]);
+    expect(repo.message(r.tutorMessageId)).toMatchObject({ status: 'streaming' });
+  });
+
   it('refuses a time source without its media kind, a second cite of one second and a mix of the kinds being written wrong', () => {
     const db = freshDb(); const s = seedItem(db, { type: 'audio' }); const repo = new ConversationsRepository(db);
     const t = begin(repo, s, { openedAt: { kind: 'time', ms: 0 } });

@@ -238,7 +238,11 @@ export class ConversationsRepository {
       if (!owner || owner.deleted_at !== null || owner.item_deleted !== null) throw new LearnError('VALIDATION_FAILED', '이 자료의 세션이 아닙니다.');
       const user = this.db.prepare(`SELECT id FROM messages WHERE conversation_id = ? AND seq = ? AND role = 'user'`).pluck().get(row.conversation_id, row.seq - 1) as string | undefined;
       if (user === undefined) throw new LearnError('NOT_FOUND', '질문을 찾을 수 없습니다.');
+      // A failure during the answer stored the times it had verified; their anchors are its own unless another row still points at one.
+      const spans = this.db.prepare(`SELECT s.anchor_id FROM message_sources s JOIN anchors a ON a.id = s.anchor_id
+                                     WHERE s.message_id = ? AND s.role = 'cited' AND a.precision = 'span'`).pluck().all(id) as string[];
       this.db.prepare('DELETE FROM messages WHERE id = ?').run(id);
+      this.sweepAnchors(spans);
       const tutorMessageId = newId();
       this.db.prepare(`INSERT INTO messages (id, conversation_id, seq, role, kind, text, status, agent, created_at) VALUES (?, ?, ?, 'tutor', 'answer', '', 'streaming', ?, ?)`)
         .run(tutorMessageId, row.conversation_id, row.seq, a, at);

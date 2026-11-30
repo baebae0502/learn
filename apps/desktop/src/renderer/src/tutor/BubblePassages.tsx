@@ -25,6 +25,12 @@ const sourceOf = (p: PassageView): SourceChip => ({
 const frameState = (s: SourceChip, target: CiteTarget): CiteState =>
   s.anchorId !== null && s.atMs !== null && s.revisionId === target.revisionId ? { kind: 'go', onPress: () => target.goTime(s.atMs!, s.revisionId) } : { kind: 'lost' };
 
+/** A region's box inside 160 × 120: the picture's own shape (the stored size, swapped by nothing — it is the drawn picture's), so the rounding lands on the picture and no bars show. */
+export function regionBox(image: { width: number; height: number } | null): { width: number; height: number } {
+  if (image === null || image.width <= 0 || image.height <= 0) return { width: 160, height: 120 };
+  return { width: Math.round(Math.min(160, (120 * image.width) / image.height)), height: Math.round(Math.min(120, (160 * image.height) / image.width)) };
+}
+
 /**
  * A picture a question carried (spec 3.11): a screen's at most 160 × 90 on the stage's colour, a region's 160 × 120 on the content's,
  * contained. While this window's turn for it is sent its chip's address is drawn, else the stored one, read by the passage's number. A
@@ -33,7 +39,7 @@ const frameState = (s: SourceChip, target: CiteTarget): CiteState =>
 function PassagePicture({ messageId, p, name, onPress }: { messageId: string; p: PassageView; name: string; onPress: (() => void) | undefined }) {
   const url = useMessageImage(messageId, true, p.ordinal);
   return (
-    <div className={p.kind === 'frame' ? 'bp-image is-frame' : 'bp-image'} role="img" aria-label={name} data-testid={p.kind === 'frame' ? 'bubble-frame' : 'bubble-region'} data-loaded={url === null ? undefined : ''} onClick={onPress}>
+    <div className={p.kind === 'frame' ? 'bp-image is-frame' : 'bp-image'} role="img" aria-label={name} data-testid={p.kind === 'frame' ? 'bubble-frame' : 'bubble-region'} data-loaded={url === null ? undefined : ''} onClick={onPress} style={p.kind === 'region' ? regionBox(p.image) : undefined}>
       {url !== null && <img src={url} alt="" draggable={false} />}
     </div>
   );

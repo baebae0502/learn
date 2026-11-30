@@ -83,6 +83,8 @@ export async function captureRegion(o: {
 }): Promise<CapturedRegion> {
   const { doc, rect, rotation } = o;
   const { x0, y0, x1, y1 } = rect;
+  // A rectangle with no area (or not a number) is no region: nothing is drawn.
+  if (![x0, y0, x1, y1].every(Number.isFinite) || x1 <= x0 || y1 <= y0) throw new Error('the region has no area');
   const anchor = pdfRegionAnchor.parse({ kind: 'pdf', revisionId: o.revisionId, precision: 'region', pageIndex: rect.pageIndex, quads: [[x0, y1, x1, y1, x0, y0, x1, y0]], coordinateSpace: 'pdf-user-space' });
   const { width, height, scale } = regionSize(x1 - x0, y1 - y0, rotation);
   const page = await doc.getPage(rect.pageIndex + 1);

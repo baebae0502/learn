@@ -103,6 +103,12 @@ describe('captureRegion (spec 4.3)', () => {
     const broken = fakeDoc();
     (await (broken.doc as { getPage(n: number): Promise<{ render: unknown }> }).getPage(1)).render = () => ({ promise: Promise.reject(new Error('draw')) });
     await expect(captureRegion({ doc: broken.doc, revisionId: REV, rect, rotation: 0, annotationMode: 0, makeCanvas: broken.makeCanvas })).rejects.toThrow('draw');
+    // A rectangle with no area, an inverted one and one that is not a number draw nothing (the positive control: the same call with a real rectangle works above).
+    const flat = fakeDoc();
+    for (const bad of [{ ...rect, x1: rect.x0 }, { ...rect, y1: rect.y0 }, { ...rect, x0: 400 }, { ...rect, y1: Number.NaN }]) {
+      await expect(captureRegion({ doc: flat.doc, revisionId: REV, rect: bad, rotation: 0, annotationMode: 0, makeCanvas: flat.makeCanvas }), JSON.stringify(bad)).rejects.toThrow(/no area/);
+    }
+    expect(flat.renders).toEqual([]);
     const ok = fakeDoc();
     await expect(captureRegion({ doc: ok.doc, revisionId: 'not an id', rect, rotation: 0, annotationMode: 0, makeCanvas: ok.makeCanvas })).rejects.toThrow();
   });

@@ -5,12 +5,11 @@ import { t } from '../../strings';
 import { pdfjs } from '../pdfjs';
 import { useReaderScope, useReaderShown } from '../readerScope';
 import type { RegionRect } from './captureRegion';
+import { isChoice, visibleOf } from './regionArea';
 import { useReader } from './readerStore';
 
 type Rotation = 0 | 90 | 180 | 270;
 
-/** Both sides of a dragged rectangle at least this long, in CSS pixels, or the drag is no choice (spec 4.2). */
-export const MIN_SIDE_PX = 16;
 
 interface PageBox {
   div: HTMLElement;
@@ -33,6 +32,14 @@ export function pdfRectOf(page: PageBox, a: Point, b: Point): RegionRect {
   const scale = page.viewport.width / (page.div.clientWidth || 1);
   const [p, q] = [page.viewport.convertToPdfPoint(a.x * scale, a.y * scale), page.viewport.convertToPdfPoint(b.x * scale, b.y * scale)];
   return { pageIndex: page.pageIndex, x0: Math.min(p[0]!, q[0]!), y0: Math.min(p[1]!, q[1]!), x1: Math.max(p[0]!, q[0]!), y1: Math.max(p[1]!, q[1]!) };
+}
+
+/** A wheel over the guide bar goes to the pages under it (the bar is the stage's, not the scroller's); a zoom chord goes to the scroller's own handler. */
+function forwardWheel(stage: HTMLElement | null, e: { deltaX: number; deltaY: number; ctrlKey: boolean; metaKey: boolean; clientX: number; clientY: number }): void {
+  const scroller = stage?.querySelector<HTMLElement>('.pdf-scroll');
+  if (!scroller) return;
+  if (e.ctrlKey || e.metaKey) scroller.dispatchEvent(new WheelEvent('wheel', { deltaX: e.deltaX, deltaY: e.deltaY, ctrlKey: e.ctrlKey, metaKey: e.metaKey, clientX: e.clientX, clientY: e.clientY, bubbles: true, cancelable: true }));
+  else scroller.scrollBy({ left: e.deltaX, top: e.deltaY });
 }
 
 /**
@@ -67,9 +74,17 @@ export function RegionTool({ revisionId, stage }: { revisionId: string; stage: H
     // The keys of the mode (↩, esc) reach the stage, not a button the press came from.
     if (!stage.contains(document.activeElement) || isEditing(document.activeElement as Element)) stage.focus({ preventScroll: true });
     const started = reader.getState().pdf;
+    // The reader's own choice of zoom (a number, or another preset) or a turn ends the mode. A fit that follows the stage (the tutor opening or
+    // folding, the window) keeps its preset's name and only changes the scale: that is no choice, it cancels a drag in progress and nothing else.
+    let cancelDrag = (): void => {};
     const unsubscribe = reader.subscribe((now) => {
-      if (now.pdf?.scale !== started?.scale || now.pdf?.rotation !== started?.rotation) end();
+      if (now.pdf?.zoom !== started?.zoom || now.pdf?.rotation !== started?.rotation) end();
+      else if (now.pdf?.scale !== lastScale) {
+        lastScale = now.pdf?.scale;
+        cancelDrag();
+      }
     });
+    let lastScale = started?.scale;
 
     const pageOf = (el: Element | null): PageBox | null => {
       const div = el?.closest<HTMLElement>('.page[data-page-number]') ?? null;
@@ -99,6 +114,8 @@ export function RegionTool({ revisionId, stage }: { revisionId: string; stage: H
       const el = rect.current;
       const host = layer.current;
       if (!el || !host) return;
+      // Over the guide bar while a drag runs, so the rectangle's edge is seen where it runs up under it.
+      host.style.zIndex = drag ? '21' : '';
       if (!drag) {
         el.hidden = true;
         return;
@@ -143,27 +160,32 @@ export function RegionTool({ revisionId, stage }: { revisionId: string; stage: H
       done.to = within(done.page, e.clientX, e.clientY);
       drag = null;
       draw();
-      if (Math.abs(done.to.x - done.from.x) < MIN_SIDE_PX || Math.abs(done.to.y - done.from.y) < MIN_SIDE_PX) return;
+      if (!isChoice(Math.abs(done.to.x - done.from.x), Math.abs(done.to.y - done.from.y))) return;
       void capture(pdfRectOf(done.page, done.from, done.to), done.page.viewport.rotation);
     };
     const onCancel = () => {
       drag = null;
       draw();
     };
+    cancelDrag = onCancel;
     const noClick = (e: MouseEvent) => {
       e.preventDefault();
       e.stopPropagation();
     };
-    /** ↩: the part of the page at the stage's middle that the stage shows. */
+    /**
+     * ↩: the part of the page at the stage's middle that the stage shows — below the guide bar, which floats over its top 32 px and shows nothing
+     * of the page. A page whose own top edge stands under the bar (page 1 at the top, a fitted page or slide) keeps that edge, so it is taken whole.
+     */
     const visiblePage = () => {
       const view = scroller.getBoundingClientRect();
-      const [mx, my] = [view.left + view.width / 2, view.top + view.height / 2];
+      const floor = Math.max(view.top, stage.querySelector('[data-testid="region-bar"]')?.getBoundingClientRect().bottom ?? view.top);
+      const [mx, my] = [view.left + view.width / 2, floor + (view.bottom - floor) / 2];
       const pages = (viewer._getVisiblePages() as { views: Array<{ id: number; view: { div: HTMLElement } }> }).views.flatMap((v) => {
         const page = pageOf(v.view.div);
         if (!page) return [];
         const box = boxOf(page.div);
-        const [l, r, tp, b] = [Math.max(box.left, view.left), Math.min(box.left + box.width, view.right), Math.max(box.top, view.top), Math.min(box.top + box.height, view.bottom)];
-        return r - l > 0 && b - tp > 0 ? [{ page, box, l, r, t: tp, b, area: (r - l) * (b - tp), middle: box.left <= mx && mx <= box.left + box.width && box.top <= my && my <= box.top + box.height }] : [];
+        const area = visibleOf(box, view, floor);
+        return area ? [{ page, box, ...area, area: (area.r - area.l) * (area.b - area.t), middle: box.left <= mx && mx <= box.left + box.width && box.top <= my && my <= box.top + box.height }] : [];
       });
       return pages.find((p) => p.middle) ?? pages.sort((a, b) => b.area - a.area)[0] ?? null;
     };
@@ -182,6 +204,8 @@ export function RegionTool({ revisionId, stage }: { revisionId: string; stage: H
         e.preventDefault();
         e.stopPropagation();
         if (!v) return end();
+        // A sliver at the stage's edge is no choice, as a short drag is none: ignored, and the mode stays.
+        if (!isChoice(v.r - v.l, v.b - v.t)) return;
         void capture(pdfRectOf(v.page, { x: v.l - v.box.left, y: v.t - v.box.top }, { x: v.r - v.box.left, y: v.b - v.box.top }), v.page.viewport.rotation);
       }
     };
@@ -208,7 +232,7 @@ export function RegionTool({ revisionId, stage }: { revisionId: string; stage: H
   if (!on) return null;
   return (
     <>
-      <div className="region-bar" role="status" data-testid="region-bar">
+      <div className="region-bar" role="status" data-testid="region-bar" onWheel={(e) => forwardWheel(stage, e)}>
         {t.tutor.region.bar}
       </div>
       <div ref={layer} className="region-tool" data-testid="region-tool" aria-hidden="true">

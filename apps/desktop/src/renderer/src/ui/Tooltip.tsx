@@ -34,6 +34,16 @@ const PANEL_GUTTER = 4;
  * Where a wrapping tooltip stands so it stays inside the right panel's gutters: its width, and how far from centred on `anchor` it must
  * go. The box is taken at its widest (a long reason fills it); outside a panel there is nothing to keep it in.
  */
+/**
+ * The width a tooltip that wrapped needs: its widest line of text plus its padding, when that is less than the box it was given (balanced lines
+ * leave room beside the text: a short caption in a long sentence). Null when the box already hugs its text.
+ */
+export function hugWidth(boxWidth: number, lines: readonly number[], padding: number): number | null {
+  if (lines.length < 2) return null;
+  const need = Math.ceil(Math.max(...lines) + padding) + 1;
+  return need < boxWidth - 1 ? need : null;
+}
+
 export function wrapGeometry(anchor: { left: number; width: number }, panel: { left: number; right: number } | null): { width: number; crossOffset: number } {
   if (panel === null) return { width: WRAP_MAX, crossOffset: 0 };
   const width = Math.min(WRAP_MAX, panel.right - panel.left - 2 * WRAP_GUTTER);
@@ -100,14 +110,31 @@ export function Tooltip({
   // by what it is over (the panel's left-most control, the attach button, centres a tooltip wider than its own half of the panel).
   const box = useRef<HTMLDivElement>(null);
   const [shift, setShift] = useState(0);
+  const [hug, setHug] = useState<number | null>(null);
   useEffect(() => {
     if (!shown) {
       setShift(0);
+      setHug(null);
       return;
     }
     if (wrap) return;
     const id = requestAnimationFrame(() => {
-      const tip = box.current?.getBoundingClientRect();
+      const el = box.current;
+      if (el && hug === null) {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const lines = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
+        // One width per line of text: the rectangles of a line's pieces (the name, the shortcut) are summed by their row.
+        const rows = new Map<number, number>();
+        for (const r of lines) rows.set(Math.round(r.top), (rows.get(Math.round(r.top)) ?? 0) + r.width);
+        const cs = getComputedStyle(el);
+        const next = hugWidth(el.getBoundingClientRect().width, [...rows.values()], parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight));
+        if (next !== null) {
+          setHug(next);
+          return;
+        }
+      }
+      const tip = el?.getBoundingClientRect();
       const panel = document.querySelector('[data-pane="inspector"]')?.getBoundingClientRect();
       if (!tip || !panel || tip.width === 0) return;
       const centre = tip.left + tip.width / 2;
@@ -116,7 +143,7 @@ export function Tooltip({
       if (Math.abs(need) >= 1) setShift((v) => v + need);
     });
     return () => cancelAnimationFrame(id);
-  }, [shown, wrap, shift]);
+  }, [shown, wrap, shift, hug]);
   let geometry: { width: number; crossOffset: number } | null = null;
   const anchor = anchorRef?.current ?? null;
   if (wrap && shown && anchor !== null) {
@@ -138,7 +165,7 @@ export function Tooltip({
           placement={placement}
           offset={6}
           ref={box}
-          {...(geometry ? { crossOffset: geometry.crossOffset, containerPadding: 0, style: { '--tip-max': `${geometry.width}px` } as CSSProperties } : shift !== 0 ? { crossOffset: shift } : {})}
+          {...(geometry ? { crossOffset: geometry.crossOffset, containerPadding: 0, style: { '--tip-max': `${geometry.width}px` } as CSSProperties } : { ...(shift !== 0 ? { crossOffset: shift } : {}), ...(hug !== null ? { style: { width: hug } } : {}) })}
           {...(anchorRef ? { triggerRef: anchorRef } : {})}
         >
           <TooltipText label={label} accelerator={accelerator} keys={keys} reason={reason} note={note} />

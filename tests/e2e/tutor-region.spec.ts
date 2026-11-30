@@ -130,6 +130,9 @@ test('⌥⌘A and the button each turn the mode on; a drag over the figure attac
     await expect(bar(page)).toHaveCount(0);
     expect(await menuChecked(app)).toBe(false);
     await shot(page, 'region-button');
+    await hoverLikeUser(page, 'attach-region');
+    await expectTooltipText(page, /^영역\s붙이기(⌥⌘A|Ctrl\+Alt\+A)$/, 'attach-region');
+    await shot(page, 'region-button-tooltip');
 
     // The key: the bar over the stage, the button pressed, the menu's ✓.
     await runMenuAccelerator(app, 'tutor.attachRegion');
@@ -170,7 +173,9 @@ test('⌥⌘A and the button each turn the mode on; a drag over the figure attac
     expect(await marks(page, 1).evaluate((el) => getComputedStyle(el.querySelector('rect')!).strokeDasharray.replace(/px/g, ''))).toBe('4, 3');
     await expectNoSeriousA11y(page, 'the region chip and its mark');
     await shot(page, 'region-marks');
-    await shot(page, 'region-chip');
+    await hoverLikeUser(page, 'passage-chip-body');
+    await expectTooltipText(page, nb('질문에 붙은 영역 · 1쪽 — 그림과 그\u00a0안의 글을 질문과 함께 보냅니다'), 'passage-chip-body');
+    await shot(page, 'region-chip-tooltip-plain');
 
     await send(page, '이 그림은 무엇을 보여 주나요?');
     const answer = page.getByTestId('tutor-answer').last();
@@ -239,6 +244,9 @@ test('a page with a figure and no text: the prompt says Learn found no text in t
     await expect(chips(page)).toHaveCount(1);
     await expect(chips(page)).toContainText('2쪽 영역');
     await expect(chips(page).getByTestId('passage-thumb')).toBeVisible();
+    await hoverLikeUser(page, 'passage-chip-body');
+    await expectTooltipText(page, nb('질문에 붙은 영역 · 2쪽 — 그림을 질문과 함께 보냅니다'), 'passage-chip-body');
+    await shot(page, 'region-chip-tooltip-notext');
     await send(page, '이 그림은 무엇인가요?');
     await expect(page.getByTestId('tutor-answer').last()).toHaveAttribute('data-status', 'complete');
     const [entry] = await prompts(app);
@@ -296,7 +304,14 @@ test('the mode ends with nothing attached on esc, on another tab and on a zoom o
     await page.mouse.up();
     expect(await page.evaluate(() => window.getSelection()?.toString() ?? '')).toBe('');
     await expect(chips(page)).toHaveCount(1);
-    await page.keyboard.press('Escape');
+    // The positive control: with the mode off, the same drag over the same text selects some of it (and attaches a span, not a region).
+    await expect(bar(page)).toHaveCount(0);
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    await page.mouse.move(b.x, b.y, { steps: 6 });
+    await page.mouse.up();
+    await expect.poll(() => page.evaluate(() => window.getSelection()?.toString() ?? '')).toContain('pump');
+    await page.evaluate(() => window.getSelection()?.removeAllRanges());
     // A zoom ends it.
     await button(page).click();
     await expect(bar(page)).toBeVisible();
@@ -330,7 +345,15 @@ test('an agent without images: no picture block, the list says 1 · 1쪽 영역 
     expect(promptText(entry!)).toContain('Figure 1. Calcium pump');
     const picture = page.getByTestId('bubble-region');
     await expect(picture).toHaveAttribute('data-loaded', '');
-    expect(await picture.boundingBox()).toMatchObject({ width: 160, height: 120 });
+    // The box is the picture's own shape inside 160 × 120, so the rounding lands on the picture and no bars stand beside it (critique 3).
+    const box = (await picture.boundingBox())!;
+    expect(box.width).toBeLessThanOrEqual(160);
+    expect(box.height).toBeLessThanOrEqual(120);
+    expect(Math.max(box.width - 160, box.height - 120)).toBeLessThanOrEqual(0);
+    expect(Math.round(box.width) === 160 || Math.round(box.height) === 120).toBe(true);
+    const shown = (await picture.locator('img').boundingBox())!;
+    expect(Math.abs(shown.width - box.width)).toBeLessThan(1.5);
+    expect(Math.abs(shown.height - box.height)).toBeLessThan(1.5);
     await expect(picture).toHaveAccessibleName(nb('붙인 영역 · 1쪽'));
     const scope = page.getByTestId('sent-scope');
     await expect(scope).toHaveText(nb('자료 1'));
@@ -339,6 +362,20 @@ test('an agent without images: no picture block, the list says 1 · 1쪽 영역 
     await expectNoSeriousA11y(page, 'the region not sent');
     await shot(page, 'bubble-region');
 
+    // The ring stands 1.5 s, so each theme is set first and the press is shot at once.
+    if (SHOTS !== undefined) {
+      for (const theme of ['light', 'dark'] as const) {
+        await page.evaluate((t) => window.learn.prefs.set({ theme: t }), theme);
+        await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(theme === 'dark');
+        await goToPage(page, 2);
+        await picture.click();
+        await expect(page.locator('.pdfViewer [data-testid="cite-region"]')).toHaveCount(1);
+        await page.mouse.move(...(await page.evaluate(() => [innerWidth - 1, innerHeight - 1] as [number, number])));
+        await page.screenshot({ path: path.join(SHOTS, `region-cite-ring-${theme}.png`) });
+        await expect(page.locator('.pdfViewer [data-testid="cite-region"]')).toHaveCount(0);
+      }
+      await page.evaluate(() => window.learn.prefs.set({ theme: 'light' }));
+    }
     // Away from page 1, then the press: the page comes back and its region is outlined, then the outline goes.
     await goToPage(page, 2);
     await expect(page.locator('.pdfViewer [data-testid="cite-region"]')).toHaveCount(0);
@@ -428,6 +465,7 @@ test('the region chip: its tooltip says the words inside it, with a question the
     await chips(page).getByTestId('passage-chip-body').click();
     const panel = page.getByTestId('passage-question');
     await expect(panel).toBeVisible();
+    await shot(page, 'region-question-panel');
     await page.keyboard.insertText('이 펌프는 어떻게 일하나요?');
     await page.keyboard.press('Enter');
     await expect(chips(page)).toContainText('‘이 펌프는 어떻게 일하나요?’');
@@ -493,7 +531,140 @@ test('with an asked chip focused its ring clears the label\'s last glyph (R1-1)'
     // The ring's inner edge stands right of the label's end: 4 px out past the body, less the ring's own width.
     expect(ring.right).toBe(-4);
     expect(4 - ring.width + ring.labelGap).toBeGreaterThan(0);
+    // The keyboard focus opened the chip's tooltip: esc closes it, so the ring stands alone.
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+    await expect(body).toBeFocused();
     await shot(page, 'chip-asked-focus');
+  } finally {
+    await app.close();
+  }
+});
+
+/** A fit follows the stage when the tutor opens or folds; the mode must stay through it, and one drag after it must attach. */
+async function modeStaysAndAttaches(page: Page): Promise<void> {
+  await expect(bar(page)).toBeVisible();
+  // Two frames and 300 ms: the stage observer refits a frame after the resize, and a refit is no choice of the reader's.
+  await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 300)))));
+  await expect(bar(page)).toBeVisible();
+  await expect(button(page)).toHaveAttribute('aria-pressed', 'true');
+  await drag(page, 1, FIGURE_RECT.from, FIGURE_RECT.to);
+  await expect(chips(page)).toHaveCount(1);
+}
+
+test('⌥⌘A from 정보 opens the tutor and the mode stays through the refit the opening causes (critique 2): the bar stays, one drag attaches', async ({}, testInfo) => {
+  const { app, page } = await atFigure(testInfo);
+  try {
+    await runMenuCommand(app, 'view.inspectorInfo');
+    await expect(page.getByTestId('inspector')).toHaveAttribute('data-mode', 'info');
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-zoom', 'auto');
+    await runMenuAccelerator(app, 'tutor.attachRegion');
+    await expect(page.getByTestId('inspector')).toHaveAttribute('data-mode', 'tutor');
+    await modeStaysAndAttaches(page);
+  } finally {
+    await app.close();
+  }
+});
+
+test('⌥⌘A with the right panel hidden opens it and the mode stays through the refit', async ({}, testInfo) => {
+  const { app, page } = await atFigure(testInfo);
+  try {
+    await runMenuCommand(app, 'view.toggleInspector');
+    await expect(page.getByTestId('shell')).toHaveAttribute('data-inspector', 'hidden');
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-zoom', 'auto');
+    await runMenuAccelerator(app, 'tutor.attachRegion');
+    await expect(page.getByTestId('shell')).toHaveAttribute('data-inspector', 'shown');
+    await modeStaysAndAttaches(page);
+  } finally {
+    await app.close();
+  }
+});
+
+test('at 960 wide with the slot folded, ⌥⌘A opens the tutor (the sidebar folds with it) and the mode stays: the bar stays and ↩ attaches the visible page', async ({}, testInfo) => {
+  const { app, page } = await atFigure(testInfo);
+  try {
+    await (await mainWindow(app)).evaluate((w) => w.setContentSize(960, 700));
+    // The slot may fold by itself at this width; it is folded here either way.
+    await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 300)))));
+    if ((await page.getByTestId('shell').getAttribute('data-inspector')) === 'shown') await runMenuCommand(app, 'view.toggleInspector');
+    await expect(page.getByTestId('shell')).toHaveAttribute('data-inspector', 'hidden');
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-zoom', 'auto');
+    await runMenuAccelerator(app, 'tutor.attachRegion');
+    await expect(page.getByTestId('shell')).toHaveAttribute('data-inspector', 'shown');
+    await expect(bar(page)).toBeVisible();
+    await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 300)))));
+    await expect(bar(page)).toBeVisible();
+    await shot(page, 'region-bar-960');
+    await page.keyboard.press('Enter');
+    await expect(chips(page)).toHaveCount(1);
+    await shot(page, 'region-960-chip');
+  } finally {
+    await app.close();
+  }
+});
+
+test('↩ in the middle of a document takes what is below the guide bar: the mark and the words start at the bar\'s bottom, not under it (critique 1); a fitted page at the top is still taken whole', async ({}, testInfo) => {
+  const { app, page, itemId } = await atFigure(testInfo);
+  try {
+    // Page 1 scrolled until its first body line (y = 660) stands 12 px under the stage's top, so inside the bar's 32.
+    const stageTop = (await page.getByTestId('pdf-scroll').boundingBox())!.y;
+    const line = await at(page, 1, 304, 660);
+    await page.getByTestId('pdf-scroll').evaluate((el, by) => void (el.scrollTop += by), line.y - (stageTop + 12));
+    await expect.poll(async () => Math.round((await at(page, 1, 304, 660)).y - stageTop)).toBe(12);
+    await button(page).click();
+    await expect(bar(page)).toBeVisible();
+    const barBottom = (await bar(page).boundingBox())!;
+    const floor = barBottom.y + barBottom.height;
+    await page.keyboard.press('Enter');
+    await expect(chips(page)).toHaveCount(1);
+    await shot(page, 'region-return-mid');
+    const mark = (await marks(page, 1).boundingBox())!;
+    expect(mark.y, 'the mark starts at or below the bar\'s bottom').toBeGreaterThanOrEqual(floor - 1);
+    expect(mark.y).toBeLessThan(floor + 4);
+    await send(page, '이 쪽을 설명해 주세요.');
+    await expect(page.getByTestId('tutor-answer').last()).toHaveAttribute('data-status', 'complete');
+    const [entry] = await prompts(app);
+    const words = promptText(entry!);
+    expect(words, 'a line the bar covered is not in the words').not.toContain('The pump moves calcium');
+    expect(words, 'the lines clear of it are (the positive control)').toContain('one molecule of ATP');
+    const { messages } = await thread(page, itemId);
+    const quad = messages.find((m) => m.role === 'user')!.passages[0]!.quad!;
+    const top = await at(page, 1, 0, quad[1]!);
+    expect(top.y).toBeGreaterThanOrEqual(floor - 1);
+  } finally {
+    await app.close();
+  }
+});
+
+test('the streaming reason: while an answer comes the button is off with "답을 받는 중입니다"', async ({}, testInfo) => {
+  const { app, page } = await atFigure(testInfo, { script: 'slow' });
+  try {
+    await button(page).click();
+    await drag(page, 1, FIGURE_RECT.from, FIGURE_RECT.to);
+    await expect(chips(page)).toHaveCount(1);
+    await send(page, '천천히 답해 주세요.');
+    await expect(page.getByTestId('tutor-answering')).toBeVisible();
+    await expectDisabledReason(button(page), '영역 붙이기 — 답을 받는 중입니다');
+    await hoverLikeUser(page, 'attach-region');
+    await expectTooltipText(page, /^영역\s붙이기답을 받는 중입니다$/, 'attach-region');
+    await shot(page, 'region-disabled-streaming');
+    await page.getByTestId('tutor-stop').click();
+  } finally {
+    await app.close();
+  }
+});
+
+test('at 1024 wide the bar and the region work the same (spec 15 ②)', async ({}, testInfo) => {
+  const { app, page } = await atFigure(testInfo);
+  try {
+    await (await mainWindow(app)).evaluate((w) => w.setContentSize(1024, 700));
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-zoom', 'auto');
+    await runMenuAccelerator(app, 'tutor.attachRegion');
+    await expect(bar(page)).toBeVisible();
+    await shot(page, 'region-bar-1024');
+    await drag(page, 1, FIGURE_RECT.from, FIGURE_RECT.to);
+    await expect(chips(page)).toHaveCount(1);
+    await shot(page, 'region-1024-chip');
   } finally {
     await app.close();
   }

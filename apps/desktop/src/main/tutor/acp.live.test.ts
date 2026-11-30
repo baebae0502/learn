@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { ConversationsRepository, LibraryRepository, SubtitlesRepository, TextRepository, type AssetRow, type Db } from '@learn/db';
-import { CONSENT_VERSION, extractKey, newId, nowIso, type AgentStatus, type FrameInput, type ReaderSnapshot, type TimeSnapshot, type TutorTurnEvent } from '@learn/domain';
+import { CONSENT_VERSION, extractKey, newId, nowIso, type AgentStatus, type PassageInput, type ReaderSnapshot, type TimeSnapshot, type TutorTurnEvent } from '@learn/domain';
 import { readSubtitle } from '@learn/library';
 import { freshDb, seedItem } from '../../../../../packages/db/test/fixtures';
 import type { LibraryContext } from '../library-context';
@@ -126,9 +126,9 @@ describe.skipIf(!LIVE)('Claude Code over ACP, isolated (live: LEARN_AGENT_LIVE=1
 
   const ended = (messageId: string, timeoutMs = 240_000): Promise<Done | Failed> =>
     until(`the end of ${messageId}`, () => events.find((e): e is Done | Failed => e.messageId === messageId && (e.kind === 'done' || e.kind === 'failed')), timeoutMs);
-  const ask = async (item: { itemId: string }, text: string, o: { conversationId?: string; reader?: ReaderSnapshot | TimeSnapshot; frame?: FrameInput } = {}) => {
+  const ask = async (item: { itemId: string }, text: string, o: { conversationId?: string; reader?: ReaderSnapshot | TimeSnapshot; frame?: Extract<PassageInput, { kind: 'frame' }> } = {}) => {
     const askedAt = Date.now();
-    const a = await service.ask({ itemId: item.itemId, conversationId: o.conversationId ?? null, text, selection: null, reader: o.reader ?? READER, frame: o.frame ?? null });
+    const a = await service.ask({ itemId: item.itemId, conversationId: o.conversationId ?? null, text, reader: o.reader ?? READER, passages: o.frame ? [o.frame] : [] });
     if ('busyWith' in a) throw new Error('the question waited for another answer');
     if (!conversations.includes(a.conversationId)) conversations.push(a.conversationId);
     return { ...a, askedAt };
@@ -307,7 +307,7 @@ describe.skipIf(!LIVE)('Claude Code over ACP, isolated (live: LEARN_AGENT_LIVE=1
       ctx.skip();
     }
     const bytes = fs.readFileSync(FRAME_JPG);
-    const frame: FrameInput = { atMs: 12_000, width: 1280, height: 720, decodedWidth: 1280, decodedHeight: 720, data: bytes.toString('base64') };
+    const frame: Extract<PassageInput, { kind: 'frame' }> = { kind: 'frame', itemId: lecture.itemId, atMs: 12_000, decodedWidth: 1280, decodedHeight: 720, image: { width: 1280, height: 720, data: bytes.toString('base64') } };
     const a = await ask(lecture, '붙인 화면에는 무엇이 보이나요?', { reader: lectureReader, frame });
     const end = await ended(a.tutorMessageId);
     // Only the picture's size and the model's name are recorded: no bytes, no text of the answer.
@@ -315,7 +315,7 @@ describe.skipIf(!LIVE)('Claude Code over ACP, isolated (live: LEARN_AGENT_LIVE=1
     console.log(`[live] frame: ${bytes.length} bytes sent, model ${model ?? '—'}, end ${Date.now() - a.askedAt} ms`);
     logEnd('frame', end);
     expect(end).toMatchObject({ kind: 'done', status: 'complete' });
-    expect(repo.thread(a.conversationId).messages.find((m) => m.id === a.userMessageId)?.sent?.frame).toBe('sent');
+    expect(repo.thread(a.conversationId).messages.find((m) => m.id === a.userMessageId)?.sent?.passages?.frames).toBe(1);
     expect(lockdowns).toEqual([]);
   }, 300_000);
 

@@ -3,7 +3,9 @@ import type { MessageView, SessionThread, ToolChip, TutorTurnEvent } from '@lear
 
 vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), api: () => ({}) }));
 
-const { applyTurnEvent, createdSession } = await import('./useTurnEvents');
+const { applyTurnEvent, createdSession, hearTurn } = await import('./useTurnEvents');
+const { queryClient } = await import('../data/query-client');
+const { keys } = await import('../data/queries');
 const { comingAnswer, liveOver } = await import('./useSessionThread');
 
 const C = '8a6e1c52-2f3b-4d0e-9a41-7b5c3e2d1f00';
@@ -31,7 +33,7 @@ describe('the live turn: what the window heard of an answer still coming', () =>
     const first = applyTurnEvent(null, ev({ kind: 'text', append: 'a' }));
     const other = applyTurnEvent(first, ev({ kind: 'text', append: 'b', messageId: 'other' }));
     expect(other).toMatchObject({ tutorMessageId: 'other', text: 'b', tools: [] });
-    expect(applyTurnEvent(first, ev({ kind: 'done', status: 'complete', stopReason: 'end_turn', sources: [] }))).toBe(first);
+    expect(applyTurnEvent(first, ev({ kind: 'done', status: 'complete', stopReason: 'end_turn', sources: [], unverified: [] }))).toBe(first);
     expect(applyTurnEvent(first, ev({ kind: 'failed', phase: 'during', code: 'AGENT_EXITED' }))).toBe(first);
   });
 });
@@ -98,5 +100,16 @@ describe('the session a new question made, for the tab on a new empty session', 
     expect(createdSession({ reason: 'created', itemIds: ['i'], conversationIds: [C, M] })).toBeNull(); // seeded sessions, several at once
     expect(createdSession({ reason: 'created', itemIds: ['i', 'j'], conversationIds: [C, M] })).toBeNull();
     expect(createdSession({ reason: 'updated', itemIds: ['i'], conversationIds: [C] })).toBeNull();
+  });
+});
+
+describe('the end of an answer', () => {
+  it('puts what main judged of its cites into the thread already read, for the answer that ended only', () => {
+    const cite = { cite: { key: 'A' as const, kind: 'page' as const, pageIndex: 4, para: null }, outside: false as const, detail: null };
+    queryClient.setQueryData(keys.sessionThread(C), thread(answer({ id: 'older', status: 'complete' }), answer({ status: 'streaming' })));
+    hearTurn(ev({ kind: 'done', status: 'complete', stopReason: 'end_turn', sources: [], unverified: [cite] }));
+    const read = queryClient.getQueryData<SessionThread>(keys.sessionThread(C))!;
+    expect(read.messages.find((m) => m.id === M)!.unverified).toEqual([cite]);
+    expect(read.messages.find((m) => m.id === 'older')!.unverified).toBeNull();
   });
 });

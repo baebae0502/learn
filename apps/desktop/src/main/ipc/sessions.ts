@@ -15,7 +15,8 @@ export function registerSessionsIpc(handle: Handle, deps: IpcDeps): void {
 
   handle(Channels.sessions.list, sessionsListInput, ({ itemId }) => repo().list(itemId));
   handle(Channels.sessions.recent, emptyInput, () => repo().recent());
-  handle(Channels.sessions.get, sessionIdInput, ({ conversationId }) => repo().thread(conversationId));
+  // The tutor's thread carries what main judged of each answer's cites; without the tutor (no library service) the stored thread is all there is.
+  handle(Channels.sessions.get, sessionIdInput, ({ conversationId }) => (deps.tutor ? deps.tutor.thread(conversationId) : repo().thread(conversationId)));
 
   // The handler records nothing of the picture: not its bytes, not its base64.
   handle(Channels.sessions.image, sessionsImageInput, ({ messageId }) => {

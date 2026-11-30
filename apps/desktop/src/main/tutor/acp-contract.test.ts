@@ -5,15 +5,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
-import { ConversationsRepository, LibraryRepository, SubtitlesRepository, TextRepository, type AssetRow, type Db } from '@learn/db';
+import { ConversationsRepository, LibraryRepository, ReadingRepository, SubtitlesRepository, TextRepository, type AssetRow, type Db } from '@learn/db';
 import {
-  CONSENT_VERSION, checkCitations, extractKey, newId, nowIso, type AgentId, type FrameInput, type PdfSpanAnchor, type ReaderSnapshot, type TimeSnapshot, type TutorAskInput, type TutorTurnEvent,
+  CONSENT_VERSION, checkCitations, extractKey, newId, nowIso, type AgentId, type CiteMaterial, type MaterialKey, type PdfSpanAnchor, type ReaderSnapshot, type TimeSnapshot, type TutorAskInput, type TutorTurnEvent,
 } from '@learn/domain';
 import { readSubtitle } from '@learn/library';
 import { freshDb, seedItem } from '../../../../../packages/db/test/fixtures';
 import type { LibraryContext } from '../library-context';
 import { openPrefsStore } from '../prefs';
-import { materialsOf } from './turn';
 import { bodyTextPage } from '../text/seed-body-text';
 import { wrapMaterial } from './boundary';
 import { createAgentDetector, run, type AgentDetector } from './agents/detect';
@@ -24,7 +23,7 @@ import { createAcpBackend, type BackendConn, type TutorBackend } from './backend
 import { FAKE_SCRIPTS, type FakeLogEntry, type FakePromptBlock, type FakeScript } from './fake-agent/fake-agent';
 import { createMcpTransport } from './mcp/http';
 import { createMcpServer } from './mcp/server';
-import { INSTRUCTIONS, frameLead, frameUnsentLead, selectionLead } from './prompts';
+import { INSTRUCTIONS, passagesLead } from './prompts';
 import { createScopeRegistry } from './scope';
 import { createTutorService, type TutorService } from './service';
 import { callTool, type ToolDeps } from './tools';
@@ -38,7 +37,11 @@ const FAKE = fileURLToPath(new URL('./fake-agent/fake-agent.ts', import.meta.url
 const LECTURE_SRT = fileURLToPath(new URL('../../../../../fixtures/static/subtitles/lecture-60s.ko.srt', import.meta.url));
 const LECTURE_MS = 60_000;
 /** What a video's instructions are made for. */
-const VIDEO = { kind: 'time', media: 'video' } as const;
+const VIDEO = { count: 1, kind: 'time', media: 'video' } as const;
+const PDF_HEAD = { count: 1, kind: 'pdf' } as const;
+/** What a one-material check takes: the document's page count or the recording's length. */
+const materialsOf = (m: { kind: 'pdf'; pageCount: number } | { kind: 'time'; durationMs: number }): ReadonlyMap<MaterialKey, CiteMaterial> =>
+  new Map<MaterialKey, CiteMaterial>([['A', m.kind === 'pdf' ? { kind: 'pdf', pageCount: m.pageCount, paragraphs: () => null } : { kind: 'time', durationMs: m.durationMs }]]);
 const TIME_TOOLS = ['get_context', 'get_outline', 'read_transcript', 'search_materials'];
 const PDF_TOOLS = ['get_context', 'get_outline', 'read_pdf_pages', 'search_materials'];
 const PAGES = 100;
@@ -99,7 +102,7 @@ function jpeg(pad = 64): Buffer {
   const head = [0xff, 0xd8, 0xff, 0xe0, ...u16(4), 0x4a, 0x46, 0xff, 0xc0, ...u16(11), 8, ...u16(720), ...u16(1280), 1, 1, 0x11, 0, 0xff, 0xda, ...u16(3), 0, 0];
   return Buffer.concat([Buffer.from(head), Buffer.alloc(pad, 0x41), Buffer.from([0x7f, 0xff, 0xd9])]);
 }
-const frameOf = (b: Buffer, atMs = 12_000): FrameInput => ({ atMs, width: 1280, height: 720, decodedWidth: 1920, decodedHeight: 1080, data: b.toString('base64') });
+const frameOf = (itemId: string, b: Buffer, atMs = 12_000) => ({ kind: 'frame' as const, itemId, atMs, decodedWidth: 1920, decodedHeight: 1080, image: { width: 1280, height: 720, data: b.toString('base64') } });
 const sha256Of = (b: Buffer): string => createHash('sha256').update(b).digest('hex');
 
 /** The lecture's subtitle file, read as Learn reads it and attached to the video as its one track. */
@@ -242,7 +245,7 @@ async function makeRig(o: RigOptions = {}) {
   const trackId = o.time ? attachLecture(db, seed.itemId) : null;
   if (!o.time) seedPages(db, seed.asset.sha256, o.pages ?? ((p) => bodyTextPage(SEED, 0, p, 1500)));
   seedPages(db, other.asset.sha256, (p) => `${OTHER_WORD} page ${p + 1} of the other material.`);
-  const ctx = { db, repo: new LibraryRepository(db), conversations: new ConversationsRepository(db), text: new TextRepository(db), subtitles: new SubtitlesRepository(db) } as unknown as LibraryContext;
+  const ctx = { db, repo: new LibraryRepository(db), conversations: new ConversationsRepository(db), text: new TextRepository(db), subtitles: new SubtitlesRepository(db), reading: new ReadingRepository(db) } as unknown as LibraryContext;
   const repo = ctx.conversations;
   const prefs = openPrefsStore(path.join(root, 'prefs'));
   prefs.set({ tutor: { consent: { version: CONSENT_VERSION, at: nowIso() }, agent: o.agent ?? 'fake' } });
@@ -306,12 +309,14 @@ async function makeRig(o: RigOptions = {}) {
   return {
     service, detector, supervisor, repo, db, userData, tutorHome, home, bin, seed, other, script, lockdowns, events, requests, trackId,
     reader: o.time ? ({ kind: 'time', timeMs: 0, durationMs: LECTURE_MS, trackId } satisfies TimeSnapshot) : READER,
-    async ask(text: string, a: { conversationId?: string; selection?: number; frame?: FrameInput } = {}) {
+    async ask(text: string, a: { conversationId?: string; selection?: number; frame?: Buffer } = {}) {
       const reader: TimeSnapshot = { kind: 'time', timeMs: 0, durationMs: LECTURE_MS, trackId };
       const input: TutorAskInput = {
         itemId: seed.itemId, conversationId: a.conversationId ?? null, text, reader: o.time ? reader : READER,
-        selection: a.selection === undefined ? null : { anchor: span(seed.revisionId, a.selection), text: PASSAGE },
-        frame: a.frame ?? null,
+        passages: [
+          ...(a.selection === undefined ? [] : [{ kind: 'text' as const, itemId: seed.itemId, anchor: span(seed.revisionId, a.selection), text: PASSAGE }]),
+          ...(a.frame === undefined ? [] : [frameOf(seed.itemId, a.frame)]),
+        ],
       };
       const answer = await service.ask(input);
       if ('busyWith' in answer) throw new Error('the question waited for another answer');
@@ -457,7 +462,7 @@ async function resumeCase(script: 'resume' | 'load' | 'no-load', time = false) {
   expect(procs.map((p) => pick(p, 'prompt').length)).toEqual([1, 2, 1]);
   for (const [k, p] of procs.entries()) {
     const [head, ...later] = pick(p, 'prompt');
-    expect(head!.blocks[0]).toEqual({ type: 'text', text: INSTRUCTIONS(nonces[k]!, time ? VIDEO : undefined) });
+    expect(head!.blocks[0]).toEqual({ type: 'text', text: INSTRUCTIONS(nonces[k]!, time ? VIDEO : PDF_HEAD) });
     const history = head!.blocks.filter((b) => textOf(b).startsWith('<<<LEARN-HISTORY'));
     if (script === 'no-load' && k > 0) {
       expect(history).toHaveLength(1);
@@ -524,14 +529,15 @@ const CASES: Record<FakeScript, { name: string; run: () => Promise<void> }> = {
         cwd: workDirPath(r.userData, conv.id),
         mcpServers: [{ type: 'http', name: 'learn', url: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/) as string, headers: [{ name: 'Authorization', value: expect.stringMatching(/^Bearer [0-9a-f]{64}$/) as string }] }],
         _meta: sessionMeta('fake'),
-        systemPrompt: { mode: 'append', content: [{ type: 'text', text: INSTRUCTIONS(nonce) }] },
+        systemPrompt: { mode: 'append', content: [{ type: 'text', text: INSTRUCTIONS(nonce, PDF_HEAD) }] },
       });
       expect(pick(log, 'session/set_mode')[0]!.params).toEqual({ sessionId: conv.agentSessionId, modeId: 'default' });
       const prompt = pick(log, 'prompt')[0]!;
       expect(prompt.sessionId).toBe(conv.agentSessionId);
       expect(prompt.blocks).toEqual([
-        { type: 'text', text: INSTRUCTIONS(nonce) },
-        { type: 'text', text: `${selectionLead(5)}\n${wrapMaterial(PASSAGE, nonce, 'selection')}` },
+        { type: 'text', text: INSTRUCTIONS(nonce, PDF_HEAD) },
+        { type: 'text', text: passagesLead(1) },
+        { type: 'text', text: `Passage 1 · page 5:\n${wrapMaterial(PASSAGE, nonce, { passage: 1, page: 5 })}` },
         { type: 'text', text: '어텐션이 뭐야?' },
       ]);
 
@@ -851,7 +857,8 @@ const CASES: Record<FakeScript, { name: string; run: () => Promise<void> }> = {
       expect(end).toMatchObject({ kind: 'done', status: 'complete', stopReason: 'end_turn' });
       expect(end.sources.map((s) => s.pageIndex)).toEqual([4, 5]);
       const prompt = pick(r.log('fake'), 'prompt')[0]!;
-      expect(prompt.blocks.map((b) => b.type)).toEqual(['text', 'text', 'text']);
+      // The head, the lead, the one passage with its head line and text, the question: no picture in a text passage either way.
+      expect(prompt.blocks.map((b) => b.type)).toEqual(['text', 'text', 'text', 'text']);
       expect(r.reads(asked.tutorMessageId).map((x) => x.tool)).toEqual(['get_context', 'get_outline', 'read_pdf_pages']);
       expect(r.message(asked.tutorMessageId).text).toContain('[[p5]]');
       await r.finish();
@@ -979,7 +986,7 @@ describe('the ACP contract: Learn\'s backend and service against the fake agent,
 /** What a video turn's prompt held, and its answer, for a question asked with a still frame at 0:12. */
 async function framedQuestion(script: 'answer' | 'no-image', frameBytes: Buffer) {
   const r = await makeRig({ script, time: true });
-  const asked = await r.ask('이 장면이 뭐야?', { frame: frameOf(frameBytes) });
+  const asked = await r.ask('이 장면이 뭐야?', { frame: frameBytes });
   const end = await r.ended(asked.tutorMessageId);
   expect(end).toMatchObject({ kind: 'done', status: 'complete' });
   return { r, asked, prompt: pick(r.log('fake'), 'prompt')[0]!, nonce: nonceOf(sessionOf(r.log('fake'), 'session/new').systemPrompt!.content[0]!.text) };
@@ -1030,7 +1037,8 @@ describe('the ACP contract on a video: the lecture\'s 16 cues, the user at 0:00 
     const { r, asked, prompt, nonce } = await framedQuestion('answer', b);
     expect(prompt.blocks).toEqual([
       { type: 'text', text: INSTRUCTIONS(nonce, VIDEO) },
-      { type: 'text', text: frameLead('0:12') },
+      { type: 'text', text: passagesLead(1) },
+      { type: 'text', text: 'Passage 1 · a still frame at 0:12 (the image below):' },
       { type: 'image', mimeType: 'image/jpeg', bytes: b.length, sha256: sha256Of(b) },
       { type: 'text', text: '이 장면이 뭐야?' },
     ]);
@@ -1057,16 +1065,17 @@ describe('the ACP contract on a video: the lecture\'s 16 cues, the user at 0:00 
     const b = jpeg(300);
     // The positive control: the same question to an agent that takes images carries the picture.
     const control = await framedQuestion('answer', b);
-    expect(control.prompt.blocks.map((x) => x.type)).toEqual(['text', 'text', 'image', 'text']);
+    expect(control.prompt.blocks.map((x) => x.type)).toEqual(['text', 'text', 'text', 'image', 'text']);
     await control.r.finish();
 
     const { r, asked, prompt, nonce } = await framedQuestion('no-image', b);
     expect(prompt.blocks).toEqual([
       { type: 'text', text: INSTRUCTIONS(nonce, VIDEO) },
-      { type: 'text', text: frameUnsentLead('0:12') },
+      { type: 'text', text: passagesLead(1) },
+      { type: 'text', text: 'Passage 1 · a still frame of the video at 0:12, but this agent cannot take images, so it was not sent:' },
       { type: 'text', text: '이 장면이 뭐야?' },
     ]);
-    expect(r.repo.thread(asked.conversationId).messages[0]).toMatchObject({ sent: { frame: 'unsupported' }, passages: [{ kind: 'frame' }] });
+    expect(r.repo.thread(asked.conversationId).messages[0]).toMatchObject({ sent: { imagesUnsent: 1, passages: { frames: 1 } }, passages: [{ kind: 'frame' }] });
     const context = JSON.stringify(pick(r.log('fake'), 'mcp').find((m) => m.method === 'tools/call')!.result);
     expect(context).toContain('attached passages: 1 · 1 · still frame 0:12, but this agent cannot take images, so it was not sent (their text');
     expect(context).not.toContain('still frame 0:12 (their text');

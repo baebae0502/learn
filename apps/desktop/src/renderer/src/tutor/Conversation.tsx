@@ -11,7 +11,6 @@ import { useReader } from '../viewers/pdf/readerStore';
 import { chipJump } from '../viewers/video/timeJump';
 import { useReaderScope } from '../viewers/readerScope';
 import { TutorBubble, UserBubble, type CiteTarget } from './Bubble';
-import { materialOf } from './Bubble';
 import { answerCheck, knownPageCount, regroundBubble } from './failureCopy';
 import { useDurationMs, useItemKind } from './material';
 import { FOLLOW_SLACK, nearBottom, nextFollow } from './follow';
@@ -32,7 +31,7 @@ const answerTo = (messages: readonly MessageView[], k: number): MessageView | nu
  * size is not known (no cite can be told past the end), and where none can be named, what the request is.
  */
 function regroundWords(before: MessageView | undefined, target: CiteTarget): string {
-  const check = before?.role === 'tutor' ? answerCheck(before, materialOf(target)) : null;
+  const check = before?.role === 'tutor' ? answerCheck(before) : null;
   return (check === null ? null : regroundBubble(check, target.kind === 'pdf' ? undefined : target.durationMs)) ?? t.tutor.scope.reground;
 }
 

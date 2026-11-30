@@ -191,5 +191,10 @@ export const mainStrings = {
   /** The tutor: a page as its tool envelope and its saved sources label it (n is the 1-based page number). */
   tutor: {
     pageLabel: (n: number) => `${n}쪽`,
+    /** A paragraph's cite and a passage's label: page and paragraph are one unit (U+00A0), as is the video's own screen. */
+    paragraphLabel: (page1: number, para1: number) => `${page1}쪽\u00a0¶${para1}`,
+    regionLabel: (page1: number) => `${page1}쪽 영역`,
+    frameLabel: (clock: string) => `지금\u00a0화면 · ${clock}`,
+    cuesLabel: (a: string, b: string) => (a === b ? a : `${a}–${b}`),
   },
 } as const;

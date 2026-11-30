@@ -46,15 +46,15 @@ describe('captureFrame (spec 9.2)', () => {
     expect(f.asked).toEqual([IMAGE_LIMITS.quality]);
     expect(f.canvas).toMatchObject({ width: 1280, height: 720 });
     expect(f.draws[0]).toEqual([expect.anything(), 0, 0, 1280, 720]);
-    expect(shot).toMatchObject({ atMs: 12_346, width: 1280, height: 720, decodedWidth: 1920, decodedHeight: 1080, clock: '0:12' });
-    expect(shot.data).toBe(Buffer.alloc(100, 7).toString('base64'));
+    expect(shot).toMatchObject({ atMs: 12_346, image: { width: 1280, height: 720 }, decodedWidth: 1920, decodedHeight: 1080, clock: '0:12' });
+    expect(shot.image.data).toBe(Buffer.alloc(100, 7).toString('base64'));
     expect(shot.url.startsWith('blob:')).toBe(true);
   });
   it('encodes again at 0.70 when the first is over 1 MiB, and gives the second', async () => {
     const f = fakeCanvas({ 0.85: Math.round(1.2 * MIB), 0.7: Math.round(0.9 * MIB) });
     const shot = await captureFrame(video(), 60_000, () => f.canvas);
     expect(f.asked).toEqual([0.85, 0.7]);
-    expect(shot.data.length).toBe(Math.ceil(Math.round(0.9 * MIB) / 3) * 4);
+    expect(shot.image.data.length).toBe(Math.ceil(Math.round(0.9 * MIB) / 3) * 4);
   });
   it('is exactly 1 MiB still fine at the first quality', async () => {
     const f = fakeCanvas({ 0.85: MIB });

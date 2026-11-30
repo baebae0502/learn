@@ -53,6 +53,11 @@ export interface ScopeRegistry {
   size(): number;
 }
 
+/** A material as a scope holds it: the numbers it opened with and nothing returned yet. */
+export const scopeMaterialOf = (m: ScopeMaterialInit): ScopeMaterial => ({
+  ...m, material: m.material.kind === 'pdf' ? { ...m.material, returnedPages: new Map() } : { ...m.material, returnedCues: new Set() },
+});
+
 const TOKEN_BYTES = 32;
 
 /** `nonce` is a seam for E2E, which fixes it to look for it in a prompt; the app always draws a random one. */
@@ -64,7 +69,7 @@ export function createScopeRegistry(opts: { nonce?: () => string } = {}): ScopeR
       const materials = new Map<MaterialKey, ScopeMaterial>();
       for (const m of init.materials) {
         if (materials.has(m.key)) throw new Error('a scope holds each key once');
-        materials.set(m.key, { ...m, material: m.material.kind === 'pdf' ? { ...m.material, returnedPages: new Map() } : { ...m.material, returnedCues: new Set() } });
+        materials.set(m.key, scopeMaterialOf(m));
       }
       if (materials.size < 1 || materials.size > TUTOR_LIMITS.materialsPerSession) throw new Error('a scope holds one to five materials');
       if (!materials.has(init.onScreen)) throw new Error('the material on screen is one of the scope');

@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
-import { IMAGE_LIMITS, type FrameInput } from '@learn/domain';
+import { IMAGE_LIMITS, type ImageInput } from '@learn/domain';
 
-export interface CheckedFrame { bytes: Buffer<ArrayBuffer>; sha256: string }
+export interface CheckedImage { bytes: Buffer<ArrayBuffer>; sha256: string }
 
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 
 /** The size a JPEG's first SOF0/SOF2 header holds, read by walking the markers; null when a scan or the end comes first. */
-function frameSize(b: Buffer): { width: number; height: number } | null {
+function imageSize(b: Buffer): { width: number; height: number } | null {
   let pos = 2;
   while (pos + 1 < b.length) {
     if (b[pos] !== 0xff) return null;
@@ -31,15 +31,14 @@ function frameSize(b: Buffer): { width: number; height: number } | null {
 }
 
 /** Spec 9.3 without decoding: base64, at most 1 MiB, SOI and EOI, and the first SOF0/SOF2's size equal to width × height. */
-export function checkFrame(frame: FrameInput, durationMs: number): CheckedFrame | null {
-  const { data } = frame;
+export function checkImage(image: ImageInput): CheckedImage | null {
+  const { data } = image;
   if (data.length % 4 !== 0 || !BASE64.test(data)) return null;
   const bytes = Buffer.from(data, 'base64') as Buffer<ArrayBuffer>;
   if (bytes.length < 1 || bytes.length > IMAGE_LIMITS.maxBytes) return null;
   if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) return null;
   if (bytes[bytes.length - 2] !== 0xff || bytes[bytes.length - 1] !== 0xd9) return null;
-  const size = frameSize(bytes);
-  if (size === null || size.width !== frame.width || size.height !== frame.height) return null;
-  if (frame.atMs > durationMs) return null;
+  const size = imageSize(bytes);
+  if (size === null || size.width !== image.width || size.height !== image.height) return null;
   return { bytes, sha256: createHash('sha256').update(bytes).digest('hex') };
 }

@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { create } from 'zustand';
-import { DAY_MS, type AgentId, type AgentsReport, type ErrorCode, type FrameInput, type MessageStatus, type Prefs, type SessionThread, type TutorAskInput, type TutorTurnEvent } from '@learn/domain';
+import { DAY_MS, type AgentId, type AgentsReport, type ErrorCode, type MessageStatus, type PassageInput, type Prefs, type SessionThread, type TutorAskInput, type TutorTurnEvent } from '@learn/domain';
 import { api } from '../api';
 import { keys } from '../data/queries';
 import { queryClient } from '../data/query-client';
@@ -18,8 +18,8 @@ import { useTutorPrefs } from './useTutorPrefs';
 
 const { composer } = t.tutor;
 
-/** What tutor:ask carries of a captured frame: its picture and sizes, not the address or the chip's clock. */
-const frameInput = ({ atMs, width, height, decodedWidth, decodedHeight, data }: AttachedFrame): FrameInput => ({ atMs, width, height, decodedWidth, decodedHeight, data });
+/** What tutor:ask carries of a captured frame: the item it was drawn from, its picture and sizes, not the address or the chip's clock. */
+const framePassage = (itemId: string, { atMs, decodedWidth, decodedHeight, image }: AttachedFrame): PassageInput => ({ kind: 'frame', itemId, atMs, decodedWidth, decodedHeight, image });
 
 /**
  * The tabs whose question is on its way (the agent checked again, then tutor:ask, or the question that waited): one at a time per tab,
@@ -200,7 +200,11 @@ async function ask(scope: ReaderScope, text: string): Promise<boolean> {
   const agent = nextAgent(from);
   let answer: Awaited<ReturnType<ReturnType<typeof api>['tutor']['ask']>>;
   try {
-    answer = await api().tutor.ask({ itemId: scope.id, conversationId: from, text, selection: attached === null ? null : { anchor: attached.anchor, text: attached.text }, reader, frame: frame === null ? null : frameInput(frame) });
+    const passages: PassageInput[] = [
+      ...(attached === null ? [] : [{ kind: 'text' as const, itemId: scope.id, anchor: attached.anchor, text: attached.text }]),
+      ...(frame === null ? [] : [framePassage(scope.id, frame)]),
+    ];
+    answer = await api().tutor.ask({ itemId: scope.id, conversationId: from, text, passages, reader });
   } catch {
     answer = { ok: false, code: 'INTERNAL', message: '', retryable: false };
   }

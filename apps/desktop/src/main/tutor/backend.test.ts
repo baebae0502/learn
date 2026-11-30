@@ -256,7 +256,7 @@ describe('the ACP backend', () => {
     expect(n.cwd).toBe(path.join(USERDATA, 'Tutor', 'work', CONV.id));
     expect(n.mcpServers).toEqual([await TRANSPORT.serverEntry(s.scope!)]);
     expect(n._meta).toEqual(sessionMeta('claude'));
-    expect(n.systemPrompt).toEqual(systemPromptParam(INSTRUCTIONS(s.scope!.nonce)));
+    expect(n.systemPrompt).toEqual(systemPromptParam(INSTRUCTIONS(s.scope!.nonce, { count: 1, kind: 'pdf' })));
     expect(agentSaw('session/set_mode')).toEqual([{ params: { sessionId: s.sessionId, modeId: 'default' } }]);
     expect(s.firstPrompt).toBe(true);
   });
@@ -283,10 +283,19 @@ describe('the ACP backend', () => {
     const time = { ...CONV, scopeInit: { ...SCOPE_INIT, materials: [timeInit('A', { itemId: ITEM, media: 'video', durationMs: 3_000_000, readerMs: 0, track: null })] } };
     const s = await backend.start({ key: KEY, agent: 'claude', conversation: time });
     const n = agentSaw('session/new')[0]!.params as { systemPrompt: unknown };
-    expect(n.systemPrompt).toEqual(systemPromptParam(INSTRUCTIONS(s.scope!.nonce, { kind: 'time', media: 'video' })));
-    expect(n.systemPrompt).not.toEqual(systemPromptParam(INSTRUCTIONS(s.scope!.nonce)));
+    expect(n.systemPrompt).toEqual(systemPromptParam(INSTRUCTIONS(s.scope!.nonce, { count: 1, kind: 'time', media: 'video' })));
+    expect(n.systemPrompt).not.toEqual(systemPromptParam(INSTRUCTIONS(s.scope!.nonce, { count: 1, kind: 'pdf' })));
     await backend.prompt(s, [{ type: 'text', text: 'q' }, { type: 'image', mimeType: 'image/jpeg', data: 'AAAA' }], () => {});
     expect((agentSaw('session/prompt')[0]!.params as { prompt: unknown }).prompt).toEqual([{ type: 'text', text: 'q' }, { type: 'image', mimeType: 'image/jpeg', data: 'AAAA' }]);
+  });
+
+  it('gives a session of several materials the instructions that name their keys', async () => {
+    const { backend, agentSaw } = harness({ images: true });
+    const two = { ...CONV, scopeInit: { ...SCOPE_INIT, materials: [pdfInit('A', { itemId: ITEM }), timeInit('B', { media: 'audio' })] } };
+    const s = await backend.start({ key: KEY, agent: 'claude', conversation: two });
+    const n = agentSaw('session/new')[0]!.params as { systemPrompt: unknown };
+    expect(n.systemPrompt).toEqual(systemPromptParam(INSTRUCTIONS(s.scope!.nonce, { count: 2 })));
+    expect(JSON.stringify(n.systemPrompt)).toContain('This conversation has 2 materials');
   });
 
   it('times a new process from its start to the answer of initialize, for tutor-perf (__learnLastMs.tutorInitialize)', async () => {
@@ -347,7 +356,7 @@ describe('the ACP backend', () => {
       const s = await backend.start({ key: KEY, agent: 'claude', conversation: STORED() });
       expect(agentSaw('session/resume')).toHaveLength(1);
       resumedWith(agentSaw('session/resume')[0]!.params);
-      expect((agentSaw('session/resume')[0]!.params as { systemPrompt: unknown }).systemPrompt).toEqual(systemPromptParam(INSTRUCTIONS(s.scope!.nonce)));
+      expect((agentSaw('session/resume')[0]!.params as { systemPrompt: unknown }).systemPrompt).toEqual(systemPromptParam(INSTRUCTIONS(s.scope!.nonce, { count: 1, kind: 'pdf' })));
       expect([agentSaw('session/load'), agentSaw('session/new')]).toEqual([[], []]);
       expect(agentSaw('session/set_mode')).toEqual([{ params: { sessionId: 'stored-1', modeId: 'default' } }]);
       expect(s).toMatchObject({ sessionId: 'stored-1', resumedBy: 'resume', firstPrompt: true });
@@ -373,7 +382,7 @@ describe('the ACP backend', () => {
         const n = h.agentSaw('session/new');
         expect(n).toHaveLength(1);
         expect((n[0]!.params as { _meta: unknown })._meta).toEqual(sessionMeta('claude'));
-        expect((n[0]!.params as { systemPrompt: unknown }).systemPrompt).toEqual(systemPromptParam(INSTRUCTIONS(s.scope!.nonce)));
+        expect((n[0]!.params as { systemPrompt: unknown }).systemPrompt).toEqual(systemPromptParam(INSTRUCTIONS(s.scope!.nonce, { count: 1, kind: 'pdf' })));
         expect(h.agentSaw('session/set_mode')).toEqual([{ params: { sessionId: 'acp-1', modeId: 'default' } }]);
         expect(s).toMatchObject({ sessionId: 'acp-1', resumedBy: 'new', firstPrompt: true });
       }

@@ -1,4 +1,4 @@
-import { checkStored, formatClock, regroundTargets, sourceCiteKey, type AgentId, type BodyTextState, type CitationCheck, type ErrorCode, type MessageStatus, type SourceChip } from '@learn/domain';
+import { formatClock, regroundTargets, type AgentId, type BodyTextState, type CitationCheck, type ErrorCode, type MessageStatus, type MessageView } from '@learn/domain';
 import { t } from '../strings';
 
 const { failure: words } = t.tutor;
@@ -109,18 +109,12 @@ export function knownPageCount(readerPages: number, text: BodyTextState | null |
   return 0;
 }
 
-/** What an answer's cites are checked against: a PDF's page count (0 while not known) or a time material's length. */
-export type AnswerMaterial = { kind: 'pdf'; pageCount: number } | { kind: 'time'; durationMs: number };
-
 /**
- * An answer's cites against the sources main stored for it (P-12, P-19: the renderer never sees the cues or pages a tool returned, only
- * what its turn verified). Null while the page count or the length is not known. The renderer holds no paragraph marks, so a cited
- * paragraph is judged by its stored source alone.
+ * An answer's cites that no stored source holds, as main judged them against the session's materials as they are (P-12): the renderer
+ * only reads them. Null while the answer comes or main has not told (no notice, no "checking").
  */
-export function answerCheck(answer: { text: string; sources: readonly SourceChip[] }, m: AnswerMaterial): Unverified | null {
-  if (m.kind === 'pdf' ? m.pageCount < 1 : m.durationMs < 1) return null;
-  const material = m.kind === 'pdf' ? { kind: 'pdf' as const, pageCount: m.pageCount, paragraphs: () => null } : { kind: 'time' as const, durationMs: m.durationMs };
-  return { unverified: checkStored(answer.text, new Set(answer.sources.flatMap((s) => sourceCiteKey(s) ?? [])), new Map([['A', material]])) };
+export function answerCheck(answer: Pick<MessageView, 'unverified'>): Unverified | null {
+  return answer.unverified === null ? null : { unverified: answer.unverified };
 }
 
 /**

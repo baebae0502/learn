@@ -42,8 +42,11 @@ function announcePurge(ctx: LibraryContext, result: PurgeResult, deps: IpcDeps):
 }
 
 /** The trashed items and the kept ones changed (memberships, tags): one trash notice for them all. */
-function announceKeepOne(result: KeepOneResult): KeepOneResult {
-  if (result.trashed.length > 0) broadcast('libraryChanged', { reason: 'trash', itemIds: [...result.trashed, ...result.kept] });
+function announceKeepOne(ctx: LibraryContext, result: KeepOneResult, deps: IpcDeps): KeepOneResult {
+  if (result.trashed.length > 0) {
+    broadcast('libraryChanged', { reason: 'trash', itemIds: [...result.trashed, ...result.kept] });
+    deps.tutor?.materialsChanged(ctx.conversations.sessionsOfItems(result.trashed));
+  }
   return result;
 }
 
@@ -62,16 +65,18 @@ export function registerTrashIpc(handle: Handle, deps: IpcDeps): void {
     return announcePurge(ctx, timeLast('emptyTrash', () => ctx.repo.emptyTrash()), deps);
   });
 
-  handle(Channels.library.keepOneOfDuplicates, keepOneInput, ({ itemIds }) => announceKeepOne(deps.getContext().repo.keepOneOfDuplicates(itemIds)));
+  handle(Channels.library.keepOneOfDuplicates, keepOneInput, ({ itemIds }) => announceKeepOne(deps.getContext(), deps.getContext().repo.keepOneOfDuplicates(itemIds), deps));
 
-  handle(Channels.library.keepOneOfAllDuplicates, emptyInput, () => announceKeepOne(deps.getContext().repo.keepOneOfAllDuplicates()));
+  handle(Channels.library.keepOneOfAllDuplicates, emptyInput, () => announceKeepOne(deps.getContext(), deps.getContext().repo.keepOneOfAllDuplicates(), deps));
 
   handle(Channels.library.undoKeepOne, keepOneUndoInput, (undo) => {
-    const restored = deps.getContext().repo.undoKeepOne(undo);
+    const ctx = deps.getContext();
+    const restored = ctx.repo.undoKeepOne(undo);
     if (restored.length > 0) {
       const keptSet = new Set(undo.kept);
       const kept = [...undo.memberships, ...undo.tags].map(([, itemId]) => itemId).filter((id) => keptSet.has(id));
       broadcast('libraryChanged', { reason: 'restore', itemIds: [...new Set([...restored, ...kept])] });
+      deps.tutor?.materialsChanged(ctx.conversations.sessionsOfItems(restored));
     }
     return restored.length;
   });

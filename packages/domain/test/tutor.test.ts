@@ -6,7 +6,7 @@ import type { LearnApi } from '../src/ipc';
 import { Channels } from '../src/ipc-channels';
 import type { Result } from '../src/result';
 import {
-  IMAGE_LIMITS, MATERIAL_KEYS, TUTOR_LIMITS, materialKeySchema, nextMaterialKey, passageInputSchema, passageQuestionSchema, sessionsAddMaterialInput, sessionsRemoveMaterialInput, sessionsSearchInput, frameInputSchema, isTimeSnapshot, sentScopeSchema, sessionsImageInput, sessionsRenameInput, timeSnapshotSchema, tutorAgentsInput, tutorAskInput, tutorEnvelope, TUTOR_TOOLS, tutorViewInput, tutorRetryInput, DEFAULT_TUTOR_PREFS, tutorPrefsSchema,
+  IMAGE_LIMITS, MATERIAL_KEYS, TUTOR_LIMITS, materialKeySchema, nextMaterialKey, passageInputSchema, passageQuestionSchema, sessionsAddMaterialInput, sessionsRemoveMaterialInput, sessionsSearchInput, isTimeSnapshot, sentScopeSchema, sessionsImageInput, sessionsRenameInput, timeSnapshotSchema, tutorAgentsInput, tutorAskInput, tutorEnvelope, TUTOR_TOOLS, tutorViewInput, tutorRetryInput, DEFAULT_TUTOR_PREFS, tutorPrefsSchema,
   type RecentSessions, type SessionIdInput, type SessionsChanged, type SessionSummary, type SessionThread, type TutorAskAnswer, type TutorAskInput, type TutorTurnEvent,
   type TutorViewInput,
 } from '../src/tutor';
@@ -14,7 +14,7 @@ import {
 const ID = '3f2b8c1e-5d4a-4b6f-8a9e-1c2d3e4f5a6b';
 const ID2 = '4f2b8c1e-5d4a-4b6f-8a9e-1c2d3e4f5a6b';
 const reader = { pageIndex: 0, pageCount: 10, outline: [], outlineComplete: true, outlineTotal: 0 };
-const ask = { itemId: ID, conversationId: null, text: 'Why?', selection: null, reader };
+const ask = { itemId: ID, conversationId: null, text: 'Why?', reader };
 const span = {
   kind: 'pdf', revisionId: ID2, precision: 'span', pageIndex: 0, coordinateSpace: 'pdf-user-space',
   quads: [[0, 0, 1, 0, 1, 1, 0, 1]], text: { quote: { exact: 'x', prefix: '', suffix: '' } },
@@ -33,19 +33,42 @@ describe('tutorAskInput', () => {
     expect(tutorAskInput.safeParse({ ...ask, reader: { ...last, outline: [{ title: 'Past', depth: 0, pageIndex: 10 }] } }).success).toBe(false);
     expect(tutorRetryInput.safeParse({ messageId: ID, reader: { ...last, pageIndex: 10 } }).success).toBe(false);
   });
-  it('takes a selection with a span anchor', () => {
-    const r = tutorAskInput.safeParse({ ...ask, selection: { anchor: span, text: 'x' } });
+  it('takes passages and pending materials, each omitted is none', () => {
+    const textPassage = { kind: 'text', itemId: ID, anchor: span, text: 'x' };
+    const r = tutorAskInput.safeParse({ ...ask, passages: [textPassage], materials: [ID2] });
     expect(r.error?.issues).toBeUndefined();
-    expect(r.success).toBe(true);
+    expect(tutorAskInput.parse(ask)).toMatchObject({ passages: [], materials: [] });
+  });
+  it('wants a question or a passage with its question', () => {
+    const textPassage = { kind: 'text', itemId: ID, anchor: span, text: 'x' };
+    expect(tutorAskInput.safeParse({ ...ask, text: '' }).success).toBe(false);
+    expect(tutorAskInput.safeParse({ ...ask, text: '', passages: [textPassage] }).success).toBe(false);
+    expect(tutorAskInput.safeParse({ ...ask, text: '', passages: [{ ...textPassage, question: 'What is x?' }] }).success).toBe(true);
+  });
+  it('holds four pictures at most', () => {
+    const image = { width: 10, height: 10, data: 'AAAA' };
+    const frame = { kind: 'frame', itemId: ID, atMs: 0, decodedWidth: 10, decodedHeight: 10, image };
+    expect(tutorAskInput.safeParse({ ...ask, passages: [frame, frame, frame, frame] }).success).toBe(true);
+    expect(tutorAskInput.safeParse({ ...ask, passages: [frame, frame, frame, frame, frame] }).success).toBe(false);
+  });
+  it('holds pending materials to a new session, once each and not the home', () => {
+    expect(tutorAskInput.safeParse({ ...ask, materials: [ID2] }).success).toBe(true);
+    expect(tutorAskInput.safeParse({ ...ask, materials: [ID] }).success).toBe(false);
+    expect(tutorAskInput.safeParse({ ...ask, materials: [ID2, ID2] }).success).toBe(false);
+    expect(tutorAskInput.safeParse({ ...ask, conversationId: ID2, materials: [ID2] }).success).toBe(false);
+    const many = Array.from({ length: 5 }, (_, i) => `4f2b8c1e-5d4a-4b6f-8a9e-1c2d3e4f5a6${i}`);
+    expect(tutorAskInput.safeParse({ ...ask, materials: many }).success).toBe(false);
+  });
+  it('refuses the old selection and frame fields', () => {
+    expect(tutorAskInput.safeParse({ ...ask, selection: null }).success).toBe(false);
+    expect(tutorAskInput.safeParse({ ...ask, frame: null }).success).toBe(false);
   });
   it('rejects what is out of bounds', () => {
     expect(tutorAskInput.safeParse({ ...ask, text: 'a'.repeat(8001) }).success).toBe(false);
-    expect(tutorAskInput.safeParse({ ...ask, selection: { anchor: span, text: 'a'.repeat(4001) } }).success).toBe(false);
     const outline = Array.from({ length: 301 }, () => ({ title: 't', depth: 0, pageIndex: 0 }));
     expect(tutorAskInput.safeParse({ ...ask, reader: { ...reader, outline } }).success).toBe(false);
     expect(tutorAskInput.safeParse({ ...ask, reader: { ...reader, pageCount: 0 } }).success).toBe(false);
     expect(tutorAskInput.safeParse({ ...ask, extra: 1 }).success).toBe(false);
-    expect(tutorAskInput.safeParse({ ...ask, selection: { anchor: { ...span, precision: 'region' }, text: 'x' } }).success).toBe(false);
   });
   it('turns an NFD question into NFC', () => {
     const r = tutorAskInput.parse({ ...ask, text: '한글'.normalize('NFD') });
@@ -55,18 +78,10 @@ describe('tutorAskInput', () => {
 
 describe('tutorAskInput on a recording', () => {
   const time = { kind: 'time' as const, timeMs: 1_100_000, durationMs: 3_130_000, trackId: null };
-  const frame = { atMs: 5000, width: 1280, height: 720, decodedWidth: 1920, decodedHeight: 1080, data: 'AAAA' };
-  it('takes a time reader, with or without a frame, and a frame omitted is none', () => {
-    expect(tutorAskInput.parse({ ...ask, reader }).frame).toBeNull();
+  it('takes a time reader', () => {
     expect(tutorAskInput.safeParse({ ...ask, reader: time }).success).toBe(true);
-    expect(tutorAskInput.parse({ ...ask, reader: time, frame }).frame).toEqual(frame);
     expect(tutorRetryInput.safeParse({ messageId: ID, reader: time }).success).toBe(true);
     expect(tutorRetryInput.safeParse({ messageId: ID, reader: { ...time, timeMs: 3_130_001 } }).success).toBe(false);
-  });
-  it('refuses a passage on a recording and a frame on a document', () => {
-    expect(tutorAskInput.safeParse({ ...ask, reader: time, selection: { anchor: span, text: 'x' } }).success).toBe(false);
-    expect(tutorAskInput.safeParse({ ...ask, reader, frame }).success).toBe(false);
-    expect(tutorAskInput.safeParse({ ...ask, reader: time, frame: { ...frame, extra: 1 } }).success).toBe(false);
   });
 });
 
@@ -124,7 +139,6 @@ describe('tutorEnvelope', () => {
 
 describe('the time shapes', () => {
   const snap = { kind: 'time' as const, timeMs: 1_100_000, durationMs: 3_130_000, trackId: ID };
-  const frame = { atMs: 5000, width: 1280, height: 720, decodedWidth: 1920, decodedHeight: 1080, data: 'AAAA' };
   it('timeSnapshotSchema holds the reader\'s time inside the recording', () => {
     expect(timeSnapshotSchema.safeParse(snap).success).toBe(true);
     expect(timeSnapshotSchema.safeParse({ ...snap, timeMs: 3_130_000, trackId: null }).success).toBe(true);
@@ -132,13 +146,6 @@ describe('the time shapes', () => {
     expect(isTimeSnapshot({ pageIndex: 0, pageCount: 1, outline: [], outlineComplete: true, outlineTotal: 0 })).toBe(false);
     for (const bad of [{ timeMs: 3_130_001 }, { durationMs: 0, timeMs: 0 }, { durationMs: 86_400_001 }, { extra: 1 }, { trackId: 'nope' }, { timeMs: -1 }]) {
       expect(timeSnapshotSchema.safeParse({ ...snap, ...bad }).success, JSON.stringify(bad)).toBe(false);
-    }
-  });
-  it('frameInputSchema takes a frame within the limits and refuses past them', () => {
-    expect(frameInputSchema.safeParse(frame).success).toBe(true);
-    expect(frameInputSchema.safeParse({ ...frame, width: IMAGE_LIMITS.maxSide, data: 'A'.repeat(1_398_104) }).success).toBe(true);
-    for (const bad of [{ width: 1281 }, { height: 1281 }, { data: 'A'.repeat(1_398_105) }, { data: '' }, { decodedWidth: 16_385 }, { extra: 1 }]) {
-      expect(frameInputSchema.safeParse({ ...frame, ...bad }).success, Object.keys(bad)[0]).toBe(false);
     }
   });
   it('asks for an image of a message by its id only', () => {

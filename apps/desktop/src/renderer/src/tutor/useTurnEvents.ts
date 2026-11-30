@@ -52,7 +52,11 @@ export function hearTurn(e: TutorTurnEvent): void {
       if (tab.getState().live?.tutorMessageId === e.messageId) tab.getState().setLive(null);
     }
     if (e.kind === 'failed') turnFailed(e);
-    else turnSettled(e.messageId);
+    else {
+      turnSettled(e.messageId);
+      // What main judged of its cites goes into the thread already read, so the notice is there before the read that follows brings it.
+      queryClient.setQueryData<SessionThread>(keys.sessionThread(e.conversationId), (old) => old && { ...old, messages: old.messages.map((m) => (m.id === e.messageId ? { ...m, unverified: e.unverified } : m)) });
+    }
     void queryClient.invalidateQueries({ queryKey: keys.sessionThread(e.conversationId) });
     return;
   }

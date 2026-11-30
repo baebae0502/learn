@@ -13,7 +13,7 @@ const { keys } = await import('../data/queries');
 const ITEM = '4e5f6071-8293-4a4b-9c5d-6e7f80919a2b';
 const scope = readerScopes.get(ITEM);
 const tab = () => scope.tutor.getState();
-const shot = (url: string, atMs = 12_000): CapturedFrame => ({ atMs, width: 1280, height: 720, decodedWidth: 1920, decodedHeight: 1080, data: 'AAAA', url, clock: '0:12' });
+const shot = (url: string, atMs = 12_000): CapturedFrame => ({ atMs, decodedWidth: 1920, decodedHeight: 1080, image: { width: 1280, height: 720, data: 'AAAA' }, url, clock: '0:12' });
 const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
 let capture: ReturnType<typeof vi.fn<() => Promise<CapturedFrame>>>;
 

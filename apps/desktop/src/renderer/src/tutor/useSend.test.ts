@@ -192,7 +192,7 @@ describe('the passage attached in the composer goes with the question, and the a
     tab().setDraft(draftKey(null, ITEM), '이 구간은?');
     const sent = sendQuestion(scope, '이 구간은?', 'fake');
     await drain();
-    expect(asks[0]!.input).toMatchObject({ selection: { anchor: passage.anchor, text: '구간' }, reader: { pageIndex: 0, pageCount: 10, outline: [], outlineComplete: true, outlineTotal: 0 } });
+    expect(asks[0]!.input).toMatchObject({ passages: [{ kind: 'text', itemId: ITEM, anchor: passage.anchor, text: '구간' }], reader: { pageIndex: 0, pageCount: 10, outline: [], outlineComplete: true, outlineTotal: 0 } });
     expect(tab().attached).toBe(passage);
     asks[0]!.settle(ok(MADE));
     await sent;
@@ -490,7 +490,7 @@ describe('the frame a question carries (spec 9.1, 9.7, K35)', () => {
   const time = readerScopes.get(TIME);
   const ttab = () => time.tutor.getState();
   const MADE_F = { conversationId: '1d2e3f40-5a6b-4c7d-8e9f-0a1b2c3d4e5f', userMessageId: 'uf-1', tutorMessageId: 'tf-1' };
-  const shot = (url: string) => ({ atMs: 12_000, width: 1280, height: 720, decodedWidth: 1920, decodedHeight: 1080, data: 'AAAA', url, clock: '0:12' });
+  const shot = (url: string) => ({ atMs: 12_000, decodedWidth: 1920, decodedHeight: 1080, image: { width: 1280, height: 720, data: 'AAAA' }, url, clock: '0:12' });
   const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
   beforeEach(() => {
     time.video.getState().patch({ status: 'ready', durationMs: 60_000, timeMs: 12_000, trackId: null });
@@ -517,7 +517,7 @@ describe('the frame a question carries (spec 9.1, 9.7, K35)', () => {
     const f = shot('blob:one');
     ttab().setFrame(f);
     await send('이 화면은?');
-    expect((asks[0]!.input as { frame: unknown }).frame).toEqual({ atMs: 12_000, width: 1280, height: 720, decodedWidth: 1920, decodedHeight: 1080, data: 'AAAA' });
+    expect((asks[0]!.input as { passages: unknown }).passages).toEqual([{ kind: 'frame', itemId: TIME, atMs: 12_000, decodedWidth: 1920, decodedHeight: 1080, image: { width: 1280, height: 720, data: 'AAAA' } }]);
     expect(ttab().frame).toBeNull();
     expect(ttab().sent).toMatchObject({ userMessageId: MADE_F.userMessageId, frame: f });
     expect(revoke).not.toHaveBeenCalled();
@@ -537,7 +537,7 @@ describe('the frame a question carries (spec 9.1, 9.7, K35)', () => {
       // Positive control: while its answer comes the turn holds the picture and the bubble draws it.
       expect(sentFrameUrl(ttab(), MADE_F.userMessageId)).toBe(f.url);
       hearTurn(end === 'done'
-        ? { conversationId: MADE_F.conversationId, messageId: MADE_F.tutorMessageId, kind: 'done', status: 'complete', stopReason: 'end_turn', sources: [] }
+        ? { conversationId: MADE_F.conversationId, messageId: MADE_F.tutorMessageId, kind: 'done', status: 'complete', stopReason: 'end_turn', sources: [], unverified: [] }
         : { conversationId: MADE_F.conversationId, messageId: MADE_F.tutorMessageId, kind: 'failed', phase: 'during', code: 'AGENT_EXITED' });
       expect(revoke, end).toHaveBeenCalledWith(f.url);
       expect(ttab().sent, end).toBeNull();
@@ -563,7 +563,7 @@ describe('the frame a question carries (spec 9.1, 9.7, K35)', () => {
   });
   it('carries none when no chip is on (the next question goes without)', async () => {
     await send('그 뒤는요?');
-    expect((asks[0]!.input as { frame: unknown }).frame).toBeNull();
+    expect((asks[0]!.input as { passages: unknown }).passages).toEqual([]);
   });
   it('a refusal leaves the chip as it was, address kept', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});

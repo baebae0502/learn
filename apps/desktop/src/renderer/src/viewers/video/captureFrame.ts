@@ -1,4 +1,4 @@
-import { IMAGE_LIMITS, formatClock, type FrameInput } from '@learn/domain';
+import { IMAGE_LIMITS, formatClock, type ImageInput } from '@learn/domain';
 
 /** The part of a canvas the capture uses, so a test can stand one in. */
 export interface CanvasLike {
@@ -9,7 +9,10 @@ export interface CanvasLike {
 }
 
 /** A frame as the question carries it, with the thumbnail's address and the clock the chip says. */
-export interface CapturedFrame extends FrameInput {
+export interface CapturedFrame {
+  atMs: number; decodedWidth: number; decodedHeight: number;
+  /** The JPEG as main reads it: its size and base64. */
+  image: ImageInput;
   /** A blob: address of the same JPEG, for the chip and the bubble (the caller revokes it). */
   url: string;
   clock: string;
@@ -62,5 +65,5 @@ export async function captureFrame(video: HTMLVideoElement, durationMs: number, 
   if (blob.size > IMAGE_LIMITS.maxBytes) blob = await encode(canvas, IMAGE_LIMITS.retryQuality);
   if (blob.size > IMAGE_LIMITS.maxBytes) throw new Error('the frame is too large');
   const data = base64(new Uint8Array(await blob.arrayBuffer()));
-  return { atMs, width, height, decodedWidth, decodedHeight, data, url: URL.createObjectURL(blob), clock: formatClock(atMs, durationMs) };
+  return { atMs, decodedWidth, decodedHeight, image: { width, height, data }, url: URL.createObjectURL(blob), clock: formatClock(atMs, durationMs) };
 }

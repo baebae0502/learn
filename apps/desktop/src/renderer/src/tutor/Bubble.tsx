@@ -12,7 +12,7 @@ import { AnswerText } from './AnswerText';
 import { BubbleFrame } from './BubbleFrame';
 import { CitationChip, type CiteState } from './CitationChip';
 import { pageSourceState as sourceState, timeSourceState } from './citeState';
-import { answerCheck, unverifiedForm, type AnswerMaterial } from './failureCopy';
+import { answerCheck, unverifiedForm } from './failureCopy';
 import { SentScope } from './SentScope';
 import { ToolChipRow } from './ToolChipRow';
 import { TurnFailure } from './TurnFailure';
@@ -37,9 +37,6 @@ export interface CiteTarget {
   goTime(startMs: number, revisionId: string | null): void;
   current: string | null;
 }
-
-/** What the answer's cites are checked against: the page count of a PDF, the length of a video or an audio. */
-export const materialOf = (target: Pick<CiteTarget, 'kind' | 'pageCount' | 'durationMs'>): AnswerMaterial => (target.kind === 'pdf' ? { kind: 'pdf', pageCount: target.pageCount } : { kind: 'time', durationMs: target.durationMs });
 
 /** The one line of how an answer ended, under it (spec 13 "답 아래"); a failure is its own notice. */
 function endLine(m: MessageView): string | null {
@@ -166,7 +163,7 @@ export const TutorBubble = memo(function TutorBubble({ message, live, mixed, tar
   const by = mixed && message.agent !== null ? t.tutor.agentName(message.agent) : null;
   const failed = !streaming && message.status === 'failed';
   const timed = target.kind !== 'pdf';
-  const check = useMemo(() => (streaming || failed ? null : answerCheck(message, materialOf({ kind: target.kind, pageCount: target.pageCount, durationMs: target.durationMs }))), [streaming, failed, message, target.kind, target.durationMs, target.pageCount]);
+  const check = useMemo(() => (streaming || failed ? null : answerCheck(message)), [streaming, failed, message]);
   const unverified = unverifiedForm(streaming ? 'streaming' : message.status, check, last, timed);
   const failure = failed ? (refused ?? (message.stopReason === 'interrupted' ? 'INTERRUPTED' : (message.errorCode ?? 'INTERNAL'))) : null;
   return (

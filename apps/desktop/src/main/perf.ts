@@ -19,7 +19,7 @@ export function markPerf(name: 'ready' | 'firstPaint' | 'windowShown' | 'windowC
  * either; tutor-perf.evidence.ts (T1a spec 15) tutor:ask up to its rows, an agent process from its start to its initialize answer, and
  * a read_pdf_pages, read_transcript or search_materials call with its record, and the check of a finished time answer's cites.
  */
-export type TimedStep = 'purge' | 'emptyTrash' | 'purgeFiles' | 'tutorAsk' | 'tutorInitialize' | 'tutorReadPages' | 'tutorReadTranscript' | 'tutorSearch' | 'tutorTimeCheck';
+export type TimedStep = 'purge' | 'emptyTrash' | 'purgeFiles' | 'tutorAsk' | 'tutorInitialize' | 'tutorReadPages' | 'tutorReadTranscript' | 'tutorSearch' | 'tutorCheck';
 
 /**
  * The newest duration of each timed step, in ms (performance.now, fractional), read through app.evaluate

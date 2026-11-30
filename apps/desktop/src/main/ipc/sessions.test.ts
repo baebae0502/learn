@@ -27,7 +27,10 @@ registerSessionsIpc(createHandle(null), stubDeps({
     if (!ctx) throw new LearnError('LIBRARY_UNAVAILABLE', 'no library');
     return ctx;
   },
-  tutor: { stopConversation } as never,
+  tutor: { stopConversation, thread: (id: string) => {
+      if (!ctx) throw new LearnError('LIBRARY_UNAVAILABLE', 'no library');
+      return { ...ctx.conversations.thread(id), judged: true };
+    } } as never,
 }));
 const MAIN_PAGE = fakeSender(51, 'main');
 const SETTINGS_PAGE = fakeSender(52, 'settings');
@@ -106,6 +109,8 @@ describe('sessions:* (spec 12)', () => {
     expect(await data('sessions:recent')).toMatchObject({ groups: [{ item: { id: s.itemId }, sessions: [{ id: s.conversationId }] }] });
     const thread = await data<SessionThread>('sessions:get', { conversationId: s.conversationId });
     expect(thread.messages.map((m) => [m.role, m.status])).toEqual([['user', 'complete'], ['tutor', 'streaming']]);
+    // The thread is the tutor's, which judges each answer's cites; the repository's own read is only what is stored.
+    expect((thread as SessionThread & { judged?: boolean }).judged).toBe(true);
   });
 
   it('get: a deleted session and a session of an item in the trash are NOT_FOUND', async () => {

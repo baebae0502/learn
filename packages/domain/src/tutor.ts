@@ -114,7 +114,7 @@ export interface RecentSessions { groups: Array<{ item: { id: string; title: str
 export type TutorTurnEvent = { conversationId: string; messageId: string } & (
   | { kind: 'text'; append: string }
   | { kind: 'tool'; chip: ToolChip; running: boolean }
-  | { kind: 'done'; status: 'complete' | 'stopped'; stopReason: StopReason | null; sources: SourceChip[] }
+  | { kind: 'done'; status: 'complete' | 'stopped'; stopReason: StopReason | null; sources: SourceChip[]; unverified: UnverifiedCite[] }
   | { kind: 'failed'; phase: 'before' | 'during'; code: ErrorCode });
 /** tutor:ask's answer: the rows it wrote, or the other session's answer this question waits for (no row written). */
 export type TutorAskAnswer = { conversationId: string; userMessageId: string; tutorMessageId: string } | { busyWith: { conversationId: string; messageId: string } };
@@ -240,20 +240,6 @@ export type TimeSnapshot = z.input<typeof timeSnapshotSchema>;
 export type MaterialSnapshot = ReaderSnapshot | TimeSnapshot;
 export const isTimeSnapshot = (s: MaterialSnapshot): s is TimeSnapshot => 'kind' in s && s.kind === 'time';
 
-/**
- * The still the reader's own <video> drew for a question (the renderer encodes it; main reads only its header). Its size is the sent image's;
- * the decoded size is the video's, to place a region later. 1_398_104 base64 characters hold IMAGE_LIMITS.maxBytes.
- */
-export const frameInputSchema = z.object({
-  atMs: z.number().int().min(0),
-  width: z.number().int().min(1).max(IMAGE_LIMITS.maxSide),
-  height: z.number().int().min(1).max(IMAGE_LIMITS.maxSide),
-  decodedWidth: z.number().int().min(1).max(16_384),
-  decodedHeight: z.number().int().min(1).max(16_384),
-  data: z.string().min(1).max(1_398_104),
-}).strict();
-export type FrameInput = z.input<typeof frameInputSchema>;
-
 /** A region's or a frame's still (the renderer encodes it; main reads only its header). */
 export const imageInputSchema = z.object({
   width: z.number().int().min(1).max(IMAGE_LIMITS.maxSide), height: z.number().int().min(1).max(IMAGE_LIMITS.maxSide), data: z.string().min(1).max(1_398_104),
@@ -286,13 +272,14 @@ export const tutorWarmInput = z.object({ itemId: z.uuid(), conversationId: z.uui
 export const tutorAskInput = z.object({
   itemId: z.uuid(),
   conversationId: z.uuid().nullable(),
-  text: nfc(1, TUTOR_LIMITS.questionChars),
-  selection: z.object({ anchor: pdfSpanAnchor, text: nfc(1, TUTOR_LIMITS.selectionChars) }).strict().nullable(),
+  text: nfc(0, TUTOR_LIMITS.questionChars),
+  passages: z.array(passageInputSchema).max(TUTOR_LIMITS.passagesPerQuestion).default([]),
+  materials: z.array(z.uuid()).max(TUTOR_LIMITS.materialsPerSession - 1).default([]),
   reader: z.union([readerSnapshotSchema, timeSnapshotSchema]),
-  frame: frameInputSchema.nullable().default(null),
-}).strict().refine((i) => !(isTimeSnapshot(i.reader) && i.selection !== null), { message: 'a recording has no passage to attach', path: ['selection'] })
-  // Main checks the item is a video; here only that a frame comes with a time reader.
-  .refine((i) => i.frame === null || isTimeSnapshot(i.reader), { message: 'a frame belongs to a recording', path: ['frame'] });
+}).strict()
+  .refine((i) => i.text.trim() !== '' || i.passages.some((p) => p.question !== undefined), { message: 'a question or a passage with its question', path: ['text'] })
+  .refine((i) => i.passages.filter((p) => p.kind === 'region' || p.kind === 'frame').length <= TUTOR_LIMITS.imagesPerQuestion, { message: 'four pictures at most', path: ['passages'] })
+  .refine((i) => i.materials.length === 0 || (i.conversationId === null && new Set(i.materials).size === i.materials.length && !i.materials.includes(i.itemId)), { message: 'pending materials belong to a new session, once each', path: ['materials'] });
 export const tutorStopInput = z.object({ messageId: z.uuid() }).strict();
 /** Resend and reground: the failed or doubted answer, and the reader as it is now. */
 export const tutorRetryInput = z.object({ messageId: z.uuid(), reader: z.union([readerSnapshotSchema, timeSnapshotSchema]) }).strict();

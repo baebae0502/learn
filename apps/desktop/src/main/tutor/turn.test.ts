@@ -6,7 +6,8 @@ import { RpcError } from './acp/jsonrpc';
 import type { PromptOutcome, SessionUpdate } from './acp/client';
 import { lastMs } from '../perf';
 import { paragraphFactsOf } from './facts';
-import { classifyFailure, runTurn, stripErrorTail, type TurnDeps, type TurnEnd, type TurnInput } from './turn';
+import { classifyFailure, runTurn, stripErrorTail, verifiedSources, type TurnDeps, type TurnEnd, type TurnInput, type TurnMaterials } from './turn';
+import type { CiteMaterial, MaterialKey } from '@learn/domain';
 
 // The log line is watched; its code helpers stay real.
 vi.mock('./log', async (importOriginal) => ({ ...(await importOriginal<typeof import('./log')>()), tutorLog: vi.fn() }));
@@ -46,10 +47,21 @@ let db: Db; let repo: ConversationsRepository; let seed: { itemId: string; revis
 beforeEach(() => { db = freshDb(); seed = seedItem(db); repo = new ConversationsRepository(db); });
 afterEach(() => db.close());
 
+/** The materials of a turn as the service hands them over: the check map and the revision (and recording facts) of each key. */
+const pdfMaterials = (revisionId: string, pageCount: number, paragraphs?: Extract<CiteMaterial, { kind: 'pdf' }>['paragraphs'], key: MaterialKey = 'A'): TurnMaterials => ({
+  check: new Map([[key, { kind: 'pdf', pageCount, paragraphs: paragraphs ?? (() => null) }]]),
+  of: (k) => (k === key ? { revisionId, kind: 'pdf' } : null),
+});
+const timeMaterials = (revisionId: string, media: 'video' | 'audio', durationMs: number | null, key: MaterialKey = 'A'): TurnMaterials => ({
+  check: new Map([[key, { kind: 'time', durationMs }]]),
+  of: (k) => (k === key ? { revisionId, kind: 'time', media, durationMs } : null),
+});
+const noChunk = (): null => null;
+
 function begin(beforeAnswer: TurnInput['beforeAnswer'] = 'drop-pair'): TurnInput {
   const t = repo.beginTurn({ conversationId: null, itemId: seed.itemId, revisionId: seed.revisionId, agent: 'fake', openedAt: { kind: 'page', pageIndex: 3 },
     user: { kind: 'question', text: 'q', sent: SENT, passages: [] }, now: NOW });
-  return { conversationId: t.conversationId, tutorMessageId: t.tutorMessageId, userMessageId: t.userMessageId, revisionId: seed.revisionId, material: { kind: 'pdf', pageCount: 120 }, blocks: BLOCKS, beforeAnswer };
+  return { conversationId: t.conversationId, tutorMessageId: t.tutorMessageId, userMessageId: t.userMessageId, materials: () => pdfMaterials(seed.revisionId, 120), chunkOf: noChunk, blocks: BLOCKS, beforeAnswer };
 }
 
 interface Rig { d: TurnDeps; t: ReturnType<typeof fakeTimers>; events: TutorTurnEvent[]; interrupts: string[]; spies: { saveText: ReturnType<typeof vi.spyOn>; finishTurn: ReturnType<typeof vi.spyOn>; dropBeforeAnswer: ReturnType<typeof vi.spyOn> } }
@@ -420,8 +432,9 @@ describe('runTurn', () => {
                   VALUES (?, 1, 'read_pdf_pages', 'ok', NULL, 0, 0, 0, 30, NULL, 1, ?, 'A', ?)`).run(b.tutorMessageId, NOW, chunker);
       const text = new TextRepository(db);
       const input: TurnInput = {
-        conversationId: b.conversationId, tutorMessageId: b.tutorMessageId, userMessageId: b.userMessageId, revisionId: seed.revisionId,
-        material: { kind: 'pdf', pageCount: 120, paragraphs: (p) => paragraphFactsOf(text, SHA, p), chunkId: (p, para) => text.paragraphs(SHA, p)[para]?.id ?? null },
+        conversationId: b.conversationId, tutorMessageId: b.tutorMessageId, userMessageId: b.userMessageId,
+        materials: () => pdfMaterials(seed.revisionId, 120, (p) => paragraphFactsOf(text, SHA, p)),
+        chunkOf: (_k, p, para) => text.paragraphs(SHA, p)[para]?.id ?? null,
         blocks: BLOCKS, beforeAnswer: 'drop-pair',
       };
       return { input, text };
@@ -435,8 +448,8 @@ describe('runTurn', () => {
       const id = db.prepare('SELECT id FROM extracted_chunks WHERE sha256 = ? AND chunk_index = 1').pluck().get(SHA) as number;
       expect(r.spies.finishTurn).toHaveBeenCalledWith(input.tutorMessageId, expect.objectContaining({
         verified: [
-          { kind: 'page', key: 'A', revisionId: input.revisionId, pageIndex: 0, para: 1, chunkId: id, label: '1쪽' },
-          { kind: 'page', key: 'A', revisionId: input.revisionId, pageIndex: 0, para: null, chunkId: null, label: '1쪽' },
+          { kind: 'page', key: 'A', revisionId: seed.revisionId, pageIndex: 0, para: 1, chunkId: id, label: '1쪽\u00a0¶2' },
+          { kind: 'page', key: 'A', revisionId: seed.revisionId, pageIndex: 0, para: null, chunkId: null, label: '1쪽' },
         ],
       }), NOW);
       // The chip the answer ends with names the paragraph and carries its first words.
@@ -449,7 +462,7 @@ describe('runTurn', () => {
       const r = rig(async (on) => { on(learnTool); on(text('A [[p1¶2]] B [[p1]]')); return OK; });
       await runTurn(r.d, input);
       expect(r.spies.finishTurn).toHaveBeenCalledWith(input.tutorMessageId, expect.objectContaining({
-        verified: [{ kind: 'page', key: 'A', revisionId: input.revisionId, pageIndex: 0, para: null, chunkId: null, label: '1쪽' }],
+        verified: [{ kind: 'page', key: 'A', revisionId: seed.revisionId, pageIndex: 0, para: null, chunkId: null, label: '1쪽' }],
       }), NOW);
     });
   });
@@ -466,35 +479,74 @@ describe('runTurn', () => {
       const b = repo.beginTurn({ conversationId: null, itemId: v.itemId, revisionId: v.revisionId, agent: 'fake', openedAt: { kind: 'time', ms: 0 }, user: { kind: 'question', text: 'q', sent: SENT, passages: [] }, now: NOW });
       db.prepare(`INSERT INTO tool_reads (message_id, seq, tool, outcome, revision_id, page_from, page_to, duplicate_pages, chars, error_code, ms, created_at, ms_from, ms_to, cue_from, cue_to, track_sha256, material_key)
                   VALUES (?, 1, 'read_transcript', 'ok', NULL, NULL, NULL, 0, 0, NULL, 1, ?, 0, 1_200_000, 0, 1, ?, 'A')`).run(b.tutorMessageId, NOW, SHA);
-      const input: TurnInput = { conversationId: b.conversationId, tutorMessageId: b.tutorMessageId, userMessageId: b.userMessageId, revisionId: v.revisionId,
-        material: { kind: 'time', media, durationMs: 3_000_000 }, blocks: BLOCKS, beforeAnswer: 'drop-pair' };
-      return { input, b };
+      const input: TurnInput = { conversationId: b.conversationId, tutorMessageId: b.tutorMessageId, userMessageId: b.userMessageId,
+        materials: () => timeMaterials(v.revisionId, media, 3_000_000), chunkOf: noChunk, blocks: BLOCKS, beforeAnswer: 'drop-pair' };
+      return { input, b, revisionId: v.revisionId };
     }
 
     it('stores the cites it read as time sources with their cue span and clock label, and drops those it did not read', async () => {
-      const { input } = timed();
+      const { input, revisionId } = timed();
       // 0:03 is in the first cue, 18:21 in the second, 33:21 in a cue that was never read, 99:00 past no cue.
       const r = rig(async (on) => { on(learnTool); on(text('A [[t0:03]] B [[t18:21]] C [[t33:21]] D [[t99:00]]')); return OK; });
-      delete lastMs.tutorTimeCheck;
+      delete lastMs.tutorCheck;
       await runTurn(r.d, input);
       expect(r.spies.finishTurn).toHaveBeenCalledWith(input.tutorMessageId, expect.objectContaining({
-        verified: [{ kind: 'time', key: 'A', revisionId: input.revisionId, media: 'video', atMs: 3_000, startMs: 1_000, endMs: 4_000, label: '0:03' },
-          { kind: 'time', key: 'A', revisionId: input.revisionId, media: 'video', atMs: 1_101_000, startMs: 1_100_000, endMs: 1_104_000, label: '18:21' }],
+        verified: [{ kind: 'time', key: 'A', revisionId: revisionId, media: 'video', atMs: 3_000, startMs: 1_000, endMs: 4_000, label: '0:03' },
+          { kind: 'time', key: 'A', revisionId: revisionId, media: 'video', atMs: 1_101_000, startMs: 1_100_000, endMs: 1_104_000, label: '18:21' }],
       }), NOW);
       expect(r.events.at(-1)).toMatchObject({ kind: 'done', sources: [{ atMs: 3_000, startMs: 1_000, label: '0:03', pageIndex: null }, { atMs: 1_101_000, label: '18:21' }] });
-      expect(lastMs.tutorTimeCheck).toBeGreaterThanOrEqual(0);
+      expect(lastMs.tutorCheck).toBeGreaterThanOrEqual(0);
     });
     it('labels an audio recording\'s times too, and keeps a page cite out of it', async () => {
-      const { input } = timed('audio');
+      const { input, revisionId } = timed('audio');
       const r = rig(async (on) => { on(learnTool); on(text('A [[t0:03]] B [[p2]]')); return OK; });
       await runTurn(r.d, input);
-      expect(r.spies.finishTurn).toHaveBeenCalledWith(input.tutorMessageId, expect.objectContaining({ verified: [{ kind: 'time', key: 'A', revisionId: input.revisionId, media: 'audio', atMs: 3_000, startMs: 1_000, endMs: 4_000, label: '0:03' }] }), NOW);
+      expect(r.spies.finishTurn).toHaveBeenCalledWith(input.tutorMessageId, expect.objectContaining({ verified: [{ kind: 'time', key: 'A', revisionId: revisionId, media: 'audio', atMs: 3_000, startMs: 1_000, endMs: 4_000, label: '0:03' }] }), NOW);
     });
-    it('does not time a document\'s answer', async () => {
+    it('times a document\'s answer too: one mark for the turn end\'s check, whatever the materials', async () => {
       const t = begin();
-      delete lastMs.tutorTimeCheck;
+      delete lastMs.tutorCheck;
       await runTurn(rig(async (on) => { on(text('x')); return OK; }).d, t);
-      expect(lastMs.tutorTimeCheck).toBeUndefined();
+      expect(lastMs.tutorCheck).toBeGreaterThanOrEqual(0);
     });
+  });
+});
+
+describe('verifiedSources of a session of two materials', () => {
+  const SHA_B = 'e'.repeat(64);
+  const REV_A = newId(); const REV_B = newId();
+  const mats: TurnMaterials = {
+    check: new Map<MaterialKey, CiteMaterial>([['A', { kind: 'pdf', pageCount: 50, paragraphs: () => null }], ['B', { kind: 'time', durationMs: 3_000_000 }]]),
+    of: (k) => (k === 'A' ? { revisionId: REV_A, kind: 'pdf' } : k === 'B' ? { revisionId: REV_B, kind: 'time', media: 'audio', durationMs: 3_000_000 } : null),
+  };
+  function twoReads() {
+    const t = begin();
+    db.prepare(`INSERT INTO tool_reads (message_id, seq, tool, outcome, revision_id, page_from, page_to, duplicate_pages, chars, error_code, ms, created_at, material_key)
+                VALUES (?, 1, 'read_pdf_pages', 'ok', NULL, 4, 5, 0, 30, NULL, 1, ?, 'A')`).run(t.tutorMessageId, NOW);
+    const v = seedItem(db, { type: 'audio' });
+    const asset: AssetRow = { id: newId(), sha256: SHA_B, storageMode: 'managed', relativePath: `assets/ee/${SHA_B}`, externalPath: null, originalName: 'b.srt', mime: 'application/x-subrip', size: 9,
+      availability: 'available', createdAt: nowIso(), checkedAt: nowIso() };
+    new SubtitlesRepository(db).attach({ itemId: v.itemId, asset, assetIsNew: true, revision: { id: newId(), createdAt: nowIso() }, language: 'ko', cues: [{ startMs: 1_100_000, endMs: 1_104_000, text: 'c' }], createdAt: nowIso() });
+    db.prepare(`INSERT INTO tool_reads (message_id, seq, tool, outcome, revision_id, page_from, page_to, duplicate_pages, chars, error_code, ms, created_at, ms_from, ms_to, cue_from, cue_to, track_sha256, material_key)
+                VALUES (?, 2, 'read_transcript', 'ok', NULL, NULL, NULL, 0, 0, NULL, 1, ?, 0, 1_200_000, 0, 0, ?, 'B')`).run(t.tutorMessageId, NOW, SHA_B);
+    return t;
+  }
+  it('stamps each cite with the revision of its own material, and hands the cites it could not verify back', () => {
+    const t = twoReads();
+    const out = verifiedSources('x [[A:p5]] y [[B:t18:21]] z [[A:p9]] w [[B:t40:00]]', repo, t.tutorMessageId, mats, noChunk);
+    expect(out.verified).toEqual([
+      { kind: 'page', key: 'A', revisionId: REV_A, pageIndex: 4, para: null, chunkId: null, label: '5쪽' },
+      { kind: 'time', key: 'B', revisionId: REV_B, media: 'audio', atMs: 1_101_000, startMs: 1_100_000, endMs: 1_104_000, label: '18:21' },
+    ]);
+    expect(out.unverified.map((u) => u.cite)).toEqual([{ key: 'A', kind: 'page', pageIndex: 8, para: null }, { key: 'B', kind: 'time', atMs: 2_400_000 }]);
+  });
+  it('lets a turn end with the sources of the material it still has, and carries the unverified cites on the done event', async () => {
+    const t = twoReads();
+    const gone: TurnMaterials = { ...mats, of: (k) => (k === 'A' ? { revisionId: seed.revisionId, kind: 'pdf' } : null) };
+    const input: TurnInput = { ...t, materials: () => gone };
+    const r = rig(async (on) => { on(learnTool); on(text('x [[A:p5]] y [[B:t18:21]] z [[A:p9]]')); return OK; });
+    await runTurn(r.d, input);
+    expect(r.spies.finishTurn).toHaveBeenCalledWith(t.tutorMessageId, expect.objectContaining({ status: 'complete', verified: [expect.objectContaining({ key: 'A', pageIndex: 4 })] }), NOW);
+    expect(r.events.at(-1)).toMatchObject({ kind: 'done', unverified: [{ cite: { key: 'A', pageIndex: 8 }, outside: false }] });
   });
 });

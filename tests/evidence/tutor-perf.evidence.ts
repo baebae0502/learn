@@ -48,7 +48,7 @@ const LECTURE = path.join(FIXTURES, 'lecture-60s.mp4');
 const LECTURE_SRT = path.join(FIXTURES, 'lecture-60s.ko.srt');
 const LONG_OUTLINE = path.join(FIXTURES, 'long-outline.pdf');
 
-type LastMs = Partial<Record<'tutorAsk' | 'tutorInitialize' | 'tutorReadPages' | 'tutorReadTranscript' | 'tutorTimeCheck', number>>;
+type LastMs = Partial<Record<'tutorAsk' | 'tutorInitialize' | 'tutorReadPages' | 'tutorReadTranscript' | 'tutorCheck', number>>;
 const lastMs = (app: ElectronApplication): Promise<LastMs> => app.evaluate(() => ({ ...((globalThis as { __learnLastMs?: LastMs }).__learnLastMs ?? {}) }));
 const forget = (app: ElectronApplication, step: keyof LastMs) => app.evaluate((_e, k) => void delete (globalThis as unknown as { __learnLastMs: LastMs }).__learnLastMs[k], step);
 /** The newest time of `step` once it has one again (forget it first). */
@@ -504,14 +504,14 @@ test('the tutor beside a recording (M8b): read_transcript against the real datab
     const timeCheck: number[] = [];
     for (let i = 0; i < RUNS; i++) {
       await forget(app, 'tutorReadTranscript');
-      await forget(app, 'tutorTimeCheck');
+      await forget(app, 'tutorCheck');
       const ended = await ask(`구간 ${i + 1}: 이 부분의 요점은 무엇인가요?`);
       // The chip's end is the last cue's (59,999: the cue at 59,850 ends just before the next would start).
       expect(ended.tools.filter((t) => t.tool === 'read_transcript').map((t) => [t.outcome, t.msFrom, Math.round((t.msTo ?? 0) / 1000)]), `run ${i + 1} read its minute`).toEqual([['ok', 0, 60]]);
       // Its two citations are the first two cues, 150 ms apart: one clock, so one source chip.
       expect(ended.sources.length, `run ${i + 1} cited the cues it read`).toBeGreaterThanOrEqual(1);
       readTranscript.push(await newest(app, 'tutorReadTranscript'));
-      timeCheck.push(await newest(app, 'tutorTimeCheck'));
+      timeCheck.push(await newest(app, 'tutorCheck'));
     }
 
     // ---- 지금 화면 붙이기 and a send with the frame, on lecture-60s.mp4's own tab ----
@@ -552,7 +552,7 @@ test('the tutor beside a recording (M8b): read_transcript against the real datab
       budgetMs: TUTOR_TIME_BUDGET_MS, values,
       readTranscriptMainMs: { ...spread(readTranscript), cues: 400, chars: 24_000, cuesInItem: 2000, everyMs: 150 },
       timeCheckMs: { ...spread(specCheck), cues: 2000, citations: 50, how: 'checkCitations itself, the function main runs at a turn end, at spec 16\'s load' },
-      timeCheckMainFakeTurnMs: { ...spread(timeCheck), cues: 400, citations: 2, how: 'main\'s own mark (__learnLastMs.tutorTimeCheck) on the fake agent\'s turn' },
+      timeCheckMainFakeTurnMs: { ...spread(timeCheck), cues: 400, citations: 2, how: 'main\'s own mark (__learnLastMs.tutorCheck) on the fake agent\'s turn' },
       frameThumbMs: spread(thumb), frameSendMs: spread(picture), frameAskMainMs: spread(frameAsk),
       overBudget: Object.entries(values).filter(([k, v]) => v > TUTOR_TIME_BUDGET_MS[k as keyof typeof TUTOR_TIME_BUDGET_MS]).map(([k]) => k),
       platform: `${process.platform}-${process.arch}`, ci: process.env['CI'] ?? null,

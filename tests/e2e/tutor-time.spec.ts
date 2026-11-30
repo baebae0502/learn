@@ -328,7 +328,7 @@ for (const { kind, file } of KINDS) {
     try {
       await ask(page, '세포막은 무엇인가요?');
       const scope = page.getByTestId('sent-scope');
-      await expect(scope).toHaveText(nb(kind === 'video' ? '화면 0 · 자료 1' : '자료 1'));
+      await expect(scope).toHaveText(nb('자료 1'));
       await scope.click();
       const list = page.getByTestId('sent-scope-list');
       await expect(list).toContainText('읽은 대본');

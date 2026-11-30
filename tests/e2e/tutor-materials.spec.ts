@@ -76,12 +76,11 @@ test('keys, removal and a new ACP session: A, B and C in the order they came; a 
     expect((await sessionMaterials(app, first.conversationId)).map((m) => [m.key, m.state])).toEqual([['A', 'active'], ['B', 'active'], ['C', 'active']]);
 
     // While an answer is coming neither change is taken; once it is stopped both are.
-    await nextFakeScript(page, app, 'slow');
+    // The 'hang' script holds the answer until it is stopped: the state waited for is the stored answer streaming, which stays so.
+    await nextFakeScript(page, app, 'hang');
     const slow = await askViaApi(page, { itemId: paper!.id, conversationId: first.conversationId, text: '천천히 답해 주세요.', reader: READER_100 });
     if ('busyWith' in slow) throw new Error('the question waited for another answer');
-    await expect.poll(async () => (await thread()).messages.at(-1)!.text.length, { message: 'the slow answer is on its way' }).toBeGreaterThan(0);
-    const busy = (await thread()).messages.at(-1)!;
-    expect(busy.status).toBe('streaming');
+    await expect.poll(async () => (await thread()).messages.at(-1)!.status, { message: 'the held answer is on its way' }).toBe('streaming');
     expect(await page.evaluate((a) => window.learn.sessions.addMaterial(a), { conversationId: first.conversationId, itemId: sample!.id })).toMatchObject({ ok: false, code: 'AGENT_BUSY' });
     expect(await page.evaluate((id) => window.learn.sessions.removeMaterial({ conversationId: id, key: 'C' }), first.conversationId)).toMatchObject({ ok: false, code: 'AGENT_BUSY' });
     expect((await sessionMaterials(app, first.conversationId)).map((m) => m.key)).toEqual(['A', 'B', 'C']);

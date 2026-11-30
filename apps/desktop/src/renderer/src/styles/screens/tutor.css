@@ -1043,6 +1043,9 @@
     flex-wrap: wrap;
     align-content: flex-start;
     gap: var(--space-4);
+    /* 6 px of room all round, taken back by the margin: the area clips what leaves it, and a chip's 28 px press reaches 6 px past the chip. */
+    margin: calc(var(--space-6) * -1);
+    padding: var(--space-6);
     overflow-y: auto;
     scrollbar-width: none;
     outline: none;
@@ -1063,6 +1066,8 @@
   /* The chip's body is a button, whose press opens the passage's question panel; its focus ring is the chip's. */
   .passage-chip .passage-body {
     flex: 0 1 auto;
+    align-self: stretch; /* the whole chip's height is the press */
+    align-items: center;
     gap: var(--space-4);
     padding: 0;
     border: 0;
@@ -1099,6 +1104,13 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  /* A screen alone in the basket is M8b's chip: its thumbnail inset 2 in the 22. */
+  .tutor-attach.passage-chip[data-kind='frame']:not(:has(.passage-num)) {
+    padding-left: 0;
+  }
+  .passage-chip[data-kind='frame']:not(:has(.passage-num)) .thumb {
+    margin-left: 2px; /* local: the inset in the 22 chip (M8b) */
   }
   .passage-chip .thumb {
     display: block;

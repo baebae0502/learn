@@ -279,7 +279,7 @@ test('T1a 4–6: a passage attached, an answer coming, the answer with a cite ch
     await shootBoth(s, {
       name: 'attached',
       what: '4 a passage attached, its chip in the composer and its mark on page 1, a question typed',
-      subjects: [['the chip', page.getByTestId('tutor-attached')], ['the mark on the page', mark]],
+      subjects: [['the chip', page.getByTestId('passage-chip')], ['the mark on the page', mark]],
     });
 
     // ↩: the answer held as it comes, its tool chips above it (the tour's way of holding the stream). Held at its third text notice, not
@@ -291,7 +291,7 @@ test('T1a 4–6: a passage attached, an answer coming, the answer with a cite ch
     const answer = page.getByTestId('tutor-answer');
     const streaming = async () => {
       await expect(answer).toHaveAttribute('data-status', 'streaming');
-      await expect(answer.getByTestId('tool-chip')).toHaveText(['선택한 구간 확인', '목차 확인', '1–2쪽 읽음']);
+      await expect(answer.getByTestId('tool-chip')).toHaveText(['붙인 것 확인', '목차 확인', '1–2쪽 읽음']);
       await expect(page.getByTestId('tutor-stop')).toBeVisible();
     };
     await streaming();

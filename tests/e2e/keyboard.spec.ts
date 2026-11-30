@@ -1682,9 +1682,9 @@ test('T1a keyboard only: ⌃⌘2 → the composer → a question ↩ → ⇧Tab 
   }
 });
 
-// M8b Task 15 (spec 9.8, T1a 8.11 plus): the composer's Tab order beside a video — the chip's × → the text area → 지금 화면 붙이기 → the agent
+// M8b Task 15 (spec 9.8, T1a 8.11 plus): the composer's Tab order beside a video — the chip's body → its × → the text area → 지금 화면 붙이기 → the agent
 // button → 보내기. The chip is made by the button's own press, and every stop is reached with Tab and left with Shift+Tab.
-test('the video tutor composer\'s Tab order: the frame chip\'s × → the text area → 지금 화면 붙이기 → 에이전트 → 보내기, and back with Shift+Tab', async ({}, testInfo) => {
+test('the video tutor composer\'s Tab order: the frame chip\'s body → × → the text area → 지금 화면 붙이기 → 에이전트 → 보내기, and back with Shift+Tab', async ({}, testInfo) => {
   const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
   try {
     await importPaths(page, [LECTURE_MP4]);
@@ -1698,26 +1698,28 @@ test('the video tutor composer\'s Tab order: the frame chip\'s × → the text a
     await page.keyboard.press('Tab');
     expect(await focusedTestId(page)).toBe('attach-frame');
     await page.keyboard.press('Enter');
-    await expect(page.getByTestId('frame-chip')).toBeVisible();
+    await expect(page.locator('[data-testid="passage-chip"][data-kind="frame"]')).toBeVisible();
     await expect(page.getByTestId('tutor-input')).toBeFocused();
     await expectNoSeriousA11y(page, 't15-keyboard: the composer with the frame chip');
 
-    await page.getByTestId('frame-chip-remove').focus();
+    await page.getByTestId('passage-chip-body').focus();
     const order: Array<string | null> = [await focusedTestId(page)];
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 5; i++) {
       await page.keyboard.press('Tab');
       order.push(await focusedTestId(page));
     }
-    expect(order).toEqual(['frame-chip-remove', 'tutor-input', 'attach-frame', 'tutor-agent', 'tutor-send']);
+    expect(order).toEqual(['passage-chip-body', 'passage-remove', 'tutor-input', 'attach-frame', 'tutor-agent', 'tutor-send']);
     const back: Array<string | null> = [];
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 5; i++) {
       await page.keyboard.press('Shift+Tab');
       back.push(await focusedTestId(page));
     }
-    expect(back).toEqual(['tutor-agent', 'attach-frame', 'tutor-input', 'frame-chip-remove']);
+    expect(back).toEqual(['tutor-agent', 'attach-frame', 'tutor-input', 'passage-remove', 'passage-chip-body']);
     // Enter on the × takes the chip off, the focus to the text area.
+    await page.keyboard.press('Tab');
+    expect(await focusedTestId(page)).toBe('passage-remove');
     await page.keyboard.press('Enter');
-    await expect(page.getByTestId('frame-chip')).toHaveCount(0);
+    await expect(page.locator('[data-testid="passage-chip"][data-kind="frame"]')).toHaveCount(0);
     await expect(page.getByTestId('tutor-input')).toBeFocused();
     await expectNoSeriousA11y(page, 't15-keyboard: the chip taken off by keyboard');
   } finally {

@@ -978,9 +978,9 @@ test('every registry command runs without a page error (library and reader menus
       await page.keyboard.press('Escape');
       // 지금 화면 붙이기 (M8b): the consent is given above, so the video's 편집 item is on, and running it puts the frame on the composer as a chip.
       await expect.poll(() => menuItemEnabled(app, 'tutor.attachFrame')).toBe(true);
-      await expect(page.getByTestId('frame-chip')).toHaveCount(0);
+      await expect(page.locator('[data-testid="passage-chip"][data-kind="frame"]')).toHaveCount(0);
       await runMenuCommand(app, 'tutor.attachFrame');
-      await expect(page.getByTestId('frame-chip')).toBeVisible();
+      await expect(page.locator('[data-testid="passage-chip"][data-kind="frame"]')).toBeVisible();
       ran.add('tutor.attachFrame');
       await runMenuCommand(app, 'tab.close');
       // The library view has no video: the keys are not commands there.

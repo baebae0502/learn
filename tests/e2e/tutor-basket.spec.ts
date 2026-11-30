@@ -2,8 +2,9 @@
 // about them, the pictures by the number of their passage, the limits (eight passages, four pictures), an agent that takes no images and a
 // failure before the answer. window.learn.tutor and main's hooks, no screen; the fake agent only.
 import path from 'node:path';
-import { expect, test } from '@playwright/test';
-import { FIXTURES, importPaths, launch, messageImage, paragraphs, sessionMaterials, textExtraction, textIdle, tutorFakeLog, tutorProcesses } from './helpers';
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { expectNoSeriousA11y } from './a11y';
+import { FIXTURES, importPaths, launch, mainWindow, messageImage, openItem, paragraphs, runMenuCommand, sessionMaterials, textExtraction, textIdle, tutorFakeLog, tutorFakeScript, tutorProcesses, videoReady } from './helpers';
 import {
   askRefusal, askWithPassages, consentAndChoose, cuesInput, frameInput, importRecording, nextFakeScript, promptText, regionInput, settled, shaOf, textInput,
 } from './tutor-helpers';
@@ -126,6 +127,464 @@ test('the passages reach the prompt: five of four kinds in their order with thei
     expect((await page.evaluate((id) => window.learn.sessions.list({ itemId: id }), doc!.id))).toMatchObject({ ok: true, data: [{}, {}] });
 
     await expect.poll(async () => (await tutorProcesses(app)).count).toBe(0);
+  } finally {
+    await app.close();
+  }
+});
+
+// ---- T1b Task 13 (spec 3.1–3.3, 3.7, 3.11, 3.12): the basket on screen — chips, question panel, send, bubble, sent line, give-back ----
+const UNSET = { LEARN_E2E_SETTINGS: '' };
+const nb = (s: string) => s.replace(/ /g, ' ').replace(/⁠/g, '');
+/** Screens for the design critique, written only when LEARN_T13_SHOTS names a folder (the controller's run at 1440 × 900); never a check. */
+const SHOTS = process.env['LEARN_T13_SHOTS'];
+async function shot(page: Page, name: string): Promise<void> {
+  if (SHOTS === undefined) return;
+  for (const theme of ['light', 'dark'] as const) {
+    await page.evaluate((t) => window.learn.prefs.set({ theme: t }), theme);
+    await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(theme === 'dark');
+    await page.mouse.move(1439, 899);
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+    });
+    await page.screenshot({ path: path.join(SHOTS, `${name}-${theme}.png`) });
+  }
+  await page.evaluate(() => window.learn.prefs.set({ theme: 'light' }));
+}
+
+const chips = (page: Page) => page.getByTestId('passage-chip');
+const marks = (page: Page, n: number) => page.locator(`.pdfViewer .page[data-page-number="${n}"] [data-testid="pdf-attached"]`);
+const composer = (page: Page) => page.getByTestId('tutor-input');
+
+/** paragraphs.pdf open at 1440 wide with its text read, the consent given and the fake agent chosen: the tutor on a new empty session. */
+async function atPdf(where: { outputPath(...p: string[]): string }, reopen = false): Promise<{ app: ElectronApplication; page: Page; itemId: string }> {
+  const s = await launch(where.outputPath('library'), where.outputPath('userdata'), { env: UNSET });
+  await tutorFakeScript(s.app, 'answer');
+  await (await mainWindow(s.app)).evaluate((w) => w.setContentSize(1440, w.getContentSize()[1]!));
+  let itemId: string;
+  if (reopen) {
+    itemId = await s.page.evaluate(() => window.learn.library.list().then((r) => (r.ok ? r.data.find((i) => i.title === 'paragraphs')?.id ?? '' : '')));
+    expect(itemId).not.toBe('');
+  } else {
+    const [doc] = await importPaths(s.page, [PARAGRAPHS]);
+    itemId = doc!.id;
+    await textExtraction(s.app, 'now');
+    await textIdle(s.app);
+    await openItem(s.page, 'paragraphs');
+    await consentAndChoose(s.page, 'fake');
+  }
+  await expect(s.page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
+  await expect(s.page.getByTestId(reopen ? 'tutor-input' : 'tutor-empty')).toBeVisible();
+  await s.page.waitForFunction(() => window.__learnPdf !== undefined);
+  return { app: s.app, page: s.page, itemId };
+}
+
+/** The words of a page's text that can be selected one by one: their offsets, longest first excluded — four letters or more, in order. */
+async function wordsOf(page: Page, pageIndex: number): Promise<Array<{ from: number; to: number; text: string }>> {
+  const text = await page.evaluate((n) => window.__learnPdf!.pageText(n), pageIndex);
+  return [...text.matchAll(/[^\s]{4,}/g)].map((m) => ({ from: m.index!, to: m.index! + m[0].length, text: m[0] }));
+}
+
+/** A selection of the page's text from `from` to `to`, as the reader makes one; the chip count is awaited by the caller. */
+async function select(page: Page, pageIndex: number, from: number, to: number): Promise<void> {
+  await page.evaluate(async ([p, f, t]) => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    await window.__learnPdf!.selectText(p!, f!, t!);
+  }, [pageIndex, from, to] as const);
+}
+
+/** Selects `count` words of page `pageIndex` one after the other, each awaited as a new chip; returns them. */
+async function attachWords(page: Page, pageIndex: number, count: number, startAt = 0): Promise<Array<{ from: number; to: number; text: string }>> {
+  const words = (await wordsOf(page, pageIndex)).filter((w, i, all) => i === 0 || w.from >= all[i - 1]!.to).slice(0, count);
+  expect(words.length, `page ${pageIndex + 1} has ${count} words`).toBe(count);
+  for (const [i, w] of words.entries()) {
+    await select(page, pageIndex, w.from, w.to);
+    await expect(chips(page)).toHaveCount(startAt + i + 1);
+  }
+  return words;
+}
+
+/** The tutor view let go, so no agent is kept for the panel: then none is left running (T1a). */
+async function noAgentLeft(app: ElectronApplication, page: Page): Promise<void> {
+  expect(await page.evaluate(() => window.learn.tutor.view({ view: null }))).toMatchObject({ ok: true });
+  await expect.poll(async () => (await tutorProcesses(app)).count, { message: 'no agent process left' }).toBe(0);
+}
+
+const typeInto = async (page: Page, text: string) => {
+  await page.keyboard.insertText(text);
+};
+
+test('spans join the basket and do not replace it: one chip with no number, then numbered ones, a span dragged longer stays one passage, the same span again nothing; × takes its chip and its page mark, the rest stay', async ({}, testInfo) => {
+  const { app, page } = await atPdf(testInfo);
+  try {
+    const first = (await wordsOf(page, 0))[0]!;
+    const second = (await wordsOf(page, 1))[0]!;
+    await expect(chips(page)).toHaveCount(0);
+    await select(page, 0, first.from, first.to);
+    await expect(chips(page)).toHaveCount(1);
+    // One passage: no number. Its label is the page and the words, its mark stands on its page.
+    await expect(chips(page).first()).toHaveAttribute('data-kind', 'text');
+    await expect(chips(page).first().getByTestId('passage-num')).toHaveCount(0);
+    expect(nb(await chips(page).first().getByTestId('passage-chip-body').innerText())).toBe(`1쪽 · ${first.text}`);
+    await expect(marks(page, 1)).toHaveCount(1);
+    await expect(page.getByTestId('passage-chips')).toHaveAttribute('aria-label', '질문에 붙인 것');
+    await expectNoSeriousA11y(page, 'one passage chip');
+
+    // A second selection on another page is added: two numbered chips, a mark on each page.
+    await select(page, 1, second.from, second.to);
+    await expect(chips(page)).toHaveCount(2);
+    await expect(chips(page).nth(0)).toHaveAttribute('data-n', '1');
+    await expect(chips(page).nth(1)).toHaveAttribute('data-n', '2');
+    await expect(chips(page).nth(0).getByTestId('passage-num')).toHaveText('1');
+    await expect(chips(page).nth(1).getByTestId('passage-num')).toHaveText('2');
+    await expect(marks(page, 1)).toHaveCount(1);
+    await expect(marks(page, 2)).toHaveCount(1);
+    await expectNoSeriousA11y(page, 'two numbered passage chips');
+    await shot(page, 'basket-two');
+
+    // The selection of page 2 dragged longer by hand overlaps the last passage: it is that passage grown, in place, still two chips.
+    const longer = (await wordsOf(page, 1)).slice(0, 2);
+    await select(page, 1, longer[0]!.from, longer[1]!.to);
+    await expect(chips(page).nth(1).getByTestId('passage-chip-body')).toContainText(longer[1]!.text);
+    await expect(chips(page)).toHaveCount(2);
+    await expect(marks(page, 2)).toHaveCount(1);
+    // The same selection again changes nothing.
+    const grown = nb(await chips(page).nth(1).getByTestId('passage-chip-body').innerText());
+    await select(page, 1, longer[0]!.from, longer[1]!.to);
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await expect(chips(page)).toHaveCount(2);
+    expect(nb(await chips(page).nth(1).getByTestId('passage-chip-body').innerText())).toBe(grown);
+
+    // × takes the second chip and its mark; the first chip and its mark stay (the positive control for the mark going).
+    await chips(page).nth(1).getByTestId('passage-remove').click();
+    await expect(chips(page)).toHaveCount(1);
+    await expect(marks(page, 2)).toHaveCount(0);
+    await expect(marks(page, 1)).toHaveCount(1);
+    await expect(chips(page).first().getByTestId('passage-num')).toHaveCount(0);
+    await expect(composer(page)).toBeFocused();
+  } finally {
+    await app.close();
+  }
+});
+
+test('a passage\'s question: the chip body opens its panel, ↩ saves, esc puts it back, an empty field takes it away; the label, the icon and the placeholder follow', async ({}, testInfo) => {
+  const { app, page } = await atPdf(testInfo);
+  try {
+    const [w1, w2] = await attachWords(page, 0, 2);
+    const chip2 = chips(page).nth(1);
+    const body2 = chip2.getByTestId('passage-chip-body');
+    await expect(chip2.locator('.q-ic')).toHaveCount(0);
+    await expect(composer(page)).toHaveAttribute('placeholder', '질문을 입력하세요');
+    await expect(body2).toHaveAccessibleDescription(/^질문\s달기 — 누르면 이\s붙인 것에 묻는 질문을 씁니다$/);
+    await body2.click();
+    const panel = page.getByTestId('passage-question');
+    await expect(panel).toBeVisible();
+    await expect(panel).toContainText(nb('2 · 1쪽 구간에 묻기'));
+    await expect(page.getByTestId('passage-question-input')).toBeFocused();
+    await expect(page.getByTestId('passage-question-input')).toHaveAttribute('maxlength', '200');
+    await expectNoSeriousA11y(page, 'the question panel');
+    await shot(page, 'question-panel-open');
+    await typeInto(page, '이 가정은 왜 필요한가요?');
+    await page.keyboard.press('Enter');
+    await expect(panel).toHaveCount(0);
+    await expect(body2).toBeFocused();
+    expect(nb(await body2.innerText()).replace(/\s+/g, ' ')).toBe('2 1쪽 · ‘이 가정은 왜 필요한가요?’');
+    await expect(chip2.locator('.q-ic')).toHaveCount(1);
+    await expect(chip2).toHaveAttribute('data-asked', '');
+    await expect(composer(page)).toHaveAttribute('placeholder', '전체\u00a0질문 — 비워 두어도 됩니다');
+    await expect(composer(page)).toHaveAccessibleName('질문을 입력하세요');
+    await shot(page, 'chips-with-question');
+
+    // Opened again it holds the question; edited, esc puts the old one back.
+    await body2.click();
+    await expect(page.getByTestId('passage-question-input')).toHaveValue('이 가정은 왜 필요한가요?');
+    await page.keyboard.press('Control+a');
+    await typeInto(page, '바뀐 질문');
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+    await expect(body2).toBeFocused();
+    expect(nb(await body2.innerText())).toContain('이 가정은 왜 필요한가요?');
+    // Edited and left by a press outside it: saved. Emptied: the question is gone.
+    await body2.click();
+    await page.keyboard.press('Control+a');
+    await typeInto(page, '밖을 눌러 저장');
+    await composer(page).click();
+    await expect(panel).toHaveCount(0);
+    expect(nb(await body2.innerText())).toContain('밖을 눌러 저장');
+    await body2.click();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Delete');
+    await page.keyboard.press('Enter');
+    await expect(chip2.locator('.q-ic')).toHaveCount(0);
+    expect(nb(await body2.innerText()).replace(/\s+/g, ' ')).toBe(`2 1쪽 · ${w2!.text}`);
+    await expect(composer(page)).toHaveAttribute('placeholder', '질문을 입력하세요');
+    // The first chip is unchanged by all this.
+    expect(nb(await chips(page).first().getByTestId('passage-chip-body').innerText()).replace(/\s+/g, ' ')).toBe(`1 1쪽 · ${w1!.text}`);
+  } finally {
+    await app.close();
+  }
+});
+
+test('with no text but a passage that asks, 보내기 is on: the prompt has the passage\'s question and no overall one, the bubble shows the passage and its question, the session is named for it, the sent line counts 구간 1 · 자료 1; with neither it stays off', async ({}, testInfo) => {
+  const { app, page, itemId } = await atPdf(testInfo);
+  try {
+    const [w] = await attachWords(page, 0, 1);
+    // The negative first: a passage with no question and no text does not send (the reason is T1a's).
+    await expect(page.getByTestId('tutor-send')).toHaveAttribute('aria-disabled', 'true');
+    await expect(page.getByTestId('tutor-send')).toHaveAccessibleDescription('질문을 입력하면 보낼 수 있습니다');
+    await chips(page).first().getByTestId('passage-chip-body').click();
+    await typeInto(page, '이 가정은 왜 필요한가요?');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('tutor-send')).not.toHaveAttribute('aria-disabled', 'true');
+    await expect(composer(page)).toHaveValue('');
+    await composer(page).click();
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('tutor-answer').last()).toHaveAttribute('data-status', 'complete');
+    // The basket is empty; the passage's mark is gone with it.
+    await expect(chips(page)).toHaveCount(0);
+    await expect(marks(page, 1)).toHaveCount(0);
+    const log = (await tutorFakeLog(app)).filter((e) => e.t === 'prompt');
+    const text = promptText(log.at(-1)!);
+    expect(text).toContain('Question about passage 1: 이 가정은 왜 필요한가요?');
+    expect(text.trimEnd().endsWith("(No overall question: answer each passage's question by its number.)")).toBe(true);
+    // The bubble: the passage's words, its place chip, its question; no overall question under it.
+    const question = page.getByTestId('tutor-question');
+    await expect(question.getByTestId('bubble-passage')).toHaveCount(1);
+    await expect(question.getByTestId('bubble-passage-quote')).toHaveText(w!.text);
+    await expect(question.getByTestId('bubble-passage').getByTestId('cite-chip')).toHaveText('1쪽');
+    await expect(question.getByTestId('bubble-passage-question')).toHaveText('이 가정은 왜 필요한가요?');
+    await expect(question.getByTestId('tutor-question-text')).toHaveCount(0);
+    await expect(question.getByTestId('bubble-passage-num')).toHaveCount(0);
+    // The sent line, and its list: "1 · 1쪽 구간 — ‘…’".
+    const scope = question.getByTestId('sent-scope');
+    await expect(scope).toHaveText(nb('구간 1 · 자료 1'));
+    await expect(scope).toHaveAccessibleDescription('보낸 것 구간 1개, 읽게 열어 둔 것 자료 1개 — 누르면 목록이 열립니다');
+    await scope.click();
+    await expect(question.getByTestId('sent-scope-passage')).toHaveText(nb('1 · 1쪽 구간 — ‘이 가정은 왜 필요한가요?’'));
+    await expectNoSeriousA11y(page, 'a question that asks through its passage');
+    await shot(page, 'bubble-with-passage-and-list');
+    // The session is named for the passage's question.
+    const list = await page.evaluate((id) => window.learn.sessions.list({ itemId: id }), itemId);
+    expect(list).toMatchObject({ ok: true, data: [{ title: '이 가정은 왜 필요한가요?' }] });
+    await noAgentLeft(app, page);
+  } finally {
+    await app.close();
+  }
+});
+
+test('eight passages fit and the ninth is refused with a line that stands three seconds; the basket keeps its eight', async ({}, testInfo) => {
+  const { app, page } = await atPdf(testInfo);
+  try {
+    await attachWords(page, 0, 8);
+    await expect(page.getByTestId('basket-refused')).toHaveCount(0);
+    // The ninth word of the same page.
+    const ninth = (await wordsOf(page, 0)).filter((w, i, all) => i === 0 || w.from >= all[i - 1]!.to)[8]!;
+    await select(page, 0, ninth.from, ninth.to);
+    const line = page.getByTestId('basket-refused');
+    await expect(line).toHaveText('질문 하나에 붙일 수 있는 것은 8개까지입니다');
+    await expect(line).toHaveAttribute('role', 'status');
+    await expect(chips(page)).toHaveCount(8);
+    await expectNoSeriousA11y(page, 'the basket full and its refusal line');
+    await shot(page, 'refused-full');
+    await expect(line, 'it stands for three seconds and goes').toHaveCount(0, { timeout: 8_000 });
+    await expect(chips(page)).toHaveCount(8);
+    // Eight chips make four rows at most: the area scrolls inside 100 px.
+    const area = (await page.getByTestId('passage-chips').boundingBox())!;
+    // (the area's own 6 px of room all round lets the chips' 28 px presses past its edge).
+    expect(area.height).toBeLessThanOrEqual(112);
+    await expect(page.getByTestId('passage-chips')).toHaveAttribute('role', 'list');
+  } finally {
+    await app.close();
+  }
+});
+
+test('five passages with one question: the bubble shows three and the one that asks, "붙인 것 1개 더 보기" opens the fifth\'s sibling, "접기" folds it again; the line counts 구간 5', async ({}, testInfo) => {
+  const { app, page } = await atPdf(testInfo);
+  try {
+    await attachWords(page, 0, 5);
+    // The question goes on the fifth: it is never folded.
+    await chips(page).nth(4).getByTestId('passage-chip-body').click();
+    await typeInto(page, '다섯째는 무슨 뜻인가요?');
+    await page.keyboard.press('Enter');
+    await expect(chips(page).nth(4).locator('.q-ic')).toHaveCount(1);
+    await composer(page).click();
+    await typeInto(page, '전체적으로 설명해 주세요.');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('tutor-answer').last()).toHaveAttribute('data-status', 'complete');
+    const question = page.getByTestId('tutor-question');
+    const passages = question.getByTestId('bubble-passage');
+    // Positive control for the fold: all five are in the stored thread, the bubble draws four (the fourth is folded, the fifth asks).
+    await expect(passages).toHaveCount(4);
+    await expect(passages.evaluateAll((els) => els.map((e) => e.getAttribute('data-n')))).resolves.toEqual(['1', '2', '3', '5']);
+    const more = question.getByTestId('bubble-passages-more');
+    await expect(more).toHaveText(nb('붙인 것 1개 더 보기'));
+    await expect(more).toHaveAttribute('aria-expanded', 'false');
+    await expectNoSeriousA11y(page, 'the bubble folded');
+    await shot(page, 'bubble-folded');
+    await more.click();
+    await expect(passages).toHaveCount(5);
+    await expect(more).toHaveText('접기');
+    await expect(more).toHaveAttribute('aria-expanded', 'true');
+    await expect(question.getByTestId('tutor-question-text')).toHaveText('전체적으로 설명해 주세요.');
+    await expectNoSeriousA11y(page, 'the bubble unfolded');
+    await shot(page, 'bubble-unfolded');
+    await more.click();
+    await expect(passages).toHaveCount(4);
+    await expect(question.getByTestId('sent-scope')).toHaveText(nb('구간 5 · 자료 1'));
+    await noAgentLeft(app, page);
+  } finally {
+    await app.close();
+  }
+});
+
+test('a new run reads the same passages and their question again, and the bubble\'s chip takes the reader to the page', async ({}, testInfo) => {
+  const first = await atPdf(testInfo);
+  let conversationId = '';
+  try {
+    const [w1] = await attachWords(first.page, 0, 1);
+    const w2 = (await wordsOf(first.page, 2))[0]!;
+    await select(first.page, 2, w2.from, w2.to);
+    await expect(chips(first.page)).toHaveCount(2);
+    await chips(first.page).nth(1).getByTestId('passage-chip-body').click();
+    await typeInto(first.page, '셋째 쪽은 왜 나오나요?');
+    await first.page.keyboard.press('Enter');
+    await composer(first.page).click();
+    await typeInto(first.page, '두 곳을 비교해 주세요.');
+    await first.page.keyboard.press('Enter');
+    await expect(first.page.getByTestId('tutor-answer').last()).toHaveAttribute('data-status', 'complete');
+    const listed = await first.page.evaluate((id) => window.learn.sessions.list({ itemId: id }), first.itemId);
+    if (!listed.ok) throw new Error(listed.code);
+    conversationId = listed.data[0]!.id;
+    expect(w1).toBeTruthy();
+    await noAgentLeft(first.app, first.page);
+  } finally {
+    await first.app.close();
+  }
+  const second = await atPdf(testInfo, true);
+  try {
+    await runMenuCommand(second.app, 'reader.showSessions');
+    await second.page.locator(`[data-testid="session-row"][data-conversation-id="${conversationId}"]`).click();
+    const question = second.page.getByTestId('tutor-question');
+    await expect(question.getByTestId('bubble-passage')).toHaveCount(2);
+    await expect(question.getByTestId('bubble-passage').nth(1).getByTestId('bubble-passage-question')).toHaveText('셋째 쪽은 왜 나오나요?');
+    await expect(question.getByTestId('bubble-passage').nth(0).getByTestId('bubble-passage-num')).toHaveText('1');
+    await expect(question.getByTestId('tutor-question-text')).toHaveText('두 곳을 비교해 주세요.');
+    // The chip of the passage on page 3 goes to its page, and rings it for a moment.
+    const chip = question.getByTestId('bubble-passage').nth(1).getByTestId('cite-chip');
+    await expect(chip).toHaveText('3쪽');
+    await expect(chip).toHaveAttribute('data-cite', 'go');
+    await chip.click();
+    await expect(second.page.locator('.pdfViewer .page[data-page-number="3"]')).toHaveClass(/\bcite-page\b/);
+    await expectNoSeriousA11y(second.page, 'a session read again with its passages');
+  } finally {
+    await second.app.close();
+  }
+});
+
+test('a failure before the answer gives the passages and their questions back to the basket, with the text, and the marks come back', async ({}, testInfo) => {
+  const { app, page } = await atPdf(testInfo);
+  try {
+    await attachWords(page, 0, 2);
+    await chips(page).nth(0).getByTestId('passage-chip-body').click();
+    await typeInto(page, '첫째는 무엇인가요?');
+    await page.keyboard.press('Enter');
+    await expect(marks(page, 1)).toHaveCount(2);
+    await tutorFakeScript(app, 'fail-before');
+    await composer(page).click();
+    await typeInto(page, '전체 질문입니다.');
+    await page.keyboard.press('Enter');
+    // The answer never began: the passages are back, the first with its question, the text in the composer, the marks on the page.
+    await expect(page.getByTestId('tutor-failure')).toBeVisible();
+    await expect(chips(page)).toHaveCount(2);
+    await expect(chips(page).nth(0)).toHaveAttribute('data-asked', '');
+    await expect(chips(page).nth(1)).not.toHaveAttribute('data-asked', '');
+    await expect(composer(page)).toHaveValue('전체 질문입니다.');
+    await expect(marks(page, 1)).toHaveCount(2);
+    await expectNoSeriousA11y(page, 'the basket given back after a failure before the answer');
+  } finally {
+    await app.close();
+  }
+});
+
+test('a PDF page with two spans has two marks, each span\'s own', async ({}, testInfo) => {
+  const { app, page } = await atPdf(testInfo);
+  try {
+    await attachWords(page, 0, 2);
+    await expect(marks(page, 1)).toHaveCount(2);
+    await expect(marks(page, 1).first().locator('.attached').first()).toBeVisible();
+    await expect(marks(page, 1).last().locator('.attached').first()).toBeVisible();
+    await shot(page, 'pdf-two-span-marks');
+  } finally {
+    await app.close();
+  }
+});
+
+test('a video tab: the screen taken twice gives two chips, numbered, each with its thumbnail and its time', async ({}, testInfo) => {
+  const s = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'), { env: UNSET });
+  const { app, page } = s;
+  try {
+    await tutorFakeScript(app, 'answer');
+    await (await mainWindow(app)).evaluate((w) => w.setContentSize(1440, w.getContentSize()[1]!));
+    const [video] = await importPaths(page, [path.join(FIXTURES, 'lecture-60s.mp4')]);
+    await openItem(page, 'lecture-60s');
+    await videoReady(page);
+    expect(await page.evaluate((a) => window.learn.subtitles.attach(a), { itemId: video!.id, paths: [path.join(FIXTURES, 'lecture-60s.ko.srt')] })).toMatchObject({ ok: true });
+    await consentAndChoose(page, 'fake');
+    await runMenuCommand(app, 'view.inspectorTutor');
+    await expect(page.getByTestId('tutor-empty')).toBeVisible();
+    const seek = async (seconds: number) => {
+      await page.evaluate((x) => void ((document.querySelector('[data-testid="tab-panel"][data-active="true"] [data-testid="video"]') as HTMLVideoElement).currentTime = x), seconds);
+      await expect.poll(() => page.evaluate(() => {
+        const v = document.querySelector('[data-testid="tab-panel"][data-active="true"] [data-testid="video"]') as HTMLVideoElement;
+        return !v.seeking && v.readyState >= 2;
+      })).toBe(true);
+    };
+    await seek(12);
+    await page.getByTestId('attach-frame').click();
+    await expect(chips(page)).toHaveCount(1);
+    await seek(20);
+    await page.getByTestId('attach-frame').click();
+    await expect(chips(page)).toHaveCount(2);
+    await expect(chips(page).evaluateAll((els) => els.map((e) => [e.getAttribute('data-kind'), e.getAttribute('data-n'), e.getAttribute('data-at-ms')]))).resolves.toEqual([['frame', '1', '12000'], ['frame', '2', '20000']]);
+    await expect(chips(page).nth(1).getByTestId('passage-thumb')).toBeVisible();
+    await expectNoSeriousA11y(page, 'two screens in the basket');
+    await shot(page, 'video-two-frames');
+    await noAgentLeft(app, page);
+  } finally {
+    await app.close();
+  }
+});
+
+test('while an answer comes a chip\'s body does not open its panel (it says why), and its × still takes it off; once the answer is stopped the panel opens', async ({}, testInfo) => {
+  const { app, page } = await atPdf(testInfo);
+  try {
+    await tutorFakeScript(app, 'hang');
+    await attachWords(page, 0, 1);
+    await composer(page).click();
+    await typeInto(page, '답을 붙들어 둡니다.');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('tutor-answer').last()).toHaveAttribute('data-status', 'streaming');
+    // A selection made now joins the basket of the next question, as the reader's selections always do.
+    const second = (await wordsOf(page, 1))[0]!;
+    await select(page, 1, second.from, second.to);
+    await expect(chips(page)).toHaveCount(1);
+    const body = chips(page).first().getByTestId('passage-chip-body');
+    await expect(body).toHaveAttribute('aria-disabled', 'true');
+    await expect(body).toHaveAccessibleDescription('답을 받는 중입니다');
+    await body.click({ force: true }); // Playwright counts aria-disabled as not enabled: the press is made all the same
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await expect(page.getByTestId('passage-question')).toHaveCount(0);
+    await expectNoSeriousA11y(page, 'a chip while an answer comes');
+    // The stop lets the panel open (the positive control for the refusal above).
+    await page.getByTestId('tutor-stop').click();
+    await expect(page.getByTestId('tutor-answer').last()).toHaveAttribute('data-status', 'stopped');
+    await expect(body).not.toHaveAttribute('aria-disabled', 'true');
+    await body.click();
+    await expect(page.getByTestId('passage-question')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await chips(page).first().getByTestId('passage-remove').click();
+    await expect(chips(page)).toHaveCount(0);
+    await noAgentLeft(app, page);
   } finally {
     await app.close();
   }

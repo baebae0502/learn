@@ -728,7 +728,7 @@ async function demoAttempt(plan: DemoPlan, history: readonly string[]): Promise<
     const cueRow = (i: number) => page.locator(`[data-testid="cue-row"][data-index="${i}"]`);
     const composer = page.getByTestId('tutor-input');
     const answers = page.getByTestId('tutor-answer');
-    const frameChip = page.getByTestId('frame-chip');
+    const frameChip = page.locator('[data-testid="passage-chip"][data-kind="frame"]');
     const typeDelay = Math.round(110 * PACE);
     const accel = (id: CommandId) => key(commandById(id).accelerator!);
     /** A key of the reader's keymap, sent to the page; returns when it went out (for afterKey). */
@@ -862,7 +862,7 @@ async function demoAttempt(plan: DemoPlan, history: readonly string[]): Promise<
     await pause(800);
     const attached = await press('a', ['shift', 'command'], 'tutor.attachFrame', async () => (await frameChip.count()) > 0);
     await expect(frameChip).toBeVisible();
-    await expect(frameChip.getByTestId('frame-chip-label')).toContainText('지금 화면');
+    await expect(frameChip.getByTestId('passage-chip-body')).toContainText('지금 화면');
     await park(page, 'main');
     await afterKey(attached, 2200);
 

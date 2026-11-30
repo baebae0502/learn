@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { FIXTURES, importPaths, ipcCalls, launch, openDialogCalls, openItem, runMenuCommand, settled, stubOpenDialog, tutorFakeLog, tutorFakeScript } from './helpers';
-import { consentAndChoose } from './tutor-helpers';
+import { attachPassage, consentAndChoose } from './tutor-helpers';
 
 test('palette: ↓, Enter and Escape during a composition neither move, run nor close; after commit ↩ runs once', async ({}, testInfo) => {
   const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
@@ -139,6 +139,39 @@ test('the tutor composer: ↩ during a composition sends nothing and after the c
     await page.keyboard.press('Escape');
     await expect(answer).toHaveAttribute('data-status', 'stopped');
     expect((await ipcCalls(app))['tutor:stop']).toBe(1);
+  } finally {
+    await app.close();
+  }
+});
+
+test('a passage\'s question panel: ↩ and esc during a composition neither save nor close; after the commit ↩ saves once and closes', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'), { env: { LEARN_E2E_SETTINGS: '' } });
+  try {
+    await importPaths(page, [path.join(FIXTURES, 'paper-100.pdf')]);
+    await openItem(page, 'paper-100');
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
+    await consentAndChoose(page, 'fake');
+    await attachPassage(page);
+    const body = page.getByTestId('passage-chip-body');
+    const field = page.getByTestId('passage-question-input');
+    await body.click();
+    await expect(field).toBeFocused();
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.imeSetComposition', { text: '질문', selectionStart: 2, selectionEnd: 2 });
+    // ↩ that confirms a syllable is the IME's: nothing is saved and the panel stays. A save would have been drawn at once.
+    await page.keyboard.press('Enter');
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 229, nativeVirtualKeyCode: 229 });
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 229, nativeVirtualKeyCode: 229 });
+    await settled(page);
+    await expect(page.getByTestId('passage-question')).toBeVisible();
+    await expect(page.getByTestId('passage-chip')).not.toHaveAttribute('data-asked');
+    // The same key once the composition is committed saves it, once, and the panel goes (the control).
+    await cdp.send('Input.insertText', { text: '질문' });
+    await expect(field).toHaveValue('질문');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('passage-question')).toHaveCount(0);
+    await expect(page.getByTestId('passage-chip')).toHaveAttribute('data-asked', '');
+    await expect(body).toContainText('‘질문’');
   } finally {
     await app.close();
   }

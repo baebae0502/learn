@@ -439,7 +439,7 @@ async function pressToThumb(page: Page): Promise<number> {
       addEventListener('pointerdown', (ev) => {
         const pressedAt = ev.timeStamp;
         const look = () => {
-          const img = document.querySelector<HTMLImageElement>('[data-testid="frame-chip-thumb"]');
+          const img = document.querySelector<HTMLImageElement>('[data-testid="passage-thumb"]');
           if (img !== null && img.complete && img.naturalWidth > 0) resolve(performance.now() - pressedAt);
           else requestAnimationFrame(look);
         };
@@ -527,7 +527,7 @@ test('the tutor beside a recording (M8b): read_transcript against the real datab
       await forget(app, 'tutorAsk');
       const sent = await sendToPicture(page, `화면 ${i + 1}: 이 장면은 무엇인가요?`);
       await expect(page.getByTestId('tutor-answer').last()).toHaveAttribute('data-status', 'complete', { timeout: 60_000 });
-      await expect(page.getByTestId('frame-chip')).toHaveCount(0);
+      await expect(page.locator('[data-testid="passage-chip"][data-kind="frame"]')).toHaveCount(0);
       // The first is the warm-up: the capture path, the encoder and the bubble's address are cold in it.
       if (i === 0) continue;
       thumb.push(ms);

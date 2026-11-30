@@ -2633,7 +2633,7 @@ test('T1a tutor: an empty session, a passage attached, an answer coming, the ans
     await expect.poll(() => hold.held(), { timeout: 30_000 }).toBe(true);
     const answer = page.getByTestId('tutor-answer');
     await expect(answer).toHaveAttribute('data-status', 'streaming');
-    await expect(answer.getByTestId('tool-chip')).toHaveText(['선택한 구간 확인', '목차 확인', '1–2쪽 읽음']);
+    await expect(answer.getByTestId('tool-chip')).toHaveText(['붙인 것 확인', '목차 확인', '1–2쪽 읽음']);
     await expect(page.getByTestId('tutor-stop')).toBeVisible();
     await shootBoth(page, 'tutor-streaming');
     await hold.release();
@@ -3199,7 +3199,7 @@ const LECTURE_MP3 = path.join(FIXTURES, 'lecture-60s.mp3');
 /** A video's or an audio's clock set (the audio's element has its own test id). */
 const seekMedia = (page: Page, ms: number) =>
   page.evaluate((m) => void (document.querySelector<HTMLMediaElement>('[data-testid="video"], [data-testid="audio"]')!.currentTime = m / 1000), ms);
-const FRAME_PICTURES_OFF = `${VIDEO_OFF} .tutor-frame-chip img.thumb, .tutor-bubble-frame img { visibility: hidden !important; }`;
+const FRAME_PICTURES_OFF = `${VIDEO_OFF} .passage-chip img.thumb, .bubble-passage img { visibility: hidden !important; }`;
 
 /** A time reader's tab of the tour: `file` imported with its Korean subtitles, opened and ready, the consent given and the fake agent chosen when `tutor`. */
 async function timeTour(testInfo: { outputPath(...p: string[]): string }, kind: 'video' | 'audio', opts: { tutor: boolean }): Promise<Session & { itemId: string; home: string }> {
@@ -3331,7 +3331,7 @@ test('M8b video: 지금 화면 붙이기 — its chip, the bubble with its pictu
     await videoAtTime(page, 12_000);
     await expect.poll(() => page.evaluate(() => { const v = document.querySelector<HTMLVideoElement>('[data-testid="video"]')!; return !v.seeking && v.readyState >= 2; })).toBe(true);
     await page.getByTestId('attach-frame').click();
-    await expect(page.getByTestId('frame-chip')).toHaveAttribute('data-at-ms', '12000');
+    await expect(page.locator('[data-testid="passage-chip"][data-kind="frame"]')).toHaveAttribute('data-at-ms', '12000');
     await tutorInput(page).focus();
     await page.keyboard.insertText('이 화면의 그림은 무엇인가요?');
     await noTooltip(page);

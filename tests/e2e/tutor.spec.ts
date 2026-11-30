@@ -815,8 +815,8 @@ test('a conversation: the empty session, then a question\'s tool chips and its a
 
     // The sent-scope line under the question, and its list.
     const scope = page.getByTestId('tutor-question').getByTestId('sent-scope');
-    await expect(scope).toHaveAccessibleName(/^선택\s0\s·\s자료\s1$/);
-    await expect(scope).toHaveAccessibleDescription('보낸 것 선택 0개, 읽게 열어 둔 것 자료 1개 — 누르면 목록이 열립니다');
+    await expect(scope).toHaveAccessibleName(/^자료\s1$/);
+    await expect(scope).toHaveAccessibleDescription('읽게 열어 둔 것 자료 1개 — 누르면 목록이 열립니다');
     await expect(scope).toHaveAttribute('aria-expanded', 'false');
     await scope.click();
     await expect(scope).toHaveAttribute('aria-expanded', 'true');
@@ -963,7 +963,7 @@ test('an answer in Markdown is drawn as its blocks: the line before its page rea
   }
 });
 
-test('a question with an attached passage: the quote in the bubble with its page chip, 선택 1, the list\'s 선택한 구간, and 선택한 구간 확인 over the answer', async ({}, testInfo) => {
+test('a question with an attached passage: the quote in the bubble with its page chip, 구간 1, the list\'s numbered row, and 붙인 것 확인 over the answer', async ({}, testInfo) => {
   const { app, page, itemId } = await atSession(testInfo);
   try {
     await page.waitForFunction(() => window.__learnPdf !== undefined);
@@ -978,12 +978,12 @@ test('a question with an attached passage: the quote in the bubble with its page
     const asked = await ask(page, { itemId, conversationId: null, text: '이 문장은 무슨 뜻인가요?', passages: [{ kind: 'text', itemId, anchor: anchor as PdfAnchor & { precision: 'span' }, text: passage }], reader: READER_100 });
     await turnEnded(page, asked.conversationId, asked.tutorMessageId);
     const question = page.getByTestId('tutor-question');
-    await expect(question.locator('.tutor-quote .q')).toHaveText(passage);
-    await expect(question.locator('.tutor-quote').getByTestId('cite-chip')).toHaveText('1쪽');
-    await expect(question.getByTestId('sent-scope')).toHaveAccessibleName(/^선택\s1\s·\s자료\s1$/);
+    await expect(question.getByTestId('bubble-passage-quote')).toHaveText(passage);
+    await expect(question.getByTestId('bubble-passage').getByTestId('cite-chip')).toHaveText('1쪽');
+    await expect(question.getByTestId('sent-scope')).toHaveAccessibleName(/^구간\s1\s·\s자료\s1$/);
     await question.getByTestId('sent-scope').click();
-    await expect(question.getByTestId('sent-scope-list').locator('dd').first()).toHaveText('질문선택한 구간 · 1쪽');
-    await expect(page.getByTestId('tutor-answer').getByTestId('tool-chip').first()).toHaveText('선택한 구간 확인');
+    await expect(question.getByTestId('sent-scope-list').locator('dd').first()).toHaveText('질문1 · 1쪽 구간');
+    await expect(page.getByTestId('tutor-answer').getByTestId('tool-chip').first()).toHaveText('붙인 것 확인');
     await expectNoSeriousA11y(page, 'tutor question with an attached passage');
   } finally {
     await app.close();
@@ -1711,7 +1711,7 @@ async function smallTargets(page: Page, opts: { inline?: boolean } = {}): Promis
       return false;
     };
     const shown = (el: Element) => el.getClientRects().length > 0 && el.closest('[inert], .visually-hidden') === null && !clipped(el);
-    const inLine = (el: Element) => el.matches('.cite') && el.closest('[data-testid="tutor-answer-text"], .tutor-quote') !== null;
+    const inLine = (el: Element) => el.matches('.cite') && el.closest('[data-testid="tutor-answer-text"], .bubble-passage') !== null;
     const targets = [...new Set(roots.flatMap((r) => [...r.querySelectorAll<HTMLElement>(SEL)]))].filter(shown).filter((el) => inline || !inLine(el));
     const groupOf = (el: Element) => (el.matches(MEMBER) ? el.closest('[role="menu"], [role="listbox"], [role="grid"], [role="tree"], [role="treegrid"]') : null) ?? el.closest('.segmented');
     const group = (el: Element) => groupOf(el) ?? el;
@@ -1814,7 +1814,7 @@ test('every control of the tutor is a 28 px target or a small one with 4 px clea
     await expect(page.getByTestId('tutor-agent-menu')).toHaveCount(0);
 
     // A failure during the answer: its notice and 다시 보내기.
-    await page.getByTestId('tutor-attached-remove').click();
+    await page.getByTestId('passage-remove').click();
     await nextFakeScript(page, app, 'fail-mid');
     await sendFromComposer(page, '도중에 끊길 질문입니다.');
     await expect(page.getByTestId('tutor-answer').last()).toHaveAttribute('data-status', 'failed');
@@ -1875,7 +1875,7 @@ test('F6 into the tutor\'s panel and ⌃⌘2 land in the composer\'s text area, 
 
 // ---- The passage attached to a question, its page mark, and the outline a question carries (spec 5.1, 8.4) ----
 
-const attachedChip = (page: Page) => page.getByTestId('tutor-attached');
+const attachedChip = (page: Page) => page.getByTestId('passage-chip');
 /** The page mark of the attached passage on page `n` (1-based). */
 const pageMark = (page: Page, n: number) => page.locator(`.pdfViewer .page[data-page-number="${n}"] [data-testid="pdf-attached"]`);
 /** A selection in the reader's text layer as a person leaves one: the focus out of any field first (a field keeps what was selected before). */
@@ -1964,7 +1964,7 @@ test('a selection in the reader attaches itself to the next question: one chip o
     await expect(attachedChip(page)).toHaveCount(0);
     await selectInPage(page, 0, at, at + passage.length);
     const chip = attachedChip(page);
-    await expect(chip.getByTestId('tutor-attached-label')).toHaveText(`1쪽 · ${passage}`);
+    await expect(chip.getByTestId('passage-chip-body')).toHaveText(`1쪽 · ${passage}`);
     await expect(chip).not.toHaveAttribute('data-multipage');
     await expect(chip).not.toHaveAttribute('data-long');
     // Marked on its page: one line's wash and the bar in the margin left of it.
@@ -1972,20 +1972,20 @@ test('a selection in the reader attaches itself to the next question: one chip o
     await expect(pageMark(page, 1).locator('.attach-bar')).toHaveCount(1);
     await expectMarkOn(page, 1, passage, '100 %');
     // The tooltip says it goes with the question; × says what it takes off.
-    await hoverOver(page, chip.getByTestId('tutor-attached-label'));
-    await expectTooltipText(page, '질문에 붙은 구간 · 1쪽 — 질문과 함께 보냅니다', 'tutor-attached-label');
+    await hoverOver(page, chip.getByTestId('passage-chip-body'));
+    await expectTooltipText(page, '질문에 붙은 구간 · 1쪽 — 질문과 함께 보냅니다', 'passage-chip-body');
     await expectTooltipOverChip(page);
-    const remove = chip.getByTestId('tutor-attached-remove');
+    const remove = chip.getByTestId('passage-remove');
     // Drawn 16 square, pressed 28 square (spec 8.11): a point 5 px past its drawn edges, either side, is still the ×.
     const x = (await remove.boundingBox())!;
     expect([Math.round(x.width), Math.round(x.height)]).toEqual([16, 16]);
     for (const [px, py] of [[x.x + x.width + 5, x.y + x.height / 2], [x.x + x.width / 2, x.y - 5], [x.x + x.width / 2, x.y + x.height + 5]] as const) {
-      expect(await page.evaluate(([px, py]) => document.elementFromPoint(px!, py!)?.closest('[data-testid="tutor-attached-remove"]') != null, [px, py] as const), `the × at ${px}, ${py}`).toBe(true);
+      expect(await page.evaluate(([px, py]) => document.elementFromPoint(px!, py!)?.closest('[data-testid="passage-remove"]') != null, [px, py] as const), `the × at ${px}, ${py}`).toBe(true);
     }
     await expect(remove).toHaveAccessibleName('구간 떼기');
     await expect(remove).toHaveAccessibleDescription('질문에 붙은 구간 · 1쪽 — 질문과 함께 보냅니다');
     await hoverOver(page, remove);
-    await expectTooltipText(page, '구간 떼기', 'tutor-attached-remove');
+    await expectTooltipText(page, '구간 떼기', 'passage-remove');
     await expectTooltipOverChip(page, 'end');
     await expectNoSeriousA11y(page, 'tutor composer with an attached passage');
 
@@ -2027,20 +2027,20 @@ test('a selection in the reader attaches itself to the next question: one chip o
     await expect(composerInput(page)).toBeFocused();
 
     // Selected again, and asked with ↩: the question carries it — the prompt's attached block, the quote and its page in the bubble,
-    // 선택한 구간 확인 over the answer — and the chip and its mark go with it.
+    // 붙인 것 확인 over the answer — and the chip and its mark go with it.
     await selectInPage(page, 0, at, at + passage.length);
     await expect(chip).toBeVisible();
     await sendFromComposer(page, '이 문장은 무슨 뜻인가요?');
     const question = page.getByTestId('tutor-question');
-    await expect(question.locator('.tutor-quote .q')).toHaveText(passage);
-    await expect(question.locator('.tutor-quote').getByTestId('cite-chip')).toHaveText('1쪽');
+    await expect(question.getByTestId('bubble-passage-quote')).toHaveText(passage);
+    await expect(question.getByTestId('bubble-passage').getByTestId('cite-chip')).toHaveText('1쪽');
     await expect(chip).toHaveCount(0);
     await expect(page.locator('[data-testid="pdf-attached"]')).toHaveCount(0);
     await expect(page.getByTestId('tutor-answer')).toHaveAttribute('data-status', 'complete');
     // A new session's first question: its answer was drawn as it came (the mark of its first text, made only for a live answer).
     expect(await page.evaluate(() => performance.getEntriesByName('learn:tutor:first-text-paint').length), 'the answer was drawn as it came').toBeGreaterThan(0);
-    await expect(page.getByTestId('tutor-answer').getByTestId('tool-chip').first()).toHaveText('선택한 구간 확인');
-    await expect(question.getByTestId('sent-scope')).toHaveAccessibleName(/^선택\s1\s·\s자료\s1$/);
+    await expect(page.getByTestId('tutor-answer').getByTestId('tool-chip').first()).toHaveText('붙인 것 확인');
+    await expect(question.getByTestId('sent-scope')).toHaveAccessibleName(/^구간\s1\s·\s자료\s1$/);
     const said = promptText((await tutorFakeLog(app)).filter((e) => e.t === 'prompt').at(-1)!);
     expect(said).toContain('The user attached 1 passage to this question, numbered as the user sees them.');
     expect(said).toContain('Passage 1 · page 1:');
@@ -2070,9 +2070,9 @@ test('a selection across two pages attaches the first page\'s text only, and one
     });
     const chip = attachedChip(page);
     await expect(chip).toHaveAttribute('data-multipage', '');
-    await expect(chip.getByTestId('tutor-attached-label')).toContainText('1쪽 · We propose a new simple network architecture.');
-    await hoverOver(page, chip.getByTestId('tutor-attached-label'));
-    await expectTooltipText(page, '질문에 붙은 구간 · 1쪽 — 질문과 함께 보냅니다여러 쪽에 걸친 선택은 첫 쪽의 글만 붙습니다.', 'tutor-attached-label');
+    await expect(chip.getByTestId('passage-chip-body')).toContainText('1쪽 · We propose a new simple network architecture.');
+    await hoverOver(page, chip.getByTestId('passage-chip-body'));
+    await expectTooltipText(page, '질문에 붙은 구간 · 1쪽 — 질문과 함께 보냅니다여러 쪽에 걸친 선택은 첫 쪽의 글만 붙습니다.', 'passage-chip-body');
     await expect(page.getByRole('tooltip').locator('.tooltip-note')).toHaveText('여러 쪽에 걸친 선택은 첫 쪽의 글만 붙습니다.');
     await expect(pageMark(page, 1).locator('.attached')).not.toHaveCount(0);
     await expect(pageMark(page, 2)).toHaveCount(0);
@@ -2097,10 +2097,10 @@ test('a selection across two pages attaches the first page\'s text only, and one
     await expect(chip).not.toHaveAttribute('data-multipage');
     // Page 2 opens with "transduc-" at a line's end: the chip reads "transduc-tion", as the quote and the agent will.
     expect(text2).toContain('transduc-\ntion');
-    await expect(chip.getByTestId('tutor-attached-label')).toContainText('The dominant sequence transduc-tion models');
-    await hoverOver(page, chip.getByTestId('tutor-attached-label'));
+    await expect(chip.getByTestId('passage-chip-body')).toContainText('The dominant sequence transduc-tion models');
+    await hoverOver(page, chip.getByTestId('passage-chip-body'));
     await expect(page.getByRole('tooltip').locator('.tooltip-note')).toHaveText('앞 4,000자만 보냅니다.');
-    await expect(chip.getByTestId('tutor-attached-remove')).toHaveAccessibleDescription('질문에 붙은 구간 · 2쪽 — 질문과 함께 보냅니다 앞 4,000자만 보냅니다.');
+    await expect(chip.getByTestId('passage-remove')).toHaveAccessibleDescription('질문에 붙은 구간 · 2쪽 — 질문과 함께 보냅니다 앞 4,000자만 보냅니다.');
     // The mark covers what goes: not the last lines of the page.
     const markBottom = (await boxesOf(page, '.pdfViewer .page[data-page-number="2"] [data-testid="pdf-attached"] .attached'))!.bottom;
     expect(markBottom).toBeLessThan((await selectionBox(page))!.bottom - 5);
@@ -2108,8 +2108,8 @@ test('a selection across two pages attaches the first page\'s text only, and one
     await page.mouse.move(5, 5);
     await composerInput(page).focus();
     await page.keyboard.press('Shift+Tab');
-    await expect(chip.getByTestId('tutor-attached-remove')).toBeFocused();
-    await expectTooltipText(page, '구간 떼기앞 4,000자만 보냅니다.', 'tutor-attached-remove');
+    await expect(chip.getByTestId('passage-remove')).toBeFocused();
+    await expectTooltipText(page, '구간 떼기앞 4,000자만 보냅니다.', 'passage-remove');
     await expectTooltipOverChip(page, 'end');
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await sendFromComposer(page, '이 쪽을 요약해 주세요.');
@@ -2142,7 +2142,7 @@ test('the chip is held with the question that waits for another session\'s answe
     const at = (await page.evaluate(() => window.__learnPdf!.pageText(0))).indexOf(passage);
     await selectInPage(page, 0, at, at + passage.length);
     const chip = attachedChip(page);
-    const remove = chip.getByTestId('tutor-attached-remove');
+    const remove = chip.getByTestId('passage-remove');
     await expect(chip).toBeVisible();
     await expect(remove).toBeEnabled();
     await sendFromComposer(page, '다음 질문입니다.');
@@ -2163,7 +2163,7 @@ test('the chip is held with the question that waits for another session\'s answe
     await turnEnded(page, first!.conversationId, first!.tutorMessageId, { timeout: 30_000 });
     await composerInput(page).focus();
     await page.keyboard.press('Enter');
-    await expect(page.getByTestId('tutor-question').locator('.tutor-quote .q')).toHaveText(passage);
+    await expect(page.getByTestId('tutor-question').getByTestId('bubble-passage-quote')).toHaveText(passage);
     await expect(chip).toHaveCount(0);
   } finally {
     await app.close();
@@ -2236,7 +2236,8 @@ test('the page mark stands a bar beside each run of attached lines: one left of 
       sel.removeAllRanges();
       sel.addRange(range);
     });
-    await expect(attachedChip(page)).toHaveAttribute('data-multipage', '');
+    // The selections before it stay in the basket: the one just made is the last chip.
+    await expect(attachedChip(page).last()).toHaveAttribute('data-multipage', '');
     await expect.poll(async () => (await markBoxes(page, 1, 'attach-bar')).length).toBeGreaterThan(1);
     const bars = await markBoxes(page, 1, 'attach-bar');
     const washes = await markBoxes(page, 1, 'attached');

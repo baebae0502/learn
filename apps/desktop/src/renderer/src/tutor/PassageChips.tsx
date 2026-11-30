@@ -12,7 +12,7 @@ import { PassageQuestion } from './PassageQuestion';
 const words = t.tutor.passage;
 
 /** Spec 3.7: four rows of 22 and three gaps of 4. */
-const MAX_HEIGHT = 100;
+const MAX_HEIGHT = 100 + 12; // local: spec 3.7's 100, and the area's 6 px of room above and below
 
 /** Whether the chip area has more to scroll to below what shows (the fade at its foot is drawn only then). */
 function useScrollState(chips: React.RefObject<HTMLDivElement | null>, deps: unknown): { scrolls: boolean; more: boolean } {
@@ -54,6 +54,7 @@ function PassageChip({ passage, n, numbered, durationMs, held, noPanel, open, on
 }) {
   const chip = useRef<HTMLDivElement>(null);
   const describedBy = useId();
+  const removeDescribedBy = useId();
   const tip = chipTipParts(passage, durationMs);
   const label = chipLabel(passage, durationMs);
   return (
@@ -67,6 +68,11 @@ function PassageChip({ passage, n, numbered, durationMs, held, noPanel, open, on
       data-passage-id={passage.id}
       data-asked={passage.question === null ? undefined : ''}
       data-held={held ? '' : undefined}
+      data-page={passage.kind === 'text' ? passage.sel.pageIndex + 1 : undefined}
+      data-multipage={passage.kind === 'text' && passage.sel.multipage ? '' : undefined}
+      data-long={passage.kind === 'text' && passage.sel.long ? '' : undefined}
+      data-at-ms={passage.kind === 'frame' ? passage.frame.atMs : undefined}
+      data-clock={passage.kind === 'frame' ? passage.frame.clock : undefined}
     >
       <Tooltip label={tip.label} note={tip.note} placement="top" anchorRef={chip} isDisabled={open}>
         <AriaButton
@@ -95,10 +101,13 @@ function PassageChip({ passage, n, numbered, durationMs, held, noPanel, open, on
         </AriaButton>
       </Tooltip>
       <Tooltip label={words.remove[passage.kind]} note={tip.note} placement="top end" anchorRef={chip} isDisabled={held}>
-        <AriaButton className="x" aria-label={words.remove[passage.kind]} isDisabled={held} onPress={onRemove} data-testid="passage-remove">
+        <AriaButton className="x" aria-label={words.remove[passage.kind]} aria-describedby={removeDescribedBy} isDisabled={held} onPress={onRemove} data-testid="passage-remove">
           <Icon icon={X} size="xs" />
         </AriaButton>
       </Tooltip>
+      <span id={removeDescribedBy} hidden>
+        {tip.note === undefined ? tip.label : `${tip.label} ${tip.note}`}
+      </span>
       <span id={describedBy} hidden>
         {noPanel ? words.panelReceiving : words.bodyDescription}
       </span>

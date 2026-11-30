@@ -694,7 +694,7 @@ test('M8b ④: 지금 화면 붙이기 — the button and its tooltips, the chip
   const s = await launchM8b();
   let { app, page } = s;
   const button = () => s.page.getByTestId('attach-frame');
-  const chip = () => s.page.getByTestId('frame-chip');
+  const chip = () => s.page.locator('[data-testid="passage-chip"][data-kind="frame"]');
   try {
     const itemId = await openMedia(s, LECTURE, true);
     await tutorFakeScript(app, 'answer');
@@ -706,17 +706,17 @@ test('M8b ④: 지금 화면 붙이기 — the button and its tooltips, the chip
     await shootHoverBoth(s, { name: 'frame-button-tip', what: '4 the 지금 화면 붙이기 button with its tooltip and ⇧⌘A', subjects: [['the button', button()]] }, button);
     await button().click();
     await expect(chip()).toBeVisible();
-    await expect(page.getByTestId('frame-chip-thumb')).toHaveJSProperty('complete', true);
+    await expect(page.getByTestId('passage-thumb')).toHaveJSProperty('complete', true);
     await tutorInput(page).click();
     await page.keyboard.insertText('이 화면의 그림은 무엇인가요?');
     await shootBoth(s, { name: 'frame-chip', what: '4 the frame chip over the text area: its thumbnail, 지금 화면 · 0:18, ×', subjects: [['the chip', chip()], ['the composer', page.getByTestId('tutor-composer')]] });
 
     // The thumbnail of the canvas capture: a decoded video frame (the hardware decoder's picture on a Mac) drawn at the chip's size.
     const thumb = outFile('m8b-frame-thumb.png');
-    await page.getByTestId('frame-chip-thumb').screenshot({ path: thumb.abs });
+    await page.getByTestId('passage-thumb').screenshot({ path: thumb.abs });
     record({ file: thumb.rel, kind: 'page', description: 'M8b the thumbnail of the frame captured from the playing video: a decoded frame drawn on a canvas, in the chip (on a Mac, the hardware decoder\'s picture)' });
     await blur(page);
-    await shootHoverBoth(s, { name: 'frame-chip-tip', what: '4 the frame chip\'s tooltip: it goes with the question', subjects: [['the chip', page.getByTestId('frame-chip-label')]] }, () => page.getByTestId('frame-chip-label'));
+    await shootHoverBoth(s, { name: 'frame-chip-tip', what: '4 the frame chip\'s tooltip: it goes with the question', subjects: [['the chip', page.getByTestId('passage-chip-body')]] }, () => page.getByTestId('passage-chip-body'));
     await park(page);
 
     // A capture that fails says so for 3 s in one line (the chip keeps its frame).

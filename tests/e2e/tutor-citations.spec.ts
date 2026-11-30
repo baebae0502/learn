@@ -86,7 +86,7 @@ async function unverifiedAnswer(page: Page, app: ElectronApplication, opts: { at
       (document.activeElement as HTMLElement | null)?.blur();
       await window.__learnPdf!.selectText(0, s!, e!);
     }, [at, at + passage.length] as const);
-    await expect(page.getByTestId('tutor-attached')).toBeVisible();
+    await expect(page.getByTestId('passage-chip')).toBeVisible();
   }
   await sendFromComposer(page, '이 문장은 무슨 뜻인가요?');
   const answer = page.getByTestId('tutor-answer').first();

@@ -20,7 +20,7 @@ const dirs = (testInfo: { outputPath(...p: string[]): string }) => [testInfo.out
 type Where = { outputPath(...p: string[]): string };
 
 const input = (page: Page) => page.getByTestId('tutor-input');
-const chip = (page: Page) => page.getByTestId('frame-chip');
+const chip = (page: Page) => page.locator('[data-testid="passage-chip"][data-kind="frame"]');
 const button = (page: Page) => page.getByTestId('attach-frame');
 const bubble = (page: Page) => page.getByTestId('bubble-frame');
 
@@ -125,7 +125,7 @@ async function noAgentLeft(app: ElectronApplication, page: Page): Promise<void> 
   await expect.poll(async () => (await tutorProcesses(app)).count, { message: 'no agent process left' }).toBe(0);
 }
 
-test('the button and ⇧⌘A take the video\'s own frame: a chip with its time and its thumbnail, a second press replaces it (the text area may have the focus), × takes it off', async ({}, testInfo) => {
+test('the button and ⇧⌘A take the video\'s own frame: a chip with its time and its thumbnail, a second press adds another chip (the text area may have the focus), × takes one off', async ({}, testInfo) => {
   const { app, page } = await atTutor(testInfo);
   try {
     await seekTo(page, 12);
@@ -135,12 +135,12 @@ test('the button and ⇧⌘A take the video\'s own frame: a chip with its time a
     await expectDisabledReason(button(page), null);
     await button(page).click();
     await expect(chip(page)).toBeVisible();
-    expect(nb(await chip(page).getByTestId('frame-chip-label').innerText())).toBe('지금 화면 · 0:12');
+    expect(nb(await chip(page).getByTestId('passage-chip-body').innerText())).toBe('지금 화면 · 0:12');
     await expect(chip(page)).toHaveAttribute('data-at-ms', '12000');
     await expect(input(page)).toBeFocused();
-    await expect(chip(page).getByTestId('frame-chip-remove')).toHaveAccessibleName('화면 떼기');
+    await expect(chip(page).getByTestId('passage-remove')).toHaveAccessibleName('화면 떼기');
     // The thumbnail is the video's picture at its decoded size cut to 1280 (never a flat colour).
-    const thumb = chip(page).getByTestId('frame-chip-thumb');
+    const thumb = chip(page).getByTestId('passage-thumb');
     await expect.poll(async () => (await showsPicture(thumb)).width).toBe(1280);
     expect(await showsPicture(thumb)).toEqual({ width: 1280, height: 720, flat: false });
     // 22 high, the thumbnail 32 × 18 inset 2.
@@ -150,17 +150,26 @@ test('the button and ⇧⌘A take the video\'s own frame: a chip with its time a
     expect([t.width, t.height, t.x - box.x, t.y - box.y]).toEqual([32, 18, 2, 2]);
     await expectNoSeriousA11y(page, 'frame chip');
 
-    // The text area has the focus: ⇧⌘A is a menu accelerator, so it reaches there; a new picture replaces the old.
+    // The text area has the focus: ⇧⌘A is a menu accelerator, so it reaches there; a new picture is added after the old one — a frame
+    // never replaces one (T1b 3.2) — and the two are numbered.
     await seekTo(page, 20);
     await input(page).click();
     await runMenuAccelerator(app, 'tutor.attachFrame');
-    await expect(chip(page)).toHaveAttribute('data-at-ms', '20000');
-    expect(nb(await chip(page).getByTestId('frame-chip-label').innerText())).toBe('지금 화면 · 0:20');
-    await expect(chip(page)).toHaveCount(1);
+    await expect(chip(page)).toHaveCount(2);
+    await expect(chip(page).nth(0)).toHaveAttribute('data-at-ms', '12000');
+    await expect(chip(page).nth(1)).toHaveAttribute('data-at-ms', '20000');
+    await expect(chip(page).nth(0).getByTestId('passage-num')).toHaveText('1');
+    await expect(chip(page).nth(1).getByTestId('passage-num')).toHaveText('2');
+    expect(nb(await chip(page).nth(1).getByTestId('passage-chip-body').innerText()).replace(/\s+/g, ' ')).toBe('2 지금 화면 · 0:20');
     await expect(input(page)).toBeFocused();
 
-    // × takes it off and the focus goes to the text area.
-    await chip(page).getByTestId('frame-chip-remove').click();
+    // × takes one off and the focus goes to the text area; the other stays (and is alone again, without its number).
+    await chip(page).nth(0).getByTestId('passage-remove').click();
+    await expect(chip(page)).toHaveCount(1);
+    await expect(chip(page)).toHaveAttribute('data-at-ms', '20000');
+    await expect(chip(page).getByTestId('passage-num')).toHaveCount(0);
+    await expect(input(page)).toBeFocused();
+    await chip(page).getByTestId('passage-remove').click();
     await expect(chip(page)).toHaveCount(0);
     await expect(input(page)).toBeFocused();
     await noAgentLeft(app, page);
@@ -194,10 +203,10 @@ test('a frame goes with its question only: the picture block is the stored one (
     expect(question.sent?.imagesUnsent).toBeUndefined();
     // The picture went to the agent as a picture: the fake says it saw one.
     await expect(answer).toContainText('붙인 화면도 함께 받았습니다.');
-    // A frame is no selection: the context chip says 위치 확인, not 선택한 구간 확인 (spec 10.2) — live, and read again from the stored thread.
+    // A frame is a passage the question carried, so the context chip says 붙인 것 확인 (T1b: it names what was attached, not a selection) — live, and read again from the stored thread.
     const kinds = () => page.getByTestId('tool-chip').evaluateAll((els) => els.map((e) => e.getAttribute('data-kind')));
-    await expect.poll(kinds).toContain('position');
-    expect(await kinds()).not.toContain('selection');
+    await expect.poll(kinds).toContain('selection');
+    expect(await kinds()).not.toContain('position');
 
     // The bubble: the picture at most 160 × 90 on the stage's colour, its name, and its time chip under it.
     await expect(bubble(page)).toHaveAttribute('role', 'img');
@@ -224,9 +233,9 @@ test('a frame goes with its question only: the picture block is the stored one (
     await page.mouse.move(5, 5);
     // The sent line counts the screen that went, and its list names it.
     const scope = page.getByTestId('sent-scope');
-    await expect(scope).toHaveText(nb('화면 1 · 자료 1'));
+    await expect(scope).toHaveText(nb('그림 1 · 자료 1'));
     await scope.click();
-    await expect(page.getByTestId('sent-scope-frame')).toHaveText('지금 화면 · 0:12');
+    await expect(page.getByTestId('sent-scope-passage')).toHaveText(nb('1 · 지금 화면 · 0:12'));
     await expectNoSeriousA11y(page, 'frame bubble and its list');
     await scope.click();
 
@@ -266,7 +275,7 @@ test('the chip taken off with × does not go: the next question carries no pictu
     expect(imagesOf((await prompts(app))[0]!)).toHaveLength(1);
     await button(page).click();
     await expect(chip(page)).toBeVisible();
-    await chip(page).getByTestId('frame-chip-remove').click();
+    await chip(page).getByTestId('passage-remove').click();
     await expect(chip(page)).toHaveCount(0);
     await send(page, '이 질문에는 화면이 없습니다.');
     await expect(page.getByTestId('tutor-answer')).toHaveCount(2);
@@ -326,7 +335,7 @@ test('once the answer is stored the window lets go of the picture it sent: the b
   try {
     await seekTo(page, 12);
     await button(page).click();
-    const sentUrl = (await chip(page).getByTestId('frame-chip-thumb').getAttribute('src'))!;
+    const sentUrl = (await chip(page).getByTestId('passage-thumb').getAttribute('src'))!;
     expect(sentUrl).toMatch(/^blob:/);
     /** Whether an address still gives a picture (a revoked blob: address fails to load). */
     const loads = (url: string) => page.evaluate((u) => new Promise<boolean>((done) => {
@@ -377,7 +386,7 @@ test('⇧⌘A from 정보, from a folded panel and from both: the panel opens on
       await expect(page.getByTestId('inspector'), start).toHaveAttribute('data-mode', 'tutor');
       await expect(chip(page), start).toHaveAttribute('data-at-ms', String(at * 1000));
       await expect(input(page), start).toBeFocused();
-      await chip(page).getByTestId('frame-chip-remove').click();
+      await chip(page).getByTestId('passage-remove').click();
       await expect(chip(page)).toHaveCount(0);
       at += 10;
     }
@@ -387,7 +396,7 @@ test('⇧⌘A from 정보, from a folded panel and from both: the panel opens on
   }
 });
 
-test('an agent without images gets no picture block: the list says 지금 화면 · 0:12 — 보내지 못함, the sent line counts 화면 0, and the bubble still has its picture', async ({}, testInfo) => {
+test('an agent without images gets no picture block: the list says 지금 화면 · 0:12 — 보내지 못함, the sent line counts no picture, and the bubble still has its picture', async ({}, testInfo) => {
   const { app, page } = await atTutor(testInfo, 'no-image');
   try {
     await seekTo(page, 12);
@@ -400,9 +409,9 @@ test('an agent without images gets no picture block: the list says 지금 화면
     await expect(bubble(page)).toHaveAttribute('data-loaded', '');
     await expect(page.getByTestId('bubble-frame-time')).toHaveText('0:12');
     const scope = page.getByTestId('sent-scope');
-    await expect(scope).toHaveText(nb('화면 0 · 자료 1'));
+    await expect(scope).toHaveText(nb('자료 1'));
     await scope.click();
-    await expect(page.getByTestId('sent-scope-frame')).toHaveText('지금 화면 · 0:12 — 보내지 못함');
+    await expect(page.getByTestId('sent-scope-passage')).toHaveText(nb('1 · 지금 화면 · 0:12 — 보내지 못함'));
     await expectNoSeriousA11y(page, 'the frame not sent');
     await noAgentLeft(app, page);
   } finally {
@@ -447,7 +456,7 @@ test('a failure before the answer gives the question and its chip back to the co
     await expect(input(page)).toHaveValue('이 화면은 무엇인가요?');
     await expect(chip(page)).toBeVisible();
     await expect(chip(page)).toHaveAttribute('data-at-ms', '12000');
-    expect(await showsPicture(chip(page).getByTestId('frame-chip-thumb'))).toEqual({ width: 1280, height: 720, flat: false });
+    expect(await showsPicture(chip(page).getByTestId('passage-thumb'))).toEqual({ width: 1280, height: 720, flat: false });
     await expect(bubble(page)).toHaveCount(0);
     await expect(input(page)).toBeFocused();
     await expectNoSeriousA11y(page, 'a failure before the answer with the frame given back');
@@ -573,13 +582,13 @@ test('the button and the chip say what they are: the tooltip carries ⇧⌘A, th
     await expect(chip(page)).toBeVisible();
     await page.mouse.move(5, 5);
     await expect(page.getByRole('tooltip')).toHaveCount(0);
-    await hoverLikeUser(page, 'frame-chip-label');
-    await expectTooltipText(page, '질문에 붙은 화면 · 0:12 — 질문과 함께 보냅니다', 'frame-chip-label');
+    await hoverLikeUser(page, 'passage-chip-body');
+    await expectTooltipText(page, '질문에 붙은 화면 · 0:12 — 질문과 함께 보냅니다', 'passage-chip-body');
     await insidePanel(page);
     await expectNoSeriousA11y(page, 'the frame chip with its tooltip');
     await page.mouse.move(5, 5);
-    await hoverLikeUser(page, 'frame-chip-remove');
-    await expectTooltipText(page, '화면 떼기', 'frame-chip-remove');
+    await hoverLikeUser(page, 'passage-remove');
+    await expectTooltipText(page, '화면 떼기', 'passage-remove');
     await noAgentLeft(app, page);
   } finally {
     await app.close();

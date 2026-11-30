@@ -79,8 +79,17 @@ describe('sentences attached (spec 3.4, 3.6)', () => {
     expect(video().transcript.marked).toEqual({ from: 2, to: 4 });
     tab().setWaiting(null);
     video().patch({ trackId: null });
-    attachCues(scope, () => {});
+    attachCues(scope, show);
     expect(basket()).toEqual([]);
+    expect(show, 'the panel does not open for a press that attaches nothing').not.toHaveBeenCalled();
+    // A track whose cues are not read yet is the same.
+    video().patch({ trackId: '8c9d1e2f-3a4b-4c5d-8e6f-708192a3b4c5' });
+    attachCues(scope, show);
+    expect(show).not.toHaveBeenCalled();
+    video().patch({ trackId: TRACK });
+    attachCues(scope, show);
+    expect(show, 'the positive control: with the track read it opens and attaches').toHaveBeenCalledTimes(1);
+    expect(basket()).toHaveLength(1);
   });
   it('a material out of the session shown takes no sentences, as it takes no text or screen', () => {
     const conversationId = '9c1d2e3f-4a5b-4c6d-8e7f-8091a2b3c4d5';

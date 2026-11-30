@@ -14,7 +14,8 @@ const sameList = (a: readonly number[], b: readonly number[]): boolean => a.leng
 /**
  * The lines the cues on show at the playhead, one per cue in start order (spec 6.4). The playhead is the store's time, which the reader feeds
  * from every shown frame while it plays and from `seeked` when it is paused or moved, so a cue changes within a frame; the state changes
- * only when the set of cues does. The text is written to the store once for the tests (cueText).
+ * only when the set of cues does. The text is written to the store once for the tests (cueText), the run the cues on span beside it
+ * (activeCueRange) whether or not captions are shown.
  */
 export function useCueLines(cues: readonly Cue[] | undefined, on: boolean): string[] {
   const store = useReaderScope().video;
@@ -22,7 +23,7 @@ export function useCueLines(cues: readonly Cue[] | undefined, on: boolean): stri
   const [found, setFound] = useState<Active>({ index: null, list: NONE });
 
   useEffect(() => {
-    if (!index || !on) {
+    if (!index) {
       setFound({ index, list: NONE });
       return;
     }
@@ -32,11 +33,12 @@ export function useCueLines(cues: readonly Cue[] | undefined, on: boolean): stri
     };
     sync();
     return store.subscribe(sync);
-  }, [index, on, store]);
+  }, [index, store]);
 
   // What was found in an older index (one render behind a track switch) is not read through the new one.
   const active = found.index === index ? found.list : NONE;
-  const lines = useMemo(() => (index ? cueLines(index, active) : []), [index, active]);
+  // The cues on are found whether or not captions are shown (the sentence now follows the playhead, spec 3.4 ③); only the drawn lines follow `on`.
+  const lines = useMemo(() => (index && on ? cueLines(index, active) : []), [index, active, on]);
   const text = lines.length > 0 ? lines.join('\n') : null;
   useEffect(() => {
     store.getState().patch({ cueText: text });

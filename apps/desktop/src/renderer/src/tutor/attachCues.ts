@@ -20,7 +20,6 @@ import { materialInSession } from './watchSelections';
 export function attachCues(scope: ReaderScope, showTutor: () => void, only?: 'now'): void {
   const held = (): boolean => questionOnTheWay(scope.id) || scope.tutor.getState().waiting !== null || answerComingIn(scope) !== null;
   if (held() || !materialInSession(scope)) return;
-  showTutor();
   const video = scope.video.getState();
   const trackId = video.trackId;
   const cues = trackId === null ? undefined : queryClient.getQueryData<Cue[]>(keys.subtitleCues(scope.id, trackId));
@@ -28,6 +27,8 @@ export function attachCues(scope: ReaderScope, showTutor: () => void, only?: 'no
   const ix = indexCues(cues);
   const run = runToAttach({ marked: only === 'now' ? null : video.transcript.marked, cursor: only === 'now' ? -1 : video.transcript.cursor, active: video.activeCueRange, nearest: cueIndexAt(ix, video.timeMs), count: cues.length });
   if (run === null) return;
+  // The panel opens once there is something to attach (a track not read yet attaches nothing and leaves the view as it is).
+  showTutor();
   const first = ix.cues[run.from]!;
   const picked = ix.cues.slice(run.from, run.to + 1);
   const quote = picked.map((c) => c.text.replace(/\s+/g, ' ').trim()).join(' ').slice(0, TUTOR_LIMITS.passageChars);

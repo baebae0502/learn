@@ -392,7 +392,7 @@ describe('LibraryRepository: organize fields, metadata, trash, duplicates', () =
     cols.addItems(cols.create({ name: 'c' }).id, [itemId]);
     new ReadingRepository(db).save({ itemId, revisionId, locator: { kind: 'pdf', pageIndex: 0 }, progress: null });
     expect(repo.counts()).toEqual({
-      items: 1, assets: 1, revisions: 1, collections: 1, collectionItems: 1, tags: 1, itemTags: 1, readingPositions: 1, trashedItems: 0, trashedCollections: 0, conversations: 0, messages: 0, messageSources: 0, messageImages: 0, subtitleTracks: 0,
+      items: 1, assets: 1, revisions: 1, collections: 1, collectionItems: 1, tags: 1, itemTags: 1, readingPositions: 1, trashedItems: 0, trashedCollections: 0, conversations: 0, messages: 0, messageSources: 0, messageImages: 0, paragraphs: 0, subtitleTracks: 0,
     });
   });
 
@@ -417,6 +417,16 @@ describe('LibraryRepository: organize fields, metadata, trash, duplicates', () =
     expect(repo.counts().messageImages).toBe(1);
     conv.remove(turn(2000).conversationId, '2026-11-10T09:31:00.000Z');
     expect(repo.counts().messageImages).toBe(1);
+  });
+
+  it('counts the paragraphs of the page texts', () => {
+    const s = seedItem(db);
+    db.prepare('INSERT INTO page_texts (sha256, page_index, text) VALUES (?, 0, ?)').run(s.asset.sha256, 'aaaa bbbb');
+    expect(repo.counts().paragraphs).toBe(0); // positive control: the field is there before any
+    const add = db.prepare(`INSERT INTO extracted_chunks (sha256, page_index, chunk_index, char_from, char_to, chunker) VALUES (?, 0, ?, ?, ?, 'pdf-para-1')`);
+    add.run(s.asset.sha256, 0, 0, 4);
+    add.run(s.asset.sha256, 1, 5, 9);
+    expect(repo.counts().paragraphs).toBe(2);
   });
 
   it('counts the trash apart: the items and collections in it, which the live counts leave out (spec 8.3)', () => {

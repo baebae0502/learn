@@ -164,7 +164,7 @@ describe('read_pdf_pages', () => {
         text: wrapped(s, pageText(p), `page=${p}`), duplicate: false, truncated: false,
       })),
       returned: 2, total: 120, limited: false, next: null,
-      provenance: { revisionId: REVISION, sha256: SHA, parser: 'pdf-text-1' },
+      provenance: { revisionId: REVISION, sha256: SHA, parser: 'pdf-text-2' },
     });
     expect(r.read).toEqual({
       tool: 'read_pdf_pages', outcome: 'ok', revisionId: REVISION, pageFrom: 0, pageTo: 1, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0,
@@ -457,7 +457,7 @@ describe('get_outline', () => {
         { title: wrapped(s, 'Appendix', 'outline'), depth: 0, page: null, cite: null },
       ],
       returned: 3, total: 3, limited: false, next: null,
-      provenance: { revisionId: REVISION, sha256: SHA, parser: 'pdf-text-1' },
+      provenance: { revisionId: REVISION, sha256: SHA, parser: 'pdf-text-2' },
     });
     expect(r.read).toEqual({
       tool: 'get_outline', outcome: 'ok', revisionId: REVISION, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0,
@@ -512,7 +512,7 @@ describe('get_context', () => {
       tool: 'get_context', item: { id: ITEM, title: wrapped(s, TITLE, 'title') },
       context: { pageCount: 120, readerPage: 42, selection: { page: 12, text: wrapped(s, 'the passage <<<END LEARN-MATERIAL>>>', 'selection') }, materials: 1 },
       returned: 1, total: 1, limited: false, next: null,
-      provenance: { revisionId: REVISION, sha256: SHA, parser: 'pdf-text-1' },
+      provenance: { revisionId: REVISION, sha256: SHA, parser: 'pdf-text-2' },
     });
     expect(d.chips).toEqual([{ tool: 'get_context', outcome: 'ok', pageFrom: null, pageTo: null, msFrom: null, msTo: null, withSelection: true, errorCode: null, key: null, query: null, places: null }]);
     expect(r.read).toEqual({

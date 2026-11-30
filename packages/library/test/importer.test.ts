@@ -62,7 +62,7 @@ describe('managed import', () => {
     expect(await sha256File(stored)).toBe(asset.sha256);
     expect(fs.readFileSync(src)).toEqual(before);
     expect(fs.readdirSync(layout.stagingDir)).toEqual([]);
-    expect(jobs(db)).toEqual([{ kind: 'extract', dedupe_key: `extract:${asset.sha256}:pdf-text-1`, state: 'queued' }]);
+    expect(jobs(db)).toEqual([{ kind: 'extract', dedupe_key: `extract:${asset.sha256}:pdf-text-2`, state: 'queued' }]);
   });
 
   it('queues an extract job for a PDF (with its resumable payload) and none for a video or an image', async () => {
@@ -80,7 +80,7 @@ describe('managed import', () => {
     fs.copyFileSync(path.join(IMAGES, 'transparent.png'), imgPath);
     const image = await importer.importOne(imgPath, { mode: 'managed' });
     expect([video.status, image.status]).toEqual(['imported', 'imported']);
-    expect(jobs(db)).toEqual([{ kind: 'extract', dedupe_key: `extract:${sha}:pdf-text-1`, state: 'queued' }]);
+    expect(jobs(db)).toEqual([{ kind: 'extract', dedupe_key: `extract:${sha}:pdf-text-2`, state: 'queued' }]);
   });
 
   it.each([

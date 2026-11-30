@@ -96,6 +96,24 @@ describe('backup and restore (AC15 — files part)', () => {
     expect((await restoreBackup({ backupDir: dest, targetRoot: path.join(tempDir('restore'), 'Library') })).countsMatch).toBe(true);
   });
 
+  it('counts the paragraphs in the manifest and the restored database; a manifest without the field still matches', async () => {
+    const { layout, db, repo } = await populated();
+    const sha = (db.prepare('SELECT sha256 FROM assets LIMIT 1').pluck().get() as string);
+    db.prepare('INSERT INTO page_texts (sha256, page_index, text) VALUES (?, 0, ?)').run(sha, 'aaaa bbbb');
+    db.prepare(`INSERT INTO extracted_chunks (sha256, page_index, chunk_index, char_from, char_to, chunker) VALUES (?, 0, 0, 0, 4, 'pdf-para-1'), (?, 0, 1, 5, 9, 'pdf-para-1')`).run(sha, sha);
+    const dest = path.join(tempDir('bk'), 'backup-para');
+    const { manifest } = await createBackup({ layout, db, repo, destDir: dest, includeAssets: false });
+    expect(manifest.counts.paragraphs).toBe(2);
+    const result = await restoreBackup({ backupDir: dest, targetRoot: path.join(tempDir('restore'), 'Library') });
+    expect(result.counts.paragraphs).toBe(2);
+    expect(result.countsMatch).toBe(true);
+    const file = path.join(dest, 'manifest.json');
+    const old = JSON.parse(fs.readFileSync(file, 'utf8')) as { counts: Record<string, number> };
+    delete old.counts.paragraphs;
+    fs.writeFileSync(file, JSON.stringify(old, null, 2));
+    expect((await restoreBackup({ backupDir: dest, targetRoot: path.join(tempDir('restore'), 'Library') })).countsMatch).toBe(true);
+  });
+
   it('restores into an empty profile with matching hashes and counts', async () => {
     const { layout, db, repo } = await populated();
     const dest = path.join(tempDir('bk'), 'backup-1');
@@ -105,7 +123,7 @@ describe('backup and restore (AC15 — files part)', () => {
 
     const target = path.join(tempDir('restore'), 'Library');
     const result = await restoreBackup({ backupDir: dest, targetRoot: target });
-    expect(result).toEqual({ verifiedAssets: 2, missingAssets: [], hashMismatches: [], recordMismatches: [], counts: { items: 3, assets: 3, revisions: 3, collections: 0, collectionItems: 0, tags: 0, itemTags: 0, readingPositions: 0, trashedItems: 0, trashedCollections: 0, conversations: 0, messages: 0, messageSources: 0, messageImages: 0, subtitleTracks: 0 }, countsMatch: true, backupCreatedAt: manifest.createdAt, managedFiles: 2, problemItems: [] });
+    expect(result).toEqual({ verifiedAssets: 2, missingAssets: [], hashMismatches: [], recordMismatches: [], counts: { items: 3, assets: 3, revisions: 3, collections: 0, collectionItems: 0, tags: 0, itemTags: 0, readingPositions: 0, trashedItems: 0, trashedCollections: 0, conversations: 0, messages: 0, messageSources: 0, messageImages: 0, paragraphs: 0, subtitleTracks: 0 }, countsMatch: true, backupCreatedAt: manifest.createdAt, managedFiles: 2, problemItems: [] });
 
     const rdb = openDatabase(libraryLayout(target).dbFile);
     dbs.push(rdb);

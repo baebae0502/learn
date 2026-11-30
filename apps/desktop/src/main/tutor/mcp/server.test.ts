@@ -235,7 +235,7 @@ describe('createMcpServer', () => {
     const failing = createMcpServer({ call: async () => { throw new Error('page text of the secret paper'); } });
     expect(await failing.handle(scope, await opened('2025-11-25'), { jsonrpc: '2.0', id: 16, method: 'tools/call', params: { name: 'get_context' } }))
       .toEqual({ jsonrpc: '2.0', id: 16, error: { code: -32603, message: 'Internal error' } });
-    const loose = { tool: 'get_context', item: { id: ITEM, title: 't' }, returned: 0, total: 0, limited: false, next: null, provenance: { revisionId: REVISION, sha256: 'a'.repeat(64), parser: 'pdf-text-1' }, secret: 'x' };
+    const loose = { tool: 'get_context', item: { id: ITEM, title: 't' }, returned: 0, total: 0, limited: false, next: null, provenance: { revisionId: REVISION, sha256: 'a'.repeat(64), parser: 'pdf-text-2' }, secret: 'x' };
     const malformed = createMcpServer({ call: async () => ({ isError: false, text: 'x', envelope: loose as unknown as TutorEnvelope, read: null }) });
     expect(await malformed.handle(scope, await opened('2025-11-25'), { jsonrpc: '2.0', id: 17, method: 'tools/call', params: { name: 'get_context' } }))
       .toEqual({ jsonrpc: '2.0', id: 17, error: { code: -32603, message: 'Internal error' } });

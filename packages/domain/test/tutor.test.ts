@@ -105,7 +105,7 @@ describe('the other inputs', () => {
 describe('tutorEnvelope', () => {
   const env = {
     tool: 'get_outline', item: { id: ID, title: 'T' }, outline: [{ title: 'a', depth: 0, page: 1, cite: '[[p1]]' }],
-    returned: 1, total: 1, limited: false, next: null, provenance: { revisionId: ID2, sha256: 'ab', parser: 'pdf-text-1' },
+    returned: 1, total: 1, limited: false, next: null, provenance: { revisionId: ID2, sha256: 'ab', parser: 'pdf-text-2' },
   };
   it('takes its shape and refuses unknown fields', () => {
     expect(tutorEnvelope.safeParse(env).success).toBe(true);
@@ -178,7 +178,7 @@ describe('the time shapes', () => {
   it('a PDF envelope parses as it did', () => {
     const pdf = {
       tool: 'get_context', item: { id: ID, title: 'T' }, context: { pageCount: 10, readerPage: 2, selection: null, materials: 1 },
-      returned: 1, total: 1, limited: false, next: null, provenance: { revisionId: ID2, sha256: 'ab', parser: 'pdf-text-1' },
+      returned: 1, total: 1, limited: false, next: null, provenance: { revisionId: ID2, sha256: 'ab', parser: 'pdf-text-2' },
     };
     expect(tutorEnvelope.safeParse(pdf).success).toBe(true);
   });

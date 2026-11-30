@@ -57,6 +57,8 @@ export interface LibraryCounts {
   messageSources: number;
   /** The frames' images of those sessions' questions. */
   messageImages: number;
+  /** The paragraphs the v2 extractor cut the pages of the library's PDFs into. */
+  paragraphs: number;
   subtitleTracks: number;
 }
 
@@ -508,6 +510,7 @@ export class LibraryRepository {
         (SELECT m.id FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.deleted_at IS NULL)`),
       messageImages: n(`SELECT COUNT(*) AS n FROM message_images mi JOIN messages m ON m.id = mi.message_id
                         JOIN conversations c ON c.id = m.conversation_id WHERE c.deleted_at IS NULL`),
+      paragraphs: n('SELECT COUNT(*) AS n FROM extracted_chunks'),
       subtitleTracks: n('SELECT COUNT(*) AS n FROM subtitle_tracks'),
     };
   }

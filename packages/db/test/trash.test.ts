@@ -253,17 +253,26 @@ describe('page texts at a purge', () => {
     const alone = seedItem(db, { sha: 'b'.repeat(64) });
     put(shared.asset.sha256);
     put(alone.asset.sha256);
+    for (const sha of ['a'.repeat(64), 'b'.repeat(64)]) {
+      db.prepare(`INSERT INTO extracted_chunks (sha256, page_index, chunk_index, char_from, char_to, chunker) VALUES (?, 0, 0, 0, 3, 'pdf-para-1')`).run(sha);
+      db.prepare(`INSERT INTO extracted_docs (sha256, extractor, page_count) VALUES (?, 'pdf-text-2', 1)`).run(sha);
+    }
+    const kept = (sha: string) => [count('SELECT COUNT(*) AS n FROM extracted_chunks WHERE sha256 = ?', sha), count('SELECT COUNT(*) AS n FROM extracted_docs WHERE sha256 = ?', sha)];
     expect(pageCount('a'.repeat(64))).toBe(1); // positive control
+    expect(kept('b'.repeat(64))).toEqual([1, 1]);
 
     repo.trash([shared.itemId, alone.itemId]);
     repo.purge({ itemIds: [shared.itemId], collectionIds: [] });
     expect(pageCount('a'.repeat(64))).toBe(1); // the linked asset row still holds the sha
     repo.purge({ itemIds: [alone.itemId], collectionIds: [] });
     expect(pageCount('b'.repeat(64))).toBe(0);
+    expect(kept('b'.repeat(64))).toEqual([0, 0]);
+    expect(kept('a'.repeat(64))).toEqual([1, 1]);
     expect(count(`SELECT count(*) AS n FROM page_texts_fts WHERE page_texts_fts MATCH '"현미경"'`)).toBe(1);
     repo.trash([other.itemId]);
     repo.purge({ itemIds: [other.itemId], collectionIds: [] });
     expect(pageCount('a'.repeat(64))).toBe(0);
+    expect(kept('a'.repeat(64))).toEqual([0, 0]);
     expect(count(`SELECT count(*) AS n FROM page_texts_fts WHERE page_texts_fts MATCH '"현미경"'`)).toBe(0);
     expect(new TextRepository(db).pageCount('a'.repeat(64))).toBe(0);
   });

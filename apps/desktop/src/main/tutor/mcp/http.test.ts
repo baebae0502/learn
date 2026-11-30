@@ -11,7 +11,7 @@ const ITEM = newId();
 const REVISION = newId();
 const ENVELOPE: TutorEnvelope = {
   tool: 'get_outline', item: { id: ITEM, title: 'Paper' }, outline: [], returned: 0, total: 0, limited: false, next: null,
-  provenance: { revisionId: REVISION, sha256: 'a'.repeat(64), parser: 'pdf-text-1' },
+  provenance: { revisionId: REVISION, sha256: 'a'.repeat(64), parser: 'pdf-text-2' },
 };
 
 type RequestRecord = { method: string; path: string; headerNames: string[]; status: number };

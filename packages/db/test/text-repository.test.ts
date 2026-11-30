@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { extractKey } from '@learn/domain';
+import { PDF_TEXT_EXTRACTOR_V1, extractKey, newId } from '@learn/domain';
 import { BACKFILL_FILES_SQL, LibraryRepository, NEXT_JOB_SQL, TextRepository, type Db } from '../src/index';
 import { freshDb, seedItem } from './fixtures';
 
@@ -18,6 +18,8 @@ const setPayload = (sha: string, patch: Record<string, unknown>, state?: string,
   db.prepare('UPDATE jobs SET payload_json = ?, state = COALESCE(?, state), error = ? WHERE dedupe_key = ?')
     .run(JSON.stringify({ ...JSON.parse(row.payload_json), ...patch }), state ?? null, error ?? null, extractKey(sha));
 };
+/** The page batches of these tests carry no paragraphs. */
+const none = (t: readonly string[]): never[][] => t.map(() => []);
 const pageRows = (sha: string) => db.prepare('SELECT page_index, text FROM page_texts WHERE sha256 = ? ORDER BY page_index').all(sha);
 /** A running job for a fresh PDF. */
 function running(): { sha: string; jobId: string } {
@@ -125,7 +127,7 @@ describe('attempts and restarts', () => {
 
   it('puts interrupted jobs of this version back with their place kept', () => {
     const { sha, jobId } = running();
-    texts.writePages(jobId, 0, ['a', 'b'], T(2));
+    texts.writePages(jobId, 0, ['a', 'b'], none(['a', 'b']), T(2));
     db.prepare(`UPDATE jobs SET state = 'interrupted'`).run();
     db.prepare(`INSERT INTO jobs (id, kind, dedupe_key, state, payload_json, created_at, updated_at) VALUES ('old', 'extract', ?, 'interrupted', '{}', ?, ?)`)
       .run(`extract:${sha}:text-v0`, T(1), T(1));
@@ -136,29 +138,29 @@ describe('attempts and restarts', () => {
 });
 
 describe('writePages', () => {
-  it('replaces old rows at page 0, continues at the next page, and refuses a repeated page', () => {
+  it('continues at the next page, refuses a repeated page, and leaves a page it has not reached for finish', () => {
     const { sha, jobId } = running();
     db.prepare('INSERT INTO page_texts (sha256, page_index, text) VALUES (?, 7, ?)').run(sha, 'stale');
-    expect(texts.writePages(jobId, 0, ['p0', 'p1'], T(2))).toBe(true);
-    expect(pageRows(sha)).toEqual([{ page_index: 0, text: 'p0' }, { page_index: 1, text: 'p1' }]);
-    expect(texts.writePages(jobId, 2, ['p2'], T(2))).toBe(true);
-    expect(texts.pageCount(sha)).toBe(3);
-    expect(() => texts.writePages(jobId, 0, ['again'], T(2))).toThrow(); // the job is at page 3
-    expect(pageRows(sha)).toHaveLength(3);
+    expect(texts.writePages(jobId, 0, ['p0', 'p1'], none(['p0', 'p1']), T(2))).toBe(true);
+    expect(pageRows(sha)).toEqual([{ page_index: 0, text: 'p0' }, { page_index: 1, text: 'p1' }, { page_index: 7, text: 'stale' }]);
+    expect(texts.writePages(jobId, 2, ['p2'], none(['p2']), T(2))).toBe(true);
+    expect(texts.pageCount(sha)).toBe(4);
+    expect(() => texts.writePages(jobId, 0, ['again'], none(['again']), T(2))).toThrow(); // the job is at page 3
+    expect(pageRows(sha)).toHaveLength(4);
     expect(db.prepare('SELECT progress FROM jobs').pluck().get()).toBeNull(); // pages unknown until opened
     texts.opened(jobId, 6, T(2));
-    texts.writePages(jobId, 3, ['p3', 'p4', 'p5'], T(2));
+    texts.writePages(jobId, 3, ['p3', 'p4', 'p5'], none(['p3', 'p4', 'p5']), T(2));
     expect(db.prepare('SELECT progress FROM jobs').pluck().get()).toBe(1);
   });
 
   it('writes nothing when the job is gone or no longer running', () => {
     const { sha, jobId } = running();
-    expect(texts.writePages(jobId, 0, ['p0'], T(2))).toBe(true); // positive control
+    expect(texts.writePages(jobId, 0, ['p0'], none(['p0']), T(2))).toBe(true); // positive control
     texts.release(jobId, T(2));
-    expect(texts.writePages(jobId, 1, ['p1'], T(2))).toBe(false);
+    expect(texts.writePages(jobId, 1, ['p1'], none(['p1']), T(2))).toBe(false);
     texts.start(jobId, T(2));
     db.prepare('DELETE FROM jobs').run();
-    expect(texts.writePages(jobId, 1, ['p1'], T(2))).toBe(false);
+    expect(texts.writePages(jobId, 1, ['p1'], none(['p1']), T(2))).toBe(false);
     expect(pageRows(sha)).toEqual([{ page_index: 0, text: 'p0' }]);
   });
 });
@@ -187,7 +189,7 @@ describe('stateOf', () => {
 
   it('finish and fail record the outcome', () => {
     const { sha, jobId } = running();
-    texts.writePages(jobId, 0, ['x'.repeat(200)], T(2));
+    texts.writePages(jobId, 0, ['x'.repeat(200)], none(['x'.repeat(200)]), T(2));
     texts.finish(jobId, { pages: 1, truncated: false }, T(3));
     expect(texts.stateOf(sha)).toEqual({ state: 'done', pages: 1, truncated: false });
     texts.fail(jobId, 'damaged', T(3));
@@ -262,7 +264,7 @@ describe('lookups', () => {
 describe('finish', () => {
   it('marks only a running job done: a late finish after a release or a stop changes nothing', () => {
     const { sha, jobId } = running();
-    texts.writePages(jobId, 0, ['x'.repeat(200)], T(2));
+    texts.writePages(jobId, 0, ['x'.repeat(200)], none(['x'.repeat(200)]), T(2));
     texts.release(jobId, T(2));
     texts.finish(jobId, { pages: 1, truncated: false }, T(3));
     expect(texts.jobs()[0]).toMatchObject({ state: 'queued' });
@@ -327,5 +329,201 @@ describe('backfill order and plan', () => {
     const plan = (db.prepare(`EXPLAIN QUERY PLAN ${BACKFILL_FILES_SQL}`).all() as Array<{ detail: string }>).map((r) => r.detail).join('\n');
     expect(plan).toMatch(/SEARCH j USING (COVERING )?INDEX sqlite_autoindex_jobs/);
     expect(plan).not.toMatch(/SCAN j\b/);
+  });
+});
+
+// ---- v1 to v2 in place (spec 7.4, P-6, P-7) ----
+
+const V1 = PDF_TEXT_EXTRACTOR_V1;
+const payloadOf = (sha: string, patch: Record<string, unknown> = {}) =>
+  JSON.stringify({ sha256: sha, type: 'pdf', nextPage: 0, pages: null, numPages: null, chars: 0, truncated: false, ...patch });
+/** A job row of one extractor version, whatever its state. */
+function putJob(sha: string, extractor: string, state: string, patch: Record<string, unknown> = {}, error: string | null = null): string {
+  const id = newId();
+  db.prepare(`INSERT INTO jobs (id, kind, dedupe_key, state, error, attempts, payload_json, created_at, updated_at) VALUES (?, 'extract', ?, ?, ?, 1, ?, ?, ?)`)
+    .run(id, extractKey(sha, extractor), state, error, payloadOf(sha, patch), T(1), T(1));
+  return id;
+}
+/** A PDF with v1's stored text: `pages` pages and a done v1 job. */
+function v1Done(pages = 100, perPage = 200): string {
+  const { asset } = seedItem(db);
+  const sha = asset.sha256;
+  const insert = db.prepare('INSERT INTO page_texts (sha256, page_index, text) VALUES (?, ?, ?)');
+  for (let p = 0; p < pages; p++) insert.run(sha, p, `old${p} ${'w'.repeat(perPage)}`);
+  putJob(sha, V1, 'done', { nextPage: pages, pages, chars: pages * perPage });
+  return sha;
+}
+/** Starts the v2 job (queued by backfill) of a file and returns its id. */
+function startV2(sha: string): string {
+  texts.backfill(T(2));
+  const job = texts.next(undefined, sha)!;
+  expect(job.sha256).toBe(sha);
+  texts.start(job.id, T(2));
+  return job.id;
+}
+const ftsRowids = (sha: string) => db.prepare('SELECT rowid FROM page_texts_fts WHERE rowid IN (SELECT id FROM page_texts WHERE sha256 = ?) ORDER BY rowid').pluck().all(sha);
+const fts = (word: string) => db.prepare('SELECT rowid FROM page_texts_fts WHERE page_texts_fts MATCH ?').pluck().all(`"${word}"`);
+const chunkRows = (sha: string) => db.prepare('SELECT page_index, chunk_index, char_from, char_to, chunker FROM extracted_chunks WHERE sha256 = ? ORDER BY page_index, chunk_index').all(sha);
+
+describe('v1 to v2 in place', () => {
+  it('v1 done alone: the text is in use, paragraphs and facts are not shown', () => {
+    const sha = v1Done(5);
+    expect(texts.stateOf(sha)).toEqual({ state: 'done', pages: 5, truncated: false });
+    expect(texts.paragraphsReady(sha)).toBe(false);
+    expect(texts.paragraphs(sha, 0)).toEqual([]);
+    expect(texts.docFacts(sha)).toBeNull();
+  });
+
+  it('v1 done, v2 running with pages 0-19 written: 100 rows stay, the state is done, the progress is finished', () => {
+    const sha = v1Done(100);
+    const jobId = startV2(sha);
+    texts.opened(jobId, 100, T(3));
+    const same = Array.from({ length: 20 }, (_, p) => `old${p} ${'w'.repeat(200)}`);
+    expect(texts.writePages(jobId, 0, same, none(same), T(3))).toBe(true);
+    expect(texts.pages(sha, 0, 99)).toHaveLength(100);
+    expect(texts.stateOf(sha)).toEqual({ state: 'done', pages: 100, truncated: false });
+    expect(texts.progress()).toEqual({ done: 1, total: 1 });
+    expect(texts.paragraphsReady(sha)).toBe(false);
+  });
+
+  it('v2 writing the same text leaves the page row and its index row as they were; other text rewrites both', () => {
+    const sha = v1Done(3);
+    const jobId = startV2(sha);
+    const idsBefore = db.prepare('SELECT id FROM page_texts WHERE sha256 = ? ORDER BY page_index').pluck().all(sha);
+    const ftsBefore = ftsRowids(sha);
+    const same = [0, 1].map((p) => `old${p} ${'w'.repeat(200)}`);
+    texts.writePages(jobId, 0, same, [[[0, 4]], [[0, 4], [5, 9]]], T(3));
+    expect(db.prepare('SELECT id FROM page_texts WHERE sha256 = ? ORDER BY page_index').pluck().all(sha)).toEqual(idsBefore);
+    expect(ftsRowids(sha)).toEqual(ftsBefore);
+    expect(chunkRows(sha)).toHaveLength(3); // positive control: the paragraphs went in
+    expect(fts('old0')).toHaveLength(1);
+    texts.writePages(jobId, 2, ['brandnew words here'], [[[0, 8]]], T(3));
+    expect(fts('brandnew')).toHaveLength(1);
+    expect(fts('old2')).toEqual([]);
+    expect(texts.pages(sha, 2, 2)[0]!.text).toBe('brandnew words here');
+  });
+
+  it('finish with 90 pages drops pages 90-99 with their paragraphs and the v1 job, and shows the paragraphs', () => {
+    const sha = v1Done(100);
+    const jobId = startV2(sha);
+    texts.opened(jobId, 90, T(3));
+    const t = Array.from({ length: 90 }, (_, p) => `old${p} ${'w'.repeat(200)}`);
+    texts.writePages(jobId, 0, t, t.map(() => [[0, 5]] as Array<[number, number]>), T(3));
+    db.prepare('INSERT INTO extracted_chunks (sha256, page_index, chunk_index, char_from, char_to, chunker) VALUES (?, 95, 0, 0, 3, ?)').run(sha, 'pdf-para-1');
+    expect(texts.paragraphsReady(sha)).toBe(false); // positive control: not before it is done
+    texts.finish(jobId, { pages: 90, truncated: false }, T(4));
+    expect(texts.pageCount(sha)).toBe(90);
+    expect(db.prepare('SELECT COUNT(*) FROM extracted_chunks WHERE page_index >= 90').pluck().get()).toBe(0);
+    expect(db.prepare('SELECT 1 FROM jobs WHERE dedupe_key = ?').get(extractKey(sha, V1))).toBeUndefined();
+    expect(texts.paragraphsReady(sha)).toBe(true);
+    expect(texts.stateOf(sha)).toEqual({ state: 'done', pages: 90, truncated: false });
+    expect(fts('old95')).toEqual([]);
+  });
+
+  it('v2 failed, v1 done: the state is the v1 text, which stays', () => {
+    const sha = v1Done(4);
+    const jobId = startV2(sha);
+    texts.fail(jobId, 'damaged', T(3));
+    expect(texts.stateOf(sha)).toEqual({ state: 'done', pages: 4, truncated: false });
+    expect(texts.pageCount(sha)).toBe(4);
+    expect(texts.paragraphsReady(sha)).toBe(false);
+  });
+
+  it('no v1 (a new import) and v2 failed locked: failed locked (P-6 3)', () => {
+    const { asset } = seedItem(db);
+    putJob(asset.sha256, 'pdf-text-2', 'failed', {}, 'locked');
+    expect(texts.stateOf(asset.sha256)).toEqual({ state: 'failed', reason: 'locked' });
+  });
+
+  it('v1 failed locked, v2 queued: failed locked (P-6 4); no v1 and v2 queued: pending', () => {
+    const { asset } = seedItem(db);
+    putJob(asset.sha256, V1, 'failed', {}, 'locked');
+    putJob(asset.sha256, 'pdf-text-2', 'queued');
+    expect(texts.stateOf(asset.sha256)).toEqual({ state: 'failed', reason: 'locked' });
+    const b = seedItem(db);
+    putJob(b.asset.sha256, 'pdf-text-2', 'queued');
+    expect(texts.stateOf(b.asset.sha256)).toEqual({ state: 'pending' });
+  });
+
+  it('v2 done wins over v1 done, and an empty v1 does not hide a v2 done', () => {
+    const { asset } = seedItem(db);
+    putJob(asset.sha256, V1, 'done', { nextPage: 2, pages: 2, chars: 0 });
+    expect(texts.stateOf(asset.sha256)).toEqual({ state: 'empty', pages: 2 });
+    putJob(asset.sha256, 'pdf-text-2', 'done', { nextPage: 2, pages: 2, chars: 5000 });
+    expect(texts.stateOf(asset.sha256)).toEqual({ state: 'done', pages: 2, truncated: false });
+  });
+
+  it('progress counts a file done when either version is done or failed', () => {
+    const a = seedItem(db);
+    const b = seedItem(db);
+    const c = seedItem(db);
+    const d = seedItem(db);
+    putJob(a.asset.sha256, V1, 'done');
+    putJob(a.asset.sha256, 'pdf-text-2', 'queued');
+    putJob(b.asset.sha256, V1, 'failed', {}, 'locked');
+    putJob(c.asset.sha256, 'pdf-text-2', 'running');
+    putJob(d.asset.sha256, 'pdf-text-2', 'done');
+    expect(texts.progress()).toEqual({ done: 3, total: 4 });
+  });
+
+  it('opened(job, 0) leaves no extracted_docs row; opened and outline give the facts; numPages is written', () => {
+    const { sha, jobId } = running();
+    texts.opened(jobId, 0, T(2));
+    expect(texts.docFacts(sha)).toBeNull();
+    expect(db.prepare('SELECT COUNT(*) FROM extracted_docs').pluck().get()).toBe(0);
+    texts.opened(jobId, 12, T(2));
+    expect(JSON.parse((db.prepare('SELECT payload_json FROM jobs WHERE id = ?').get(jobId) as { payload_json: string }).payload_json)).toMatchObject({ pages: 12, numPages: 12 });
+    const entries = [{ title: 'One', depth: 0, pageIndex: 0 }, { title: 'Two', depth: 1, pageIndex: null }];
+    expect(texts.outline(jobId, { total: 2, entries }, T(2))).toBe(true);
+    expect(texts.docFacts(sha)).toEqual({ pageCount: 12, outline: { total: 2, entries } });
+    expect(db.prepare('SELECT extractor FROM extracted_docs').pluck().get()).toBe('pdf-text-2');
+    texts.release(jobId, T(3));
+    expect(texts.outline(jobId, { total: 0, entries: [] }, T(3))).toBe(false); // only a running job writes
+    expect(texts.docFacts(sha)!.outline.total).toBe(2);
+  });
+
+  it('a row stored before v2 has no numPages: it reads as null', () => {
+    const { asset } = seedItem(db);
+    db.prepare(`INSERT INTO jobs (id, kind, dedupe_key, state, attempts, payload_json, created_at, updated_at) VALUES ('old', 'extract', ?, 'queued', 0, ?, ?, ?)`)
+      .run(extractKey(asset.sha256), JSON.stringify({ sha256: asset.sha256, type: 'pdf', nextPage: 0, pages: null, chars: 0, truncated: false }), T(1), T(1));
+    expect(texts.next()!.payload.numPages).toBeNull();
+  });
+
+  it('backfill gives each file that v1 finished a queued v2 job', () => {
+    const shas = [v1Done(1), v1Done(1), v1Done(1)];
+    expect(texts.backfill(T(2))).toBe(3);
+    expect(db.prepare(`SELECT dedupe_key, state FROM jobs WHERE state = 'queued' ORDER BY dedupe_key`).all()).toEqual(
+      shas.map((s) => ({ dedupe_key: extractKey(s), state: 'queued' })).sort((a, b) => a.dedupe_key.localeCompare(b.dedupe_key)),
+    );
+    expect(texts.hasJob(shas[0]!)).toBe(true);
+  });
+
+  it('writePages keeps the paragraphs in order and a rewrite replaces them', () => {
+    const { sha, jobId } = running();
+    const t = ['aaaa bbbb cccc', 'dddd eeee'];
+    texts.writePages(jobId, 0, t, [[[0, 4], [5, 9], [10, 14]], [[0, 9]]], T(2));
+    expect(chunkRows(sha)).toEqual([
+      { page_index: 0, chunk_index: 0, char_from: 0, char_to: 4, chunker: 'pdf-para-1' },
+      { page_index: 0, chunk_index: 1, char_from: 5, char_to: 9, chunker: 'pdf-para-1' },
+      { page_index: 0, chunk_index: 2, char_from: 10, char_to: 14, chunker: 'pdf-para-1' },
+      { page_index: 1, chunk_index: 0, char_from: 0, char_to: 9, chunker: 'pdf-para-1' },
+    ]);
+    expect(texts.paragraphCount()).toBe(4);
+    // a v2 job that restarts the page with fewer paragraphs
+    db.prepare(`UPDATE jobs SET payload_json = json_set(payload_json, '$.nextPage', 0)`).run();
+    texts.writePages(jobId, 0, ['aaaa bbbb cccc'], [[[0, 14]]], T(3));
+    expect(chunkRows(sha).filter((r) => (r as { page_index: number }).page_index === 0)).toHaveLength(1);
+    expect(texts.paragraphCount()).toBe(2);
+  });
+
+  it('paragraphs of a ready file come back in order with their ids; none before the job is done', () => {
+    const { sha, jobId } = running();
+    texts.writePages(jobId, 0, ['aaaa bbbb'], [[[0, 4], [5, 9]]], T(2));
+    expect(texts.paragraphs(sha, 0)).toEqual([]);
+    texts.finish(jobId, { pages: 1, truncated: false }, T(3));
+    const got = texts.paragraphs(sha, 0);
+    expect(got.map((p) => [p.index, p.from, p.to])).toEqual([[0, 0, 4], [1, 5, 9]]);
+    expect(got[0]!.id).toEqual(expect.any(Number));
+    expect(texts.paragraphs(sha, 5)).toEqual([]);
   });
 });

@@ -32,7 +32,8 @@ describe('body search words', () => {
   });
 
   it('keys the extract job by file content and extractor version', () => {
-    expect(extractKey('f'.repeat(64))).toBe(`extract:${'f'.repeat(64)}:pdf-text-1`);
+    expect(extractKey('f'.repeat(64))).toBe(`extract:${'f'.repeat(64)}:pdf-text-2`);
+    expect(extractKey('f'.repeat(64), 'pdf-text-1')).toBe(`extract:${'f'.repeat(64)}:pdf-text-1`);
   });
 
   it('quotes an FTS phrase and escapes a LIKE pattern', () => {

@@ -171,7 +171,8 @@ export function removeUnusedAssets(db: Db, assetIds: ReadonlySet<string>): Purge
   if (shas.length > 0) {
     const json = JSON.stringify(shas);
     db.prepare(`DELETE FROM jobs WHERE substr(dedupe_key, instr(dedupe_key, ':') + 1, 64) IN (SELECT value FROM json_each(?))`).run(json);
-    db.prepare('DELETE FROM page_texts WHERE sha256 IN (SELECT value FROM json_each(?))').run(json); // its triggers drop the index rows
+    db.prepare('DELETE FROM page_texts WHERE sha256 IN (SELECT value FROM json_each(?))').run(json); // its triggers drop the index rows, the foreign key its paragraphs
+    db.prepare('DELETE FROM extracted_docs WHERE sha256 IN (SELECT value FROM json_each(?))').run(json);
     db.prepare('DELETE FROM cue_texts WHERE sha256 IN (SELECT value FROM json_each(?))').run(json);
   }
   const paths = gone.flatMap((a) => (a.storage_mode === 'managed' && a.relative_path !== null ? [a.relative_path] : []));

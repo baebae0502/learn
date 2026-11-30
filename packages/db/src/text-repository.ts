@@ -1,4 +1,4 @@
-import { PDF_TEXT_EXTRACTOR, TEXT_LIMITS, extractKey, newId, type BodyTextFailure, type BodyTextState, type ExtractPayload } from '@learn/domain';
+import { PDF_CHUNKER, PDF_TEXT_EXTRACTOR, PDF_TEXT_EXTRACTOR_V1, TEXT_LIMITS, extractKey, newId, type BodyTextFailure, type BodyTextState, type ExtractPayload } from '@learn/domain';
 import type { Db } from './connection';
 
 export interface ExtractJob { id: string; sha256: string; payload: ExtractPayload; attempts: number }
@@ -33,7 +33,12 @@ export const BACKFILL_FILES_SQL = `SELECT a.sha256, MAX(i.created_at) AS created
   AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.dedupe_key = '${extractKey('#').slice(0, SHA_AT - 1)}' || a.sha256 || '${KEY_SUFFIX}')
   GROUP BY a.sha256 ORDER BY created, a.sha256`;
 
-const parse = (row: JobRow): ExtractPayload => JSON.parse(row.payload_json) as ExtractPayload;
+/** A row stored before v2 has no numPages: the page count is not known from it. */
+const parse = (row: JobRow): ExtractPayload => {
+  const p = JSON.parse(row.payload_json) as ExtractPayload;
+  return { ...p, numPages: p.numPages ?? null };
+};
+type OutlineEntry = { title: string; depth: number; pageIndex: number | null };
 const toJob = (row: JobRow): ExtractJob => {
   const payload = parse(row);
   return { id: row.id, sha256: payload.sha256, payload, attempts: row.attempts };
@@ -48,8 +53,8 @@ export class TextRepository {
     return this.db.prepare('SELECT id, state, attempts, error, payload_json FROM jobs WHERE id = ?').get(jobId) as JobRow | undefined;
   }
 
-  private rowOfSha(sha256: string): JobRow | undefined {
-    return this.db.prepare('SELECT id, state, attempts, error, payload_json FROM jobs WHERE dedupe_key = ?').get(extractKey(sha256)) as JobRow | undefined;
+  private rowOfSha(sha256: string, extractor: string = PDF_TEXT_EXTRACTOR): JobRow | undefined {
+    return this.db.prepare('SELECT id, state, attempts, error, payload_json FROM jobs WHERE dedupe_key = ?').get(extractKey(sha256, extractor)) as JobRow | undefined;
   }
 
   /** One job per PDF file content that has none yet, older libraries included. Returns how many were added. */
@@ -103,30 +108,66 @@ export class TextRepository {
     })();
   }
 
-  /** The worker opened the file and counted its pages. */
+  /** The worker opened the file and counted its pages; a file with a page also gets its extracted_docs row (P-7). */
   opened(jobId: string, pages: number, now: string): boolean {
-    const row = this.row(jobId);
-    if (!row || row.state !== 'running') return false;
-    const payload = { ...parse(row), pages };
-    this.db.prepare('UPDATE jobs SET payload_json = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(payload), now, jobId);
-    return true;
+    return this.db.transaction((): boolean => {
+      const row = this.row(jobId);
+      if (!row || row.state !== 'running') return false;
+      const payload = { ...parse(row), pages, numPages: pages };
+      this.db.prepare('UPDATE jobs SET payload_json = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(payload), now, jobId);
+      if (pages >= 1) {
+        this.db
+          .prepare(
+            `INSERT INTO extracted_docs (sha256, extractor, page_count) VALUES (?, ?, ?)
+             ON CONFLICT(sha256) DO UPDATE SET extractor = excluded.extractor, page_count = excluded.page_count`,
+          )
+          .run(payload.sha256, PDF_TEXT_EXTRACTOR, pages);
+      }
+      return true;
+    })();
+  }
+
+  /** The document's outline, kept only while its job runs and has a row to put it in (a file of no pages has none). */
+  outline(jobId: string, o: { total: number; entries: readonly OutlineEntry[] }, now: string): boolean {
+    return this.db.transaction((): boolean => {
+      const row = this.row(jobId);
+      if (!row || row.state !== 'running') return false;
+      const changed = this.db
+        .prepare('UPDATE extracted_docs SET outline_json = ?, outline_total = ? WHERE sha256 = ?')
+        .run(JSON.stringify(o.entries), o.total, parse(row).sha256).changes;
+      if (changed === 0) return false;
+      this.db.prepare('UPDATE jobs SET updated_at = ? WHERE id = ?').run(now, jobId);
+      return true;
+    })();
   }
 
   /**
    * One batch of pages, written only while its job still runs (a purge or a restart may have ended it). Returns false
-   * and writes nothing otherwise. A batch must continue where the last one stopped.
+   * and writes nothing otherwise. A batch must continue where the last one stopped. The text of v1 stays where it is: a
+   * page is changed only where its text differs, so the search index is not touched for a page that reads the same, and
+   * the page's paragraphs are replaced with the ones given (`paras[k]` belongs to `texts[k]`).
    */
-  writePages(jobId: string, from: number, texts: readonly string[], now: string): boolean {
+  writePages(jobId: string, from: number, texts: readonly string[], paras: ReadonlyArray<ReadonlyArray<readonly [number, number]>>, now: string): boolean {
     return this.db.transaction((): boolean => {
       const row = this.row(jobId);
       if (!row || row.state !== 'running') return false;
       const payload = parse(row);
       if (payload.nextPage !== from) throw new Error(`page batch starts at ${from}, the job expects ${payload.nextPage}`);
-      if (from === 0) this.db.prepare('DELETE FROM page_texts WHERE sha256 = ?').run(payload.sha256);
-      const insert = this.db.prepare('INSERT INTO page_texts (sha256, page_index, text) VALUES (?, ?, ?)');
+      if (paras.length !== texts.length) throw new Error('page batch: one paragraph list for each page');
+      const upsert = this.db.prepare(
+        `INSERT INTO page_texts (sha256, page_index, text) VALUES (?, ?, ?)
+         ON CONFLICT(sha256, page_index) DO UPDATE SET text = excluded.text WHERE page_texts.text IS NOT excluded.text`,
+      );
+      const clear = this.db.prepare('DELETE FROM extracted_chunks WHERE sha256 = ? AND page_index = ?');
+      const addChunk = this.db.prepare(
+        'INSERT INTO extracted_chunks (sha256, page_index, chunk_index, char_from, char_to, chunker) VALUES (?, ?, ?, ?, ?, ?)',
+      );
       let chars = 0;
       texts.forEach((text, k) => {
-        insert.run(payload.sha256, from + k, text);
+        const page = from + k;
+        upsert.run(payload.sha256, page, text);
+        clear.run(payload.sha256, page);
+        paras[k]!.forEach(([a, b], i) => addChunk.run(payload.sha256, page, i, a, b, PDF_CHUNKER));
         chars += text.length;
       });
       const nextPage = from + texts.length;
@@ -138,12 +179,19 @@ export class TextRepository {
     })();
   }
 
-  /** Marks a running job done; a job that was stopped or released meanwhile stays as it is. */
+  /**
+   * Marks a running job done; a job that was stopped or released meanwhile stays as it is. v1's pages past the last one v2
+   * read are dropped (their paragraphs with them) and v1's job goes: v2 is the one answer for the file now.
+   */
   finish(jobId: string, r: { pages: number; truncated: boolean }, now: string): void {
-    const row = this.row(jobId);
-    if (!row || row.state !== 'running') return;
-    const payload: ExtractPayload = { ...parse(row), pages: r.pages, truncated: r.truncated };
-    this.db.prepare(`UPDATE jobs SET state = 'done', progress = 1, error = NULL, payload_json = ?, updated_at = ? WHERE id = ?`).run(JSON.stringify(payload), now, jobId);
+    this.db.transaction(() => {
+      const row = this.row(jobId);
+      if (!row || row.state !== 'running') return;
+      const payload: ExtractPayload = { ...parse(row), pages: r.pages, truncated: r.truncated };
+      this.db.prepare(`UPDATE jobs SET state = 'done', progress = 1, error = NULL, payload_json = ?, updated_at = ? WHERE id = ?`).run(JSON.stringify(payload), now, jobId);
+      this.db.prepare('DELETE FROM page_texts WHERE sha256 = ? AND page_index >= ?').run(payload.sha256, payload.nextPage);
+      this.db.prepare('DELETE FROM jobs WHERE dedupe_key = ?').run(extractKey(payload.sha256, PDF_TEXT_EXTRACTOR_V1));
+    })();
   }
 
   fail(jobId: string, reason: BodyTextFailure, now: string): void {
@@ -175,15 +223,51 @@ export class TextRepository {
     );
   }
 
+  /**
+   * The state from the job that has an answer, in this order: v2 done, v1 done, v2 failed, v1 failed, else pending. A file v2
+   * has not finished keeps its v1 text in use, and a file v1 never saw (an import after the upgrade) still reports a failure.
+   */
   stateOf(sha256: string): BodyTextState {
-    const row = this.rowOfSha(sha256);
-    if (!row) return { state: 'pending' };
-    if (row.state === 'failed') return isFailure(row.error) ? { state: 'failed', reason: row.error } : { state: 'failed', reason: 'damaged' };
-    if (row.state !== 'done') return { state: 'pending' };
-    const payload = parse(row);
-    const pages = payload.nextPage;
-    if (!payload.truncated && payload.chars < TEXT_LIMITS.emptyPerPage * Math.max(1, pages)) return { state: 'empty', pages };
-    return { state: 'done', pages, truncated: payload.truncated };
+    const v2 = this.rowOfSha(sha256);
+    const v1 = this.rowOfSha(sha256, PDF_TEXT_EXTRACTOR_V1);
+    const rows = [v2, v1];
+    const done = rows.find((r) => r?.state === 'done');
+    if (done) {
+      const payload = parse(done);
+      const pages = payload.nextPage;
+      if (!payload.truncated && payload.chars < TEXT_LIMITS.emptyPerPage * Math.max(1, pages)) return { state: 'empty', pages };
+      return { state: 'done', pages, truncated: payload.truncated };
+    }
+    const failed = rows.find((r) => r?.state === 'failed');
+    if (failed) return isFailure(failed.error) ? { state: 'failed', reason: failed.error } : { state: 'failed', reason: 'damaged' };
+    return { state: 'pending' };
+  }
+
+  /** v2 is done for this file: only then are its paragraphs shown (spec 7.4, 6). */
+  paragraphsReady(sha256: string): boolean {
+    return this.rowOfSha(sha256)?.state === 'done';
+  }
+
+  /** The page's paragraphs in order; none until the file's v2 is done, so one file's pages are never a mix of two cuts. */
+  paragraphs(sha256: string, pageIndex: number): Array<{ id: number; index: number; from: number; to: number }> {
+    if (!this.paragraphsReady(sha256)) return [];
+    return this.db
+      .prepare('SELECT id, chunk_index AS "index", char_from AS "from", char_to AS "to" FROM extracted_chunks WHERE sha256 = ? AND page_index = ? ORDER BY chunk_index')
+      .all(sha256, pageIndex) as Array<{ id: number; index: number; from: number; to: number }>;
+  }
+
+  /** What the extractor found; null before a v2 run opened the file. */
+  docFacts(sha256: string): { pageCount: number; outline: { total: number; entries: OutlineEntry[] } } | null {
+    const r = this.db.prepare('SELECT page_count, outline_json, outline_total FROM extracted_docs WHERE sha256 = ?').get(sha256) as
+      | { page_count: number; outline_json: string; outline_total: number }
+      | undefined;
+    if (!r) return null;
+    return { pageCount: r.page_count, outline: { total: r.outline_total, entries: JSON.parse(r.outline_json) as OutlineEntry[] } };
+  }
+
+  /** All stored paragraphs, for a backup's counts. */
+  paragraphCount(): number {
+    return this.db.prepare('SELECT COUNT(*) FROM extracted_chunks').pluck().get() as number;
   }
 
   /**
@@ -195,8 +279,9 @@ export class TextRepository {
     const r = this.db
       .prepare(
         `SELECT COUNT(*) AS total,
-                COALESCE(SUM(CASE WHEN j.state IN ('done', 'failed') THEN 1 ELSE 0 END), 0) AS done
-         ${LIVE_PDFS.replace('WHERE', `LEFT JOIN jobs j ON j.dedupe_key = 'extract:' || a.sha256 || '${KEY_SUFFIX}' WHERE`)}
+                COALESCE(SUM(CASE WHEN j.state IN ('done', 'failed') OR j1.state IN ('done', 'failed') THEN 1 ELSE 0 END), 0) AS done
+         ${LIVE_PDFS.replace('WHERE', `LEFT JOIN jobs j ON j.dedupe_key = 'extract:' || a.sha256 || '${KEY_SUFFIX}'
+           LEFT JOIN jobs j1 ON j1.dedupe_key = 'extract:' || a.sha256 || ':${PDF_TEXT_EXTRACTOR_V1}' WHERE`)}
            AND a.availability <> 'missing'`,
       )
       .get() as { total: number; done: number };

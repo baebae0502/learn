@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { create } from 'zustand';
-import { DAY_MS, type AgentId, type AgentsReport, type ErrorCode, type MessageStatus, type PassageInput, type Prefs, type SessionThread, type TutorAskInput, type TutorTurnEvent } from '@learn/domain';
+import { DAY_MS, type AgentId, type AgentsReport, type ErrorCode, type MessageStatus, type Prefs, type SessionThread, type TutorAskInput, type TutorTurnEvent } from '@learn/domain';
 import { api } from '../api';
 import { keys } from '../data/queries';
 import { queryClient } from '../data/query-client';
@@ -11,15 +11,13 @@ import { outlineSnapshot } from '../viewers/pdf/outlineCache';
 import { readerScopes, useReaderScope, type ReaderScope } from '../viewers/readerScope';
 import { afterBusy } from './composerKeys';
 import { useReaderOpening } from './material';
-import { draftKey, letGoOfSentFrame, useTutorTab, type AttachedFrame, type SentTurn, type WaitingQuestion } from './tutorStore';
+import { basketKeyOf, basketStore, toPassageInput, useBasket, type BasketPassage } from './basketStore';
+import { draftKey, letGoOfSentPictures, useTutorTab, type SentTurn, type WaitingQuestion } from './tutorStore';
 import { recheckAgent, useAgentsRun } from './useAgents';
 import { answerComingIn, useAnswerComing } from './useSessionThread';
 import { useTutorPrefs } from './useTutorPrefs';
 
 const { composer } = t.tutor;
-
-/** What tutor:ask carries of a captured frame: the item it was drawn from, its picture and sizes, not the address or the chip's clock. */
-const framePassage = (itemId: string, { atMs, decodedWidth, decodedHeight, image }: AttachedFrame): PassageInput => ({ kind: 'frame', itemId, atMs, decodedWidth, decodedHeight, image });
 
 /**
  * The tabs whose question is on its way (the agent checked again, then tutor:ask, or the question that waited): one at a time per tab,
@@ -83,10 +81,11 @@ function readAgainAfter(code: ErrorCode): void {
 /**
  * A turn of the tab of `scope` failed before its answer began (or main refused to start it): a question goes back to the composer it
  * came from — its text into that session's draft (unless something was written there since) — and a new session that question made is
- * gone with it, so the tab is on a new empty session again. Where the tab still shows that session, its passage goes back onto the chip
- * (unless another was attached since: the chip is the tab's, whatever session it shows), the notice stands where the turn would have
- * been, the hidden alert says it once, and the composer takes the focus with its caret at the end. A 원문 근거 요청 has nothing to give
- * back: its notice only. Nothing is sent again (spec 8.8).
+ * gone with it, so the tab is on a new empty session again. Its passages go back to the basket of the session it was asked in, whichever
+ * session this tab shows now (the basket is the session's): first, before what was attached meanwhile, and what no longer fits is
+ * dropped from the end with the basket's one line (spec 3.2). Where the tab still shows that session, the notice stands where the turn
+ * would have been, the hidden alert says it once, and the composer takes the focus with its caret at the end. A 원문 근거 요청 has
+ * nothing to give back: its notice only. Nothing is sent again (spec 8.8).
  */
 function giveBack(scope: ReaderScope, turn: SentTurn, code: ErrorCode): void {
   const tab = scope.tutor.getState();
@@ -95,19 +94,22 @@ function giveBack(scope: ReaderScope, turn: SentTurn, code: ErrorCode): void {
     if ((tab.drafts[key] ?? '').trim() === '') tab.setDraft(key, turn.text);
   }
   if (turn.from === null && tab.conversationId === turn.conversationId) tab.setConversation(null);
+  // What was attached to the session the question made, before it was gone, is the new empty session's again, behind what comes back.
+  if (turn.from === null && turn.kind === 'question') basketStore.getState().rekey(turn.conversationId, basketKeyOf(null, scope.id));
+  if (turn.kind === 'question') putBack(scope, turn.from, turn.passages);
+  else letGoOfSentPictures(turn);
   const now = scope.tutor.getState();
-  if (now.conversationId !== turn.from) {
-    letGoOfSentFrame(now, turn);
-    return;
-  }
-  if (turn.kind === 'question' && turn.attached !== null && now.attached === null) now.setAttached(turn.attached);
-  // The picture goes back to the chip as the passage does; a newer one the tab took meanwhile stays, and this one is let go. The chip
-  // that never left (a refusal, an answer dropped before the question was cleared) is the tab's own.
-  if (turn.kind === 'question' && turn.frame !== null && now.frame === null) now.setFrame(turn.frame);
-  else letGoOfSentFrame(now, turn);
+  if (now.conversationId !== turn.from) return;
   now.setNotice({ code, afterSeq: turn.afterSeq, agent: turn.agent, ...(turn.kind === 'reground' ? { reground: true as const } : {}) });
   now.say({ code, phase: 'before', agent: turn.agent });
   if (turn.kind === 'question') now.focusComposer();
+}
+
+/** The passages a question took go back to the basket of the session it was asked in; what does not fit is said in the basket's line. */
+function putBack(scope: ReaderScope, from: string | null, passages: readonly BasketPassage[]): void {
+  if (passages.length === 0) return;
+  const refusal = basketStore.getState().giveBack(basketKeyOf(from, scope.id), passages);
+  if (refusal !== null) scope.tutor.getState().refuse(refusal);
 }
 
 /**
@@ -126,7 +128,7 @@ export function turnFailed(e: Extract<TutorTurnEvent, { kind: 'failed' }>): void
       return;
     }
     // The failed answer is stored with its question's picture: the window lets go of its own.
-    letGoOfSentFrame(scope.tutor.getState(), turn);
+    letGoOfSentPictures(turn);
     agent = turn.agent;
     break;
   }
@@ -150,7 +152,7 @@ export function turnSettled(messageId: string): void {
     const turn = tab?.sent ?? null;
     if (tab === undefined || turn?.tutorMessageId !== messageId) continue;
     tab.setSent(null);
-    letGoOfSentFrame(tab, turn);
+    letGoOfSentPictures(turn);
   }
 }
 
@@ -181,30 +183,28 @@ async function statusOf(busyWith: WaitingQuestion['busyWith']): Promise<MessageS
 }
 
 /**
- * tutor:ask for the tab of `scope`, and what its answer means for the tab (the caller carries the tab). The question carries the passage
- * attached in the composer, if any. Rows written: the draft and the chip go, the tab is on the session the question made, and its thread
- * is read again, so the question's bubble shows at once; the tab keeps what it sent until the answer ends, to give it back if the answer
- * fails before it begins. Another session's answer still coming ({ busyWith }): the question waits in the composer with its chip — and
- * goes at once if that answer has already ended, by the status read now or by its end notice that came while the read was out (main may
- * answer busy just before it ends the turn). Refused before anything was written (offline, the agent not ready or its login): the
- * question and its chip stay in the composer, and the refusal's notice stands. Answers whether the question is to be sent again now.
+ * tutor:ask for the tab of `scope`, and what its answer means for the tab (the caller carries the tab). The question takes the
+ * session's basket with it (spec 3.2) — each passage with its own question — and gives it back unless its rows were written. Rows
+ * written: the draft goes, the basket stays empty, the tab is on the session the question made (a new session's basket is the one
+ * it became, P-16), and its thread is read again, so the question's bubble shows at once; the tab keeps what it sent until the answer
+ * ends, to give it back if the answer fails before it begins. Another session's answer still coming ({ busyWith }): the question waits
+ * in the composer with its chips — and goes at once if that answer has already ended, by the status read now or by its end notice that
+ * came while the read was out (main may answer busy just before it ends the turn). Refused before anything was written (offline, the
+ * agent not ready or its login): the question and its chips stay in the composer, and the refusal's notice stands. Answers whether the
+ * question is to be sent again now.
  */
 async function ask(scope: ReaderScope, text: string): Promise<boolean> {
   const reader = readerNow(scope);
   if (reader === null) return false;
   const from = scope.tutor.getState().conversationId;
   const key = draftKey(from, scope.id);
-  const attached = scope.tutor.getState().attached;
-  const frame = scope.tutor.getState().frame;
+  const basket = basketKeyOf(from, scope.id);
   const afterSeq = lastSeq(from);
   const agent = nextAgent(from);
+  const taken = basketStore.getState().take(basket);
   let answer: Awaited<ReturnType<ReturnType<typeof api>['tutor']['ask']>>;
   try {
-    const passages: PassageInput[] = [
-      ...(attached === null ? [] : [{ kind: 'text' as const, itemId: scope.id, anchor: attached.anchor, text: attached.text }]),
-      ...(frame === null ? [] : [framePassage(scope.id, frame)]),
-    ];
-    answer = await api().tutor.ask({ itemId: scope.id, conversationId: from, text, passages, reader });
+    answer = await api().tutor.ask({ itemId: scope.id, conversationId: from, text, passages: taken.map(toPassageInput), reader });
   } catch {
     answer = { ok: false, code: 'INTERNAL', message: '', retryable: false };
   }
@@ -214,10 +214,12 @@ async function ask(scope: ReaderScope, text: string): Promise<boolean> {
     tab.setWaiting(null);
     // The command of a login, or the state of an agent the window still thought ready, is in the report main has now.
     readAgainAfter(answer.code);
-    if (!quietRefusal(answer.code)) giveBack(scope, { kind: 'question', tutorMessageId: '', conversationId: from ?? '', from, text, attached: null, frame: null, userMessageId: null, afterSeq, agent }, answer.code);
+    if (quietRefusal(answer.code)) putBack(scope, from, taken);
+    else giveBack(scope, { kind: 'question', tutorMessageId: '', conversationId: from ?? '', from, text, passages: taken, userMessageId: null, afterSeq, agent }, answer.code);
     return false;
   }
   if ('busyWith' in answer.data) {
+    putBack(scope, from, taken);
     // The tab went to another session meanwhile: that session's composer holds no question.
     if (tab.conversationId !== from) return false;
     const { busyWith } = answer.data;
@@ -229,7 +231,7 @@ async function ask(scope: ReaderScope, text: string): Promise<boolean> {
     return waiting.ended === true || afterBusy(status) === 'send-now';
   }
   const id = answer.data.tutorMessageId;
-  const turn: SentTurn = { kind: 'question', tutorMessageId: id, conversationId: answer.data.conversationId, from, text, attached, frame, userMessageId: answer.data.userMessageId, afterSeq, agent };
+  const turn: SentTurn = { kind: 'question', tutorMessageId: id, conversationId: answer.data.conversationId, from, text, passages: taken, userMessageId: answer.data.userMessageId, afterSeq, agent };
   void queryClient.invalidateQueries({ queryKey: keys.sessionThread(answer.data.conversationId) });
   // Its failure before any answer came first: the question never left the composer, and there is nothing left to hear.
   const dropped = tab.droppedAnswers.find((d) => d.messageId === id);
@@ -239,11 +241,10 @@ async function ask(scope: ReaderScope, text: string): Promise<boolean> {
     giveBack(scope, turn, dropped.code);
     return false;
   }
-  // Only the text that went: a question let go of while it was on its way may have been edited since. The same for the chip.
+  // Only the text that went: a question let go of while it was on its way may have been edited since.
   if ((tab.drafts[key] ?? '').trim() === text) tab.setDraft(key, '');
-  if (attached !== null && tab.attached === attached) tab.setAttached(null);
-  // The picture went with the question: the chip is empty, and the address is the sent turn's now (its bubble draws it).
-  if (frame !== null && tab.frame === frame) tab.setFrame(null, { release: false });
+  // The pictures went with the question: the sent turn holds their addresses now (its bubble draws them).
+  if (from === null) basketStore.getState().rekey(basket, answer.data.conversationId);
   tab.setWaiting(null);
   tab.setSent(turn);
   if (tab.conversationId === from) tab.setConversation(answer.data.conversationId);
@@ -336,8 +337,11 @@ export function useTurnHeld(): string | null {
   return coming || onTheWay ? composer.receiving : null;
 }
 
+/** Spec 3.1 L2: a question with no text of its own can go when a passage of the basket asks something. */
+const asksSomething = (passages: readonly BasketPassage[]): boolean => passages.some((p) => p.question !== null);
+
 /**
- * A send from the composer of the tab of `scope`: it needs text, the item open, no answer of this session coming, no question waiting
+ * A send from the composer of the tab of `scope`: it needs text — or a passage that asks —, the item open, no answer of this session coming, no question waiting
  * and none on its way. The agent's state never holds it back: when this window does not know the agent as 준비됨, it is checked again
  * first — the window's one check, so a second ↩ while it runs does nothing — and the question is asked whatever the check found; main
  * refuses it if the agent is still not ready.
@@ -345,7 +349,8 @@ export function useTurnHeld(): string | null {
 export async function sendQuestion(scope: ReaderScope, text: string, agent: AgentId | null): Promise<void> {
   const question = text.trim();
   const tab = scope.tutor.getState();
-  if (question === '' || agent === null || onTheWay(scope.id) || tab.waiting !== null || answerComingIn(scope) !== null || readerNow(scope) === null) return;
+  const basket = basketStore.getState().baskets[basketKeyOf(tab.conversationId, scope.id)] ?? [];
+  if ((question === '' && !asksSomething(basket)) || agent === null || onTheWay(scope.id) || tab.waiting !== null || answerComingIn(scope) !== null || readerNow(scope) === null) return;
   // The send that goes takes the last failure's notice with it.
   const going = () => {
     tab.setNotice(null);
@@ -432,7 +437,7 @@ export async function regroundAnswer(scope: ReaderScope, messageId: string): Pro
     } catch {
       r = { ok: false, code: 'INTERNAL', message: '', retryable: false };
     }
-    const turn: SentTurn = { kind: 'reground', tutorMessageId: r.ok ? r.data.tutorMessageId : '', conversationId, from: conversationId, text: '', attached: null, frame: null, userMessageId: null, afterSeq, agent };
+    const turn: SentTurn = { kind: 'reground', tutorMessageId: r.ok ? r.data.tutorMessageId : '', conversationId, from: conversationId, text: '', passages: [], userMessageId: null, afterSeq, agent };
     if (!r.ok) {
       console.warn(`[tutor] reground failed: ${r.code}`);
       readAgainAfter(r.code);
@@ -458,12 +463,13 @@ export async function regroundAnswer(scope: ReaderScope, messageId: string): Pro
 export function useSend(): { send(text: string): Promise<void>; stop(): void; cancelWaiting(): void; disabledReason: 'empty' | 'opening' | null } {
   const scope = useReaderScope();
   const opening = useReaderOpening();
-  const empty = useTutorTab((s) => (s.drafts[draftKey(s.conversationId, scope.id)] ?? '').trim() === '');
+  const written = useTutorTab((s) => (s.drafts[draftKey(s.conversationId, scope.id)] ?? '').trim() !== '');
+  const asking = asksSomething(useBasket().passages);
   const agent = useTutorPrefs().agent;
   return {
     send: useCallback((text: string) => sendQuestion(scope, text, agent), [scope, agent]),
     stop: useCallback(() => stopAnswer(scope), [scope]),
     cancelWaiting: useCallback(() => scope.tutor.getState().setWaiting(null), [scope]),
-    disabledReason: opening ? 'opening' : empty ? 'empty' : null,
+    disabledReason: opening ? 'opening' : written || asking ? null : 'empty',
   };
 }

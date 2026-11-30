@@ -62,6 +62,14 @@ function growsLast(last: BasketPassage, p: BasketPassage): boolean {
   return false;
 }
 
+/** `list` without a passage that is another one's twin, the earlier of the two kept: what a give-back or a rekey merges must not stand twice. */
+function withoutTwins(list: readonly BasketPassage[]): { kept: BasketPassage[]; twins: BasketPassage[] } {
+  const kept: BasketPassage[] = [];
+  const twins: BasketPassage[] = [];
+  for (const p of list) (kept.some((q) => sameAs(q, p)) ? twins : kept).push(p);
+  return { kept, twins };
+}
+
 /** The longest front part of `list` within the limits of one question, and what stopped the rest (null when all fit). */
 function fit(list: readonly BasketPassage[]): { kept: BasketPassage[]; dropped: BasketPassage[]; why: BasketRefusal | null } {
   let pictures = 0;
@@ -128,8 +136,8 @@ export interface BasketStore {
   giveBack(key: BasketKey, sent: readonly BasketPassage[]): BasketRefusal | null;
   /** P-16: the session a new empty one became. */
   rekey(from: BasketKey, to: BasketKey): void;
-  /** A material removed from its session or trashed (spec 3.2 end). */
-  dropItem(itemId: string): void;
+  /** A material removed from its session (`key`) or trashed (no key: every basket) — spec 3.2 end. */
+  dropItem(itemId: string, key?: BasketKey): void;
   /** A deleted session. */
   dropKey(key: BasketKey): void;
 }
@@ -174,21 +182,24 @@ export function createBasketStore(): StoreApi<BasketStore> {
         return list;
       },
       giveBack: (key, sent) => {
-        const { kept, dropped, why } = fit([...sent, ...(get().baskets[key] ?? [])]);
-        revoke(...dropped);
+        const { kept: distinct, twins } = withoutTwins([...sent, ...(get().baskets[key] ?? [])]);
+        const { kept, dropped, why } = fit(distinct);
+        revoke(...twins, ...dropped);
         put(key, kept);
         return why;
       },
       rekey: (from, to) => {
         if (from === to) return;
         const moved = get().baskets[from] ?? [];
-        const { kept, dropped } = fit([...moved, ...(get().baskets[to] ?? [])]);
-        revoke(...dropped);
+        const { kept: distinct, twins } = withoutTwins([...moved, ...(get().baskets[to] ?? [])]);
+        const { kept, dropped } = fit(distinct);
+        revoke(...twins, ...dropped);
         put(from, []);
         put(to, kept);
       },
-      dropItem: (itemId) => {
+      dropItem: (itemId, only) => {
         for (const [key, list] of Object.entries(get().baskets)) {
+          if (only !== undefined && key !== only) continue;
           const gone = list.filter((p) => p.itemId === itemId);
           if (gone.length === 0) continue;
           revoke(...gone);
@@ -205,6 +216,20 @@ export function createBasketStore(): StoreApi<BasketStore> {
 
 /** The window's one basket store. */
 export const basketStore: StoreApi<BasketStore> = createBasketStore();
+
+/**
+ * The spans of a basket to mark on page `pageIndex` (0-based) of revision `revisionId` of item `itemId` (spec 3.3): one mark each, in the
+ * order they were attached; a span of another revision (the document was replaced) or another material is not on this page.
+ */
+export function spansOnPage(passages: readonly BasketPassage[], itemId: string, revisionId: string, pageIndex: number): AttachableSelection[] {
+  return passages.flatMap((p) => (p.kind === 'text' && p.itemId === itemId && p.sel.anchor.revisionId === revisionId && p.sel.pageIndex === pageIndex ? [p.sel] : []));
+}
+
+/** The materials of a basket that its session no longer holds as active ones (taken out, in the trash, gone): their passages cannot be sent (spec 3.2 end). */
+export function inactiveItems(passages: readonly BasketPassage[], materials: ReadonlyArray<{ itemId: string | null; state: string }>): string[] {
+  const active = new Set(materials.flatMap((m) => (m.state === 'active' && m.itemId !== null ? [m.itemId] : [])));
+  return [...new Set(passages.map((p) => p.itemId))].filter((id) => !active.has(id));
+}
 
 /** The key of the session a tab's tutor shows: its conversation, or for a new empty one the tab's own. */
 export const basketKeyOf = (conversationId: string | null, tabId: string): BasketKey => conversationId ?? `new:${tabId}`;

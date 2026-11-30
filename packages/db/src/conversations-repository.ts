@@ -521,7 +521,7 @@ export class ConversationsRepository {
       this.db.prepare(`INSERT INTO tool_reads (message_id, seq, tool, outcome, revision_id, material_key, chunker, query, places, page_from, page_to, ms_from, ms_to, cue_from, cue_to, track_sha256, duplicate_pages, chars, error_code, ms, created_at)
                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(id, seq, r.tool, r.outcome, r.revisionId, r.materialKey, r.chunker, r.query, r.places, r.pageFrom, r.pageTo, r.msFrom, r.msTo, r.cueFrom, r.cueTo, r.trackSha256, r.duplicatePages, r.chars, r.errorCode, r.ms, at);
-      const withSelection = this.db.prepare(`SELECT EXISTS (SELECT 1 FROM messages u JOIN message_sources s ON s.message_id = u.id AND s.role = 'attached' AND s.passage = 'text'
+      const withSelection = this.db.prepare(`SELECT EXISTS (SELECT 1 FROM messages u JOIN message_sources s ON s.message_id = u.id AND s.role = 'attached'
                                                            WHERE u.conversation_id = ? AND u.seq = ? AND u.role = 'user')`).pluck().get(row.conversation_id, row.seq - 1) === 1;
       return toToolChip({ tool: r.tool as TutorTool, outcome: r.outcome, page_from: r.pageFrom, page_to: r.pageTo, ms_from: r.msFrom, ms_to: r.msTo, error_code: r.errorCode, material_key: r.materialKey, query: r.query, places: r.places }, withSelection);
     })();
@@ -738,7 +738,7 @@ export class ConversationsRepository {
       ordinal: s.ordinal, kind: s.passage ?? (s.at_ms !== null ? 'frame' : 'text'), key: s.material_key, label: s.label, quote: s.quote_snapshot, question: s.question, anchorId: s.anchor_id, revisionId: s.revision_id,
       pageIndex: s.page_index, atMs: s.at_ms, startMs: s.at_ms === null ? null : s.start_ms, image: pictures.get(`${s.message_id}:${s.ordinal}`) ?? null,
     });
-    const selectionBySeq = new Map(rows.map((m) => [m.seq, (sources.get(m.id) ?? []).some((s) => s.role === 'attached' && s.passage === 'text')] as const));
+    const selectionBySeq = new Map(rows.map((m) => [m.seq, (sources.get(m.id) ?? []).some((s) => s.role === 'attached')] as const));
     const messages = rows.map((m): MessageView => {
       const own = sources.get(m.id) ?? [];
       return {

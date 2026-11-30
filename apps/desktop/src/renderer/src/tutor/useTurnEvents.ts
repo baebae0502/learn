@@ -1,8 +1,10 @@
 import { pageReadsOf, type SessionsChanged, type SessionThread, type TutorTurnEvent } from '@learn/domain';
+import { api } from '../api';
 import { keys } from '../data/queries';
 import { queryClient } from '../data/query-client';
 import { useLearnEvent } from '../events';
 import { readerScopes } from '../viewers/readerScope';
+import { basketStore, inactiveItems } from './basketStore';
 import { turnFailed, turnSettled } from './useSend';
 import { startsLive, type LiveTurn } from './useSessionThread';
 
@@ -88,4 +90,29 @@ export function useTurnEvents(): void {
     const tutor = readerScopes.peek(made.itemId)?.tutor;
     if (tutor !== undefined && tutor.getState().conversationId === null) tutor.getState().setConversation(made.conversationId);
   });
+  // A deleted session takes its basket with it; a material taken out of a session takes its passages out of that session's basket.
+  useLearnEvent('sessions:changed', (c) => {
+    if (c.reason === 'deleted') for (const id of c.conversationIds) basketStore.getState().dropKey(id);
+    if (c.reason === 'materials') for (const id of c.conversationIds) void dropInactiveMaterials(id);
+  });
+  // A trashed or deleted material can be sent from no basket.
+  useLearnEvent('libraryChanged', (c) => {
+    if (c.reason === 'trash' || c.reason === 'purge') for (const id of c.itemIds ?? []) basketStore.getState().dropItem(id);
+  });
+}
+
+/** The session's materials as main has them now: the basket's passages of one that is not active any more go (a session gone altogether, its whole basket). */
+async function dropInactiveMaterials(conversationId: string): Promise<void> {
+  const held = basketStore.getState().baskets[conversationId];
+  if (held === undefined) return;
+  try {
+    const r = await api().sessions.get({ conversationId });
+    if (!r.ok) {
+      if (r.code === 'NOT_FOUND') basketStore.getState().dropKey(conversationId);
+      return;
+    }
+    for (const itemId of inactiveItems(basketStore.getState().baskets[conversationId] ?? [], r.data.materials)) basketStore.getState().dropItem(itemId, conversationId);
+  } catch {
+    console.warn('[tutor] basket not checked: INTERNAL');
+  }
 }

@@ -16,6 +16,7 @@ import { linkHistory } from './historyAdapter';
 import { usePageColor } from './usePageColor';
 import { usePinchZoom } from './usePinchZoom';
 import { useReaderScope, useReaderShown } from '../readerScope';
+import { basketKeyOf, basketStore, spansOnPage } from '../../tutor/basketStore';
 import { fitScale, tallestHeight, widestPage, type FitLayout, type FitMode } from './fit';
 import { roomAfterJump } from './placement';
 import { spreadStep } from './spread';
@@ -513,28 +514,25 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
         // A redraw that is not a CSS zoom resets the page (its layers but the canvas and the text go) before it draws: the mark is put
         // back as the draw begins, so it does not drop out for the length of the render.
         eventBus.on('pagerender', (e: { pageNumber: number }) => markPage(e.pageNumber - 1));
-        /** The passage attached to the tab's question, when it is of this revision (spec 8.4). */
-        const attachedHere = () => {
-          const a = scope.tutor.getState().attached;
-          return a !== null && a.anchor.revisionId === revisionId ? a : null;
-        };
-        /** The page's mark of the attached passage, drawn for its viewport now, or taken off a page the passage is not on. */
+        /** The spans of the basket of the session this tab shows that are on page `pageIndex` of this revision (spec 3.3). */
+        const basketKey = () => basketKeyOf(scope.tutor.getState().conversationId, scope.id);
+        const spansHere = (pageIndex: number) => spansOnPage(basketStore.getState().baskets[basketKey()] ?? [], scope.id, revisionId, pageIndex);
+        /** The page's marks, one for each span of the basket on it, drawn for its viewport now, or taken off a page none is on. */
         const markPage = (pageIndex: number) => {
           const view = viewer.getPageView(pageIndex) as { div?: HTMLElement; viewport?: MarkViewport } | undefined;
           if (!view?.div || !view.viewport) return;
-          const a = attachedHere();
-          if (a?.pageIndex === pageIndex) drawAttached(view.div, a.anchor, view.viewport, a.margin);
-          else drawAttached(view.div, null, view.viewport);
+          drawAttached(view.div, null, view.viewport);
+          for (const sel of spansHere(pageIndex)) drawAttached(view.div, sel.anchor, view.viewport, sel.margin);
         };
-        // A chip of another revision cannot go with a question about this one.
-        if (scope.tutor.getState().attached !== null && attachedHere() === null) scope.tutor.getState().setAttached(null);
-        let marked: number | null = null;
-        /** Another passage attached, or none: the old page's mark goes and the new page's is drawn (a page not drawn yet gets it with pagerendered). */
+        // A span of another revision cannot go with a question about this one.
+        const inBasket = basketStore.getState().baskets[basketKey()] ?? [];
+        for (const p of inBasket) if (p.kind === 'text' && p.itemId === scope.id && p.sel.anchor.revisionId !== revisionId) basketStore.getState().remove(basketKey(), p.id);
+        let marked = new Set<number>();
+        /** Another span in the basket, or none: the pages that had a mark and the pages that have one now are drawn again (a page not drawn yet gets it with pagerendered). */
         const remark = () => {
-          const next = attachedHere()?.pageIndex ?? null;
-          if (marked !== null && marked !== next) markPage(marked);
-          marked = next;
-          if (next !== null) markPage(next);
+          const pages = new Set((basketStore.getState().baskets[basketKey()] ?? []).flatMap((p) => (p.kind === 'text' && p.itemId === scope.id && p.sel.anchor.revisionId === revisionId ? [p.sel.pageIndex] : [])));
+          for (const page of new Set([...marked, ...pages])) markPage(page);
+          marked = pages;
         };
         store.setPdf({ ...INITIAL_PDF, pagesCount: doc.numPages });
         store.setHandle(handle);
@@ -613,8 +611,12 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
           // Once, for what the pages need to draw at this size; a stage that changed size is fitted by its observer in this frame.
           viewer.update();
         };
-        const stopMarking = scope.tutor.subscribe((now, before) => {
-          if (now.attached !== before.attached) remark();
+        const stopBasket = basketStore.subscribe((now, before) => {
+          if (now.baskets[basketKey()] !== before.baskets[basketKey()]) remark();
+        });
+        // Another session in this tab shows another basket.
+        const stopSession = scope.tutor.subscribe((now, before) => {
+          if (now.conversationId !== before.conversationId) remark();
         });
         remark();
         teardown = () => {
@@ -632,7 +634,8 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
           viewer.setDocument(null);
           lifetime.abort();
           scope.find.getState().reset();
-          stopMarking();
+          stopBasket();
+          stopSession();
           dropOutline(scope);
           store.setHandle(null);
           store.setPdf(null);

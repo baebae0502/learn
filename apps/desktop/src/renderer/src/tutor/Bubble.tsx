@@ -1,6 +1,6 @@
 import { memo, useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { Check, Copy } from 'lucide-react';
-import { citationCopyText, formatClock, pageReadsOf, readsPage, sourceCiteKey, storedCiteKey, type AgentId, type Cite, type ErrorCode, type ItemType, type MessageView, type PassageView, type SourceChip } from '@learn/domain';
+import { pageReadsOf, readsPage, sourceCiteKey, storedCiteKey, type AgentId, type Cite, type ErrorCode, type ItemType, type MaterialKey, type MessageView } from '@learn/domain';
 import { t } from '../strings';
 import { IconButton } from '../ui/Button';
 import { cx } from '../ui/cx';
@@ -9,7 +9,8 @@ import { countRender } from '../ui/renderCount';
 import { useCopyFeedback } from '../ui/useCopyFeedback';
 import { useReaderScope } from '../viewers/readerScope';
 import { AnswerText } from './AnswerText';
-import { BubbleFrame } from './BubbleFrame';
+import { answerCopyText, citeOutside } from './answerCopy';
+import { BubblePassages } from './BubblePassages';
 import { CitationChip, type CiteState } from './CitationChip';
 import { pageSourceState as sourceState, timeSourceState } from './citeState';
 import { answerCheck, unverifiedForm } from './failureCopy';
@@ -33,6 +34,10 @@ export interface CiteTarget {
   revisionId: string | null;
   pageCount: number;
   durationMs: number;
+  /** This tab's material's key in the session (null while the thread is not read): a cite is "outside" only for this material. */
+  key: MaterialKey | null;
+  /** The session's materials by key, for the copied answer's legend. */
+  titles: ReadonlyMap<MaterialKey, string>;
   go(pageIndex: number, key: string, revisionId: string | null): void;
   goTime(startMs: number, revisionId: string | null): void;
   current: string | null;
@@ -48,34 +53,20 @@ function endLine(m: MessageView): string | null {
   return null;
 }
 
-/** The chip a passage a question carried is shown as: the first text passage by its page, the first frame by its time (one material so far, so the first of each kind stands for the question). */
-const passageChip = (p: PassageView): SourceChip => ({
-  key: p.key, para: null, paragraph: null, pageIndex: p.pageIndex, atMs: p.atMs, startMs: null, frame: p.kind === 'frame', label: p.label, anchorId: p.anchorId, revisionId: p.revisionId, quote: p.quote,
-});
-
 /**
- * The user's turn (design-spec 2.6): on the right in the accent wash, the passage it carried on top (two lines, its page's chip) or the
- * video's frame it carried (its picture and its time chip), then
- * the sent-scope line at its right end. `shown`: the words the bubble says when they are not the stored text (a 원문 근거 요청 says
- * which pages to read first, in the user's words; its stored text is the agent's instruction). Memoised, as TutorBubble is.
+ * The user's turn (design-spec 2.6): on the right in the accent wash, the passages it carried on top in the order they were attached
+ * (BubblePassages: each with its own question), then the overall question — nothing when it was empty — and the sent-scope line at its
+ * right end. `shown`: the words the bubble says when they are not the stored text (a 원문 근거 요청 says which pages to read first, in the
+ * user's words; its stored text is the agent's instruction). Memoised, as TutorBubble is.
  */
 export const UserBubble = memo(function UserBubble({ message, answer, itemTitle, agent, target, shown }: { message: MessageView; answer: MessageView | null; itemTitle: string; agent: AgentId; target: CiteTarget; shown?: string }) {
   countRender('UserBubble');
-  const passage = message.passages.find((p) => p.kind === 'text' || p.kind === 'frame');
-  const attached = passage === undefined ? null : passageChip(passage);
+  const text = shown ?? message.text;
   return (
     <div className="tutor-msg user" data-testid="tutor-question">
       <div className="bubble">
-        {attached !== null && attached.frame && <BubbleFrame messageId={message.id} source={attached} target={target} />}
-        {attached !== null && !attached.frame && (
-          <div className="tutor-quote">
-            <span className="q">{attached.quote ?? ''}</span>
-            {attached.pageIndex !== null && (
-              <CitationChip cite={{ key: attached.key, kind: 'page', pageIndex: attached.pageIndex, para: attached.para }} state={sourceState(attached, target, `${message.id}:attached`)} current={target.current === `${message.id}:attached`} />
-            )}
-          </div>
-        )}
-        <p>{shown ?? message.text}</p>
+        {message.passages.length > 0 && <BubblePassages message={message} target={target} />}
+        {text !== '' && <p data-testid="tutor-question-text">{text}</p>}
       </div>
       <SentScope question={message} answer={answer} itemTitle={itemTitle} agent={agent} kind={target.kind} durationMs={target.durationMs} />
     </div>
@@ -83,12 +74,11 @@ export const UserBubble = memo(function UserBubble({ message, answer, itemTitle,
 });
 
 /** Copies the answer with its cites as "(42쪽)", "(18:20)" and "(출처 없음)" (spec 8.3); the tooltip says 복사했습니다 for 1.5 s. */
-function CopyAnswer({ message, durationMs }: { message: MessageView; durationMs: number }) {
+function CopyAnswer({ message, durationMs, titles }: { message: MessageView; durationMs: number; titles: ReadonlyMap<MaterialKey, string> }) {
   const { copied, copy } = useCopyFeedback('tutor');
-  const verified = useMemo(() => new Set(message.sources.flatMap((s) => sourceCiteKey(s) ?? [])), [message.sources]);
   return (
     <>
-      <IconButton icon={copied ? Check : Copy} size="small" label={copied ? words.copied : words.copy} tooltipOpen={copied} onPress={() => copy(citationCopyText(message.text, verified, { ...t.tutor.copy, time: (ms) => t.tutor.copy.time(formatClock(ms, durationMs)) }))} testId="tutor-copy" />
+      <IconButton icon={copied ? Check : Copy} size="small" label={copied ? words.copied : words.copy} tooltipOpen={copied} onPress={() => copy(answerCopyText(message, durationMs, titles))} testId="tutor-copy" />
       <span className="visually-hidden" role="status">
         {copied ? words.copied : ''}
       </span>
@@ -146,16 +136,16 @@ export const TutorBubble = memo(function TutorBubble({ message, live, mixed, tar
       if (c.kind === 'time') {
         // While the answer comes no cue is known to have been returned (K29): "확인 중" until it ends, then the stored sources decide.
         const source = streaming ? undefined : sources.find((s) => sourceCiteKey(s) === storedCiteKey(c));
-        const state: CiteState = streaming ? { kind: 'checking' } : source ? timeSourceState(source, target) : { kind: 'none', outside: target.kind === 'pdf' || (target.durationMs > 0 && c.atMs >= target.durationMs) };
+        const state: CiteState = streaming ? { kind: 'checking' } : source ? timeSourceState(source, target) : { kind: 'none', outside: citeOutside(c, target) };
         return <CitationChip cite={c} state={state} durationMs={target.durationMs} />;
       }
       const p = c.pageIndex;
       const current = target.current === key;
-      if (target.kind !== 'pdf') return <CitationChip cite={c} state={streaming ? { kind: 'checking' } : { kind: 'none', outside: true }} current={current} />;
+      if (target.kind !== 'pdf' && citeOutside(c, target)) return <CitationChip cite={c} state={streaming ? { kind: 'checking' } : { kind: 'none', outside: true }} current={current} />;
       // A paragraph is verified by a read that carried its marks, which the tool chips do not say: it stays "checking" until the answer ends.
       if (streaming) return <CitationChip cite={c} state={c.para === null && readsPage(reads, c.key, p) ? { kind: 'go', onPress: () => target.go(p, key, target.revisionId) } : { kind: 'checking' }} current={current} />;
       const source = sources.find((s) => sourceCiteKey(s) === storedCiteKey(c));
-      return <CitationChip cite={c} state={source ? sourceState(source, target, key) : { kind: 'none', outside: c.key === 'A' && target.pageCount > 0 && p >= target.pageCount }} current={current} />;
+      return <CitationChip cite={c} state={source ? sourceState(source, target, key) : { kind: 'none', outside: citeOutside(c, target) }} current={current} />;
     },
     [message.id, streaming, reads, sources, target],
   );
@@ -180,7 +170,7 @@ export const TutorBubble = memo(function TutorBubble({ message, live, mixed, tar
         !streaming &&
         (text !== '' || end !== null || by !== null) && (
           <div className="tutor-foot-row">
-            {text !== '' && <CopyAnswer message={message} durationMs={target.durationMs} />}
+            {text !== '' && <CopyAnswer message={message} durationMs={target.durationMs} titles={target.titles} />}
             {end !== null && (
               <span className="t-footnote c-secondary tutor-ended" data-testid="tutor-ended">
                 {end}

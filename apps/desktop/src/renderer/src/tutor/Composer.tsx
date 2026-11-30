@@ -14,16 +14,17 @@ import { Spinner } from '../ui/Spinner';
 import { Tooltip } from '../ui/Tooltip';
 import { useReaderScope } from '../viewers/readerScope';
 import { AgentMenu } from './AgentMenu';
-import { AttachedChip, useAttachSelection } from './AttachedChip';
 import { composerKey, frameOffReason } from './composerKeys';
-import { FrameChip } from './FrameChip';
-import { useItemKind } from './material';
+import { useBasket } from './basketStore';
+import { useDurationMs, useItemKind } from './material';
+import { PassageChips } from './PassageChips';
 import { draftKey, useTutorTab } from './tutorStore';
 import { useAgents } from './useAgents';
 import { useQuestionOnTheWay, useSend } from './useSend';
 import { useAnswerComing } from './useSessionThread';
+import { useAttachSelection } from './watchSelections';
 
-const { composer: words, agents, frame: frameWords } = t.tutor;
+const { composer: words, agents, frame: frameWords, passage: passageWords } = t.tutor;
 
 /**
  * 보내기 and 중지 are one button, one stop of the Tab order (spec 8.11): it changes its face and its press when an answer starts or ends,
@@ -107,11 +108,9 @@ export function Composer({ visible }: { visible: boolean }) {
   const { send, stop, cancelWaiting, disabledReason } = useSend();
   const input = useRef<HTMLTextAreaElement>(null);
   useAttachSelection(visible);
-  const attached = useTutorTab((s) => s.attached);
-  const setAttached = useTutorTab((s) => s.setAttached);
+  const { key: basketKey, passages } = useBasket();
+  const durationMs = useDurationMs();
   const video = useItemKind() === 'video';
-  const frame = useTutorTab((s) => s.frame);
-  const setFrame = useTutorTab((s) => s.setFrame);
   const frameFailed = useTutorTab((s) => s.frameFailed);
   const failedSeen = useRef(frameFailed);
   const [failedLine, setFailedLine] = useState(false);
@@ -123,6 +122,17 @@ export function Composer({ visible }: { visible: boolean }) {
     const id = setTimeout(() => setFailedLine(false), 3000);
     return () => clearTimeout(id);
   }, [frameFailed]);
+  // A passage the basket would not take says why for 3 s, a newer refusal starting the time again.
+  const refused = useTutorTab((s) => s.refused);
+  const refusedSeen = useRef(refused?.at ?? 0);
+  const [refusedLine, setRefusedLine] = useState<string | null>(null);
+  useEffect(() => {
+    if (refused === null || refusedSeen.current === refused.at) return;
+    refusedSeen.current = refused.at;
+    setRefusedLine(passageWords.refused[refused.why]);
+    const id = setTimeout(() => setRefusedLine(null), 3000);
+    return () => clearTimeout(id);
+  }, [refused]);
   // A question given back (its answer failed before it began): the focus comes to it, the caret at its end, where ↩ sends it again.
   const focusAsked = useTutorTab((s) => s.composerFocus);
   const focusSeen = useRef(focusAsked);
@@ -142,7 +152,8 @@ export function Composer({ visible }: { visible: boolean }) {
   // 지금 화면 붙이기 waits for the video, and for any answer, question on its way or question waiting for another session (the chip is part of that question).
   const frameOff = frameOffReason({ opening, streaming, onTheWay, held });
   const frameReason = frameOff === 'opening' ? frameWords.opening : frameOff === 'receiving' ? frameWords.receiving : null;
-  const placeholder = streaming ? words.receiving : opening ? words.opening : words.placeholder;
+  const asking = passages.some((p) => p.question !== null);
+  const placeholder = streaming ? words.receiving : opening ? words.opening : asking ? passageWords.overall : words.placeholder;
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     const k = composerKey(
@@ -162,15 +173,8 @@ export function Composer({ visible }: { visible: boolean }) {
       el.setSelectionRange(el.value.length, el.value.length);
     }
   };
-  const detachFrame = () => {
-    setFrame(null);
-    input.current?.focus();
-  };
-  const detach = () => {
-    setAttached(null);
-    // The × goes with its chip: the focus goes to the text, where the question is written.
-    input.current?.focus();
-  };
+  // The × goes with its chip: the focus goes to the text, where the question is written.
+  const focusText = () => input.current?.focus();
   const warm = () => {
     // A guess at the next question: main starts the agent when it can, and never answers with an error that matters here.
     api().tutor.warm({ itemId: scope.id, conversationId }).catch(() => {});
@@ -195,9 +199,14 @@ export function Composer({ visible }: { visible: boolean }) {
           <span>{frameWords.failed}</span>
         </div>
       )}
+      {refusedLine !== null && (
+        <div className="tutor-frame-fail" role="status" data-testid="basket-refused">
+          <Icon icon={CircleAlert} size="sm" />
+          <span>{refusedLine}</span>
+        </div>
+      )}
       <div className={cx('tutor-composer', opening && 'is-disabled', held && 'is-readonly')} data-testid="tutor-composer">
-        {attached !== null && <AttachedChip attached={attached} held={held || onTheWay} onRemove={detach} />}
-        {video && frame !== null && <FrameChip frame={frame} held={held || onTheWay} onRemove={detachFrame} />}
+        {passages.length > 0 && <PassageChips basketKey={basketKey} passages={passages} durationMs={durationMs} held={held || onTheWay} receiving={streaming} onRemoved={focusText} />}
         <textarea
           ref={input}
           className="tutor-input"

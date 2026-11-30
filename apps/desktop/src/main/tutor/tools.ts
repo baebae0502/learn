@@ -603,7 +603,7 @@ export async function callTool(
   const named = args === null ? null : tool === 'get_context' || (tool === 'search_materials' && args.material === undefined) ? null : materialOfArgs(scope, args);
   const query = tool === 'search_materials' ? args?.query ?? null : null;
   onStart?.({
-    tool, outcome: 'ok', pageFrom: asked?.from ?? null, pageTo: asked?.to ?? null, msFrom, msTo: null, withSelection: turn.passages.some((p) => p.kind === 'text'),
+    tool, outcome: 'ok', pageFrom: asked?.from ?? null, pageTo: asked?.to ?? null, msFrom, msTo: null, withSelection: turn.passages.length > 0,
     errorCode: null, key: named?.key ?? null, query, places: null,
   });
 

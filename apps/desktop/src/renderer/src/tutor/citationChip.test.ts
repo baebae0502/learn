@@ -49,3 +49,13 @@ describe('the time chip', () => {
     expect(html(time, { kind: 'lost' })).toContain('<span class="cite-label num">18:20</span>');
   });
 });
+
+describe('the 출처 없음 tooltip of a page chip', () => {
+  const page = (para: number | null): Cite => ({ key: 'A', kind: 'page', pageIndex: 41, para });
+  it('a paragraph that was never read names the paragraph, not the page', () => {
+    expect(html(page(3), { kind: 'none', outside: false })).toContain('data-tip="확인되지 않은 인용 · 튜터가 가리킨 42쪽 문단 3을 이번 답에서 읽지 않았습니다"');
+    // The positive control: a page cite without a paragraph still says the page was not read, and a page past the end still says so.
+    expect(html(page(null), { kind: 'none', outside: false })).toContain('튜터가 42쪽을 가리켰지만 이번 답에서 그 쪽을 읽지 않았습니다');
+    expect(html(page(3), { kind: 'none', outside: true })).toContain('data-tip="확인되지 않은 인용 · 42쪽은');
+  });
+});

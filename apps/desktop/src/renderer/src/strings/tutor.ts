@@ -138,8 +138,8 @@ export const tutor = {
   },
   /** The tool chips over an answer (spec 8.3, 13): what Learn's tools did in the turn; a status with its tooltip. */
   tools: {
-    selection: '선택한 구간 확인',
-    selectionTip: '질문에 붙인 구간과 위치를 확인했습니다',
+    selection: '붙인 것 확인',
+    selectionTip: '질문에 붙인 것과 위치를 확인했습니다',
     position: '위치 확인',
     positionTip: '사용자가 보던 쪽과 자료를 확인했습니다',
     outline: '목차 확인',
@@ -164,24 +164,18 @@ export const tutor = {
   },
   /** The sent-scope line under a question and its list (spec 8.5): what went out, what the agent was let read, the pages it read. */
   scope: {
-    selection: (n: number) => `선택\u00a0${n}`,
-    material: '자료\u00a01',
     /** The sent line of spec 3.12: a kind and its count, one unit. */
     passages: (n: number) => `구간\u00a0${n}`,
     pictures: (n: number) => `그림\u00a0${n}`,
     materials: (n: number) => `자료\u00a0${n}`,
-    name: (n: number) => `보낸 것 선택 ${n}개, 읽게 열어 둔 것 자료 1개 — 누르면 목록이 열립니다`,
-    /** A video counts the screen that went, an audio has nothing to count but the material (K37). */
-    screen: (n: number) => `화면\u00a0${n}`,
-    videoName: (n: number) => `보낸 것 화면 ${n}개, 읽게 열어 둔 것 자료 1개 — 누르면 목록이 열립니다`,
-    audioName: '읽게 열어 둔 것 자료 1개 — 누르면 목록이 열립니다',
+    /** A count said aloud: "구간 2" is "구간 2개". */
+    counted: (label: string) => `${label}개`,
     transcript: '읽은\u00a0대본',
     sent: '보낸 것',
     open: '읽게 열어 둔 것',
     read: '읽은 쪽',
     agent: '에이전트',
     question: '질문',
-    selectionAt: (n: number) => `선택한 구간 · ${n}쪽`,
     replayed: (n: number) => `앞선 대화 ${n}개`,
     reground: '원문 근거 요청',
     pages: (from: number, to: number) => `${pages(from, to)}쪽`,
@@ -251,6 +245,23 @@ export const tutor = {
     row: { text: (where: string) => `${where} 구간`, cues: (where: string) => `${where} 문장` },
     unsentRegion: ' — 그림은 보내지 못함',
     asked: (question: string) => `‘${question}’`,
+    /** The chip area's name, and the × of each kind. */
+    area: '질문에 붙인 것',
+    remove: { text: '구간 떼기', cues: '문장 떼기', region: '영역 떼기', frame: '화면 떼기' },
+    /** The chip body's description: it opens the question panel. */
+    bodyDescription: '질문\u00a0달기 — 누르면 이\u00a0붙인 것에 묻는 질문을 씁니다',
+    /** The question panel: its field's placeholder by kind, the count from 180 characters, and why it does not open while an answer comes. */
+    placeholder: { text: '이\u00a0구간에 대해 물을 것', cues: '이\u00a0문장에 대해 물을 것', region: '이\u00a0영역에 대해 물을 것', frame: '이\u00a0화면에 대해 물을 것' },
+    count: (n: number, max: number) => `${n}/${max}`,
+    panelReceiving: '답을 받는 중입니다',
+    /** The text area's placeholder while a passage of the basket asks something: the overall question may stay empty. */
+    overall: '전체\u00a0질문 — 비워 두어도 됩니다',
+    /** Why a passage was not added (the one line over the composer for 3 s). */
+    refused: { full: '질문 하나에 붙일 수 있는 것은 8개까지입니다', images: '질문 하나에 그림은 4장까지 붙습니다', chars: '붙인 글이 너무 길어 더 붙이지 못했습니다' },
+    /** The user's bubble: a region's picture, the fold of what comes after the third. */
+    bubblePicture: (page: number) => `붙인\u00a0영역 · ${page}쪽`,
+    more: (n: number) => `붙인 것 ${n}개 더 보기`,
+    less: '접기',
   },
   /**
    * The video's frame attached to the next question (spec 9.1, 9.8, 14): the composer's button (its name is the command's; off, its reason
@@ -268,7 +279,6 @@ export const tutor = {
     remove: '화면 떼기',
     failed: '이\u00a0화면을 붙이지 못했습니다. 잠시 뒤 다시 누르세요.',
     bubble: (clock: string) => `붙인\u00a0화면 · ${clock}`,
-    sent: (clock: string) => `지금\u00a0화면 · ${clock}`,
     /** After the sent list's line when the agent takes no pictures: its own words, in the secondary colour. */
     unsentTail: ' — 보내지 못함',
   },

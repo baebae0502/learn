@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PdfSpanAnchor } from '@learn/domain';
-import { basketAdd, basketKeyOf, createBasketStore, toPassageInput, type BasketPassage } from './basketStore';
+import { basketAdd, basketKeyOf, createBasketStore, inactiveItems, spansOnPage, toPassageInput, type BasketPassage } from './basketStore';
 
 const ITEM = '3f0d9a0e-6b1e-4c1e-8f6a-1d2f9b7c5e11';
 const OTHER = '9b1f7a52-0c44-4a77-9d0e-6f3c2b8a1d20';
@@ -283,6 +283,36 @@ describe('the basket store', () => {
     expect(s.getState().baskets).toEqual({ c1: [theirs] });
   });
 
+  it('giveBack and rekey leave no two equal passages: one that came meanwhile and is the sent one again is let go, the sent one keeps its number', () => {
+    const s = createBasketStore();
+    const sent = text({ start: 0, end: 10, question: '왜?' });
+    s.getState().add(KEY, sent);
+    const taken = s.getState().take(KEY);
+    // The reader selected the same span again while the answer was on its way (a positive control: another page stays).
+    s.getState().add(KEY, text({ start: 0, end: 10 }));
+    const other = text({ start: 0, end: 10, page: 3 });
+    s.getState().add(KEY, other);
+    expect(s.getState().giveBack(KEY, taken)).toBeNull();
+    expect(ids(s.getState().baskets[KEY]!)).toEqual([sent.id, other.id]);
+    expect(s.getState().baskets[KEY]![0]!.question).toBe('왜?');
+
+    const t = createBasketStore();
+    const moved = text({ start: 0, end: 10 });
+    t.getState().add('new:tab', moved);
+    t.getState().add('conv-1', text({ start: 0, end: 10 }));
+    t.getState().rekey('new:tab', 'conv-1');
+    expect(ids(t.getState().baskets['conv-1']!)).toEqual([moved.id]);
+  });
+
+  it('dropItem with a key takes the material out of that session\'s basket only', () => {
+    const s = createBasketStore();
+    const kept = text({ item: ITEM, page: 1 });
+    s.getState().add('c1', text({ item: ITEM }));
+    s.getState().add('c2', kept);
+    s.getState().dropItem(ITEM, 'c1');
+    expect(s.getState().baskets).toEqual({ c2: [kept] });
+  });
+
   it('dropKey empties one session\'s basket and nothing else', () => {
     const s = createBasketStore();
     const keep = text();
@@ -374,5 +404,27 @@ describe('the key of a basket', () => {
     expect(basketKeyOf(null, 'tab-2')).not.toBe(basketKeyOf(null, 'tab-1'));
     // Two tabs showing the same session see the same basket.
     expect(basketKeyOf('conv-1', 'tab-1')).toBe(basketKeyOf('conv-1', 'tab-2'));
+  });
+});
+
+describe('the spans a page shows (spec 3.3)', () => {
+  it('one mark per span of the page, in the order attached; none for another page, revision or material, a run or a picture', () => {
+    const a = text({ page: 2, start: 0, end: 10 });
+    const b = text({ page: 2, start: 20, end: 30 });
+    const list = [a, text({ page: 3 }), b, text({ page: 2, rev: OTHER }), text({ page: 2, item: OTHER }), cues(1, 2), frame()];
+    const marks = spansOnPage(list, ITEM, REV, 2);
+    expect(marks).toEqual([(a as { sel: unknown }).sel, (b as { sel: unknown }).sel]);
+    expect(spansOnPage(list, ITEM, REV, 3)).toHaveLength(1);
+    expect(spansOnPage(list, ITEM, REV, 9)).toEqual([]);
+  });
+});
+
+describe('the materials a session\'s basket may no longer carry (spec 3.2 end)', () => {
+  it('names the items of the basket that the session does not hold as active ones; active ones stay (the positive control)', () => {
+    const list = [text({ item: ITEM }), text({ item: OTHER, page: 1 }), text({ item: OTHER, page: 2 })];
+    expect(inactiveItems(list, [{ itemId: ITEM, state: 'active' }, { itemId: OTHER, state: 'active' }])).toEqual([]);
+    expect(inactiveItems(list, [{ itemId: ITEM, state: 'active' }, { itemId: OTHER, state: 'removed' }])).toEqual([OTHER]);
+    expect(inactiveItems(list, [{ itemId: ITEM, state: 'trashed' }, { itemId: null, state: 'purged' }])).toEqual([ITEM, OTHER]);
+    expect(inactiveItems([], [])).toEqual([]);
   });
 });

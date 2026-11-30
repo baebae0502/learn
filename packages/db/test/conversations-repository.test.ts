@@ -494,7 +494,7 @@ describe('ConversationsRepository: time records', () => {
     expect(count(db, 'SELECT COUNT(*) FROM conversations')).toBe(2);
   });
 
-  it('a frame is no selection: its question\'s tool chips say withSelection false, live and as stored; a span is the positive control for both', () => {
+  it('any passage is an attached one: a question that carried a frame says withSelection, live and as stored, like one that carried a span; one that carried none does not', () => {
     const db = freshDb(); const repo = new ConversationsRepository(db);
     const pdf = seedItem(db); const video = seedItem(db, { type: 'video' });
     const read = () => tool({ tool: 'get_context', pageFrom: null, pageTo: null });
@@ -502,8 +502,11 @@ describe('ConversationsRepository: time records', () => {
     expect(repo.addToolRead(span.tutorMessageId, read(), NOW).withSelection).toBe(true);
     expect(repo.thread(span.conversationId).messages[1]!.tools.map((c) => c.withSelection)).toEqual([true]);
     const framed = begin(repo, video, { openedAt: { kind: 'time', ms: 12_000 }, user: { kind: 'question', text: '이 화면?', sent: SENT, passages: [frame(video)] } });
-    expect(repo.addToolRead(framed.tutorMessageId, read(), NOW).withSelection).toBe(false);
-    expect(repo.thread(framed.conversationId).messages[1]!.tools.map((c) => c.withSelection)).toEqual([false]);
+    expect(repo.addToolRead(framed.tutorMessageId, read(), NOW).withSelection).toBe(true);
+    expect(repo.thread(framed.conversationId).messages[1]!.tools.map((c) => c.withSelection)).toEqual([true]);
+    const bare = begin(repo, video, { openedAt: { kind: 'time', ms: 12_000 }, user: { kind: 'question', text: '그냥 질문', sent: SENT, passages: [] } });
+    expect(repo.addToolRead(bare.tutorMessageId, read(), NOW).withSelection).toBe(false);
+    expect(repo.thread(bare.conversationId).messages[1]!.tools.map((c) => c.withSelection)).toEqual([false]);
   });
   it('reads the T1b shapes with the home alone: key A, no paragraph, one material, a passage for the attached source', () => {
     const db = freshDb(); const repo = new ConversationsRepository(db);

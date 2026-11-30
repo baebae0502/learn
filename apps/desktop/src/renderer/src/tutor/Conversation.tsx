@@ -98,12 +98,17 @@ export function Conversation({ conversationId, visible }: { conversationId: stri
   const durationMs = useDurationMs();
   const ringed = useTutorTab((s) => ringedChip(s.currentCite, revisionId));
   const setCurrentCite = useTutorTab((s) => s.setCurrentCite);
+  const materials = thread?.materials;
+  const ownKey = useMemo(() => materials?.find((m) => m.itemId === scope.id)?.key ?? null, [materials, scope.id]);
+  const titles = useMemo(() => new Map((materials ?? []).map((m) => [m.key, m.title] as const)), [materials]);
   const target = useMemo<CiteTarget>(
     () => ({
       kind,
       revisionId,
       pageCount,
       durationMs,
+      key: ownKey,
+      titles,
       // The sentence's start (K28), the way a 본문 일치 row goes (openAt): a chip pressed before the player is ready waits for it, the tab
       // of the item is shown, and a reader of another revision drops it. The playback state stays; the transcript follows again.
       goTime: (startMs, revision) => openAt(scope.id, chipJump(startMs, revision)),
@@ -115,7 +120,7 @@ export function Conversation({ conversationId, visible }: { conversationId: stri
       },
       current: ringed,
     }),
-    [kind, revisionId, pageCount, durationMs, scope, setCurrentCite, ringed, openAt],
+    [kind, revisionId, pageCount, durationMs, ownKey, titles, scope, setCurrentCite, ringed, openAt],
   );
   const streaming = live !== null || (thread?.messages.some((m) => m.role === 'tutor' && m.status === 'streaming') ?? false);
 

@@ -1,9 +1,8 @@
 import { useStore } from 'zustand';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import type { AgentId, ErrorCode } from '@learn/domain';
-import type { AttachableSelection } from '../viewers/pdf/selectionAnchor';
 import { useReaderScope } from '../viewers/readerScope';
-import type { CapturedFrame } from '../viewers/video/captureFrame';
+import type { BasketPassage, BasketRefusal } from './basketStore';
 import type { LiveTurn } from './useSessionThread';
 
 /**
@@ -35,33 +34,32 @@ function keepSession(tabId: string, conversationId: string | null): void {
     // A refused storage only loses the session at a reload; the tab keeps it in memory.
   }
 }
-/** The frame a question carries: the capture, with the address its chip and its bubble draw. */
-export type AttachedFrame = CapturedFrame;
+/** The blob: addresses of the pictures a sent turn carries, by the number of their passages. */
+const picturesOf = (turn: Pick<SentTurn, 'passages'>): string[] => turn.passages.flatMap((p) => (p.kind === 'frame' ? [p.frame.url] : []));
 
 /**
  * The address the bubble of question `messageId` draws while the tab's turn for it is sent (spec 9.8: nothing is read for a turn just
  * sent). Once its answer is stored the turn goes, and the picture with it: the bubble reads the stored one (sessions:image).
- * `ordinal`: the passage's 0-based number in the question, as sessions:image counts it; the turn holds one picture, behind the
- * selection when there is one, so only that number is its. Without it, the question's one picture.
+ * `ordinal`: the passage's 0-based number in the question, as sessions:image counts it; only a passage of the turn that is a picture has
+ * one. Without it, the question's first picture.
  */
 export const sentFrameUrl = (tab: Pick<TutorTabStore, 'sent'>, messageId: string, ordinal?: number): string | null => {
   const turn = tab.sent;
   if (turn === null || turn.userMessageId !== messageId) return null;
-  if (ordinal !== undefined && ordinal !== (turn.attached === null ? 0 : 1)) return null;
-  return turn.frame?.url ?? null;
+  if (ordinal === undefined) return picturesOf(turn)[0] ?? null;
+  const p = turn.passages[ordinal];
+  return p?.kind === 'frame' ? p.frame.url : null;
 };
 
-/** A sent turn's picture let go (its answer is stored, or its tab is gone): unless the chip holds it again, its address is revoked. */
-export function letGoOfSentFrame(tab: Pick<TutorTabStore, 'frame'>, turn: SentTurn | null): void {
-  if (turn?.frame && tab.frame !== turn.frame) URL.revokeObjectURL(turn.frame.url);
+/** A sent turn's pictures let go (its answer is stored, or its tab is gone): the turn's addresses are the window's to revoke, unless the basket took the passages back. */
+export function letGoOfSentPictures(turn: Pick<SentTurn, 'passages'> | null): void {
+  if (turn !== null) for (const url of picturesOf(turn)) URL.revokeObjectURL(url);
 }
 
-/** The tab closed (or its item is gone): the session it showed is not its any more, and its pictures — the chip's, the sent turn's — are let go. */
-export const forgetTutorTab = (tabId: string, tab?: Pick<TutorTabStore, 'frame' | 'sent'>): void => {
+/** The tab closed (or its item is gone): the session it showed is not its any more, and the pictures of the turn it sent are let go. */
+export const forgetTutorTab = (tabId: string, tab?: Pick<TutorTabStore, 'sent'>): void => {
   keepSession(tabId, null);
-  if (tab === undefined) return;
-  letGoOfSentFrame(tab, tab.sent);
-  if (tab.frame !== null) URL.revokeObjectURL(tab.frame.url);
+  if (tab !== undefined) letGoOfSentPictures(tab.sent);
 };
 
 /** Where a session's draft is kept in its tab: under the session, or for a new empty one under its item. */
@@ -92,7 +90,7 @@ export interface TurnNotice {
 
 /**
  * A turn this tab sent whose answer has not ended: a question from its composer (`from`, the session it was asked in — null for a new
- * one — with its text and its passage, given back if the answer fails before it begins) or a 원문 근거 요청.
+ * one — with its text and its passages, given back if the answer fails before it begins) or a 원문 근거 요청.
  */
 export interface SentTurn {
   kind: 'question' | 'reground';
@@ -100,9 +98,8 @@ export interface SentTurn {
   conversationId: string;
   from: string | null;
   text: string;
-  attached: AttachableSelection | null;
-  /** The picture it carried, given back with it; its question's bubble draws it until the answer is stored. */
-  frame: AttachedFrame | null;
+  /** What the basket gave it, in the order the user attached them: given back with the text if the answer fails before it begins; its bubble draws the pictures until the answer is stored. */
+  passages: BasketPassage[];
   /** The question's message (null for a 원문 근거 요청, or a send main refused). */
   userMessageId: string | null;
   afterSeq: number;
@@ -148,22 +145,12 @@ export interface TutorTabStore {
   /** The question that waits for another session's answer; its text stays in the composer, read only, until then. */
   waiting: WaitingQuestion | null;
   setWaiting(w: WaitingQuestion | null): void;
-  /**
-   * The passage the reader's last selection attached to the next question (spec 8.4): one chip over the composer, marked on its
-   * page. It stays when the page's selection goes, and changes only with ×, a new selection or the question that took it with it.
-   */
-  attached: AttachableSelection | null;
-  setAttached(a: AttachableSelection | null): void;
-  /**
-   * The video's frame the next question carries (spec 9.1): one chip over the composer, marked by its time. A new capture replaces it
-   * (one picture to a question); × or the question that took it clears it. Replacing or clearing lets go of its address — but a
-   * picture sent with a question is the bubble's then (`release: false`).
-   */
-  frame: AttachedFrame | null;
-  setFrame(f: AttachedFrame | null, opts?: { release?: boolean }): void;
   /** Counts the captures that failed: the composer says so in one line for 3 s (each failure is a new one). */
   frameFailed: number;
   failFrame(): void;
+  /** The last passage the basket would not take, and why: the composer says so in one line for 3 s (each refusal is a new one). */
+  refused: { why: BasketRefusal; at: number } | null;
+  refuse(why: BasketRefusal): void;
   /**
    * The answers of this tab's sessions that failed before any answer (their rows may be gone): the newest few, so a question whose
    * failure notice came before tutor:ask's own answer does not start a live answer that nothing would end.
@@ -233,16 +220,10 @@ export function createTutorTabStore(tabId = ''): StoreApi<TutorTabStore> {
       }),
     waiting: null,
     setWaiting: (waiting) => set({ waiting }),
-    attached: null,
-    setAttached: (attached) => set({ attached }),
-    frame: null,
-    setFrame: (frame, opts) => {
-      const old = get().frame;
-      if (old !== null && old !== frame && opts?.release !== false) URL.revokeObjectURL(old.url);
-      set({ frame });
-    },
     frameFailed: 0,
     failFrame: () => set(({ frameFailed }) => ({ frameFailed: frameFailed + 1 })),
+    refused: null,
+    refuse: (why) => set(({ refused }) => ({ refused: { why, at: (refused?.at ?? 0) + 1 } })),
     droppedAnswers: [],
     noteDropped: (messageId, code) =>
       set(({ droppedAnswers }) => ({ droppedAnswers: [...droppedAnswers.filter((d) => d.messageId !== messageId), { messageId, code }].slice(-DROPPED_KEPT) })),

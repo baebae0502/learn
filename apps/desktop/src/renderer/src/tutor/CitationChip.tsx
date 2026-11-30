@@ -5,6 +5,7 @@ import { formatClock, type Cite } from '@learn/domain';
 import { t } from '../strings';
 import { Icon } from '../ui/Icon';
 import { Tooltip } from '../ui/Tooltip';
+import { unreadParagraphTip } from './passageText';
 
 const { cite } = t.tutor;
 
@@ -55,7 +56,7 @@ export function CitationChip({ cite: c, state, current = false, durationMs = 0, 
       </>
     );
   }
-  const none = time ? (state.kind === 'none' && state.outside && durationMs > 0 ? cite.timeOutsideTip(formatClock(durationMs, durationMs)) : cite.timeNoneTip(clock)) : state.kind === 'none' && state.outside ? cite.outsideTip(n) : cite.noneTip(n);
+  const none = time ? (state.kind === 'none' && state.outside && durationMs > 0 ? cite.timeOutsideTip(formatClock(durationMs, durationMs)) : cite.timeNoneTip(clock)) : state.kind === 'none' && state.outside ? cite.outsideTip(n) : c.kind === 'page' && c.para !== null ? unreadParagraphTip(n, c.para) : cite.noneTip(n);
   const tip = state.kind === 'checking' ? cite.checkingTip : state.kind === 'lost' ? (time ? cite.timeLostTip : cite.lostTip) : none;
   return (
     <Tooltip label={tip} wrap={state.kind !== 'checking'} anchorRef={chipRef} {...(placement ? { placement } : {})}>

@@ -439,52 +439,114 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
-  /* The passage the question carried: 2 px rule, secondary footnote, two lines, its page's chip beside it. */
-  .tutor-quote {
+  /* What the question carried (spec 3.11; mockup .bubble-passage): numbered, each with its words (2 px rule, secondary footnote, two lines) or its
+     picture (a region 160 × 120 on the content's colour, a screen 160 × 90 on the stage's), its place chip under it and its own question. */
+  .bubble-passages {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    min-width: 0;
+  }
+  .bubble-passage {
     display: flex;
     align-items: flex-start;
     gap: var(--space-8);
+    min-width: 0;
+  }
+  .bubble-passage .bp-marks {
+    display: flex;
+    align-items: center;
+    flex: none;
+    height: 16px; /* local: the first line of the passage */
+  }
+  .bubble-passage .passage-num {
+    display: grid;
+    place-items: center;
+    width: 14px; /* local: spec 3.7 — the chip's 14 circle */
+    height: 14px; /* local: spec 3.7 — the chip's 14 circle */
+    border-radius: var(--radius-pill);
+    background: var(--fill-pressed);
+    color: var(--text-secondary);
+    font: var(--type-caption);
+    font-weight: var(--weight-semibold);
+    font-variant-numeric: tabular-nums;
+    line-height: 14px; /* local: the circle's own height */
+  }
+  .bubble-passage .bp-main {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-4);
+    min-width: 0;
+  }
+  .bubble-passage .bp-quote {
     padding-left: var(--space-8);
     border-left: 2px solid var(--border-strong);
     color: var(--text-secondary);
     font: var(--type-footnote);
-  }
-  .tutor-quote .q {
-    flex: 1 1 auto;
-    min-width: 0;
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
+    overflow-wrap: anywhere;
   }
-  .tutor-quote .cite {
-    margin: -1px 0 0;
-  }
-  /* The picture a question carried, over its text, and its time chip under it (mockup .bubble-frame): at most 160 × 90 on the stage's colour. */
-  .tutor-bubble-frame {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--space-6);
-    margin-bottom: var(--space-8); /* with the bubble's gap: the time chip stays the picture's caption, 16 over the question (mockup .bubble-frame-wrap) */
-  }
-  .tutor-bubble-frame .picture {
-    width: 160px; /* local: spec 9.8 — at most 160 × 90 */
-    height: 90px; /* local: spec 9.8 — at most 160 × 90 */
+  .bubble-passage .bp-image {
+    width: 160px; /* local: spec 3.11 — a region 160 × 120 */
+    height: 120px; /* local: spec 3.11 — a region 160 × 120 */
     max-width: 100%;
     border-radius: var(--radius-md);
     overflow: hidden;
-    background: var(--video-stage);
+    background: var(--bg-content);
     cursor: default;
   }
-  .tutor-bubble-frame .picture img {
+  .bubble-passage .bp-image.is-frame {
+    height: 90px; /* local: spec 3.11 — a screen 160 × 90 (M8b) */
+    background: var(--video-stage);
+  }
+  .bubble-passage .bp-image img {
     display: block;
     width: 100%;
     height: 100%;
     object-fit: contain;
   }
-  .tutor-bubble-frame .cite {
-    margin-left: 0;
+  .bubble-passage .bp-q {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-6);
+    margin: 0;
+    color: var(--text-primary);
+    font: var(--type-paragraph);
+  }
+  .bubble-passage .bp-q > .icon {
+    flex: none;
+    margin-top: 3px; /* local: the icon on the first line's centre */
+    color: var(--text-secondary);
+  }
+  /* "붙인 것 N개 더 보기" / "접기": quiet, at the passages' left edge. */
+  .tutor-msg.user .bubble .passage-more {
+    align-self: flex-start;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    height: 22px; /* local: the chip row's height */
+    margin-left: calc(var(--space-8) * -1);
+    padding: 0 var(--space-8);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--text-secondary);
+    font: var(--type-footnote);
+    outline: none;
+  }
+  .tutor-msg.user .bubble .passage-more[data-hovered] {
+    background: var(--fill-hover);
+  }
+  .tutor-msg.user .bubble .passage-more[data-pressed] {
+    background: var(--fill-pressed);
+  }
+  .tutor-msg.user .bubble .passage-more[data-focus-visible] {
+    outline: var(--focus-ring-width) solid var(--focus);
+    outline-offset: calc(var(--focus-ring-width) * -1);
   }
   /* The tutor's turn on the left in --fill-hover; full width while the answer comes; its tail corner bottom left. Tools, the foot and
      the lines under it span the column. */
@@ -734,6 +796,12 @@
     min-width: 0;
     overflow-wrap: anywhere;
   }
+  /* A passage's line: one line, the question — which stands last — cut first (spec 14). */
+  .tutor-scope-list dd .passage-row {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .tutor-scope-list dd .unsent {
     color: var(--text-secondary);
   }
@@ -964,6 +1032,143 @@
     border-radius: var(--radius-sm);
     background: var(--video-stage);
     object-fit: cover;
+  }
+  /* The basket's chips (spec 3.7; mockup .passage-chips): numbered, 22 high, wrapping; four rows (100), then the area scrolls on its own,
+     its foot fading over 6 px while there is more below. */
+  .passage-chips-wrap {
+    position: relative;
+  }
+  .passage-chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    gap: var(--space-4);
+    overflow-y: auto;
+    scrollbar-width: none;
+    outline: none;
+  }
+  .passage-chips.is-scrolls {
+    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 6px), transparent); /* local: spec 3.7 — a 6 px fade */
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 6px), transparent); /* local: spec 3.7 — a 6 px fade */
+  }
+  .passage-chips:focus-visible {
+    outline: var(--focus-ring-width) solid var(--focus);
+    outline-offset: var(--focus-ring-offset);
+  }
+  .tutor-attach.passage-chip {
+    flex: 0 1 auto;
+    gap: var(--space-4);
+    padding-left: var(--space-4);
+  }
+  /* The chip's body is a button, whose press opens the passage's question panel; its focus ring is the chip's. */
+  .passage-chip .passage-body {
+    flex: 0 1 auto;
+    gap: var(--space-4);
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: default;
+  }
+  .passage-chip .passage-body[data-focus-visible] {
+    outline: var(--focus-ring-width) solid var(--focus);
+    outline-offset: var(--focus-ring-offset);
+    border-radius: var(--radius-sm);
+  }
+  .passage-chip .passage-num {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 14px; /* local: spec 3.7 — a 14 circle */
+    height: 14px; /* local: spec 3.7 — a 14 circle */
+    border-radius: var(--radius-pill);
+    background: var(--fill-pressed);
+    color: var(--text-secondary);
+    font: var(--type-caption);
+    font-weight: var(--weight-semibold);
+    font-variant-numeric: tabular-nums;
+    line-height: 14px; /* local: the circle's own height */
+  }
+  .passage-chip .q-ic {
+    color: var(--accent-text);
+  }
+  .passage-chip .lbl {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .passage-chip .thumb {
+    display: block;
+    flex: none;
+    width: 32px; /* local: spec 3.7 — a frame's thumbnail 32 × 18 */
+    height: 18px; /* local: spec 3.7 — a frame's thumbnail 32 × 18 */
+    margin-left: 1px; /* local: the inset in the 22 chip */
+    border-radius: var(--radius-xs);
+    background: var(--video-stage);
+    object-fit: cover;
+  }
+  .passage-chip:hover {
+    background: var(--fill-pressed);
+  }
+  .passage-chip:hover .passage-num {
+    background: var(--fill-selected);
+  }
+  .passage-chip.is-open {
+    box-shadow: inset 0 0 0 1px var(--accent-ring);
+  }
+  .passage-chip .passage-body[aria-disabled='true'] {
+    cursor: default;
+  }
+  /* A passage's question (spec 3.7): a panel over its chip, min(320, panel − 32) wide, raised e2. */
+  .passage-question {
+    position: absolute;
+    z-index: 50;
+    left: calc(var(--space-12) * -1); /* the composer's own left padding: the panel's edge is the composer's */
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    width: min(320px, calc(100% + var(--space-12) + var(--space-8))); /* local: spec 3.7 — 320, or the panel less its 16 gutters */
+    padding: var(--space-8);
+    border-radius: var(--radius-lg);
+    background: var(--bg-raised);
+    box-shadow: var(--shadow-e2);
+  }
+  .passage-question .pq-head {
+    color: var(--text-secondary);
+    font: var(--type-caption);
+  }
+  .passage-question .pq-field {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    height: var(--control-height);
+    padding: 0 var(--space-8);
+    border-radius: var(--radius-md);
+    background: var(--bg-field);
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+  .passage-question .pq-field:focus-within {
+    box-shadow: inset 0 0 0 1px var(--focus), 0 0 0 3px color-mix(in oklch, var(--focus) 28%, transparent);
+  }
+  .passage-question .pq-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--text-primary);
+    font: var(--type-paragraph);
+    outline: none;
+  }
+  .passage-question .pq-count {
+    flex: none;
+    color: var(--text-secondary);
+    font: var(--type-caption);
+    font-variant-numeric: tabular-nums;
   }
   /* A capture that failed: one line over the composer for 3 s (mockup .tu-frame-fail). */
   .tutor-frame-fail {

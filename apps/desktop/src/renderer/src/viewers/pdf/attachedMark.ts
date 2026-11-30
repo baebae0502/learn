@@ -211,13 +211,16 @@ function box(className: string, s: PageShare): HTMLElement {
 }
 
 /**
- * The page's mark of `anchor` (none for null): the earlier one goes first. `margin`: where its bars stand
- * (AttachableSelection.margin); without one, left of each run of washed lines on the screen. The layer sits over the drawn page and
- * takes no pointer, so the text under it is still selected and its links still pressed.
+ * One more mark on the page for `anchor`; null takes every mark of the page off (the caller clears, then draws once per span of the
+ * basket that is on the page, spec 3.3). `margin`: where its bars stand (AttachableSelection.margin); without one, left of each run of
+ * washed lines on the screen. The layer sits over the drawn page and takes no pointer, so the text under it is still selected and its
+ * links still pressed.
  */
 export function drawAttached(pageDiv: HTMLElement, anchor: PdfSpanAnchor | null, viewport: MarkViewport, margin: MarkMargin | null = null): void {
-  pageDiv.querySelector(`:scope > .${LAYER}`)?.remove();
-  if (anchor === null) return;
+  if (anchor === null) {
+    for (const old of pageDiv.querySelectorAll(`:scope > .${LAYER}`)) old.remove();
+    return;
+  }
   const { wash, bars } = attachedGeometry(anchor.quads, margin, viewport);
   const layer = document.createElement('div');
   layer.className = LAYER;

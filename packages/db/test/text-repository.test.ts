@@ -482,6 +482,30 @@ describe('v1 to v2 in place', () => {
     expect(texts.docFacts(sha)!.outline.total).toBe(2);
   });
 
+  it('an outline of 300 control-character titles (552K as JSON) is stored cut to whole entries that fit, with its total, and the job goes on', () => {
+    const { sha, jobId } = running();
+    texts.opened(jobId, 12, T(2));
+    const entries = Array.from({ length: 300 }, (_, i) => ({ title: '\u0001'.repeat(300), depth: 0, pageIndex: i % 12 }));
+    expect(JSON.stringify(entries).length).toBeGreaterThan(500_000);
+    expect(() => texts.outline(jobId, { total: 300, entries }, T(2))).not.toThrow();
+    const facts = texts.docFacts(sha)!;
+    expect(facts.outline.total).toBe(300);
+    expect(facts.outline.entries.length).toBeGreaterThan(0); // positive control: what fits is kept
+    expect(facts.outline.entries.length).toBeLessThan(300);
+    expect(JSON.stringify(facts.outline.entries).length).toBeLessThanOrEqual(200_000);
+    expect(facts.outline.entries).toEqual(entries.slice(0, facts.outline.entries.length));
+    expect(texts.writePages(jobId, 0, ['p'], [[]], T(3))).toBe(true);
+  });
+
+  it('a page count above the table\'s cap leaves no extracted_docs row, and the job still opens', () => {
+    const { sha, jobId } = running();
+    texts.opened(jobId, 1_000_000, T(2));
+    expect(texts.docFacts(sha)!.pageCount).toBe(1_000_000); // positive control: the cap itself is stored
+    expect(() => texts.opened(jobId, 1_000_001, T(2))).not.toThrow();
+    expect(JSON.parse((db.prepare('SELECT payload_json FROM jobs WHERE id = ?').get(jobId) as { payload_json: string }).payload_json).pages).toBe(1_000_001);
+    expect(texts.docFacts(sha)).toBeNull(); // no row, and not the old count either
+  });
+
   it('a row stored before v2 has no numPages: it reads as null', () => {
     const { asset } = seedItem(db);
     db.prepare(`INSERT INTO jobs (id, kind, dedupe_key, state, attempts, payload_json, created_at, updated_at) VALUES ('old', 'extract', ?, 'queued', 0, ?, ?, ?)`)

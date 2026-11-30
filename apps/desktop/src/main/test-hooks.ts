@@ -808,6 +808,7 @@ export function installTestHooks(deps: {
       if (!deps.seedFiles) throw new Error('textAsV1: no library');
       const { db } = deps.seedFiles();
       db.transaction(() => {
+        db.prepare('DELETE FROM jobs WHERE dedupe_key = ?').run(extractKey(sha256, PDF_TEXT_EXTRACTOR_V1));
         db.prepare('UPDATE jobs SET dedupe_key = ? WHERE dedupe_key = ?').run(extractKey(sha256, PDF_TEXT_EXTRACTOR_V1), extractKey(sha256));
         db.prepare('DELETE FROM extracted_chunks WHERE sha256 = ?').run(sha256);
         db.prepare('DELETE FROM extracted_docs WHERE sha256 = ?').run(sha256);

@@ -26,10 +26,12 @@ export type WorkerMessage =
   | { type: 'failed'; jobId: string; reason: 'locked' | 'damaged' | 'too-large' };
 
 const count = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+/** A document's page count as the store keeps it (extracted_docs.page_count): a larger one is a worker that is wrong. */
+const pageCount = z.number().int().min(0).max(1_000_000);
 
 /** The five messages a worker may send (spec 5.2, 7.3); anything else, or any extra key, is refused. */
 export const workerMessage: z.ZodType<WorkerMessage> = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('opened'), jobId: z.uuid(), pages: count }).strict(),
+  z.object({ type: z.literal('opened'), jobId: z.uuid(), pages: pageCount }).strict(),
   z
     .object({
       type: z.literal('outline'),

@@ -38,6 +38,23 @@ const parse = (row: JobRow): ExtractPayload => {
   const p = JSON.parse(row.payload_json) as ExtractPayload;
   return { ...p, numPages: p.numPages ?? null };
 };
+/** The extracted_docs CHECK limits (migration 008): what the worker sends is cut to them, never thrown at them. */
+const EXTRACTED_DOC_LIMITS = { pageCount: 1_000_000, outlineJson: 200_000 } as const;
+
+/** The outline as JSON that fits the column: the first whole entries that fit, as many as do (an outline is optional; the page text is not). */
+function fitOutline(entries: readonly OutlineEntry[]): string {
+  const whole = JSON.stringify(entries);
+  if (whole.length <= EXTRACTED_DOC_LIMITS.outlineJson) return whole;
+  // The JSON of a prefix only grows with its length: find the longest one that fits.
+  let lo = 0;
+  let hi = entries.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (JSON.stringify(entries.slice(0, mid)).length <= EXTRACTED_DOC_LIMITS.outlineJson) lo = mid;
+    else hi = mid - 1;
+  }
+  return JSON.stringify(entries.slice(0, lo));
+}
 type OutlineEntry = { title: string; depth: number; pageIndex: number | null };
 const toJob = (row: JobRow): ExtractJob => {
   const payload = parse(row);
@@ -108,14 +125,17 @@ export class TextRepository {
     })();
   }
 
-  /** The worker opened the file and counted its pages; a file with a page also gets its extracted_docs row (P-7). */
+  /** The worker opened the file and counted its pages; a file with a page also gets its extracted_docs row. */
   opened(jobId: string, pages: number, now: string): boolean {
     return this.db.transaction((): boolean => {
       const row = this.row(jobId);
       if (!row || row.state !== 'running') return false;
       const payload = { ...parse(row), pages, numPages: pages };
       this.db.prepare('UPDATE jobs SET payload_json = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(payload), now, jobId);
-      if (pages >= 1) {
+      if (pages < 1 || pages > EXTRACTED_DOC_LIMITS.pageCount) {
+        // The table keeps 1 to 1,000,000 pages; a count outside it is the job's own, and no row (nor an older count) is left.
+        this.db.prepare('DELETE FROM extracted_docs WHERE sha256 = ?').run(payload.sha256);
+      } else {
         this.db
           .prepare(
             `INSERT INTO extracted_docs (sha256, extractor, page_count) VALUES (?, ?, ?)
@@ -134,7 +154,7 @@ export class TextRepository {
       if (!row || row.state !== 'running') return false;
       const changed = this.db
         .prepare('UPDATE extracted_docs SET outline_json = ?, outline_total = ? WHERE sha256 = ?')
-        .run(JSON.stringify(o.entries), o.total, parse(row).sha256).changes;
+        .run(fitOutline(o.entries), o.total, parse(row).sha256).changes;
       if (changed === 0) return false;
       this.db.prepare('UPDATE jobs SET updated_at = ? WHERE id = ?').run(now, jobId);
       return true;

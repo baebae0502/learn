@@ -39,6 +39,10 @@ describe('worker messages', () => {
     bad('opened');
     bad(null);
   });
+  it('refuses a page count the store cannot keep, and takes the count it can', () => {
+    expect(checkWorkerMessage({ type: 'opened', jobId, pages: 1_000_000 }, at(0, null))).not.toBeNull();
+    expect(checkWorkerMessage({ type: 'opened', jobId, pages: 1_000_001 }, at(0, null))).toBeNull();
+  });
   it('lets a batch reach the batch limit plus one page and no more', () => {
     const ok = Array.from({ length: 6 }, () => 'x'.repeat(100_000)); // 600,000
     expect(checkWorkerMessage({ type: 'pages', jobId, from: 0, texts: ok, paras: ok.map(() => []) }, at(0, 100))).not.toBeNull();

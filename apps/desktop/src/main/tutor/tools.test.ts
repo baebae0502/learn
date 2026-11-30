@@ -105,7 +105,7 @@ function rig(onDelay?: (n: number) => void): Rig {
     // Only the methods the tools may use: no other way to text exists in what they are handed.
     text: {
       pages: (sha, from, to) => repo.pages(sha, from, to), stateOf: (sha) => repo.stateOf(sha),
-      paragraphs: (sha, p) => repo.paragraphs(sha, p), paragraphsReady: (sha) => repo.paragraphsReady(sha), docFacts: (sha) => repo.docFacts(sha),
+      paragraphs: (sha, p) => repo.paragraphs(sha, p), paragraphsReady: (sha) => repo.paragraphsReady(sha), paragraphsFailed: (sha) => repo.paragraphsFailed(sha), docFacts: (sha) => repo.docFacts(sha),
     },
     // The search has its own tests (search.test.ts); a read never asks for it.
     search: { bodyHits: () => { throw new Error('no search in a read test'); }, cueHits: () => { throw new Error('no search in a read test'); }, stateOf: (sha) => repo.stateOf(sha) },
@@ -694,7 +694,7 @@ function returnedCues(s: AcpScope): Set<string> {
 function trig(list: readonly CueRow[]): Rig {
   const d = rig();
   const nope = (): never => { throw new Error('a recording has no page text'); };
-  d.text = { pages: nope, stateOf: nope, paragraphs: nope, paragraphsReady: nope, docFacts: nope };
+  d.text = { pages: nope, stateOf: nope, paragraphs: nope, paragraphsReady: nope, paragraphsFailed: nope, docFacts: nope };
   d.prioritize = () => { throw new Error('a recording asks nothing of the text scheduler'); };
   d.cues = fakeCues(list);
   return d;
@@ -1637,7 +1637,7 @@ describe('every result holds as an envelope', () => {
     seedDoc(SHA_C, [noMarks(pageText(1))]);
     const s = mixedScope({ passages: [passage({ n: 1, kind: 'text', pageIndex: 0 })] });
     const d = trig(evenCues(1480));
-    d.text = { pages: (sha, a, b) => repo.pages(sha, a, b), stateOf: (sha) => repo.stateOf(sha), paragraphs: (sha, p) => repo.paragraphs(sha, p), paragraphsReady: (sha) => repo.paragraphsReady(sha), docFacts: (sha) => repo.docFacts(sha) };
+    d.text = { pages: (sha, a, b) => repo.pages(sha, a, b), stateOf: (sha) => repo.stateOf(sha), paragraphs: (sha, p) => repo.paragraphs(sha, p), paragraphsReady: (sha) => repo.paragraphsReady(sha), paragraphsFailed: (sha) => repo.paragraphsFailed(sha), docFacts: (sha) => repo.docFacts(sha) };
     d.prioritize = () => {};
     for (const [name, args] of [['get_context', {}], ['get_outline', { material: 'A' }], ['read_pdf_pages', { from: 1 }], ['read_pdf_pages', { material: 'C', from: 1 }], ['read_transcript', { material: 'B', from_ms: 0, to_ms: 60_000 }]] as const) {
       const r = await call(s, name, args, d);

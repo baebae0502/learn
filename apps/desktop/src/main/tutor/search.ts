@@ -85,7 +85,6 @@ export async function searchMaterials(scope: AcpScope, turn: ActiveTurn, args: {
   const asRow = (outcome: Parameters<typeof row>[0], code: Parameters<typeof row>[2], rest: Parameters<typeof row>[3] = {}) => row(outcome, named, code, { query: args.query, ...rest });
   const counted = { commit: () => { turn.searches += 1; } };
 
-  if (turn.searches >= TUTOR_LIMITS.searchesPerTurn) return { ...failed(SAY.searchBudget, asRow('refused', 'SEARCH_BUDGET')), ...counted };
   const words = bodyQueryWords(args.query);
   if (words.fts.length + words.like.length === 0) return { ...failed(SAY.noWords, asRow('failed', 'NO_WORDS')), ...counted };
 
@@ -130,14 +129,17 @@ export async function searchMaterials(scope: AcpScope, turn: ActiveTurn, args: {
       const paras = deps.text.paragraphsReady(sm.sha256) ? deps.text.paragraphs(sm.sha256, hit.pageIndex) : [];
       // A paragraph starting past what read_pdf_pages carries of a page can never be read, so its mark could never be cited: such a place has none.
       const found = paras.findIndex((r) => r.from <= hit.at && hit.at < r.to);
-      const k = found >= 0 && paras[found]!.from < TUTOR_LIMITS.charsPerPage ? found : -1;
+      const pastCut = found >= 0 && paras[found]!.from >= TUTOR_LIMITS.charsPerPage;
+      const k = found >= 0 && !pastCut ? found : -1;
       const unit = k >= 0 ? { text: page.text.slice(paras[k]!.from, paras[k]!.to), at: hit.at - paras[k]!.from } : { text: page.text, at: hit.at };
       const snippet = snippetAround(unit.text, unit.at);
       const shown = hit.pageIndex + 1;
       const text = wrapMaterial(snippet, scope.nonce, k >= 0 ? { hit: n, page: shown, para: k + 1 } : { hit: n, page: shown });
       const cite = k >= 0 ? citeToken(hit.pageIndex, key === undefined ? { para: k } : { key, para: k }) : null;
       lines.push(
-        k >= 0 ? `${lead}page ${shown} ¶${k + 1} · read page ${shown} with read_pdf_pages, then cite ${cite}` : `${lead}page ${shown} · no paragraph marks yet: read page ${shown} with read_pdf_pages to cite it`,
+        k >= 0 ? `${lead}page ${shown} ¶${k + 1} · read page ${shown} with read_pdf_pages, then cite ${cite}`
+          : pastCut ? `${lead}page ${shown} · this place lies past the part of a page that a read returns: read page ${shown} with read_pdf_pages to cite the page`
+            : `${lead}page ${shown} · no paragraph marks yet: read page ${shown} with read_pdf_pages to cite it`,
         text,
       );
       hits.push({ key: sm.key, anchor: { kind: 'pdf', revisionId: sm.revisionId, precision: 'page', pageIndex: hit.pageIndex }, label: mainStrings.tutor.pageLabel(shown), cite, para: k >= 0 ? k + 1 : null, text });

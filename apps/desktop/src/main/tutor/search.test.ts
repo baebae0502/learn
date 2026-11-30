@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PDF_CHUNKER, bodyQueryWords, firstLikeAt, newId, tutorEnvelope, type BodyTextState, type ToolChip } from '@learn/domain';
+import { PDF_CHUNKER, TUTOR_LIMITS, bodyQueryWords, firstLikeAt, newId, tutorEnvelope, type BodyTextState, type ToolChip } from '@learn/domain';
 import { scrubMaterial } from './boundary';
 import { createScopeRegistry, type AcpScope, type ActiveTurn } from './scope';
 import { initOf, pdfInit, timeInit } from './scope-kit';
@@ -46,6 +46,7 @@ function rig(docs: Record<string, Doc>, tracks: Record<string, Track> = {}): Rig
       paragraphs: (sha, p) => (docs[sha]?.paras?.[p] ?? []).map(([from, to], index) => ({ id: index + 1, index, from, to })),
       paragraphsReady: (sha) => docs[sha]?.paras !== undefined,
       docFacts: () => null,
+      paragraphsFailed: () => false,
     },
     cues: { cueRun: () => [], cuesAt: () => [] },
     search,
@@ -217,6 +218,21 @@ describe('search_materials over one document', () => {
     const r = checked(await call(oneDoc(), { query: 'transduction' }, d));
     expect(r.envelope!.hits).toEqual([expect.objectContaining({ cite: null, para: null })]);
     expect(r.text).toContain('page 2 · no paragraph marks yet');
+  });
+
+  it('a paragraph that starts at or after character 12,000 has no mark: a page line with no cite, and no "marks yet" for a file that has them', async () => {
+    const page = `${'앞 '.repeat(7_000)}transduction ${'뒤 '.repeat(200)}`;
+    expect(page.indexOf('transduction')).toBeGreaterThan(TUTOR_LIMITS.charsPerPage);
+    const d = rig({ [SHA.A]: { pages: [page], paras: [[[0, TUTOR_LIMITS.charsPerPage], [TUTOR_LIMITS.charsPerPage, page.length]]] } });
+    const r = checked(await call(oneDoc(), { query: 'transduction' }, d));
+    expect(r.envelope!.hits).toEqual([expect.objectContaining({ cite: null, para: null, label: '1쪽' })]);
+    expect(r.text.split('\n')[2]).toBe('page 1 · this place lies past the part of a page that a read returns: read page 1 with read_pdf_pages to cite the page');
+    expect(r.text).not.toContain('no paragraph marks yet');
+    expect(blocks(r.text).map((b) => b.attr)).toEqual(['hit=1 page=1']);
+    // The positive control: a paragraph that starts inside the cut is marked, with the same file.
+    const inside = `${'앞 '.repeat(10)}transduction ${'뒤 '.repeat(10)}`;
+    const marked = checked(await call(oneDoc(), { query: 'transduction' }, rig({ [SHA.A]: { pages: [inside], paras: [[[0, inside.length]]] } })));
+    expect(marked.envelope!.hits).toEqual([expect.objectContaining({ cite: '[[p1¶1]]', para: 1 })]);
   });
 
   it('a two-letter word and a longer one in one query: the places and the snippet are around the first match', async () => {

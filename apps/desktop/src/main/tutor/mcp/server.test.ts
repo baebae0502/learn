@@ -44,6 +44,7 @@ const deps: ToolDeps = {
     pages: () => { throw new Error('no page text in these tests'); },
     stateOf: () => { throw new Error('no page text in these tests'); },
     paragraphs: () => [],
+    paragraphsFailed: () => false,
     paragraphsReady: () => true,
     docFacts: () => null,
   },

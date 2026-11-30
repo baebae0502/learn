@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { newId, type MaterialKey, type ReadingLocator, type SessionMaterial } from '@learn/domain';
-import { citeMaterialsOf, paragraphFactsOf, scopeMaterialsOf, type FactsDeps } from './facts';
+import { citeMaterialsOf, outlineOf, paragraphFactsOf, scopeMaterialsOf, type FactsDeps } from './facts';
 import { createScopeRegistry } from './scope';
 import { initOf, pdfInit, timeInit } from './scope-kit';
 
 interface Seed {
   itemId: string; type: 'pdf' | 'video' | 'audio'; sha: string; title?: string; revisionId?: string;
   doc?: { pageCount: number; entries?: Array<{ title: string; depth: number; pageIndex: number | null }>; total?: number } | null;
-  pageRows?: number; locator?: ReadingLocator; ready?: boolean;
+  pageRows?: number; locator?: ReadingLocator; ready?: boolean; failed?: boolean;
   tracks?: Array<{ assetId: string; sha256: string; language: string | null; cueCount: number }>; lastEnd?: Record<string, number>;
   /** paragraphs[p] = the char_from of each paragraph of page p. */
   paragraphs?: Record<number, number[]>;
@@ -23,6 +23,7 @@ const deps: FactsDeps = {
     },
     pageCount: (sha) => bySha(sha).pageRows ?? 0,
     paragraphsReady: (sha) => bySha(sha).ready === true,
+    paragraphsFailed: (sha) => bySha(sha).failed === true,
     paragraphs: (sha, p) => (bySha(sha).ready === true ? (bySha(sha).paragraphs?.[p] ?? []).map((from, index) => ({ id: index + 1, index, from, to: from + 10 })) : []),
   },
   reading: { get: (id) => { const s = seeds.get(id); return s?.locator === undefined ? undefined : { itemId: id, revisionId: s.revisionId ?? 'r', locator: s.locator, progress: null, openedAt: null, updatedAt: '' }; } },
@@ -69,6 +70,23 @@ describe('scopeMaterialsOf: the document off screen', () => {
     // A finished extraction with no outline is an answer: the document has none.
     expect(outline('D')).toEqual({ entries: [], complete: true, total: 0 });
     expect(outline('E')).toBeNull();
+  });
+
+  it('a file whose v2 run failed answers at once with no outline, whether or not the run opened it, and a running one still waits', () => {
+    const entries = [{ title: 'One', depth: 0, pageIndex: 0 }];
+    const failedOpened = seed({ type: 'pdf', doc: { pageCount: 9 }, ready: false, failed: true });
+    const failedNever = seed({ type: 'pdf', failed: true });
+    const failedWithEntries = seed({ type: 'pdf', doc: { pageCount: 9, entries, total: 3 }, ready: false, failed: true });
+    const running = seed({ type: 'pdf', doc: { pageCount: 9 }, ready: false });
+    const home = seed({ type: 'pdf' });
+    const out = scopeMaterialsOf(deps, [row('A', home), row('B', failedOpened), row('C', failedNever), row('D', failedWithEntries), row('E', running)], { key: 'A', snapshot: null });
+    const outline = (k: string) => { const m = out.find((x) => x.key === k)!.material; return m.kind === 'pdf' ? m.outline : undefined; };
+    expect(outline('B')).toEqual({ entries: [], complete: true, total: 0 });
+    expect(outline('C')).toEqual({ entries: [], complete: true, total: 0 });
+    expect(outline('D')).toEqual({ entries, complete: true, total: 3 });
+    // The positive control: the same file while v2 has not given up is still not known.
+    expect(outline('E')).toBeNull();
+    expect(outlineOf(deps.text, running.sha)).toBeNull();
   });
 
   it('it has no reader page, and its paragraphs are what the file has now', () => {

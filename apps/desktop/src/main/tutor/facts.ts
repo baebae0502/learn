@@ -6,7 +6,7 @@ import {
 import type { AcpScope, OutlineSnapshot, ScopeMaterialInit } from './scope';
 
 export interface FactsDeps {
-  text: Pick<TextRepository, 'docFacts' | 'pageCount' | 'paragraphs' | 'paragraphsReady'>;
+  text: Pick<TextRepository, 'docFacts' | 'pageCount' | 'paragraphs' | 'paragraphsReady' | 'paragraphsFailed'>;
   reading: Pick<ReadingRepository, 'get'>;
   subtitles: Pick<SubtitlesRepository, 'trackRefs' | 'lastCueEndMs'>;
   repo: Pick<LibraryRepository, 'getItem' | 'getAsset'>;
@@ -31,12 +31,18 @@ function foundOf(d: FactsDeps, row: SessionMaterial): Found | null {
   return { key: row.key, itemId: item.id, revisionId: item.revisionId, sha256: asset.sha256, title: item.title, type: item.type };
 }
 
-/** What the extractor found of a file's outline: none until its run says so (an empty one is an answer once the paragraphs are in). */
-export function outlineOf(text: Pick<FactsDeps['text'], 'docFacts' | 'paragraphsReady'>, sha256: string): OutlineSnapshot | null {
+/**
+ * What the extractor found of a file's outline: none until its run says so (an empty one is an answer once the paragraphs are in). A file
+ * whose v2 run failed has nothing more coming, so it answers at once with what it has — an outline that is none — instead of making a
+ * reader wait for one.
+ */
+export function outlineOf(text: Pick<FactsDeps['text'], 'docFacts' | 'paragraphsReady' | 'paragraphsFailed'>, sha256: string): OutlineSnapshot | null {
   const facts = text.docFacts(sha256);
-  if (facts === null) return null;
-  if (facts.outline.entries.length === 0 && !text.paragraphsReady(sha256)) return null;
-  return { entries: facts.outline.entries, complete: true, total: Math.max(facts.outline.total, facts.outline.entries.length) };
+  const entries = facts?.outline.entries ?? [];
+  if (facts === null || (entries.length === 0 && !text.paragraphsReady(sha256))) {
+    return text.paragraphsFailed(sha256) ? { entries, complete: true, total: Math.max(facts?.outline.total ?? 0, entries.length) } : null;
+  }
+  return { entries, complete: true, total: Math.max(facts.outline.total, entries.length) };
 }
 
 function pdfPageCount(d: FactsDeps, f: Found, locator: ReadingLocator | undefined): number {

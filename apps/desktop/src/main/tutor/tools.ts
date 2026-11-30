@@ -67,7 +67,7 @@ export function toolDescription(tool: TutorTool, scope: Pick<AcpScope, 'material
 export const TOOL_ANNOTATIONS = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
 
 export interface ToolDeps {
-  text: Pick<TextRepository, 'pages' | 'stateOf' | 'paragraphs' | 'paragraphsReady' | 'docFacts'>;
+  text: Pick<TextRepository, 'pages' | 'stateOf' | 'paragraphs' | 'paragraphsReady' | 'paragraphsFailed' | 'docFacts'>;
   /** What a search asks of the stored texts: where each word lies in a file's pages and in a track's cues, and whether a file has text to search. */
   search: Pick<TextRepository, 'bodyHits' | 'cueHits' | 'stateOf'>;
   cues: Pick<SubtitlesRepository, 'cueRun' | 'cuesAt'>;
@@ -619,7 +619,7 @@ export async function callTool(
 
   // The budget comes first: ten searches used, any further one (bad arguments included) is refused as over it.
   if (tool === 'search_materials' && turn.searches >= TUTOR_LIMITS.searchesPerTurn) {
-    return finish({ ...failed(SAY.searchBudget, row('refused', null, 'SEARCH_BUDGET', { query })), commit: () => { turn.searches += 1; } });
+    return finish({ ...failed(SAY.searchBudget, row('refused', named, 'SEARCH_BUDGET', { query })), commit: () => { turn.searches += 1; } });
   }
   if (args === null) return finish(failed(SAY.badArgs, row('failed', null, 'BAD_ARGS')));
   if (!verdict.ok) {

@@ -22,8 +22,8 @@ describe('tutorLog', () => {
 
   it('writes a byte count, a size and never the bytes', () => {
     const info = vi.spyOn(console, 'info').mockImplementation(() => {});
-    tutorLog('frame-refused', { code: 'VALIDATION_FAILED', bytes: 1_048_577 });
-    expect(info.mock.calls).toEqual([['[tutor] frame-refused code=VALIDATION_FAILED bytes=1048577']]);
+    tutorLog('passage-refused', { code: 'VALIDATION_FAILED', bytes: 1_048_577 });
+    expect(info.mock.calls).toEqual([['[tutor] passage-refused code=VALIDATION_FAILED bytes=1048577']]);
   });
 
   it('takes no other field: the type refuses one, and one slipped past it is not written', () => {

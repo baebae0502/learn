@@ -44,9 +44,9 @@ export function hugWidth(boxWidth: number, lines: readonly number[], padding: nu
   return need < boxWidth - 1 ? need : null;
 }
 
-export function wrapGeometry(anchor: { left: number; width: number }, panel: { left: number; right: number } | null): { width: number; crossOffset: number } {
-  if (panel === null) return { width: WRAP_MAX, crossOffset: 0 };
-  const width = Math.min(WRAP_MAX, panel.right - panel.left - 2 * WRAP_GUTTER);
+export function wrapGeometry(anchor: { left: number; width: number }, panel: { left: number; right: number } | null, measured?: number): { width: number; crossOffset: number } {
+  if (panel === null) return { width: measured ?? WRAP_MAX, crossOffset: 0 };
+  const width = Math.min(measured ?? WRAP_MAX, WRAP_MAX, panel.right - panel.left - 2 * WRAP_GUTTER);
   const centred = anchor.left + anchor.width / 2 - width / 2;
   const left = Math.min(Math.max(centred, panel.left + WRAP_GUTTER), panel.right - WRAP_GUTTER - width);
   return { width, crossOffset: left - centred };
@@ -111,30 +111,40 @@ export function Tooltip({
   const box = useRef<HTMLDivElement>(null);
   const [shift, setShift] = useState(0);
   const [hug, setHug] = useState<number | null>(null);
+  // Once it stands (its position settles over a few frames), the lines of a tooltip that wrapped are measured and the box shrinks to the widest.
+  useEffect(() => {
+    if (!shown) {
+      setHug(null);
+      return;
+    }
+    let frame = 0;
+    let tries = 0;
+    const measure = () => {
+      const el = box.current;
+      const rows = new Map<number, number>();
+      if (el) {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        // One width per line of text: an element's rectangle and its text's stand on the same row, so the widest of a row is its line.
+        for (const r of range.getClientRects()) if (r.width > 0 && r.height > 0) rows.set(Math.round(r.top), Math.max(rows.get(Math.round(r.top)) ?? 0, r.width));
+      }
+      if (el && rows.size >= 2) {
+        const cs = getComputedStyle(el);
+        const next = hugWidth(el.getBoundingClientRect().width, [...rows.values()], parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight));
+        if (next !== null) setHug(next);
+      } else if (tries++ < 8) frame = requestAnimationFrame(measure);
+    };
+    frame = requestAnimationFrame(measure);
+    return () => cancelAnimationFrame(frame);
+  }, [shown]);
   useEffect(() => {
     if (!shown) {
       setShift(0);
-      setHug(null);
       return;
     }
     if (wrap) return;
     const id = requestAnimationFrame(() => {
-      const el = box.current;
-      if (el && hug === null) {
-        const range = document.createRange();
-        range.selectNodeContents(el);
-        const lines = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
-        // One width per line of text: the rectangles of a line's pieces (the name, the shortcut) are summed by their row.
-        const rows = new Map<number, number>();
-        for (const r of lines) rows.set(Math.round(r.top), (rows.get(Math.round(r.top)) ?? 0) + r.width);
-        const cs = getComputedStyle(el);
-        const next = hugWidth(el.getBoundingClientRect().width, [...rows.values()], parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight));
-        if (next !== null) {
-          setHug(next);
-          return;
-        }
-      }
-      const tip = el?.getBoundingClientRect();
+      const tip = box.current?.getBoundingClientRect();
       const panel = document.querySelector('[data-pane="inspector"]')?.getBoundingClientRect();
       if (!tip || !panel || tip.width === 0) return;
       const centre = tip.left + tip.width / 2;
@@ -149,7 +159,7 @@ export function Tooltip({
   if (wrap && shown && anchor !== null) {
     const a = anchor.getBoundingClientRect();
     const panel = anchor.closest('[data-pane="inspector"]')?.getBoundingClientRect() ?? null;
-    geometry = wrapGeometry(a, panel);
+    geometry = wrapGeometry(a, panel, hug ?? undefined);
   }
   return (
     // Blocked: RAC's trigger is off too, so a focus or hover meanwhile starts nothing in it. A veto alone (below) left

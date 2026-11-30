@@ -471,6 +471,8 @@ test('the region chip: its tooltip says the words inside it, with a question the
     await expect(chips(page)).toContainText('‘이 펌프는 어떻게 일하나요?’');
     await hoverLikeUser(page, 'passage-chip-body');
     await expectTooltipText(page, nb('질문에 붙은 영역 · 1쪽 — Figure 1. Calcium pump · 질문: 이 펌프는 어떻게 일하나요?'), 'passage-chip-body');
+    // The box hugs its balanced lines instead of standing 300 wide with a gap beside them (critique 4).
+    await expect.poll(async () => (await page.getByRole('tooltip').boundingBox())!.width).toBeLessThan(250);
     await shot(page, 'region-chip-tooltip');
     const url = await chips(page).getByTestId('passage-thumb').getAttribute('src');
     expect(url?.startsWith('blob:')).toBe(true);

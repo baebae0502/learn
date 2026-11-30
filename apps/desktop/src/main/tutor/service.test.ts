@@ -1687,6 +1687,21 @@ describe('the tutor service with several materials', () => {
       await vi.waitFor(() => expect(r.supCtl.log.closedConversations).toEqual([first.conversationId]), { interval: 1 });
     });
 
+    it('a deleted session refuses taking a material out as it refuses adding one, and closes no process', async () => {
+      const r = rig();
+      const first = askIds(await r.ask());
+      await r.ended();
+      r.service.addMaterial({ conversationId: first.conversationId, itemId: secondPdf().itemId });
+      r.supCtl.log.closedConversations.length = 0;
+      const before = r.sessions.length;
+      r.repo.remove(first.conversationId, NOW);
+      expect(await code(Promise.resolve().then(() => r.service.removeMaterial({ conversationId: first.conversationId, key: 'B' })))).toBe('VALIDATION_FAILED');
+      expect(await code(Promise.resolve().then(() => r.service.addMaterial({ conversationId: first.conversationId, itemId: secondPdf('Third').itemId })))).toBe('VALIDATION_FAILED');
+      expect(r.repo.materials(first.conversationId).find((m) => m.key === 'B')!.state).toBe('active');
+      expect(r.supCtl.log.closedConversations).toEqual([]);
+      expect(r.sessions).toHaveLength(before);
+    });
+
     it('a change in a session that no answer is coming for only closes its idle process', () => {
       const r = rig();
       const t = r.answered();

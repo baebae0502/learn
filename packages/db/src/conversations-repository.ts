@@ -694,10 +694,11 @@ export class ConversationsRepository {
     })();
   }
 
-  /** removed_at = now; the home, a removed row and an unknown key are VALIDATION_FAILED (spec 5.3). */
+  /** removed_at = now; the home, a removed row, an unknown key and a deleted session (as addMaterial refuses it) are VALIDATION_FAILED (spec 5.3). */
   removeMaterial(conversationId: string, key: MaterialKey, now: string): void {
     const k = parse(materialKeySchema, key);
-    const r = this.db.prepare(`UPDATE conversation_materials SET removed_at = ? WHERE conversation_id = ? AND key = ? AND key <> 'A' AND removed_at IS NULL`)
+    const r = this.db.prepare(`UPDATE conversation_materials SET removed_at = ? WHERE conversation_id = ? AND key = ? AND key <> 'A' AND removed_at IS NULL
+                               AND conversation_id IN (SELECT id FROM conversations WHERE deleted_at IS NULL)`)
       .run(parse(timeSchema, now), parse(idSchema, conversationId), k);
     if (r.changes === 0) refuse();
   }

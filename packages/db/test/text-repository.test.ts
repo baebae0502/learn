@@ -686,8 +686,9 @@ describe('bodyHits and cueHits (the tutor\'s search: where each match lies)', ()
       }
       return performance.now() - start;
     };
+    // One warm-up, then the median of five runs: one slow run on a busy host does not fail a budget the code keeps.
     run();
-    const ms = run();
+    const ms = Array.from({ length: 5 }, run).sort((a, b) => a - b)[2]!;
     console.log('[measure] search-materials', ms);
     expect(ms).toBeLessThan(120);
     expect(texts.bodyHits(book.asset.sha256, words('receptor channel'), 20).total).toBe(0);

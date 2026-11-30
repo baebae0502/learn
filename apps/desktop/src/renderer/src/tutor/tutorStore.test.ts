@@ -2,9 +2,35 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), api: () => ({ translation: { cancel: async () => ({ ok: true, data: undefined }) } }) }));
 
-const { createTutorTabStore, draftKey, forgetTutorTab, ringedChip } = await import('./tutorStore');
+const { createTutorTabStore, draftKey, forgetTutorTab, ringedChip, sentFrameUrl } = await import('./tutorStore');
 const { useTutorRun } = await import('./tutorRun');
 const { createReaderScope } = await import('../viewers/readerScope');
+
+describe('the picture a sent question\'s bubble draws, by the passage\'s number', () => {
+  const frame = { atMs: 1, decodedWidth: 1, decodedHeight: 1, image: { width: 1, height: 1, data: 'A' }, url: 'blob:sent', clock: '0:01' };
+  const sentTurn = (attached: boolean) => ({
+    kind: 'question' as const, tutorMessageId: 'tm', conversationId: 'c', from: null, text: '', userMessageId: 'um', afterSeq: 0, agent: 'fake' as const, frame,
+    attached: attached ? ({ text: 't' } as never) : null,
+  });
+  it('a question that carried only the picture has it at number 0; behind a selection it is number 1', () => {
+    const alone = createTutorTabStore();
+    alone.getState().setSent(sentTurn(false));
+    expect(sentFrameUrl(alone.getState(), 'um', 0)).toBe('blob:sent');
+    expect(sentFrameUrl(alone.getState(), 'um', 1)).toBeNull();
+    const behind = createTutorTabStore();
+    behind.getState().setSent(sentTurn(true));
+    expect(sentFrameUrl(behind.getState(), 'um', 1)).toBe('blob:sent');
+    expect(sentFrameUrl(behind.getState(), 'um', 0)).toBeNull();
+    expect(sentFrameUrl(behind.getState(), 'um', 5)).toBeNull();
+  });
+  it('without a number it is the question\'s picture, as before; another question has none', () => {
+    const tab = createTutorTabStore();
+    tab.getState().setSent(sentTurn(true));
+    expect(sentFrameUrl(tab.getState(), 'um')).toBe('blob:sent');
+    expect(sentFrameUrl(tab.getState(), 'other', 1)).toBeNull();
+    expect(sentFrameUrl(createTutorTabStore().getState(), 'um', 0)).toBeNull();
+  });
+});
 
 describe('the tutor store of one reader tab', () => {
   it('starts on a new empty session', () => {

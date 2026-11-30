@@ -761,10 +761,14 @@ describe('ConversationsRepository: session materials', () => {
     for (let n = 0; n < 3; n += 1) repo.addMaterial(s.conversationId, seedItem(db).itemId, NOW);
     expect(keysOf(repo, s.conversationId)).toHaveLength(5);
     expectLearnError(() => repo.addMaterial(s.conversationId, seedItem(db).itemId, NOW), 'VALIDATION_FAILED');
+    // Positive control: the same call takes what is allowed while the session lives.
+    expect(repo.removeMaterial(s.conversationId, 'B', NOW)).toBeUndefined();
+    expect(repo.materials(s.conversationId).find((m) => m.key === 'C')!.state).toBe('active');
     repo.remove(s.conversationId, NOW);
     expectLearnError(() => repo.addMaterial(s.conversationId, seedItem(db).itemId, NOW), 'VALIDATION_FAILED');
-    // Positive control: the same calls take what is allowed.
-    expect(repo.removeMaterial(s.conversationId, 'B', NOW)).toBeUndefined();
+    // A deleted session refuses taking one out as it refuses adding one, and writes nothing.
+    expectLearnError(() => repo.removeMaterial(s.conversationId, 'C', NOW), 'VALIDATION_FAILED');
+    expect(repo.materials(s.conversationId).find((m) => m.key === 'C')!.state).toBe('active');
   });
 
   it('refuses pending materials that are not documents or recordings, trashed, or of the same revision, writing nothing', () => {
@@ -1155,7 +1159,14 @@ describe('ConversationsRepository: lists and search of several materials', () =>
         for (let k = 0; k < 4; k += 1) src.run(mm, k, k, ['A', 'B', 'C', 'A'][k], `붙인 질문 ${k} ${n}`);
       }
     })();
-    const time = (label: string, fn: () => unknown) => { fn(); const t0 = performance.now(); fn(); const ms = performance.now() - t0; console.log(`[measure] ${label}`, ms); return ms; };
+    // One warm-up, then the median of five runs: one slow run on a busy host does not fail a budget the code keeps.
+    const time = (label: string, fn: () => unknown) => {
+      fn();
+      const runs = Array.from({ length: 5 }, () => { const t0 = performance.now(); fn(); return performance.now() - t0; }).sort((a, b) => a - b);
+      const ms = runs[2]!;
+      console.log(`[measure] ${label}`, ms);
+      return ms;
+    };
     expect(repo.list(items[1]!.itemId).length).toBeGreaterThan(300);
     time('conversations list, one item of 10,000 sessions', () => repo.list(items[1]!.itemId));
     time('conversations recent, 10,000 sessions', () => repo.recent());

@@ -41,9 +41,15 @@ export type AttachedFrame = CapturedFrame;
 /**
  * The address the bubble of question `messageId` draws while the tab's turn for it is sent (spec 9.8: nothing is read for a turn just
  * sent). Once its answer is stored the turn goes, and the picture with it: the bubble reads the stored one (sessions:image).
+ * `ordinal`: the passage's 0-based number in the question, as sessions:image counts it; the turn holds one picture, behind the
+ * selection when there is one, so only that number is its. Without it, the question's one picture.
  */
-export const sentFrameUrl = (tab: Pick<TutorTabStore, 'sent'>, messageId: string): string | null =>
-  tab.sent !== null && tab.sent.userMessageId === messageId ? (tab.sent.frame?.url ?? null) : null;
+export const sentFrameUrl = (tab: Pick<TutorTabStore, 'sent'>, messageId: string, ordinal?: number): string | null => {
+  const turn = tab.sent;
+  if (turn === null || turn.userMessageId !== messageId) return null;
+  if (ordinal !== undefined && ordinal !== (turn.attached === null ? 0 : 1)) return null;
+  return turn.frame?.url ?? null;
+};
 
 /** A sent turn's picture let go (its answer is stored, or its tab is gone): unless the chip holds it again, its address is revoked. */
 export function letGoOfSentFrame(tab: Pick<TutorTabStore, 'frame'>, turn: SentTurn | null): void {

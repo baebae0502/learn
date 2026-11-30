@@ -509,12 +509,24 @@ test('a failure before the answer gives the passages and their questions back to
   }
 });
 
-test('a PDF page with two spans has two marks, each span\'s own', async ({}, testInfo) => {
+test('a PDF page with two spans has two marks, each span\'s own, on different lines', async ({}, testInfo) => {
   const { app, page } = await atPdf(testInfo);
   try {
-    await attachWords(page, 0, 2);
+    const words = await wordsOf(page, 0);
+    const far = words.find((w) => w.from > words[0]!.to + 300)!;
+    await select(page, 0, words[0]!.from, words[0]!.to);
+    await expect(chips(page)).toHaveCount(1);
+    // The first selection of a run offers the translation: it is turned down, so it does not cover the page.
+    const decline = page.getByTestId('consent-decline');
+    if (await decline.isVisible().catch(() => false)) await decline.click();
+    await select(page, 0, far.from, far.to);
+    await expect(chips(page)).toHaveCount(2);
+    // No live selection: the marks are what the page shows.
+    await page.evaluate(() => window.getSelection()?.removeAllRanges());
+    await expect(page.getByTestId('selection-popup')).toHaveCount(0);
     await expect(marks(page, 1)).toHaveCount(2);
-    await expect(marks(page, 1).first().locator('.attached').first()).toBeVisible();
+    const boxes = await marks(page, 1).evaluateAll((els) => els.map((e) => (e.querySelector('.attached') as HTMLElement).getBoundingClientRect().top));
+    expect(Math.abs(boxes[0]! - boxes[1]!), 'the two marks stand on different lines').toBeGreaterThan(20);
     await expect(marks(page, 1).last().locator('.attached').first()).toBeVisible();
     await shot(page, 'pdf-two-span-marks');
   } finally {

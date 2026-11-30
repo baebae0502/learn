@@ -4,6 +4,7 @@ import type { CapturedFrame } from '../viewers/video/captureFrame';
 vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), api: () => ({ tutor: { ask: () => new Promise(() => {}) }, sessions: { get: () => new Promise(() => {}) } }) }));
 
 const { attachFrame } = await import('./attachFrame');
+const { materialInSession } = await import('./watchSelections');
 const { readerScopes } = await import('../viewers/readerScope');
 const { sendQuestion } = await import('./useSend');
 const { draftKey } = await import('./tutorStore');
@@ -93,5 +94,40 @@ describe('지금 화면 붙이기 (spec 9.1)', () => {
     capture.mockClear();
     await attachFrame(scope, () => {});
     expect(capture).not.toHaveBeenCalled();
+  });
+  it('a tab whose material is not an active one of the session it shows takes no screen: nothing is captured; an active one does (the positive control)', async () => {
+    // Its own tab: the one above leaves a question on its way for good.
+    const OWN = '5f6a7182-93a4-4b5c-8d6e-7f8091a2b3c4';
+    const scope = readerScopes.get(OWN);
+    const tab = () => scope.tutor.getState();
+    const chips = () => (basketStore.getState().baskets[basketKeyOf(tab().conversationId, OWN)] ?? []).map((p) => (p.kind === 'frame' ? p.frame.url : p.kind));
+    const capture = vi.fn<() => Promise<CapturedFrame>>();
+    scope.video.getState().patch({ status: 'ready', durationMs: 60_000 });
+    scope.video.getState().setHandle({ captureFrame: capture } as never);
+    const conversationId = '8a6e1c52-2f3b-4d0e-9a41-7b5c3e2d1f00';
+    tab().setConversation(conversationId);
+    const thread = (state: string) => ({ session: {}, item: {}, messages: [], materials: [{ key: 'A', itemId: OWN, state }] });
+    queryClient.setQueryData(keys.sessionThread(conversationId), thread('active'));
+    expect(materialInSession(scope)).toBe(true);
+    capture.mockResolvedValue(shot('blob:in'));
+    await attachFrame(scope, () => {});
+    expect(chips()).toEqual(['blob:in']);
+    queryClient.setQueryData(keys.sessionThread(conversationId), thread('removed'));
+    capture.mockClear();
+    const show = vi.fn();
+    await attachFrame(scope, show);
+    expect(capture, 'no picture is taken for a material that is out of the session').not.toHaveBeenCalled();
+    expect(chips()).toEqual(['blob:in']);
+    // A material taken out while the capture was on its way: the picture that comes back is let go.
+    queryClient.setQueryData(keys.sessionThread(conversationId), thread('active'));
+    let release!: (f: CapturedFrame) => void;
+    capture.mockReturnValue(new Promise((r) => (release = r)));
+    const going = attachFrame(scope, () => {});
+    queryClient.setQueryData(keys.sessionThread(conversationId), thread('removed'));
+    release(shot('blob:late'));
+    await going;
+    expect(chips()).toEqual(['blob:in']);
+    expect(revoke).toHaveBeenCalledWith('blob:late');
+    tab().setConversation(null);
   });
 });

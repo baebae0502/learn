@@ -1,5 +1,6 @@
 import type { ReaderScope } from '../viewers/readerScope';
 import { basketKeyOf, basketStore } from './basketStore';
+import { materialInSession } from './watchSelections';
 import { questionOnTheWay } from './useSend';
 import { answerComingIn } from './useSessionThread';
 
@@ -11,7 +12,8 @@ import { answerComingIn } from './useSessionThread';
  */
 export async function attachFrame(scope: ReaderScope, showTutor: () => void): Promise<void> {
   const held = (): boolean => questionOnTheWay(scope.id) || scope.tutor.getState().waiting !== null || answerComingIn(scope) !== null;
-  if (held()) return;
+  // A material taken out of the session shown cannot put a passage into its basket (spec 3.3, 3.5).
+  if (held() || !materialInSession(scope)) return;
   showTutor();
   const handle = scope.video.getState().handle;
   if (handle === null) return;
@@ -23,7 +25,7 @@ export async function attachFrame(scope: ReaderScope, showTutor: () => void): Pr
     scope.tutor.getState().failFrame();
     return;
   }
-  if (held()) {
+  if (held() || !materialInSession(scope)) {
     URL.revokeObjectURL(frame.url);
     return;
   }

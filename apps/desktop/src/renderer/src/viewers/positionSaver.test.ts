@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReadingLocator } from '@learn/domain';
-import { createPositionSaver, ratio, restorePageIndex, restoreVideoSeconds, type SavePolicy } from './positionSaver';
+import { createPositionSaver, ratio, restorePageIndex, restoreVideoSeconds, videoLocator, type SavePolicy } from './positionSaver';
 
 const pdf = (pageIndex: number): ReadingLocator => ({ kind: 'pdf', pageIndex });
 const video = (timeMs: number): ReadingLocator => ({ kind: 'video', timeMs });
@@ -143,5 +143,17 @@ describe('position math', () => {
     expect(restoreVideoSeconds(video(5000), Number.NaN)).toBe(5);
     expect(restoreVideoSeconds(video(5000), Number.POSITIVE_INFINITY)).toBe(5);
     expect(ratio(5, Number.NaN)).toBeNull();
+  });
+});
+
+describe('videoLocator', () => {
+  const captions = { assetId: '0d4f5b8e-1c2a-4e7f-9a3b-5c6d7e8f9a01', on: true };
+  it('keeps the recording\'s length in milliseconds beside the time, so the tutor can tell it of a material the reader is not showing', () => {
+    expect(videoLocator(12.3456, 3130.0004, captions)).toEqual({ kind: 'video', timeMs: 12_346, durationMs: 3_130_000, captions });
+    expect(videoLocator(0, 60, undefined)).toEqual({ kind: 'video', timeMs: 0, durationMs: 60_000 });
+  });
+  it('leaves the length out while it is not a length the schema takes: not known yet, infinite (a stream), zero, or a day or more', () => {
+    for (const duration of [Number.NaN, Number.POSITIVE_INFINITY, 0, 86_400.01]) expect(videoLocator(5, duration, undefined), String(duration)).toEqual({ kind: 'video', timeMs: 5000 });
+    expect(videoLocator(5, 86_400, undefined)).toEqual({ kind: 'video', timeMs: 5000, durationMs: 86_400_000 });
   });
 });

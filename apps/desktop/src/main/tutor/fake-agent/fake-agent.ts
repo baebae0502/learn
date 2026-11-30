@@ -127,8 +127,23 @@ const rpcCodeOf = (e: unknown): number => (isJson(e) && typeof e.rpcCode === 'nu
 
 /** The material's text inside Learn's marker lines. */
 const inner = (wrapped: string): string => wrapped.split('\n').slice(1, -1).join('\n');
-/** The text of a page that came as several blocks (one for each paragraph): every line that is not a marker. Material cannot write a marker line (Learn turns its brackets away). */
-const blocksText = (wrapped: string): string => wrapped.split('\n').filter((l) => !l.startsWith('<<<LEARN-MATERIAL ') && !l.startsWith('<<<END LEARN-MATERIAL ')).join('\n');
+/**
+ * The text of a page as Learn stores it, whether it came whole or as one block for each paragraph: the page's text joins its
+ * paragraphs with a space, so the blocks are joined so too and a heading runs into the sentence after it as it does on a page read
+ * whole. A block keeps its own lines. Material cannot write a marker line (Learn turns its brackets away).
+ */
+function blocksText(wrapped: string): string {
+  const blocks: string[] = [];
+  let lines: string[] | null = null;
+  for (const line of wrapped.split('\n')) {
+    if (line.startsWith('<<<LEARN-MATERIAL ')) lines = [];
+    else if (line.startsWith('<<<END LEARN-MATERIAL ')) {
+      if (lines !== null) blocks.push(lines.join('\n'));
+      lines = null;
+    } else lines?.push(line);
+  }
+  return blocks.join(' ');
+}
 
 /** The first sentence of the first line, at most 80 characters (cut at a space). */
 function firstSentence(text: string): string {

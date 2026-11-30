@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { ConversationsRepository, LibraryRepository, ReadingRepository, SubtitlesRepository, TextRepository, type AssetRow, type Db } from '@learn/db';
 import {
-  CONSENT_VERSION, checkCitations, extractKey, newId, nowIso, type AgentId, type CiteMaterial, type MaterialKey, type PdfSpanAnchor, type ReaderSnapshot, type TimeSnapshot, type TutorAskInput, type TutorTurnEvent,
+  CONSENT_VERSION, PDF_CHUNKER, checkCitations, extractKey, newId, nowIso, type AgentId, type CiteMaterial, type MaterialKey, type PdfSpanAnchor, type ReaderSnapshot, type TimeSnapshot, type TutorAskInput, type TutorTurnEvent,
 } from '@learn/domain';
 import { readSubtitle } from '@learn/library';
 import { freshDb, seedItem } from '../../../../../packages/db/test/fixtures';
@@ -161,6 +161,12 @@ function seedPages(db: Db, sha256: string, text: (p: number) => string): void {
     .run(newId(), extractKey(sha256), JSON.stringify({ sha256, type: 'pdf', nextPage: PAGES, pages: PAGES, chars, truncated: false }), now, now);
 }
 
+/** The file's paragraph rows (its v2 job is done, so they are shown): read_pdf_pages then gives a page as one block for each. */
+function seedParagraphs(db: Db, sha256: string, paras: (p: number) => ReadonlyArray<readonly [number, number]>): void {
+  const insert = db.prepare('INSERT INTO extracted_chunks (sha256, page_index, chunk_index, char_from, char_to, chunker) VALUES (?, ?, ?, ?, ?, ?)');
+  for (let p = 0; p < PAGES; p += 1) paras(p).forEach(([from, to], k) => insert.run(sha256, p, k, from, to, PDF_CHUNKER));
+}
+
 /**
  * An npm global install in Claude Code's shape that detection accepts: bin/claude prints a version, bin/claude-agent-acp
  * links to the adapter package's dist/index.js. Learn's allow-list drops LEARN_FAKE_*, so the entry carries the script
@@ -222,6 +228,8 @@ interface RigOptions {
   claude?: FakeScript;
   /** The main material's page texts. */
   pages?: (p: number) => string;
+  /** The main material's paragraphs ([from, to) of each page's text) as the v2 extractor stores them; none: each page is read whole. */
+  paragraphs?: (p: number) => ReadonlyArray<readonly [number, number]>;
   /** The main material is a video with the lecture's subtitles (16 cues, 60 s) instead of a PDF. */
   time?: boolean;
 }
@@ -244,6 +252,7 @@ async function makeRig(o: RigOptions = {}) {
   const other = seedItem(db, { title: OTHER_TITLE });
   const trackId = o.time ? attachLecture(db, seed.itemId) : null;
   if (!o.time) seedPages(db, seed.asset.sha256, o.pages ?? ((p) => bodyTextPage(SEED, 0, p, 1500)));
+  if (!o.time && o.paragraphs) seedParagraphs(db, seed.asset.sha256, o.paragraphs);
   seedPages(db, other.asset.sha256, (p) => `${OTHER_WORD} page ${p + 1} of the other material.`);
   const ctx = { db, repo: new LibraryRepository(db), conversations: new ConversationsRepository(db), text: new TextRepository(db), subtitles: new SubtitlesRepository(db), reading: new ReadingRepository(db) } as unknown as LibraryContext;
   const repo = ctx.conversations;
@@ -875,6 +884,29 @@ const CASES: Record<FakeScript, { name: string; run: () => Promise<void> }> = {
 describe('the ACP contract: Learn\'s backend and service against the fake agent, every script (spec 16.1)', () => {
   it.each(FAKE_SCRIPTS.map((s) => [s, CASES[s].name] as const))('%s: %s', async (s) => {
     await CASES[s].run();
+  }, 60_000);
+
+  it('answer: a page that comes as ¶ blocks is quoted as its text reads, so the answer is the one a page read whole gets (the file\'s paragraphs in or not)', async () => {
+    // paper-100's pages as the v2 extractor stores them: the 14 pt heading a paragraph of its own, the body the next; the page's text joins them with a space.
+    const head = (p: number) => `Attention study - page ${p + 1}`;
+    const page = (p: number) => `${head(p)} ${bodyTextPage(SEED, 0, p, 1500)}`;
+    const answerOf = async (paragraphs?: RigOptions['paragraphs']) => {
+      const r = await makeRig({ script: 'answer', pages: page, paragraphs });
+      const asked = await r.ask('어텐션이 뭐야?', { selection: 4 });
+      expect(await r.ended(asked.tutorMessageId)).toMatchObject({ kind: 'done', status: 'complete' });
+      const read = r.repo.toolReads(asked.tutorMessageId).find((x) => x.tool === 'read_pdf_pages');
+      const text = r.message(asked.tutorMessageId).text;
+      await r.finish();
+      return { text, chunker: read?.chunker ?? null };
+    };
+    const whole = await answerOf();
+    const blocks = await answerOf((p) => [[0, head(p).length], [head(p).length + 1, page(p).length]]);
+    // The second read carried the ¶ marks, the first did not.
+    expect(whole.chunker).toBeNull();
+    expect(blocks.chunker).toBe(PDF_CHUNKER);
+    // The heading runs into the words after it, as on the page: page 5's quote is not its heading alone.
+    expect(whole.text).toContain(`5쪽의 첫 문장은 “${head(4)} ${firstWords(bodyTextPage(SEED, 0, 4, 1500))}`);
+    expect(blocks.text).toBe(whole.text);
   }, 60_000);
 
   it('an agent switch in one conversation (C1): the next question goes to a new process of the new agent only', async () => {

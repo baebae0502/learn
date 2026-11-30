@@ -8,7 +8,7 @@ const { comingAnswer, liveOver } = await import('./useSessionThread');
 
 const C = '8a6e1c52-2f3b-4d0e-9a41-7b5c3e2d1f00';
 const M = '3f0d9a0e-6b1e-4c1e-8f6a-1d2f9b7c5e11';
-const read = (from: number, to = from, outcome: ToolChip['outcome'] = 'ok'): ToolChip => ({ tool: 'read_pdf_pages', outcome, pageFrom: from, pageTo: to, withSelection: false });
+const read = (from: number, to = from, outcome: ToolChip['outcome'] = 'ok'): ToolChip => ({ tool: 'read_pdf_pages', outcome, pageFrom: from, pageTo: to, msFrom: null, msTo: null, withSelection: false, errorCode: null });
 /** A notice's own part, each kind on its own (Omit over the union would merge them). */
 type Body = TutorTurnEvent extends infer E ? (E extends TutorTurnEvent ? Omit<E, 'conversationId' | 'messageId'> : never) : never;
 const ev = (e: Body & { messageId?: string }): TutorTurnEvent => ({ conversationId: C, messageId: M, ...e }) as TutorTurnEvent;

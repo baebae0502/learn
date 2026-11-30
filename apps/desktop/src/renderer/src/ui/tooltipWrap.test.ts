@@ -1,0 +1,26 @@
+import { describe, expect, it } from 'vitest';
+import { wrapGeometry } from './Tooltip';
+
+const PANEL = { left: 1060, right: 1440 }; // the 380 panel at a 1440 window
+
+describe('a wrapping tooltip stays inside the right panel\'s 16 px gutters', () => {
+  it('is the column\'s width (panel − 32) up to 300, and a 320 panel gives 288', () => {
+    expect(wrapGeometry({ left: 1200, width: 40 }, PANEL).width).toBe(300);
+    expect(wrapGeometry({ left: 1200, width: 40 }, { left: 1000, right: 1320 }).width).toBe(288);
+  });
+  it('is centred on a chip in the middle of the column', () => {
+    expect(wrapGeometry({ left: 1220, width: 40 }, PANEL).crossOffset).toBe(0);
+  });
+  it('moves right for a chip near the left edge, so the box starts at the gutter (1076), never over the video', () => {
+    const g = wrapGeometry({ left: 1090, width: 50 }, PANEL);
+    const left = 1090 + 25 - g.width / 2 + g.crossOffset;
+    expect(left).toBe(1076);
+  });
+  it('moves left for a chip near the right edge, so the box ends at 1424', () => {
+    const g = wrapGeometry({ left: 1380, width: 50 }, PANEL);
+    expect(1380 + 25 + g.width / 2 + g.crossOffset).toBe(1424);
+  });
+  it('has nothing to keep it in outside a panel: centred, 300', () => {
+    expect(wrapGeometry({ left: 10, width: 10 }, null)).toEqual({ width: 300, crossOffset: 0 });
+  });
+});

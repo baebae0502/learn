@@ -35,4 +35,11 @@ describe('the tutor copy (approved mockup, 2026-11-12)', () => {
     expect(tutor.agents.startWith(tutor.agentName('claude'))).toBe('Claude\u00a0Code로 시작');
     expect(tutor.agents.startWith('Learn 앱')).toBe('Learn 앱으로 시작');
   });
+  it('binds the consent card\'s video words so a narrow column never splits them (the mockup\'s own binds)', () => {
+    expect(tutor.consent.sends.text).toContain('동영상\u00a0화면');
+    expect(tutor.consent.sends.text).toContain('재생\u00a0위치와');
+    expect(tutor.consent.notSent.text).toContain('동영상\u00a0화면은');
+    expect(tutor.empty.video).toContain('지금\u00a0화면을');
+    expect(tutor.empty.videoNoSubtitles).toContain('붙인\u00a0화면으로');
+  });
 });

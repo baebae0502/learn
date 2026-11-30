@@ -1,6 +1,6 @@
 import { memo, useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { Check, Copy } from 'lucide-react';
-import { citationCopyText, verifiedPages, type AgentId, type ErrorCode, type MessageView, type SourceChip } from '@learn/domain';
+import { citationCopyText, formatClock, verifiedPages, type AgentId, type Cite, type ErrorCode, type ItemType, type MessageView } from '@learn/domain';
 import { t } from '../strings';
 import { IconButton } from '../ui/Button';
 import { cx } from '../ui/cx';
@@ -9,8 +9,10 @@ import { countRender } from '../ui/renderCount';
 import { useCopyFeedback } from '../ui/useCopyFeedback';
 import { useReaderScope } from '../viewers/readerScope';
 import { AnswerText } from './AnswerText';
+import { BubbleFrame } from './BubbleFrame';
 import { CitationChip, type CiteState } from './CitationChip';
-import { answerCheck, unverifiedForm } from './failureCopy';
+import { pageSourceState as sourceState, timeSourceState } from './citeState';
+import { answerCheck, unverifiedForm, type AnswerMaterial } from './failureCopy';
 import { SentScope } from './SentScope';
 import { ToolChipRow } from './ToolChipRow';
 import { TurnFailure } from './TurnFailure';
@@ -21,20 +23,23 @@ import type { LiveTurn } from './useSessionThread';
 const { answer: words } = t.tutor;
 
 /**
- * What a chip needs from the reader of this tab: the document's revision, its page count (0 while not known: knownPageCount), the jump to
- * a page (0-based) that makes the pressed chip (`key`, sending the reader into `revisionId`) the current one, and which chip is ringed as
- * current.
+ * What a chip needs from the reader of this tab: the item's kind, the document's revision, its page count (0 while not known:
+ * knownPageCount) or a video's or audio's length (0 while not known), the jump to a page (0-based) that makes the pressed chip (`key`,
+ * sending the reader into `revisionId`) the current one, the jump to a time (the cue's start; the playback state stays, the transcript
+ * follows — K28, no ring), and which chip is ringed as current.
  */
 export interface CiteTarget {
+  kind: ItemType;
   revisionId: string | null;
   pageCount: number;
+  durationMs: number;
   go(pageIndex: number, key: string, revisionId: string | null): void;
+  goTime(startMs: number, revisionId: string | null): void;
   current: string | null;
 }
 
-/** A stored source's chip: it goes where its anchor's revision is the document open here, else it says that revision is gone. */
-const sourceState = (s: SourceChip, target: CiteTarget, key: string): CiteState =>
-  s.anchorId !== null && s.pageIndex !== null && s.revisionId === target.revisionId ? { kind: 'go', onPress: () => target.go(s.pageIndex!, key, s.revisionId) } : { kind: 'lost' };
+/** What the answer's cites are checked against: the page count of a PDF, the length of a video or an audio. */
+export const materialOf = (target: Pick<CiteTarget, 'kind' | 'pageCount' | 'durationMs'>): AnswerMaterial => (target.kind === 'pdf' ? { kind: 'pdf', pageCount: target.pageCount } : { kind: 'time', durationMs: target.durationMs });
 
 /** The one line of how an answer ended, under it (spec 13 "답 아래"); a failure is its own notice. */
 function endLine(m: MessageView): string | null {
@@ -47,7 +52,8 @@ function endLine(m: MessageView): string | null {
 }
 
 /**
- * The user's turn (design-spec 2.6): on the right in the accent wash, the passage it carried on top (two lines, its page's chip), then
+ * The user's turn (design-spec 2.6): on the right in the accent wash, the passage it carried on top (two lines, its page's chip) or the
+ * video's frame it carried (its picture and its time chip), then
  * the sent-scope line at its right end. `shown`: the words the bubble says when they are not the stored text (a 원문 근거 요청 says
  * which pages to read first, in the user's words; its stored text is the agent's instruction). Memoised, as TutorBubble is.
  */
@@ -57,28 +63,30 @@ export const UserBubble = memo(function UserBubble({ message, answer, itemTitle,
   return (
     <div className="tutor-msg user" data-testid="tutor-question">
       <div className="bubble">
-        {attached !== null && (
+        {attached !== null && attached.frame && <BubbleFrame messageId={message.id} source={attached} target={target} />}
+        {attached !== null && !attached.frame && (
           <div className="tutor-quote">
             <span className="q">{attached.quote ?? ''}</span>
             {attached.pageIndex !== null && (
-              <CitationChip pageIndex={attached.pageIndex} state={sourceState(attached, target, `${message.id}:attached`)} current={target.current === `${message.id}:attached`} />
+              <CitationChip cite={{ kind: 'page', pageIndex: attached.pageIndex }} state={sourceState(attached, target, `${message.id}:attached`)} current={target.current === `${message.id}:attached`} />
             )}
           </div>
         )}
         <p>{shown ?? message.text}</p>
       </div>
-      <SentScope question={message} answer={answer} itemTitle={itemTitle} agent={agent} />
+      <SentScope question={message} answer={answer} itemTitle={itemTitle} agent={agent} kind={target.kind} durationMs={target.durationMs} />
     </div>
   );
 });
 
-/** Copies the answer with its cites as "(42쪽)" and "(출처 없음)" (spec 8.3); the tooltip says 복사했습니다 for 1.5 s. */
-function CopyAnswer({ message }: { message: MessageView }) {
+/** Copies the answer with its cites as "(42쪽)", "(18:20)" and "(출처 없음)" (spec 8.3); the tooltip says 복사했습니다 for 1.5 s. */
+function CopyAnswer({ message, durationMs }: { message: MessageView; durationMs: number }) {
   const { copied, copy } = useCopyFeedback('tutor');
   const verified = useMemo(() => new Set(message.sources.flatMap((s) => (s.pageIndex === null ? [] : [s.pageIndex]))), [message.sources]);
+  const times = useMemo(() => new Set(message.sources.flatMap((s) => (s.atMs !== null && !s.frame ? [s.atMs] : []))), [message.sources]);
   return (
     <>
-      <IconButton icon={copied ? Check : Copy} size="small" label={copied ? words.copied : words.copy} tooltipOpen={copied} onPress={() => copy(citationCopyText(message.text, verified, t.tutor.copy))} testId="tutor-copy" />
+      <IconButton icon={copied ? Check : Copy} size="small" label={copied ? words.copied : words.copy} tooltipOpen={copied} onPress={() => copy(citationCopyText(message.text, { pages: verified, times }, { ...t.tutor.copy, time: (ms) => t.tutor.copy.time(formatClock(ms, durationMs)) }))} testId="tutor-copy" />
       <span className="visually-hidden" role="status">
         {copied ? words.copied : ''}
       </span>
@@ -131,24 +139,33 @@ export const TutorBubble = memo(function TutorBubble({ message, live, mixed, tar
   const verified = live?.verifiedSoFar ?? storedVerified;
   const sources = message.sources;
   const cite = useCallback(
-    (p: number, ordinal: number) => {
+    (c: Cite, ordinal: number) => {
       const key = `${message.id}:${ordinal}`;
+      if (c.kind === 'time') {
+        // While the answer comes no cue is known to have been returned (K29): "확인 중" until it ends, then the stored sources decide.
+        const source = streaming ? undefined : sources.find((s) => s.atMs === c.atMs && !s.frame);
+        const state: CiteState = streaming ? { kind: 'checking' } : source ? timeSourceState(source, target) : { kind: 'none', outside: target.kind === 'pdf' || (target.durationMs > 0 && c.atMs >= target.durationMs) };
+        return <CitationChip cite={c} state={state} durationMs={target.durationMs} />;
+      }
+      const p = c.pageIndex;
       const current = target.current === key;
-      if (streaming) return <CitationChip pageIndex={p} state={verified.has(p) ? { kind: 'go', onPress: () => target.go(p, key, target.revisionId) } : { kind: 'checking' }} current={current} />;
+      if (target.kind !== 'pdf') return <CitationChip cite={c} state={streaming ? { kind: 'checking' } : { kind: 'none', outside: true }} current={current} />;
+      if (streaming) return <CitationChip cite={c} state={verified.has(p) ? { kind: 'go', onPress: () => target.go(p, key, target.revisionId) } : { kind: 'checking' }} current={current} />;
       const source = sources.find((s) => s.pageIndex === p);
-      return <CitationChip pageIndex={p} state={source ? sourceState(source, target, key) : { kind: 'none', outside: target.pageCount > 0 && p >= target.pageCount }} current={current} />;
+      return <CitationChip cite={c} state={source ? sourceState(source, target, key) : { kind: 'none', outside: target.pageCount > 0 && p >= target.pageCount }} current={current} />;
     },
     [message.id, streaming, verified, sources, target],
   );
   const end = endLine(message);
   const by = mixed && message.agent !== null ? t.tutor.agentName(message.agent) : null;
   const failed = !streaming && message.status === 'failed';
-  const check = useMemo(() => (streaming || failed ? null : answerCheck(message, target.pageCount)), [streaming, failed, message, target.pageCount]);
-  const unverified = unverifiedForm(streaming ? 'streaming' : message.status, check, last);
+  const timed = target.kind !== 'pdf';
+  const check = useMemo(() => (streaming || failed ? null : answerCheck(message, materialOf({ kind: target.kind, pageCount: target.pageCount, durationMs: target.durationMs }))), [streaming, failed, message, target.kind, target.durationMs, target.pageCount]);
+  const unverified = unverifiedForm(streaming ? 'streaming' : message.status, check, last, timed);
   const failure = failed ? (refused ?? (message.stopReason === 'interrupted' ? 'INTERRUPTED' : (message.errorCode ?? 'INTERNAL'))) : null;
   return (
     <div className={cx('tutor-msg tutor', streaming && 'is-streaming')} data-testid="tutor-answer" data-status={streaming ? 'streaming' : message.status}>
-      <ToolChipRow tools={live?.tools ?? message.tools} running={live?.running ?? null} />
+      <ToolChipRow tools={live?.tools ?? message.tools} running={live?.running ?? null} durationMs={timed ? target.durationMs : null} />
       {text !== '' && (
         <div className="body" data-testid="tutor-answer-text">
           <AnswerText text={text} streaming={streaming} cite={cite} end={failed ? <span className="tutor-cut" aria-hidden="true">{words.cutMark}</span> : undefined} />
@@ -160,7 +177,7 @@ export const TutorBubble = memo(function TutorBubble({ message, live, mixed, tar
         !streaming &&
         (text !== '' || end !== null || by !== null) && (
           <div className="tutor-foot-row">
-            {text !== '' && <CopyAnswer message={message} />}
+            {text !== '' && <CopyAnswer message={message} durationMs={target.durationMs} />}
             {end !== null && (
               <span className="t-footnote c-secondary tutor-ended" data-testid="tutor-ended">
                 {end}
@@ -171,7 +188,7 @@ export const TutorBubble = memo(function TutorBubble({ message, live, mixed, tar
         )
       )}
       {unverified !== 'none' && check !== null && (
-        <UnverifiedNotice count={check.unverified.length} form={unverified} onReground={() => void regroundAnswer(scope, message.id)} />
+        <UnverifiedNotice count={check.unverified.length} form={unverified} durationMs={timed ? target.durationMs : null} onReground={() => void regroundAnswer(scope, message.id)} />
       )}
     </div>
   );

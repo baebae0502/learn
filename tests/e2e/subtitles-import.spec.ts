@@ -84,3 +84,28 @@ test('the subtitles of a video that did not come in are reported as such', async
     await app.close();
   }
 });
+
+test('an audio file and its subtitle come in together, and the subtitle of an audio file that did not come in is reported as audio-failed', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+  try {
+    expect(await enqueue(app, [fixture('lecture-60s.mp3'), fixture('lecture-60s.ko.srt')])).toBe(1);
+    const first = await runEnds(app, 1);
+    expect(first).toMatchObject({ imported: 1, requested: 1, failed: [], subtitles: { attached: 1, failed: [] } });
+    const items = await itemIds(page);
+    expect(items).toHaveLength(1);
+    expect(await tracksOf(page, items[0]!.id)).toEqual([{ language: 'ko', name: 'lecture-60s.ko.srt' }]);
+
+    const dir = testInfo.outputPath('src');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'empty.mp3'), '');
+    fs.copyFileSync(fixture('notes.ko.srt'), path.join(dir, 'empty.srt'));
+    await enqueue(app, [path.join(dir, 'empty.mp3'), path.join(dir, 'empty.srt')]);
+    const second = await runEnds(app, 2);
+    expect(second.imported).toBe(0);
+    expect(second.failed.map((f) => f.name)).toEqual(['empty.mp3']);
+    expect(second.subtitles).toEqual({ attached: 0, failed: [{ name: 'empty.srt', reason: 'audio-failed' }] });
+    expect(await itemIds(page)).toHaveLength(1);
+  } finally {
+    await app.close();
+  }
+});

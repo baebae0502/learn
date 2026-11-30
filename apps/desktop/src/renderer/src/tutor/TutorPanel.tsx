@@ -3,6 +3,7 @@ import { TUTOR_LIMITS } from '@learn/domain';
 import { api, unwrap } from '../api';
 import { useItem, useItemDetail } from '../data/queries';
 import { usePanelFocusRequest } from '../shell/panelFocus';
+import { useTracks } from '../viewers/video/useSubtitles';
 import { ensureOutline } from '../viewers/pdf/outlineCache';
 import { useReader } from '../viewers/pdf/readerStore';
 import { useReaderScope } from '../viewers/readerScope';
@@ -15,7 +16,8 @@ import { BeforeNotice, Conversation } from './Conversation';
 import { EmptySession } from './EmptySession';
 import { failureCopy } from './failureCopy';
 import { FakeBand } from './FakeBand';
-import { NoTextNotice, noTextKind } from './NoTextNotice';
+import { useItemKind } from './material';
+import { NoSubtitlesNotice, NoTextNotice, noTextKind } from './NoTextNotice';
 import { useTutorTab } from './tutorStore';
 import { TutorOff } from './TutorOff';
 import { useTutorRun } from './tutorRun';
@@ -80,7 +82,7 @@ function FailureAlert() {
 
 /**
  * The tab's session: a new empty one (the item's title over what to do) or the conversation, and the composer under it. Over both, one
- * line when the PDF's body text cannot be read (asking is not held back). A question that failed before its answer in a new session
+ * line when the PDF's body text cannot be read or a video or an audio has no subtitles (asking is not held back). A question that failed before its answer in a new session
  * stands as its notice over the empty session it left.
  */
 function TabSession({ visible }: { visible: boolean }) {
@@ -88,13 +90,20 @@ function TabSession({ visible }: { visible: boolean }) {
   const conversationId = useTutorTab((s) => s.conversationId);
   const notice = useTutorTab((s) => s.notice);
   const title = useItem(scope.id).data?.title ?? '';
-  const noText = noTextKind(useItemDetail(scope.id).data?.text);
+  const kind = useItemKind();
+  const timed = kind === 'video' || kind === 'audio';
+  // The tracks read says whether the line stands (subtitles:changed reads them again); until it is read the panel says nothing of them.
+  const tracks = useTracks(timed ? scope.id : null);
+  const noSubtitles = timed && tracks !== undefined && tracks.length === 0;
+  const bodyText = noTextKind(useItemDetail(scope.id).data?.text);
+  const noText = timed ? null : bodyText;
   useEscStops(useAnswerComing(conversationId) !== null);
   return (
     <div className="tutor-session" data-testid="tutor-session">
       {noText !== null && <NoTextNotice kind={noText} />}
+      {noSubtitles && <NoSubtitlesNotice />}
       {conversationId === null ? (
-        <EmptySession title={title} noText={noText} notice={notice === null ? null : <BeforeNotice notice={notice} />} />
+        <EmptySession title={title} kind={kind} subtitles={!noSubtitles} noText={noText} notice={notice === null ? null : <BeforeNotice notice={notice} />} />
       ) : (
         <Conversation key={conversationId} conversationId={conversationId} visible={visible} />
       )}

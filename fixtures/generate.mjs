@@ -397,6 +397,10 @@ if (need('sample-h264-aac.mp4')) {
 if (need('photo-4032.jpg')) {
   ffmpeg(['-f', 'lavfi', '-i', 'testsrc2=size=4032x3024', '-frames:v', '1', '-q:v', '3', path.join(out, 'photo-4032.jpg')]);
 }
+// A still frame of the size the player draws at the app's default window (1280 × 720): the live test's image block for the tutor.
+if (need('frame-1280x720.jpg')) {
+  ffmpeg(['-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=1', '-frames:v', '1', '-q:v', '3', path.join(out, 'frame-1280x720.jpg')]);
+}
 if (need('sample-mpeg4part2.mp4')) {
   ffmpeg(['-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30', '-t', '3', '-c:v', 'mpeg4', path.join(out, 'sample-mpeg4part2.mp4')]);
 }
@@ -415,7 +419,22 @@ if (need('lecture-60s.mp4')) {
     path.join(out, 'lecture-60s.mp4'),
   ]);
 }
-for (const name of ['lecture-60s.ko.srt', 'lecture-60s.en.vtt', 'broken.srt', 'notes.ko.srt', 'cp949.srt']) {
+// ---- audio: a sine tone per format; a missing encoder stops the run, so no format goes untested by a skipped file ----
+const SINE = (rate, seconds) => ['-f', 'lavfi', '-i', `sine=frequency=440:sample_rate=${rate}`, '-t', String(seconds)];
+const audio = (file, encoder, rate, seconds, rest) => {
+  if (!need(file)) return;
+  if (!has(encoder)) throw new Error(`${encoder} encoder not available — needed for ${file}`);
+  ffmpeg([...SINE(rate, seconds), '-c:a', encoder, ...rest, path.join(out, file)]);
+};
+audio('lecture-60s.mp3', 'libmp3lame', 44100, 60, ['-b:a', '128k', '-id3v2_version', '3', '-metadata', 'title=Lecture-60s']);
+audio('lecture-60s.m4a', 'aac', 48000, 60, ['-b:a', '64k', '-f', 'ipod']);
+audio('tone-5s.wav', 'pcm_s16le', 48000, 5, []);
+audio('tone-5s-opus.ogg', 'libopus', 48000, 5, ['-b:a', '64k', '-f', 'ogg']);
+audio('tone-5s-vorbis.ogg', 'libvorbis', 48000, 5, ['-f', 'ogg']);
+audio('tone-5s.flac', 'flac', 48000, 5, []);
+audio('tone-5s.aac', 'aac', 48000, 5, ['-b:a', '64k', '-f', 'adts']);
+audio('tone-5s-audio-only.mp4', 'aac', 48000, 5, ['-b:a', '64k', '-f', 'mp4', '-movflags', '+faststart']);
+for (const name of ['lecture-60s.ko.srt', 'lecture-60s.en.vtt', 'broken.srt', 'notes.ko.srt', 'cp949.srt', 'injection.srt']) {
   if (need(name)) fs.copyFileSync(path.join(here, 'static', 'subtitles', name), path.join(out, name));
 }
 const koSrt = () => fs.readFileSync(path.join(here, 'static', 'subtitles', 'lecture-60s.ko.srt'));

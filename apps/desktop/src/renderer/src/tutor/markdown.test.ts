@@ -8,7 +8,7 @@ describe('the answer\'s small Markdown', () => {
   it('keeps to the subset: a heading is a bold paragraph, cite tokens are chips, code keeps its tokens as text', () => {
     expect(parseAnswer('# 제목\n어텐션은 **중요** _하다_ `x` [[p42]].\n\n```\n[[p1]] <b>\n```')).toEqual([
       p({ kind: 'strong', children: [text('제목')] }),
-      p(text('어텐션은 '), { kind: 'strong', children: [text('중요')] }, text(' '), { kind: 'em', children: [text('하다')] }, text(' '), { kind: 'code', text: 'x' }, text(' '), { kind: 'cite', pageIndex: 41 }, text('.')),
+      p(text('어텐션은 '), { kind: 'strong', children: [text('중요')] }, text(' '), { kind: 'em', children: [text('하다')] }, text(' '), { kind: 'code', text: 'x' }, text(' '), { kind: 'cite', cite: { kind: 'page', pageIndex: 41 } }, text('.')),
       { kind: 'code', text: '[[p1]] <b>' },
     ]);
   });
@@ -45,7 +45,7 @@ describe('the answer\'s small Markdown', () => {
   });
   it('a marker without its closing one is text, and emphasis may hold a cite', () => {
     expect(parseAnswer('**열린 채 `코드')).toEqual([p(text('**열린 채 `코드'))]);
-    expect(parseAnswer('**근거 [[p3]]**')).toEqual([p({ kind: 'strong', children: [text('근거 '), { kind: 'cite', pageIndex: 2 }] })]);
+    expect(parseAnswer('**근거 [[p3]]**')).toEqual([p({ kind: 'strong', children: [text('근거 '), { kind: 'cite', cite: { kind: 'page', pageIndex: 2 } }] })]);
   });
   it('a fence keeps its lines, drops its language name, and runs to the end while it is open', () => {
     expect(parseAnswer('```ts\nconst a = 1;\n\nconst b = 2;\n```')).toEqual([{ kind: 'code', text: 'const a = 1;\n\nconst b = 2;' }]);
@@ -91,11 +91,25 @@ describe('the answer\'s small Markdown', () => {
     for (const cut of ['…라고 설명합니다 [[', '…라고 설명합니다 [[p', '…라고 설명합니다 [[p2', '…라고 설명합니다 [[p2]', '…라고 설명합니다 [']) {
       expect(parseAnswer(streamingText(cut)), cut).toEqual([p(text('…라고 설명합니다'))]);
     }
-    expect(parseAnswer(streamingText('…라고 설명합니다 [[p2]]'))).toEqual([p(text('…라고 설명합니다 '), { kind: 'cite', pageIndex: 1 })]);
+    expect(parseAnswer(streamingText('…라고 설명합니다 [[p2]]'))).toEqual([p(text('…라고 설명합니다 '), { kind: 'cite', cite: { kind: 'page', pageIndex: 1 } })]);
     // Only at the end: a token that closed, or "[" text earlier in the answer, is drawn as it was.
     expect(streamingText('[1] 참고 [[p2]] 그리고')).toBe('[1] 참고 [[p2]] 그리고');
     // Not a cite token at all: drawn at once.
     expect(streamingText('배열 a[0')).toBe('배열 a[0');
     expect(streamingText('[[x')).toBe('[[x');
+  });
+  it('a time token is a cite with its milliseconds: m:ss, h:mm:ss, minutes to three digits; a day or more, a bad second and a hole are text', () => {
+    expect(parseAnswer('a [[t18:20]] b')).toEqual([p(text('a '), { kind: 'cite', cite: { kind: 'time', atMs: 1_100_000 } }, text(' b'))]);
+    expect(parseAnswer('[[t1:02:03]]')).toEqual([p({ kind: 'cite', cite: { kind: 'time', atMs: 3_723_000 } })]);
+    expect(parseAnswer('[[t62:03]]')).toEqual([p({ kind: 'cite', cite: { kind: 'time', atMs: 3_723_000 } })]);
+    // 13 characters: past 9:59:59 the token is longer than a page's, and still a chip.
+    expect(parseAnswer('[[t10:00:00]]')).toEqual([p({ kind: 'cite', cite: { kind: 'time', atMs: 36_000_000 } })]);
+    expect(parseAnswer('[[t23:59:59]]')).toEqual([p({ kind: 'cite', cite: { kind: 'time', atMs: 86_399_000 } })]);
+    for (const raw of ['[[t24:00:00]]', '[[t18:60]]', '[[t18]]', '[[t:20]]']) expect(parseAnswer(raw), raw).toEqual([p(text(raw))]);
+  });
+  it('while an answer streams, an open time token is held back too', () => {
+    for (const cut of ['b [[t', 'b [[t1', 'b [[t1:0', 'b [[t18:20', 'b [[t18:20]', 'b [[t1:02:0']) expect(parseAnswer(streamingText(cut)), cut).toEqual([p(text('b'))]);
+    expect(streamingText('b [[t18:20]]')).toBe('b [[t18:20]]');
+    expect(streamingText('b [[tx')).toBe('b [[tx');
   });
 });

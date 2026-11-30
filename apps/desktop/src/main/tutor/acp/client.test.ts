@@ -149,6 +149,15 @@ describe('createAcpClient', () => {
     expect(h.sent('session/load')).toEqual([{ sessionId: 's1', cwd: '/w/c1', mcpServers: [] }]);
   });
 
+  it('sends a still frame as a JPEG image block beside the text, and refuses another image type before it is written', async () => {
+    const h = setup();
+    const blocks = [{ type: 'text' as const, text: 'q' }, { type: 'image' as const, mimeType: 'image/jpeg' as const, data: 'AA==' }];
+    await h.client.prompt('s1', blocks, () => {});
+    expect(h.sent('session/prompt')).toEqual([{ sessionId: 's1', prompt: blocks }]);
+    await expect(h.client.prompt('s1', [{ type: 'image', mimeType: 'image/png', data: 'AA==' } as never], () => {})).rejects.toThrow();
+    expect(h.sent('session/prompt')).toHaveLength(1);
+  });
+
   it('text chunks come joined in order as text; thoughts and plans come only as activity', async () => {
     const h = setup();
     h.script['session/prompt'] = () => {

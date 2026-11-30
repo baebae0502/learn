@@ -4,7 +4,7 @@ import type { ErrorCode } from './errors';
 import type { ItemMetadata } from './metadata';
 import type { TagColorId } from './tag-colors';
 
-export type ItemType = 'pdf' | 'video' | 'image';
+export type ItemType = 'pdf' | 'video' | 'audio' | 'image';
 export type StorageMode = 'managed' | 'linked';
 export type Availability = 'available' | 'missing';
 
@@ -218,8 +218,11 @@ export interface LibraryCheck {
   staging: { count: number; bytes: number };
   /** Files under assets/ that no asset row holds, as `assets/<xx>/<name>` keys in order. */
   unreferenced: { keys: string[]; bytes: number };
-  /** Live items whose managed copy is gone. */
-  missingManaged: { itemIds: string[] };
+  /**
+   * Live items whose managed copy is gone (an item once per lost copy), and each lost copy with the item it is reported under: a
+   * video's subtitle copy is reported with the video, and its fix restores that copy, not the video's.
+   */
+  missingManaged: { itemIds: string[]; copies: Array<{ itemId: string; assetId: string }> };
   /** Live items whose linked original was not found: shown, never a reason to open the sheet by itself (spec 7.1). */
   missingLinked: { itemIds: string[] };
   /** Damaged copies the importer set aside in staging/ (`corrupt-<sha256>-<id>`), by name. The app never removes them. */
@@ -255,6 +258,7 @@ export const assetUrl = (assetId: string): string => `${APP_ORIGIN}/asset/${enco
  */
 export const IMAGE_FORMATS = 'PNG\u00a0·\u00a0JPEG\u00a0·\u00a0WebP\u00a0·\u00a0GIF\u00a0·\u00a0AVIF';
 export const VIDEO_FORMATS = 'MP4\u00a0·\u00a0MOV\u00a0·\u00a0WebM';
+export const AUDIO_FORMATS = 'MP3\u00a0·\u00a0M4A\u00a0·\u00a0AAC\u00a0·\u00a0WAV\u00a0·\u00a0OGG\u00a0·\u00a0FLAC';
 
 /**
  * A copy another app saved beside an item's read-only copy (M6 spec 6): `<제목> (수정본 YYYY-MM-DD HHmm).<확장자>` in

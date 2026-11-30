@@ -86,6 +86,16 @@ describe('anchors (spec 08 examples)', () => {
     expect(sourceAnchor.safeParse({ kind: 'video', revisionId, startMs: 10, endMs: 5 }).success).toBe(false);
     expect(sourceAnchor.safeParse({ kind: 'video', revisionId, startMs: 0, endMs: 5, rect: [0.8, 0, 0.4, 0.1] }).success).toBe(false);
   });
+  it('accepts an audio anchor: a span of a recording, with no frame or region, and refuses an inverted one', () => {
+    const audio = { kind: 'audio', revisionId, startMs: 1000, endMs: 4000 };
+    const r = sourceAnchor.safeParse(audio);
+    expect(r.success).toBe(true);
+    expect(r.data).toEqual(audio);
+    expect(sourceAnchor.safeParse({ ...audio, startMs: 5, endMs: 5 }).success).toBe(true);
+    expect(sourceAnchor.safeParse({ ...audio, frame: { atMs: 1000, width: 10, height: 10 } }).success).toBe(false);
+    expect(sourceAnchor.safeParse({ ...audio, rect: [0, 0, 1, 1] }).success).toBe(false);
+    expect(sourceAnchor.safeParse({ ...audio, startMs: 10, endMs: 5 }).success).toBe(false);
+  });
   it('accepts an image anchor: a region inside the unrotated image, decimal drift within 1e-9', () => {
     for (const rect of [[0, 0, 1, 1], [0.25, 0.5, 0.75, 0.5], [0.1 + 0.2, 0, 0.7, 1]]) {
       expect(sourceAnchor.safeParse({ kind: 'image', revisionId, precision: 'region', rect }).success, String(rect)).toBe(true);

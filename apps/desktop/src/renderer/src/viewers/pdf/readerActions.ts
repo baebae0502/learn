@@ -9,6 +9,16 @@ import { useFind } from './findStore';
 import { focusPageField } from './pageField';
 import type { ImageZoom } from '../image/imageFit';
 import { useReader, type ZoomValue } from './readerStore';
+import { useVideo } from '../video/videoStore';
+import { videoNavNow } from '../video/useVideoNav';
+
+/** A folded sidebar opens (the same fold ⌃⌘S undoes); the focus it held is carried across. */
+function unfoldSidebar(): void {
+  const { sidebar, setSidebar } = useShell.getState();
+  if (!sidebarHidden(sidebar, innerWidth)) return;
+  keepFocusAcross(false);
+  setSidebar(toggledSidebar(sidebar, innerWidth));
+}
 
 /** The PDF's fit names as the picture's: a whole page is the whole picture, the page's width the picture's; a picture has no automatic fit. */
 const imageZoomOf = (zoom: ZoomValue): ImageZoom | null => (zoom === 'page-fit' ? 'fit' : zoom === 'page-width' ? 'width' : zoom === 'auto' ? null : zoom);
@@ -47,6 +57,15 @@ export const readerActions: Pick<CommandEnv, 'zoom' | 'setZoom' | 'rotate' | 'se
     else handle?.historyForward();
   },
   openFind: () => {
+    // A video's find is its transcript's search field, in the sidebar: it opens if folded, and the field takes the focus (J8).
+    const video = useVideo.getState();
+    if (video.handle) {
+      unfoldSidebar();
+      // The sessions list shows the transcript first; the pane it mounts finds the request waiting.
+      if (videoNavNow() !== 'transcript') saveSetting('video.nav', 'transcript');
+      video.patch({ transcriptFocus: true });
+      return;
+    }
     if (useReader.getState().handle) useFind.getState().openBar();
   },
   findAgain: (previous) => {
@@ -66,11 +85,10 @@ export const readerActions: Pick<CommandEnv, 'zoom' | 'setZoom' | 'rotate' | 'se
     if (query !== '') dispatchFind(bus, query, '');
   },
   showReaderNav: (kind) => {
-    saveSetting('reader.nav', kind);
-    // The list is for looking at: a folded sidebar opens (the same fold ⌃⌘S undoes).
-    const { sidebar, setSidebar } = useShell.getState();
-    if (!sidebarHidden(sidebar, innerWidth)) return;
-    keepFocusAcross(false);
-    setSidebar(toggledSidebar(sidebar, innerWidth));
+    // A video's or an audio's sidebar has its own two lists: 목차 is its transcript.
+    if (useVideo.getState().handle) saveSetting('video.nav', kind === 'sessions' ? 'sessions' : 'transcript');
+    else saveSetting('reader.nav', kind);
+    // The list is for looking at: a folded sidebar opens.
+    unfoldSidebar();
   },
 };

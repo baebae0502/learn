@@ -10,6 +10,7 @@ import { Icon } from '../ui/Icon';
 import { currentPlatform } from '../ui/platform';
 import { ImagePreview } from './ImagePreview';
 import { itemIcon } from '../library/itemIcon';
+import type { FileFacts } from './fileFacts';
 import { useFileFacts } from './useFileFacts';
 import { RestoreButton, TrashNote } from './TrashInfo';
 
@@ -20,9 +21,10 @@ import { RestoreButton, TrashNote } from './TrashInfo';
  * with 열기; Finder에서 보기 stays in place, disabled with the reason. While the item is being edited 열기 is secondary.
  * A trashed item (the trash view, read-only): 복원 is the head's one action, the trash line under it.
  */
-export function InfoHead({ item, probe = true, preview = true, trashedAt, inReader = false }: { item: LibraryItem; probe?: boolean; preview?: boolean; trashedAt?: string; inReader?: boolean }) {
+export function InfoHead({ item, probe = true, facts: given, preview = true, trashedAt, inReader = false }: { item: LibraryItem; probe?: boolean; /** The panel's one read of the file, when its 정보 section shows the length too (one probe, not two). */ facts?: FileFacts; preview?: boolean; trashedAt?: string; inReader?: boolean }) {
   const { env, run, isEnabled } = useCommands();
-  const facts = useFileFacts(item, probe);
+  const own = useFileFacts(item, probe && given === undefined);
+  const facts = given ?? own;
   const platform = currentPlatform();
   const target = { itemIds: [item.id] };
   const label = (id: CommandId) => commandLabel(commandById(id), platform);
@@ -35,7 +37,7 @@ export function InfoHead({ item, probe = true, preview = true, trashedAt, inRead
       ? [t.library.type.pdf, facts.pages === undefined ? '' : t.inspector.pages(facts.pages)]
       : item.type === 'image'
         ? [t.inspector.imageKind(item.imageSize?.width, item.imageSize?.height)]
-        : [t.library.type.video, facts.durationMs === undefined ? '' : formatDuration(facts.durationMs)];
+        : [item.type === 'audio' ? t.library.type.audio : t.library.type.video, facts.durationMs === undefined ? '' : formatDuration(facts.durationMs)];
   const byline = [item.creators.join(', '), item.year === null ? '' : String(item.year)].filter(Boolean).join(' · ');
   return (
     <header className="item-head" data-testid="inspector-head">

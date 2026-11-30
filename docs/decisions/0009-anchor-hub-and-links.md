@@ -36,7 +36,7 @@ kind별 타입 유니언이 정본이고, 좌표는 ADR-0002 그대로다. 그 �
   | kind | 계열 | 위치 | 처음 쓰는 곳 |
   |---|---|---|---|
   | `image` | 쪽 | 쪽 계열의 영역 좌표. 필드는 M7에서 정한다 | M7 |
-  | `audio` | 시간 | 시간 계열의 구간. 필드는 M8에서 정한다 | M8 |
+  | `audio` | 시간 | 시간 계열의 구간 `startMs`/`endMs`(그림이 없으므로 `frame`·`rect` 없음 — M8b에서 정했다, 아래 "M8b 결과") | M8b |
   | `markdown` | 재배치 | 재배치 계열의 텍스트 위치 + quote | M11(README), M12 |
   | `link` | 링크 | 링크 항목 안의 위치(영상 링크 + 시간, 합의 4b)와 웹 인용(ADR-0010 3절). 필드는 M13에서 정한다 | M13 |
   | `code` | 코드 | `{commit, path, lineStart, lineEnd}` + quote. `precision`은 `item`(저장소) 또는 `span`(파일·줄 범위) | M11 |
@@ -169,3 +169,28 @@ ADR-0002는 그대로 유효하다: 불변 revision 귀속, `schema_version`, `o
 | 인용 이력 | `message_sources.anchor_id`는 `SET NULL`이고 `label`·`quote_snapshot`이 남는다. 앵커 삭제를 막지 않는다 |
 | 재앵커(M9 이후) | `page` 앵커는 쪽 번호로만 옮긴다. 글 증거가 없으므로 인용문 일치는 쓰지 않는다 |
 
+
+## M8a 결과 (2026-11)
+
+M8a는 앵커를 만들지 않았다. 영상 자막은 새 데이터 객체이므로 이 ADR의 규칙(새 데이터 객체는 모두 앵커로 주소를 가질 수 있다)을 어떻게 지키는지만 적는다.
+
+| 항목 | 결정 |
+|---|---|
+| 큐의 주소 | 큐는 그 영상 **판본**의 `video` 앵커 `{ kind: 'video', revisionId, startMs, endMs }`로 가리킬 수 있다(ADR-0002 좌표 그대로). 큐 글의 근거(quote의 출처)는 **자막 자산의 판본**이다 — 영상 판본이 바뀌어도 자막 파일은 그대로이고, 자막이 바뀌면 새 sha이므로 새 큐 표다(`cue_texts`의 열쇠는 파일 내용, ADR-0003 "스키마 v6") |
+| 만드는 곳 | 없다. `anchors` 행도 `anchor_id`를 가리키는 표도 M8a가 더하지 않았다. 대본 칸·시간 행은 `startMs`를 직접 쓰는 화면 동작(`PendingJump`)이고 앵커가 아니다 |
+| M8b | 시간 인용 칩과 `read_transcript`가 이 길을 쓴다: 튜터가 읽은 큐 범위(`cue_texts_time`)를 `video` 앵커로 만들어 `message_sources`가 가리키게 한다. `audio` 앵커 필드(`startMs`/`endMs`)는 오디오 자료(`items.type` CHECK를 다시 만드는 마이그레이션)와 함께 M8b에서 더한다 |
+| M9 | 시간 메모와 정지 프레임 필기가 같은 `video` 앵커(`frame`·`rect` 선택 필드)를 쓴다. M8a의 대본 칸은 M9의 "시간 메모" 칸 자리를 세그먼트로 남겨 두지 않았다 — 칸 머리는 "대본" 한 줄이다 |
+
+## M8b 결과 (2026-11)
+
+M8b는 앵커를 처음으로 시간 계열에서 만든다 — 튜터의 시간 인용 칩과 붙인 화면이다. 이 ADR의 규칙(새 데이터 객체는 모두 앵커로 주소를 가질 수 있다)을 이렇게 지킨다.
+
+| 항목 | 결정 |
+|---|---|
+| `audio` 앵커 | `{ kind: 'audio', revisionId, startMs, endMs }`(`.strict()`, `precision: 'span'`). `anchors.kind`의 CHECK에 `'audio'`를 더했다(ADR-0003 "스키마 v7"). `ANCHOR_SCHEMA_VERSION`은 2 그대로 |
+| 시간 앵커 찾기-또는-만들기 | `timeAnchorIn(db, kind: 'video' \| 'audio', revisionId, startMs, endMs)` — 같은 판본 · 종류 · 구간이고 `frame`이 없는 행을 찾고 없으면 만든다(main이 유일한 쓰기, `pageAnchorIn`과 같은 규칙). 종류는 렌더러가 보내지 않고 저장소가 같은 트랜잭션에서 `items.type`으로 읽는다 |
+| 시간 인용이 가리키는 것 | 확인된 시간 인용은 그 시각을 품은 큐의 시간 앵커다(`message_sources(cited, at_ms = 인용한 초 × 1000, anchor_id, label = formatClock(…))`). 큐 글의 근거는 **자막 자산의 판본**이고 앵커의 판본은 자료의 것이다. 세션을 연 위치(`conversation_context.opened_from`)는 재생 위치의 시간 앵커 `startMs = endMs = timeMs`다 — 답 전 실패로 세션까지 지울 때 다른 데서 쓰지 않는 `span` 앵커는 `sweepAnchors`가 함께 치운다 |
+| 붙인 화면이 가리키는 것 | `video` 앵커 `{ startMs = endMs = atMs, frame: { atMs, width, height } }`(ADR-0002). `message_sources(attached, at_ms = atMs)`가 이 앵커를 가리키고 `frame`이 없는 시간 앵커와 섞이지 않는다 |
+| 그림은 앵커가 아니라 메시지의 것 | 그림 바이트는 앵커에 두지 않고 `message_images(message_id, ordinal, …)`에 둔다(ADR-0003). 앵커는 "어디의 화면인가"를, 그림은 "그 질문에 실제로 간 것"을 말한다 — 같은 시각의 화면을 다시 붙여도 그림은 질문마다 따로이고, 세션을 지우면 그림이 함께 지워지며 앵커는 다른 데서 쓰이지 않을 때만 지워진다 |
+| 대본 읽기 | 판본 + 큐 번호 범위 + 자막 sha(`tool_reads`). 필요할 때 시간 앵커로 가리킬 수 있다 — 지금은 화면에 앵커로 보이지 않는다 |
+| T1b | `[[<자료 키>:p42]]`의 키 문법이 `t숫자`를 받으면 시간 표기 `[[t18:20]]`과 섞인다 — T1b가 키 문법을 정할 때 M8b 명세 8.1을 본다([`next-session.md`](../next-session.md) "M8b에서 나온 입력") |

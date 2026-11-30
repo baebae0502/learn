@@ -1,8 +1,9 @@
-import { useEffect, useRef, type KeyboardEvent } from 'react';
-import { ArrowUp, CircleStop } from 'lucide-react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { ArrowUp, CircleAlert, CircleStop, ImagePlus } from 'lucide-react';
 import { Button as AriaButton } from 'react-aria-components';
 import { TUTOR_LIMITS } from '@learn/domain';
 import { api } from '../api';
+import { useCommands } from '../commands/CommandProvider';
 import { t } from '../strings';
 import { Button, SoftDisabled } from '../ui/Button';
 import { cx } from '../ui/cx';
@@ -14,13 +15,15 @@ import { Tooltip } from '../ui/Tooltip';
 import { useReaderScope } from '../viewers/readerScope';
 import { AgentMenu } from './AgentMenu';
 import { AttachedChip, useAttachSelection } from './AttachedChip';
-import { composerKey } from './composerKeys';
+import { composerKey, frameOffReason } from './composerKeys';
+import { FrameChip } from './FrameChip';
+import { useItemKind } from './material';
 import { draftKey, useTutorTab } from './tutorStore';
 import { useAgents } from './useAgents';
 import { useQuestionOnTheWay, useSend } from './useSend';
 import { useAnswerComing } from './useSessionThread';
 
-const { composer: words, agents } = t.tutor;
+const { composer: words, agents, frame: frameWords } = t.tutor;
 
 /**
  * 보내기 and 중지 are one button, one stop of the Tab order (spec 8.11): it changes its face and its press when an answer starts or ends,
@@ -45,6 +48,33 @@ function SendStopButton({ streaming, onSend, onStop, reason }: { streaming: bool
             {streaming && words.stop}
           </AriaButton>
         </SoftDisabled>
+      </Tooltip>
+      {disabled.description}
+    </>
+  );
+}
+
+/**
+ * 지금 화면 붙이기, the first button of the foot (spec 9.1; approved mockup .attach-frame): an icon button named 지금 화면 붙이기 whose tooltip
+ * adds ⇧⌘A. While the video opens or an answer comes it is off with its reason after the name (still focusable), which its description
+ * reads in full. It runs the registry's command, so the button and the menu are one path.
+ */
+function AttachFrameButton({ reason }: { reason: string | null }) {
+  const { run } = useCommands();
+  const off = reason !== null;
+  const disabled = useDisabledReason(off, off ? frameWords.off(reason) : undefined);
+  return (
+    <>
+      <Tooltip label={frameWords.button} accelerator="Shift+CmdOrCtrl+A" reason={off ? reason : undefined} placement="top">
+        <AriaButton
+          {...withoutPresses({ onPress: () => run('tutor.attachFrame') }, disabled.soft)}
+          {...disabled.controlProps}
+          aria-label={frameWords.button}
+          className="icon-btn"
+          data-testid="attach-frame"
+        >
+          <Icon icon={ImagePlus} size="md" />
+        </AriaButton>
       </Tooltip>
       {disabled.description}
     </>
@@ -79,6 +109,20 @@ export function Composer({ visible }: { visible: boolean }) {
   useAttachSelection(visible);
   const attached = useTutorTab((s) => s.attached);
   const setAttached = useTutorTab((s) => s.setAttached);
+  const video = useItemKind() === 'video';
+  const frame = useTutorTab((s) => s.frame);
+  const setFrame = useTutorTab((s) => s.setFrame);
+  const frameFailed = useTutorTab((s) => s.frameFailed);
+  const failedSeen = useRef(frameFailed);
+  const [failedLine, setFailedLine] = useState(false);
+  // A capture that failed says so for 3 s, a newer failure starting the time again.
+  useEffect(() => {
+    if (failedSeen.current === frameFailed) return;
+    failedSeen.current = frameFailed;
+    setFailedLine(true);
+    const id = setTimeout(() => setFailedLine(false), 3000);
+    return () => clearTimeout(id);
+  }, [frameFailed]);
   // A question given back (its answer failed before it began): the focus comes to it, the caret at its end, where ↩ sends it again.
   const focusAsked = useTutorTab((s) => s.composerFocus);
   const focusSeen = useRef(focusAsked);
@@ -95,6 +139,9 @@ export function Composer({ visible }: { visible: boolean }) {
   const held = waiting !== null;
   const readOnly = streaming || held || onTheWay;
   const reason = opening ? words.sendOpening : held ? words.sendWaiting : checking ? agents.searchingTip : disabledReason === 'empty' ? words.sendEmpty : null;
+  // 지금 화면 붙이기 waits for the video, and for any answer, question on its way or question waiting for another session (the chip is part of that question).
+  const frameOff = frameOffReason({ opening, streaming, onTheWay, held });
+  const frameReason = frameOff === 'opening' ? frameWords.opening : frameOff === 'receiving' ? frameWords.receiving : null;
   const placeholder = streaming ? words.receiving : opening ? words.opening : words.placeholder;
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -114,6 +161,10 @@ export function Composer({ visible }: { visible: boolean }) {
       el.focus();
       el.setSelectionRange(el.value.length, el.value.length);
     }
+  };
+  const detachFrame = () => {
+    setFrame(null);
+    input.current?.focus();
   };
   const detach = () => {
     setAttached(null);
@@ -138,8 +189,15 @@ export function Composer({ visible }: { visible: boolean }) {
           </Button>
         </div>
       )}
+      {failedLine && (
+        <div className="tutor-frame-fail" role="status" data-testid="frame-failed">
+          <Icon icon={CircleAlert} size="sm" />
+          <span>{frameWords.failed}</span>
+        </div>
+      )}
       <div className={cx('tutor-composer', opening && 'is-disabled', held && 'is-readonly')} data-testid="tutor-composer">
         {attached !== null && <AttachedChip attached={attached} held={held || onTheWay} onRemove={detach} />}
+        {video && frame !== null && <FrameChip frame={frame} held={held || onTheWay} onRemove={detachFrame} />}
         <textarea
           ref={input}
           className="tutor-input"
@@ -157,6 +215,7 @@ export function Composer({ visible }: { visible: boolean }) {
           data-testid="tutor-input"
         />
         <div className="foot">
+          {video && <AttachFrameButton reason={frameReason} />}
           <AgentMenu visible={visible} disabled={opening} />
           <span className="spacer" />
           {streaming ? (

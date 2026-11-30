@@ -25,3 +25,13 @@ export function NoTextNotice({ kind }: { kind: NoTextKind }) {
     </div>
   );
 }
+
+/** The same line for a video or an audio without subtitles (spec 10.1, 14): the tutor cannot read a transcript, and asking is not held back. */
+export function NoSubtitlesNotice() {
+  return (
+    <div className="tutor-line" role="status" data-testid="tutor-no-subtitles">
+      <Icon icon={Info} size="sm" />
+      <span className="l-text">{t.tutor.noSubtitles}</span>
+    </div>
+  );
+}

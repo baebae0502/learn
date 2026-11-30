@@ -2,9 +2,10 @@
 // speed and volume, and the unplayable state. lecture-60s.mp4 is 60 s at 30 fps (pnpm fixtures).
 import path from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { FIXTURES, importPaths, launch, mainWindow, openItem, settled, videoReady, videoState } from './helpers';
+import { FIXTURES, importPaths, launch, mainWindow, openItem, runMenuCommand, settled, stageState, videoReady, videoState } from './helpers';
 
 const LECTURE = path.join(FIXTURES, 'lecture-60s.mp4');
+const PDF = path.join(FIXTURES, 'sample.pdf');
 const MPEG4 = path.join(FIXTURES, 'sample-mpeg4part2.mp4');
 const dirs = (testInfo: { outputPath(...p: string[]): string }) => [testInfo.outputPath('library'), testInfo.outputPath('userdata')] as const;
 
@@ -12,6 +13,11 @@ const focusedTestId = (page: Page) => page.evaluate(() => document.activeElement
 const probe = async (page: Page) => (await videoState(page))!;
 const timeMs = async (page: Page) => (await probe(page)).timeMs;
 const paused = async (page: Page) => (await probe(page)).paused;
+/** The element's paused flag beside the store's play state, which the keys' rules read (videoPlaying) and which follows the element's events. */
+const playState = async (page: Page) => {
+  const p = await probe(page);
+  return { paused: p.paused, playing: p.playing };
+};
 
 /** The speed menu is open and has taken the focus (react-aria moves it a frame after the pop-up shows). */
 const menuHasFocus = (page: Page) => expect.poll(() => page.evaluate(() => document.activeElement?.closest('[role="menu"]') !== null && document.activeElement?.closest('[role="menu"]') !== undefined)).toBe(true);
@@ -20,6 +26,13 @@ async function openLecture(page: Page) {
   await importPaths(page, [LECTURE]);
   await openItem(page, 'lecture-60s');
   await videoReady(page);
+}
+
+/** The right panel beside the video folded with the app's own command, so the reader is as wide as the volume bar needs (a Mac runner's window is narrower than 560 with it). */
+async function foldPanel(app: Parameters<typeof runMenuCommand>[0], page: Page) {
+  const shell = page.getByTestId('shell');
+  if ((await shell.getAttribute('data-inspector')) === 'shown') await runMenuCommand(app, 'view.toggleInspector');
+  await expect(shell).toHaveAttribute('data-inspector', 'hidden');
 }
 
 /** The point of a horizontal control at `fraction` of its width, at its vertical centre. */
@@ -97,14 +110,17 @@ test('the keys with the stage focused: K and Space, J L, the arrows, the frame s
     const stage = page.getByTestId('video-stage');
     await stage.focus();
 
+    // Each press waits for the store as well as the element: the frame keys' rule reads the store's play state (videoPaused), which
+    // follows the element's play and pause events, and those can arrive tens of ms after the element's own paused flag. Waiting for
+    // `playing` false alone can pass before a late play event, which then turns the frame keys off for the "." below.
     await page.keyboard.press('k');
-    await expect.poll(() => paused(page)).toBe(false);
+    await expect.poll(() => playState(page)).toEqual({ paused: false, playing: true });
     await page.keyboard.press('k');
-    await expect.poll(() => paused(page)).toBe(true);
+    await expect.poll(() => playState(page)).toEqual({ paused: true, playing: false });
     await page.keyboard.press('Space');
-    await expect.poll(() => paused(page)).toBe(false);
+    await expect.poll(() => playState(page)).toEqual({ paused: false, playing: true });
     await page.keyboard.press('Space');
-    await expect.poll(() => paused(page)).toBe(true);
+    await expect.poll(() => playState(page)).toEqual({ paused: true, playing: false });
 
     const at = await timeMs(page);
     await page.keyboard.press('l');
@@ -121,7 +137,7 @@ test('the keys with the stage focused: K and Space, J L, the arrows, the frame s
     // Frame steps, paused: one frame on is a step of at most 100 ms, one back is the same the other way.
     const before = await timeMs(page);
     await page.keyboard.press('.');
-    await expect.poll(() => timeMs(page)).toBeGreaterThan(before);
+    await expect.poll(() => timeMs(page), { message: `one frame on from ${before} ms (the frame keys are on only while the store's play state is paused)` }).toBeGreaterThan(before);
     const forward = await timeMs(page);
     expect(forward - before).toBeLessThanOrEqual(100);
     await page.keyboard.press(',');
@@ -208,6 +224,7 @@ test('the speed, the volume and the mute are remembered after a restart', async 
   let { app, page } = await launch(lib, ud);
   try {
     await openLecture(page);
+    await foldPanel(app, page);
     await page.getByTestId('video-speed').click();
     await page.getByTestId('video-speed-1.5').click();
     await expect.poll(async () => (await probe(page)).rate).toBe(1.5);
@@ -240,6 +257,7 @@ test('the volume bar folds when the row would overflow, and floats over its butt
   const { app, page } = await launch(...dirs(testInfo));
   try {
     await openLecture(page);
+    await foldPanel(app, page);
     await expect(page.getByTestId('video-volume')).toBeVisible();
     // The guard only: no M8a layout is narrower than 560, so the reader is made narrow (the window at its smallest, the text at its largest).
     await page.evaluate(() => window.learn.prefs.set({ fontSize: 15 }));
@@ -319,6 +337,7 @@ test('the volume bar changes the sound while it is dragged and saves the value w
   const { app, page } = await launch(...dirs(testInfo));
   try {
     await openLecture(page);
+    await foldPanel(app, page);
     const bar = page.getByTestId('video-volume');
     const from = await pointAt(bar, 0.9);
     const to = await pointAt(bar, 0.3);
@@ -388,6 +407,202 @@ test('a held key does not repeat a toggle (K, Space, M) and does repeat a seek (
     await page.getByTestId('video-stage').focus();
     await page.keyboard.press('k');
     await expect.poll(() => paused(page)).toBe(false);
+  } finally {
+    await app.close();
+  }
+});
+
+// ---- The stage (spec 6.6): the window's full screen through main's controller, the chrome hidden, idle controls hidden -------------
+
+const OFF = { stage: false, fullScreen: false, pending: false };
+const ON = { stage: true, fullScreen: true, pending: false };
+const html = (page: Page) => page.locator('html');
+const stageOn = async (app: Parameters<typeof stageState>[0], page: Page) => {
+  await expect.poll(() => stageState(app)).toEqual(ON);
+  await expect(html(page)).toHaveAttribute('data-video-stage', '');
+};
+const stageOff = async (app: Parameters<typeof stageState>[0], page: Page) => {
+  await expect.poll(() => stageState(app)).toEqual(OFF);
+  await expect(html(page)).not.toHaveAttribute('data-video-stage');
+};
+
+test('F puts the video on the stage, esc takes it off: the tab strip, the sidebar and the strip are hidden meanwhile', async ({}, testInfo) => {
+  const { app, page } = await launch(...dirs(testInfo));
+  try {
+    await openLecture(page);
+    await page.getByTestId('video-stage').focus();
+    await expect(page.getByTestId('tab-bar')).toBeVisible();
+    await expect(page.getByTestId('video-toolbar')).toBeVisible();
+    await page.keyboard.press('f');
+    await stageOn(app, page);
+    await expect(page.getByTestId('tab-bar')).toBeHidden();
+    await expect(page.getByTestId('video-toolbar')).toBeHidden();
+    await expect(page.getByTestId('sidebar-top')).toBeHidden();
+    await expect(page.getByTestId('video-controls')).toBeVisible(); // the controls stay: over the picture
+    await page.keyboard.press('Escape');
+    await stageOff(app, page);
+    await expect(page.getByTestId('tab-bar')).toBeVisible();
+    await expect(page.getByTestId('video-toolbar')).toBeVisible();
+    await expect(page.getByTestId('sidebar-top')).toBeVisible();
+  } finally {
+    await app.close();
+  }
+});
+
+test('the full-screen button goes in and out, and names what it does', async ({}, testInfo) => {
+  const { app, page } = await launch(...dirs(testInfo));
+  try {
+    await openLecture(page);
+    const button = page.getByTestId('video-fullscreen');
+    await expect(button).toHaveAttribute('aria-label', '전체 화면으로 보기');
+    await button.click();
+    await stageOn(app, page);
+    await expect(button).toHaveAttribute('aria-label', '전체 화면 끝내기');
+    await button.click();
+    await stageOff(app, page);
+    await expect(button).toHaveAttribute('aria-label', '전체 화면으로 보기');
+  } finally {
+    await app.close();
+  }
+});
+
+test('esc with the speed menu open closes only the menu; the next esc leaves the stage', async ({}, testInfo) => {
+  const { app, page } = await launch(...dirs(testInfo));
+  try {
+    await openLecture(page);
+    await page.getByTestId('video-fullscreen').click();
+    await stageOn(app, page);
+    await page.getByTestId('video-speed').click();
+    await expect(page.getByTestId('video-speed-1.25')).toBeVisible();
+    await menuHasFocus(page);
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('video-speed-1.25')).toHaveCount(0);
+    await settled(page);
+    expect(await stageState(app)).toEqual(ON);
+    await page.getByTestId('video-stage').focus();
+    await page.keyboard.press('Escape');
+    await stageOff(app, page);
+  } finally {
+    await app.close();
+  }
+});
+
+test('the window leaving full screen by itself ends the stage', async ({}, testInfo) => {
+  const { app, page } = await launch(...dirs(testInfo));
+  try {
+    await openLecture(page);
+    await page.getByTestId('video-fullscreen').click();
+    await stageOn(app, page);
+    await (await mainWindow(app)).evaluate((w) => w.setFullScreen(false));
+    await stageOff(app, page);
+    await expect(page.getByTestId('tab-bar')).toBeVisible();
+  } finally {
+    await app.close();
+  }
+});
+
+test('on the stage a still pointer hides the controls and the pointer while it plays; movement, a key or a pause brings them back', async ({}, testInfo) => {
+  const { app, page } = await launch(...dirs(testInfo));
+  try {
+    await openLecture(page);
+    const reader = page.locator('.video-reader');
+    // Windowed, nothing hides.
+    await page.getByTestId('video-play').click();
+    await expect.poll(() => paused(page)).toBe(false);
+    await settled(page);
+    await expect(reader).not.toHaveAttribute('data-idle');
+    await page.getByTestId('video-fullscreen').click();
+    await stageOn(app, page);
+    await page.mouse.move(400, 300);
+    await expect(reader).toHaveAttribute('data-idle', '', { timeout: 6_000 });
+    await expect(page.getByTestId('video-controls')).toHaveCSS('opacity', '0');
+    await expect(page.getByTestId('video-stage')).toHaveCSS('cursor', 'none');
+    // The video box does not move while the controls come and go.
+    const box = (await page.getByTestId('video').boundingBox())!;
+    await page.mouse.move(420, 320);
+    await expect(reader).not.toHaveAttribute('data-idle');
+    await expect(page.getByTestId('video-controls')).toHaveCSS('opacity', '1');
+    expect(await page.getByTestId('video').boundingBox()).toEqual(box);
+    await expect(reader).toHaveAttribute('data-idle', '', { timeout: 6_000 });
+    // A key shows them again; a pause keeps them shown.
+    await page.keyboard.press('j');
+    await expect(reader).not.toHaveAttribute('data-idle');
+    await expect(reader).toHaveAttribute('data-idle', '', { timeout: 6_000 });
+    await page.keyboard.press('k');
+    await expect.poll(() => paused(page)).toBe(true);
+    await expect(reader).not.toHaveAttribute('data-idle');
+    await settled(page);
+    await expect(reader).not.toHaveAttribute('data-idle'); // paused: the controls stay
+  } finally {
+    await app.close();
+  }
+});
+
+test('on the stage a switch to another tab ends the stage', async ({}, testInfo) => {
+  const { app, page } = await launch(...dirs(testInfo));
+  try {
+    await importPaths(page, [LECTURE, PDF]);
+    await openItem(page, 'lecture-60s');
+    await videoReady(page);
+    await page.locator('[data-testid="tab"][data-item-id="library"]').click();
+    await openItem(page, 'sample');
+    await expect(page.getByTestId('pdf-viewer')).toBeVisible();
+    await runMenuCommand(app, 'tab.next'); // a tab opened from the library stands left of the one opened before: the video is to its right
+    await videoReady(page);
+    await page.getByTestId('video-fullscreen').click();
+    await stageOn(app, page);
+    await runMenuCommand(app, 'tab.previous');
+    await stageOff(app, page);
+    await expect(page.getByTestId('pdf-viewer')).toBeVisible();
+    await expect(page.getByTestId('tab-bar')).toBeVisible();
+  } finally {
+    await app.close();
+  }
+});
+
+test('closing the video on the stage ends the stage', async ({}, testInfo) => {
+  const { app, page } = await launch(...dirs(testInfo));
+  try {
+    await openLecture(page);
+    await page.getByTestId('video-fullscreen').click();
+    await stageOn(app, page);
+    await runMenuCommand(app, 'tab.close');
+    await stageOff(app, page);
+    await expect(page.getByTestId('library-table')).toBeVisible();
+  } finally {
+    await app.close();
+  }
+});
+
+test('a page cannot enter HTML full screen: the request ran and never took, and the window stays as it is', async ({}, testInfo) => {
+  const { app, page } = await launch(...dirs(testInfo));
+  try {
+    await openLecture(page);
+    // Positive control first: the window's own full screen works through main, so a window that stays put below is the page's refusal.
+    await page.getByTestId('video-fullscreen').click();
+    await stageOn(app, page);
+    await page.getByTestId('video-fullscreen').click();
+    await stageOff(app, page);
+    // The page asks inside a real press (a user gesture). With the permission gone Electron neither enters nor rejects: the promise stays
+    // pending and no fullscreenchange comes. `asked` proves the request ran; nothing changing afterwards is then the refusal.
+    await page.evaluate(() => {
+      const w = window as unknown as { __fs: string[] };
+      w.__fs = [];
+      document.addEventListener('fullscreenchange', () => w.__fs.push('change'));
+      addEventListener('click', () => {
+        w.__fs.push('asked');
+        document.documentElement.requestFullscreen().then(() => w.__fs.push('entered'), (e: Error) => w.__fs.push(`rejected ${e.name}`));
+      }, { once: true });
+    });
+    await page.getByTestId('video-stage').click(); // also plays the video: harmless here
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __fs: string[] }).__fs.includes('asked'))).toBe(true);
+    await settled(page, 10);
+    const result = await page.evaluate(() => ({ events: (window as unknown as { __fs: string[] }).__fs, element: document.fullscreenElement === null }));
+    expect(result.events).not.toContain('entered');
+    expect(result.events).not.toContain('change');
+    expect(result.element).toBe(true);
+    expect(await (await mainWindow(app)).evaluate((w) => w.isFullScreen())).toBe(false);
+    expect(await stageState(app)).toEqual(OFF);
   } finally {
     await app.close();
   }

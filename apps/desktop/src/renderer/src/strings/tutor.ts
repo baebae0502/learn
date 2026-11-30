@@ -38,8 +38,11 @@ export const tutor = {
     region: '튜터 사용 동의',
     title: '튜터는 이 Mac의 에이전트로 답합니다',
     lead: `튜터는 이 Mac에 설치한 에이전트 프로그램 ${AGENT_NAMES.claude}로 답합니다. 질문은 Anthropic이 처리합니다. 사용량과 요금은 ${AGENT_NAMES.claude}에 로그인한 계정에서 나갑니다.`,
-    sends: { title: '보내는 것', text: '지금 질문, 질문에 붙인 구간, 이 세션의 앞선 대화, 자료의 이름과 목차, 지금 보는 쪽, 튜터가 이 자료에서 찾아 읽은 쪽' },
-    notSent: { title: '보내지 않는 것', text: '다른 자료와 라이브러리 전체는 보내지 않습니다.' },
+    sends: {
+      title: '보내는 것',
+      text: '지금 질문, 질문에 붙인 구간이나 동영상\u00a0화면, 이\u00a0세션의 앞선 대화, 자료의 이름과 목차, 지금 보는 쪽이나 재생\u00a0위치와 그때의 자막, 튜터가 이\u00a0자료에서 찾아 읽은 쪽과 대본',
+    },
+    notSent: { title: '보내지 않는 것', text: '다른\u00a0자료와 라이브러리 전체는 보내지 않습니다. 동영상\u00a0화면은 ‘지금\u00a0화면\u00a0붙이기’\u2060를 누른 질문에만 보냅니다.' },
     tools: { title: '에이전트의 도구', text: '파일·셸·웹 도구를 끄고, Learn이 허락한 이 자료만 읽게 합니다.' },
     config: { title: 'Learn 전용 설정', text: consentConfigText(SPIKE_FACTS) },
     login: { title: '로그인', text: '로그인 정보는 에이전트 프로그램이 직접 다룹니다. Learn은 이를 보거나 저장하지 않습니다.' },
@@ -98,7 +101,14 @@ export const tutor = {
     readable: '이\u00a0자료에 대해 물어보세요. 본문에서 구간을 선택하면 질문에 붙고, 답에는 근거가 된 쪽이 함께 표시됩니다.',
     noText: '이\u00a0자료에 대해 물어보세요. 튜터는 일반\u00a0지식으로 답하고, 답의 쪽은 확인되지 않습니다.',
     unread: '이\u00a0자료에 대해 물어보세요. 본문에서 구간을 선택하면 질문에 붙지만, 답의 쪽은 확인되지 않습니다.',
+    /** A video or an audio (M8b spec 14): with subtitles the answer's times are checked; without, the tutor answers from what it knows. */
+    video: '이\u00a0동영상에 대해 물어보세요. 지금\u00a0화면을 붙여 물을 수 있고, 답에는 근거가 된 대본의 시간이 함께 표시됩니다.',
+    audio: '이\u00a0오디오에 대해 물어보세요. 답에는 근거가 된 대본의 시간이 함께 표시됩니다.',
+    videoNoSubtitles: '이\u00a0동영상에 대해 물어보세요. 자막이 없어 튜터는 일반\u00a0지식과 붙인\u00a0화면으로 답하고, 답의 시간은 확인되지 않습니다.',
+    audioNoSubtitles: '이\u00a0오디오에 대해 물어보세요. 자막이 없어 튜터는 일반\u00a0지식으로 답하고, 답의 시간은 확인되지 않습니다.',
   },
+  /** The line over the session when a video or an audio has no subtitles (spec 10.1, 14); asking is not held back. */
+  noSubtitles: '자막이 없어 튜터가 대본을 읽을 수 없습니다. 자막\u00a0파일을 붙이면 대본을 읽고 시간을 인용합니다.',
   /** The line over the session when the PDF's body text cannot be read (spec 8.2, 13; mockup ?state=4&text=…). */
   noText: {
     empty: '이\u00a0PDF에서 글자를 찾지 못해 튜터가 쪽을 읽을 수 없습니다. 스캔한 PDF일 수 있습니다.',
@@ -118,6 +128,11 @@ export const tutor = {
     noneTip: (n: number) => `확인되지 않은 인용 · 튜터가 ${n}쪽을 가리켰지만 이번 답에서 그\u00a0쪽을 읽지 않았습니다`,
     outsideTip: (n: number) => `확인되지 않은 인용 · ${n}쪽은 이\u00a0자료에 없습니다`,
     lostTip: '이\u00a0쪽이 있던 판본을 찾을 수 없습니다',
+    /** A time chip (M8b spec 8.4, 14): the clock is formatted by the caller (formatClock); no particle follows it but 까지. */
+    timeGo: (clock: string) => `${clock} 지점으로 이동`,
+    timeNoneTip: (clock: string) => `확인되지 않은 인용 · 튜터가 가리킨 ${clock} 대본을 이번 답에서 읽지 않았습니다`,
+    timeOutsideTip: (end: string) => `확인되지 않은 인용 · 이\u00a0자료는 ${end}까지입니다`,
+    timeLostTip: '이\u00a0시간이 있던 판본을 찾을 수 없습니다',
   },
   /** The tool chips over an answer (spec 8.3, 13): what Learn's tools did in the turn; a status with its tooltip. */
   tools: {
@@ -134,12 +149,27 @@ export const tutor = {
     refusedTip: '이\u00a0대화의 범위 밖 자료를 읽으려 해 거절했습니다',
     unread: '쪽을 읽지 못함',
     unreadTip: '본문을 아직 읽을 수 없어 쪽을 돌려주지 못했습니다',
+    /** A time material's transcript reads (K36): the range first, then what was read; clocks are the caller's. */
+    transcript: (from: string, to: string) => `${from}–${to} 대본 읽음`,
+    transcriptTip: (from: string, to: string) => `${from}–${to} 대본을 읽었습니다`,
+    transcriptReading: (from: string) => `${from}부터 대본 읽는 중`,
+    noTranscript: '대본을 읽지 못함',
+    noTranscriptTip: '이\u00a0자료에 자막이 없어 대본을 읽지 못했습니다',
+    /** Any other failed read (a malformed call): the material may well have subtitles, so the tip names no cause of its own. */
+    transcriptUnreadTip: '요청을 처리하지 못해 대본을 돌려주지 못했습니다',
+    positionTimeTip: '사용자가 보거나 듣던 시간과 자료를 확인했습니다',
+    outlineTimeTip: '이\u00a0자료에는 목차가 없습니다',
   },
   /** The sent-scope line under a question and its list (spec 8.5): what went out, what the agent was let read, the pages it read. */
   scope: {
     selection: (n: number) => `선택\u00a0${n}`,
     material: '자료\u00a01',
     name: (n: number) => `보낸 것 선택 ${n}개, 읽게 열어 둔 것 자료 1개 — 누르면 목록이 열립니다`,
+    /** A video counts the screen that went, an audio has nothing to count but the material (K37). */
+    screen: (n: number) => `화면\u00a0${n}`,
+    videoName: (n: number) => `보낸 것 화면 ${n}개, 읽게 열어 둔 것 자료 1개 — 누르면 목록이 열립니다`,
+    audioName: '읽게 열어 둔 것 자료 1개 — 누르면 목록이 열립니다',
+    transcript: '읽은\u00a0대본',
     sent: '보낸 것',
     open: '읽게 열어 둔 것',
     read: '읽은 쪽',
@@ -190,6 +220,26 @@ export const tutor = {
     multipage: '여러 쪽에 걸친 선택은 첫 쪽의 글만 붙습니다.',
     long: '앞 4,000자만 보냅니다.',
     remove: '구간 떼기',
+  },
+  /**
+   * The video's frame attached to the next question (spec 9.1, 9.8, 14): the composer's button (its name is the command's; off, its reason
+   * after the name), the chip over the text area, the one line when it could not be taken, the bubble's picture and the sent list's
+   * line. A clock takes no particle; "지금 화면" and "붙인 화면" are one word each.
+   */
+  frame: {
+    button: '지금\u00a0화면 붙이기',
+    opening: '동영상을 여는 중입니다',
+    receiving: '답을 받는 중입니다',
+    /** The button's description while it is off: its name, then why. */
+    off: (reason: string) => `지금\u00a0화면 붙이기 — ${reason}`,
+    chip: (clock: string) => `지금\u00a0화면 · ${clock}`,
+    tip: (clock: string) => `질문에 붙은 화면 · ${clock} — 질문과 함께 보냅니다`,
+    remove: '화면 떼기',
+    failed: '이\u00a0화면을 붙이지 못했습니다. 잠시 뒤 다시 누르세요.',
+    bubble: (clock: string) => `붙인\u00a0화면 · ${clock}`,
+    sent: (clock: string) => `지금\u00a0화면 · ${clock}`,
+    /** After the sent list's line when the agent takes no pictures: its own words, in the secondary colour. */
+    unsentTail: ' — 보내지 못함',
   },
   /**
    * The composer's agent button and its menu (spec 8.4, 8.7; the approved mockup: the button's tooltip, the disabled row's reason by
@@ -251,7 +301,12 @@ export const tutor = {
   unverified: {
     title: (n: number) => `인용 ${n}개를 확인하지 못했습니다`,
     body: '튜터가 이번 답에서 읽지 않은 쪽을 가리켰습니다. 원문\u00a0근거로 다시 물으면 튜터가 먼저 그\u00a0쪽을 읽고 답하게 합니다. 이번에도 읽지 않은 쪽을 가리키면 다시 표시합니다.',
+    bodyTime: '튜터가 이번 답에서 읽지 않은 대본의 시간을 가리켰습니다. 원문\u00a0근거로 다시 물으면 튜터가 먼저 그\u00a0시간의 대본을 읽고 답하게 합니다. 이번에도 읽지 않은 시간을 가리키면 다시 표시합니다.',
+    /** Only times past the material's end: why, with no button (the end is the caller's clock). */
+    outsideTime: (end: string) => `튜터가 이\u00a0자료의 길이(${end}) 밖의 시간을 가리켰습니다.`,
     reground: '원문 근거로 다시 묻기',
+    /** "18:20, 21:05 대본을 먼저 읽고 다시 답해 주세요." — the clocks as the reader writes them; a clock takes no particle. */
+    askTimes: (first: string, ...more: string[]) => `${[first, ...more].join(', ')} 대본을 먼저 읽고 다시 답해 주세요.`,
     /** "57쪽을 먼저 읽고 다시 답해 주세요." — the pages 1-based, in the order the answer cited them. */
     ask: (first: number, ...more: number[]) => {
       const list = pageList([first, ...more]);
@@ -281,7 +336,7 @@ export const tutor = {
     renameFailed: '세션 이름을 바꾸지 못했습니다',
   },
   /** The copied answer's cites (citationCopyText): "(42쪽)", "(출처 없음)". */
-  copy: { page: (n: number) => `(${n}쪽)`, none: '(출처 없음)' },
+  copy: { page: (n: number) => `(${n}쪽)`, time: (clock: string) => `(${clock})`, none: '(출처 없음)' },
   /** An agent's name as a sentence has it: "Claude Code" is one piece. Anything but a known agent reads as the fake's neutral name. */
   agentName: (id: AgentId): string => AGENT_NAMES[id] ?? AGENT_NAMES.fake,
 } as const;

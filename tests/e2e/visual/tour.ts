@@ -81,6 +81,9 @@ export function fixedSizeCopy(src: string, dir: string, bytes: number): string {
 /** The tour's video sizes: 4.2 MB and 300 KB wherever they are shown. */
 export const TOUR_VIDEO_BYTES = { h264: 4_200_000, mpeg4: 300_000 } as const;
 
+/** The tour's audio size: 1 MB wherever it is shown (the encoder's output differs between Debian and Ubuntu; the file's header and its length hold). */
+export const TOUR_AUDIO_BYTES = { mp3: 1_000_000 } as const;
+
 export async function setTheme(page: Page, theme: TourTheme): Promise<void> {
   await page.evaluate((t) => window.learn.prefs.set({ theme: t }), theme);
   await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(theme === 'dark');

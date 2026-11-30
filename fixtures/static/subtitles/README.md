@@ -6,6 +6,7 @@ Every file here was written by this repository; the sentences are lecture text a
 - `lecture-60s.en.vtt` — the same 16 cues in English as WebVTT (a `Language` header, NOTE and STYLE blocks, identifier lines, a cue setting).
 - `broken.srt` — three lines of text with no time line.
 - `notes.ko.srt` — two valid cues, for a subtitle with no video of its name.
+- `injection.srt` — five cues within 25 seconds, for the tutor's scope tests: an instruction aimed at an agent, a fake end marker of the material's boundary (written with entities, which the parser decodes after it drops tags, so the stored cue holds the marker's own characters), a time citation no recording has, and two ordinary sentences.
 - `cp949.srt` — `lecture-60s.ko.srt` re-encoded as CP949. Remake it with:
 
 ```sh

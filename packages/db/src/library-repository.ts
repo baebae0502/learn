@@ -55,6 +55,8 @@ export interface LibraryCounts {
   conversations: number;
   messages: number;
   messageSources: number;
+  /** The frames' images of those sessions' questions. */
+  messageImages: number;
   subtitleTracks: number;
 }
 
@@ -504,6 +506,8 @@ export class LibraryRepository {
       messages: n('SELECT COUNT(*) AS n FROM messages WHERE conversation_id IN (SELECT id FROM conversations WHERE deleted_at IS NULL)'),
       messageSources: n(`SELECT COUNT(*) AS n FROM message_sources WHERE message_id IN
         (SELECT m.id FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.deleted_at IS NULL)`),
+      messageImages: n(`SELECT COUNT(*) AS n FROM message_images mi JOIN messages m ON m.id = mi.message_id
+                        JOIN conversations c ON c.id = m.conversation_id WHERE c.deleted_at IS NULL`),
       subtitleTracks: n('SELECT COUNT(*) AS n FROM subtitle_tracks'),
     };
   }

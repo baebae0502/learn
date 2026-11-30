@@ -19,13 +19,20 @@ import { describeTextState, jobCounts, type TextStateSnapshot } from './text-sta
 /** What the image reader shows (viewers/readerScope.tsx learnImageHook): its state, whose it is, and the picture point at the stage's centre. */
 /** What the video reader reports of its element (viewers/video/videoStore.ts VideoProbe, with the tab's item). */
 export interface VideoProbe {
+  media: 'video' | 'audio';
   status: 'opening' | 'ready' | 'unplayable' | 'failed';
   timeMs: number;
   paused: boolean;
+  /** The store's play state, which the keys' rules read: it follows the element's play and pause events a task later. */
+  playing: boolean;
   rate: number;
   volume: number;
   muted: boolean;
   frameMs: number;
+  /** The subtitle track chosen, whether it shows, and the text the overlay draws (the cues on, one line each; null for none). */
+  trackId: string | null;
+  captionsOn: boolean;
+  cueText: string | null;
   itemId: string;
 }
 
@@ -1939,7 +1946,7 @@ type TextJobRow = { sha256: string; state: string; attempts: number; nextPage: n
 type WithTextSchedulerHooks = {
   __learnTest: {
     seedBodyText(input: SeedBodyTextInput): { itemIds: string[]; sha256: string[] };
-    seedCues(input: { videos: number; cuesEach: number }): { itemIds: string[] };
+    seedCues(input: { videos: number; cuesEach: number; lateTracks?: number; everyMs?: number }): { itemIds: string[] };
     textExtraction(mode: 'pause' | 'resume' | 'now'): void;
     textIdle(): Promise<void>;
     pageTextCount(input: { itemId: string } | { sha256: string }): number;
@@ -1952,8 +1959,8 @@ type WithTextSchedulerHooks = {
 };
 /** PDF items with their body text already stored, without waiting for the worker; announces one import. */
 export const seedBodyText = (app: ElectronApplication, input: SeedBodyTextInput) => app.evaluate((_e, arg) => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.seedBodyText(arg), input);
-/** Video items with one subtitle track of `cuesEach` cues each, without files; announces one import. */
-export const seedCues = (app: ElectronApplication, input: { videos: number; cuesEach: number }) => app.evaluate((_e, arg) => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.seedCues(arg), input);
+/** Video items with one subtitle track of `cuesEach` cues each (the first `lateTracks` a second one, written last), without files; announces one import. */
+export const seedCues = (app: ElectronApplication, input: { videos: number; cuesEach: number; lateTracks?: number; everyMs?: number }) => app.evaluate((_e, arg) => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.seedCues(arg), input);
 /** Under E2E the body-text scheduler starts paused: 'now' runs it without the five-second delay (the startup check is still waited for). */
 export const textExtraction = (app: ElectronApplication, mode: 'pause' | 'resume' | 'now') => app.evaluate((_e, arg) => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.textExtraction(arg), mode);
 /** textIdle's longest wait unless a test says otherwise: search-perf reads 2,000 pages, 28 s on a Mac runner. */
@@ -2023,6 +2030,9 @@ export const tutorFakeLog = (app: ElectronApplication) => app.evaluate(() => (gl
 /** The network as the tutor sees it; null: Electron's own again. */
 export const tutorNetwork = (app: ElectronApplication, mode: 'online' | 'offline' | null) =>
   app.evaluate((_e, arg) => (globalThis as unknown as WithTutorHooks).__learnTest.tutorNetwork(arg), mode);
+/** Every ACP scope opened from now carries `nonce` (12 hex digits); null: random again. */
+export const tutorNonce = (app: ElectronApplication, nonce: string | null) =>
+  app.evaluate((_e, arg) => (globalThis as unknown as WithTutorHooks).__learnTest.tutorNonce(arg), nonce);
 /** Shorter turn limits and idle close. */
 export const tutorTimeouts = (app: ElectronApplication, input: Partial<{ firstUpdateMs: number; betweenMs: number; idleMs: number }>) =>
   app.evaluate((_e, arg) => (globalThis as unknown as WithTutorHooks).__learnTest.tutorTimeouts(arg), input);
@@ -2096,6 +2106,8 @@ export async function seedSessions(app: ElectronApplication, input: SeedSessions
 }
 /** The tool reads recorded on an answer, in order. */
 export const toolReads = (app: ElectronApplication, messageId: string) => app.evaluate((_e, arg) => (globalThis as unknown as WithTutorHooks).__learnTest.toolReads(arg), messageId);
+/** The frame a message carried as main stored it (sha, size, byte count — not the bytes), or null. */
+export const messageImage = (app: ElectronApplication, messageId: string) => app.evaluate((_e, arg) => (globalThis as unknown as WithTutorHooks).__learnTest.messageImage(arg), messageId);
 
 /** The reader toolbar's smallest width (what READER_CONTENT_MIN must hold), at one text size. */
 export interface ToolbarMin {

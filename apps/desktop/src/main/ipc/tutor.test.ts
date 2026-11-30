@@ -60,7 +60,7 @@ const VALID: Record<string, { input: unknown; called: (s: ReturnType<typeof fake
   'tutor:warm': { input: { itemId: ITEM, conversationId: CONV }, called: (s) => s.warm.mock.calls, args: [{ itemId: ITEM, conversationId: CONV }] },
   'tutor:ask': {
     input: { itemId: ITEM, conversationId: null, text: '어텐션이 뭐야?', selection: null, reader: READER },
-    called: (s) => s.ask.mock.calls, args: [{ itemId: ITEM, conversationId: null, text: '어텐션이 뭐야?', selection: null, reader: READER }],
+    called: (s) => s.ask.mock.calls, args: [{ itemId: ITEM, conversationId: null, text: '어텐션이 뭐야?', selection: null, reader: READER, frame: null }],
   },
   'tutor:stop': { input: { messageId: MSG }, called: (s) => s.stop.mock.calls, args: [MSG] },
   'tutor:resend': { input: { messageId: MSG, reader: READER }, called: (s) => s.resend.mock.calls, args: [{ messageId: MSG, reader: READER }] },

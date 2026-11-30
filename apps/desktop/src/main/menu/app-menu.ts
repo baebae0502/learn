@@ -78,6 +78,7 @@ export function menuLabelState<T extends LabelState>(ctx: T): MenuLabelState {
   return {
     ...(ctx.sidebar ? { sidebar: ctx.sidebar } : {}), ...(ctx.inspector ? { inspector: ctx.inspector } : {}), ...(ctx.scope ? { scope: ctx.scope } : {}), ...(ctx.view ? { view: ctx.view } : {}),
     ...(several ? { selectionCount: ctx.selectionCount } : {}), ...(ctx.imageOpen ? { imageOpen: true } : {}), ...(ctx.sessionFocused ? { sessionFocused: true } : {}),
+    ...(ctx.videoOpen ? { videoOpen: true } : {}),
   };
 }
 
@@ -88,7 +89,7 @@ const manyOf = (s: MenuLabelState): number | undefined => (s.selectionCount !== 
 export function menuLabelsChanged(before: MenuLabelState, after: MenuLabelState): boolean {
   return (
     before.sidebar !== after.sidebar || before.inspector !== after.inspector || before.scope !== after.scope || before.view !== after.view || manyOf(before) !== manyOf(after) ||
-    (before.imageOpen === true) !== (after.imageOpen === true) || (before.sessionFocused === true) !== (after.sessionFocused === true)
+    (before.imageOpen === true) !== (after.imageOpen === true) || (before.sessionFocused === true) !== (after.sessionFocused === true) || (before.videoOpen === true) !== (after.videoOpen === true)
   );
 }
 

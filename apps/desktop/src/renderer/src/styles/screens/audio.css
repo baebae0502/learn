@@ -1,0 +1,72 @@
+@layer screens {
+  /* The audio reader's stage (M8b spec 5.2): the theme's content ground, one centred column. It has no picture to surround, so it is not
+     the always-dark stage. */
+  .audio-stage {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    display: grid;
+    place-items: safe center;
+    overflow-y: auto; /* a sentence too long even at the floor is scrolled to, never cut (spec 5.2) */
+    overflow-x: hidden;
+    padding-block: var(--space-24); /* the scrolled end keeps the margin the step-down measures against */
+    background: var(--bg-content);
+    cursor: default;
+  }
+  .audio-stage:focus-visible {
+    outline: none;
+  }
+  .audio-stage:focus-visible::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    box-shadow: inset 0 0 0 var(--focus-ring-width) var(--focus);
+  }
+  .audio-col {
+    width: min(640px, 80%); /* local: spec 5.2 */
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+  .audio-tile {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 72px; /* local: spec 5.2 */
+    height: 72px; /* local: spec 5.2 */
+    margin-bottom: var(--space-16);
+    border-radius: var(--radius-xl);
+    background: var(--fill-hover);
+    color: var(--text-secondary);
+  }
+  .audio-stage.is-opening .audio-tile {
+    opacity: 0.6; /* local: the tile waits with the controls (the dimmed 0.45 of the bar would erase it on the grey) */
+  }
+  .audio-title {
+    max-width: 100%;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    font: var(--type-title2); /* user text: no text-wrap */
+    color: var(--text-primary);
+  }
+  .audio-lines {
+    margin-top: var(--space-24);
+    width: 100%;
+    /* Three lines high whenever the item has a track, so the tile and the title do not move (spec 5.2). A fourth line grows downward out of
+       the slot into the free stage; the column's height is the slot's. --slot-line is the layout's size and --line-size the glyphs' (AudioStage). */
+    height: calc(var(--slot-line, 20px) * 1.45 * 3); /* local: spec 5.2 — three lines of 1.45 at the layout's size, whatever the glyphs shrink to */
+  }
+  .audio-line {
+    font-family: var(--font-ui);
+    font-size: var(--line-size, var(--slot-line, 20px)); /* local: spec 5.2 */
+    font-weight: var(--weight-medium);
+    line-height: 1.45; /* local: spec 5.2 */
+    color: var(--text-primary);
+    word-break: keep-all;
+    user-select: none;
+  }
+}

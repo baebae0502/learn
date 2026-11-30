@@ -1,6 +1,7 @@
-import { Channels, emptyInput, nowIso, sessionIdInput, sessionsListInput, sessionsRenameInput, type SessionsChanged } from '@learn/domain';
+import { Channels, LearnError, emptyInput, nowIso, sessionIdInput, sessionsImageInput, sessionsListInput, sessionsRenameInput, type SessionsChanged } from '@learn/domain';
 import type { ConversationsRepository } from '@learn/db';
 import { broadcast } from '../events';
+import { mainStrings } from '../strings';
 import type { Handle, IpcDeps } from './register';
 
 /** The tutor's sessions (spec 12): reads, and the changes the session list makes — each announced to every window once it is written. */
@@ -15,6 +16,13 @@ export function registerSessionsIpc(handle: Handle, deps: IpcDeps): void {
   handle(Channels.sessions.list, sessionsListInput, ({ itemId }) => repo().list(itemId));
   handle(Channels.sessions.recent, emptyInput, () => repo().recent());
   handle(Channels.sessions.get, sessionIdInput, ({ conversationId }) => repo().thread(conversationId));
+
+  // The handler records nothing of the picture: not its bytes, not its base64.
+  handle(Channels.sessions.image, sessionsImageInput, ({ messageId }) => {
+    const image = repo().visibleMessageImage(messageId);
+    if (!image) throw new LearnError('NOT_FOUND', mainStrings.imageMissing);
+    return { mime: image.mime, data: Buffer.from(image.bytes).toString('base64'), width: image.width, height: image.height };
+  });
 
   handle(Channels.sessions.rename, sessionsRenameInput, ({ conversationId, title }) => {
     const r = repo();

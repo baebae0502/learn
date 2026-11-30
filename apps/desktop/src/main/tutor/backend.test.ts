@@ -23,9 +23,9 @@ vi.mock('./log', async (importOriginal) => ({ ...(await importOriginal<typeof im
 const ITEM = '0d4f5b8e-1c2a-4e7f-9a3b-5c6d7e8f9a01';
 const CONV_ID = '6a1b2c3d-4e5f-4a7b-8c9d-0e1f2a3b4c5d';
 const KEY: SessionKey = { itemId: ITEM, conversationId: CONV_ID };
-const SCOPE_INIT = {
+const SCOPE_INIT: NonNullable<StartInput['conversation']>['scopeInit'] = {
   conversationId: CONV_ID, itemId: ITEM, revisionId: '9f8e7d6c-5b4a-4321-8fed-cba987654321', sha256: 'a'.repeat(64), title: 'Attention',
-  pageCount: 12, outline: { entries: [], complete: true, total: 0 }, readerPage: 0,
+  material: { kind: 'pdf', pageCount: 12, outline: { entries: [], complete: true, total: 0 }, readerPage: 0 },
 };
 const CONV: NonNullable<StartInput['conversation']> = { id: CONV_ID, agentSessionId: null, agentOfSession: 'claude', scopeInit: SCOPE_INIT };
 const STORED = (agentOfSession: AgentId = 'claude'): NonNullable<StartInput['conversation']> => ({ ...CONV, agentSessionId: 'stored-1', agentOfSession });
@@ -200,13 +200,13 @@ function fakeDetector(o: { cached?: AgentsReport | null; report?: () => Promise<
   } satisfies AgentDetector;
 }
 
-function harness(o: { resume?: boolean; load?: boolean; http?: boolean; protocolVersion?: number; script?: Script; detector?: ReturnType<typeof fakeDetector>; spawnFails?: boolean } = {}) {
+function harness(o: { images?: boolean; resume?: boolean; load?: boolean; http?: boolean; protocolVersion?: number; script?: Script; detector?: ReturnType<typeof fakeDetector>; spawnFails?: boolean } = {}) {
   const children: FakeChild[] = [];
   let n = 0;
   const script: Script = {
     initialize: () => ({
       protocolVersion: o.protocolVersion ?? 1,
-      agentCapabilities: { loadSession: o.load ?? true, mcpCapabilities: { http: o.http ?? true }, sessionCapabilities: (o.resume ?? true) ? { resume: {} } : {} },
+      agentCapabilities: { loadSession: o.load ?? true, mcpCapabilities: { http: o.http ?? true }, ...(o.images === undefined ? {} : { promptCapabilities: { image: o.images } }), sessionCapabilities: (o.resume ?? true) ? { resume: {} } : {} },
     }),
     'session/new': () => ({ sessionId: `acp-${++n}` }),
     'session/resume': () => ({}),
@@ -267,6 +267,23 @@ describe('the ACP backend', () => {
     expect(s).toMatchObject({ key: KEY, agent: 'claude', sessionId: 'acp-1', resumedBy: 'new', firstPrompt: true });
     expect(scopes.find(s.scope!.token)).toBe(s.scope);
     expect(s.scope).toMatchObject({ ...SCOPE_INIT, bindMcpSession: AGENT_CATALOG[0]!.mcpSessionBinding, activeTurn: null });
+  });
+
+  it.each([[true], [false]])('keeps what initialize announced of images (promptCapabilities.image %s) on the session', async (images) => {
+    const { backend } = harness({ images });
+    const s = await backend.start({ key: KEY, agent: 'claude', conversation: CONV });
+    expect(s.images).toBe(images);
+  });
+
+  it('gives a recording its own instructions as the session\'s system prompt, and a prompt may carry an image block', async () => {
+    const { backend, agentSaw } = harness({ images: true });
+    const time = { ...CONV, scopeInit: { ...SCOPE_INIT, material: { kind: 'time' as const, media: 'video' as const, durationMs: 3_000_000, readerMs: 0, track: null } } };
+    const s = await backend.start({ key: KEY, agent: 'claude', conversation: time });
+    const n = agentSaw('session/new')[0]!.params as { systemPrompt: unknown };
+    expect(n.systemPrompt).toEqual(systemPromptParam(INSTRUCTIONS(s.scope!.nonce, { kind: 'time', media: 'video' })));
+    expect(n.systemPrompt).not.toEqual(systemPromptParam(INSTRUCTIONS(s.scope!.nonce)));
+    await backend.prompt(s, [{ type: 'text', text: 'q' }, { type: 'image', mimeType: 'image/jpeg', data: 'AAAA' }], () => {});
+    expect((agentSaw('session/prompt')[0]!.params as { prompt: unknown }).prompt).toEqual([{ type: 'text', text: 'q' }, { type: 'image', mimeType: 'image/jpeg', data: 'AAAA' }]);
   });
 
   it('times a new process from its start to the answer of initialize, for tutor-perf (__learnLastMs.tutorInitialize)', async () => {

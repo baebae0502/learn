@@ -91,16 +91,18 @@ function Viewer({ itemId }: { itemId: string }) {
   const tabKind = useTabKind(itemId);
   const kind = item.data?.type ?? cachedType ?? tabKind;
   // What the reader's sidebar says about the pages: a picture has none, in every state of its tab (ahead of the trash); else gone with the
-  // trash, then a video's lack of a transcript (every state of it, a lost or missing file too), or nothing to show here (a lost or missing file).
+  // trash, then a video that is lost or missing (a playable one has its transcript pane; the reader says when the file cannot be played), or nothing to show here (a lost or missing file).
   const noPages: NoPages | null =
     kind === 'image'
       ? 'image'
       : trashed !== 'no'
         ? 'trashed'
-        : kind === 'video'
+        : kind === 'video' || kind === 'audio'
           ? item.isFetchedAfterMount && (readerLost(item) || !item.data || item.data.availability === 'missing')
-            ? 'noVideo'
-            : 'noTranscript'
+            ? kind === 'audio'
+              ? 'noAudio'
+              : 'noVideo'
+            : null
           : !item.isFetchedAfterMount
             ? null
             : readerLost(item) || !item.data || item.data.availability === 'missing' || item.data.type !== 'pdf'
@@ -146,6 +148,7 @@ function Viewer({ itemId }: { itemId: string }) {
     case 'image':
       return <ImageReader key={item.data.id} item={item.data} />;
     case 'video':
+    case 'audio':
       return <VideoReader key={item.data.id} item={item.data} />;
   }
 }
@@ -160,6 +163,15 @@ function ReaderFrame({ type }: { type: LibraryItem['type'] | undefined }) {
       <div className="reader video-reader" aria-hidden="true">
         <div className="reader-toolbar" />
         <div className="video-stage" />
+        <div className="video-controls is-disabled" />
+      </div>
+    );
+  }
+  if (type === 'audio') {
+    return (
+      <div className="reader video-reader" aria-hidden="true">
+        <div className="reader-toolbar" />
+        <div className="audio-stage" />
         <div className="video-controls is-disabled" />
       </div>
     );

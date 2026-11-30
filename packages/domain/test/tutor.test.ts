@@ -6,7 +6,7 @@ import type { LearnApi } from '../src/ipc';
 import { Channels } from '../src/ipc-channels';
 import type { Result } from '../src/result';
 import {
-  sentScopeSchema, sessionsRenameInput, tutorAgentsInput, tutorAskInput, tutorEnvelope, tutorViewInput, tutorRetryInput, DEFAULT_TUTOR_PREFS, tutorPrefsSchema,
+  FRAME_LIMITS, TUTOR_LIMITS, frameInputSchema, isTimeSnapshot, sentScopeSchema, sessionsImageInput, sessionsRenameInput, timeSnapshotSchema, tutorAgentsInput, tutorAskInput, tutorEnvelope, tutorViewInput, tutorRetryInput, DEFAULT_TUTOR_PREFS, tutorPrefsSchema,
   type RecentSessions, type SessionIdInput, type SessionsChanged, type SessionSummary, type SessionThread, type TutorAskAnswer, type TutorAskInput, type TutorTurnEvent,
   type TutorViewInput,
 } from '../src/tutor';
@@ -50,6 +50,23 @@ describe('tutorAskInput', () => {
   it('turns an NFD question into NFC', () => {
     const r = tutorAskInput.parse({ ...ask, text: '한글'.normalize('NFD') });
     expect(r.text).toBe('한글'.normalize('NFC'));
+  });
+});
+
+describe('tutorAskInput on a recording', () => {
+  const time = { kind: 'time' as const, timeMs: 1_100_000, durationMs: 3_130_000, trackId: null };
+  const frame = { atMs: 5000, width: 1280, height: 720, decodedWidth: 1920, decodedHeight: 1080, data: 'AAAA' };
+  it('takes a time reader, with or without a frame, and a frame omitted is none', () => {
+    expect(tutorAskInput.parse({ ...ask, reader }).frame).toBeNull();
+    expect(tutorAskInput.safeParse({ ...ask, reader: time }).success).toBe(true);
+    expect(tutorAskInput.parse({ ...ask, reader: time, frame }).frame).toEqual(frame);
+    expect(tutorRetryInput.safeParse({ messageId: ID, reader: time }).success).toBe(true);
+    expect(tutorRetryInput.safeParse({ messageId: ID, reader: { ...time, timeMs: 3_130_001 } }).success).toBe(false);
+  });
+  it('refuses a passage on a recording and a frame on a document', () => {
+    expect(tutorAskInput.safeParse({ ...ask, reader: time, selection: { anchor: span, text: 'x' } }).success).toBe(false);
+    expect(tutorAskInput.safeParse({ ...ask, reader, frame }).success).toBe(false);
+    expect(tutorAskInput.safeParse({ ...ask, reader: time, frame: { ...frame, extra: 1 } }).success).toBe(false);
   });
 });
 
@@ -104,14 +121,76 @@ describe('tutorEnvelope', () => {
   });
 });
 
+describe('the time shapes', () => {
+  const snap = { kind: 'time' as const, timeMs: 1_100_000, durationMs: 3_130_000, trackId: ID };
+  const frame = { atMs: 5000, width: 1280, height: 720, decodedWidth: 1920, decodedHeight: 1080, data: 'AAAA' };
+  it('timeSnapshotSchema holds the reader\'s time inside the recording', () => {
+    expect(timeSnapshotSchema.safeParse(snap).success).toBe(true);
+    expect(timeSnapshotSchema.safeParse({ ...snap, timeMs: 3_130_000, trackId: null }).success).toBe(true);
+    expect(isTimeSnapshot(snap)).toBe(true);
+    expect(isTimeSnapshot({ pageIndex: 0, pageCount: 1, outline: [], outlineComplete: true, outlineTotal: 0 })).toBe(false);
+    for (const bad of [{ timeMs: 3_130_001 }, { durationMs: 0, timeMs: 0 }, { durationMs: 86_400_001 }, { extra: 1 }, { trackId: 'nope' }, { timeMs: -1 }]) {
+      expect(timeSnapshotSchema.safeParse({ ...snap, ...bad }).success, JSON.stringify(bad)).toBe(false);
+    }
+  });
+  it('frameInputSchema takes a frame within the limits and refuses past them', () => {
+    expect(frameInputSchema.safeParse(frame).success).toBe(true);
+    expect(frameInputSchema.safeParse({ ...frame, width: FRAME_LIMITS.maxSide, data: 'A'.repeat(1_398_104) }).success).toBe(true);
+    for (const bad of [{ width: 1281 }, { height: 1281 }, { data: 'A'.repeat(1_398_105) }, { data: '' }, { decodedWidth: 16_385 }, { extra: 1 }]) {
+      expect(frameInputSchema.safeParse({ ...frame, ...bad }).success, Object.keys(bad)[0]).toBe(false);
+    }
+  });
+  it('asks for an image of a message by its id only', () => {
+    expect(sessionsImageInput.safeParse({ messageId: ID }).success).toBe(true);
+    expect(sessionsImageInput.safeParse({ messageId: ID, extra: 1 }).success).toBe(false);
+  });
+  it('limits what a transcript read returns', () => {
+    expect(TUTOR_LIMITS).toMatchObject({ transcriptWindowMs: 600_000, cuesPerCall: 400, cuesPerTurn: 2_000 });
+    expect(FRAME_LIMITS).toEqual({ maxSide: 1280, quality: 0.85, retryQuality: 0.7, maxBytes: 1_048_576 });
+  });
+  it('sentScopeSchema takes a frame sent or unsupported, and the old shape without it', () => {
+    const base = { selection: 0, replayedTurns: 0, preamble: false } as const;
+    expect(sentScopeSchema.safeParse(base).success).toBe(true);
+    expect(sentScopeSchema.safeParse({ ...base, frame: 'sent' }).success).toBe(true);
+    expect(sentScopeSchema.safeParse({ ...base, frame: 'unsupported' }).success).toBe(true);
+    expect(sentScopeSchema.safeParse({ ...base, frame: 'x' }).success).toBe(false);
+  });
+  it('the envelope takes a time context with get_context and a transcript only with its own tool', () => {
+    const time = { kind: 'time', media: 'video', durationMs: 3_130_000, readerMs: 1_100_000, track: { language: 'ko', cues: 120 }, current: null, frame: null, materials: 1 };
+    const env = {
+      tool: 'get_context', item: { id: ID, title: 'T' }, context: time, returned: 1, total: 1, limited: false, next: null,
+      provenance: { revisionId: ID2, sha256: 'ab', parser: 'subtitle-1' },
+    };
+    const r = tutorEnvelope.safeParse(env);
+    expect(r.error?.issues).toBeUndefined();
+    expect(tutorEnvelope.safeParse({ ...env, context: { ...time, extra: 1 } }).success).toBe(false);
+    expect(tutorEnvelope.safeParse({ ...env, context: { ...time, durationMs: 86_400_001 } }).success).toBe(false);
+    expect(tutorEnvelope.safeParse({ ...env, context: { ...time, readerMs: -1 } }).success).toBe(false);
+    expect(tutorEnvelope.safeParse({ ...env, context: { ...time, readerMs: 86_400_001 } }).success).toBe(false);
+    expect(tutorEnvelope.safeParse({ ...env, context: { ...time, durationMs: 86_400_000, readerMs: 0 } }).success).toBe(true);
+    expect(tutorEnvelope.safeParse({ ...env, next: { from_ms: 600_000 } }).success).toBe(true);
+    expect(tutorEnvelope.safeParse({ ...env, next: { from: 2 } }).success).toBe(true);
+    expect(tutorEnvelope.safeParse({ ...env, next: { from_ms: 1, from: 2 } }).success).toBe(false);
+    const { context: _c, ...base } = env;
+    expect(tutorEnvelope.safeParse({ ...base, tool: 'read_pdf_pages', transcript: { text: 'x', cues: [] } }).success).toBe(false);
+  });
+  it('a PDF envelope parses as it did', () => {
+    const pdf = {
+      tool: 'get_context', item: { id: ID, title: 'T' }, context: { pageCount: 10, readerPage: 2, selection: null, materials: 1 },
+      returned: 1, total: 1, limited: false, next: null, provenance: { revisionId: ID2, sha256: 'ab', parser: 'pdf-text-1' },
+    };
+    expect(tutorEnvelope.safeParse(pdf).success).toBe(true);
+  });
+});
+
 describe('the tutor and sessions over IPC (spec 12)', () => {
-  it('names nine tutor channels and six session channels, ns:verb', () => {
+  it('names nine tutor channels and seven session channels, ns:verb', () => {
     expect(Channels.tutor).toEqual({
       consent: 'tutor:consent', agents: 'tutor:agents', chooseAgent: 'tutor:chooseAgent', view: 'tutor:view', warm: 'tutor:warm', ask: 'tutor:ask',
       stop: 'tutor:stop', resend: 'tutor:resend', reground: 'tutor:reground',
     });
     expect(Channels.sessions).toEqual({
-      list: 'sessions:list', recent: 'sessions:recent', get: 'sessions:get', rename: 'sessions:rename', delete: 'sessions:delete', restore: 'sessions:restore',
+      list: 'sessions:list', recent: 'sessions:recent', get: 'sessions:get', rename: 'sessions:rename', delete: 'sessions:delete', restore: 'sessions:restore', image: 'sessions:image',
     });
   });
   it('pushes the turn and the sessions notice on their own channels', () => {

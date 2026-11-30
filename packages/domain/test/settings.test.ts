@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LearnError } from '../src/errors';
 import { DEFAULT_TUTOR_PREFS } from '../src/tutor';
-import { DEFAULT_PREFS, SAVED_TAB_TITLE_MAX, SEARCH_SCOPES, parseSetting, prefsSchema } from '../src/settings';
+import { DEFAULT_PREFS, MAIN_WRITTEN_SETTINGS, SAVED_TAB_TITLE_MAX, SEARCH_SCOPES, parseSetting, prefsSchema } from '../src/settings';
 import { newId } from '../src/ids';
 
 const code = (fn: () => unknown): string | undefined => {
@@ -23,6 +23,14 @@ describe('settings registry', () => {
     expect(code(() => parseSetting('layout.panes', { sidebar: 5000 }))).toBe('VALIDATION_FAILED');
     expect(code(() => parseSetting('ui.lastOpenItemId', 'not-a-uuid'))).toBe('VALIDATION_FAILED');
     expect(code(() => parseSetting('toString', 1))).toBe('VALIDATION_FAILED');
+  });
+});
+
+describe('ui.stageFullScreen', () => {
+  it('is a yes or no that main alone writes', () => {
+    for (const v of [true, false]) expect(parseSetting('ui.stageFullScreen', v)).toBe(v);
+    for (const v of ['true', 1, null]) expect(code(() => parseSetting('ui.stageFullScreen', v))).toBe('VALIDATION_FAILED');
+    expect(MAIN_WRITTEN_SETTINGS.has('ui.stageFullScreen')).toBe(true);
   });
 });
 
@@ -64,6 +72,8 @@ describe('ui.tabs', () => {
     expect(parseSetting('ui.tabs', { items: [a, b], active: a })).toEqual({ items: [a, b], active: a });
     const known = { [a]: { title: 'Attention Is All You Need', type: 'pdf' }, [b]: { title: '', type: 'video' } };
     expect(parseSetting('ui.tabs', { items: [a, b], active: b, known })).toEqual({ items: [a, b], active: b, known });
+    const audio = { [a]: { title: '녹음', type: 'audio' } };
+    expect(parseSetting('ui.tabs', { items: [a], active: a, known: audio })).toEqual({ items: [a], active: a, known: audio });
     const longest = parseSetting('ui.tabs', { items: [a], active: a, known: { [a]: { title: 'x'.repeat(SAVED_TAB_TITLE_MAX), type: 'pdf' } } }) as { known: Record<string, { title: string }> };
     expect(longest.known[a]!.title).toHaveLength(SAVED_TAB_TITLE_MAX);
     expect(code(() => parseSetting('ui.tabs', { items: [a], active: a, known: { [a]: { title: 'x'.repeat(SAVED_TAB_TITLE_MAX + 1), type: 'pdf' } } }))).toBe('VALIDATION_FAILED');
@@ -158,5 +168,12 @@ describe('prefs.tutor', () => {
   });
   it('refuses another consent version', () => {
     expect(prefsPatchInput.safeParse({ tutor: { consent: { version: 2, at: '2026-11-10T00:00:00.000Z' }, agent: null } }).success).toBe(false);
+  });
+});
+
+describe('video.nav', () => {
+  it('takes the transcript and the sessions, and not the PDF outline', () => {
+    for (const v of ['transcript', 'sessions']) expect(parseSetting('video.nav', v)).toBe(v);
+    for (const v of ['outline', 'thumbnails', '', 1, null]) expect(code(() => parseSetting('video.nav', v))).toBe('VALIDATION_FAILED');
   });
 });

@@ -103,6 +103,7 @@ const PAIRS: readonly PairSpec[] = [
   pair('video.back10', 'video.forward10', () => t.sheets.pairs.skip10),
   pair('video.back5', 'video.forward5', () => t.sheets.pairs.skip5),
   pair('video.frameBack', 'video.frameForward', () => t.sheets.pairs.frame),
+  pair('video.toggleFullScreen', 'video.exitFullScreen', () => t.sheets.pairs.stage),
   pair('video.slower', 'video.faster', () => t.sheets.pairs.speed),
   pair('nav.historyBack', 'nav.historyForward', () => t.sheets.pairs.history),
   // ⌃⌘1 / ⌃⌘2 is one line of the design-spec 7.4 table: the two modes of the reader's right panel.
@@ -110,6 +111,8 @@ const PAIRS: readonly PairSpec[] = [
   // ⌘1 is the library tab, ⌘2…⌘8 the numbered ones, ⌘9 the last: "⌘1…⌘8 / ⌘9" (the chords below are spelled by tabNumbersRow).
   { anchor: 'tab.goTo2', takes: ['nav.back', ...TAB_NUMBER_IDS] as unknown as PairSpec['takes'], label: () => t.sheets.pairs.tabNumbers, a: 'nav.back', b: 'tab.last' },
 ];
+/** A time reader's sheet: 대본 ⌥⌘3 and 세션 ⌥⌘5 share a line, where a PDF's has the thumbnails and the outline on one and the sessions on its own. */
+const TIME_NAV = pair('reader.showOutline', 'reader.showSessions', () => t.sheets.pairs.timeNav);
 const PAIR_BY_ANCHOR = new Map(PAIRS.map((p) => [p.anchor, p]));
 /** Every command a pair row stands for (its anchor included): none of them is also a row of its own. */
 const PAIR_TAKEN = new Set<CommandId>(PAIRS.flatMap((p) => p.takes));
@@ -126,25 +129,41 @@ function pairRow(p: PairSpec, platform: string, view?: 'library' | 'viewer'): Sh
 }
 
 /** What a video reader reports while a video plays or waits: the commands the reader's list keeps for it are the ones this says yes to. */
-const VIDEO_READER: CommandContextState = { view: 'viewer', blocked: false, textSize: 13, libraryCount: 0, selectionCount: 0, selectionAvailable: 0, selectionRelinkable: 0, ...NO_LIBRARY_VIEW, videoOpen: true };
-/** A row of the reader group that a video reader cannot use (the PDF's and the picture's own keys, ⌘F until the transcript search): left out of its sheet. */
+const VIDEO_READER: CommandContextState = { view: 'viewer', blocked: false, textSize: 13, libraryCount: 0, selectionCount: 0, selectionAvailable: 0, selectionRelinkable: 0, ...NO_LIBRARY_VIEW, videoOpen: true, videoCaptions: true, tutorConsented: true };
+/** A row of the reader group that a video reader cannot use (the PDF's and the picture's own keys): left out of its sheet. */
 const unusableInVideo = (c: (typeof COMMANDS)[number]): boolean => !isCommandAvailable(c.id, VIDEO_READER);
+/** A key of the video's tutor alone (the frame): the sheets of the PDF and the library (not time readers) leave it out, as they leave out the video's keys. The audio sheet is told by the rules above. */
+const VIDEO_TUTOR_KEYS: ReadonlySet<CommandId> = new Set<CommandId>(['tutor.attachFrame']);
+/**
+ * An audio reader keeps what a video reader has except the frame steps and the full screen. Those are told apart by the same rules the
+ * keys run on, with a video that has a track and is on its stage (esc is a command only there), so no list of ids is kept here.
+ */
+const VIDEO_READER_ALL: CommandContextState = { ...VIDEO_READER, videoCaptionsOn: true, videoStage: true };
+const AUDIO_READER_ALL: CommandContextState = { ...VIDEO_READER_ALL, audioOpen: true };
+/** The same pair off the stage, where the stage's own rule (esc) is off and a key that needs the panel (the frame) is on. */
+const VIDEO_READER_PANEL: CommandContextState = { ...VIDEO_READER, videoCaptionsOn: true };
+const AUDIO_READER_PANEL: CommandContextState = { ...VIDEO_READER_PANEL, audioOpen: true };
+const unusableInAudio = (c: (typeof COMMANDS)[number]): boolean =>
+  (isCommandAvailable(c.id, VIDEO_READER_ALL) && !isCommandAvailable(c.id, AUDIO_READER_ALL)) || (isCommandAvailable(c.id, VIDEO_READER_PANEL) && !isCommandAvailable(c.id, AUDIO_READER_PANEL));
 
 /**
  * The ⌘/ sheet: every registry shortcut by its first context (labelled as the menus label it), the system's 전체 화면
  * after the app rows, then the palette and dialog keys. `view`: ⌘F ⌘+ ⌘− ⌘0 are named as that view's menu names them, and from
  * the reader they are listed under 리더 (moved from 라이브러리, not repeated).
  */
-export function shortcutGroups(platform: string, shown?: 'library' | 'viewer' | 'video'): ShortcutGroup[] {
-  // A video's reader is a viewer whose list also holds the video's keys.
-  const view = shown === 'video' ? 'viewer' : shown;
+export function shortcutGroups(platform: string, shown?: 'library' | 'viewer' | 'video' | 'audio'): ShortcutGroup[] {
+  // A video's or an audio's reader is a viewer whose list also holds the video's keys.
+  const timed = shown === 'video' || shown === 'audio';
+  const view = timed ? 'viewer' : shown;
   const groups = ORDER.map((ctx) => ({
-    title: t.sheets.groups[ctx],
+    title: ctx === 'video' && shown === 'audio' ? t.sheets.groups.audio : t.sheets.groups[ctx],
     // The video's keys are listed from a video's reader only: a PDF's or the library's sheet has no use for them, and they would lengthen it.
     // Opened from a reader, the list holds that reader's keys: a video's shows 동영상 and not the PDF's and the picture's; theirs not 동영상.
-    rows: COMMANDS.filter((c) => groupOf(c, view) === ctx && (ctx !== 'video' || shown === 'video') && !(ctx === 'viewer' && shown === 'video' && unusableInVideo(c)))
+    rows: COMMANDS.filter((c) => groupOf(c, view) === ctx && (ctx !== 'video' || timed) && (timed || !VIDEO_TUTOR_KEYS.has(c.id)) && !(ctx === 'viewer' && timed && unusableInVideo(c)) && !(shown === 'audio' && (ctx === 'viewer' || ctx === 'video') && unusableInAudio(c)))
       .sort((a, b) => sheetRank(a.id) - sheetRank(b.id)) // stable: the rest keep the registry order
       .flatMap((c): ShortcutRow[] => {
+        if (timed && c.id === TIME_NAV.anchor) return [pairRow(TIME_NAV, platform, view)];
+        if (timed && TIME_NAV.takes.includes(c.id)) return [];
         const stands = PAIR_BY_ANCHOR.get(c.id);
         if (stands) return [pairRow(stands, platform, view)];
         if (PAIR_TAKEN.has(c.id) || (c.accelerator === undefined && c.key === undefined) || tagSlot(c.id) !== null || c.menu?.hidden) return [];
@@ -163,6 +182,18 @@ export function shortcutGroups(platform: string, shown?: 'library' | 'viewer' | 
     // The eight colour keys are one line, last in 정리 (spec 4.2).
     .map((g, i) => (ORDER[i] === 'organize' ? { ...g, rows: [...g.rows, colorKeysRow(platform)] } : g))
     .filter((g) => g.rows.length > 0);
+  // A time reader's sheet has no 리더 group (design-spec 7.4): the panel modes and the sidebar's lists stand in 앱 after ⌃⌘S, where 7.4 has
+  // them, and ⌘F ends its own group after the playback keys (R-D13: video 772, audio 743 within the 774 room).
+  const reader = groups.findIndex((g) => g.title === t.sheets.groups.viewer);
+  const playback = groups.findIndex((g) => g.title === t.sheets.groups.video || g.title === t.sheets.groups.audio);
+  const app = groups.findIndex((g) => g.title === t.sheets.groups.app);
+  if (timed && reader >= 0 && playback >= 0 && app >= 0) {
+    const panelLines = new Set<string>([t.sheets.pairs.inspectorModes, t.sheets.pairs.timeNav]);
+    const moved = groups[reader]!.rows.filter((r) => panelLines.has(r.label));
+    groups[playback] = { ...groups[playback]!, rows: [...groups[playback]!.rows, ...groups[reader]!.rows.filter((r) => !panelLines.has(r.label))] };
+    groups[app] = { ...groups[app]!, rows: [...groups[app]!.rows.slice(0, SHEET_ORDER.length), ...moved, ...groups[app]!.rows.slice(SHEET_ORDER.length)] };
+    groups.splice(reader, 1);
+  }
   const dialogs: ShortcutGroup = {
     title: t.sheets.groups.dialogs,
     rows: DIALOG_KEYS.map((r) => ({

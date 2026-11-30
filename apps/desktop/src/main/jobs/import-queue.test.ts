@@ -685,6 +685,15 @@ describe('subtitle files put in with their videos (spec 5.2)', () => {
     expect(r.subtitles).toEqual({ attached: 0, failed: [{ name: 'a.ko.srt', reason: 'video-failed' }, { name: 'a.en.vtt', reason: 'video-failed' }] });
   });
 
+  it('turns the subtitles of a failed audio file into audio-failed, and a video\'s into video-failed beside it', async () => {
+    const h = setup({ importer: fakeImporter((p) => failed(p, 'UNSUPPORTED_TYPE', 'no')) });
+    const done = h.nextReport();
+    h.queue.enqueue(batch(['/in/a.mp3', '/in/a.ko.srt', '/in/b.mp4', '/in/b.en.vtt']));
+    const r = await done;
+    expect(h.attaches).toEqual([]);
+    expect(r.subtitles).toEqual({ attached: 0, failed: [{ name: 'a.ko.srt', reason: 'audio-failed' }, { name: 'b.en.vtt', reason: 'video-failed' }] });
+  });
+
   it('reports a run of subtitle files alone: no files requested, each unpaired', async () => {
     const h = setup();
     const done = h.nextReport();

@@ -132,21 +132,21 @@ describe('what a failed turn says (spec 8.8, 13; the approved mockup ?state=8&fa
 });
 
 describe('원문 근거로 다시 묻기', () => {
-  const check = (unverified: CitationCheck['unverified']): CitationCheck => ({ verified: [40], unverified });
+  const check = (unverified: CitationCheck['unverified']): CitationCheck => ({ verified: [{ kind: 'page', pageIndex: 40 }], unverified });
   it('only under a finished answer that cited a page inside the document it did not read', () => {
-    const inside = check([{ pageIndex: 56, outside: false }, { pageIndex: 998, outside: true }]);
+    const inside = check([{ cite: { kind: 'page', pageIndex: 56 }, outside: false }, { cite: { kind: 'page', pageIndex: 998 }, outside: true }]);
     expect((['complete', 'stopped'] as MessageStatus[]).map((s) => canReground(s, inside))).toEqual([true, true]);
     expect((['failed', 'streaming'] as MessageStatus[]).map((s) => canReground(s, inside))).toEqual([false, false]);
   });
   it('not when the only cites it did not read are past the last page, nor when it read every page it cited', () => {
-    expect(canReground('complete', check([{ pageIndex: 998, outside: true }]))).toBe(false);
+    expect(canReground('complete', check([{ cite: { kind: 'page', pageIndex: 998 }, outside: true }]))).toBe(false);
     expect(canReground('complete', check([]))).toBe(false);
   });
   it('the reground turn\'s bubble names the pages to read first, those past the last page left out', () => {
-    expect(regroundBubble(check([{ pageIndex: 56, outside: false }, { pageIndex: 998, outside: true }]))).toBe('57쪽을 먼저 읽고 다시 답해 주세요.');
-    expect(regroundBubble(check([{ pageIndex: 56, outside: false }, { pageIndex: 60, outside: false }]))).toBe('57쪽과 61쪽을 먼저 읽고 다시 답해 주세요.');
-    expect(regroundBubble(check([{ pageIndex: 1, outside: false }, { pageIndex: 2, outside: false }, { pageIndex: 8, outside: false }]))).toBe('2쪽, 3쪽과 9쪽을 먼저 읽고 다시 답해 주세요.');
-    expect(regroundBubble(check([{ pageIndex: 998, outside: true }]))).toBeNull();
+    expect(regroundBubble(check([{ cite: { kind: 'page', pageIndex: 56 }, outside: false }, { cite: { kind: 'page', pageIndex: 998 }, outside: true }]))).toBe('57쪽을 먼저 읽고 다시 답해 주세요.');
+    expect(regroundBubble(check([{ cite: { kind: 'page', pageIndex: 56 }, outside: false }, { cite: { kind: 'page', pageIndex: 60 }, outside: false }]))).toBe('57쪽과 61쪽을 먼저 읽고 다시 답해 주세요.');
+    expect(regroundBubble(check([{ cite: { kind: 'page', pageIndex: 1 }, outside: false }, { cite: { kind: 'page', pageIndex: 2 }, outside: false }, { cite: { kind: 'page', pageIndex: 8 }, outside: false }]))).toBe('2쪽, 3쪽과 9쪽을 먼저 읽고 다시 답해 주세요.');
+    expect(regroundBubble(check([{ cite: { kind: 'page', pageIndex: 998 }, outside: true }]))).toBeNull();
   });
 });
 
@@ -154,7 +154,9 @@ describe('the page count cites are checked against, and how an answer\'s unverif
   const answer = (text: string, read: [number, number] | null) => ({
     text,
     tools: read === null ? [] : [{ tool: 'read_pdf_pages', outcome: 'ok' as const, pageFrom: read[0], pageTo: read[1] }],
+    sources: [],
   });
+  const pdf = (pageCount: number) => ({ kind: 'pdf' as const, pageCount });
   it('is the reader\'s once pdf.js has the document; before that the body index\'s when it read every page; else not known (0)', () => {
     expect(knownPageCount(100, { state: 'pending' })).toBe(100);
     expect(knownPageCount(0, { state: 'done', pages: 100, truncated: false })).toBe(100);
@@ -165,31 +167,69 @@ describe('the page count cites are checked against, and how an answer\'s unverif
     expect(knownPageCount(0, null)).toBe(0);
   });
   it('checks nothing while the page count is not known: no page can be told inside or past the last one', () => {
-    expect(answerCheck(answer('a [[p41]] b [[p43]] c [[p999]]', [40, 41]), 0)).toBeNull();
-    expect(answerCheck(answer('a [[p41]] b [[p43]] c [[p999]]', [40, 41]), 100)).toEqual({
-      verified: [40],
-      unverified: [{ pageIndex: 42, outside: false }, { pageIndex: 998, outside: true }],
+    expect(answerCheck(answer('a [[p41]] b [[p43]] c [[p999]]', [40, 41]), pdf(0))).toBeNull();
+    expect(answerCheck(answer('a [[p41]] b [[p43]] c [[p999]]', [40, 41]), pdf(100))).toEqual({
+      verified: [{ kind: 'page', pageIndex: 40 }],
+      unverified: [{ cite: { kind: 'page', pageIndex: 42 }, outside: false }, { cite: { kind: 'page', pageIndex: 998 }, outside: true }],
     });
   });
   it('a thread drawn before the page count is known shows no notice; once known, the right one', () => {
     const a = answer('a [[p41]] b [[p43]] c [[p999]]', [40, 41]);
-    expect(unverifiedForm('complete', answerCheck(a, 0), true)).toBe('none');
-    expect(unverifiedForm('complete', answerCheck(a, 100), true)).toBe('full');
+    expect(unverifiedForm('complete', answerCheck(a, pdf(0)), true)).toBe('none');
+    expect(unverifiedForm('complete', answerCheck(a, pdf(100)), true)).toBe('full');
   });
   it('only the thread\'s last answer offers 원문 근거로 다시 묻기: an older one keeps the title alone (and so after the turn that asked again)', () => {
-    const check = answerCheck(answer('a [[p43]]', [40, 41]), 100);
+    const check = answerCheck(answer('a [[p43]]', [40, 41]), pdf(100));
     expect(unverifiedForm('complete', check, true)).toBe('full');
     expect(unverifiedForm('stopped', check, true)).toBe('full');
     expect(unverifiedForm('complete', check, false)).toBe('title');
   });
   it('the title alone where the button cannot go: only cites past the last page', () => {
-    expect(unverifiedForm('complete', answerCheck(answer('a [[p41]] [[p999]]', [40, 41]), 100), true)).toBe('title');
+    expect(unverifiedForm('complete', answerCheck(answer('a [[p41]] [[p999]]', [40, 41]), pdf(100)), true)).toBe('title');
   });
   it('none for a failed answer (its failure stands alone, its 출처 없음 chips mark the pages), one still coming, or one with every cite read', () => {
-    const doubted = answerCheck(answer('a [[p43]]', [40, 41]), 100);
+    const doubted = answerCheck(answer('a [[p43]]', [40, 41]), pdf(100));
     expect(unverifiedForm('failed', doubted, true)).toBe('none');
     expect(unverifiedForm('streaming', doubted, true)).toBe('none');
-    expect(unverifiedForm('complete', answerCheck(answer('a [[p41]]', [40, 41]), 100), true)).toBe('none');
+    expect(unverifiedForm('complete', answerCheck(answer('a [[p41]]', [40, 41]), pdf(100)), true)).toBe('none');
+  });
+});
+
+describe('a time material\'s unverified cites (P-19)', () => {
+  const source = (atMs: number | null, frame = false) => ({ pageIndex: null, atMs, startMs: atMs, frame, label: '', anchorId: 'a', revisionId: 'r', quote: null });
+  const time = (text: string, stored: Array<number | null>, frameAt: number | null = null) => ({ text, tools: [], sources: [...stored.map((ms) => source(ms)), ...(frameAt === null ? [] : [source(frameAt, true)])] });
+  const MATERIAL = { kind: 'time' as const, durationMs: 60_000 };
+  it('a cited second with no stored source is unverified; one past the end is outside; a stored one is not', () => {
+    expect(answerCheck(time('[[t0:00]] [[t0:30]] [[t99:59]]', [0]), MATERIAL)).toEqual({
+      unverified: [{ cite: { kind: 'time', atMs: 30_000 }, outside: false }, { cite: { kind: 'time', atMs: 5_999_000 }, outside: true }],
+    });
+    expect(answerCheck(time('[[t0:00]]', [0]), MATERIAL)).toEqual({ unverified: [] });
+  });
+  it('the attached screen\'s second is no read of the transcript', () => {
+    expect(answerCheck(time('[[t0:30]]', [], 30_000), MATERIAL)).toEqual({ unverified: [{ cite: { kind: 'time', atMs: 30_000 }, outside: false }] });
+  });
+  it('a page cite in a time conversation is unverified and outside; nothing is checked while the length is not known', () => {
+    expect(answerCheck(time('[[p3]]', []), MATERIAL)).toEqual({ unverified: [{ cite: { kind: 'page', pageIndex: 2 }, outside: true }] });
+    expect(answerCheck(time('[[t0:30]]', []), { kind: 'time', durationMs: 0 })).toBeNull();
+  });
+  it('the button goes for the second inside the length; the bubble names it, with no particle; past-the-end ones are left out', () => {
+    const check = answerCheck(time('[[t0:00]] [[t0:30]] [[t99:59]]', [0]), MATERIAL)!;
+    expect(canReground('complete', check)).toBe(true);
+    expect(regroundBubble(check, 60_000)).toBe('0:30 대본을 먼저 읽고 다시 답해 주세요.');
+    const two = answerCheck(time('[[t0:20]] [[t0:30]]', []), MATERIAL)!;
+    expect(regroundBubble(two, 60_000)).toBe('0:20, 0:30 대본을 먼저 읽고 다시 답해 주세요.');
+    const long = answerCheck(time('[[t1:05:00]]', []), { kind: 'time', durationMs: 7_200_000 })!;
+    expect(regroundBubble(long, 7_200_000)).toBe('1:05:00 대본을 먼저 읽고 다시 답해 주세요.');
+  });
+  it('past the end only: no button, the notice says why (outside) — for the last answer; an older one keeps its title', () => {
+    const check = answerCheck(time('[[t99:59]]', []), MATERIAL)!;
+    expect(canReground('complete', check)).toBe(false);
+    expect(regroundBubble(check, 60_000)).toBeNull();
+    expect(unverifiedForm('complete', check, true, true)).toBe('outside');
+    expect(unverifiedForm('complete', check, false, true)).toBe('title');
+    expect(unverifiedForm('complete', check, true)).toBe('title');
+    expect(unverifiedForm('failed', check, true, true)).toBe('none');
+    expect(unverifiedForm('complete', answerCheck(time('[[t0:30]]', []), MATERIAL), true, true)).toBe('full');
   });
 });
 

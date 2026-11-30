@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fileStem, languageTail, subtitleFormatOf } from '../src/subtitles';
+import { SUBTITLE_PARSER, defaultTrack, fileStem, languageTail, subtitleFormatOf } from '../src/subtitles';
 
 describe('subtitle names', () => {
   it('reads the format from the extension, case-insensitively', () => {
@@ -21,5 +21,22 @@ describe('subtitle names', () => {
     expect(languageTail('강의.v2')).toEqual({ base: '강의.v2', language: null });
     expect(languageTail('강의.new')).toEqual({ base: '강의.new', language: null });
     expect(languageTail('강의')).toEqual({ base: '강의', language: null });
+  });
+});
+
+describe('defaultTrack', () => {
+  const t = (language: string | null) => ({ language });
+  it('is the first Korean track (ko, ko-…), else the first, and null for none', () => {
+    const [en, ko, koKr] = [t('en'), t('ko'), t('ko-KR')];
+    expect(defaultTrack([en, ko])).toBe(ko);
+    expect(defaultTrack([koKr, en])).toBe(koKr);
+    expect(defaultTrack([en, koKr, ko])).toBe(koKr);
+    expect(defaultTrack([en])).toBe(en);
+    expect(defaultTrack([t(null), en])).toEqual(t(null));
+    expect(defaultTrack([t('kok'), en])).toEqual(t('kok'));
+    expect(defaultTrack([])).toBeNull();
+  });
+  it('names the parser that read the cues', () => {
+    expect(SUBTITLE_PARSER).toBe('subtitle-1');
   });
 });

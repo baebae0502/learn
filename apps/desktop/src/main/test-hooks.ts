@@ -425,9 +425,12 @@ export function seedSessions(deps: SessionSeedDeps, input: SeedSessionsInput): {
     throw new Error(`seedSessions: 0 to ${TUTOR_LIMITS.pagesPerTurn} citations an answer`);
   }
   const item = deps.repo.getItem(input.itemId);
-  if (!item || item.type !== 'pdf') throw new Error('seedSessions: the item must be a PDF in the library');
+  // A recording has no pages to cite: its sessions carry no sources, and open at its start.
+  const timed = item?.type === 'video' || item?.type === 'audio';
+  if (!item || (!timed && item.type !== 'pdf')) throw new Error('seedSessions: the item must be a PDF, a video or an audio in the library');
+  if (timed && citationsPerAnswer > 0) throw new Error('seedSessions: a video or an audio has no pages to cite');
   const pages = Array.from({ length: citationsPerAnswer }, (_, p) => p);
-  const verified = pages.map((p) => ({ pageIndex: p, label: mainStrings.tutor.pageLabel(p + 1) }));
+  const verified = pages.map((p) => ({ kind: 'page' as const, pageIndex: p, label: mainStrings.tutor.pageLabel(p + 1) }));
   const base = input.startedAt === undefined ? Date.now() : Date.parse(input.startedAt);
   if (!Number.isFinite(base)) throw new Error('seedSessions: startedAt is an ISO time');
   let tick = 0;
@@ -438,7 +441,7 @@ export function seedSessions(deps: SessionSeedDeps, input: SeedSessionsInput): {
       let conversationId: string | null = null;
       for (let k = 0; k < messagesPerSession / 2; k += 1) {
         const b = deps.conversations.beginTurn({
-          conversationId, itemId: item.id, revisionId: item.revisionId, agent: input.agent ?? 'fake', openedAtPage: 0,
+          conversationId, itemId: item.id, revisionId: item.revisionId, agent: input.agent ?? 'fake', openedAt: timed ? { kind: 'time', ms: 0 } : { kind: 'page', pageIndex: 0 },
           user: { kind: 'question', text: (k === 0 ? input.questions?.[s] : undefined) ?? `Seeded question ${k + 1} of session ${s + 1}`, sent: { selection: 0, replayedTurns: 0, preamble: k === 0 }, attached: null },
           now: at(),
         });
@@ -471,7 +474,10 @@ export interface TutorHooksDeps {
   setFakeScript(name: FakeScript): void;
   fakeLog(): FakeLogEntry[];
   setNetwork(mode: 'online' | 'offline' | null): void;
+  /** The nonce of every ACP scope opened from now; null: random again. */
+  setNonce(nonce: string | null): void;
   sessions(): Pick<ConversationsRepository, 'toolReads'>;
+  images(): Pick<ConversationsRepository, 'messageImage'>;
   /** seedSessions in the open library, announced once. */
   seed(input: SeedSessionsInput): { conversationIds: string[] };
 }
@@ -561,6 +567,8 @@ export interface LearnTestHooks {
   tutorFakeLog(): FakeLogEntry[];
   /** The network as the tutor sees it from now; null: Electron's net.isOnline() again. */
   tutorNetwork(mode: 'online' | 'offline' | null): void;
+  /** Every ACP scope opened after this carries `nonce` (12 lowercase hex digits) in its instructions; null: random again. */
+  tutorNonce(nonce: string | null): void;
   /** Shorter turn limits and idle close, for the timing tests. */
   tutorTimeouts(input: Partial<{ firstUpdateMs: number; betweenMs: number; idleMs: number }>): void;
   /** The live agent processes (0 or 1) and the most at once since launch, or since `resetMax` (which goes first). */
@@ -573,6 +581,8 @@ export interface LearnTestHooks {
   seedSessions(input: SeedSessionsInput): { conversationIds: string[] };
   /** The tool reads recorded on an answer, in order. */
   toolReads(messageId: string): Array<ToolReadInput & { seq: number }>;
+  /** The frame a message carried, as what main stored of it (never its bytes), or null. */
+  messageImage(messageId: string): { sha256: string; width: number; height: number; bytes: number } | null;
   /** The main window's video stage, its full screen, and whether a full-screen change is in flight (video-stage.ts). */
   stageState(): StageHookState;
 }
@@ -883,6 +893,10 @@ export function installTestHooks(deps: {
     tutorFakeScript: (name) => tutor('tutorFakeScript').setFakeScript(name),
     tutorFakeLog: () => tutor('tutorFakeLog').fakeLog(),
     tutorNetwork: (mode) => tutor('tutorNetwork').setNetwork(mode),
+    tutorNonce(nonce) {
+      if (nonce !== null && !/^[0-9a-f]{12}$/.test(nonce)) throw new Error('tutorNonce: 12 lowercase hex digits or null');
+      tutor('tutorNonce').setNonce(nonce);
+    },
     tutorTimeouts: (input) => tutor('tutorTimeouts').service.setTimeouts(input),
     tutorProcesses(input) {
       const t = tutor('tutorProcesses');
@@ -893,6 +907,10 @@ export function installTestHooks(deps: {
     tutorFailAgents: (n) => tutor('tutorFailAgents').service.failNextAgents(n),
     seedSessions: (input) => tutor('seedSessions').seed(input),
     toolReads: (messageId) => tutor('toolReads').sessions().toolReads(messageId),
+    messageImage(messageId) {
+      const image = tutor('messageImage').images().messageImage(messageId);
+      return image && { sha256: image.sha256, width: image.width, height: image.height, bytes: image.bytes.byteLength };
+    },
     stageState() {
       if (!deps.stage) throw new Error('stageState: no stage to read');
       return deps.stage();

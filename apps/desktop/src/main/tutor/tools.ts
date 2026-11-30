@@ -27,7 +27,8 @@ export const TOOL_INPUTS = {
     .refine((a) => a.to === undefined || a.to >= a.from, { message: 'to comes after from', path: ['to'] }),
   read_transcript: z.object({ item, material, from_ms: z.number().int().min(0).max(DAY_MS - 1), to_ms: z.number().int().min(1).max(DAY_MS).optional() })
     .refine((a) => a.to_ms === undefined || a.to_ms > a.from_ms, { message: 'to_ms comes after from_ms', path: ['to_ms'] }),
-  search_materials: z.object({ query: z.string().normalize('NFC').min(1).max(TUTOR_LIMITS.searchQuery), material }),
+  // A control character (NUL breaks FTS5 and SQLite's length(); tab, newline and return stay, they only separate words) makes the call a bad one.
+  search_materials: z.object({ query: z.string().normalize('NFC').min(1).max(TUTOR_LIMITS.searchQuery).refine((q) => !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(q), { message: 'no control characters' }), material }),
 } satisfies Record<TutorTool, z.ZodObject>;
 /** The same shapes strict, for the inputSchema the agent is told. */
 export const toolInputSchemas = {
@@ -611,9 +612,15 @@ export async function callTool(
   const finish = (b: Built): ToolCallResult => {
     if (!current()) return ended();
     b.commit?.();
+    // Every search call received counts toward the turn's ten (spec 8): one that failed its arguments or the scope too.
+    if (tool === 'search_materials' && b.commit === undefined) turn.searches += 1;
     return { isError: b.isError, text: b.text, envelope: b.envelope, read: { tool, ...b.row, ms: Math.max(0, Math.round(deps.now() - started)) } };
   };
 
+  // The budget comes first: ten searches used, any further one (bad arguments included) is refused as over it.
+  if (tool === 'search_materials' && turn.searches >= TUTOR_LIMITS.searchesPerTurn) {
+    return finish({ ...failed(SAY.searchBudget, row('refused', null, 'SEARCH_BUDGET', { query })), commit: () => { turn.searches += 1; } });
+  }
   if (args === null) return finish(failed(SAY.badArgs, row('failed', null, 'BAD_ARGS')));
   if (!verdict.ok) {
     if (verdict.code === 'BAD_ARGS') return finish(failed(SAY.badArgs, row('failed', null, 'BAD_ARGS')));

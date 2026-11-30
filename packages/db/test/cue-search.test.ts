@@ -1,6 +1,6 @@
 import { bodyQueryWords, MARK_END, MARK_START, newId, nowIso, type Cue } from '@learn/domain';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CUE_INDEX_SQL, CUE_WALK_MAX, LibraryRepository, SubtitlesRepository, cueItemIds, cueLikeChunks, cueMatches, cueRanges, type AssetRow, type Db } from '../src/index';
+import { CUE_HITS_SQL, CUE_INDEX_SQL, CUE_WALK_MAX, LibraryRepository, SubtitlesRepository, cueItemIds, cueLikeChunks, cueMatches, cueRanges, type AssetRow, type Db } from '../src/index';
 import { freshDb, seedItem } from './fixtures';
 
 let db: Db;
@@ -196,6 +196,15 @@ describe('cueMatches', () => {
     const plan = db.prepare(`EXPLAIN QUERY PLAN ${CUE_INDEX_SQL(0, 2)}`).all('x', '"칼슘"', 1, 4, 1, 2, 3, 4) as Array<{ detail: string }>;
     expect(plan.map((p) => p.detail)[0]).toBe('SCAN f VIRTUAL TABLE INDEX 0:M1><');
     expect(plan.filter((p) => p.detail.startsWith('SCAN')).map((p) => p.detail)).toEqual(['SCAN f VIRTUAL TABLE INDEX 0:M1><']);
+  });
+
+  it('the statements of a track read by its sha keep to its own rows: the index plan starts at the word, the cues plan at the sha', () => {
+    const index = (db.prepare(`EXPLAIN QUERY PLAN ${CUE_HITS_SQL(0, 'index')}`).all('x', '"칼슘"', 1, 4, 20) as Array<{ detail: string }>).map((p) => p.detail);
+    expect(index).toContain('SCAN f VIRTUAL TABLE INDEX 0:M1><'); // the window's subquery is scanned, not the cues
+    expect(index.filter((d) => d.startsWith('SCAN') && !d.includes('VIRTUAL') && !d.includes('subquery'))).toEqual([]);
+    const cues = (db.prepare(`EXPLAIN QUERY PLAN ${CUE_HITS_SQL(0, 'cues')}`).all('x', '"칼슘"', 20) as Array<{ detail: string }>).map((p) => p.detail);
+    expect(cues.some((d) => d.startsWith('SEARCH c USING INDEX cue_texts_time'))).toBe(true);
+    expect(cues.filter((d) => d.startsWith('SCAN c'))).toEqual([]);
   });
 
   it('another video, a trashed one and a PDF give none', () => {

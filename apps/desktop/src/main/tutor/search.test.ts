@@ -16,11 +16,12 @@ const newTurn = (searches = 0): ActiveTurn => ({ tutorMessageId: MSG, passages: 
 const SHA = { A: 'a1'.repeat(32), B: 'b2'.repeat(32), C: 'c3'.repeat(32), D: 'd4'.repeat(32), E: 'e5'.repeat(32) };
 const TRACK = { B: 'f1'.repeat(32), D: 'f2'.repeat(32) };
 
-interface Rig extends ToolDeps { delays: number[]; chips: ToolChip[]; searched: string[] }
+interface Rig extends ToolDeps { delays: number[]; chips: ToolChip[]; searched: string[]; prioritized: string[] }
 /** The stored texts as the search reads them; what the search asks of them is recorded, so a test can tell a waiting or a wrong sha. */
 function rig(docs: Record<string, Doc>, tracks: Record<string, Track> = {}): Rig {
   const delays: number[] = [];
   const searched: string[] = [];
+  const prioritized: string[] = [];
   const stateOf = (sha: string): BodyTextState => docs[sha]?.state ?? { state: 'done', pages: docs[sha]?.pages.length ?? 0, truncated: false };
   const fold = (s: string): string => s.toLowerCase();
   const holds = (text: string, words: ReturnType<typeof bodyQueryWords>): boolean => [...words.fts, ...words.like].every((w) => fold(text).includes(fold(w)));
@@ -48,10 +49,10 @@ function rig(docs: Record<string, Doc>, tracks: Record<string, Track> = {}): Rig
     },
     cues: { cueRun: () => [], cuesAt: () => [] },
     search,
-    prioritize: () => {},
+    prioritize: (sha) => void prioritized.push(sha),
     delay: async (ms) => void delays.push(ms),
     now: () => 1_000,
-    delays, chips: [], searched,
+    delays, chips: [], searched, prioritized,
   };
 }
 const call = (s: AcpScope, args: unknown, d: Rig, name = 'search_materials'): Promise<ToolCallResult> => callTool(s, name, args, d, (chip) => void d.chips.push(chip));
@@ -295,6 +296,7 @@ describe('search_materials over several materials', () => {
     const d = rig(docs, tracks);
     await call(several(), { query: '세포 신호' }, d);
     expect(d.delays).toEqual([]);
+    expect(d.prioritized).toEqual([]);
     expect(d.searched).toEqual(['body a1', 'cue f1']);
   });
 
@@ -318,14 +320,14 @@ describe('search_materials over several materials', () => {
     expect(d.chips).toEqual([expect.objectContaining({ tool: 'search_materials', key: 'B', query: '세포 신호', places: null })]);
   });
 
-  it('a material the scope does not hold is refused by the guard, and the call does not count against the turn', async () => {
+  it('a material the scope does not hold is refused by the guard, and the call counts against the turn like every received search', async () => {
     const d = rig(docs, tracks);
     const s = several();
     const r = await call(s, { query: '세포 신호', material: 'Z' }, d);
     expect(r.isError).toBe(true);
     expect(r.envelope).toBeNull();
     expect(r.read).toMatchObject({ outcome: 'refused', errorCode: 'OUT_OF_SCOPE', revisionId: null, materialKey: null, query: '세포 신호', places: null });
-    expect(s.activeTurn!.searches).toBe(0);
+    expect(s.activeTurn!.searches).toBe(1);
     expect(d.searched).toEqual([]);
   });
 
@@ -405,10 +407,12 @@ describe('the words and the turn\'s share of searches', () => {
   it('a call whose question ended before the answer is kept is not counted or recorded', async () => {
     const s = oneDoc();
     const rig1 = d();
+    const turn = s.activeTurn!;
     const pending = call(s, { query: '세포' }, rig1);
     s.activeTurn = null;
     const r = await pending;
     expect(r.read).toBeNull();
+    expect(turn.searches).toBe(0); // the turn that ended was not counted
   });
 });
 
@@ -432,14 +436,38 @@ describe('what a search records', () => {
     }]);
   });
 
-  it('an argument that is not a query is a bad call: no chip query, not counted', async () => {
+  it('a control character in the query is a bad call (never an FTS error, never a lost record); tab, newline and return only separate words', async () => {
+    const d = rig({ [SHA.A]: { pages: ['membrane signal'] } });
+    for (const query of ['mem\u0000brane', '\u0000 ab', '\u0000', 'ab\u0000cd', 'mem\u0001brane', 'a\u001fb', 'x\u007fy', 'mem\u000bbrane']) {
+      const s = oneDoc();
+      const r = await call(s, { query }, d);
+      expect(r, JSON.stringify(query)).toMatchObject({ isError: true, envelope: null, read: { tool: 'search_materials', outcome: 'failed', errorCode: 'BAD_ARGS', query: null } });
+      expect(s.activeTurn!.searches).toBe(1);
+    }
+    const ok = await call(oneDoc(), { query: 'membrane\tsignal\nmembrane\r' }, d); // positive control
+    expect(ok.isError).toBe(false);
+    expect(ok.read).toMatchObject({ outcome: 'ok', places: 1 });
+  });
+
+  it('repeated bad calls use the budget: the eleventh search, bad or not, is refused as over it', async () => {
+    const s = oneDoc();
+    const d = rig({});
+    for (let k = 1; k <= 10; k += 1) expect((await call(s, { query: '' }, d)).read).toMatchObject({ errorCode: 'BAD_ARGS' });
+    expect(s.activeTurn!.searches).toBe(10);
+    const r = await call(s, { query: '' }, d);
+    expect(r.read).toMatchObject({ outcome: 'refused', errorCode: 'SEARCH_BUDGET', places: null });
+    expect(r.text).toContain('Search budget');
+    expect(s.activeTurn!.searches).toBe(11);
+  });
+
+  it('an argument that is not a query is a bad call: no chip query, but counted like every received search', async () => {
     const d = rig({});
     const s = oneDoc();
     for (const args of [{}, { query: '' }, { query: 'x'.repeat(201) }, { query: 5 }, { query: 'ok', material: 'a' }]) {
       const r = await call(s, args, d);
       expect(r.read, JSON.stringify(args)).toMatchObject({ outcome: 'failed', errorCode: 'BAD_ARGS', query: null });
     }
-    expect(s.activeTurn!.searches).toBe(0);
+    expect(s.activeTurn!.searches).toBe(5);
     expect((await call(s, { query: 'x'.repeat(200) }, rig({ [SHA.A]: { pages: [] } }))).isError).toBe(false); // positive control: 200 is allowed
   });
 

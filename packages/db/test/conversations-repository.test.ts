@@ -1161,15 +1161,15 @@ describe('ConversationsRepository: lists and search of several materials', () =>
     time('conversations recent, 10,000 sessions', () => repo.recent());
     const ms = time('conversations search, 10,000 sessions', () => repo.search('감자 번호'));
     expect(repo.search('감자 번호')).toHaveLength(5);
-    expect(ms).toBeLessThan(120);
+    expect(ms).toBeLessThan(60);
     // The worst cases scan every session: no hit at all, and a word only the oldest session's passage question holds.
     db.prepare(`UPDATE message_sources SET question = '맨끝낱말' WHERE message_id = (SELECT m.id FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.role = 'user' ORDER BY c.updated_at ASC, c.rowid ASC LIMIT 1) AND ordinal = 0`).run();
     const none = time('conversations search, no match over 10,000 sessions', () => repo.search('없는낱말 감자'));
     const late = time('conversations search, one late match over 10,000 sessions', () => repo.search('맨끝낱말'));
     expect(repo.search('없는낱말 감자')).toEqual([]);
     expect(repo.search('맨끝낱말')).toHaveLength(1);
-    expect(none).toBeLessThan(120);
-    expect(late).toBeLessThan(120);
+    expect(none).toBeLessThan(60);
+    expect(late).toBeLessThan(60);
   });
 });
 

@@ -41,13 +41,13 @@ export function snippetAround(text: string, at: number): string {
   hi = Math.min(hi, lo + TUTOR_LIMITS.searchSnippet - marks);
   if (lo > 0) {
     let wordStart = place;
-    while (wordStart > 0 && !isSpace(text[wordStart - 1])) wordStart -= 1;
+    while (wordStart > lo && !isSpace(text[wordStart - 1])) wordStart -= 1;
     if (lo <= wordStart) while (lo < wordStart && !isSpace(text[lo - 1])) lo += 1;
     while (lo < place && isSpace(text[lo])) lo += 1;
   }
   if (hi < text.length) {
     let wordEnd = place;
-    while (wordEnd < text.length && !isSpace(text[wordEnd])) wordEnd += 1;
+    while (wordEnd < hi && !isSpace(text[wordEnd])) wordEnd += 1;
     if (hi >= wordEnd) while (hi > wordEnd && !isSpace(text[hi])) hi -= 1;
     while (hi > place && isSpace(text[hi - 1])) hi -= 1;
   }
@@ -128,7 +128,9 @@ export async function searchMaterials(scope: AcpScope, turn: ActiveTurn, args: {
       // A page gone since the search (the file was deleted) has nothing to show.
       if (page === undefined) continue;
       const paras = deps.text.paragraphsReady(sm.sha256) ? deps.text.paragraphs(sm.sha256, hit.pageIndex) : [];
-      const k = paras.findIndex((r) => r.from <= hit.at && hit.at < r.to);
+      // A paragraph starting past what read_pdf_pages carries of a page can never be read, so its mark could never be cited: such a place has none.
+      const found = paras.findIndex((r) => r.from <= hit.at && hit.at < r.to);
+      const k = found >= 0 && paras[found]!.from < TUTOR_LIMITS.charsPerPage ? found : -1;
       const unit = k >= 0 ? { text: page.text.slice(paras[k]!.from, paras[k]!.to), at: hit.at - paras[k]!.from } : { text: page.text, at: hit.at };
       const snippet = snippetAround(unit.text, unit.at);
       const shown = hit.pageIndex + 1;

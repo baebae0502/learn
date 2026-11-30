@@ -6,7 +6,7 @@ import type { LearnApi } from '../src/ipc';
 import { Channels } from '../src/ipc-channels';
 import type { Result } from '../src/result';
 import {
-  FRAME_LIMITS, TUTOR_LIMITS, frameInputSchema, isTimeSnapshot, sentScopeSchema, sessionsImageInput, sessionsRenameInput, timeSnapshotSchema, tutorAgentsInput, tutorAskInput, tutorEnvelope, tutorViewInput, tutorRetryInput, DEFAULT_TUTOR_PREFS, tutorPrefsSchema,
+  IMAGE_LIMITS, MATERIAL_KEYS, TUTOR_LIMITS, materialKeySchema, nextMaterialKey, passageInputSchema, passageQuestionSchema, sessionsAddMaterialInput, sessionsRemoveMaterialInput, sessionsSearchInput, frameInputSchema, isTimeSnapshot, sentScopeSchema, sessionsImageInput, sessionsRenameInput, timeSnapshotSchema, tutorAgentsInput, tutorAskInput, tutorEnvelope, tutorViewInput, tutorRetryInput, DEFAULT_TUTOR_PREFS, tutorPrefsSchema,
   type RecentSessions, type SessionIdInput, type SessionsChanged, type SessionSummary, type SessionThread, type TutorAskAnswer, type TutorAskInput, type TutorTurnEvent,
   type TutorViewInput,
 } from '../src/tutor';
@@ -91,9 +91,10 @@ describe('the other inputs', () => {
     expect(tutorRetryInput.safeParse({ messageId: ID, reader }).success).toBe(true);
     expect(tutorRetryInput.safeParse({ messageId: ID }).success).toBe(false);
   });
-  it('the sent scope takes selection 0 or 1', () => {
+  it('the sent scope takes selection 0 to 8', () => {
     expect(sentScopeSchema.safeParse({ selection: 1, replayedTurns: 0, preamble: false }).success).toBe(true);
-    expect(sentScopeSchema.safeParse({ selection: 2, replayedTurns: 0, preamble: false }).success).toBe(false);
+    expect(sentScopeSchema.safeParse({ selection: 8, replayedTurns: 0, preamble: false }).success).toBe(true);
+    expect(sentScopeSchema.safeParse({ selection: 9, replayedTurns: 0, preamble: false }).success).toBe(false);
   });
   it('prefs.tutor refuses another consent version', () => {
     expect(tutorPrefsSchema.safeParse(DEFAULT_TUTOR_PREFS).success).toBe(true);
@@ -135,7 +136,7 @@ describe('the time shapes', () => {
   });
   it('frameInputSchema takes a frame within the limits and refuses past them', () => {
     expect(frameInputSchema.safeParse(frame).success).toBe(true);
-    expect(frameInputSchema.safeParse({ ...frame, width: FRAME_LIMITS.maxSide, data: 'A'.repeat(1_398_104) }).success).toBe(true);
+    expect(frameInputSchema.safeParse({ ...frame, width: IMAGE_LIMITS.maxSide, data: 'A'.repeat(1_398_104) }).success).toBe(true);
     for (const bad of [{ width: 1281 }, { height: 1281 }, { data: 'A'.repeat(1_398_105) }, { data: '' }, { decodedWidth: 16_385 }, { extra: 1 }]) {
       expect(frameInputSchema.safeParse({ ...frame, ...bad }).success, Object.keys(bad)[0]).toBe(false);
     }
@@ -146,7 +147,7 @@ describe('the time shapes', () => {
   });
   it('limits what a transcript read returns', () => {
     expect(TUTOR_LIMITS).toMatchObject({ transcriptWindowMs: 600_000, cuesPerCall: 400, cuesPerTurn: 2_000 });
-    expect(FRAME_LIMITS).toEqual({ maxSide: 1280, quality: 0.85, retryQuality: 0.7, maxBytes: 1_048_576 });
+    expect(IMAGE_LIMITS).toEqual({ maxSide: 1280, quality: 0.85, retryQuality: 0.7, maxBytes: 1_048_576 });
   });
   it('sentScopeSchema takes a frame sent or unsupported, and the old shape without it', () => {
     const base = { selection: 0, replayedTurns: 0, preamble: false } as const;
@@ -211,5 +212,60 @@ describe('the tutor and sessions over IPC (spec 12)', () => {
     expectTypeOf<P<LearnApi['sessions']['get']>>().toEqualTypeOf<SessionIdInput>();
     expectTypeOf<ReturnType<LearnApi['sessions']['get']>>().toEqualTypeOf<Promise<Result<SessionThread>>>();
     expectTypeOf<ReturnType<LearnApi['sessions']['rename']>>().toEqualTypeOf<Promise<Result<SessionSummary>>>();
+  });
+});
+
+describe('T1b shapes', () => {
+  const REGION = {
+    kind: 'pdf', revisionId: ID2, precision: 'region', pageIndex: 0, coordinateSpace: 'pdf-user-space', quads: [[0, 0, 1, 0, 1, 1, 0, 1]],
+  };
+  const image = { width: 10, height: 10, data: 'AAAA' };
+  const text = { kind: 'text', itemId: ID, anchor: span, text: 'x' };
+  const cues = { kind: 'cues', itemId: ID, trackId: ID2, fromCue: 0, toCue: 59 };
+  const region = { kind: 'region', itemId: ID, anchor: REGION, text: '', image };
+  const frame = { kind: 'frame', itemId: ID, atMs: 0, decodedWidth: 16_384, decodedHeight: 1, image };
+  const ok = (v: unknown) => passageInputSchema.safeParse(v).success;
+
+  it('gives each key once: the letter after the last used, null past Z', () => {
+    expect(nextMaterialKey(['A'])).toBe('B');
+    expect(nextMaterialKey(['A', 'B', 'D'])).toBe('E');
+    expect(nextMaterialKey([...MATERIAL_KEYS])).toBeNull();
+    expect(materialKeySchema.safeParse('a').success).toBe(false);
+  });
+  it('takes the four passage inputs and refuses their limits', () => {
+    for (const p of [text, cues, region, frame]) expect(ok(p)).toBe(true);
+    expect(ok({ ...text, text: 'x'.repeat(4_001) })).toBe(false);
+    expect(ok({ ...cues, toCue: 60 })).toBe(false);
+    expect(ok({ ...cues, fromCue: 5, toCue: 4 })).toBe(false);
+    expect(ok({ ...region, text: 'x'.repeat(4_001) })).toBe(false);
+    expect(ok({ ...frame, decodedWidth: 16_385 })).toBe(false);
+    expect(ok({ ...text, extra: 1 })).toBe(false);
+  });
+  it('holds a region to a region anchor', () => {
+    expect(ok({ ...region, anchor: span })).toBe(false);
+    expect(ok({ ...region, anchor: { ...REGION, quads: [REGION.quads[0], REGION.quads[0]] } })).toBe(false);
+    expect(ok({ ...region, anchor: { ...REGION, text: { quote: { exact: 'x', prefix: '', suffix: '' } } } })).toBe(false);
+  });
+  it('reads a passage question as one NFC line of 1–200 characters', () => {
+    expect(passageQuestionSchema.parse('  왜?  ')).toBe('왜?');
+    expect(passageQuestionSchema.safeParse('a\nb').success).toBe(false);
+    expect(passageQuestionSchema.safeParse('a'.repeat(201)).success).toBe(false);
+    expect(passageQuestionSchema.safeParse('').success).toBe(false);
+    expect(passageQuestionSchema.parse('한'.normalize('NFD'))).toBe('한');
+  });
+  it('reads every older sent scope and the new fields', () => {
+    const base = { selection: 1, replayedTurns: 0, preamble: true };
+    expect(sentScopeSchema.safeParse(base).success).toBe(true);
+    expect(sentScopeSchema.safeParse({ ...base, frame: 'sent' }).success).toBe(true);
+    expect(sentScopeSchema.safeParse({ ...base, passages: { text: 1, cues: 0, regions: 0, frames: 0 }, imagesUnsent: 1, materials: 2 }).success).toBe(true);
+    expect(sentScopeSchema.safeParse({ ...base, selection: 9 }).success).toBe(false);
+    expect(sentScopeSchema.safeParse({ ...base, materials: 0 }).success).toBe(false);
+  });
+  it('bounds a session search query', () => {
+    expect(sessionsSearchInput.safeParse({ query: '' }).success).toBe(false);
+    expect(sessionsSearchInput.safeParse({ query: 'a'.repeat(201) }).success).toBe(false);
+    expect(sessionsSearchInput.safeParse({ query: 'a' }).success).toBe(true);
+    expect(sessionsAddMaterialInput.safeParse({ conversationId: ID, itemId: ID2 }).success).toBe(true);
+    expect(sessionsRemoveMaterialInput.safeParse({ conversationId: ID, key: 'B' }).success).toBe(true);
   });
 });

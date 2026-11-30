@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { agentIdSchema, type AgentId } from './agents';
-import { pdfPageAnchor, pdfSpanAnchor, type PdfPageAnchor } from './anchors';
+import { pdfPageAnchor, pdfRegionAnchor, pdfSpanAnchor, type PdfPageAnchor } from './anchors';
 import { PDF_TEXT_EXTRACTOR } from './body-search';
 import type { ErrorCode } from './errors';
 import type { ItemType } from './library';
@@ -17,6 +17,15 @@ export type MessageStatus = 'streaming' | 'complete' | 'failed' | 'stopped';
 export const STOP_REASONS = ['end_turn', 'max_tokens', 'max_turn_requests', 'refusal', 'cancelled', 'too_long', 'interrupted'] as const;
 export type StopReason = (typeof STOP_REASONS)[number];
 
+export const MATERIAL_KEYS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z'] as const;
+export type MaterialKey = (typeof MATERIAL_KEYS)[number];
+export const materialKeySchema = z.enum(MATERIAL_KEYS);
+/** A key is never given twice in a session, so the next is the letter after the last one ever used (not the first gap); null once Z is taken. */
+export function nextMaterialKey(used: readonly MaterialKey[]): MaterialKey | null {
+  const last = used.reduce((m, k) => Math.max(m, MATERIAL_KEYS.indexOf(k)), -1);
+  return MATERIAL_KEYS[last + 1] ?? null;
+}
+
 export const TUTOR_LIMITS = {
   pagesPerCall: 5, charsPerCall: 24_000, charsPerPage: 12_000, pagesPerTurn: 40, outlineEntries: 300, outlineTitle: 300, outlineDepth: 8,
   selectionChars: 4_000, questionChars: 8_000, replayChars: 16_000, answerChars: 100_000, saveEveryMs: 2_000, saveEveryChars: 2_000,
@@ -24,10 +33,13 @@ export const TUTOR_LIMITS = {
   /** A transcript read: the span it may ask for, the cues one call lists (duplicates too) and the new cues one turn may read in all. */
   transcriptWindowMs: 600_000, cuesPerCall: 400, cuesPerTurn: 2_000,
   idleCloseMs: 300_000, // a Claude process group holds 315–433 MB, so five minutes, not ten
+  /** What one question may carry (passages, images, the characters of each and of all) and what the session's basket and search may hold. */
+  passagesPerQuestion: 8, imagesPerQuestion: 4, passageChars: 4_000, passagesChars: 16_000, cuesPerPassage: 60, passageQuestionChars: 200,
+  materialsPerSession: 5, searchHits: 20, searchSnippet: 240, searchesPerTurn: 10, searchQuery: 200,
 } as const;
 
-/** The picture a question carries: its longest side, the JPEG quality and its retry, and the most bytes sent. */
-export const FRAME_LIMITS = { maxSide: 1280, quality: 0.85, retryQuality: 0.7, maxBytes: 1_048_576 } as const;
+/** The picture a question carries (a frame or a region): its longest side, the JPEG quality and its retry, and the most bytes sent. */
+export const IMAGE_LIMITS = { maxSide: 1280, quality: 0.85, retryQuality: 0.7, maxBytes: 1_048_576 } as const;
 export type TimeMedia = 'video' | 'audio';
 
 export const TUTOR_TIMEOUTS = {
@@ -45,12 +57,24 @@ export const tutorPrefsSchema = z.object({
 export type TutorPrefs = z.infer<typeof tutorPrefsSchema>;
 export const DEFAULT_TUTOR_PREFS: TutorPrefs = { consent: null, agent: null };
 
+const upTo8 = z.number().int().min(0).max(TUTOR_LIMITS.passagesPerQuestion);
 export const sentScopeSchema = z.object({
-  selection: z.union([z.literal(0), z.literal(1)]), replayedTurns: z.number().int().min(0), preamble: z.boolean(), frame: z.enum(['sent', 'unsupported']).optional(),
+  selection: upTo8, // text and cue passages; an older record's 0 or 1 still reads
+  replayedTurns: z.number().int().min(0), preamble: z.boolean(), frame: z.enum(['sent', 'unsupported']).optional(),
+  passages: z.object({ text: upTo8, cues: upTo8, regions: upTo8, frames: upTo8 }).strict().optional(),
+  imagesUnsent: z.number().int().min(0).max(TUTOR_LIMITS.imagesPerQuestion).optional(),
+  materials: z.number().int().min(1).max(TUTOR_LIMITS.materialsPerSession).optional(),
 }).strict();
 export type SentScope = z.infer<typeof sentScopeSchema>;
 
+export const PASSAGE_KINDS = ['text', 'cues', 'region', 'frame'] as const;
+export type PassageKind = (typeof PASSAGE_KINDS)[number];
+
 export interface SourceChip {
+  /** The material a cite is of, and the paragraph it names (null for a page cite). */
+  key: MaterialKey; para: number | null;
+  /** The paragraph's range in the stored page text and its first 16 code points; null for a page cite or a paragraph row that is gone. */
+  paragraph: { from: number; to: number; head: string } | null;
   pageIndex: number | null; atMs: number | null; startMs: number | null; frame: boolean;
   label: string; anchorId: string | null; revisionId: string | null; quote: string | null;
 }
@@ -58,14 +82,31 @@ export interface ToolChip {
   tool: TutorTool; outcome: ToolOutcome; pageFrom: number | null; pageTo: number | null; msFrom: number | null; msTo: number | null; withSelection: boolean;
   /** The read's error code (a failed or refused one): what its chip says went wrong. */
   errorCode: string | null;
+  /** The material read, the search asked and how many places it found; null where the tool has none. */
+  key: MaterialKey | null; query: string | null; places: number | null;
+}
+/** One passage a question carried, in the order the user attached it. */
+export interface PassageView {
+  ordinal: number; kind: PassageKind; key: MaterialKey; label: string; quote: string | null; question: string | null;
+  anchorId: string | null; revisionId: string | null; pageIndex: number | null; atMs: number | null; startMs: number | null; image: { width: number; height: number } | null;
 }
 export interface MessageView {
   id: string; seq: number; role: 'user' | 'tutor'; kind: 'question' | 'reground' | 'answer'; text: string; status: MessageStatus;
   stopReason: StopReason | null; errorCode: ErrorCode | null; agent: AgentId | null; createdAt: string;
-  attached: SourceChip | null; sources: SourceChip[]; tools: ToolChip[]; sent: SentScope | null;
+  attached: SourceChip | null; passages: PassageView[]; sources: SourceChip[]; tools: ToolChip[]; sent: SentScope | null;
 }
-export interface SessionSummary { id: string; itemId: string; title: string; renamed: boolean; agent: AgentId; mixedAgents: boolean; createdAt: string; updatedAt: string }
-export interface SessionThread { session: SessionSummary; item: { id: string; title: string }; messages: MessageView[] }
+export interface SessionSummary {
+  id: string; itemId: string; title: string; renamed: boolean; agent: AgentId; mixedAgents: boolean; createdAt: string; updatedAt: string;
+  /** The active materials and their titles in key order; itemId stays the home. */
+  materials: number; materialTitles: string[];
+}
+export type SessionMaterialState = 'active' | 'removed' | 'trashed' | 'purged';
+export interface SessionMaterial {
+  key: MaterialKey; itemId: string | null; title: string; type: 'pdf' | 'video' | 'audio' | null; revisionId: string | null;
+  state: SessionMaterialState; home: boolean; addedAt: string;
+}
+export interface SessionThread { session: SessionSummary; item: { id: string; title: string }; materials: SessionMaterial[]; messages: MessageView[] }
+export interface SessionHit { session: SessionSummary; home: { id: string; title: string; type: ItemType }; others: number }
 export interface RecentSessions { groups: Array<{ item: { id: string; title: string; type: ItemType }; sessions: SessionSummary[] }> }
 export type TutorTurnEvent = { conversationId: string; messageId: string } & (
   | { kind: 'text'; append: string }
@@ -74,7 +115,7 @@ export type TutorTurnEvent = { conversationId: string; messageId: string } & (
   | { kind: 'failed'; phase: 'before' | 'during'; code: ErrorCode });
 /** tutor:ask's answer: the rows it wrote, or the other session's answer this question waits for (no row written). */
 export type TutorAskAnswer = { conversationId: string; userMessageId: string; tutorMessageId: string } | { busyWith: { conversationId: string; messageId: string } };
-export interface SessionsChanged { reason: 'created' | 'updated' | 'renamed' | 'deleted' | 'restored'; itemIds: string[]; conversationIds: string[] }
+export interface SessionsChanged { reason: 'created' | 'updated' | 'renamed' | 'deleted' | 'restored' | 'materials'; itemIds: string[]; conversationIds: string[] }
 
 /** What get_context says of a PDF: no `kind`, so the PDF envelope is as it was. */
 export interface PdfContext { pageCount: number; readerPage: number; selection: { page: number; text: string } | null; materials: 1 }
@@ -141,6 +182,9 @@ export const tutorEnvelope: z.ZodType<TutorEnvelope> = z.object({
 
 const nfc = (min: number, max: number) => z.string().normalize('NFC').min(min).max(max);
 
+/** One line the user wrote about one passage (spec 3.1). */
+export const passageQuestionSchema = z.string().normalize('NFC').trim().min(1).max(TUTOR_LIMITS.passageQuestionChars).regex(/^[^\r\n]+$/);
+
 /** The reader's own numbers, which main cannot get because it never opens the PDF. */
 export const readerSnapshotSchema = z.object({
   pageIndex: z.number().int().min(0),
@@ -169,17 +213,35 @@ export const isTimeSnapshot = (s: MaterialSnapshot): s is TimeSnapshot => 'kind'
 
 /**
  * The still the reader's own <video> drew for a question (the renderer encodes it; main reads only its header). Its size is the sent image's;
- * the decoded size is the video's, to place a region later. 1_398_104 base64 characters hold FRAME_LIMITS.maxBytes.
+ * the decoded size is the video's, to place a region later. 1_398_104 base64 characters hold IMAGE_LIMITS.maxBytes.
  */
 export const frameInputSchema = z.object({
   atMs: z.number().int().min(0),
-  width: z.number().int().min(1).max(FRAME_LIMITS.maxSide),
-  height: z.number().int().min(1).max(FRAME_LIMITS.maxSide),
+  width: z.number().int().min(1).max(IMAGE_LIMITS.maxSide),
+  height: z.number().int().min(1).max(IMAGE_LIMITS.maxSide),
   decodedWidth: z.number().int().min(1).max(16_384),
   decodedHeight: z.number().int().min(1).max(16_384),
   data: z.string().min(1).max(1_398_104),
 }).strict();
 export type FrameInput = z.input<typeof frameInputSchema>;
+
+/** A region's or a frame's still (the renderer encodes it; main reads only its header). */
+export const imageInputSchema = z.object({
+  width: z.number().int().min(1).max(IMAGE_LIMITS.maxSide), height: z.number().int().min(1).max(IMAGE_LIMITS.maxSide), data: z.string().min(1).max(1_398_104),
+}).strict();
+export type ImageInput = z.input<typeof imageInputSchema>;
+
+export const passageInputSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('text'), itemId: z.uuid(), anchor: pdfSpanAnchor, text: nfc(1, TUTOR_LIMITS.passageChars), question: passageQuestionSchema.optional() }).strict(),
+  z.object({ kind: z.literal('cues'), itemId: z.uuid(), trackId: z.uuid(), fromCue: z.number().int().min(0), toCue: z.number().int().min(0), question: passageQuestionSchema.optional() }).strict()
+    .refine((p) => p.fromCue <= p.toCue && p.toCue <= p.fromCue + TUTOR_LIMITS.cuesPerPassage - 1, { message: 'a run of 1–60 cues', path: ['toCue'] }),
+  z.object({ kind: z.literal('region'), itemId: z.uuid(), anchor: pdfRegionAnchor, text: nfc(0, TUTOR_LIMITS.passageChars), image: imageInputSchema, question: passageQuestionSchema.optional() }).strict(),
+  z.object({
+    kind: z.literal('frame'), itemId: z.uuid(), atMs: z.number().int().min(0), decodedWidth: z.number().int().min(1).max(16_384), decodedHeight: z.number().int().min(1).max(16_384),
+    image: imageInputSchema, question: passageQuestionSchema.optional(),
+  }).strict(),
+]);
+export type PassageInput = z.input<typeof passageInputSchema>;
 
 /** sessions:image — the frame an asked message carried. */
 export const sessionsImageInput = z.object({ messageId: z.uuid() }).strict();
@@ -212,6 +274,9 @@ export const sessionsRenameInput = z.object({
   conversationId: z.uuid(),
   title: z.string().normalize('NFC').trim().min(1).max(TUTOR_LIMITS.sessionTitle).nullable(),
 }).strict();
+export const sessionsAddMaterialInput = z.object({ conversationId: z.uuid(), itemId: z.uuid() }).strict();
+export const sessionsRemoveMaterialInput = z.object({ conversationId: z.uuid(), key: materialKeySchema }).strict();
+export const sessionsSearchInput = z.object({ query: z.string().normalize('NFC').min(1).max(200) }).strict();
 
 export type TutorConsentInput = z.input<typeof tutorConsentInput>;
 export type TutorAgentsInput = z.input<typeof tutorAgentsInput>;

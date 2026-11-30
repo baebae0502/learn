@@ -196,7 +196,7 @@ describe('the page count cites are checked against, and how an answer\'s unverif
 });
 
 describe('a time material\'s unverified cites (P-19)', () => {
-  const source = (atMs: number | null, frame = false) => ({ pageIndex: null, atMs, startMs: atMs, frame, label: '', anchorId: 'a', revisionId: 'r', quote: null });
+  const source = (atMs: number | null, frame = false) => ({ pageIndex: null, atMs, startMs: atMs, frame, label: '', anchorId: 'a', revisionId: 'r', quote: null, key: 'A' as const, para: null, paragraph: null });
   const time = (text: string, stored: Array<number | null>, frameAt: number | null = null) => ({ text, tools: [], sources: [...stored.map((ms) => source(ms)), ...(frameAt === null ? [] : [source(frameAt, true)])] });
   const MATERIAL = { kind: 'time' as const, durationMs: 60_000 };
   it('a cited second with no stored source is unverified; one past the end is outside; a stored one is not', () => {

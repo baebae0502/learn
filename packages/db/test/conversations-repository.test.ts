@@ -223,7 +223,7 @@ describe('ConversationsRepository', () => {
     const chips = [tool(), tool({ outcome: 'duplicate', duplicatePages: 2 }), tool({ tool: 'get_outline', pageFrom: null, pageTo: null })].map((r) => repo.addToolRead(plain.tutorMessageId, r, NOW));
     expect(repo.toolReads(plain.tutorMessageId).map((r) => [r.seq, r.tool, r.outcome])).toEqual([[0, 'read_pdf_pages', 'ok'], [1, 'read_pdf_pages', 'duplicate'], [2, 'get_outline', 'ok']]);
     expect(chips.map((c) => c.withSelection)).toEqual([false, false, false]);
-    expect(chips[0]).toEqual({ tool: 'read_pdf_pages', outcome: 'ok', pageFrom: 1, pageTo: 2, msFrom: null, msTo: null, withSelection: false, errorCode: null });
+    expect(chips[0]).toEqual({ tool: 'read_pdf_pages', outcome: 'ok', pageFrom: 1, pageTo: 2, msFrom: null, msTo: null, withSelection: false, errorCode: null, key: null, query: null, places: null });
     const picked = begin(repo, s, { conversationId: plain.conversationId, user: { kind: 'question', text: 'q', sent: { ...SENT, selection: 1 }, attached: { kind: 'span', anchor: spanAnchor(s.revisionId), quote: 'q', label: '42쪽' } } });
     expect(repo.addToolRead(picked.tutorMessageId, tool(), NOW).withSelection).toBe(true);
     expect(repo.thread(plain.conversationId).messages[3]!.tools).toHaveLength(1);
@@ -503,6 +503,18 @@ describe('ConversationsRepository: time records', () => {
     expect(repo.addToolRead(framed.tutorMessageId, read(), NOW).withSelection).toBe(false);
     expect(repo.thread(framed.conversationId).messages[1]!.tools.map((c) => c.withSelection)).toEqual([false]);
   });
+  it('reads the T1b shapes with the home alone: key A, no paragraph, one material, a passage for the attached source', () => {
+    const db = freshDb(); const repo = new ConversationsRepository(db);
+    const pdf = seedItem(db); const video = seedItem(db, { type: 'video' });
+    const span = begin(repo, pdf, { user: { kind: 'question', text: 'q', sent: { ...SENT, selection: 1 }, attached: { kind: 'span', anchor: spanAnchor(pdf.revisionId), quote: 'q', label: '42쪽' } } });
+    const t = repo.thread(span.conversationId);
+    expect(t.session).toMatchObject({ materials: 1, materialTitles: [] });
+    expect(t.materials).toEqual([{ key: 'A', itemId: pdf.itemId, title: t.item.title, type: 'pdf', revisionId: pdf.revisionId, state: 'active', home: true, addedAt: t.session.createdAt }]);
+    expect(t.messages[0]!.passages).toEqual([expect.objectContaining({ ordinal: 0, kind: 'text', key: 'A', label: '42쪽', quote: 'q', question: null, atMs: null, image: null })]);
+    expect(t.messages[1]!.passages).toEqual([]);
+    const framed = begin(repo, video, { openedAt: { kind: 'time', ms: 12_000 }, user: { kind: 'question', text: '이 화면?', sent: SENT, attached: frame() } });
+    expect(repo.thread(framed.conversationId).messages[0]!.passages).toEqual([expect.objectContaining({ kind: 'frame', atMs: 12_000, key: 'A' })]);
+  });
   it('attaches a frame: a video anchor with the decoded size, a source at its time and the image row, read back by attachedOf and messageImage', () => {
     const db = freshDb(); const s = seedItem(db, { type: 'video' }); const repo = new ConversationsRepository(db);
     const t = begin(repo, s, { openedAt: { kind: 'time', ms: 12_000 }, user: { kind: 'question', text: '이 화면?', sent: SENT, attached: frame() } });
@@ -563,7 +575,7 @@ describe('ConversationsRepository: time records', () => {
     const t = begin(repo, s, { openedAt: { kind: 'time', ms: 0 } });
     const cited = { kind: 'time' as const, atMs: 1_100_000, startMs: 1_100_400, endMs: 1_104_000, label: '18:20' };
     const chips = repo.finishTurn(t.tutorMessageId, { ...FINISH, revisionId: s.revisionId, anchorKind: 'audio', verified: [cited] }, NOW);
-    expect(chips).toEqual([{ pageIndex: null, atMs: 1_100_000, startMs: 1_100_400, frame: false, label: '18:20', anchorId: expect.any(String), revisionId: s.revisionId, quote: null }]);
+    expect(chips).toEqual([{ pageIndex: null, atMs: 1_100_000, startMs: 1_100_400, frame: false, label: '18:20', anchorId: expect.any(String), revisionId: s.revisionId, quote: null, key: 'A', para: null, paragraph: null }]);
     expect(repo.thread(t.conversationId).messages[1]!.sources).toEqual(chips);
     const again = begin(repo, s, { conversationId: t.conversationId });
     const second = repo.finishTurn(again.tutorMessageId, { ...FINISH, revisionId: s.revisionId, anchorKind: 'audio', verified: [cited] }, NOW);

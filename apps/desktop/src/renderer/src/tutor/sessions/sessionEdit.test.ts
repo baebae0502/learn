@@ -3,7 +3,7 @@ import type { SessionSummary } from '@learn/domain';
 import { renamedTitle, useSessionEdit } from './sessionEdit';
 
 const session = (title: string, renamed: boolean): SessionSummary => ({
-  id: 's', itemId: 'i', title, renamed, agent: 'fake', mixedAgents: false, createdAt: '2026-11-10T00:00:00.000Z', updatedAt: '2026-11-10T00:00:00.000Z',
+  id: 's', itemId: 'i', title, renamed, agent: 'fake', mixedAgents: false, createdAt: '2026-11-10T00:00:00.000Z', updatedAt: '2026-11-10T00:00:00.000Z', materials: 1, materialTitles: [],
 });
 
 describe('renamedTitle (T1a spec 8.9): what a finished name field asks of sessions:rename', () => {

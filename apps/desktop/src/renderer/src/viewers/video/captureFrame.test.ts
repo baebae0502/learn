@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { FRAME_LIMITS } from '@learn/domain';
+import { IMAGE_LIMITS } from '@learn/domain';
 import { captureFrame, frameSize, type CanvasLike } from './captureFrame';
 
 describe('frameSize (spec 9.2: the long side cut to 1280, never enlarged, the ratio kept)', () => {
@@ -43,7 +43,7 @@ describe('captureFrame (spec 9.2)', () => {
   it('draws the frame at the cut size and encodes it at 0.85 once, with the clock, the decoded size and the base64 of the bytes', async () => {
     const f = fakeCanvas({ 0.85: 100 });
     const shot = await captureFrame(video(), 60_000, () => f.canvas);
-    expect(f.asked).toEqual([FRAME_LIMITS.quality]);
+    expect(f.asked).toEqual([IMAGE_LIMITS.quality]);
     expect(f.canvas).toMatchObject({ width: 1280, height: 720 });
     expect(f.draws[0]).toEqual([expect.anything(), 0, 0, 1280, 720]);
     expect(shot).toMatchObject({ atMs: 12_346, width: 1280, height: 720, decodedWidth: 1920, decodedHeight: 1080, clock: '0:12' });

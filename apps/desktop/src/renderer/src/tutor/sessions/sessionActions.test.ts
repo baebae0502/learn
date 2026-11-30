@@ -25,7 +25,7 @@ vi.mock('../../api', async (original) => ({
 }));
 vi.mock('../../ui/toasts', () => ({ showToast: vi.fn(() => 'k'), showUndoToast: vi.fn(() => 'k') }));
 
-const SESSION: SessionSummary = { id: 'a', itemId: 'item', title: '어텐션이 뭐야?', renamed: false, agent: 'fake', mixedAgents: false, createdAt: '2026-11-10T00:00:00.000Z', updatedAt: '2026-11-10T00:00:00.000Z' };
+const SESSION: SessionSummary = { id: 'a', itemId: 'item', title: '어텐션이 뭐야?', renamed: false, agent: 'fake', mixedAgents: false, createdAt: '2026-11-10T00:00:00.000Z', updatedAt: '2026-11-10T00:00:00.000Z', materials: 1, materialTitles: [] };
 const { chooseTutorMode, deleteSession, finishRename, openSessionWith } = await import('./sessionActions');
 const { useSessionEdit } = await import('./sessionEdit');
 const { createReaderScope } = await import('../../viewers/readerScope');

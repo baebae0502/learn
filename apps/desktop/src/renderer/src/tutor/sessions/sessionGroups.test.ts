@@ -5,7 +5,7 @@ import { sessionGroups } from './sessionGroups';
 /** A session last talked in at this local time. */
 const at = (id: string, y: number, m: number, d: number, h: number, min = 0): SessionSummary => {
   const iso = new Date(y, m - 1, d, h, min).toISOString();
-  return { id, itemId: 'item', title: id, renamed: false, agent: 'fake', mixedAgents: false, createdAt: iso, updatedAt: iso };
+  return { id, itemId: 'item', title: id, renamed: false, agent: 'fake', mixedAgents: false, createdAt: iso, updatedAt: iso, materials: 1, materialTitles: [] };
 };
 const shape = (groups: ReturnType<typeof sessionGroups>) => groups.map((g) => [g.label, g.sessions.map((s) => s.id)]);
 

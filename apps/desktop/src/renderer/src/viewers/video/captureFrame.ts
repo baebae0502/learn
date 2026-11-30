@@ -1,4 +1,4 @@
-import { FRAME_LIMITS, formatClock, type FrameInput } from '@learn/domain';
+import { IMAGE_LIMITS, formatClock, type FrameInput } from '@learn/domain';
 
 /** The part of a canvas the capture uses, so a test can stand one in. */
 export interface CanvasLike {
@@ -15,11 +15,11 @@ export interface CapturedFrame extends FrameInput {
   clock: string;
 }
 
-/** Spec 9.2: the long side cut to FRAME_LIMITS.maxSide (never enlarged), ratio kept, rounded, at least 1. */
+/** Spec 9.2: the long side cut to IMAGE_LIMITS.maxSide (never enlarged), ratio kept, rounded, at least 1. */
 export function frameSize(width: number, height: number): { width: number; height: number } {
   const long = Math.max(width, height);
-  if (long <= FRAME_LIMITS.maxSide) return { width, height };
-  const scale = FRAME_LIMITS.maxSide / long;
+  if (long <= IMAGE_LIMITS.maxSide) return { width, height };
+  const scale = IMAGE_LIMITS.maxSide / long;
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
 }
 
@@ -58,9 +58,9 @@ export async function captureFrame(video: HTMLVideoElement, durationMs: number, 
   const context = canvas.getContext('2d');
   if (context === null) throw new Error('no 2d canvas');
   context.drawImage(video, 0, 0, width, height);
-  let blob = await encode(canvas, FRAME_LIMITS.quality);
-  if (blob.size > FRAME_LIMITS.maxBytes) blob = await encode(canvas, FRAME_LIMITS.retryQuality);
-  if (blob.size > FRAME_LIMITS.maxBytes) throw new Error('the frame is too large');
+  let blob = await encode(canvas, IMAGE_LIMITS.quality);
+  if (blob.size > IMAGE_LIMITS.maxBytes) blob = await encode(canvas, IMAGE_LIMITS.retryQuality);
+  if (blob.size > IMAGE_LIMITS.maxBytes) throw new Error('the frame is too large');
   const data = base64(new Uint8Array(await blob.arrayBuffer()));
   return { atMs, width, height, decodedWidth, decodedHeight, data, url: URL.createObjectURL(blob), clock: formatClock(atMs, durationMs) };
 }

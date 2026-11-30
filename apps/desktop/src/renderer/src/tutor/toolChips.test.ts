@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { ToolChip } from '@learn/domain';
 import { mergeToolChips } from './toolChips';
 
-const c = (tool: ToolChip['tool'], outcome: ToolChip['outcome'], from: number | null = null, to: number | null = from, withSelection = false): ToolChip => ({ tool, outcome, pageFrom: from, pageTo: to, msFrom: null, msTo: null, withSelection, errorCode: null });
+const c = (tool: ToolChip['tool'], outcome: ToolChip['outcome'], from: number | null = null, to: number | null = from, withSelection = false): ToolChip => ({ tool, outcome, pageFrom: from, pageTo: to, msFrom: null, msTo: null, withSelection, errorCode: null, key: null, query: null, places: null });
 const tr = (outcome: ToolChip['outcome'], msFrom: number | null, msTo: number | null = msFrom, errorCode: string | null = outcome === 'failed' ? 'NO_TRANSCRIPT' : null): ToolChip =>
-  ({ tool: 'read_transcript', outcome, pageFrom: null, pageTo: null, msFrom, msTo, withSelection: false, errorCode });
+  ({ tool: 'read_transcript', outcome, pageFrom: null, pageTo: null, msFrom, msTo, withSelection: false, errorCode, key: null, query: null, places: null });
 
 describe('the tool chips over an answer', () => {
   it('merges the pages read into runs and names get_context by the selection', () => {

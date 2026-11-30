@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { FRAME_LIMITS, type FrameInput } from '@learn/domain';
+import { IMAGE_LIMITS, type FrameInput } from '@learn/domain';
 import { checkFrame } from './frame';
 
 const u16 = (n: number) => [(n >> 8) & 0xff, n & 0xff];
@@ -44,8 +44,8 @@ describe('checkFrame', () => {
   });
   it('refuses more than 1 MiB and keeps exactly 1 MiB', () => {
     const pad = (n: number) => { const b = jpeg(); const body = Buffer.alloc(n - b.length, 0x41); return Buffer.concat([b.subarray(0, b.length - 3), body, b.subarray(b.length - 3)]); };
-    expect(checkFrame(input(pad(FRAME_LIMITS.maxBytes)), DURATION)).not.toBeNull();
-    expect(checkFrame(input(pad(FRAME_LIMITS.maxBytes + 1)), DURATION)).toBeNull();
+    expect(checkFrame(input(pad(IMAGE_LIMITS.maxBytes)), DURATION)).not.toBeNull();
+    expect(checkFrame(input(pad(IMAGE_LIMITS.maxBytes + 1)), DURATION)).toBeNull();
   });
   it('refuses base64 that is not whole groups of four or holds a stray character', () => {
     const d = jpeg().toString('base64');

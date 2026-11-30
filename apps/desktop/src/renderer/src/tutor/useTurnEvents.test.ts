@@ -8,7 +8,7 @@ const { comingAnswer, liveOver } = await import('./useSessionThread');
 
 const C = '8a6e1c52-2f3b-4d0e-9a41-7b5c3e2d1f00';
 const M = '3f0d9a0e-6b1e-4c1e-8f6a-1d2f9b7c5e11';
-const read = (from: number, to = from, outcome: ToolChip['outcome'] = 'ok'): ToolChip => ({ tool: 'read_pdf_pages', outcome, pageFrom: from, pageTo: to, msFrom: null, msTo: null, withSelection: false, errorCode: null });
+const read = (from: number, to = from, outcome: ToolChip['outcome'] = 'ok'): ToolChip => ({ tool: 'read_pdf_pages', outcome, pageFrom: from, pageTo: to, msFrom: null, msTo: null, withSelection: false, errorCode: null, key: null, query: null, places: null });
 /** A notice's own part, each kind on its own (Omit over the union would merge them). */
 type Body = TutorTurnEvent extends infer E ? (E extends TutorTurnEvent ? Omit<E, 'conversationId' | 'messageId'> : never) : never;
 const ev = (e: Body & { messageId?: string }): TutorTurnEvent => ({ conversationId: C, messageId: M, ...e }) as TutorTurnEvent;
@@ -38,11 +38,11 @@ describe('the live turn: what the window heard of an answer still coming', () =>
 
 const answer = (over: Partial<MessageView> = {}): MessageView => ({
   id: M, seq: 2, role: 'tutor', kind: 'answer', text: '', status: 'streaming', stopReason: null, errorCode: null, agent: 'fake', createdAt: '2026-11-12T00:00:00.000Z',
-  attached: null, sources: [], tools: [], sent: null, ...over,
+  attached: null, passages: [], sources: [], tools: [], sent: null, ...over,
 });
 const thread = (...messages: MessageView[]): SessionThread => ({
-  session: { id: C, itemId: 'i', title: 'q', renamed: false, agent: 'fake', mixedAgents: false, createdAt: '2026-11-12T00:00:00.000Z', updatedAt: '2026-11-12T00:00:00.000Z' },
-  item: { id: 'i', title: 'paper' },
+  session: { id: C, itemId: 'i', title: 'q', renamed: false, agent: 'fake', mixedAgents: false, createdAt: '2026-11-12T00:00:00.000Z', updatedAt: '2026-11-12T00:00:00.000Z', materials: 1, materialTitles: [] },
+  item: { id: 'i', title: 'paper' }, materials: [],
   messages,
 });
 

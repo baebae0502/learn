@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import {
-  ERROR_CODES, FRAME_LIMITS, LearnError, STOP_REASONS, SUBTITLE_LIMITS, TOOL_OUTCOMES, TUTOR_LIMITS, TUTOR_TOOLS, agentIdSchema, newId, pdfSpanAnchor, sentScopeSchema,
-  type AgentId, type CueSpan, type ErrorCode, type ItemType, type MessageStatus, type MessageView, type PdfSpanAnchor, type PurgeVariant, type RecentSessions, type SentScope,
+  ERROR_CODES, IMAGE_LIMITS, LearnError, STOP_REASONS, SUBTITLE_LIMITS, TOOL_OUTCOMES, TUTOR_LIMITS, TUTOR_TOOLS, agentIdSchema, newId, pdfSpanAnchor, sentScopeSchema,
+  type AgentId, type CueSpan, type ErrorCode, type ItemType, type MessageStatus, type MessageView, type PdfSpanAnchor, type PurgeVariant, type PassageView, type RecentSessions, type SessionMaterial, type SentScope,
   type SessionSummary, type SessionThread, type SourceChip, type StopReason, type TimeMedia, type ToolChip, type ToolOutcome, type TutorTool,
 } from '@learn/domain';
 import { AnchorsRepository, pageAnchorIn, timeAnchorIn } from './anchors-repository';
@@ -33,8 +33,8 @@ const beginTurnSchema = z.object({
         kind: z.literal('frame'), atMs: z.number().int().min(0),
         decoded: z.object({ width: z.number().int().min(1).max(16_384), height: z.number().int().min(1).max(16_384) }).strict(),
         image: z.object({
-          width: z.number().int().min(1).max(FRAME_LIMITS.maxSide), height: z.number().int().min(1).max(FRAME_LIMITS.maxSide),
-          bytes: z.instanceof(Uint8Array).refine((b) => b.byteLength >= 1 && b.byteLength <= FRAME_LIMITS.maxBytes), sha256: SHA256,
+          width: z.number().int().min(1).max(IMAGE_LIMITS.maxSide), height: z.number().int().min(1).max(IMAGE_LIMITS.maxSide),
+          bytes: z.instanceof(Uint8Array).refine((b) => b.byteLength >= 1 && b.byteLength <= IMAGE_LIMITS.maxBytes), sha256: SHA256,
         }).strict(),
         label: LABEL,
       }).strict(),
@@ -151,11 +151,13 @@ function toSummary(r: SummaryRow): SessionSummary {
   return {
     id: r.id, itemId: r.item_id, title: r.title ?? firstLine(r.first_text), renamed: r.title !== null, agent: r.agent,
     mixedAgents: r.agents > 1, createdAt: r.created_at, updatedAt: r.updated_at,
+    // The materials table arrives with the repository's reads (schema v8); until then a session holds its home alone.
+    materials: 1, materialTitles: [],
   };
 }
 
 function toToolChip(r: { tool: TutorTool; outcome: ToolOutcome; page_from: number | null; page_to: number | null; ms_from: number | null; ms_to: number | null; error_code: string | null }, withSelection: boolean): ToolChip {
-  return { tool: r.tool, outcome: r.outcome, pageFrom: r.page_from, pageTo: r.page_to, msFrom: r.ms_from, msTo: r.ms_to, withSelection, errorCode: r.error_code };
+  return { tool: r.tool, outcome: r.outcome, pageFrom: r.page_from, pageTo: r.page_to, msFrom: r.ms_from, msTo: r.ms_to, withSelection, errorCode: r.error_code, key: null, query: null, places: null };
 }
 
 /** A span anchor a passage made is kept while a message, a session's context or an annotation still points at it. */
@@ -339,11 +341,11 @@ export class ConversationsRepository {
         if (cite.kind === 'page') {
           const anchor = pageAnchorIn(this.db, f.revisionId, cite.pageIndex);
           insert.run(id, ordinal, anchor.id, cite.pageIndex, null, cite.label);
-          return { pageIndex: cite.pageIndex, atMs: null, startMs: null, frame: false, label: cite.label, anchorId: anchor.id, revisionId: f.revisionId, quote: null };
+          return { pageIndex: cite.pageIndex, atMs: null, startMs: null, frame: false, label: cite.label, anchorId: anchor.id, revisionId: f.revisionId, quote: null, key: 'A', para: null, paragraph: null };
         }
         const anchor = timeAnchorIn(this.db, f.anchorKind!, f.revisionId, cite.startMs, cite.endMs);
         insert.run(id, ordinal, anchor.id, null, cite.atMs, cite.label);
-        return { pageIndex: null, atMs: cite.atMs, startMs: cite.startMs, frame: false, label: cite.label, anchorId: anchor.id, revisionId: f.revisionId, quote: null };
+        return { pageIndex: null, atMs: cite.atMs, startMs: cite.startMs, frame: false, label: cite.label, anchorId: anchor.id, revisionId: f.revisionId, quote: null, key: 'A', para: null, paragraph: null };
       });
       this.db.prepare(`UPDATE messages SET status = ?, text = ?, stop_reason = ?, error_code = ?, completed_at = ?, agent_version = ?, model = ?, input_tokens = ?, output_tokens = ? WHERE id = ?`)
         .run(f.status, f.text, f.stopReason, f.errorCode, at, f.agentVersion ?? null, f.model ?? null, f.inputTokens ?? null, f.outputTokens ?? null, id);
@@ -459,7 +461,11 @@ export class ConversationsRepository {
       if (list) list.push(t);
       else tools.set(t.message_id, [t]);
     }
-    const chip = (s: SourceRow): SourceChip => ({ pageIndex: s.page_index, atMs: s.at_ms, startMs: s.role === 'cited' ? s.start_ms : null, frame: s.role === 'attached' && s.at_ms !== null, label: s.label, anchorId: s.anchor_id, revisionId: s.revision_id, quote: s.quote_snapshot });
+    const chip = (s: SourceRow): SourceChip => ({ pageIndex: s.page_index, atMs: s.at_ms, startMs: s.role === 'cited' ? s.start_ms : null, frame: s.role === 'attached' && s.at_ms !== null, label: s.label, anchorId: s.anchor_id, revisionId: s.revision_id, quote: s.quote_snapshot, key: 'A', para: null, paragraph: null });
+    const passage = (s: SourceRow): PassageView => ({
+      ordinal: 0, kind: s.at_ms !== null ? 'frame' : 'text', key: 'A', label: s.label, quote: s.quote_snapshot, question: null, anchorId: s.anchor_id, revisionId: s.revision_id,
+      pageIndex: s.page_index, atMs: s.at_ms, startMs: null, image: null,
+    });
     const attachedBySeq = new Map(rows.map((m) => [m.seq, (sources.get(m.id) ?? []).some((s) => s.role === 'attached' && s.at_ms === null)] as const));
     const messages = rows.map((m): MessageView => {
       const own = sources.get(m.id) ?? [];
@@ -467,12 +473,19 @@ export class ConversationsRepository {
       return {
         id: m.id, seq: m.seq, role: m.role, kind: m.kind, text: m.text, status: m.status, stopReason: m.stop_reason, errorCode: m.error_code, agent: m.agent, createdAt: m.created_at,
         attached: attached ? chip(attached) : null,
+        passages: attached ? [passage(attached)] : [],
         sources: own.filter((s) => s.role === 'cited').map(chip),
         tools: (tools.get(m.id) ?? []).map((t) => toToolChip(t, attachedBySeq.get(m.seq - 1) === true)),
         sent: m.sent_json === null ? null : (JSON.parse(m.sent_json) as SentScope),
       };
     });
-    return { session: toSummary(summary), item, messages };
+    const home = this.db.prepare(`SELECT i.type, (SELECT r.id FROM item_assets ia JOIN source_revisions r ON r.asset_id = ia.asset_id WHERE ia.item_id = i.id AND ia.role = 'original' ORDER BY r.rowid DESC LIMIT 1) AS revision_id
+                                  FROM items i WHERE i.id = ?`).get(item.id) as { type: ItemType; revision_id: string | null };
+    const materials: SessionMaterial[] = [{
+      key: 'A', itemId: item.id, title: item.title, type: home.type === 'pdf' || home.type === 'video' || home.type === 'audio' ? home.type : null,
+      revisionId: home.revision_id, state: 'active', home: true, addedAt: summary.created_at,
+    }];
+    return { session: toSummary(summary), item, materials, messages };
   }
 
   /** The name alone: a rename is no talk, so the session keeps its last turn's time and its place in the lists. */

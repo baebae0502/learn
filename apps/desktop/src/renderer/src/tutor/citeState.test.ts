@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { SourceChip } from '@learn/domain';
 import { pageSourceState, timeSourceState } from './citeState';
 
-const source = (over: Partial<SourceChip> = {}): SourceChip => ({ pageIndex: null, atMs: 4000, startMs: 4000, frame: false, label: '0:04', anchorId: 'a1', revisionId: 'r1', quote: null, ...over });
+const source = (over: Partial<SourceChip> = {}): SourceChip => ({ pageIndex: null, atMs: 4000, startMs: 4000, frame: false, label: '0:04', anchorId: 'a1', revisionId: 'r1', quote: null, key: 'A', para: null, paragraph: null, ...over });
 const target = () => ({ revisionId: 'r1' as string | null, go: vi.fn(), goTime: vi.fn() });
 
 describe('a time source\'s chip', () => {

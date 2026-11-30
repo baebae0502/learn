@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { FRAME_LIMITS, type FrameInput } from '@learn/domain';
+import { IMAGE_LIMITS, type FrameInput } from '@learn/domain';
 
 export interface CheckedFrame { bytes: Buffer<ArrayBuffer>; sha256: string }
 
@@ -35,7 +35,7 @@ export function checkFrame(frame: FrameInput, durationMs: number): CheckedFrame 
   const { data } = frame;
   if (data.length % 4 !== 0 || !BASE64.test(data)) return null;
   const bytes = Buffer.from(data, 'base64') as Buffer<ArrayBuffer>;
-  if (bytes.length < 1 || bytes.length > FRAME_LIMITS.maxBytes) return null;
+  if (bytes.length < 1 || bytes.length > IMAGE_LIMITS.maxBytes) return null;
   if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) return null;
   if (bytes[bytes.length - 2] !== 0xff || bytes[bytes.length - 1] !== 0xd9) return null;
   const size = frameSize(bytes);

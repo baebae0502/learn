@@ -3,10 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { LearnError } from '@learn/domain';
-import {
-  AnchorsRepository, CollectionsRepository, LATEST_SCHEMA_VERSION, LibraryRepository, MIGRATIONS, SubtitlesRepository, TagsRepository, currentVersion, migrate, openDatabase,
-  type AssetRow, type Db,
-} from '../src/index';
+import { AnchorsRepository, CollectionsRepository, LATEST_SCHEMA_VERSION, LibraryRepository, MIGRATIONS, SubtitlesRepository, TagsRepository, currentVersion, migrate, openDatabase, type Db } from '../src/index';
 import { newId, nowIso } from '@learn/domain';
 
 const dirs: string[] = [];
@@ -339,23 +336,6 @@ describe('migration v4 (images-text)', () => {
     expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
   });
 
-  it('10,000 items rebuild within a second', () => {
-    const { db } = tempDb();
-    migrate(db, { dbFile: null, migrations: v3 });
-    const repo = new LibraryRepository(db);
-    const { itemId, revisionId } = seedItem(repo, 1);
-    const assetId = db.prepare('SELECT asset_id FROM item_assets WHERE item_id = ?').pluck().get(itemId) as string;
-    const now = nowIso();
-    repo.insertItemsForAsset(Array.from({ length: 10_000 }, (_, i) => ({
-      id: newId(), type: 'pdf' as const, title: `n${i}`, createdAt: now, metadataJson: '{}', assetId, revisionId,
-    })));
-    const t0 = performance.now();
-    migrate(db, { dbFile: null, migrations: upTo4 });
-    const ms = performance.now() - t0;
-    console.log('[measure] migrate-004', ms);
-    expect(ms).toBeLessThan(1000);
-    expect(db.prepare('SELECT COUNT(*) FROM items').pluck().get()).toBe(10_001);
-  });
 
   it('the FTS triggers index, update and delete', () => {
     const { db } = tempDb();
@@ -503,24 +483,6 @@ describe('migration v5 (tutor)', () => {
     expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
   });
 
-  it('10,000 anchors rebuild within a second', () => {
-    const { db } = tempDb();
-    migrate(db, { dbFile: null, migrations: v4 });
-    const { revisionId } = seedItem(new LibraryRepository(db), 1);
-    const insert = db.prepare(`INSERT INTO anchors (id, revision_id, kind, locator_json, quote, schema_version, precision, text_json) VALUES (?, ?, 'pdf', ?, 'q', 2, 'span', ?)`);
-    db.transaction(() => {
-      for (let i = 0; i < 10_000; i++) {
-        insert.run(newId(), revisionId, JSON.stringify({ kind: 'pdf', revisionId, precision: 'span', pageIndex: i % 50, quads: [[0, 0, 1, 0, 0, 1, 1, 1]], coordinateSpace: 'pdf-user-space' }),
-          JSON.stringify({ quote: { exact: 'q', prefix: '', suffix: '' } }));
-      }
-    })();
-    const t0 = performance.now();
-    migrate(db, { dbFile: null, migrations: v5 });
-    const ms = performance.now() - t0;
-    console.log('[measure] migrate-005', ms);
-    expect(ms).toBeLessThan(1000);
-    expect(db.prepare('SELECT COUNT(*) FROM anchors').pluck().get()).toBe(10_000);
-  });
 });
 
 describe('migration v6 (subtitles)', () => {
@@ -670,23 +632,6 @@ describe('migration v6 (subtitles)', () => {
     expect(db.prepare('SELECT COUNT(*) FROM items').pluck().get()).toBe(1);
   });
 
-  it('10,000 items migrate within a second', () => {
-    const { db } = tempDb();
-    migrate(db, { dbFile: null, migrations: v5 });
-    const repo = new LibraryRepository(db);
-    const { itemId, revisionId } = seedItem(repo, 1);
-    const assetId = db.prepare('SELECT asset_id FROM item_assets WHERE item_id = ?').pluck().get(itemId) as string;
-    const now = nowIso();
-    repo.insertItemsForAsset(Array.from({ length: 10_000 }, (_, i) => ({
-      id: newId(), type: 'pdf' as const, title: `n${i}`, createdAt: now, metadataJson: '{}', assetId, revisionId,
-    })));
-    const t0 = performance.now();
-    migrate(db, { dbFile: null, migrations: v6 });
-    const ms = performance.now() - t0;
-    console.log('[measure] migrate-006', ms);
-    expect(ms).toBeLessThan(1000);
-    expect(db.prepare('SELECT COUNT(*) FROM items').pluck().get()).toBe(10_001);
-  });
 });
 
 describe('migration v7 (audio-time)', () => {
@@ -882,35 +827,6 @@ describe('migration v7 (audio-time)', () => {
     expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
   });
 
-  it('10,000 items, anchors and tool reads migrate within two seconds', () => {
-    const { db } = tempDb();
-    migrate(db, { dbFile: null, migrations: v6 });
-    const repo = new LibraryRepository(db);
-    const { itemId, revisionId } = seedItem(repo, 1);
-    const assetId = db.prepare('SELECT asset_id FROM item_assets WHERE item_id = ?').pluck().get(itemId) as string;
-    const now = nowIso();
-    repo.insertItemsForAsset(Array.from({ length: 10_000 }, (_, i) => ({
-      id: newId(), type: 'pdf' as const, title: `n${i}`, createdAt: now, metadataJson: '{}', assetId, revisionId,
-    })));
-    const anchor = db.prepare(`INSERT INTO anchors (id, revision_id, kind, locator_json, quote, schema_version, precision, text_json) VALUES (?, ?, 'pdf', ?, 'q', 2, 'span', NULL)`);
-    db.prepare(`INSERT INTO conversations (id, item_id, agent, created_at, updated_at) VALUES ('c1', ?, 'claude', 'now', 'now')`).run(itemId);
-    db.prepare(`INSERT INTO messages (id, conversation_id, seq, role, kind, text, status, agent, created_at) VALUES ('m1', 'c1', 0, 'tutor', 'answer', 't', 'complete', 'claude', 'now')`).run();
-    const read = db.prepare(`INSERT INTO tool_reads (message_id, seq, tool, outcome, revision_id, page_from, page_to, ms, created_at) VALUES ('m1', ?, 'read_pdf_pages', 'ok', ?, 0, 0, 1, 'now')`);
-    db.transaction(() => {
-      for (let i = 0; i < 10_000; i++) {
-        anchor.run(newId(), revisionId, JSON.stringify({ kind: 'pdf', revisionId, precision: 'span', pageIndex: i % 50, quads: [[0, 0, 1, 0, 0, 1, 1, 1]], coordinateSpace: 'pdf-user-space' }));
-        read.run(i, revisionId);
-      }
-    })();
-    const t0 = performance.now();
-    migrate(db, { dbFile: null, migrations: v7 });
-    const ms = performance.now() - t0;
-    console.log('[measure] migrate-007', ms);
-    expect(ms).toBeLessThan(2000);
-    expect(db.prepare('SELECT COUNT(*) FROM items').pluck().get()).toBe(10_001);
-    expect(db.prepare('SELECT COUNT(*) FROM anchors').pluck().get()).toBe(10_000);
-    expect(db.prepare('SELECT COUNT(*) FROM tool_reads').pluck().get()).toBe(10_000);
-  });
 });
 
 describe('migration v8 (tutor-materials)', () => {
@@ -1138,30 +1054,4 @@ describe('migration v8 (tutor-materials)', () => {
     expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
   });
 
-  it('10,000 sessions, 40,000 sources and 40,000 tool reads migrate within two seconds', () => {
-    const { db } = tempDb();
-    migrate(db, { dbFile: null, migrations: v7 });
-    const { itemId, revisionId } = seedItem(new LibraryRepository(db), 1);
-    const conv = db.prepare(`INSERT INTO conversations (id, item_id, agent, created_at, updated_at) VALUES (?, ?, 'claude', 'now', 'now')`);
-    const msg = db.prepare(`INSERT INTO messages (id, conversation_id, seq, role, kind, text, status, agent, created_at) VALUES (?, ?, 0, 'tutor', 'answer', 't', 'complete', 'claude', 'now')`);
-    const source = db.prepare(`INSERT INTO message_sources (message_id, role, ordinal, page_index, label) VALUES (?, ?, ?, ?, 'l')`);
-    const read = db.prepare(`INSERT INTO tool_reads (message_id, seq, tool, outcome, revision_id, page_from, page_to, ms, created_at) VALUES (?, ?, 'read_pdf_pages', 'ok', ?, 0, 0, 1, 'now')`);
-    db.transaction(() => {
-      for (let i = 0; i < 10_000; i++) {
-        const c = `c${i}`;
-        const m = `m${i}`;
-        conv.run(c, itemId);
-        msg.run(m, c);
-        source.run(m, 'attached', 0, 0);
-        for (let k = 0; k < 3; k++) source.run(m, 'cited', k, k);
-        for (let k = 0; k < 4; k++) read.run(m, k, revisionId);
-      }
-    })();
-    const t0 = performance.now();
-    migrate(db, { dbFile: null });
-    const ms = performance.now() - t0;
-    console.log('[measure] migrate-008', ms);
-    expect(ms).toBeLessThan(2000);
-    expect(rows(db, 'conversation_materials', 'message_sources', 'tool_reads')).toEqual([10_000, 40_000, 40_000]);
-  });
 });

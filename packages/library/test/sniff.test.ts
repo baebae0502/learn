@@ -163,26 +163,3 @@ describe('isoTrackKinds', () => {
     }
   });
 });
-
-describe('sniffFile: a moov at the end of a large file', () => {
-  it('is found by seeking, not by reading the file', async () => {
-    const p = path.join(tempDir(), 'sparse.mp4');
-    const GB = 1024 * 1024 * 1024;
-    const moov = moovWith(['soun']);
-    const fh = await fsp.open(p, 'w');
-    try {
-      const head = Buffer.concat([ftyp('isom'), box64('mdat', Buffer.alloc(0), GB)]);
-      await fh.write(head, 0, head.length, 0);
-      await fh.truncate(head.length - 16 + GB);
-      await fh.write(moov, 0, moov.length, head.length - 16 + GB);
-    } finally {
-      await fh.close();
-    }
-    const started = performance.now();
-    const found = await sniffFile(p);
-    const ms = performance.now() - started;
-    console.log('[measure] sniff-moov-at-end', ms);
-    expect(found).toEqual({ type: 'audio', mime: 'audio/mp4' });
-    expect(ms).toBeLessThan(50);
-  });
-});

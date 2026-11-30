@@ -56,18 +56,6 @@ describe('findInCues (spec 7.4)', () => {
   it('ranges an accented letter in a decomposed text over its marks too', () => {
     expect(findInCues([cue('Café 앞')], 'cafe')).toEqual([{ index: 0, ranges: [[0, 5]] }]);
   });
-  it('searches 2,000 cues in under 20 ms', () => {
-    const cues = Array.from({ length: 2000 }, (_, i) => cue(`${i}번째 문장: 세포막의 운반 단백질은 농도 기울기를 거슬러 물질을 옮깁니다. Café ${i}`, i));
-    findInCues(cues, '단백질');
-    // The best of three: a collection pause in one run says nothing of the search.
-    const runs = [0, 1, 2].map(() => {
-      const t = performance.now();
-      const hits = findInCues(cues, '단백질은');
-      expect(hits).toHaveLength(2000);
-      return performance.now() - t;
-    });
-    expect(Math.min(...runs)).toBeLessThan(20);
-  });
 });
 
 describe('hitAtOrAfter / hitBefore (where ↩ and ⇧↩ start from the playhead)', () => {

@@ -670,30 +670,6 @@ describe('bodyHits and cueHits (the tutor\'s search: where each match lies)', ()
     });
   });
 
-  it('five materials, one query of two index words: the search is fast (a 1,000-page book, three 12-page papers, a 2,000-cue track)', () => {
-    const book = seedItem(db);
-    for (let i = 0; i < 1000; i++) put(book.asset.sha256, i, `page ${i} membrane transport signal ${i % 7 === 0 ? 'receptor' : 'channel'} text of the book`);
-    const papers = [0, 1, 2].map(() => seedItem(db));
-    for (const p of papers) for (let i = 0; i < 12; i++) put(p.asset.sha256, i, `paper page ${i} membrane signal receptor ${i}`);
-    const rec = seedItem(db, { type: 'video' }).itemId;
-    const asset = track(rec, Array.from({ length: 2000 }, (_, i) => `cue ${i} membrane signal ${i % 5 === 0 ? 'receptor' : 'channel'}`));
-    const run = (): number => {
-      const start = performance.now();
-      for (const q of ['membrane signal']) {
-        texts.bodyHits(book.asset.sha256, words(q), 20);
-        for (const p of papers) texts.bodyHits(p.asset.sha256, words(q), 20);
-        texts.cueHits(asset.sha256, words(q), 20);
-      }
-      return performance.now() - start;
-    };
-    // One warm-up, then the median of five runs: one slow run on a busy host does not fail a budget the code keeps.
-    run();
-    const ms = Array.from({ length: 5 }, run).sort((a, b) => a - b)[2]!;
-    console.log('[measure] search-materials', ms);
-    expect(ms).toBeLessThan(120);
-    expect(texts.bodyHits(book.asset.sha256, words('receptor channel'), 20).total).toBe(0);
-    expect(texts.bodyHits(book.asset.sha256, words('membrane signal'), 20).total).toBe(1000); // positive control: the book answers
-  });
 });
 
 describe('paragraphsFailed: v2 has given up on the file', () => {

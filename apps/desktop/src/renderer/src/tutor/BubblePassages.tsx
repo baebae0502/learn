@@ -7,7 +7,7 @@ import { Icon } from '../ui/Icon';
 import { CitationChip, type CiteState } from './CitationChip';
 import { pageSourceState, timeSourceState } from './citeState';
 import type { CiteTarget } from './Bubble';
-import { chipLabel } from './passageText';
+import { chipLabel, passageWhere } from './passageText';
 import { HOLD_FOLLOW } from './SentScope';
 import { useMessageImage } from './useMessageImage';
 
@@ -74,7 +74,7 @@ function BubblePassage({ messageId, p, numbered, target }: { messageId: string; 
         {p.kind === 'text' || p.kind === 'region' ? (
           p.pageIndex !== null && <CitationChip cite={{ key: p.key, kind: 'page', pageIndex: p.pageIndex, para: null }} state={state} current={target.current === ringKey} placement="top" />
         ) : (
-          <CitationChip cite={{ key: p.key, kind: 'time', atMs }} {...(p.kind === 'cues' ? { range: p.label } : {})} state={state} durationMs={target.durationMs} testId={p.kind === 'frame' ? 'bubble-frame-time' : 'cite-chip'} placement="top" />
+          <CitationChip cite={{ key: p.key, kind: 'time', atMs }} {...(p.kind === 'cues' ? { range: passageWhere(p, target.durationMs) } : {})} state={state} durationMs={target.durationMs} testId={p.kind === 'frame' ? 'bubble-frame-time' : 'cite-chip'} placement="top" />
         )}
         {p.question !== null && (
           <p className="bp-q" data-testid="bubble-passage-question">

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PassageView, PdfSpanAnchor } from '@learn/domain';
 import type { BasketPassage } from './basketStore';
-import { chipLabel, chipTip, chipTipParts, panelHead, sentRow, unreadParagraphTip } from './passageText';
+import { chipLabel, chipTip, chipTipParts, panelHead, passageWhere, sentRow, unreadParagraphTip } from './passageText';
 
 const NB = '\u00a0';
 const ITEM = '3f0d9a0e-6b1e-4c1e-8f6a-1d2f9b7c5e11';
@@ -19,7 +19,7 @@ const frame = (question: string | null = null): BasketPassage => ({
   frame: { atMs: 1_220_000, decodedWidth: 1, decodedHeight: 1, image: { width: 1, height: 1, data: 'A' }, url: 'blob:f', clock: '20:20' },
 });
 const view = (kind: PassageView['kind'], over: Partial<PassageView> = {}): PassageView => ({
-  ordinal: 0, kind, key: 'A', label: '', quote: null, question: null, anchorId: null, revisionId: null, pageIndex: null, atMs: null, startMs: null, image: null, ...over,
+  ordinal: 0, kind, key: 'A', label: '', quote: null, question: null, anchorId: null, revisionId: null, pageIndex: null, atMs: null, startMs: null, endMs: null, image: null, ...over,
 });
 const region = (over: Partial<PassageView> = {}) => view('region', { label: '7쪽 영역', pageIndex: 6, image: { width: 800, height: 600 }, ...over });
 
@@ -47,7 +47,7 @@ describe('the chip label (spec 3.7)', () => {
   });
   it('a stored passage reads like the basket\'s: by its own label and words', () => {
     expect(chipLabel(view('text', { label: '42쪽', pageIndex: 41, quote: '세포막의 수송 단백질' }))).toBe('42쪽 · 세포막의 수송 단백질');
-    expect(chipLabel(view('cues', { label: '18:20–18:42', quote: '칼슘' }))).toBe('18:20–18:42 · 칼슘');
+    expect(chipLabel(view('cues', { label: '엉뚱', startMs: 1_100_000, endMs: 1_122_000, atMs: 1_100_000, quote: '[18:20] 칼슘\n[18:30] 둘' }))).toBe('18:20–18:42 · 칼슘 둘');
     expect(chipLabel(view('frame', { label: `지금${NB}화면 · 18:20`, atMs: 1_100_000 }))).toBe(`지금${NB}화면 · 18:20`);
     expect(chipLabel(view('text', { label: '42쪽', pageIndex: 41, quote: '글', question: '왜?' }))).toBe('42쪽 · ‘왜?’');
   });
@@ -80,9 +80,9 @@ describe('the chip tooltip (spec 14)', () => {
     expect(chipTip(region({ question: '여기는?', quote: '캡션' }))).toBe('질문에 붙은 영역 · 7쪽 — 질문: 여기는?');
     expect(chipTip(frame('이 그림은?'))).toBe('질문에 붙은 화면 · 20:20 — 질문: 이 그림은?');
   });
-  it('a stored screen\'s clock is the one its label says, not one made without the recording\'s length', () => {
-    const long = view('frame', { label: `지금${NB}화면 · 1:10:00`, atMs: 4_200_000 });
-    expect(chipTip(long)).toBe('질문에 붙은 화면 · 1:10:00 — 질문과 함께 보냅니다');
+  it('a stored screen\'s clock takes the recording\'s own length where it is given (h:mm:ss from an hour)', () => {
+    const long = view('frame', { label: `엉뚱`, atMs: 4_200_000 });
+    expect(chipTip(long, 4_300_000)).toBe('질문에 붙은 화면 · 1:10:00 — 질문과 함께 보냅니다');
   });
 });
 
@@ -100,7 +100,7 @@ describe('the question panel\'s head (spec 3.7)', () => {
   });
   it('a clock stands last and no particle follows it', () => {
     expect(panelHead(null, frame())).toMatch(/\d:\d\d$/);
-    expect(panelHead(null, view('frame', { label: `지금${NB}화면 · 18:20` }))).toMatch(/18:20$/);
+    expect(panelHead(null, view('frame', { label: `지금${NB}화면 · 18:20`, atMs: 1_100_000 }))).toMatch(/18:20$/);
   });
 });
 
@@ -108,15 +108,15 @@ describe('the sent list\'s line (spec 3.12)', () => {
   it('numbers the passage, names it and says its question after a dash', () => {
     expect(sentRow(1, view('text', { label: '1쪽', pageIndex: 0, quote: '글' }), false)).toBe('1 · 1쪽 구간');
     expect(sentRow(1, view('text', { label: '1쪽', pageIndex: 0, quote: '글', question: '왜 필요한가요?' }), false)).toBe('1 · 1쪽 구간 — ‘왜 필요한가요?’');
-    expect(sentRow(2, view('cues', { label: '18:20–18:42' }), false)).toBe('2 · 18:20–18:42 문장');
+    expect(sentRow(2, view('cues', { label: '엉뚱', startMs: 1_100_000, endMs: 1_122_000, atMs: 1_100_000, quote: '[18:20] 칼슘\n[18:30] 둘' }), false)).toBe('2 · 18:20–18:42 문장');
     expect(sentRow(3, region(), false)).toBe('3 · 7쪽 영역');
-    expect(sentRow(4, view('frame', { label: `지금${NB}화면 · 18:20` }), false)).toBe(`4 · 지금${NB}화면 · 18:20`);
+    expect(sentRow(4, view('frame', { label: `지금${NB}화면 · 18:20`, atMs: 1_100_000 }), false)).toBe(`4 · 지금${NB}화면 · 18:20`);
   });
   it('a picture that did not go says so; the question then follows a dot, with one dash in all', () => {
     expect(sentRow(3, region(), true)).toBe('3 · 7쪽 영역 — 그림은 보내지 못함');
     expect(sentRow(3, region({ question: '여기는?' }), true)).toBe('3 · 7쪽 영역 — 그림은 보내지 못함 · ‘여기는?’');
-    expect(sentRow(4, view('frame', { label: `지금${NB}화면 · 18:20` }), true)).toBe(`4 · 지금${NB}화면 · 18:20 — 보내지 못함`);
-    expect(sentRow(4, view('frame', { label: `지금${NB}화면 · 18:20`, question: '이 장면은?' }), true)).toBe(`4 · 지금${NB}화면 · 18:20 — 보내지 못함 · ‘이 장면은?’`);
+    expect(sentRow(4, view('frame', { label: `지금${NB}화면 · 18:20`, atMs: 1_100_000 }), true)).toBe(`4 · 지금${NB}화면 · 18:20 — 보내지 못함`);
+    expect(sentRow(4, view('frame', { label: `지금${NB}화면 · 18:20`, atMs: 1_100_000, question: '이 장면은?' }), true)).toBe(`4 · 지금${NB}화면 · 18:20 — 보내지 못함 · ‘이 장면은?’`);
     // The positive control: the same picture that did go says nothing of it.
     expect(sentRow(3, region({ question: '여기는?' }), false)).toBe('3 · 7쪽 영역 — ‘여기는?’');
     // A passage with no picture has none to miss.
@@ -139,7 +139,21 @@ describe('the tooltip of a ¶ chip whose paragraph was not read (carry-over from
 
 describe('a stored run of sentences shows its words, not main\'s prompt form (the label, the tip and the sent row)', () => {
   const run = (over: Partial<PassageView> = {}) =>
-    view('cues', { label: '0:00–0:10', startMs: 0, quote: '[0:00] 세포막은 물질의 출입을 조절합니다.\n[0:04] 인지질 이중층은 물에 녹는 머리와 / 물을 피하는 꼬리로 이루어집니다.', ...over });
+    view('cues', { label: '엉뚱', startMs: 0, endMs: 10_500, atMs: 0, quote: '[0:00] 세포막은 물질의 출입을 조절합니다.\n[0:04] 인지질 이중층은 물에 녹는 머리와 / 물을 피하는 꼬리로 이루어집니다.', ...over });
+  it('a one-cue run shows one clock and a three-cue one its range, from the stored times and the quote\'s lines, not from main\'s label', () => {
+    const one = run({ label: '아무 글', quote: '[0:00] 첫째.', startMs: 0, endMs: 3000, atMs: 0 });
+    expect(chipLabel(one)).toBe('0:00 · 첫째.');
+    expect(passageWhere(one, 60_000)).toBe('0:00');
+    expect(passageWhere(run({ label: '아무 글', startMs: 0, endMs: 10_500, atMs: 0 }), 60_000)).toBe('0:00–0:10');
+    expect(chipLabel(run({ label: '아무 글', startMs: 0, endMs: 10_500, atMs: 0 })).startsWith('0:00–0:10 · ')).toBe(true);
+    // The list's row follows, and an hour-long recording keeps its h:mm:ss form where the duration is given.
+    expect(sentRow(1, run({ startMs: 61_000, endMs: 70_000, atMs: 61_000 }), false, 4_000_000)).toContain('0:01:01–0:01:10');
+  });
+  it('text, region and frame read their page and time too, never the stored label', () => {
+    expect(chipLabel(view('text', { label: '엉뚱', pageIndex: 41, quote: '단어' }))).toBe('42쪽 · 단어');
+    expect(chipLabel(view('region', { label: '엉뚱', pageIndex: 6 }))).toBe('7쪽 영역');
+    expect(chipLabel(view('frame', { label: '엉뚱', atMs: 12_000 }), 60_000)).toBe(`지금${NB}화면 · 0:12`);
+  });
   it('the chip label carries the words with no clock heads and no " / "', () => {
     const label = chipLabel(run());
     expect(label.startsWith('0:00–0:10 · 세포막은 물질의 출입을 조절합니다. 인지질 이중층은 물에 녹는 머리와 물을 피하는')).toBe(true);

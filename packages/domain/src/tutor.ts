@@ -89,7 +89,7 @@ export interface ToolChip {
 /** One passage a question carried, in the order the user attached it. */
 export interface PassageView {
   ordinal: number; kind: PassageKind; key: MaterialKey; label: string; quote: string | null; question: string | null;
-  anchorId: string | null; revisionId: string | null; pageIndex: number | null; atMs: number | null; startMs: number | null; image: { width: number; height: number } | null;
+  anchorId: string | null; revisionId: string | null; pageIndex: number | null; atMs: number | null; startMs: number | null; /** A run of cues' last end (its time anchor's); null for the others. */ endMs: number | null; image: { width: number; height: number } | null;
 }
 export interface MessageView {
   id: string; seq: number; role: 'user' | 'tutor'; kind: 'question' | 'reground' | 'answer'; text: string; status: MessageStatus;

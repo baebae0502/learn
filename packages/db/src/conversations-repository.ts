@@ -175,7 +175,7 @@ interface MessageRow {
   stop_reason: StopReason | null; error_code: ErrorCode | null; agent: AgentId | null; sent_json: string | null; created_at: string;
 }
 interface SourceRow {
-  message_id: string; role: 'cited' | 'attached'; page_index: number | null; at_ms: number | null; start_ms: number | null; label: string;
+  message_id: string; role: 'cited' | 'attached'; page_index: number | null; at_ms: number | null; start_ms: number | null; end_ms: number | null; label: string;
   quote_snapshot: string | null; anchor_id: string | null; revision_id: string | null; material_key: MaterialKey; passage: PassageKind | null; question: string | null;
   para_index: number | null; chunk_id: number | null; ordinal: number;
 }
@@ -710,7 +710,7 @@ export class ConversationsRepository {
     const item = this.db.prepare('SELECT id, title FROM items WHERE id = ?').get(summary.item_id) as { id: string; title: string };
     const rows = this.db.prepare(`SELECT id, conversation_id, seq, role, kind, text, status, stop_reason, error_code, agent, sent_json, created_at FROM messages WHERE conversation_id = ? ORDER BY seq`).all(id) as MessageRow[];
     const sources = new Map<string, SourceRow[]>();
-    for (const s of this.db.prepare(`SELECT s.message_id, s.role, s.ordinal, s.page_index, s.at_ms, json_extract(a.locator_json, '$.startMs') AS start_ms, s.label, s.quote_snapshot, s.anchor_id, a.revision_id,
+    for (const s of this.db.prepare(`SELECT s.message_id, s.role, s.ordinal, s.page_index, s.at_ms, json_extract(a.locator_json, '$.startMs') AS start_ms, json_extract(a.locator_json, '$.endMs') AS end_ms, s.label, s.quote_snapshot, s.anchor_id, a.revision_id,
                                             s.material_key, s.passage, s.question, s.para_index, s.chunk_id
                                      FROM message_sources s JOIN messages m ON m.id = s.message_id LEFT JOIN anchors a ON a.id = s.anchor_id
                                      WHERE m.conversation_id = ? ORDER BY s.message_id, s.role, s.ordinal`).all(id) as SourceRow[]) {
@@ -736,7 +736,7 @@ export class ConversationsRepository {
     });
     const passage = (s: SourceRow): PassageView => ({
       ordinal: s.ordinal, kind: s.passage ?? (s.at_ms !== null ? 'frame' : 'text'), key: s.material_key, label: s.label, quote: s.quote_snapshot, question: s.question, anchorId: s.anchor_id, revisionId: s.revision_id,
-      pageIndex: s.page_index, atMs: s.at_ms, startMs: s.at_ms === null ? null : s.start_ms, image: pictures.get(`${s.message_id}:${s.ordinal}`) ?? null,
+      pageIndex: s.page_index, atMs: s.at_ms, startMs: s.at_ms === null ? null : s.start_ms, endMs: s.passage === 'cues' ? s.end_ms : null, image: pictures.get(`${s.message_id}:${s.ordinal}`) ?? null,
     });
     const selectionBySeq = new Map(rows.map((m) => [m.seq, (sources.get(m.id) ?? []).some((s) => s.role === 'attached')] as const));
     const messages = rows.map((m): MessageView => {

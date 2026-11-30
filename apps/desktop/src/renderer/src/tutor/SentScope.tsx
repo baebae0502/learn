@@ -78,7 +78,7 @@ export function SentScope({ question, answer, itemTitle, agent, kind, durationMs
             <div>{question.kind === 'reground' ? scope.reground : scope.question}</div>
             {question.passages.map((p) => (
               <div key={p.ordinal} className="passage-row" data-testid="sent-scope-passage" data-kind={p.kind} data-n={p.ordinal + 1}>
-                {sentRow(p.ordinal + 1, p, unsent && (p.kind === 'frame' || p.kind === 'region'))}
+                {sentRow(p.ordinal + 1, p, unsent && (p.kind === 'frame' || p.kind === 'region'), durationMs)}
               </div>
             ))}
             {replayed > 0 && <div>{scope.replayed(replayed)}</div>}

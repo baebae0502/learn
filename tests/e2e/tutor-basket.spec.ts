@@ -788,6 +788,16 @@ test('⇧⌘A is 붙이기 named by what the context attaches: outside the list 
     await expect(chips(audio.page)).toHaveCount(1);
     expect(nb(await chips(page).first().getByTestId('passage-chip-body').innerText()).replace(/\s+/g, ' ')).toBe('0:00 · 세포막은 물질의 출입을 조절합니다.');
     await shot(page, 'audio-cue-chip');
+    // Sent, a one-cue run is one clock in the bubble and in the list, as in the composer (the label is made from the stored times and cue count).
+    await composer(page).click();
+    await typeInto(page, '이 문장은 무슨 뜻인가요?');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('tutor-answer').last()).toHaveAttribute('data-status', 'complete');
+    const sent = page.getByTestId('tutor-question');
+    await expect(sent.getByTestId('bubble-passage').getByTestId('cite-chip')).toHaveText('0:00');
+    await expect(sent.getByTestId('bubble-passage')).toHaveAccessibleName(/^0:00 · 세포막은 물질의 출입을 조절합니다\./);
+    await sent.getByTestId('sent-scope').click();
+    await expect(sent.getByTestId('sent-scope-passage')).toHaveText(nb('1 · 0:00 문장'));
     // Between two cues (3.5–4 s) none is on: the item is off (nothing to attach), where a sentence of the list would still be.
     await page.evaluate(() => void ((document.querySelector('[data-testid="tab-panel"][data-active="true"] [data-testid="audio"]') as HTMLMediaElement).currentTime = 3.75));
     await expect.poll(async () => (await videoState(page))!.cueText).toBeNull();

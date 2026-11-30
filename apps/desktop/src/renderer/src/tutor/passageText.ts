@@ -1,4 +1,4 @@
-import { cueWordsOf, formatClock, type PassageView } from '@learn/domain';
+import { cueCountOf, cueWordsOf, formatClock, type PassageView } from '@learn/domain';
 import { t } from '../strings';
 import type { BasketPassage } from './basketStore';
 
@@ -34,16 +34,32 @@ interface Facts {
   notes: string[];
 }
 
+/** A run's clocks: one for one cue (spec 3.1), else its first start to its last end — the stored clocks, never main's label. */
+function runClocks(startMs: number, endMs: number, cues: number, durationMs: number): string {
+  const from = formatClock(startMs, durationMs);
+  return cues <= 1 ? from : `${from}–${formatClock(endMs, durationMs)}`;
+}
+
+/** Where a stored passage is, as its chip says it: built from its page, times and cue count (never main's label string). */
+export function passageWhere(p: PassageView, durationMs: number): string {
+  const page = p.pageIndex === null ? 0 : p.pageIndex + 1;
+  switch (p.kind) {
+    case 'text': return t.tutor.cite.page(page);
+    case 'region': return words.regionWhere(page);
+    case 'frame': return t.tutor.frame.chip(formatClock(p.atMs ?? 0, durationMs));
+    case 'cues': return runClocks(p.startMs ?? p.atMs ?? 0, p.endMs ?? p.startMs ?? 0, cueCountOf(p.quote ?? ''), durationMs);
+  }
+}
+
 function factsOf(p: Passage, durationMs: number): Facts {
   if (isView(p)) {
     const page = p.pageIndex === null ? null : p.pageIndex + 1;
-    // A screen's clock is the one its label was made with (main knew the recording's length); the clock formed here is for a label without one.
-    const labelled = p.label.includes(' · ') ? p.label.slice(p.label.lastIndexOf(' · ') + 3) : null;
-    const clock = p.kind === 'frame' ? (labelled ?? (p.atMs === null ? null : formatClock(p.atMs, durationMs))) : null;
-    const place = p.kind === 'region' || p.kind === 'text' ? t.tutor.cite.page(page ?? 0) : p.kind === 'frame' ? (clock ?? p.label) : p.label;
+    const where = passageWhere(p, durationMs);
+    const clock = p.kind === 'frame' ? formatClock(p.atMs ?? 0, durationMs) : null;
+    const place = p.kind === 'region' || p.kind === 'text' ? t.tutor.cite.page(page ?? 0) : p.kind === 'frame' ? (clock ?? where) : where;
     // A run's stored quote is main's prompt form (clock heads, " / "): the screen shows its words.
     const text = p.kind === 'cues' ? cueWordsOf(p.quote ?? '') : (p.quote ?? '');
-    return { kind: p.kind, where: p.label, place, page, clock, text, question: p.question, notes: [] };
+    return { kind: p.kind, where, place, page, clock, text, question: p.question, notes: [] };
   }
   switch (p.kind) {
     case 'text': {
@@ -104,8 +120,8 @@ export function panelHead(n: number | null, p: Passage, durationMs = 0): string 
  * A line of the sent list (spec 3.12): "1 · 42쪽 구간", "3 · 7쪽 영역 — 그림은 보내지 못함", "4 · 지금 화면 · 18:20 — 보내지 못함"; the
  * passage's question last, after the same dash (or after a dot when the picture did not go). The line's cut is the style's: the question first.
  */
-export function sentRow(n: number, p: PassageView, unsent: boolean): string {
-  const f = factsOf(p, 0);
+export function sentRow(n: number, p: PassageView, unsent: boolean, durationMs = 0): string {
+  const f = factsOf(p, durationMs);
   const name = f.kind === 'text' ? words.row.text(f.where) : f.kind === 'cues' ? words.row.cues(f.where) : f.where;
   const tail = !unsent ? '' : f.kind === 'region' ? words.unsentRegion : f.kind === 'frame' ? t.tutor.frame.unsentTail : '';
   const asked = f.question === null ? '' : tail === '' ? ` — ${words.asked(f.question)}` : ` · ${words.asked(f.question)}`;

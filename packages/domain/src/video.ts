@@ -63,3 +63,6 @@ export const cueWordsOf = (quote: string): string =>
     .map((line) => line.replace(/^\[\d+(?::\d{2})+\] /, '').replaceAll(' / ', ' '))
     .join(' ')
     .trim();
+
+/** How many cues a prompt-form quote holds: one line each (a cue's own line break is " / ", so no cue takes two). */
+export const cueCountOf = (quote: string): number => (quote === '' ? 0 : quote.split('\n').length);

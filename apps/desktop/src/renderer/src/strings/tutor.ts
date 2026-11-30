@@ -229,6 +229,8 @@ export const tutor = {
    */
   passage: {
     /** A chip's label: where the passage is, then its words — or its question, once it has one. */
+    /** A region's place, as its chip says it. */
+    regionWhere: (page1: number) => `${page1}쪽 영역`,
     chipText: (where: string, text: string) => `${where} · ${text}`,
     chipAsked: (where: string, question: string) => `${where} · ‘${question}’`,
     /** The kind's own word, in the tooltip ("질문에 붙은 구간 · …"), the panel's head and the sent list. */

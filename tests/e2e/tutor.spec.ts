@@ -1236,7 +1236,9 @@ test('the composer: ↩ sends and ⇧↩ breaks the line; the question shows at 
     await page.keyboard.insertText('더');
     await expect(box).toHaveValue('');
     await expectNoSeriousA11y(page, 'tutor composer while an answer comes');
-    // The keyboard on 중지 (text area → agent button → 중지), its tooltip open: one esc stops.
+    // The keyboard on 중지 (text area → 영역 붙이기 (a PDF's, off while the answer comes, still a stop) → agent button → 중지), its tooltip open: one esc stops.
+    await page.keyboard.press('Tab');
+    await expect(page.getByTestId('attach-region')).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(page.getByTestId('tutor-agent')).toBeFocused();
     await page.keyboard.press('Tab');
@@ -1258,6 +1260,8 @@ test('the composer: ↩ sends and ⇧↩ breaks the line; the question shows at 
     // Space on 보내기 sends, and the focus stays on the button that is now 중지; Space on it stops, and the focus is on 보내기 again.
     await box.click();
     await page.keyboard.insertText('한 번 더 천천히 답해 주세요.');
+    // 영역 붙이기 (a PDF's) and the agent button stand between the text and 보내기.
+    await page.keyboard.press('Tab');
     await page.keyboard.press('Tab');
     await page.keyboard.press('Tab');
     await expect(send).toBeFocused();
@@ -1860,7 +1864,9 @@ test('F6 into the tutor\'s panel and ⌃⌘2 land in the composer\'s text area, 
     await expect(page.getByTestId('tutor-panel')).toHaveCount(0);
     await runMenuCommand(app, 'view.inspectorTutor');
     await expect(box).toBeFocused();
-    // In the panel the Tab order goes 새 세션 → the conversation → … → the text area → the agent button → 보내기/중지.
+    // In the panel the Tab order goes 새 세션 → the conversation → … → the text area → 영역 붙이기 → the agent button → 보내기/중지.
+    await page.keyboard.press('Tab');
+    await expect(page.getByTestId('attach-region')).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(page.getByTestId('tutor-agent')).toBeFocused();
     await page.keyboard.press('Tab');

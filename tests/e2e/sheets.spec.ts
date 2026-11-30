@@ -124,12 +124,13 @@ test('⌘/ lists every registry shortcut in a sheet; only the main window opens 
     // The eight colour keys are one line, 1–8 under 정리, not eight rows.
     // The pair lines of design-spec 7.4 ("⌘G / ⇧⌘G") stand for two commands each; every accelerator is in exactly one line.
     const spoken = await sheet.locator('[data-testid="shortcut-row"] .visually-hidden').evaluateAll((els) => els.map((e) => e.textContent ?? ''));
-    // 붙이기 is a time reader's own key: only a video's and an audio's sheet list it (the next test), the library's has no room for a row it cannot use.
-    for (const c of COMMANDS.filter((x) => x.accelerator && !/^tag\.color\d$/.test(x.id) && !/^tab\.goTo[2-8]$/.test(x.id) && x.id !== 'tutor.attach')) {
+    // 붙이기 is a time reader's own key: only a video's and an audio's sheet list it (the next test), the library's has no room for a row it cannot use; 영역 붙이기 is a PDF's, listed by its reader's sheet alone (R-D34b).
+    for (const c of COMMANDS.filter((x) => x.accelerator && !/^tag\.color\d$/.test(x.id) && !/^tab\.goTo[2-8]$/.test(x.id) && x.id !== 'tutor.attach' && x.id !== 'tutor.attachRegion')) {
       const key = acceleratorLabel(c.accelerator!, process.platform);
       expect(spoken.filter((sp) => sp.split(/ \/ |부터 /).includes(key)), c.id).toHaveLength(1);
     }
     expect(spoken.filter((sp) => sp === acceleratorLabel('Shift+CmdOrCtrl+A', process.platform)), 'the time readers\' key is not on the library sheet').toHaveLength(0);
+    expect(spoken.filter((sp) => sp === acceleratorLabel('Alt+CmdOrCtrl+A', process.platform)), 'the PDF\'s key is not on the library sheet').toHaveLength(0);
     await expect(sheet.getByTestId('shortcut-row').filter({ hasText: '색 태그 붙이기/떼기' })).toHaveCount(1);
     // design-spec 7.4's ⌃⌘F 전체 화면(시스템): one static row, marked as the system's (main builds it outside the registry).
     const system = sheet.locator('[data-testid="shortcut-row"][data-system]');

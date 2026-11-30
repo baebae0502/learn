@@ -147,7 +147,8 @@ async function shot(page: Page, name: string): Promise<void> {
   for (const theme of ['light', 'dark'] as const) {
     await page.evaluate((t) => window.learn.prefs.set({ theme: t }), theme);
     await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(theme === 'dark');
-    await page.mouse.move(1439, 899);
+    // A shot of a tooltip keeps the pointer on its control.
+    if (!/tooltip|disabled/.test(name)) await page.mouse.move(1439, 899);
     await page.evaluate(async () => {
       await document.fonts.ready;
       await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));

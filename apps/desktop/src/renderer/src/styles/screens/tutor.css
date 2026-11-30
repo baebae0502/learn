@@ -1060,8 +1060,7 @@
   }
   .tutor-attach.passage-chip {
     flex: 0 1 auto;
-    /* The body keeps its own 4 px of padding before the ×: a gap besides it made 13 px of label to ×, and two frame chips no longer fit a 380 row. */
-    gap: 0;
+    gap: var(--space-4);
     padding-left: 0;
   }
   /* The chip's body is a button, whose press opens the passage's question panel; its focus ring is the chip's. */
@@ -1070,7 +1069,8 @@
     align-self: stretch; /* the whole chip's height is the press */
     align-items: center;
     gap: var(--space-4);
-    padding: 0 var(--space-4);
+    /* None on the right: the 4 px gap to the × is the label's room, so label to × is about 9 px (a padding besides it made 13, and two frame chips no longer fit a 380 row) and the body stays 4 px clear of the ×. */
+    padding: 0 0 0 var(--space-4);
     border: 0;
     border-radius: var(--radius-md);
     background: transparent;

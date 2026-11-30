@@ -39,8 +39,11 @@ export interface CommandEnv extends CommandContextState {
   back(): void;
   /** ↩, a double-click and ⌘↩: one tab per item (the first one's shown unless `background`); eleven or more ask first. */
   openItems(itemIds: readonly string[], opts?: { background?: boolean }): void;
-  /** A 본문 일치 row (M7c spec 5.8, M8a 8.3): item.open's way to the item's tab (an open edit asked first), its reader at that page or sentence with the search on the query. */
-  openAt(itemId: string, jump: PendingJump): void;
+  /**
+   * A 본문 일치 row (M7c spec 5.8, M8a 8.3): item.open's way to the item's tab (an open edit asked first), its reader at that page or sentence with the search on the query.
+   * `jump` null: the reader stays where it is. `opts.conversationId` (spec 6.9 ③, 5.4): that tab's tutor shows this session, the right panel unfolded on 튜터.
+   */
+  openAt(itemId: string, jump: PendingJump | null, opts?: { conversationId?: string }): void;
   /** ⌘W and the tab menu: the reader tab of this item, or the shown one (the library's tab closes the window). */
   closeTab(itemId?: string): void;
   /** ⇧⌘T. */
@@ -74,6 +77,11 @@ export interface CommandEnv extends CommandContextState {
    * screen button, the transcript bar's 문장 붙이기.
    */
   attach(only?: 'frame' | 'cues'): void;
+  /**
+   * 자료 더하기… (spec 5.1): the tutor is shown, an @ goes in at the caret of this tab's composer and the picker opens (the tab store's `pickerOpen`,
+   * which the picker closes again); nothing happens to a composer that takes no text.
+   */
+  addMaterial(): void;
   /** ⌥⌘A (spec 4.1): the shown PDF tab's region mode turns on (the tutor shown first), or off when it is on. */
   toggleRegionMode(): void;
   /** 답 중지: the answer this tab's session receives stops (the panel's esc and 중지 do the same, as the panel's own keys). */
@@ -311,6 +319,7 @@ export const COMMAND_HANDLERS: Record<CommandId, Handler> = {
   'tutor.stop': (env) => env.stopAnswer(),
   'tutor.attach': (env, t) => env.attach(t.args?.attach),
   'tutor.attachRegion': (env) => env.toggleRegionMode(),
+  'tutor.addMaterial': (env) => env.addMaterial(),
   'app.shortcuts': (env) => env.showShortcuts(),
   'app.palette': (env) => env.openPalette(),
   'app.settings': (env) => env.openSettings(),

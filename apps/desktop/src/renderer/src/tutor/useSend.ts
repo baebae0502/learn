@@ -96,6 +96,11 @@ function giveBack(scope: ReaderScope, turn: SentTurn, code: ErrorCode): void {
   if (turn.from === null && tab.conversationId === turn.conversationId) tab.setConversation(null);
   // What was attached to the session the question made, before it was gone, is the new empty session's again, behind what comes back.
   if (turn.from === null && turn.kind === 'question') basketStore.getState().rekey(turn.conversationId, basketKeyOf(null, scope.id));
+  // The session was never kept (its rows are gone), so the materials it was made with wait again, ahead of what was picked since.
+  if (turn.from === null && turn.kind === 'question' && (turn.materials?.length ?? 0) > 0) {
+    const now = scope.tutor.getState();
+    now.setPendingMaterials([...turn.materials!, ...now.pendingMaterials]);
+  }
   if (turn.kind === 'question') putBack(scope, turn.from, turn.passages);
   else letGoOfSentPictures(turn);
   const now = scope.tutor.getState();
@@ -202,9 +207,11 @@ async function ask(scope: ReaderScope, text: string): Promise<boolean> {
   const afterSeq = lastSeq(from);
   const agent = nextAgent(from);
   const taken = basketStore.getState().take(basket);
+  // Only a new session's first question carries them: a session's materials are changed by sessions:addMaterial.
+  const materials = from === null ? scope.tutor.getState().pendingMaterials : [];
   let answer: Awaited<ReturnType<ReturnType<typeof api>['tutor']['ask']>>;
   try {
-    answer = await api().tutor.ask({ itemId: scope.id, conversationId: from, text, passages: taken.map(toPassageInput), reader });
+    answer = await api().tutor.ask({ itemId: scope.id, conversationId: from, text, passages: taken.map(toPassageInput), materials: [...materials], reader });
   } catch {
     answer = { ok: false, code: 'INTERNAL', message: '', retryable: false };
   }
@@ -231,7 +238,7 @@ async function ask(scope: ReaderScope, text: string): Promise<boolean> {
     return waiting.ended === true || afterBusy(status) === 'send-now';
   }
   const id = answer.data.tutorMessageId;
-  const turn: SentTurn = { kind: 'question', tutorMessageId: id, conversationId: answer.data.conversationId, from, text, passages: taken, userMessageId: answer.data.userMessageId, afterSeq, agent };
+  const turn: SentTurn = { kind: 'question', tutorMessageId: id, conversationId: answer.data.conversationId, from, text, passages: taken, userMessageId: answer.data.userMessageId, afterSeq, agent, ...(materials.length > 0 ? { materials } : {}) };
   void queryClient.invalidateQueries({ queryKey: keys.sessionThread(answer.data.conversationId) });
   // Its failure before any answer came first: the question never left the composer, and there is nothing left to hear.
   const dropped = tab.droppedAnswers.find((d) => d.messageId === id);
@@ -241,6 +248,8 @@ async function ask(scope: ReaderScope, text: string): Promise<boolean> {
     giveBack(scope, turn, dropped.code);
     return false;
   }
+  // Its rows are written: the session has the materials now (a failure before its answer gives them back, as it does the text).
+  if (from === null && materials.length > 0) tab.setPendingMaterials(tab.pendingMaterials.filter((id) => !materials.includes(id)));
   // Only the text that went: a question let go of while it was on its way may have been edited since.
   if ((tab.drafts[key] ?? '').trim() === text) tab.setDraft(key, '');
   // The pictures went with the question: the sent turn holds their addresses now (its bubble draws them).

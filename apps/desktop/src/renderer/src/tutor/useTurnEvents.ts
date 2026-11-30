@@ -5,6 +5,7 @@ import { queryClient } from '../data/query-client';
 import { useLearnEvent } from '../events';
 import { readerScopes } from '../viewers/readerScope';
 import { basketStore, inactiveItems } from './basketStore';
+import { leaveRemovedMaterialTabs } from './removedMaterial';
 import { turnFailed, turnSettled } from './useSend';
 import { startsLive, type LiveTurn } from './useSessionThread';
 
@@ -93,7 +94,12 @@ export function useTurnEvents(): void {
   // A deleted session takes its basket with it; a material taken out of a session takes its passages out of that session's basket.
   useLearnEvent('sessions:changed', (c) => {
     if (c.reason === 'deleted') for (const id of c.conversationIds) basketStore.getState().dropKey(id);
-    if (c.reason === 'materials') for (const id of c.conversationIds) void dropInactiveMaterials(id);
+    if (c.reason === 'materials') {
+      for (const id of c.conversationIds) {
+        void dropInactiveMaterials(id);
+        void leaveRemovedMaterialTabs(id);
+      }
+    }
   });
   // A trashed or deleted material can be sent from no basket.
   useLearnEvent('libraryChanged', (c) => {

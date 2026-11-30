@@ -1349,4 +1349,19 @@
   .agent-menu .mi[data-disabled] .check {
     color: var(--text-primary);
   }
+
+  /* The material mark (spec 6.9 L25): 14×14, radius 3, the key's letter. */
+  .material-badge {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    height: 14px;
+    border-radius: 3px;
+    background: var(--fill-pressed);
+    color: var(--text-secondary);
+    font: var(--type-caption);
+    font-weight: var(--weight-semibold);
+  }
 }

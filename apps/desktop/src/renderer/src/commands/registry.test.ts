@@ -50,6 +50,7 @@ const env = (over: Partial<CommandEnv> = {}): CommandEnv => ({
   stopAnswer: vi.fn(),
   attach: vi.fn(),
   toggleRegionMode: vi.fn(),
+  addMaterial: vi.fn(),
   showShortcuts: vi.fn(),
   openPalette: vi.fn(),
   showInFolder: vi.fn(),
@@ -476,6 +477,24 @@ describe('renderer command registry', () => {
     expect(reportedContext(env({ view: 'viewer', pdfOpen: true, tutorConsented: true, regionMode: true }))).toMatchObject({ regionMode: true });
     expect(reportedContext(env({ view: 'viewer', pdfOpen: true, tutorConsented: true }))).not.toHaveProperty('regionMode');
     expect(reportedContext(env({ view: 'viewer', videoOpen: true, regionMode: true }))).not.toHaveProperty('regionMode');
+  });
+  it('자료 더하기… runs with a PDF or a video and the tutor shown, consented to and not answering, and not on the stage or with a picture', () => {
+    const on = env({ view: 'viewer', pdfOpen: true, tutorConsented: true, inspectorMode: 'tutor' });
+    expect(runCommand('tutor.addMaterial', on)).toBe(true);
+    expect(on.addMaterial).toHaveBeenCalledTimes(1);
+    const video = env({ view: 'viewer', videoOpen: true, tutorConsented: true, inspectorMode: 'tutor' });
+    expect(runCommand('tutor.addMaterial', video)).toBe(true);
+    for (const off of [
+      env({ view: 'viewer', pdfOpen: true, tutorConsented: true, inspectorMode: 'info' }),
+      env({ view: 'viewer', pdfOpen: true, inspectorMode: 'tutor' }),
+      env({ view: 'viewer', pdfOpen: true, tutorConsented: true, inspectorMode: 'tutor', tutorStreaming: true }),
+      env({ view: 'viewer', videoOpen: true, tutorConsented: true, inspectorMode: 'tutor', videoStage: true }),
+      env({ view: 'viewer', imageOpen: true, tutorConsented: true, inspectorMode: 'tutor' }),
+      env({ view: 'library', tutorConsented: true, inspectorMode: 'tutor' }),
+    ]) {
+      expect(runCommand('tutor.addMaterial', off)).toBe(false);
+      expect(off.addMaterial).not.toHaveBeenCalled();
+    }
   });
   it('새 세션 runs only while the tutor shows a session with a question, beside a PDF, a video or an audio, and the context reports that only with one of them open', () => {
     for (const open of [{ pdfOpen: true }, { videoOpen: true }, { videoOpen: true, audioOpen: true }]) {

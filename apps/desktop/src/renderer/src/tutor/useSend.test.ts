@@ -86,7 +86,7 @@ beforeEach(() => {
   basketStore.setState({ baskets: {} });
   tab().setLive(null);
   for (const k of Object.keys(tab().drafts)) tab().setDraft(k, '');
-  scope.tutor.setState({ droppedAnswers: [], alert: null, retryRefused: null });
+  scope.tutor.setState({ droppedAnswers: [], alert: null, retryRefused: null, pendingMaterials: [] });
   scope.reader.getState().setPdf({ ready: true, pagesCount: 10, pageNumber: 1 });
   queryClient.setQueryData(keys.tutorAgents, READY);
   queryClient.setQueryData(keys.prefs, { tutor: { consent: { version: 1, at: '2026-11-14T00:00:00.000Z' }, agent: 'fake' } });
@@ -651,5 +651,83 @@ describe('a question that asks only through its passages (spec 3.1 L2)', () => {
     asks[0]!.settle(ok(MADE));
     await going;
     expect(basket()).toEqual([]);
+  });
+});
+
+describe('the materials a new session waits with go with its first question (spec 5.2)', () => {
+  const B = '1b1b1b1b-2b49-4d7b-9a3e-6b1c9d1f0a11';
+  const C = '2c2c2c2c-2b49-4d7b-9a3e-6b1c9d1f0a11';
+  it('carry them with the first question of a new session and are gone once its rows are written', async () => {
+    tab().setPendingMaterials([B, C]);
+    tab().setDraft(draftKey(null, ITEM), '첫 질문');
+    const going = sendQuestion(scope, '첫 질문', 'fake');
+    await drain();
+    expect(asks[0]!.input).toMatchObject({ conversationId: null, materials: [B, C] });
+    expect(tab().pendingMaterials, 'still there until the rows are written').toEqual([B, C]);
+    asks[0]!.settle(ok(MADE));
+    await going;
+    expect(tab().pendingMaterials).toEqual([]);
+  });
+  it('are not sent with a question of a session that exists (positive control: the same tab, a new session before)', async () => {
+    const CONV = '7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f';
+    tab().setConversation(CONV);
+    tab().setPendingMaterials([B]);
+    const going = sendQuestion(scope, '둘째 질문', 'fake');
+    await drain();
+    expect(asks[0]!.input).toMatchObject({ conversationId: CONV, materials: [] });
+    asks[0]!.settle(ok({ ...MADE, conversationId: CONV }));
+    await going;
+    expect(tab().pendingMaterials, 'a session\'s own question does not take what a new one waits with').toEqual([B]);
+  });
+  it('stay when main refuses the question before any row', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    tab().setPendingMaterials([B]);
+    const going = sendQuestion(scope, '질문', 'fake');
+    await drain();
+    asks[0]!.settle(fail('AGENT_NOT_READY'));
+    await going;
+    expect(tab().pendingMaterials).toEqual([B]);
+    warn.mockRestore();
+  });
+  it('stay while the question waits for another session\'s answer', async () => {
+    tab().setPendingMaterials([B]);
+    await waitingWith('질문');
+    expect(tab().pendingMaterials).toEqual([B]);
+  });
+  it('come back with a failure before the answer, first, before what was picked meanwhile, four at most', async () => {
+    tab().setPendingMaterials([B, C]);
+    tab().setDraft(draftKey(null, ITEM), '첫 질문');
+    const going = sendQuestion(scope, '첫 질문', 'fake');
+    await drain();
+    tab().setConversation(MADE.conversationId);
+    asks[0]!.settle(ok(MADE));
+    await going;
+    expect(tab().pendingMaterials).toEqual([]);
+    tab().setConversation(null);
+    tab().setPendingMaterials(['d', B, 'e', 'f', 'g']);
+    hearTurn({ conversationId: MADE.conversationId, messageId: MADE.tutorMessageId, kind: 'failed', phase: 'before', code: 'AGENT_EXITED' });
+    expect(tab().conversationId).toBeNull();
+    expect(tab().pendingMaterials).toEqual([B, C, 'd', 'e']);
+  });
+  it('come back when the failure beat tutor:ask\'s own answer', async () => {
+    tab().setPendingMaterials([B]);
+    tab().setDraft(draftKey(null, ITEM), '첫 질문');
+    const going = sendQuestion(scope, '첫 질문', 'fake');
+    await drain();
+    tab().setConversation(MADE.conversationId);
+    hearTurn({ conversationId: MADE.conversationId, messageId: MADE.tutorMessageId, kind: 'failed', phase: 'before', code: 'AGENT_START_FAILED' });
+    asks[0]!.settle(ok(MADE));
+    await going;
+    expect(tab().pendingMaterials).toEqual([B]);
+  });
+  it('do not come back from a failure during the answer', async () => {
+    tab().setPendingMaterials([B]);
+    const going = sendQuestion(scope, '질문', 'fake');
+    await drain();
+    tab().setConversation(MADE.conversationId);
+    asks[0]!.settle(ok(MADE));
+    await going;
+    hearTurn({ conversationId: MADE.conversationId, messageId: MADE.tutorMessageId, kind: 'failed', phase: 'during', code: 'AGENT_EXITED' });
+    expect(tab().pendingMaterials).toEqual([]);
   });
 });

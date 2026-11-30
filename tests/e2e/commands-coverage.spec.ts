@@ -141,8 +141,11 @@ const T1A_COMMANDS: readonly CommandId[] = ['view.inspectorInfo', 'view.inspecto
  */
 const M8B_COMMANDS: readonly CommandId[] = ['tutor.attach'];
 
-/** T1b's region command (영역 붙이기, spec 4.1): a PDF tab's menu item runs it, with the consent given, and turns the region mode on and off. */
-const T1B_COMMANDS: readonly CommandId[] = ['tutor.attachRegion'];
+/**
+ * T1b's commands: 영역 붙이기 (spec 4.1) is a PDF tab's menu item, which turns the region mode on and off with the consent given; 자료 더하기… (spec 5.1)
+ * is the palette's alone, off while 정보 is shown and on with the tutor, and puts an @ in the composer.
+ */
+const T1B_COMMANDS: readonly CommandId[] = ['tutor.attachRegion', 'tutor.addMaterial'];
 
 /**
  * Enabled in the library with one row selected, but running them here would trash the one sample the rest of the loop
@@ -830,6 +833,29 @@ test('every registry command runs without a page error (library and reader menus
       await expect(page.getByTestId('region-bar')).toHaveCount(0);
       await expect.poll(() => app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('tutor.attachRegion')?.checked)).toBe(false);
       ran.add('tutor.attachRegion');
+      await runMenuCommand(app, 'view.inspectorInfo');
+      await runMenuCommand(app, 'tab.close');
+      await expect(page.getByTestId('pdf-viewer')).toHaveCount(0);
+    }
+
+    // 자료 더하기… (T1b spec 5.1, 12): the palette's own. With 정보 shown it is not listed (the positive control is 튜터 보기 on the same query); with the tutor shown it
+    // focuses the composer and puts the @ in.
+    {
+      await openItem(page, 'sample');
+      await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
+      await runMenuCommand(app, 'view.inspectorInfo');
+      await runMenuCommand(app, 'app.palette');
+      await page.getByTestId('palette-input').fill('튜터');
+      await expect(page.locator('[data-testid="palette-item"][data-command-id="view.inspectorTutor"]')).toBeVisible();
+      await expect(page.locator('[data-testid="palette-item"][data-command-id="tutor.addMaterial"]')).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('palette-input')).toHaveCount(0);
+      await runMenuCommand(app, 'view.inspectorTutor');
+      await expect(page.getByTestId('tutor-empty')).toBeVisible();
+      await runPalette(page, app, '자료 더하기', 'tutor.addMaterial');
+      await expect(page.getByTestId('tutor-input')).toHaveValue('@');
+      await expect(page.getByTestId('tutor-input')).toBeFocused();
+      ran.add('tutor.addMaterial');
       await runMenuCommand(app, 'view.inspectorInfo');
       await runMenuCommand(app, 'tab.close');
       await expect(page.getByTestId('pdf-viewer')).toHaveCount(0);

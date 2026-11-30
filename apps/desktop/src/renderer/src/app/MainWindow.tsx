@@ -105,6 +105,7 @@ import { reopenSelection, useSelection } from '../translation/useSelectionText';
 import { ReaderTabs } from '../viewers/ReaderTabs';
 import { currentScope, readerScopes } from '../viewers/readerScope';
 import { attachTargetOf } from '../viewers/video/transcriptMarks';
+import { addMaterial, shownComposerInput } from '../tutor/addMaterial';
 import { toggleRegionMode } from '../tutor/attachRegion';
 import { lastInput } from '../ui/inputModality';
 import { useReportIdle } from './useReportIdle';
@@ -483,9 +484,16 @@ export function MainWindow(_props: { info: AppInfo }) {
    * is told the page or time and the query before the tab shows, so a new reader is placed there and one already placed jumps. A
    * refused edit leaves nothing behind.
    */
-  const openAt = useCallback((itemId: string, at: PendingJump) => afterEditing(() => {
-    readerScopes.get(itemId).reader.getState().setPendingJump(at);
+  const openAt = useCallback((itemId: string, at: PendingJump | null, opts?: { conversationId?: string }) => afterEditing(() => {
+    const scope = readerScopes.get(itemId);
+    if (at !== null) scope.reader.getState().setPendingJump(at);
+    // A material's tab on the session it shares (spec 6.9 ③): the tab shows that session, the panel opens on 튜터 as a session row's press does.
+    if (opts?.conversationId !== undefined) scope.tutor.getState().setConversation(opts.conversationId);
     useShell.getState().openTabs([itemId]);
+    if (opts?.conversationId !== undefined) {
+      chooseTutorMode();
+      revealInspector('tutor');
+    }
   }), []);
   /** 라이브러리에서 보기: the library tab, the row selected and brought into view; a view that hides it gives way to 내 라이브러리. */
   const revealInLibrary = useCallback((itemId: string) => afterEditing(() => {
@@ -637,6 +645,12 @@ export function MainWindow(_props: { info: AppInfo }) {
     // The panel is shown without its focus request: the mode's keys (↩, esc) are the stage's, so the focus stays on the pages.
     toggleRegionMode: () =>
       toggleRegionMode(currentScope(), () => {
+        chooseTutorMode();
+        revealInspector('tutor');
+      }),
+    // 자료 더하기…: the panel shows the tutor (without the focus request: the composer's text area takes it with the @), the @ goes in, the picker opens.
+    addMaterial: () =>
+      addMaterial(currentScope(), shownComposerInput(), () => {
         chooseTutorMode();
         revealInspector('tutor');
       }),

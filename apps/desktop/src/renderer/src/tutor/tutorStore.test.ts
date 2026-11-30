@@ -73,7 +73,7 @@ describe('the tutor store of one reader tab', () => {
   it('holds nothing but the tab\'s own fields', () => {
     expect(Object.keys(createTutorTabStore().getState()).sort()).toEqual([
       'alert', 'choosing', 'composerFocus', 'conversationId', 'currentCite', 'drafts', 'droppedAnswers', 'failFrame', 'failRegion', 'focusComposer', 'frameFailed', 'live', 'logFocus', 'noteDropped', 'notice',
-      'refuse', 'refused', 'regionFailed', 'retryRefused', 'say', 'sent', 'setChoosing', 'setConversation', 'setCurrentCite', 'setDraft', 'setLive', 'setLogFocus', 'setNotice', 'setRetryRefused', 'setSent',
+      'pendingMaterials', 'pickerOpen', 'refuse', 'refused', 'regionFailed', 'retryRefused', 'say', 'sent', 'setChoosing', 'setConversation', 'setCurrentCite', 'setDraft', 'setLive', 'setLogFocus', 'setNotice', 'setPendingMaterials', 'setPickerOpen', 'setRetryRefused', 'setSent',
       'setWaiting', 'waiting',
     ]);
   });
@@ -275,5 +275,35 @@ describe('나중에 is the run\'s (spec 8.2)', () => {
     expect(Object.keys(y.tutor.getState())).not.toContain('later');
     useTutorRun.getState().setLater(false);
     expect(useTutorRun.getState().later).toBe(false);
+  });
+});
+
+describe('the materials a new empty session waits with (spec 5.2)', () => {
+  const ids = ['a1', 'b2', 'c3', 'd4', 'e5'];
+  it('starts empty, keeps what is set, in order, and takes four at most, once each', () => {
+    const tab = createTutorTabStore();
+    expect(tab.getState().pendingMaterials).toEqual([]);
+    tab.getState().setPendingMaterials(['b2', 'c3']);
+    expect(tab.getState().pendingMaterials).toEqual(['b2', 'c3']);
+    tab.getState().setPendingMaterials(ids);
+    expect(tab.getState().pendingMaterials).toEqual(['a1', 'b2', 'c3', 'd4']);
+    tab.getState().setPendingMaterials(['a1', 'a1', 'b2']);
+    expect(tab.getState().pendingMaterials).toEqual(['a1', 'b2']);
+  });
+  it('the picker flag opens and closes, and another session shown closes it', () => {
+    const tab = createTutorTabStore();
+    expect(tab.getState().pickerOpen).toBe(false);
+    tab.getState().setPickerOpen(true);
+    expect(tab.getState().pickerOpen).toBe(true);
+    tab.getState().setConversation('c-1');
+    expect(tab.getState().pickerOpen).toBe(false);
+  });
+  it('goes with the new empty session: another session shown lets them go, a new one again keeps them', () => {
+    const tab = createTutorTabStore();
+    tab.getState().setPendingMaterials(['b2']);
+    tab.getState().setConversation(null);
+    expect(tab.getState().pendingMaterials, 'a new empty session shown again').toEqual(['b2']);
+    tab.getState().setConversation('c-1');
+    expect(tab.getState().pendingMaterials).toEqual([]);
   });
 });

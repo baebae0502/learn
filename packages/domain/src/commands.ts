@@ -84,6 +84,7 @@ export type CommandId =
   | 'tutor.stop'
   | 'tutor.attach'
   | 'tutor.attachRegion'
+  | 'tutor.addMaterial'
   | 'app.shortcuts'
   | 'app.palette'
   | 'app.settings'
@@ -361,6 +362,11 @@ export const COMMANDS: readonly CommandSpec[] = [
     id: 'tutor.attachRegion', label: '영역\u00a0붙이기', accelerator: 'Alt+CmdOrCtrl+A', menu: { menu: 'edit', group: 2, order: 2 }, contexts: ['viewer'],
     checked: (c) => c.regionMode === true,
     keywords: ['영역', '그림', '캡처', '사각형', '붙이기', '튜터', '질문', 'region', 'screenshot', 'attach', 'tutor', 'figure'],
+  },
+  // 자료 더하기 (T1b spec 5.1, 12): the palette's way to the `@` picker, as the composer's own button; no key and no menu item.
+  {
+    id: 'tutor.addMaterial', label: '자료\u00a0더하기…', contexts: ['viewer'],
+    keywords: ['자료', '더하기', '추가', '튜터', '세션', '질문', '골라', 'material', 'add', 'tutor', 'session'],
   },
   // 내 라이브러리 전체에서 찾기 (spec 7.1): the no-results state's second button and a palette command — the view returns to
   // 내 라이브러리 and the query stays. No menu bar item, key or context menu: the design spec draws none for it.
@@ -1096,6 +1102,8 @@ const RULES: Partial<Record<CommandId, Rule>> = {
   'tutor.attach': (c) => c.attachTarget !== undefined && c.tutorConsented === true && c.tutorStreaming !== true && c.videoStage !== true,
   // A PDF's page is drawn again as a picture (spec 4.1): the document is open, the tutor consented to, and no answer comes. The switch itself stays available while on, so it can be turned off.
   'tutor.attachRegion': (c) => c.pdfOpen === true && c.tutorConsented === true && c.tutorStreaming !== true,
+  // The picker opens over the composer: the panel shows the tutor, it is consented to, no answer comes, and (as 에이전트 고르기…) the stage hides the panel it would focus.
+  'tutor.addMaterial': (c) => tutorMaterial(c) && c.inspectorMode === 'tutor' && c.tutorConsented === true && c.tutorStreaming !== true && c.videoStage !== true,
   'translation.translateSelection': (c) => c.pdfOpen === true && c.pdfSelection === true && c.translationOff !== true,
   // The sort acts on the table, which the empty library does not have (its first-run screen replaces it).
   'library.sortBy': (c) => c.libraryCount > 0,

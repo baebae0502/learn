@@ -1,6 +1,6 @@
 import { useStore } from 'zustand';
 import { createStore, type StoreApi } from 'zustand/vanilla';
-import type { AgentId, ErrorCode } from '@learn/domain';
+import { TUTOR_LIMITS, type AgentId, type ErrorCode } from '@learn/domain';
 import { useReaderScope } from '../viewers/readerScope';
 import type { BasketPassage, BasketRefusal } from './basketStore';
 import type { LiveTurn } from './useSessionThread';
@@ -100,6 +100,8 @@ export interface SentTurn {
   text: string;
   /** What the basket gave it, in the order the user attached them: given back with the text if the answer fails before it begins; its bubble draws the pictures until the answer is stored. */
   passages: BasketPassage[];
+  /** The pending materials a new session's first question carried, given back with it if the answer fails before it begins. */
+  materials?: readonly string[];
   /** The question's message (null for a 원문 근거 요청, or a send main refused). */
   userMessageId: string | null;
   afterSeq: number;
@@ -166,6 +168,15 @@ export interface TutorTabStore {
   /** A resend main refused (nothing changed): the failed answer's notice says that code, until the next send or another session. */
   retryRefused: { messageId: string; code: ErrorCode } | null;
   setRetryRefused(r: { messageId: string; code: ErrorCode } | null): void;
+  /**
+   * The materials a new empty session waits with, besides the tab's own (spec 5.2 L16: a session has no row before its first question):
+   * item ids in the order they were picked, four at most, once each. They go with the first question; another session shown lets them go.
+   */
+  pendingMaterials: string[];
+  setPendingMaterials(ids: readonly string[]): void;
+  /** Whether the `@` picker is to be shown over the composer (spec 5.1): the palette's 자료 더하기… and the composer's button open it; the picker closes it. */
+  pickerOpen: boolean;
+  setPickerOpen(open: boolean): void;
   /** The turn this tab sent whose answer has not ended (what a failure before it gives back); another session keeps it. */
   sent: SentTurn | null;
   setSent(s: SentTurn | null): void;
@@ -182,6 +193,9 @@ export interface TutorTabStore {
   logFocus: boolean;
   setLogFocus(on: boolean): void;
 }
+
+/** The materials a new session can wait with: the tab's own is the fifth of five (TUTOR_LIMITS.materialsPerSession). */
+const MAX_PENDING_MATERIALS = TUTOR_LIMITS.materialsPerSession - 1;
 
 /** How many dropped answers a tab remembers: only a question still on its way can meet one. */
 const DROPPED_KEPT = 8;
@@ -206,7 +220,8 @@ export function createTutorTabStore(tabId = ''): StoreApi<TutorTabStore> {
     setConversation: (conversationId) => {
       if (get().conversationId === conversationId) return;
       keepSession(tabId, conversationId);
-      set({ conversationId, live: null, currentCite: null, waiting: null, notice: null, retryRefused: null, alert: null, logFocus: false });
+      // The pending materials belong to the new empty session: another session shown lets them go.
+      set({ conversationId, live: null, currentCite: null, waiting: null, notice: null, retryRefused: null, alert: null, logFocus: false, pickerOpen: false, ...(conversationId === null ? {} : { pendingMaterials: [] }) });
     },
     choosing: false,
     setChoosing: (choosing) => set({ choosing }),
@@ -236,6 +251,10 @@ export function createTutorTabStore(tabId = ''): StoreApi<TutorTabStore> {
     setNotice: (notice) => set({ notice }),
     retryRefused: null,
     setRetryRefused: (retryRefused) => set({ retryRefused }),
+    pendingMaterials: [],
+    setPendingMaterials: (ids) => set({ pendingMaterials: [...new Set(ids)].slice(0, MAX_PENDING_MATERIALS) }),
+    pickerOpen: false,
+    setPickerOpen: (pickerOpen) => set((s) => (s.pickerOpen === pickerOpen ? s : { pickerOpen })),
     sent: null,
     setSent: (sent) => set({ sent }),
     alert: null,

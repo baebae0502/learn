@@ -163,7 +163,7 @@ describe('command registry', () => {
       'file.restore', 'item.editInfo', 'item.exportCopy', 'item.open', 'item.openExternally', 'item.openInBackground', 'item.relink', 'item.restore', 'item.showInFolder', 'item.trash', 'library.find', 'library.findEverywhere', 'library.sortBy', 'nav.back', 'nav.historyBack', 'nav.historyForward',
       'reader.findNext', 'reader.findPrevious', 'reader.findSelection', 'reader.goToPage', 'reader.imageBackgroundChecker', 'reader.imageBackgroundDark', 'reader.imageBackgroundLight', 'reader.pageColorAuto', 'reader.pageColorDark', 'reader.pageColorOriginal', 'reader.pageColorSepia', 'reader.rotateCcw', 'reader.rotateCw', 'reader.scrollHorizontal', 'reader.scrollPage', 'reader.scrollVertical', 'reader.showOutline', 'reader.showSessions', 'reader.showThumbnails', 'reader.spreadEven', 'reader.spreadNone', 'reader.spreadOdd', 'reader.zoomAuto', 'reader.zoomPageFit', 'reader.zoomPageWidth',
       'session.rename', 'tab.close', 'tab.closeOthers', 'tab.goTo2', 'tab.goTo3', 'tab.goTo4', 'tab.goTo5', 'tab.goTo6', 'tab.goTo7', 'tab.goTo8', 'tab.last', 'tab.moveLeft', 'tab.moveRight', 'tab.next', 'tab.previous', 'tab.reopenClosed', 'tab.revealInLibrary',
-      'tag.clearColor', 'tag.color1', 'tag.color2', 'tag.color3', 'tag.color4', 'tag.color5', 'tag.color6', 'tag.color7', 'tag.color8', 'tag.delete', 'tag.rename', 'tag.setColor', 'tags.clearFilter', 'translation.translateSelection', 'trash.empty', 'tutor.attach', 'tutor.attachRegion', 'tutor.chooseAgent', 'tutor.newSession', 'tutor.stop',
+      'tag.clearColor', 'tag.color1', 'tag.color2', 'tag.color3', 'tag.color4', 'tag.color5', 'tag.color6', 'tag.color7', 'tag.color8', 'tag.delete', 'tag.rename', 'tag.setColor', 'tags.clearFilter', 'translation.translateSelection', 'trash.empty', 'tutor.addMaterial', 'tutor.attach', 'tutor.attachRegion', 'tutor.chooseAgent', 'tutor.newSession', 'tutor.stop',
       'video.addSubtitles', 'video.back10', 'video.back5', 'video.exitFullScreen', 'video.faster', 'video.forward10', 'video.forward5', 'video.frameBack', 'video.frameForward', 'video.playPause', 'video.slower', 'video.toggleCaptions', 'video.toggleFullScreen', 'video.toggleMute',
       'view.inspectorInfo', 'view.inspectorTutor', 'view.nextPane', 'view.previousPane', 'view.textBigger', 'view.textReset', 'view.textSmaller', 'view.toggleInspector', 'view.toggleSidebar',
     ]);
@@ -1162,6 +1162,21 @@ describe('the tutor beside a time reader (M8b spec 6.1, 12)', () => {
     expect(isCommandAvailable('tutor.chooseAgent', { ...VIEWER, imageOpen: true, tutorConsented: true })).toBe(false);
     expect(isCommandAvailable('item.editInfo', VIDEO, [{ kind: 'item', storageMode: 'managed', availability: 'available' }])).toBe(true);
     expect(isCommandAvailable('item.editInfo', { ...VIEWER, imageOpen: true }, [{ kind: 'item', storageMode: 'managed', availability: 'available' }])).toBe(false);
+  });
+  it('자료 더하기… (palette only: no key, no menu) needs a PDF or time reader, the tutor shown and consented to, no answer coming and no stage', () => {
+    const ready: CommandContextState = { ...VIEWER, pdfOpen: true, tutorConsented: true, inspectorMode: 'tutor' };
+    const spec = commandById('tutor.addMaterial');
+    expect(spec).toMatchObject({ label: '자료\u00a0더하기…', contexts: ['viewer'] });
+    expect(spec.accelerator).toBeUndefined();
+    expect(spec.menu).toBeUndefined();
+    expect(isCommandAvailable('tutor.addMaterial', ready)).toBe(true);
+    expect(isCommandAvailable('tutor.addMaterial', { ...VIDEO, tutorConsented: true, inspectorMode: 'tutor' })).toBe(true);
+    expect(isCommandAvailable('tutor.addMaterial', { ...ready, inspectorMode: 'info' })).toBe(false);
+    expect(isCommandAvailable('tutor.addMaterial', { ...ready, tutorStreaming: true })).toBe(false);
+    expect(isCommandAvailable('tutor.addMaterial', { ...ready, tutorConsented: false })).toBe(false);
+    expect(isCommandAvailable('tutor.addMaterial', { ...VIEWER, imageOpen: true, tutorConsented: true, inspectorMode: 'tutor' })).toBe(false);
+    expect(isCommandAvailable('tutor.addMaterial', { ...VIDEO, tutorConsented: true, inspectorMode: 'tutor', videoStage: true })).toBe(false);
+    expect(availableMenuCommands(ready)).not.toContain('tutor.addMaterial');
   });
   it('영역 붙이기 (⌥⌘A, 편집 묶음 2 after 붙이기) is on with a PDF, the consent and no answer coming, and is checked while the region mode is on', () => {
     const ready: CommandContextState = { ...VIEWER, pdfOpen: true, tutorConsented: true };

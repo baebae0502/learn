@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { PDF_TEXT_EXTRACTOR_V1, extractKey, newId } from '@learn/domain';
-import { BACKFILL_FILES_SQL, LibraryRepository, NEXT_JOB_SQL, TextRepository, type Db } from '../src/index';
+import { PDF_TEXT_EXTRACTOR_V1, bodyQueryWords, extractKey, newId, nowIso, type Cue } from '@learn/domain';
+import { BACKFILL_FILES_SQL, CUE_WALK_MAX, LibraryRepository, NEXT_JOB_SQL, PAGE_WALK_MAX, SubtitlesRepository, TextRepository, bodyPages, cueMatches, type AssetRow, type Db } from '../src/index';
 import { freshDb, seedItem } from './fixtures';
 
 let db: Db;
@@ -549,5 +549,146 @@ describe('v1 to v2 in place', () => {
     expect(got.map((p) => [p.index, p.from, p.to])).toEqual([[0, 0, 4], [1, 5, 9]]);
     expect(got[0]!.id).toEqual(expect.any(Number));
     expect(texts.paragraphs(sha, 5)).toEqual([]);
+  });
+});
+
+
+describe('bodyHits and cueHits (the tutor\'s search: where each match lies)', () => {
+  const put = (sha: string, page: number, text: string) =>
+    db.prepare('INSERT INTO page_texts (sha256, page_index, text) VALUES (?, ?, ?)').run(sha, page, text.normalize('NFC'));
+  const subs = () => new SubtitlesRepository(db);
+  let seq = 0;
+  function track(itemId: string, texts: readonly string[], gap = 1000): AssetRow {
+    seq += 1;
+    const sha = (0x4000 + seq).toString(16).padStart(64, 'c');
+    const asset: AssetRow = {
+      id: newId(), sha256: sha, storageMode: 'managed', relativePath: `assets/${sha.slice(0, 2)}/${sha}`, externalPath: null,
+      originalName: 'a.srt', mime: 'application/x-subrip', size: 9, availability: 'available', createdAt: nowIso(), checkedAt: nowIso(),
+    };
+    const cues: Cue[] = texts.map((text, i) => ({ startMs: i * gap, endMs: i * gap + gap - 100, text: text.normalize('NFC') }));
+    subs().attach({ itemId, asset, assetIsNew: true, revision: { id: newId(), createdAt: nowIso() }, language: null, cues, createdAt: nowIso() });
+    return asset;
+  }
+  const words = bodyQueryWords;
+
+  describe('bodyHits', () => {
+    it('is the pages bodyPages chooses, in the same order, with the same total, under both plans of the 64-page boundary', () => {
+      const other = seedItem(db);
+      for (let i = 0; i < 30; i++) put(other.asset.sha256, i, `현미경 형광 fluorescence ${i}`);
+      for (const n of [PAGE_WALK_MAX, PAGE_WALK_MAX + 1]) {
+        const a = seedItem(db);
+        for (let i = 0; i < n; i++) put(a.asset.sha256, i, `쪽 ${i} 현미경 관찰${i % 3 === 0 ? ' 형광' : ''}`);
+        for (const q of ['현미경', '현미경 형광', '형광', 'xylophone']) {
+          const want = bodyPages(db, a.asset.sha256, words(q));
+          const got = texts.bodyHits(a.asset.sha256, words(q), 20);
+          expect(got.hits.map((h) => h.pageIndex), `${n} pages, ${q}`).toEqual(want.pages.map((p) => p.pageIndex));
+          expect(got.total).toBe(want.total);
+        }
+        expect(texts.bodyHits(a.asset.sha256, words('현미경'), 20).total).toBe(n); // positive control: the query answers
+      }
+    });
+
+    it('gives the place of the first match, counted without the marks: an index word by its highlight, a two-letter word as written (ASCII case folded)', () => {
+      const { asset } = seedItem(db);
+      const text = '앞의 글 transduction pathway 와 Cell 신호';
+      put(asset.sha256, 0, text);
+      expect(texts.bodyHits(asset.sha256, words('transduction'), 20).hits).toEqual([{ pageIndex: 0, at: text.indexOf('transduction') }]);
+      expect(texts.bodyHits(asset.sha256, words('PATHWAY'), 20).hits[0]!.at).toBe(text.indexOf('pathway'));
+      // a two-letter word: the earliest of the words that lie in the text, ASCII letters folded, the rest as written
+      expect(texts.bodyHits(asset.sha256, words('신호 ce'), 20).hits[0]!.at).toBe(text.indexOf('Cell'));
+      expect(texts.bodyHits(asset.sha256, words('신호'), 20).hits[0]!.at).toBe(text.indexOf('신호'));
+      expect(texts.bodyHits(asset.sha256, words('앞의'), 20).hits[0]!.at).toBe(0);
+      // a three-letter word takes the index's place even when a two-letter one lies before it
+      expect(texts.bodyHits(asset.sha256, words('앞의 transduction'), 20).hits[0]!.at).toBe(text.indexOf('transduction'));
+    });
+
+    it('stops at the limit and counts past it; a word nowhere is no hit; another file\'s pages are not its', () => {
+      const a = seedItem(db);
+      const b = seedItem(db);
+      for (let i = 0; i < 25; i++) put(a.asset.sha256, i, `형광 현미경 ${i}`);
+      put(b.asset.sha256, 0, '형광 현미경');
+      const r = texts.bodyHits(a.asset.sha256, words('현미경'), 20);
+      expect(r.hits).toHaveLength(20);
+      expect(r.total).toBe(25);
+      expect(texts.bodyHits(a.asset.sha256, words('현미경'), 3).hits.map((h) => h.pageIndex)).toEqual([0, 1, 2]);
+      expect(texts.bodyHits(a.asset.sha256, words('없는말'), 20)).toEqual({ hits: [], total: 0 });
+      expect(texts.bodyHits(a.asset.sha256, words('세'), 20)).toEqual({ hits: [], total: 0 });
+    });
+  });
+
+  describe('cueHits', () => {
+    it('is the cues cueMatches chooses for an item of one track, in the same order, with the same total, under both plans', () => {
+      const other = seedItem(db, { type: 'video' }).itemId;
+      track(other, Array.from({ length: 30 }, (_, i) => `현미경 형광 ${i}`));
+      for (const n of [CUE_WALK_MAX, CUE_WALK_MAX + 1]) {
+        const itemId = seedItem(db, { type: 'video' }).itemId;
+        const asset = track(itemId, Array.from({ length: n }, (_, i) => `쪽 ${i} 현미경 관찰${i % 3 === 0 ? ' 형광' : ''}`));
+        for (const q of ['현미경', '현미경 형광', '형광', 'xylophone']) {
+          const want = cueMatches(db, itemId, words(q));
+          const got = texts.cueHits(asset.sha256, words(q), 20);
+          expect(got.hits.map((h) => h.startMs), `${n} cues, ${q}`).toEqual(want.matches.map((m) => (m.kind === 'time' ? m.startMs : -1)));
+          expect(got.total).toBe(want.total);
+        }
+        expect(texts.cueHits(asset.sha256, words('현미경'), 20).total).toBe(n); // positive control
+      }
+    });
+
+    it('gives the cue, its times and text, and the place of the first match counted without the marks', () => {
+      const itemId = seedItem(db, { type: 'video' }).itemId;
+      const lines = ['오늘은 막의 수송을 봅니다.', '세포 신호는 수용체에서 시작합니다.', 'The signal transduction goes on'];
+      const asset = track(itemId, lines);
+      expect(texts.cueHits(asset.sha256, words('수용체'), 20).hits).toEqual([
+        { cueIndex: 1, startMs: 1000, endMs: 1900, at: lines[1]!.indexOf('수용체'), text: lines[1] },
+      ]);
+      expect(texts.cueHits(asset.sha256, words('세포 신호'), 20).hits).toEqual([
+        { cueIndex: 1, startMs: 1000, endMs: 1900, at: lines[1]!.indexOf('세포'), text: lines[1] },
+      ]);
+      expect(texts.cueHits(asset.sha256, words('TRANSDUCTION'), 20).hits[0]!.at).toBe(lines[2]!.indexOf('transduction'));
+      expect(texts.cueHits(asset.sha256, words('없는말'), 20)).toEqual({ hits: [], total: 0 });
+    });
+
+    it('a subtitle file two items share is read once; another file\'s cues are not its', () => {
+      const a = seedItem(db, { type: 'video' }).itemId;
+      const b = seedItem(db, { type: 'video' }).itemId;
+      const asset = track(a, ['현미경 하나', '현미경 둘']);
+      const shared = subs().attach({ itemId: b, asset, assetIsNew: false, revision: null, language: null, cues: [], createdAt: nowIso() });
+      expect(shared).not.toBe('already');
+      const other = track(b, ['현미경 셋']);
+      expect(texts.cueHits(asset.sha256, words('현미경'), 20)).toMatchObject({ total: 2, hits: [{ cueIndex: 0 }, { cueIndex: 1 }] });
+      expect(texts.cueHits(other.sha256, words('현미경'), 20).total).toBe(1);
+    });
+
+    it('more cues than the limit: the first by start time, and the count of all', () => {
+      const itemId = seedItem(db, { type: 'video' }).itemId;
+      const asset = track(itemId, Array.from({ length: 70 }, (_, i) => `현미경 ${i}`));
+      const r = texts.cueHits(asset.sha256, words('현미경'), 20);
+      expect(r.hits.map((h) => h.cueIndex)).toEqual([...Array(20).keys()]);
+      expect(r.total).toBe(70);
+      expect(texts.cueHits(asset.sha256, words('현'), 20)).toEqual({ hits: [], total: 0 });
+    });
+  });
+
+  it('five materials, one query of two index words: the search is fast (a 1,000-page book, three 12-page papers, a 2,000-cue track)', () => {
+    const book = seedItem(db);
+    for (let i = 0; i < 1000; i++) put(book.asset.sha256, i, `page ${i} membrane transport signal ${i % 7 === 0 ? 'receptor' : 'channel'} text of the book`);
+    const papers = [0, 1, 2].map(() => seedItem(db));
+    for (const p of papers) for (let i = 0; i < 12; i++) put(p.asset.sha256, i, `paper page ${i} membrane signal receptor ${i}`);
+    const rec = seedItem(db, { type: 'video' }).itemId;
+    const asset = track(rec, Array.from({ length: 2000 }, (_, i) => `cue ${i} membrane signal ${i % 5 === 0 ? 'receptor' : 'channel'}`));
+    const run = (): number => {
+      const start = performance.now();
+      for (const q of ['membrane signal']) {
+        texts.bodyHits(book.asset.sha256, words(q), 20);
+        for (const p of papers) texts.bodyHits(p.asset.sha256, words(q), 20);
+        texts.cueHits(asset.sha256, words(q), 20);
+      }
+      return performance.now() - start;
+    };
+    run();
+    const ms = run();
+    console.log('[measure] search-materials', ms);
+    expect(ms).toBeLessThan(120);
+    expect(texts.bodyHits(book.asset.sha256, words('receptor channel'), 20).total).toBe(0);
+    expect(texts.bodyHits(book.asset.sha256, words('membrane signal'), 20).total).toBe(1000); // positive control: the book answers
   });
 });

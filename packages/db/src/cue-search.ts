@@ -1,4 +1,5 @@
-import { TEXT_LIMITS, ftsMatch, likePattern, likeSnippet, type BodyWords, type TimeMatch } from '@learn/domain';
+import { TEXT_LIMITS, firstLikeAt, ftsMatch, likePattern, likeSnippet, type BodyWords, type TimeMatch } from '@learn/domain';
+import { markedPlaces } from './body-search';
 import type { Db } from './connection';
 
 /**
@@ -43,7 +44,7 @@ export function* cueLikeChunks(db: Db, like: readonly string[], chunk: number = 
  * - 'index': the index is the outer loop (the word's matches in the whole library) and this video's are kept. A word on many
  *   cues of a thousand-cue video costs a quarter of what the walk costs.
  */
-type CuesPlan = 'cues' | 'index';
+export type CuesPlan = 'cues' | 'index';
 /** The longest video whose cues are walked one by one; a longer one is read from the index. */
 export const CUE_WALK_MAX = 64;
 
@@ -144,4 +145,43 @@ export function cueMatches(db: Db, itemId: string, words: BodyWords): { matches:
     .all(itemId, ...likes) as Array<{ startMs: number; assetId: string; text: string }>;
   const total = rows.length < TEXT_LIMITS.pagesShown ? rows.length : (db.prepare(`SELECT COUNT(*) ${from}`).pluck().get(itemId, ...likes) as number);
   return { matches: rows.map((r) => ({ kind: 'time', startMs: r.startMs, snippet: likeSnippet(r.text, words.like, WHOLE_CUE_CHARS), track: trackOf(r.assetId) })), total };
+}
+
+/**
+ * One track's own cues, by its file's sha: the statements need no join to an item (the sha is main's, from the scope), so a subtitle file
+ * two items share is read once and the walk starts at the track's rows, not at every track of the library. The plans and the 64-cue
+ * bound are cueMatches'; the index plan is bounded by the ids the file's cues lie in.
+ */
+const SHA_CUES_FROM = (likes: number, plan: CuesPlan): string =>
+  `FROM ${plan === 'cues' ? 'cue_texts c CROSS JOIN cue_texts_fts f ON f.rowid = c.id' : 'cue_texts_fts f CROSS JOIN cue_texts c ON c.id = f.rowid'}
+   WHERE c.sha256 = ? AND cue_texts_fts MATCH ?${plan === 'index' ? ' AND f.rowid BETWEEN ? AND ?' : ''}${LIKE_CLAUSE.repeat(likes)}`;
+const HITS_COLUMNS = 'c.id AS id, c.cue_index AS cueIndex, c.start_ms AS startMs, c.end_ms AS endMs, c.text AS text';
+/** The statement of each plan (exported for its query-plan test). */
+export const CUE_HITS_SQL = (likes: number, plan: CuesPlan): string =>
+  `SELECT ${HITS_COLUMNS}, COUNT(*) OVER () AS total ${SHA_CUES_FROM(likes, plan)} ORDER BY c.start_ms, c.cue_index LIMIT ?`;
+
+export interface CueHit { cueIndex: number; startMs: number; endMs: number; at: number; text: string }
+
+/**
+ * The cues of one track that match, by start time, each with its times, its text and where its first match lies (a highlighted row's
+ * first mark for an index word, else the earliest two-letter word as the scan reads it); `total` counts all of them.
+ */
+export function cueHits(db: Db, sha256: string, words: BodyWords, limit: number): { hits: CueHit[]; total: number } {
+  const likes = words.like.map(likePattern);
+  if (words.fts.length === 0 && likes.length === 0) return { hits: [], total: 0 };
+  if (words.fts.length > 0) {
+    const bounds = db.prepare('SELECT COUNT(*) AS n, MIN(id) AS lo, MAX(id) AS hi FROM cue_texts WHERE sha256 = ?').get(sha256) as { n: number; lo: number | null; hi: number | null };
+    if (bounds.n === 0) return { hits: [], total: 0 };
+    const plan: CuesPlan = bounds.n <= CUE_WALK_MAX ? 'cues' : 'index';
+    const match = ftsMatch(words.fts);
+    const args = plan === 'cues' ? [sha256, match, ...likes, limit] : [sha256, match, bounds.lo, bounds.hi, ...likes, limit];
+    const rows = db.prepare(CUE_HITS_SQL(likes.length, plan)).all(...args) as Array<{ id: number; cueIndex: number; startMs: number; endMs: number; text: string; total: number }>;
+    if (rows.length === 0) return { hits: [], total: 0 };
+    const places = markedPlaces(db, 'cue_texts_fts', match, rows.map((r) => r.id));
+    return { hits: rows.map((r) => ({ cueIndex: r.cueIndex, startMs: r.startMs, endMs: r.endMs, at: places.get(r.id) ?? 0, text: r.text })), total: rows[0]!.total };
+  }
+  const from = `FROM cue_texts c WHERE c.sha256 = ?${LIKE_CLAUSE.repeat(likes.length)}`;
+  const rows = db.prepare(`SELECT ${HITS_COLUMNS} ${from} ORDER BY c.start_ms, c.cue_index LIMIT ?`).all(sha256, ...likes, limit) as Array<{ cueIndex: number; startMs: number; endMs: number; text: string }>;
+  const total = rows.length < limit ? rows.length : (db.prepare(`SELECT COUNT(*) ${from}`).pluck().get(sha256, ...likes) as number);
+  return { hits: rows.map((r) => ({ cueIndex: r.cueIndex, startMs: r.startMs, endMs: r.endMs, at: Math.max(0, firstLikeAt(r.text, words.like)), text: r.text })), total };
 }

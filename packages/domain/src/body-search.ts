@@ -94,6 +94,20 @@ function matchRanges(text: string, words: readonly string[]): Array<[number, num
   return merged;
 }
 
+/** SQLite's LIKE folds ASCII letters only; this folds the same ones and keeps every other character, so a place in the folded text is a place in the text. */
+const foldAscii = (s: string): string => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+
+/** The first place (UTF-16) any of the two-letter words lies in `text`, the way LIKE reads it; -1 when none does. */
+export function firstLikeAt(text: string, words: readonly string[]): number {
+  const folded = foldAscii(text);
+  let at = -1;
+  for (const w of words) {
+    const i = folded.indexOf(foldAscii(w));
+    if (i >= 0 && (at < 0 || i < at)) at = i;
+  }
+  return at;
+}
+
 const isSpace = (c: string | undefined): boolean => c === undefined || /\s/u.test(c);
 
 /** `whole`: a text of up to this many characters is kept whole (a cue is a sentence: its row's own clamp cuts it). */

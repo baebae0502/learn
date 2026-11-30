@@ -1,5 +1,7 @@
-import { PDF_CHUNKER, PDF_TEXT_EXTRACTOR, PDF_TEXT_EXTRACTOR_V1, TEXT_LIMITS, extractKey, newId, type BodyTextFailure, type BodyTextState, type ExtractPayload } from '@learn/domain';
+import { PDF_CHUNKER, PDF_TEXT_EXTRACTOR, PDF_TEXT_EXTRACTOR_V1, TEXT_LIMITS, extractKey, newId, type BodyTextFailure, type BodyTextState, type BodyWords, type ExtractPayload } from '@learn/domain';
+import { bodyHits } from './body-search';
 import type { Db } from './connection';
+import { cueHits, type CueHit } from './cue-search';
 
 export interface ExtractJob { id: string; sha256: string; payload: ExtractPayload; attempts: number }
 
@@ -274,6 +276,16 @@ export class TextRepository {
     return this.db
       .prepare('SELECT id, chunk_index AS "index", char_from AS "from", char_to AS "to" FROM extracted_chunks WHERE sha256 = ? AND page_index = ? ORDER BY chunk_index')
       .all(sha256, pageIndex) as Array<{ id: number; index: number; from: number; to: number }>;
+  }
+
+  /** The pages of a file that hold every word, in page order, with where the first match lies (the body search's plan, its pages and its count). */
+  bodyHits(sha256: string, words: BodyWords, limit: number): { hits: Array<{ pageIndex: number; at: number }>; total: number } {
+    return bodyHits(this.db, sha256, words, limit);
+  }
+
+  /** The cues of a track (by its file's sha) that hold every word, by start time, with where the first match lies. */
+  cueHits(sha256: string, words: BodyWords, limit: number): { hits: CueHit[]; total: number } {
+    return cueHits(this.db, sha256, words, limit);
   }
 
   /** What the extractor found; null before a v2 run opened the file. */

@@ -457,6 +457,25 @@
   .cue.is-marked {
     background: var(--fill-selected);
   }
+  /* The tertiary clock falls to about 2.6:1 on the mark: the secondary one is 4.8:1. The current row's accent clock stays (it says which row plays). */
+  .cue.is-marked .ts {
+    color: var(--text-secondary);
+  }
+  .cue.is-marked.is-current .ts {
+    color: var(--accent-text);
+  }
+  /* A run is one shape: only its outer corners are round (rows stand in separate slots, so the row says where it is in the run). */
+  .cue[data-mark='start'] {
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+  .cue[data-mark='end'] {
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+  }
+  .cue[data-mark='mid'] {
+    border-radius: 0;
+  }
   .attach-cues {
     flex: none;
     display: flex;

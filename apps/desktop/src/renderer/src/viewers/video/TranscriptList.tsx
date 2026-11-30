@@ -55,6 +55,10 @@ function useCueClock(ix: CueIndex): Clock {
   return clock.ix === ix ? clock : { ix, active: NONE, at: -1 };
 }
 
+/** Where row `i` stands in the marked run: its first row, one inside, its last, or the only one. */
+const markOf = (run: { from: number; to: number } | null, i: number): RowProps['marked'] =>
+  run === null || i < run.from || i > run.to ? null : run.from === run.to ? 'only' : i === run.from ? 'start' : i === run.to ? 'end' : 'mid';
+
 const reducedMotion = (): boolean => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 interface RowProps {
@@ -66,7 +70,8 @@ interface RowProps {
   ranges: ReadonlyArray<readonly [number, number]> | undefined;
   matchCurrent: boolean;
   stop: boolean;
-  marked: boolean;
+  /** The row's place in the marked run, if it is in it (the run is drawn as one shape). */
+  marked: 'start' | 'mid' | 'end' | 'only' | null;
 }
 
 /** One sentence: its time over its text; the matches are marks, everything is a text node. */
@@ -74,12 +79,13 @@ const Row = memo(function Row({ cue, index, clockText, current, past, ranges, ma
   return (
     <div
       role="option"
-      aria-selected={marked}
+      aria-selected={marked !== null}
       aria-current={current ? 'true' : undefined}
       tabIndex={stop ? 0 : -1}
-      className={cx('cue', current && 'is-current', past && 'is-past', marked && 'is-marked')}
+      className={cx('cue', current && 'is-current', past && 'is-past', marked !== null && 'is-marked')}
       data-testid="cue-row"
       data-index={index}
+      data-mark={marked ?? undefined}
       data-current={current ? 'true' : undefined}
     >
       <span className="ts num">{clockText}</span>
@@ -303,7 +309,7 @@ export function TranscriptList({ ix, ranges, hitIndex, handleRef }: { ix: CueInd
           const current = clock.active.includes(i);
           return (
             <div key={item.key} ref={virtualizer.measureElement} data-index={item.index} role="presentation" className="transcript-slot" style={{ transform: `translateY(${item.start}px)` }}>
-              <Row cue={cue} index={i} clockText={clockTexts[i]!} current={current} past={!current && i <= clock.at} ranges={ranges.get(i)} matchCurrent={i === hitIndex} stop={i === stop} marked={marked !== null && i >= marked.from && i <= marked.to} />
+              <Row cue={cue} index={i} clockText={clockTexts[i]!} current={current} past={!current && i <= clock.at} ranges={ranges.get(i)} matchCurrent={i === hitIndex} stop={i === stop} marked={markOf(marked, i)} />
             </div>
           );
         })}

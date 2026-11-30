@@ -1423,6 +1423,46 @@ describe('the tutor service with several materials', () => {
       expect(r.sessions.at(-1)).toEqual({ reason: 'updated', itemIds: [r.seed.itemId, other.itemId], conversationIds: [a.conversationId] });
     });
 
+    it('a live process asked from A\'s tab and then from B\'s tells its scope the tab that asked now: B is on screen with its numbers, A has none (I1)', async () => {
+      const r = rig();
+      const other = secondPdf();
+      const first = askIds(await r.ask({ materials: [other.itemId] }));
+      await r.ended();
+      const scope = [...r.be.sessions.values()].at(-1)!.scope!;
+      expect(scope.onScreen).toBe('A');
+      askIds(await r.ask({ itemId: other.itemId, conversationId: first.conversationId, text: '다음', reader: { ...READER, pageCount: 33 } }));
+      await r.ended(2);
+      expect([...r.be.sessions.values()]).toHaveLength(1);
+      expect(scope.onScreen).toBe('B');
+      expect(scope.materials.get('B')!.material).toMatchObject({ pageCount: 33, readerPage: 2 });
+      expect(scope.materials.get('A')!.material).toMatchObject({ readerPage: null });
+    });
+
+    it('a material trashed while the agent starts is not readable in that turn (I2, P-15 1)', async () => {
+      const r = rig();
+      const other = secondPdf();
+      const first = askIds(await r.ask());
+      await r.ended();
+      r.repo.addMaterial(first.conversationId, other.itemId, NOW);
+      await r.supCtl.sup.close();
+      const started = gate<AgentSession>();
+      const open = r.be.ctl.start;
+      r.be.ctl.start = () => started.p;
+      askIds(await r.ask({ conversationId: first.conversationId, text: '다음' }));
+      await vi.waitFor(() => expect(r.be.starts).toHaveLength(2), { interval: 1 });
+      r.ctx.repo.trash([other.itemId]);
+      r.service.materialsChanged(r.ctx.conversations.sessionsOfItems([other.itemId]));
+      const answer = gate<PromptOutcome>();
+      r.be.ctl.prompt = () => answer.p;
+      started.resolve(await open(r.be.starts.at(-1)!));
+      await vi.waitFor(() => expect(r.be.prompts).toHaveLength(2), { interval: 1 });
+      const scope = [...r.be.sessions.values()].at(-1)!.scope!;
+      expect(scope.materials.has('B')).toBe(false);
+      expect(guardToolArgs(scope, 'read_pdf_pages', { material: 'B', from: 1, to: 1 })).toEqual({ ok: false, code: 'OUT_OF_SCOPE' });
+      answer.resolve(OK);
+      await r.ended(2);
+    });
+
     it('a new empty session is still keyed by its tab\'s material, and rekeyed to the home on the first question', async () => {
       const r = rig();
       const other = secondPdf();

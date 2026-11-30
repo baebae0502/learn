@@ -212,7 +212,11 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
 
   /** The turn's numbers into the scope the session already holds: the reader's for the material on screen, what main knows for the others. What was returned stays. */
   const refreshScope = (scope: AcpScope, t: Turn): void => {
-    for (const fresh of scopeMaterialsOf(factsDeps(), activeRows(t.conversationId), { key: t.onScreen, snapshot: t.reader })) {
+    const active = scopeMaterialsOf(factsDeps(), activeRows(t.conversationId), { key: t.onScreen, snapshot: t.reader });
+    // A material that left the active rows while the agent started is not readable in this turn (P-15 1).
+    for (const key of [...scope.materials.keys()]) if (!active.some((m) => m.key === key)) scope.materials.delete(key);
+    if (scope.materials.has(t.onScreen)) scope.onScreen = t.onScreen;
+    for (const fresh of active) {
       const held = scope.materials.get(fresh.key);
       if (held === undefined || held.material.kind !== fresh.material.kind) continue;
       held.revisionId = fresh.revisionId;

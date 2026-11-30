@@ -39,7 +39,7 @@ export interface AcpScope {
   /** The session's active materials by key; the numbers of the one on screen are the reader's, the others' are what main knows. */
   readonly materials: Map<MaterialKey, ScopeMaterial>;
   /** The material the tab showed when the question was asked. */
-  readonly onScreen: MaterialKey;
+  onScreen: MaterialKey;
   activeTurn: ActiveTurn | null;
   /** Whether the token is bound to the MCP session it opened (the transport sets it at initialize); off for an agent whose catalog says so. */
   readonly bindMcpSession: boolean;

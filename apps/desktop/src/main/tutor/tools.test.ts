@@ -613,6 +613,14 @@ describe('get_context', () => {
     expect(r.read).toMatchObject({ tool: 'get_context', outcome: 'ok', revisionId: REVISION_B, materialKey: 'B', chars: 'zebra here'.length });
   });
 
+  it('the material on screen trashed mid-answer: a tool error and a refused row, not a throw', async () => {
+    const s = mixedScope({ onScreen: 'B', passages: [] });
+    s.materials.delete('B');
+    const r = await call(s, 'get_context', {}, trig([]));
+    expect(r.isError).toBe(true);
+    expect(r.read).toMatchObject({ tool: 'get_context', outcome: 'refused', errorCode: 'OUT_OF_SCOPE' });
+  });
+
   it('several materials with a recording of unknown length and none showing: no time is made up, and an on-screen document shows its page', async () => {
     const s = mixedScope({ onScreen: 'A', durationB: null, trackB: null });
     const r = checked(await call(s, 'get_context', {}, rig()), s);

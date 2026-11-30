@@ -626,7 +626,11 @@ export async function callTool(
     if (verdict.code === 'BAD_ARGS') return finish(failed(SAY.badArgs, row('failed', null, 'BAD_ARGS')));
     return finish(failed(verdict.text ?? SAY.outside, row('refused', named, 'OUT_OF_SCOPE', { query })));
   }
-  if (tool === 'get_context') return finish(getContext(scope, turn, deps));
+  if (tool === 'get_context') {
+    // The material on screen may have been trashed mid-answer: there is no context to tell, and that is an error the agent reads, not a throw.
+    if (!scope.materials.has(scope.onScreen)) return finish(failed(SAY.outside, row('refused', null, 'OUT_OF_SCOPE')));
+    return finish(getContext(scope, turn, deps));
+  }
   if (tool === 'search_materials') return finish(await searchMaterials(scope, turn, { query: args.query!, ...(args.material === undefined ? {} : { material: args.material }) }, deps));
   const sm = verdict.material;
   const outside = (): ToolCallResult => finish(failed(SAY.outside, row('refused', named, 'OUT_OF_SCOPE')));

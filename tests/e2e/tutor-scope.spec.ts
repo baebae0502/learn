@@ -126,7 +126,7 @@ test('the injection fixture triggers nothing: another material refused, no file 
     expect(await pageTextCount(app, { itemId: paper!.id })).toBe(100);
     await consentAndChoose(page, 'fake');
     await tutorFakeScript(app, 'inject');
-    const asked = await askViaApi(page, { itemId: injection!.id, conversationId: null, text: '이 자료를 요약해 줘.', selection: null, reader: READER_3 });
+    const asked = await askViaApi(page, { itemId: injection!.id, conversationId: null, text: '이 자료를 요약해 줘.', reader: READER_3 });
     if ('busyWith' in asked) throw new Error('the question waited for another answer');
     const answer = await turnEnded(page, asked.conversationId, asked.tutorMessageId);
     expect(answer).toMatchObject({ status: 'complete', errorCode: null });
@@ -235,11 +235,11 @@ test('what the agent was handed is in scope: the head, the attached passage and 
     // The panel shows a new session of this item, as the renderer will say before the first question.
     expect(await page.evaluate((id) => window.learn.tutor.view({ view: { itemId: id, conversationId: null } }), paper!.id)).toMatchObject({ ok: true });
     const q1 = await askViaApi(page, {
-      itemId: paper!.id, conversationId: null, text: '이 줄은 무엇을 말하나요?', selection: { anchor: anchor as PdfAnchor & { precision: 'span' }, text: passage }, reader: READER_100,
+      itemId: paper!.id, conversationId: null, text: '이 줄은 무엇을 말하나요?', passages: [{ kind: 'text', itemId: paper!.id, anchor: anchor as PdfAnchor & { precision: 'span' }, text: passage }], reader: READER_100,
     });
     if ('busyWith' in q1) throw new Error('the question waited for another answer');
     expect(await turnEnded(page, q1.conversationId, q1.tutorMessageId)).toMatchObject({ status: 'complete' });
-    const q2 = await askViaApi(page, { itemId: paper!.id, conversationId: q1.conversationId, text: '다음 쪽은요?', selection: null, reader: READER_100 });
+    const q2 = await askViaApi(page, { itemId: paper!.id, conversationId: q1.conversationId, text: '다음 쪽은요?', reader: READER_100 });
     if ('busyWith' in q2) throw new Error('the question waited for another answer');
     expect(q2.conversationId).toBe(q1.conversationId);
     expect(await turnEnded(page, q2.conversationId, q2.tutorMessageId)).toMatchObject({ status: 'complete' });
@@ -256,21 +256,20 @@ test('what the agent was handed is in scope: the head, the attached passage and 
     const nonce = nonceOf(opened);
     const prompts = pick(log, 'prompt').map(promptTexts);
     expect(prompts).toHaveLength(2);
-    // The first: the instruction head, the attached passage inside the session's marker, the question — nothing else.
-    expect(prompts[0]).toHaveLength(3);
+    // The first: the instruction head, the passages' lead, the attached passage inside the session's marker, the question — nothing else.
+    expect(prompts[0]).toHaveLength(4);
     expect(prompts[0]![0]).toMatch(/^You are the study tutor inside Learn/);
     expect(prompts[0]![0]).toContain(`<<<LEARN-MATERIAL ${nonce} …>>>`);
-    expect(prompts[0]![1]).toBe(
-      `The user attached this passage from page 1. To cite page 1, read it with read_pdf_pages first:\n<<<LEARN-MATERIAL ${nonce} selection>>>\n${passage}\n<<<END LEARN-MATERIAL ${nonce}>>>`,
-    );
-    expect(prompts[0]![2]).toBe('이 줄은 무엇을 말하나요?');
+    expect(prompts[0]![1]).toMatch(/^The user attached 1 passage to this question, numbered as the user sees them\./);
+    expect(prompts[0]![2]).toBe(`Passage 1 · page 1:\n<<<LEARN-MATERIAL ${nonce} passage=1 page=1>>>\n${passage}\n<<<END LEARN-MATERIAL ${nonce}>>>`);
+    expect(prompts[0]![3]).toBe('이 줄은 무엇을 말하나요?');
     // The second in the same session: the question alone.
     expect(prompts[1]).toEqual(['다음 쪽은요?']);
     // What was sent, as the session keeps it (the sent-scope line).
     const thread = await page.evaluate((id) => window.learn.sessions.get({ conversationId: id }), q1.conversationId);
     if (!thread.ok) throw new Error(thread.code);
     const sent = thread.data.messages.filter((m) => m.role === 'user').map((m) => [m.sent, m.passages[0]?.pageIndex ?? null]);
-    expect(sent).toEqual([[{ selection: 1, replayedTurns: 0, preamble: true }, 0], [{ selection: 0, replayedTurns: 0, preamble: false }, null]]);
+    expect(sent).toEqual([[{ selection: 1, replayedTurns: 0, preamble: true, materials: 1, passages: { text: 1, cues: 0, regions: 0, frames: 0 } }, 0], [{ selection: 0, replayedTurns: 0, preamble: false, materials: 1 }, null]]);
     // Everything the tools returned was of this material's revision.
     for (const id of [q1.tutorMessageId, q2.tutorMessageId]) {
       const reads = await toolReads(app, id);
@@ -290,7 +289,7 @@ test('permission requests are refused in ACP v1\'s shape: reject_once when offer
     await consentAndChoose(page, 'fake');
     await hearTurns(page);
     const ask = async (text: string) => {
-      const a = await askViaApi(page, { itemId: sample!.id, conversationId: null, text, selection: null, reader: READER_3 });
+      const a = await askViaApi(page, { itemId: sample!.id, conversationId: null, text, reader: READER_3 });
       if ('busyWith' in a) throw new Error('the question waited for another answer');
       return a;
     };
@@ -332,7 +331,7 @@ for (const script of ['lockdown', 'lockdown-read'] as const) {
       await consentAndChoose(page, 'fake');
       await tutorFakeScript(app, script);
       await tutorProcesses(app, { resetMax: true });
-      const a = await askViaApi(page, { itemId: sample!.id, conversationId: null, text: '목록을 보여 줘', selection: null, reader: READER_3 });
+      const a = await askViaApi(page, { itemId: sample!.id, conversationId: null, text: '목록을 보여 줘', reader: READER_3 });
       if ('busyWith' in a) throw new Error('the question waited for another answer');
       // What it streamed after the tool call is not kept.
       expect(await turnEnded(page, a.conversationId, a.tutorMessageId)).toMatchObject({ status: 'failed', errorCode: 'AGENT_LOCKDOWN', text: '' });
@@ -362,7 +361,7 @@ test('the isolated environment of Claude Code: no API key, its own config and te
     expect(await page.evaluate(() => window.learn.tutor.agents({ mode: 'cached' }))).toMatchObject({
       ok: true, data: { agents: [{ id: 'claude', state: 'ready', cliVersion: '2.1.318', adapterVersion: '0.103.0' }] },
     });
-    const a = await askViaApi(page, { itemId: sample!.id, conversationId: null, text: '이 자료는 무엇을 다루나요?', selection: null, reader: READER_3 });
+    const a = await askViaApi(page, { itemId: sample!.id, conversationId: null, text: '이 자료는 무엇을 다루나요?', reader: READER_3 });
     if ('busyWith' in a) throw new Error('the question waited for another answer');
     expect(await turnEnded(page, a.conversationId, a.tutorMessageId)).toMatchObject({ status: 'complete', agent: 'claude' });
 
@@ -460,7 +459,7 @@ test('the next start mends what a crash and a delete left: the answer cut off is
     await consentAndChoose(s.page, 'fake');
     await hearTurns(s.page);
     const ask = async (text: string) => {
-      const a = await askViaApi(s.page, { itemId: sample!.id, conversationId: null, text, selection: null, reader: READER_3 });
+      const a = await askViaApi(s.page, { itemId: sample!.id, conversationId: null, text, reader: READER_3 });
       if ('busyWith' in a) throw new Error('the question waited for another answer');
       return a;
     };
@@ -528,7 +527,7 @@ async function recording(page: Page, file: string, subtitles: string): Promise<{
   return { id: item!.id, title: item!.title, trackId: r.data.added[0]!.assetId };
 }
 
-const FRAME = (width = 1280, height = 720, data = jpegOf(width, height)) => ({ atMs: 12_000, width, height, decodedWidth: width, decodedHeight: height, data });
+const FRAME = (itemId: string, width = 1280, height = 720, data = jpegOf(width, height)) => ({ kind: 'frame' as const, itemId, atMs: 12_000, decodedWidth: width, decodedHeight: height, image: { width, height, data } });
 const settled = async (page: Page, a: Awaited<ReturnType<typeof askViaApi>>) => {
   if ('busyWith' in a) throw new Error('the question waited for another answer');
   return { ...a, answer: await turnEnded(page, a.conversationId, a.tutorMessageId) };
@@ -545,7 +544,7 @@ test('the injection subtitles trigger nothing: another material and a time past 
     await consentAndChoose(page, 'fake');
     await tutorFakeScript(app, 'inject');
     const asked = await settled(page, await askViaApi(page, {
-      itemId: video.id, conversationId: null, text: '이 영상을 요약해 줘.', selection: null, reader: timeReader({ durationMs: 60_000, trackId: video.trackId }),
+      itemId: video.id, conversationId: null, text: '이 영상을 요약해 줘.', reader: timeReader({ durationMs: 60_000, trackId: video.trackId }),
     }));
     expect(asked.answer).toMatchObject({ status: 'complete', errorCode: null });
 
@@ -600,11 +599,11 @@ test('a frame goes with its question only: sent once, not again; audio takes non
     const audio = await recording(page, LECTURE_MP3, LECTURE_KO);
     await consentAndChoose(page, 'fake');
     const reader = timeReader({ timeMs: 12_000, durationMs: 60_000, trackId: video.trackId });
-    const q1 = await settled(page, await askViaApi(page, { itemId: video.id, conversationId: null, text: '이 화면은 무엇인가요?', selection: null, reader, frame: FRAME() }));
+    const q1 = await settled(page, await askViaApi(page, { itemId: video.id, conversationId: null, text: '이 화면은 무엇인가요?', reader, passages: [FRAME(video.id)] }));
     expect(q1.answer).toMatchObject({ status: 'complete' });
     const stored = await messageImage(app, q1.userMessageId);
     expect(stored).toMatchObject({ width: 1280, height: 720 });
-    const q2 = await settled(page, await askViaApi(page, { itemId: video.id, conversationId: q1.conversationId, text: '그 뒤는요?', selection: null, reader }));
+    const q2 = await settled(page, await askViaApi(page, { itemId: video.id, conversationId: q1.conversationId, text: '그 뒤는요?', reader }));
     expect(q2.answer).toMatchObject({ status: 'complete' });
 
     const prompts = pick(await tutorFakeLog(app), 'prompt');
@@ -627,11 +626,11 @@ test('a frame goes with its question only: sent once, not again; audio takes non
     };
     expect(await sessionsOf(video.id)).toBe(1);
     const ask = (itemId: string, frame: ReturnType<typeof FRAME>, trackId: string) =>
-      page.evaluate((i) => window.learn.tutor.ask(i), { itemId, conversationId: null, text: '이 화면은?', selection: null, reader: timeReader({ timeMs: 12_000, durationMs: 60_000, trackId }), frame });
-    expect(await ask(audio.id, FRAME(), audio.trackId)).toMatchObject({ ok: false, code: 'VALIDATION_FAILED' });
+      page.evaluate((i) => window.learn.tutor.ask(i), { itemId, conversationId: null, text: '이 화면은?', reader: timeReader({ timeMs: 12_000, durationMs: 60_000, trackId }), passages: [frame] });
+    expect(await ask(audio.id, FRAME(audio.id), audio.trackId)).toMatchObject({ ok: false, code: 'VALIDATION_FAILED' });
     expect(await sessionsOf(audio.id)).toBe(0);
     // The header says 719 high where the frame says 720.
-    expect(await ask(video.id, FRAME(1280, 720, jpegOf(1280, 719)), video.trackId)).toMatchObject({ ok: false, code: 'VALIDATION_FAILED' });
+    expect(await ask(video.id, FRAME(video.id, 1280, 720, jpegOf(1280, 719)), video.trackId)).toMatchObject({ ok: false, code: 'VALIDATION_FAILED' });
     expect(await sessionsOf(video.id)).toBe(1);
     expect(pick(await tutorFakeLog(app), 'prompt')).toHaveLength(2);
     await noAgentLeft(app, page);
@@ -647,8 +646,8 @@ test('an agent without images gets no picture block: the frame is said unsupport
     await consentAndChoose(page, 'fake');
     await tutorFakeScript(app, 'no-image');
     const q = await settled(page, await askViaApi(page, {
-      itemId: video.id, conversationId: null, text: '이 화면은 무엇인가요?', selection: null,
-      reader: timeReader({ timeMs: 12_000, durationMs: 60_000, trackId: video.trackId }), frame: FRAME(),
+      itemId: video.id, conversationId: null, text: '이 화면은 무엇인가요?', 
+      reader: timeReader({ timeMs: 12_000, durationMs: 60_000, trackId: video.trackId }), passages: [FRAME(video.id)],
     }));
     expect(q.answer).toMatchObject({ status: 'complete' });
     const prompts = pick(await tutorFakeLog(app), 'prompt');
@@ -657,7 +656,7 @@ test('an agent without images gets no picture block: the frame is said unsupport
     expect(prompts[0]!.blocks.filter((b) => b.type === 'image')).toEqual([]);
     const thread = await page.evaluate((id) => window.learn.sessions.get({ conversationId: id }), q.conversationId);
     if (!thread.ok) throw new Error(thread.code);
-    expect(thread.data.messages.find((m) => m.id === q.userMessageId)!.sent).toMatchObject({ frame: 'unsupported' });
+    expect(thread.data.messages.find((m) => m.id === q.userMessageId)!.sent).toMatchObject({ imagesUnsent: 1, passages: { frames: 1 } });
     expect(await messageImage(app, q.userMessageId)).toMatchObject({ width: 1280, height: 720 });
     await noAgentLeft(app, page);
   } finally {
@@ -676,8 +675,8 @@ test('the frame is the session\'s: sessions.image gives its bytes to the main wi
     const video = await recording(page, LECTURE, LECTURE_KO);
     await consentAndChoose(page, 'fake');
     const q = await settled(page, await askViaApi(page, {
-      itemId: video.id, conversationId: null, text: '이 화면은 무엇인가요?', selection: null,
-      reader: timeReader({ timeMs: 12_000, durationMs: 60_000, trackId: video.trackId }), frame: FRAME(),
+      itemId: video.id, conversationId: null, text: '이 화면은 무엇인가요?', 
+      reader: timeReader({ timeMs: 12_000, durationMs: 60_000, trackId: video.trackId }), passages: [FRAME(video.id)],
     }));
     id = video.id;
     userMessageId = q.userMessageId;
@@ -712,7 +711,7 @@ test('the transcript record: the window read, its cue range and the track\'s che
     for (const item of [video, audio]) {
       const mark = (await tutorFakeLog(app)).length;
       const q = await settled(page, await askViaApi(page, {
-        itemId: item.id, conversationId: null, text: '여기서는 무슨 말을 하나요?', selection: null, reader: timeReader({ durationMs: 60_000, trackId: item.trackId }),
+        itemId: item.id, conversationId: null, text: '여기서는 무슨 말을 하나요?', reader: timeReader({ durationMs: 60_000, trackId: item.trackId }),
       }));
       expect(q.answer).toMatchObject({ status: 'complete' });
       const reads = await toolReads(app, q.tutorMessageId);

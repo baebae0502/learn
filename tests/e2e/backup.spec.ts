@@ -312,9 +312,9 @@ test('a question with its frame: the backup counts the picture, and the restored
     if (!attached.ok) throw new Error(attached.code);
     await consentAndChoose(s.page, 'fake');
     const asked = await askViaApi(s.page, {
-      itemId: video!.id, conversationId: null, text: '이 화면은 무엇인가요?', selection: null,
+      itemId: video!.id, conversationId: null, text: '이 화면은 무엇인가요?', 
       reader: timeReader({ timeMs: 12_000, durationMs: 60_000, trackId: attached.data.added[0]!.assetId }),
-      frame: { atMs: 12_000, width: 1280, height: 720, decodedWidth: 1280, decodedHeight: 720, data: jpegOf(1280, 720) },
+      passages: [{ kind: 'frame', itemId: video!.id, atMs: 12_000, decodedWidth: 1280, decodedHeight: 720, image: { width: 1280, height: 720, data: jpegOf(1280, 720) } }],
     });
     if ('busyWith' in asked) throw new Error('the question waited for another answer');
     expect(await turnEnded(s.page, asked.conversationId, asked.tutorMessageId)).toMatchObject({ status: 'complete' });

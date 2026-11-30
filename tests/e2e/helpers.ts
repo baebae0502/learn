@@ -2018,13 +2018,13 @@ async function textReport(app: ElectronApplication): Promise<string> {
 }
 /** The body-text scheduler's flags and trail, and main's steps its first start waits on (codes only). */
 export const textState = (app: ElectronApplication): Promise<TextStateSnapshot> => app.evaluate(() => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.textState());
-export const pageTextCount = (app: ElectronApplication, input: { itemId: string } | { sha256: string }) => app.evaluate((_e, arg) => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.pageTextCount(arg), input);
-export const textJobs = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.textJobs());
+export const pageTextCount = (app: ElectronApplication, input: { itemId: string } | { sha256: string }) => whenFree(() => app.evaluate((_e, arg) => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.pageTextCount(arg), input));
+export const textJobs = (app: ElectronApplication) => whenFree(() => app.evaluate(() => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.textJobs()));
 /** The page's paragraphs with their text; none until the file's v2 job is done. */
 export const paragraphs = (app: ElectronApplication, sha256: string, pageIndex: number) =>
-  app.evaluate((_e, arg) => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.paragraphs(arg), { sha256, pageIndex });
+  whenFree(() => app.evaluate((_e, arg) => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.paragraphs(arg), { sha256, pageIndex }));
 export const extractedDoc = (app: ElectronApplication, sha256: string) =>
-  app.evaluate((_e, arg) => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.extractedDoc(arg), sha256);
+  whenFree(() => app.evaluate((_e, arg) => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.extractedDoc(arg), sha256));
 /** A library as v1 left it: the file's text stays, its paragraphs and facts go, and a v2 job waits for the next textExtraction('now'). */
 export const textAsV1 = (app: ElectronApplication, sha256: string) =>
   app.evaluate((_e, arg) => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.textAsV1(arg), sha256);
@@ -2101,35 +2101,33 @@ export async function expectNoteInsideSidebar(note: Locator): Promise<void> {
   }).toPass({ timeout: 5_000 });
 }
 /**
+ * A hook that reads the library runs in main through the inspector, which can land it inside a query the window is running;
+ * better-sqlite3 then refuses it ("busy executing a query") before it reads anything, and it is asked again, a few times.
+ */
+async function whenFree<T>(run: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await run();
+    } catch (e) {
+      if (attempt >= 5 || !/busy executing a query/.test(String(e))) throw e;
+      await new Promise((resolve) => setTimeout(resolve, 50 * attempt));
+    }
+  }
+}
+/**
  * Finished sessions of one PDF (the performance fixture, the session list's days), announced once. The hook runs in main through the
  * inspector, which can land it inside a query the window is running; better-sqlite3 then refuses it before anything is written (one
  * transaction), and it is asked again.
  */
 export async function seedSessions(app: ElectronApplication, input: SeedSessionsInput): Promise<{ conversationIds: string[] }> {
-  for (let attempt = 1; ; attempt += 1) {
-    try {
-      return await app.evaluate((_e, arg) => (globalThis as unknown as WithTutorHooks).__learnTest.seedSessions(arg), input);
-    } catch (e) {
-      if (attempt >= 5 || !/busy executing a query/.test(String(e))) throw e;
-      // The window's query ends within its task: a moment later the hook finds the connection free.
-      await new Promise((resolve) => setTimeout(resolve, 50 * attempt));
-    }
-  }
+  return whenFree(() => app.evaluate((_e, arg) => (globalThis as unknown as WithTutorHooks).__learnTest.seedSessions(arg), input));
 }
 /** The tool reads recorded on an answer, in order. */
-export const toolReads = (app: ElectronApplication, messageId: string) => app.evaluate((_e, arg) => (globalThis as unknown as WithTutorHooks).__learnTest.toolReads(arg), messageId);
+export const toolReads = (app: ElectronApplication, messageId: string) => whenFree(() => app.evaluate((_e, arg) => (globalThis as unknown as WithTutorHooks).__learnTest.toolReads(arg), messageId));
 /** The frame a message carried as main stored it (sha, size, byte count — not the bytes), or null. */
-export async function messageImage(app: ElectronApplication, messageId: string) {
-  // The hook can land inside a query the window is running (see seedSessions); better-sqlite3 refuses it and it is asked again.
-  for (let attempt = 1; ; attempt += 1) {
-    try {
-      return await app.evaluate((_e, arg) => (globalThis as unknown as WithTutorHooks).__learnTest.messageImage(arg), messageId);
-    } catch (e) {
-      if (attempt >= 5 || !/busy executing a query/.test(String(e))) throw e;
-      await new Promise((resolve) => setTimeout(resolve, 50 * attempt));
-    }
-  }
-}
+export const messageImage = (app: ElectronApplication, messageId: string) =>
+  // The hook can land inside a query the window is running (see whenFree).
+  whenFree(() => app.evaluate((_e, arg) => (globalThis as unknown as WithTutorHooks).__learnTest.messageImage(arg), messageId));
 
 /** The reader toolbar's smallest width (what READER_CONTENT_MIN must hold), at one text size. */
 export interface ToolbarMin {
@@ -2199,7 +2197,7 @@ type WithSubtitleHooks = {
 };
 /** How many cue texts are stored for an item's subtitle files, or for one file content. */
 export const cueTextCount = (app: ElectronApplication, input: { itemId: string } | { sha256: string }): Promise<number> =>
-  app.evaluate((_e, arg) => (globalThis as unknown as WithSubtitleHooks).__learnTest.cueTextCount(arg), input);
+  whenFree(() => app.evaluate((_e, arg) => (globalThis as unknown as WithSubtitleHooks).__learnTest.cueTextCount(arg), input));
 /** The subtitle assets of the library: how many items link each, and whether its managed copy is on disk. */
 export const subtitleAssets = (app: ElectronApplication): Promise<Array<{ id: string; sha256: string; links: number; file: boolean }>> =>
-  app.evaluate(() => (globalThis as unknown as WithSubtitleHooks).__learnTest.subtitleAssets());
+  whenFree(() => app.evaluate(() => (globalThis as unknown as WithSubtitleHooks).__learnTest.subtitleAssets()));

@@ -367,7 +367,7 @@ test('200 % zoom: the tutor folds, then the sidebar, and nothing scrolls sideway
     await openItem(page, 'paper-100');
     await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
     await consentAndChoose(page, 'fake');
-    const asked = await askViaApi(page, { itemId: paper!.id, conversationId: null, text: '이 장은 무엇을 다루나요?', selection: null, reader: { ...READER_100, pageIndex: 40 } });
+    const asked = await askViaApi(page, { itemId: paper!.id, conversationId: null, text: '이 장은 무엇을 다루나요?', reader: { ...READER_100, pageIndex: 40 } });
     if ('busyWith' in asked) throw new Error('the question waited for another answer');
     await turnEnded(page, asked.conversationId, asked.tutorMessageId);
     await expect(page.getByTestId('tutor-answer').getByTestId('cite-chip')).toHaveText(['41쪽', '42쪽']);

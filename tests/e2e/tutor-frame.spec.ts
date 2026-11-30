@@ -190,7 +190,8 @@ test('a frame goes with its question only: the picture block is the stored one (
     expect(stored).toMatchObject({ width: 1280, height: 720 });
     expect(blocks[0]).toMatchObject({ type: 'image', mimeType: 'image/jpeg', sha256: stored!.sha256, bytes: stored!.bytes });
     expect(stored!.bytes).toBeLessThanOrEqual(1_048_576);
-    expect(question.sent).toMatchObject({ frame: 'sent' });
+    expect(question.sent).toMatchObject({ passages: { frames: 1 } });
+    expect(question.sent?.imagesUnsent).toBeUndefined();
     // The picture went to the agent as a picture: the fake says it saw one.
     await expect(answer).toContainText('붙인 화면도 함께 받았습니다.');
     // A frame is no selection: the context chip says 위치 확인, not 선택한 구간 확인 (spec 10.2) — live, and read again from the stored thread.

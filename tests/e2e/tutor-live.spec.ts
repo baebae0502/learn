@@ -78,7 +78,7 @@ test('the whole app with Claude Code: detected, chosen, and a question about pap
 });
 
 // M8b Task 15 (P-24): the frame with the real agent — written here, run by the controller only. lecture-60s.mp4 at 12 s, ⇧⌘A, one question about the
-// picture: the answer completes, and the question's record says the picture went (sent.frame 'sent') — one picture block in the turn.
+// picture: the answer completes, and the question's record says the picture went (sent.passages.frames 1) — one picture block in the turn.
 test('the video\'s frame with Claude Code: 12 s, ⇧⌘A, "이 화면에 무엇이 보이나요?" — the answer completes and the picture went with the question', async ({}, testInfo) => {
   test.setTimeout(DETECT_MS + ANSWER_MS + 120_000);
   const home = process.env.LEARN_AGENT_LIVE_HOME ?? '';
@@ -128,7 +128,7 @@ test('the video\'s frame with Claude Code: 12 s, ⇧⌘A, "이 화면에 무엇�
       const t = await window.learn.sessions.get({ conversationId: list.data[0]!.id });
       return t.ok ? t.data.messages.find((m) => m.role === 'user')?.sent ?? null : null;
     }, lecture!.id);
-    expect(thread, 'the question\'s record says the picture went').toMatchObject({ frame: 'sent' });
+    expect(thread, 'the question\'s record says the picture went').toMatchObject({ passages: { frames: 1 } });
     testInfo.annotations.push({ type: 'live: frame', description: `status ${await answer.getAttribute('data-status')}; sent ${JSON.stringify(thread)}` });
   } finally {
     await app.close();

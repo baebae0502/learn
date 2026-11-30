@@ -634,7 +634,7 @@ test('a turn that fails on the login reads the agents again: the chooser then sh
     await runMenuCommand(app, 'view.inspectorInfo');
     await expect(page.getByTestId('tutor-chooser')).toHaveCount(0);
     s.reinstall({ ...READY, script: 'login' });
-    const a = await askViaApi(page, { itemId, conversationId: null, text: '이 자료는 무엇을 다루나요?', selection: null, reader: READER_100 });
+    const a = await askViaApi(page, { itemId, conversationId: null, text: '이 자료는 무엇을 다루나요?', reader: READER_100 });
     if ('busyWith' in a) throw new Error('the question waited for another answer');
     // (A question that fails before any answer leaves no session behind, so the chooser's own row is what shows it.)
     await runPalette(page, app, '에이전트', 'tutor.chooseAgent');
@@ -735,7 +735,7 @@ test('a conversation: the empty session, then a question\'s tool chips and its a
     await expectNoSeriousA11y(page, 'tutor empty session');
 
     const seen = await recordCites(page);
-    const asked = await ask(page, { itemId, conversationId: null, text: '이 장은 무엇을 다루나요?', selection: null, reader: READER_41 });
+    const asked = await ask(page, { itemId, conversationId: null, text: '이 장은 무엇을 다루나요?', reader: READER_41 });
     // The tab's tutor shows the session its question made: the question on the right, the tools over the answer.
     await expect(page.getByTestId('tutor-question').locator('.bubble')).toHaveText('이 장은 무엇을 다루나요?');
     const answer = page.getByTestId('tutor-answer');
@@ -866,7 +866,7 @@ test('a cite of a page the answer did not read: 확인 중 while it comes, 출�
   try {
     await tutorFakeScript(app, 'unverified');
     const seen = await recordCites(page);
-    const asked = await ask(page, { itemId, conversationId: null, text: '이 장은 무엇을 다루나요?', selection: null, reader: READER_41 });
+    const asked = await ask(page, { itemId, conversationId: null, text: '이 장은 무엇을 다루나요?', reader: READER_41 });
     await turnEnded(page, asked.conversationId, asked.tutorMessageId);
     const answer = page.getByTestId('tutor-answer');
     await expect(answer).toHaveAttribute('data-status', 'complete');
@@ -918,7 +918,7 @@ test('an answer in Markdown is drawn as its blocks: the line before its page rea
   const { app, page, itemId } = await atSession(testInfo);
   try {
     await tutorFakeScript(app, 'markdown');
-    const asked = await ask(page, { itemId, conversationId: null, text: '정리해 주세요.', selection: null, reader: READER_41 });
+    const asked = await ask(page, { itemId, conversationId: null, text: '정리해 주세요.', reader: READER_41 });
     await turnEnded(page, asked.conversationId, asked.tutorMessageId);
     const body = page.getByTestId('tutor-answer-text');
     await expect(page.getByTestId('tutor-answer')).toHaveAttribute('data-status', 'complete');
@@ -974,7 +974,7 @@ test('a question with an attached passage: the quote in the bubble with its page
       await window.__learnPdf!.selectText(0, s!, e!);
       return window.__learnPdf!.anchorOfSelection();
     }, [at, at + passage.length] as const);
-    const asked = await ask(page, { itemId, conversationId: null, text: '이 문장은 무슨 뜻인가요?', selection: { anchor: anchor as PdfAnchor & { precision: 'span' }, text: passage }, reader: READER_100 });
+    const asked = await ask(page, { itemId, conversationId: null, text: '이 문장은 무슨 뜻인가요?', passages: [{ kind: 'text', itemId, anchor: anchor as PdfAnchor & { precision: 'span' }, text: passage }], reader: READER_100 });
     await turnEnded(page, asked.conversationId, asked.tutorMessageId);
     const question = page.getByTestId('tutor-question');
     await expect(question.locator('.tutor-quote .q')).toHaveText(passage);
@@ -993,7 +993,7 @@ test('while an answer comes the column keeps to its bottom; scrolled up it stays
   const { app, page, itemId } = await atSession(testInfo, { height: 800 });
   try {
     await tutorFakeScript(app, 'slow');
-    const asked = await ask(page, { itemId, conversationId: null, text: '천천히 답해 주세요.', selection: null, reader: READER_41 });
+    const asked = await ask(page, { itemId, conversationId: null, text: '천천히 답해 주세요.', reader: READER_41 });
     const log = page.getByTestId('tutor-log');
     const latest = page.getByTestId('tutor-latest');
     // Following: once the answer is taller than the column, the column is at its bottom as it grows.
@@ -1079,7 +1079,7 @@ test('the session\'s name row comes and goes in the frame of the scroll that cro
   const { app, page, itemId } = await atSession(testInfo, { height: 800 });
   try {
     await tutorFakeScript(app, 'answer');
-    const asked = await ask(page, { itemId, conversationId: null, text: '이 장은 무엇을 다루나요?', selection: null, reader: READER_41 });
+    const asked = await ask(page, { itemId, conversationId: null, text: '이 장은 무엇을 다루나요?', reader: READER_41 });
     await turnEnded(page, asked.conversationId, asked.tutorMessageId);
     const log = page.getByTestId('tutor-log');
     const row = page.getByTestId('tutor-sticky');
@@ -2041,7 +2041,8 @@ test('a selection in the reader attaches itself to the next question: one chip o
     await expect(page.getByTestId('tutor-answer').getByTestId('tool-chip').first()).toHaveText('선택한 구간 확인');
     await expect(question.getByTestId('sent-scope')).toHaveAccessibleName(/^선택\s1\s·\s자료\s1$/);
     const said = promptText((await tutorFakeLog(app)).filter((e) => e.t === 'prompt').at(-1)!);
-    expect(said).toContain('The user attached this passage from page 1. To cite page 1, read it with read_pdf_pages first:');
+    expect(said).toContain('The user attached 1 passage to this question, numbered as the user sees them.');
+    expect(said).toContain('Passage 1 · page 1:');
     expect(said).toContain(passage);
     await expectNoSeriousA11y(page, 'tutor question sent with an attached passage');
   } finally {
@@ -2306,12 +2307,12 @@ const shownQuestion = (page: Page) => page.getByTestId('tutor-question').first()
 
 /** Two sessions of paper-100 made by questions — A, then B in a new session, B the tab's — each answer ended. */
 async function twoSessions(s: Session & { itemId: string }): Promise<{ a: string; b: string }> {
-  const a = await ask(s.page, { itemId: s.itemId, conversationId: null, text: Q_A, selection: null, reader: READER_41 });
+  const a = await ask(s.page, { itemId: s.itemId, conversationId: null, text: Q_A, reader: READER_41 });
   await turnEnded(s.page, a.conversationId, a.tutorMessageId);
   await expect(shownQuestion(s.page)).toHaveText(Q_A);
   await s.page.getByTestId('tutor-new-session').click();
   await expect(s.page.getByTestId('tutor-empty')).toBeVisible();
-  const b = await ask(s.page, { itemId: s.itemId, conversationId: null, text: Q_B, selection: null, reader: READER_41 });
+  const b = await ask(s.page, { itemId: s.itemId, conversationId: null, text: Q_B, reader: READER_41 });
   await turnEnded(s.page, b.conversationId, b.tutorMessageId);
   await expect(shownQuestion(s.page)).toHaveText(Q_B);
   return { a: a.conversationId, b: b.conversationId };
@@ -2540,7 +2541,7 @@ test('영구 삭제… says how many tutor sessions go with the items, as main c
   const { app, page, itemId } = s;
   const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
   try {
-    const asked = await ask(page, { itemId, conversationId: null, text: Q_A, selection: null, reader: READER_41 });
+    const asked = await ask(page, { itemId, conversationId: null, text: Q_A, reader: READER_41 });
     await turnEnded(page, asked.conversationId, asked.tutorMessageId);
     const [outline] = await importPaths(page, [path.join(FIXTURES, 'long-outline.pdf')]);
     const seeded = await seedSessions(app, { itemId: outline!.id, sessions: 3, messagesPerSession: 2, citationsPerAnswer: 1 });
@@ -2651,7 +2652,7 @@ test('a session deleted while its answer comes: main stops the answer first, so 
   const { app, page, itemId } = s;
   try {
     await tutorFakeScript(app, 'slow');
-    const asked = await ask(page, { itemId, conversationId: null, text: Q_A, selection: null, reader: READER_41 });
+    const asked = await ask(page, { itemId, conversationId: null, text: Q_A, reader: READER_41 });
     await expect(page.getByTestId('tutor-answering')).toBeVisible();
     await runMenuCommand(app, 'reader.showSessions');
     await rowOf(page, asked.conversationId).click();
@@ -2662,7 +2663,7 @@ test('a session deleted while its answer comes: main stops the answer first, so 
     await expect(page.getByTestId('tutor-answering')).toHaveCount(0);
     // Nothing is left answering: a question in the new session is not held for another answer.
     await tutorFakeScript(app, 'answer');
-    const next = await askViaApi(page, { itemId, conversationId: null, text: Q_B, selection: null, reader: READER_41 });
+    const next = await askViaApi(page, { itemId, conversationId: null, text: Q_B, reader: READER_41 });
     expect('busyWith' in next, 'the next question waited for the deleted session\'s answer').toBe(false);
     if ('busyWith' in next) return;
     await turnEnded(page, next.conversationId, next.tutorMessageId);

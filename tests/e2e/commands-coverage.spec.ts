@@ -796,7 +796,7 @@ test('every registry command runs without a page error (library and reader menus
         const r = await window.learn.library.list();
         return r.ok ? r.data.find((i) => i.title === 'sample')!.id : '';
       });
-      const asked = await askViaApi(page, { itemId, conversationId: null, text: '이 자료는 무엇을 다루나요?', selection: null, reader: { pageIndex: 0, pageCount: pages, outline: [], outlineComplete: true, outlineTotal: 0 } });
+      const asked = await askViaApi(page, { itemId, conversationId: null, text: '이 자료는 무엇을 다루나요?', reader: { pageIndex: 0, pageCount: pages, outline: [], outlineComplete: true, outlineTotal: 0 } });
       if ('busyWith' in asked) throw new Error('the question waited for another answer');
       // The session its question made is on screen: 새 세션 runs while the answer still comes (its pages wait for the body text, which this
       // test does not extract — a main-side hook that reads the database here can land inside a running query).
@@ -829,7 +829,7 @@ test('every registry command runs without a page error (library and reader menus
         const r = await window.learn.library.list();
         return r.ok ? r.data.find((i) => i.title === 'sample')!.id : '';
       });
-      const asked = await askViaApi(page, { itemId, conversationId: null, text: '천천히 답해 주세요.', selection: null, reader: { pageIndex: 0, pageCount: pages, outline: [], outlineComplete: true, outlineTotal: 0 } });
+      const asked = await askViaApi(page, { itemId, conversationId: null, text: '천천히 답해 주세요.', reader: { pageIndex: 0, pageCount: pages, outline: [], outlineComplete: true, outlineTotal: 0 } });
       if ('busyWith' in asked) throw new Error('the question waited for another answer');
       await expect(page.getByTestId('tutor-answering')).toBeVisible();
       await runPalette(page, app, '답 중지', 'tutor.stop');

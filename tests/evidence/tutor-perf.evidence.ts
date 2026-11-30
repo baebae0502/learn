@@ -307,7 +307,7 @@ test('the tutor with the fake agent: send → bubble and first text, streaming f
     for (let i = 0; i < RUNS; i++) {
       await forget(app, 'tutorReadPages');
       const asked = await askViaApi(page, {
-        itemId: seeded.itemIds[0]!, conversationId, text: `읽기 ${i + 1}`, selection: null,
+        itemId: seeded.itemIds[0]!, conversationId, text: `읽기 ${i + 1}`, 
         reader: { pageIndex: i * 5, pageCount: 100, outline: [], outlineComplete: true, outlineTotal: 0 },
       });
       if ('busyWith' in asked) throw new Error('tutor.ask on the seeded item waited for another answer');
@@ -494,7 +494,7 @@ test('the tutor beside a recording (M8b): read_transcript against the real datab
     // ---- read_transcript (a minute of the seeded recording from the stored cues) and the time check of its answer's two citations, in main ----
     const reader = timeReader({ timeMs: 30_000, durationMs: 300_000, trackId: null });
     const ask = async (text: string) => {
-      const asked = await askViaApi(page, { itemId: seeded.itemIds[0]!, conversationId: null, text, selection: null, reader });
+      const asked = await askViaApi(page, { itemId: seeded.itemIds[0]!, conversationId: null, text, reader });
       if ('busyWith' in asked) throw new Error('tutor.ask on the seeded recording waited for another answer');
       return turnEnded(page, asked.conversationId, asked.tutorMessageId);
     };

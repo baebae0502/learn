@@ -29,13 +29,14 @@ export function createdSession(c: SessionsChanged): { itemId: string; conversati
   return { itemId: c.itemIds[0]!, conversationId: c.conversationIds[0]! };
 }
 
-/** The tutor store of the open tab that shows this session, if one does. */
-function tabShowing(conversationId: string) {
+/** The tutor stores of every open tab that shows this session: the tab of its home and the tabs of its other materials may show it together. */
+function tabsShowing(conversationId: string) {
+  const shown = [];
   for (const id of readerScopes.ids()) {
     const tutor = readerScopes.peek(id)?.tutor;
-    if (tutor?.getState().conversationId === conversationId) return tutor;
+    if (tutor?.getState().conversationId === conversationId) shown.push(tutor);
   }
-  return null;
+  return shown;
 }
 
 /**
@@ -46,10 +47,11 @@ function tabShowing(conversationId: string) {
 export function hearTurn(e: TutorTurnEvent): void {
   if (e.kind === 'done' || e.kind === 'failed') {
     const dropped = e.kind === 'failed' && e.phase === 'before' ? e : null;
-    const tab = dropped === null ? null : tabShowing(dropped.conversationId);
-    if (tab !== null && dropped !== null) {
-      tab.getState().noteDropped(dropped.messageId, dropped.code);
-      if (tab.getState().live?.tutorMessageId === e.messageId) tab.getState().setLive(null);
+    if (dropped !== null) {
+      for (const tab of tabsShowing(dropped.conversationId)) {
+        tab.getState().noteDropped(dropped.messageId, dropped.code);
+        if (tab.getState().live?.tutorMessageId === e.messageId) tab.getState().setLive(null);
+      }
     }
     if (e.kind === 'failed') turnFailed(e);
     else {
@@ -60,17 +62,17 @@ export function hearTurn(e: TutorTurnEvent): void {
     void queryClient.invalidateQueries({ queryKey: keys.sessionThread(e.conversationId) });
     return;
   }
-  const tab = tabShowing(e.conversationId);
-  if (tab === null) return;
-  const { live, setLive } = tab.getState();
-  if (live?.tutorMessageId !== e.messageId) {
-    const stored = queryClient.getQueryData<SessionThread>(keys.sessionThread(e.conversationId));
-    // An answer heard from its middle (a reload, a session shown again) stays the stored one's, read again every 2 s.
-    if (!startsLive(stored, e.messageId)) return;
-    // A new turn of a session already read (another question, a resend): its rows are read, so its bubbles are drawn.
-    if (stored !== undefined && !stored.messages.some((m) => m.id === e.messageId)) void queryClient.invalidateQueries({ queryKey: keys.sessionThread(e.conversationId) });
+  for (const tab of tabsShowing(e.conversationId)) {
+    const { live, setLive } = tab.getState();
+    if (live?.tutorMessageId !== e.messageId) {
+      const stored = queryClient.getQueryData<SessionThread>(keys.sessionThread(e.conversationId));
+      // An answer heard from its middle (a reload, a session shown again) stays the stored one's, read again every 2 s.
+      if (!startsLive(stored, e.messageId)) continue;
+      // A new turn of a session already read (another question, a resend): its rows are read, so its bubbles are drawn.
+      if (stored !== undefined && !stored.messages.some((m) => m.id === e.messageId)) void queryClient.invalidateQueries({ queryKey: keys.sessionThread(e.conversationId) });
+    }
+    setLive(applyTurnEvent(live, e));
   }
-  setLive(applyTurnEvent(live, e));
 }
 
 /**

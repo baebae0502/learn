@@ -5,6 +5,7 @@ vi.mock('../api', async (original) => ({ ...(await original<typeof import('../ap
 
 const { applyTurnEvent, createdSession, hearTurn } = await import('./useTurnEvents');
 const { queryClient } = await import('../data/query-client');
+const { readerScopes } = await import('../viewers/readerScope');
 const { keys } = await import('../data/queries');
 const { comingAnswer, liveOver } = await import('./useSessionThread');
 
@@ -111,5 +112,24 @@ describe('the end of an answer', () => {
     const read = queryClient.getQueryData<SessionThread>(keys.sessionThread(C))!;
     expect(read.messages.find((m) => m.id === M)!.unverified).toEqual([cite]);
     expect(read.messages.find((m) => m.id === 'older')!.unverified).toBeNull();
+  });
+});
+
+describe('two tabs that show one session (a session of several materials, spec 6.1)', () => {
+  it('both hear the answer coming, and both drop a turn that failed before any answer', () => {
+    const home = readerScopes.get('0d4f5b8e-1c2a-4e7f-9a3b-5c6d7e8f9a01');
+    const other = readerScopes.get('0d4f5b8e-1c2a-4e7f-9a3b-5c6d7e8f9a02');
+    const alone = readerScopes.get('0d4f5b8e-1c2a-4e7f-9a3b-5c6d7e8f9a03');
+    home.tutor.getState().setConversation(C);
+    other.tutor.getState().setConversation(C);
+    queryClient.setQueryData(keys.sessionThread(C), thread());
+    hearTurn(ev({ kind: 'text', append: '앞 ' }));
+    expect(home.tutor.getState().live).toMatchObject({ tutorMessageId: M, text: '앞 ' });
+    expect(other.tutor.getState().live).toMatchObject({ tutorMessageId: M, text: '앞 ' });
+    // The positive control above: a tab on another session hears nothing of it.
+    expect(alone.tutor.getState().live).toBeNull();
+    hearTurn(ev({ kind: 'failed', phase: 'before', code: 'AGENT_EXITED' }));
+    expect([home, other].map((t) => t.tutor.getState().live)).toEqual([null, null]);
+    expect([home, other].map((t) => t.tutor.getState().droppedAnswers.map((d) => d.messageId))).toEqual([[M], [M]]);
   });
 });

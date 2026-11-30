@@ -24,6 +24,16 @@ function transcriptRead(answer: MessageView, durationMs: number): string {
 }
 
 /**
+ * Whether the question's picture went, as M8b's line says it: the old record's own word, else the new record's counts (a frame among
+ * the passages, and whether any picture was left unsent for an agent that takes none).
+ */
+export function pictureSent(sent: Pick<Sent, 'frame' | 'passages' | 'imagesUnsent'> | null | undefined): 'sent' | 'unsupported' | undefined {
+  if (sent?.frame !== undefined) return sent.frame;
+  if (sent?.passages === undefined || sent.passages.frames === 0) return undefined;
+  return sent.imagesUnsent !== undefined && sent.imagesUnsent > 0 ? 'unsupported' : 'sent';
+}
+
+/**
  * The sent line's counts per material (K37): a PDF counts its selection and the material, a video the screen that went and the material,
  * an audio — with nothing to attach — the material alone (no count that is always 0).
  */
@@ -56,8 +66,9 @@ export function SentScope({ question, answer, itemTitle, agent, kind, durationMs
   const text = question.passages.find((p) => p.kind === 'text');
   const picture = question.passages.find((p) => p.kind === 'frame');
   const n = question.sent?.selection ?? (question.passages.length === 0 ? 0 : 1);
-  const counts = sentSummary(kind, { selection: n, replayedTurns: 0, preamble: false, ...(question.sent?.frame === undefined ? {} : { frame: question.sent.frame }) });
-  const frames = question.sent?.frame === 'sent' ? 1 : 0;
+  const shown = pictureSent(question.sent);
+  const counts = sentSummary(kind, { selection: n, replayedTurns: 0, preamble: false, ...(shown === undefined ? {} : { frame: shown }) });
+  const frames = shown === 'sent' ? 1 : 0;
   const replayed = question.sent?.replayedTurns ?? 0;
   const ended = answer !== null && answer.status !== 'streaming';
   const by = answer?.agent ?? agent;
@@ -90,7 +101,7 @@ export function SentScope({ question, answer, itemTitle, agent, kind, durationMs
             {picture !== undefined && (
               <div data-testid="sent-scope-frame">
                 {t.tutor.frame.sent(picture.label)}
-                {question.sent?.frame === 'unsupported' && <span className="unsent">{t.tutor.frame.unsentTail}</span>}
+                {shown === 'unsupported' && <span className="unsent">{t.tutor.frame.unsentTail}</span>}
               </div>
             )}
             {replayed > 0 && <div>{scope.replayed(replayed)}</div>}

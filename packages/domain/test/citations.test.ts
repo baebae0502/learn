@@ -220,6 +220,14 @@ describe('checkStored', () => {
       [false, null], ['length', 100], ['para', 9], ['length', 60_000], ['key', null],
     ]);
   });
+  it('a cite of a removed or trashed material is told so even when a stored source holds it; the same source of an active material holds it', () => {
+    const stored = new Set(['B:p0:-', 'C:t12000']);
+    expect(checkStored('[[B:p1]] [[C:t0:12]]', stored, mats([['B', pdf(10)], ['C', timed(60_000)]]))).toEqual([]);
+    expect(checkStored('[[B:p1]] [[C:t0:12]]', stored, mats([['B', 'removed'], ['C', 'inactive']]))).toEqual([
+      { cite: page(0, null, 'B'), outside: 'removed', detail: null },
+      { cite: time(12_000, 'C'), outside: 'removed', detail: null },
+    ]);
+  });
   it('does not read what was read: only the stored sources hold a cite', () => {
     expect(checkStored('[[t0:00]] [[t0:30]] [[t99:59]]', new Set(['A:t0']), mats([['A', timed(60_000)]])).map((u) => u.cite)).toEqual([time(30_000), time(5_999_000)]);
   });

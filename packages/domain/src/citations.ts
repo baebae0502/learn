@@ -188,12 +188,16 @@ export function checkCitations(text: string, units: ReadUnits, materials: CiteMa
   return check;
 }
 
-/** P-12: a finished answer judged by its stored sources — a cite is verified when one holds it; the others get 6.7's reasons. */
+/**
+ * P-12: a finished answer judged by its stored sources — a cite is verified when one holds it; the others get 6.7's reasons.
+ * A material taken out of the session (or in the trash) is the reason even for a cite a stored source holds: the chip no longer goes anywhere.
+ */
 export function checkStored(text: string, stored: ReadonlySet<string>, materials: CiteMaterials): UnverifiedCite[] {
   const unverified: UnverifiedCite[] = [];
   for (const cite of distinctCites(text)) {
-    if (stored.has(storedCiteKey(cite))) continue;
-    const why = outsideOf(cite, materials.get(cite.key));
+    const material = materials.get(cite.key);
+    if (material !== 'removed' && material !== 'inactive' && stored.has(storedCiteKey(cite))) continue;
+    const why = outsideOf(cite, material);
     unverified.push(why === false ? { cite, outside: false, detail: null } : { cite, outside: why.outside, detail: why.detail });
   }
   return unverified;

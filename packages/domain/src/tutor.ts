@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { agentIdSchema, type AgentId } from './agents';
-import { pdfPageAnchor, pdfRegionAnchor, pdfSpanAnchor, type PdfPageAnchor } from './anchors';
+import { audioAnchor, pdfPageAnchor, pdfRegionAnchor, pdfSpanAnchor, videoAnchor, type AudioAnchor, type PdfPageAnchor, type VideoAnchor } from './anchors';
 import { PARAGRAPH_LIMITS, PDF_TEXT_EXTRACTOR, PDF_TEXT_EXTRACTOR_V1 } from './body-search';
 import type { UnverifiedCite } from './citations';
 import type { ErrorCode } from './errors';
@@ -130,20 +130,30 @@ export interface TimeContext {
 /** A cue a transcript read returned, with the time cite the tutor may write for it. */
 export interface TranscriptCue { anchor: { kind: TimeMedia; revisionId: string; startMs: number; endMs: number }; label: string; cite: string; duplicate: boolean }
 
-/** What a tool returns (sent, so strict): read_pdf_pages' pages, get_context's context, get_outline's outline or read_transcript's cues. */
+/** What a search's provenance says: the places come from the stored texts by Learn's own rules, not from one file's extraction. */
+export const SEARCH_PARSER = 'search-1';
+/** A place a search found: a page or paragraph of a document, or a cue; `cite` is what to write once it is read (null for a page with no paragraph marks yet). */
+export interface SearchHit {
+  key: MaterialKey; anchor: PdfPageAnchor | VideoAnchor | AudioAnchor; label: string;
+  /** The token to cite after reading it; null for a page with no paragraph marks yet. */
+  cite: string | null; para: number | null; text: string;
+}
+
+/** What a tool returns (sent, so strict): read_pdf_pages' pages, get_context's context, get_outline's outline, read_transcript's cues or search_materials' places (that one has no item). */
 export type TutorEnvelope = {
   tool: TutorTool;
-  item: { id: string; title: string; key: MaterialKey };
+  item?: { id: string; title: string; key: MaterialKey };
   /** paragraphs: how many paragraph blocks the page came as (null: the page came whole). */
   pages?: Array<{ anchor: PdfPageAnchor; label: string; cite: string; text: string | null; duplicate: boolean; truncated: boolean; paragraphs: number | null }>;
   context?: { onScreen: MaterialKey; materials: Array<PdfContext | TimeContext>; passages: Array<{ n: number; key: MaterialKey; label: string }> };
   outline?: Array<{ title: string; depth: number; page: number | null; cite: string | null }>;
   transcript?: { text: string | null; cues: TranscriptCue[] };
+  hits?: SearchHit[];
   returned: number;
   total: number;
   limited: boolean;
   next: { from: number } | { from_ms: number } | null;
-  provenance: { revisionId: string; sha256: string; parser: typeof PDF_TEXT_EXTRACTOR_V1 | typeof PDF_TEXT_EXTRACTOR | typeof SUBTITLE_PARSER };
+  provenance: { revisionId: string; sha256: string; parser: typeof PDF_TEXT_EXTRACTOR_V1 | typeof PDF_TEXT_EXTRACTOR | typeof SUBTITLE_PARSER } | { parser: typeof SEARCH_PARSER };
 };
 const timeMedia = z.enum(['video', 'audio']);
 const pdfContext = z.object({
@@ -162,9 +172,13 @@ const transcriptCue = z.object({
   anchor: z.object({ kind: timeMedia, revisionId: z.string(), startMs: z.number().int(), endMs: z.number().int() }).strict(),
   label: z.string(), cite: z.string(), duplicate: z.boolean(),
 }).strict();
+const searchHit = z.object({
+  key: materialKeySchema, anchor: z.union([pdfPageAnchor, videoAnchor, audioAnchor]), label: z.string(), cite: z.string().nullable(),
+  para: z.number().int().min(1).max(PARAGRAPH_LIMITS.perPage).nullable(), text: z.string(),
+}).strict();
 export const tutorEnvelope: z.ZodType<TutorEnvelope> = z.object({
   tool: z.enum(TUTOR_TOOLS),
-  item: z.object({ id: z.string(), title: z.string(), key: materialKeySchema }).strict(),
+  item: z.object({ id: z.string(), title: z.string(), key: materialKeySchema }).strict().optional(),
   pages: z.array(z.object({
     anchor: pdfPageAnchor, label: z.string(), cite: z.string(), text: z.string().nullable(), duplicate: z.boolean(), truncated: z.boolean(),
     paragraphs: z.number().int().min(1).max(PARAGRAPH_LIMITS.perPage).nullable(),
@@ -172,20 +186,27 @@ export const tutorEnvelope: z.ZodType<TutorEnvelope> = z.object({
   context: envelopeContext.optional(),
   outline: z.array(z.object({ title: z.string(), depth: z.number().int(), page: z.number().int().nullable(), cite: z.string().nullable() }).strict()).optional(),
   transcript: z.object({ text: z.string().nullable(), cues: z.array(transcriptCue) }).strict().optional(),
+  hits: z.array(searchHit).max(TUTOR_LIMITS.searchHits).optional(),
   returned: z.number().int(),
   total: z.number().int(),
   limited: z.boolean(),
   next: z.union([z.object({ from: z.number().int() }).strict(), z.object({ from_ms: z.number().int() }).strict()]).nullable(),
-  provenance: z.object({ revisionId: z.string(), sha256: z.string(), parser: z.enum([PDF_TEXT_EXTRACTOR_V1, PDF_TEXT_EXTRACTOR, SUBTITLE_PARSER]) }).strict(),
+  provenance: z.union([
+    z.object({ revisionId: z.string(), sha256: z.string(), parser: z.enum([PDF_TEXT_EXTRACTOR_V1, PDF_TEXT_EXTRACTOR, SUBTITLE_PARSER]) }).strict(),
+    z.object({ parser: z.literal(SEARCH_PARSER) }).strict(),
+  ]),
 }).strict().refine(
   (e) => {
-    const given = (['pages', 'context', 'outline', 'transcript'] as const).filter((k) => e[k] !== undefined);
-    // search_materials has no part yet: its envelope is refused until it has one.
+    const given = (['pages', 'context', 'outline', 'transcript', 'hits'] as const).filter((k) => e[k] !== undefined);
     const parts: Record<string, string> = { read_pdf_pages: 'pages', get_context: 'context', read_transcript: 'transcript', search_materials: 'hits' };
     const want = parts[e.tool] ?? 'outline';
     return given.length === 1 && given[0] === want;
   },
   { message: 'an envelope holds exactly the part its tool returns' },
+).refine(
+  // A search names no one material (it reads the stored texts of all of them), so it has no item, no file's provenance and nothing to go on to.
+  (e) => (e.tool === 'search_materials') === (e.item === undefined) && (e.tool === 'search_materials') === !('sha256' in e.provenance) && (e.tool !== 'search_materials' || e.next === null),
+  { message: 'a search has no item and its own provenance, and no other tool has them' },
 );
 
 const nfc = (min: number, max: number) => z.string().normalize('NFC').min(min).max(max);

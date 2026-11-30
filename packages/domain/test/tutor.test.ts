@@ -194,10 +194,31 @@ describe('the time shapes', () => {
     expect(tutorEnvelope.safeParse({ ...read, pages: [page] }).success).toBe(false);
     expect(tutorEnvelope.safeParse({ ...read, provenance: { ...read.provenance, parser: 'pdf-text-3' }, pages: [{ ...page, paragraphs: null }] }).success).toBe(false);
   });
-  it('search_materials is a Learn tool, with no envelope until Task 9 gives it a part', () => {
+  it('search_materials returns places, no item and its own provenance; every other tool keeps its item', () => {
     expect(TUTOR_TOOLS).toEqual(['get_context', 'get_outline', 'read_pdf_pages', 'read_transcript', 'search_materials']);
-    const e = { tool: 'search_materials', item: { id: ID, title: 'T', key: 'A' }, outline: [], returned: 0, total: 0, limited: false, next: null, provenance: { revisionId: ID2, sha256: 'ab', parser: 'pdf-text-2' } };
-    expect(tutorEnvelope.safeParse(e).success).toBe(false);
+    const pageHit = { key: 'A', anchor: { kind: 'pdf', revisionId: ID2, precision: 'page', pageIndex: 41 }, label: 'p42', cite: '[[A:p42¶3]]', para: 3, text: 'x' };
+    const cueHit = { key: 'B', anchor: { kind: 'video', revisionId: ID2, startMs: 1_100_000, endMs: 1_104_000 }, label: '18:20', cite: '[[B:t18:20]]', para: null, text: 'y' };
+    const audioHit = { key: 'C', anchor: { kind: 'audio', revisionId: ID2, startMs: 5, endMs: 9 }, label: '0:00', cite: '[[C:t0:00]]', para: null, text: 'z' };
+    const e = { tool: 'search_materials', hits: [pageHit, cueHit, audioHit], returned: 3, total: 9, limited: false, next: null, provenance: { parser: 'search-1' } };
+    expect(tutorEnvelope.safeParse(e).success).toBe(true);
+    expect(tutorEnvelope.safeParse({ ...e, hits: [{ ...pageHit, cite: null }] }).success).toBe(true);
+    expect(tutorEnvelope.safeParse({ ...e, hits: [] }).success).toBe(true);
+    // an item, a part of another tool, a missing part, a provenance of a read or of a search on another tool are all refused
+    expect(tutorEnvelope.safeParse({ ...e, item: { id: ID, title: 'T', key: 'A' } }).success).toBe(false);
+    expect(tutorEnvelope.safeParse({ ...e, outline: [] }).success).toBe(false);
+    const { hits: _h, ...none } = e;
+    expect(tutorEnvelope.safeParse(none).success).toBe(false);
+    expect(tutorEnvelope.safeParse({ ...e, provenance: { revisionId: ID2, sha256: 'ab', parser: 'pdf-text-2' } }).success).toBe(false);
+    expect(tutorEnvelope.safeParse({ ...e, provenance: { parser: 'search-1', extra: 1 } }).success).toBe(false);
+    expect(tutorEnvelope.safeParse({ ...e, hits: Array.from({ length: 21 }, () => pageHit) }).success).toBe(false);
+    expect(tutorEnvelope.safeParse({ ...e, hits: [{ ...pageHit, extra: 1 }] }).success).toBe(false);
+    expect(tutorEnvelope.safeParse({ ...e, hits: [{ ...pageHit, key: 'a' }] }).success).toBe(false);
+    expect(tutorEnvelope.safeParse({ ...e, hits: [{ ...pageHit, para: 0 }] }).success).toBe(false);
+    expect(tutorEnvelope.safeParse({ ...e, next: { from: 2 } }).success).toBe(false);
+    const read = { tool: 'get_outline', outline: [], returned: 0, total: 0, limited: false, next: null, provenance: { parser: 'search-1' } };
+    expect(tutorEnvelope.safeParse(read).success).toBe(false);
+    expect(tutorEnvelope.safeParse({ ...read, item: { id: ID, title: 'T', key: 'A' }, provenance: { revisionId: ID2, sha256: 'ab', parser: 'pdf-text-2' } }).success).toBe(true);
+    expect(tutorEnvelope.safeParse({ ...read, provenance: { revisionId: ID2, sha256: 'ab', parser: 'pdf-text-2' } }).success).toBe(false);
   });
 });
 

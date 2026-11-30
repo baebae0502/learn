@@ -33,12 +33,15 @@ export function scrubMaterial(text: string, nonce: string): string {
 /** What the opening marker says of a block: a page (1-based) with the paragraph's number, a passage of the question by its number, or the kind of text. */
 export type MaterialAttr =
   | { page: number; para?: number }
+  | { hit: number; page: number; para?: number }
+  | { hit: number; cue: true }
   | { passage: number; page?: number; region?: true }
   | { passage: number; transcript: true }
   | 'title' | 'outline' | 'selection' | 'transcript' | 'subtitle';
 
 function labelOf(attr: MaterialAttr): string {
   if (typeof attr === 'string') return attr;
+  if ('hit' in attr) return 'cue' in attr ? `hit=${attr.hit} cue` : `hit=${attr.hit} page=${attr.page}${attr.para === undefined ? '' : ` ¶${attr.para}`}`;
   if ('transcript' in attr) return `passage=${attr.passage} transcript`;
   if ('passage' in attr) return `passage=${attr.passage}${attr.region ? ' region' : ''}${attr.page === undefined ? '' : ` page=${attr.page}`}`;
   return `page=${attr.page}${attr.para === undefined ? '' : ` ¶${attr.para}`}`;

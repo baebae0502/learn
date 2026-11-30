@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
-import { FIXTURES, ROOT, extractFile, launch } from './helpers';
+import { FIXTURES, ROOT, extractFile, extractedDoc, importPaths, launch, paragraphs, textExtraction, textIdle } from './helpers';
 
 const pdf = (name: string) => path.join(FIXTURES, name);
 
@@ -162,6 +162,31 @@ test('the page texts of five fixture pages are the v1 texts', async ({}, testInf
       }
     }
     expect(compared).toBe(5);
+  } finally {
+    await app.close();
+  }
+});
+
+// T1b: the store keeps what the v2 extractor found (spec 7.4, 6.2).
+test('paragraphs.pdf imported and read: the store holds the paragraphs of each page, the page count and the outline total', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+  try {
+    const [item] = await importPaths(page, [pdf('paragraphs.pdf')]);
+    const r = await page.evaluate((id) => window.learn.library.detail({ itemId: id }), item!.id);
+    if (!r.ok) throw new Error(`library.detail failed: ${r.code}`);
+    const sha = r.data.file.sha256;
+    // Positive control: nothing is shown before the file has been read.
+    expect(await paragraphs(app, sha, 0)).toEqual([]);
+    expect(await extractedDoc(app, sha)).toBeNull();
+    await textExtraction(app, 'now');
+    await textIdle(app);
+    const counts: number[] = [];
+    for (const p of [0, 1, 2, 3]) counts.push((await paragraphs(app, sha, p)).length);
+    expect(counts).toEqual([5, 3, 2, 2]);
+    const first = await paragraphs(app, sha, 0);
+    expect(first.map((x) => x.index)).toEqual([0, 1, 2, 3, 4]);
+    for (const para of first) expect(para.text).toBe(para.text.trim());
+    expect(await extractedDoc(app, sha)).toEqual({ pageCount: 4, outlineTotal: 2, extractor: 'pdf-text-2' });
   } finally {
     await app.close();
   }

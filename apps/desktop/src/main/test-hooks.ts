@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import {
-  SUBTITLE_MIMES, TEXT_LIMITS, TUTOR_LIMITS, citeToken, newId, nowIso, type ImportQueueState, type JobProgress, type LibraryCheck, type ImportReport, type LearnEventMap, type StorageMode,
+  PDF_TEXT_EXTRACTOR_V1, SUBTITLE_MIMES, TEXT_LIMITS, TUTOR_LIMITS, citeToken, extractKey, newId, nowIso, type ImportQueueState, type JobProgress, type LibraryCheck, type ImportReport, type LearnEventMap, type StorageMode,
   type AgentId, type TagColorId,
 } from '@learn/domain';
 import {
@@ -554,6 +554,12 @@ export interface LearnTestHooks {
   /** How many pages of text are stored for an item's file, or for a file content. */
   pageTextCount(input: { itemId: string } | { sha256: string }): number;
   textJobs(): ReturnType<TextRepository['jobs']>;
+  /** The page's paragraphs with their text; none until the file's v2 job is done. */
+  paragraphs(input: { sha256: string; pageIndex: number }): Array<{ index: number; from: number; to: number; text: string }>;
+  /** What the extractor found for a file; null before a v2 run opened it. */
+  extractedDoc(sha256: string): { pageCount: number; outlineTotal: number; extractor: string } | null;
+  /** A library as v1 left it: this file's v2 job becomes a v1 job, its paragraphs and extracted_docs row go, and a new v2 job is queued as the startup's backfill would. */
+  textAsV1(sha256: string): void;
   /** Holds the write of the next batch once a job has written `afterPages` pages or more; null lets go and forgets. */
   textHold(input: { afterPages: number | null }): void;
   textHeld(): boolean;
@@ -787,6 +793,28 @@ export function installTestHooks(deps: {
       return textRepo().pageCount(sha256);
     },
     textJobs: () => textRepo().jobs(),
+    paragraphs({ sha256, pageIndex }) {
+      const text = textRepo().pages(sha256, pageIndex, pageIndex)[0]?.text ?? '';
+      return textRepo().paragraphs(sha256, pageIndex).map((p) => ({ index: p.index, from: p.from, to: p.to, text: text.slice(p.from, p.to) }));
+    },
+    extractedDoc(sha256) {
+      if (!deps.seedFiles) throw new Error('extractedDoc: no library');
+      const r = deps.seedFiles().db.prepare('SELECT page_count, outline_total, extractor FROM extracted_docs WHERE sha256 = ?').get(sha256) as
+        | { page_count: number; outline_total: number; extractor: string }
+        | undefined;
+      return r ? { pageCount: r.page_count, outlineTotal: r.outline_total, extractor: r.extractor } : null;
+    },
+    textAsV1(sha256) {
+      if (!deps.seedFiles) throw new Error('textAsV1: no library');
+      const { db } = deps.seedFiles();
+      db.transaction(() => {
+        db.prepare('UPDATE jobs SET dedupe_key = ? WHERE dedupe_key = ?').run(extractKey(sha256, PDF_TEXT_EXTRACTOR_V1), extractKey(sha256));
+        db.prepare('DELETE FROM extracted_chunks WHERE sha256 = ?').run(sha256);
+        db.prepare('DELETE FROM extracted_docs WHERE sha256 = ?').run(sha256);
+      })();
+      // The startup's backfill, run now: the file gets the v2 job the next textExtraction('now') takes.
+      textRepo().backfill(nowIso());
+    },
     textHold: ({ afterPages }) => textScheduler().hold(afterPages),
     textHeld: () => textScheduler().held(),
     textStats: () => textScheduler().stats(),

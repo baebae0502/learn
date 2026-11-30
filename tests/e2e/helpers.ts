@@ -1952,6 +1952,9 @@ type WithTextSchedulerHooks = {
     textIdle(): Promise<void>;
     pageTextCount(input: { itemId: string } | { sha256: string }): number;
     textJobs(): TextJobRow[];
+    paragraphs(input: { sha256: string; pageIndex: number }): Array<{ index: number; from: number; to: number; text: string }>;
+    extractedDoc(sha256: string): { pageCount: number; outlineTotal: number; extractor: string } | null;
+    textAsV1(sha256: string): void;
     textHold(input: { afterPages: number | null }): void;
     textHeld(): boolean;
     textStats(): { batchMs: number[]; pagesWritten: number; activeMs: number };
@@ -2017,6 +2020,14 @@ async function textReport(app: ElectronApplication): Promise<string> {
 export const textState = (app: ElectronApplication): Promise<TextStateSnapshot> => app.evaluate(() => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.textState());
 export const pageTextCount = (app: ElectronApplication, input: { itemId: string } | { sha256: string }) => app.evaluate((_e, arg) => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.pageTextCount(arg), input);
 export const textJobs = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.textJobs());
+/** The page's paragraphs with their text; none until the file's v2 job is done. */
+export const paragraphs = (app: ElectronApplication, sha256: string, pageIndex: number) =>
+  app.evaluate((_e, arg) => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.paragraphs(arg), { sha256, pageIndex });
+export const extractedDoc = (app: ElectronApplication, sha256: string) =>
+  app.evaluate((_e, arg) => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.extractedDoc(arg), sha256);
+/** A library as v1 left it: the file's text stays, its paragraphs and facts go, and a v2 job waits for the next textExtraction('now'). */
+export const textAsV1 = (app: ElectronApplication, sha256: string) =>
+  app.evaluate((_e, arg) => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.textAsV1(arg), sha256);
 export const textHold = (app: ElectronApplication, afterPages: number | null) => app.evaluate((_e, arg) => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.textHold({ afterPages: arg }), afterPages);
 export const textHeld = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.textHeld());
 export const textStats = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.textStats());

@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ERROR_COPY, IDLE_BACKUP_PROGRESS, IDLE_IMPORT_STATE, IDLE_RESTORE_PROGRESS, itemMetadataSchema, newId, nowIso, toLearnError, type ImportReport, type LibraryItem } from '@learn/domain';
-import { CollectionsRepository, ConversationsRepository, LibraryRepository, SubtitlesRepository, TagsRepository, migrate, openDatabase, readOrganizeSnapshot, type Db } from '@learn/db';
+import { CollectionsRepository, ConversationsRepository, LibraryRepository, SubtitlesRepository, TagsRepository, TextRepository, migrate, openDatabase, readOrganizeSnapshot, type Db } from '@learn/db';
 import { checkLibrary, ensureLayout, libraryLayout, managedRelativePath, refreshLinkedAvailability, type BackupHooks } from '@learn/library';
 import {
   createImportPause, fsyncProbe, installTestHooks, readFakeLog, seedAssets, seedItems, seedOrganize, seedSessions, stageCommitFailures,
@@ -409,6 +409,48 @@ describe('the body-text scheduler\'s state hook', () => {
     install(false);
     expect((globalThis as { __learnTest?: LearnTestHooks }).__learnTest!.textState()).toEqual({ scheduler: state, main: null });
     delete (globalThis as { __learnTest?: unknown }).__learnTest;
+  });
+});
+
+describe('the paragraph hooks (T1b Task 5)', () => {
+  const g = globalThis as { __learnTest?: LearnTestHooks };
+  afterEach(() => {
+    delete g.__learnTest;
+  });
+
+  it('paragraphs and extractedDoc read a v2 library, and textAsV1 turns a file back into what v1 left and queues its v2 job', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'learn-hooks-para-'));
+    const layout = libraryLayout(path.join(dir, 'Library'));
+    ensureLayout(layout);
+    const db = openDatabase(layout.dbFile);
+    migrate(db, { dbFile: layout.dbFile });
+    try {
+      const repo = new LibraryRepository(db);
+      const texts = new TextRepository(db);
+      installTestHooks({
+        importCommits: () => ({}) as never, repo: () => repo, organize: () => { throw new Error('not used'); }, broadcast: vi.fn(),
+        seedFiles: () => ({ db, repo, layout }),
+        text: { extractor: {} as never, assetsDir: '/assets', repo: () => texts },
+      });
+      const hooks = g.__learnTest!;
+      const { sha256 } = hooks.seedBodyText({ docs: 1, pages: 2, chars: 100, seed: 3, paragraphs: { perPage: 2 } });
+      const sha = sha256[0]!;
+      const got = hooks.paragraphs({ sha256: sha, pageIndex: 1 });
+      expect(got.map((p) => [p.index, p.from, p.to])).toEqual([[0, 0, 50], [1, 50, 100]]);
+      expect(got.map((p) => p.text).join('')).toBe(db.prepare('SELECT text FROM page_texts WHERE sha256 = ? AND page_index = 1').pluck().get(sha));
+      expect(hooks.extractedDoc(sha)).toEqual({ pageCount: 2, outlineTotal: 0, extractor: 'pdf-text-2' });
+
+      hooks.textAsV1(sha);
+      expect(hooks.paragraphs({ sha256: sha, pageIndex: 1 })).toEqual([]);
+      expect(hooks.extractedDoc(sha)).toBeNull();
+      expect(texts.pageCount(sha)).toBe(2); // the text is v1's and stays
+      expect(texts.stateOf(sha)).toEqual({ state: 'done', pages: 2, truncated: false });
+      expect(texts.paragraphsReady(sha)).toBe(false);
+      expect(texts.jobs().map((j) => j.state)).toEqual(['queued']);
+    } finally {
+      db.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

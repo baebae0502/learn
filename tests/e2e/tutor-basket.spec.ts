@@ -139,6 +139,8 @@ const nb = (s: string) => s.replace(/ /g, ' ').replace(/⁠/g, '');
 const SHOTS = process.env['LEARN_T13_SHOTS'];
 async function shot(page: Page, name: string): Promise<void> {
   if (SHOTS === undefined) return;
+  // The fake's answer is long: the log shows the question at its top, as a person who just sent it would scroll back to.
+  if (name.startsWith('bubble')) await page.getByTestId('tutor-log').evaluate((el) => void (el.scrollTop = 0));
   for (const theme of ['light', 'dark'] as const) {
     await page.evaluate((t) => window.learn.prefs.set({ theme: t }), theme);
     await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(theme === 'dark');
@@ -158,9 +160,10 @@ const composer = (page: Page) => page.getByTestId('tutor-input');
 
 /** paragraphs.pdf open at 1440 wide with its text read, the consent given and the fake agent chosen: the tutor on a new empty session. */
 async function atPdf(where: { outputPath(...p: string[]): string }, reopen = false): Promise<{ app: ElectronApplication; page: Page; itemId: string }> {
-  const s = await launch(where.outputPath('library'), where.outputPath('userdata'), { env: UNSET });
+  // colorScheme null: the page follows the app's theme, which the screens for the critique switch (Playwright otherwise pins light).
+  const s = await launch(where.outputPath('library'), where.outputPath('userdata'), { env: UNSET, colorScheme: null });
   await tutorFakeScript(s.app, 'answer');
-  await (await mainWindow(s.app)).evaluate((w) => w.setContentSize(1440, w.getContentSize()[1]!));
+  await (await mainWindow(s.app)).evaluate((w, shots) => w.setContentSize(1440, shots ? 900 : w.getContentSize()[1]!), SHOTS !== undefined);
   let itemId: string;
   if (reopen) {
     itemId = await s.page.evaluate(() => window.learn.library.list().then((r) => (r.ok ? r.data.find((i) => i.title === 'paragraphs')?.id ?? '' : '')));
@@ -520,11 +523,11 @@ test('a PDF page with two spans has two marks, each span\'s own', async ({}, tes
 });
 
 test('a video tab: the screen taken twice gives two chips, numbered, each with its thumbnail and its time', async ({}, testInfo) => {
-  const s = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'), { env: UNSET });
+  const s = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'), { env: UNSET, colorScheme: null });
   const { app, page } = s;
   try {
     await tutorFakeScript(app, 'answer');
-    await (await mainWindow(app)).evaluate((w) => w.setContentSize(1440, w.getContentSize()[1]!));
+    await (await mainWindow(app)).evaluate((w, shots) => w.setContentSize(1440, shots ? 900 : w.getContentSize()[1]!), SHOTS !== undefined);
     const [video] = await importPaths(page, [path.join(FIXTURES, 'lecture-60s.mp4')]);
     await openItem(page, 'lecture-60s');
     await videoReady(page);

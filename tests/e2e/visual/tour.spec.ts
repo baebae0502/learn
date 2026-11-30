@@ -2705,7 +2705,7 @@ test('T1a tutor: cites it did not read with the notice, the reground turn, an an
     await sendQuestion(page, '이 문장은 무슨 뜻인가요?');
     const answer = page.getByTestId('tutor-answer');
     await expect(answer).toHaveAttribute('data-status', 'complete');
-    await expect(answer.getByTestId('cite-chip')).toHaveText(['2쪽', '3쪽', '출처 없음', '출처 없음']);
+    await expect(answer.getByTestId('cite-chip')).toHaveText(['2쪽', '3쪽', '출처 없음', '출처 없음', '출처 없음']); // the fake's 'unverified' also cites a paragraph past the page's last (T1b Task 12)
     await expect(page.getByTestId('tutor-reground')).toBeVisible();
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     // The answer's first lines with its chips, then its end with the notice.

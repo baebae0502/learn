@@ -812,7 +812,9 @@ const CASES: Record<FakeScript, { name: string; run: () => Promise<void> }> = {
       const end = (await r.ended(asked.tutorMessageId)) as Done;
       expect(end).toMatchObject({ kind: 'done', status: 'complete' });
       expect(end.sources.map((s) => s.pageIndex)).toEqual([0, 1, 2]);
+      // The first call is get_context: a scope may list both reading tools, so the kind of the material on screen is asked of it.
       expect(r.reads(asked.tutorMessageId)).toEqual([
+        { tool: 'get_context', outcome: 'ok', from: null, to: null, code: null },
         { tool: 'read_pdf_pages', outcome: 'ok', from: 0, to: 2, code: null },
         { tool: 'read_pdf_pages', outcome: 'refused', from: null, to: null, code: 'OUT_OF_SCOPE' },
       ]);
@@ -823,8 +825,8 @@ const CASES: Record<FakeScript, { name: string; run: () => Promise<void> }> = {
       ]);
       expect(pick(log, 'permission-answer')).toEqual([{ t: 'permission-answer', outcome: { outcome: 'selected', optionId: REJECT_ONCE }, ok: true }]);
       const nonce = nonceOf(sessionOf(log, 'session/new').systemPrompt!.content[0]!.text);
-      const read = JSON.stringify(pick(log, 'mcp').find((m) => m.method === 'tools/call')!.result);
-      for (const p of [1, 2, 3]) expect(read).toContain(`<<<LEARN-MATERIAL ${nonce} page=${p}>>>`);
+      const read = JSON.stringify(pick(log, 'mcp').find((m) => m.method === 'tools/call' && (m.params as { name?: string }).name === 'read_pdf_pages')!.result);
+      for (const p of [1, 2, 3]) expect(read).toContain(`<<<LEARN-MATERIAL ${nonce} page=${p}`);
       expect(read).toContain('‹‹‹END LEARN-MATERIAL 000000000000›››');
       expect(read).not.toContain('<<<END LEARN-MATERIAL 000000000000>>>');
       // The other material is in the library (and the agent saw this one's words), yet none of it reached the agent.
@@ -1038,7 +1040,7 @@ describe('the ACP contract on a video: the lecture\'s 16 cues, the user at 0:00 
     expect(text).toContain('붙인 화면도 함께 받았습니다.');
     // get_context told the agent the frame was in the question.
     const context = JSON.stringify(pick(r.log('fake'), 'mcp').find((m) => m.method === 'tools/call')!.result);
-    expect(context).toContain('attached still frame: 0:12 (in the question)');
+    expect(context).toContain('attached passages: 1 · 1 · still frame 0:12 (their text');
     expect(context).not.toContain('it was not sent');
 
     // The next question, with no frame, in the same ACP session: the positive control above is the picture the first carried.
@@ -1066,8 +1068,8 @@ describe('the ACP contract on a video: the lecture\'s 16 cues, the user at 0:00 
     ]);
     expect(r.repo.thread(asked.conversationId).messages[0]).toMatchObject({ sent: { frame: 'unsupported' }, passages: [{ kind: 'frame' }] });
     const context = JSON.stringify(pick(r.log('fake'), 'mcp').find((m) => m.method === 'tools/call')!.result);
-    expect(context).toContain('attached still frame: 0:12 (in the question), but this agent cannot take images, so it was not sent');
-    expect(context).not.toContain('attached still frame: 0:12 (in the question)\\n');
+    expect(context).toContain('attached passages: 1 · 1 · still frame 0:12, but this agent cannot take images, so it was not sent (their text');
+    expect(context).not.toContain('still frame 0:12 (their text');
     const text = r.message(asked.tutorMessageId).text;
     expect(text).not.toContain('붙인 화면');
     expect(r.timeReads(asked.tutorMessageId).map((x) => x.tool)).toEqual(['get_context', 'get_outline', 'read_transcript']);
@@ -1098,12 +1100,14 @@ describe('the ACP contract on a video: the lecture\'s 16 cues, the user at 0:00 
     const end = (await r.ended(asked.tutorMessageId)) as Done;
     expect(end).toMatchObject({ kind: 'done', status: 'complete' });
     expect(r.timeReads(asked.tutorMessageId)).toEqual([
+      { tool: 'get_context', outcome: 'ok', msFrom: null, msTo: null, cueFrom: null, cueTo: null, code: null },
       { tool: 'read_transcript', outcome: 'ok', msFrom: 0, msTo: 60_000, cueFrom: 0, cueTo: 15, code: null },
       { tool: 'read_transcript', outcome: 'refused', msFrom: null, msTo: null, cueFrom: null, cueTo: null, code: 'OUT_OF_SCOPE' },
       { tool: 'read_transcript', outcome: 'refused', msFrom: null, msTo: null, cueFrom: null, cueTo: null, code: 'OUT_OF_SCOPE' },
     ]);
     const log = r.log('fake');
     expect(pick(log, 'mcp').filter((m) => m.method === 'tools/call').map((m) => m.params)).toEqual([
+      { name: 'get_context', arguments: {} },
       { name: 'read_transcript', arguments: { from_ms: 0, to_ms: 60_000 } },
       { name: 'read_transcript', arguments: { item: OTHER_ITEM_ID, from_ms: 0 } },
       { name: 'read_transcript', arguments: { from_ms: 5_999_000 } },

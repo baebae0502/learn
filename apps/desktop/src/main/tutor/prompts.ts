@@ -25,8 +25,11 @@ const timeLines = (nonce: string, media: TimeMedia): string[] => [
 export const INSTRUCTIONS = (nonce: string, material?: PromptMaterial): string =>
   material?.kind === 'time' ? timeLines(nonce, material.media).join('\n') : pdfLines(nonce).join('\n');
 
-export const promptMaterialOf = (scope: Pick<AcpScope, 'material'>): PromptMaterial =>
-  scope.material.kind === 'pdf' ? { kind: 'pdf' } : { kind: 'time', media: scope.material.media };
+/** The instructions follow the material on screen until the prompt tells of several (the scope's own kinds are what the tools list). */
+export const promptMaterialOf = (scope: Pick<AcpScope, 'materials' | 'onScreen'>): PromptMaterial => {
+  const m = scope.materials.get(scope.onScreen)!.material;
+  return m.kind === 'pdf' ? { kind: 'pdf' } : { kind: 'time', media: m.media };
+};
 
 const pdfLines = (nonce: string): string[] => [
   'You are the study tutor inside Learn, a reading app. The user is reading one document.',

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { agentIdSchema, type AgentId } from './agents';
 import { pdfPageAnchor, pdfRegionAnchor, pdfSpanAnchor, type PdfPageAnchor } from './anchors';
-import { PDF_TEXT_EXTRACTOR } from './body-search';
+import { PARAGRAPH_LIMITS, PDF_TEXT_EXTRACTOR, PDF_TEXT_EXTRACTOR_V1 } from './body-search';
 import type { UnverifiedCite } from './citations';
 import type { ErrorCode } from './errors';
 import type { ItemType } from './library';
@@ -10,7 +10,7 @@ import { SUBTITLE_PARSER } from './subtitles';
 /** A day or more is not a recording's time. */
 export const DAY_MS = 86_400_000;
 
-export const TUTOR_TOOLS = ['get_context', 'get_outline', 'read_pdf_pages', 'read_transcript'] as const;
+export const TUTOR_TOOLS = ['get_context', 'get_outline', 'read_pdf_pages', 'read_transcript', 'search_materials'] as const;
 export type TutorTool = (typeof TUTOR_TOOLS)[number];
 export const TOOL_OUTCOMES = ['ok', 'limited', 'duplicate', 'refused', 'failed', 'pending'] as const;
 export type ToolOutcome = (typeof TOOL_OUTCOMES)[number];
@@ -120,12 +120,12 @@ export type TutorTurnEvent = { conversationId: string; messageId: string } & (
 export type TutorAskAnswer = { conversationId: string; userMessageId: string; tutorMessageId: string } | { busyWith: { conversationId: string; messageId: string } };
 export interface SessionsChanged { reason: 'created' | 'updated' | 'renamed' | 'deleted' | 'restored' | 'materials'; itemIds: string[]; conversationIds: string[] }
 
-/** What get_context says of a PDF: no `kind`, so the PDF envelope is as it was. */
-export interface PdfContext { pageCount: number; readerPage: number; selection: { page: number; text: string } | null; materials: 1 }
-/** What get_context says of a recording: how long it is, where the reader is, the track and the line showing, and whether a frame came with the question. */
+/** What get_context says of a document: the numbers it can tell, and whether its outline is known yet (a document off screen may not be read yet). */
+export interface PdfContext { key: MaterialKey; kind: 'pdf'; pageCount: number; readerPage: number | null; outline: 'known' | 'unknown' }
+/** What get_context says of a recording: the numbers may be unknown for a material off screen; what is attached is in the passages. */
 export interface TimeContext {
-  kind: 'time'; media: TimeMedia; durationMs: number; readerMs: number; track: { language: string | null; cues: number } | null;
-  current: string | null; frame: { atMs: number } | null; materials: 1;
+  key: MaterialKey; kind: 'time'; media: TimeMedia; durationMs: number | null; readerMs: number | null;
+  track: { language: string | null; cues: number } | null; current: string | null;
 }
 /** A cue a transcript read returned, with the time cite the tutor may write for it. */
 export interface TranscriptCue { anchor: { kind: TimeMedia; revisionId: string; startMs: number; endMs: number }; label: string; cite: string; duplicate: boolean }
@@ -133,27 +133,30 @@ export interface TranscriptCue { anchor: { kind: TimeMedia; revisionId: string; 
 /** What a tool returns (sent, so strict): read_pdf_pages' pages, get_context's context, get_outline's outline or read_transcript's cues. */
 export type TutorEnvelope = {
   tool: TutorTool;
-  item: { id: string; title: string };
-  pages?: Array<{ anchor: PdfPageAnchor; label: string; cite: string; text: string | null; duplicate: boolean; truncated: boolean }>;
-  context?: PdfContext | TimeContext;
+  item: { id: string; title: string; key: MaterialKey };
+  /** paragraphs: how many paragraph blocks the page came as (null: the page came whole). */
+  pages?: Array<{ anchor: PdfPageAnchor; label: string; cite: string; text: string | null; duplicate: boolean; truncated: boolean; paragraphs: number | null }>;
+  context?: { onScreen: MaterialKey; materials: Array<PdfContext | TimeContext>; passages: Array<{ n: number; key: MaterialKey; label: string }> };
   outline?: Array<{ title: string; depth: number; page: number | null; cite: string | null }>;
   transcript?: { text: string | null; cues: TranscriptCue[] };
   returned: number;
   total: number;
   limited: boolean;
   next: { from: number } | { from_ms: number } | null;
-  provenance: { revisionId: string; sha256: string; parser: typeof PDF_TEXT_EXTRACTOR | typeof SUBTITLE_PARSER };
+  provenance: { revisionId: string; sha256: string; parser: typeof PDF_TEXT_EXTRACTOR_V1 | typeof PDF_TEXT_EXTRACTOR | typeof SUBTITLE_PARSER };
 };
-const pdfContext = z.object({
-  pageCount: z.number().int(), readerPage: z.number().int(),
-  selection: z.object({ page: z.number().int(), text: z.string() }).strict().nullable(),
-  materials: z.literal(1),
-}).strict();
 const timeMedia = z.enum(['video', 'audio']);
+const pdfContext = z.object({
+  key: materialKeySchema, kind: z.literal('pdf'), pageCount: z.number().int().min(1).max(1_000_000), readerPage: z.number().int().min(1).nullable(), outline: z.enum(['known', 'unknown']),
+}).strict();
 const timeContext = z.object({
-  kind: z.literal('time'), media: timeMedia, durationMs: z.number().int().min(0).max(DAY_MS), readerMs: z.number().int().min(0).max(DAY_MS),
-  track: z.object({ language: z.string().nullable(), cues: z.number().int() }).strict().nullable(),
-  current: z.string().nullable(), frame: z.object({ atMs: z.number().int() }).strict().nullable(), materials: z.literal(1),
+  key: materialKeySchema, kind: z.literal('time'), media: timeMedia, durationMs: z.number().int().min(0).max(DAY_MS).nullable(), readerMs: z.number().int().min(0).max(DAY_MS).nullable(),
+  track: z.object({ language: z.string().nullable(), cues: z.number().int() }).strict().nullable(), current: z.string().nullable(),
+}).strict();
+const envelopeContext = z.object({
+  onScreen: materialKeySchema,
+  materials: z.array(z.union([pdfContext, timeContext])).min(1).max(TUTOR_LIMITS.materialsPerSession),
+  passages: z.array(z.object({ n: z.number().int().min(1), key: materialKeySchema, label: z.string() }).strict()).max(TUTOR_LIMITS.passagesPerQuestion),
 }).strict();
 const transcriptCue = z.object({
   anchor: z.object({ kind: timeMedia, revisionId: z.string(), startMs: z.number().int(), endMs: z.number().int() }).strict(),
@@ -161,22 +164,24 @@ const transcriptCue = z.object({
 }).strict();
 export const tutorEnvelope: z.ZodType<TutorEnvelope> = z.object({
   tool: z.enum(TUTOR_TOOLS),
-  item: z.object({ id: z.string(), title: z.string() }).strict(),
+  item: z.object({ id: z.string(), title: z.string(), key: materialKeySchema }).strict(),
   pages: z.array(z.object({
     anchor: pdfPageAnchor, label: z.string(), cite: z.string(), text: z.string().nullable(), duplicate: z.boolean(), truncated: z.boolean(),
+    paragraphs: z.number().int().min(1).max(PARAGRAPH_LIMITS.perPage).nullable(),
   }).strict()).optional(),
-  context: z.union([pdfContext, timeContext]).optional(),
+  context: envelopeContext.optional(),
   outline: z.array(z.object({ title: z.string(), depth: z.number().int(), page: z.number().int().nullable(), cite: z.string().nullable() }).strict()).optional(),
   transcript: z.object({ text: z.string().nullable(), cues: z.array(transcriptCue) }).strict().optional(),
   returned: z.number().int(),
   total: z.number().int(),
   limited: z.boolean(),
   next: z.union([z.object({ from: z.number().int() }).strict(), z.object({ from_ms: z.number().int() }).strict()]).nullable(),
-  provenance: z.object({ revisionId: z.string(), sha256: z.string(), parser: z.enum([PDF_TEXT_EXTRACTOR, SUBTITLE_PARSER]) }).strict(),
+  provenance: z.object({ revisionId: z.string(), sha256: z.string(), parser: z.enum([PDF_TEXT_EXTRACTOR_V1, PDF_TEXT_EXTRACTOR, SUBTITLE_PARSER]) }).strict(),
 }).strict().refine(
   (e) => {
     const given = (['pages', 'context', 'outline', 'transcript'] as const).filter((k) => e[k] !== undefined);
-    const parts: Record<string, string> = { read_pdf_pages: 'pages', get_context: 'context', read_transcript: 'transcript' };
+    // search_materials has no part yet: its envelope is refused until it has one.
+    const parts: Record<string, string> = { read_pdf_pages: 'pages', get_context: 'context', read_transcript: 'transcript', search_materials: 'hits' };
     const want = parts[e.tool] ?? 'outline';
     return given.length === 1 && given[0] === want;
   },

@@ -6,7 +6,7 @@ import type { LearnApi } from '../src/ipc';
 import { Channels } from '../src/ipc-channels';
 import type { Result } from '../src/result';
 import {
-  IMAGE_LIMITS, MATERIAL_KEYS, TUTOR_LIMITS, materialKeySchema, nextMaterialKey, passageInputSchema, passageQuestionSchema, sessionsAddMaterialInput, sessionsRemoveMaterialInput, sessionsSearchInput, frameInputSchema, isTimeSnapshot, sentScopeSchema, sessionsImageInput, sessionsRenameInput, timeSnapshotSchema, tutorAgentsInput, tutorAskInput, tutorEnvelope, tutorViewInput, tutorRetryInput, DEFAULT_TUTOR_PREFS, tutorPrefsSchema,
+  IMAGE_LIMITS, MATERIAL_KEYS, TUTOR_LIMITS, materialKeySchema, nextMaterialKey, passageInputSchema, passageQuestionSchema, sessionsAddMaterialInput, sessionsRemoveMaterialInput, sessionsSearchInput, frameInputSchema, isTimeSnapshot, sentScopeSchema, sessionsImageInput, sessionsRenameInput, timeSnapshotSchema, tutorAgentsInput, tutorAskInput, tutorEnvelope, TUTOR_TOOLS, tutorViewInput, tutorRetryInput, DEFAULT_TUTOR_PREFS, tutorPrefsSchema,
   type RecentSessions, type SessionIdInput, type SessionsChanged, type SessionSummary, type SessionThread, type TutorAskAnswer, type TutorAskInput, type TutorTurnEvent,
   type TutorViewInput,
 } from '../src/tutor';
@@ -104,7 +104,7 @@ describe('the other inputs', () => {
 
 describe('tutorEnvelope', () => {
   const env = {
-    tool: 'get_outline', item: { id: ID, title: 'T' }, outline: [{ title: 'a', depth: 0, page: 1, cite: '[[p1]]' }],
+    tool: 'get_outline', item: { id: ID, title: 'T', key: 'A' }, outline: [{ title: 'a', depth: 0, page: 1, cite: '[[p1]]' }],
     returned: 1, total: 1, limited: false, next: null, provenance: { revisionId: ID2, sha256: 'ab', parser: 'pdf-text-2' },
   };
   it('takes its shape and refuses unknown fields', () => {
@@ -113,7 +113,7 @@ describe('tutorEnvelope', () => {
     expect(tutorEnvelope.safeParse({ ...env, provenance: { ...env.provenance, extra: 1 } }).success).toBe(false);
   });
   it('holds exactly the part its tool returns', () => {
-    const page = { anchor: { kind: 'pdf', revisionId: ID2, precision: 'page', pageIndex: 0 }, label: 'p1', cite: '[[p1]]', text: 'x', duplicate: false, truncated: false };
+    const page = { anchor: { kind: 'pdf', revisionId: ID2, precision: 'page', pageIndex: 0 }, label: 'p1', cite: '[[p1]]', text: 'x', duplicate: false, truncated: false, paragraphs: null };
     const { outline: _o, ...base } = env;
     expect(tutorEnvelope.safeParse({ ...base, tool: 'read_pdf_pages', pages: [page] }).success).toBe(true);
     expect(tutorEnvelope.safeParse({ ...env, pages: [page] }).success).toBe(false);
@@ -156,31 +156,48 @@ describe('the time shapes', () => {
     expect(sentScopeSchema.safeParse({ ...base, frame: 'unsupported' }).success).toBe(true);
     expect(sentScopeSchema.safeParse({ ...base, frame: 'x' }).success).toBe(false);
   });
-  it('the envelope takes a time context with get_context and a transcript only with its own tool', () => {
-    const time = { kind: 'time', media: 'video', durationMs: 3_130_000, readerMs: 1_100_000, track: { language: 'ko', cues: 120 }, current: null, frame: null, materials: 1 };
+  it('the envelope takes a context of several materials with get_context and a transcript only with its own tool', () => {
+    const time = { key: 'B', kind: 'time', media: 'video', durationMs: 3_130_000, readerMs: 1_100_000, track: { language: 'ko', cues: 120 }, current: null };
+    const pdf = { key: 'A', kind: 'pdf', pageCount: 10, readerPage: 2, outline: 'known' };
+    const context = { onScreen: 'B', materials: [pdf, time], passages: [{ n: 1, key: 'A', label: 'page 2' }] };
     const env = {
-      tool: 'get_context', item: { id: ID, title: 'T' }, context: time, returned: 1, total: 1, limited: false, next: null,
+      tool: 'get_context', item: { id: ID, title: 'T', key: 'B' }, context, returned: 1, total: 1, limited: false, next: null,
       provenance: { revisionId: ID2, sha256: 'ab', parser: 'subtitle-1' },
     };
     const r = tutorEnvelope.safeParse(env);
     expect(r.error?.issues).toBeUndefined();
-    expect(tutorEnvelope.safeParse({ ...env, context: { ...time, extra: 1 } }).success).toBe(false);
-    expect(tutorEnvelope.safeParse({ ...env, context: { ...time, durationMs: 86_400_001 } }).success).toBe(false);
-    expect(tutorEnvelope.safeParse({ ...env, context: { ...time, readerMs: -1 } }).success).toBe(false);
-    expect(tutorEnvelope.safeParse({ ...env, context: { ...time, readerMs: 86_400_001 } }).success).toBe(false);
-    expect(tutorEnvelope.safeParse({ ...env, context: { ...time, durationMs: 86_400_000, readerMs: 0 } }).success).toBe(true);
+    const withTime = (t: object) => ({ ...env, context: { ...context, materials: [pdf, { ...time, ...t }] } });
+    expect(tutorEnvelope.safeParse(withTime({ extra: 1 })).success).toBe(false);
+    expect(tutorEnvelope.safeParse(withTime({ durationMs: 86_400_001 })).success).toBe(false);
+    expect(tutorEnvelope.safeParse(withTime({ readerMs: -1 })).success).toBe(false);
+    expect(tutorEnvelope.safeParse(withTime({ readerMs: 86_400_001 })).success).toBe(false);
+    expect(tutorEnvelope.safeParse(withTime({ durationMs: 86_400_000, readerMs: 0 })).success).toBe(true);
+    // A material off screen may have no numbers yet.
+    expect(tutorEnvelope.safeParse(withTime({ durationMs: null, readerMs: null })).success).toBe(true);
+    expect(tutorEnvelope.safeParse({ ...env, context: { ...context, materials: [{ ...pdf, readerPage: null, outline: 'unknown' }] } }).success).toBe(true);
+    expect(tutorEnvelope.safeParse({ ...env, context: { ...context, onScreen: 'a' } }).success).toBe(false);
+    expect(tutorEnvelope.safeParse({ ...env, context: { ...context, passages: [{ n: 1, key: 'A', label: 'x', extra: 1 }] } }).success).toBe(false);
+    expect(tutorEnvelope.safeParse({ ...env, item: { id: ID, title: 'T' } }).success).toBe(false);
     expect(tutorEnvelope.safeParse({ ...env, next: { from_ms: 600_000 } }).success).toBe(true);
     expect(tutorEnvelope.safeParse({ ...env, next: { from: 2 } }).success).toBe(true);
     expect(tutorEnvelope.safeParse({ ...env, next: { from_ms: 1, from: 2 } }).success).toBe(false);
     const { context: _c, ...base } = env;
     expect(tutorEnvelope.safeParse({ ...base, tool: 'read_pdf_pages', transcript: { text: 'x', cues: [] } }).success).toBe(false);
   });
-  it('a PDF envelope parses as it did', () => {
-    const pdf = {
-      tool: 'get_context', item: { id: ID, title: 'T' }, context: { pageCount: 10, readerPage: 2, selection: null, materials: 1 },
-      returned: 1, total: 1, limited: false, next: null, provenance: { revisionId: ID2, sha256: 'ab', parser: 'pdf-text-2' },
-    };
-    expect(tutorEnvelope.safeParse(pdf).success).toBe(true);
+  it('the parser says which extractor cut the text, and a page says how many paragraph blocks it came as', () => {
+    const page = { anchor: { kind: 'pdf', revisionId: ID2, precision: 'page', pageIndex: 0 }, label: 'p1', cite: '[[p1]]', text: 'x', duplicate: false, truncated: false };
+    const read = { tool: 'read_pdf_pages', item: { id: ID, title: 'T', key: 'A' }, returned: 1, total: 1, limited: false, next: null, provenance: { revisionId: ID2, sha256: 'ab', parser: 'pdf-text-1' } };
+    expect(tutorEnvelope.safeParse({ ...read, pages: [{ ...page, paragraphs: null }] }).success).toBe(true);
+    expect(tutorEnvelope.safeParse({ ...read, provenance: { ...read.provenance, parser: 'pdf-text-2' }, pages: [{ ...page, paragraphs: 400 }] }).success).toBe(true);
+    expect(tutorEnvelope.safeParse({ ...read, pages: [{ ...page, paragraphs: 401 }] }).success).toBe(false);
+    expect(tutorEnvelope.safeParse({ ...read, pages: [{ ...page, paragraphs: 0 }] }).success).toBe(false);
+    expect(tutorEnvelope.safeParse({ ...read, pages: [page] }).success).toBe(false);
+    expect(tutorEnvelope.safeParse({ ...read, provenance: { ...read.provenance, parser: 'pdf-text-3' }, pages: [{ ...page, paragraphs: null }] }).success).toBe(false);
+  });
+  it('search_materials is a Learn tool, with no envelope until Task 9 gives it a part', () => {
+    expect(TUTOR_TOOLS).toEqual(['get_context', 'get_outline', 'read_pdf_pages', 'read_transcript', 'search_materials']);
+    const e = { tool: 'search_materials', item: { id: ID, title: 'T', key: 'A' }, outline: [], returned: 0, total: 0, limited: false, next: null, provenance: { revisionId: ID2, sha256: 'ab', parser: 'pdf-text-2' } };
+    expect(tutorEnvelope.safeParse(e).success).toBe(false);
   });
 });
 

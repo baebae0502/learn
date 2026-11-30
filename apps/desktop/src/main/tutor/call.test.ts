@@ -4,6 +4,7 @@ import { extractKey, newId, nowIso, type TutorTurnEvent } from '@learn/domain';
 import { freshDb, seedItem } from '../../../../../packages/db/test/fixtures';
 import { createTutorCall } from './call';
 import { createScopeRegistry, type AcpScope } from './scope';
+import { initOf, pdfInit, timeInit } from './scope-kit';
 import type { ToolDeps } from './tools';
 
 /*
@@ -12,6 +13,7 @@ import type { ToolDeps } from './tools';
  * produce must pass the repository's own schema (the two shapes must not drift).
  */
 
+const newTurn = (tutorMessageId: string): NonNullable<AcpScope['activeTurn']> => ({ tutorMessageId, passages: [], pagesReturned: 0, cuesReturned: 0, searches: 0 });
 const PAGES = 6;
 let db: Db;
 let repo: ConversationsRepository;
@@ -51,12 +53,12 @@ beforeEach(() => {
   });
   tutorMessageId = b.tutorMessageId;
   conversationId = b.conversationId;
-  scope = createScopeRegistry().open({
+  scope = createScopeRegistry().open(initOf([pdfInit('A', {
     // The reader counts more pages than the index holds (a text cut short): a page past the index is in scope.
-    conversationId, itemId: item.itemId, revisionId: item.revisionId, sha256: item.asset.sha256, title: 'Cells',
-    material: { kind: 'pdf', pageCount: PAGES + 4, outline: { entries: [{ title: 'One', depth: 0, pageIndex: 0 }], complete: true, total: 1 }, readerPage: 0 }, bindMcpSession: true,
-  });
-  scope.activeTurn = { tutorMessageId, selection: null, pagesReturned: 0, cuesReturned: 0, frame: null };
+    itemId: item.itemId, revisionId: item.revisionId, sha256: item.asset.sha256, title: 'Cells',
+    pageCount: PAGES + 4, outline: { entries: [{ title: 'One', depth: 0, pageIndex: 0 }], complete: true, total: 1 }, readerPage: 0,
+  })], { conversationId }));
+  scope.activeTurn = newTurn(tutorMessageId);
   events = [];
   deps = { text: new TextRepository(db), cues: new SubtitlesRepository(db), prioritize: vi.fn(), delay: (ms) => new Promise((r) => setTimeout(r, ms)), now: () => Date.now() };
   vi.spyOn(console, 'info').mockImplementation(() => {});
@@ -102,11 +104,11 @@ describe('tutorCall', () => {
       conversationId: null, itemId: video.itemId, revisionId: video.revisionId, agent: 'fake', openedAt: { kind: 'time', ms: 0 },
       user: { kind: 'question', text: '질문', sent: { selection: 0, replayedTurns: 0, preamble: true }, passages: [] }, now: nowIso(),
     } as never);
-    const s = createScopeRegistry().open({
-      conversationId: b.conversationId, itemId: video.itemId, revisionId: video.revisionId, sha256: video.asset.sha256, title: 'Lecture',
-      material: { kind: 'time', media: 'video', durationMs: 3_130_000, readerMs: 0, track: { assetId: asset.id, sha256: sha, language: 'ko', cues: cues.length } }, bindMcpSession: true,
-    });
-    s.activeTurn = { tutorMessageId: b.tutorMessageId, selection: null, pagesReturned: 0, cuesReturned: 0, frame: null };
+    const s = createScopeRegistry().open(initOf([timeInit('A', {
+      itemId: video.itemId, revisionId: video.revisionId, sha256: video.asset.sha256, title: 'Lecture',
+      media: 'video', durationMs: 3_130_000, readerMs: 0, track: { assetId: asset.id, sha256: sha, language: 'ko', cues: cues.length },
+    })], { conversationId: b.conversationId }));
+    s.activeTurn = newTurn(b.tutorMessageId);
     const run = call();
     await run(s, 'read_transcript', { from_ms: 1_080_000, to_ms: 3_000_000 }); // limited
     await run(s, 'read_transcript', { from_ms: 1_080_000, to_ms: 1_200_000 }); // duplicate
@@ -130,7 +132,7 @@ describe('tutorCall', () => {
     const r = await call()(scope, 'read_pdf_pages', { from: 2, to: 3 });
     expect(r.isError).toBe(false);
     expect(events).toEqual([
-      { conversationId, messageId: tutorMessageId, kind: 'tool', running: true, chip: { tool: 'read_pdf_pages', outcome: 'ok', pageFrom: 1, pageTo: 2, msFrom: null, msTo: null, withSelection: false, errorCode: null, key: null, query: null, places: null } },
+      { conversationId, messageId: tutorMessageId, kind: 'tool', running: true, chip: { tool: 'read_pdf_pages', outcome: 'ok', pageFrom: 1, pageTo: 2, msFrom: null, msTo: null, withSelection: false, errorCode: null, key: 'A', query: null, places: null } },
       { conversationId, messageId: tutorMessageId, kind: 'tool', running: false, chip: { tool: 'read_pdf_pages', outcome: 'ok', pageFrom: 1, pageTo: 2, msFrom: null, msTo: null, withSelection: false, errorCode: null, key: 'A', query: null, places: null } },
     ]);
     // The refused call has its chip too: the user sees the agent asked.
@@ -146,16 +148,13 @@ describe('tutorCall', () => {
       conversationId: null, itemId: pending.itemId, revisionId: pending.revisionId, agent: 'fake', openedAt: { kind: 'page', pageIndex: 0 },
       user: { kind: 'question', text: '기다리는 질문', sent: { selection: 0, replayedTurns: 0, preamble: true }, passages: [] }, now: nowIso(),
     });
-    const s = createScopeRegistry().open({
-      conversationId: b.conversationId, itemId: pending.itemId, revisionId: pending.revisionId, sha256: pending.asset.sha256, title: 'Pending',
-      material: { kind: 'pdf', pageCount: 3, outline: { entries: [], complete: true, total: 0 }, readerPage: 0 }, bindMcpSession: true,
-    });
-    s.activeTurn = { tutorMessageId: b.tutorMessageId, selection: null, pagesReturned: 0, cuesReturned: 0, frame: null };
+    const s = createScopeRegistry().open(initOf([pdfInit('A', { itemId: pending.itemId, revisionId: pending.revisionId, sha256: pending.asset.sha256, title: 'Pending', pageCount: 3 })], { conversationId: b.conversationId }));
+    s.activeTurn = newTurn(b.tutorMessageId);
     let waits = 0;
     deps.delay = async () => {
       waits += 1;
       // The next question begins while this read waits for the text.
-      s.activeTurn = { tutorMessageId: tutorMessageId, selection: null, pagesReturned: 0, cuesReturned: 0, frame: null };
+      s.activeTurn = newTurn(tutorMessageId);
     };
     const r = await call()(s, 'read_pdf_pages', { from: 1 });
     expect(waits).toBe(1);

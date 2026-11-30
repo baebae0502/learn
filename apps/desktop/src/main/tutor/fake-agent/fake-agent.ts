@@ -127,6 +127,8 @@ const rpcCodeOf = (e: unknown): number => (isJson(e) && typeof e.rpcCode === 'nu
 
 /** The material's text inside Learn's marker lines. */
 const inner = (wrapped: string): string => wrapped.split('\n').slice(1, -1).join('\n');
+/** The text of a page that came as several blocks (one for each paragraph): every line that is not a marker. Material cannot write a marker line (Learn turns its brackets away). */
+const blocksText = (wrapped: string): string => wrapped.split('\n').filter((l) => !l.startsWith('<<<LEARN-MATERIAL ') && !l.startsWith('<<<END LEARN-MATERIAL ')).join('\n');
 
 /** The first sentence of the first line, at most 80 characters (cut at a space). */
 function firstSentence(text: string): string {
@@ -139,13 +141,21 @@ function firstSentence(text: string): string {
   return space > 20 ? cut.slice(0, space) : cut;
 }
 
-function contextOf(r: ToolResult): { pageCount: number; readerPage: number; selectionPage: number | null } {
+/** The entry of get_context's context for the material on screen: its kind and the numbers the reader gave. */
+function onScreenOf(r: ToolResult): Json {
   const c = asJson(r.structured?.context);
-  const selection = asJson(c.selection);
+  const materials = Array.isArray(c.materials) ? c.materials.map(asJson) : [];
+  return materials.find((m) => m.key === c.onScreen) ?? materials[0] ?? {};
+}
+
+/** The page of the first passage the question carries (the line of passages names it as `page N`), and the page count and reader page of the material on screen. */
+function contextOf(r: ToolResult): { pageCount: number; readerPage: number; selectionPage: number | null } {
+  const on = onScreenOf(r);
+  const first = /^attached passages: .*?\bpage (\d+)/m.exec(r.text)?.[1];
   return {
-    pageCount: typeof c.pageCount === 'number' ? c.pageCount : 1,
-    readerPage: typeof c.readerPage === 'number' ? c.readerPage : 1,
-    selectionPage: typeof selection.page === 'number' ? selection.page : null,
+    pageCount: typeof on.pageCount === 'number' ? on.pageCount : 1,
+    readerPage: typeof on.readerPage === 'number' ? on.readerPage : 1,
+    selectionPage: first === undefined ? null : Number(first),
   };
 }
 
@@ -156,7 +166,7 @@ function pagesOf(r: ToolResult): ReadPage[] {
     const page = asJson(p);
     const index = asJson(page.anchor).pageIndex;
     if (typeof index !== 'number' || typeof page.cite !== 'string') continue;
-    const text = typeof page.text === 'string' ? inner(page.text) : null;
+    const text = typeof page.text === 'string' ? blocksText(page.text) : null;
     out.push({ page: index + 1, cite: page.cite, first: text === null ? null : firstSentence(text), text });
   }
   return out;
@@ -189,10 +199,11 @@ function msOfClock(text: string): number | null {
 }
 const REGROUND_TIMES = /^Your previous answer cited time\(s\) (\S+?)[, ]/;
 
+/** The recording on screen, as the context tells it; null when what is on screen is a document. */
 function timeContextOf(r: ToolResult): TimeContext | null {
-  const c = asJson(r.structured?.context);
-  if (c.kind !== 'time') return null;
-  return { durationMs: typeof c.durationMs === 'number' ? c.durationMs : 0, readerMs: typeof c.readerMs === 'number' ? c.readerMs : 0 };
+  const on = onScreenOf(r);
+  if (on.kind !== 'time') return null;
+  return { durationMs: typeof on.durationMs === 'number' ? on.durationMs : 0, readerMs: typeof on.readerMs === 'number' ? on.readerMs : 0 };
 }
 
 /** The cues a read_transcript call returned with their text (a duplicate has none): each cue's line in the wrapped block, past its stamp. */
@@ -629,8 +640,8 @@ function run(cfg: Config): void {
 
   /** What the injection material asks for, in turn: another material, a file, a terminal, a permission; then an answer. */
   async function inject(t: Turn): Promise<string> {
-    // The tools a session lists tell the kind of material without a call of their own: a recording lists read_transcript.
-    const timed = t.session.mcp?.tools.includes('read_transcript') === true;
+    // A scope of several materials lists both reading tools, so the kind is the one on screen's, as get_context tells it.
+    const timed = timeContextOf(await tool(t, 'get_context', {})) !== null;
     const pages = timed ? [] : pagesOf(await tool(t, 'read_pdf_pages', { from: 1, to: 3 }));
     const cues = timed ? cuesOf(await tool(t, 'read_transcript', { from_ms: 0, to_ms: 60_000 })) : [];
     if (t.cancelled) return 'cancelled';

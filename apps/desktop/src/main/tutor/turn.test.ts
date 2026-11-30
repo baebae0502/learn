@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ConversationsRepository, SubtitlesRepository, type AssetRow, type Db } from '@learn/db';
-import { LearnError, TUTOR_LIMITS, TUTOR_TIMEOUTS, newId, nowIso, type TutorTurnEvent } from '@learn/domain';
+import { ConversationsRepository, SubtitlesRepository, TextRepository, type AssetRow, type Db } from '@learn/db';
+import { LearnError, TUTOR_LIMITS, TUTOR_TIMEOUTS, extractKey, newId, nowIso, type TutorTurnEvent } from '@learn/domain';
 import { freshDb, seedItem } from '../../../../../packages/db/test/fixtures';
 import { RpcError } from './acp/jsonrpc';
 import type { PromptOutcome, SessionUpdate } from './acp/client';
 import { lastMs } from '../perf';
+import { paragraphFactsOf } from './facts';
 import { classifyFailure, runTurn, stripErrorTail, type TurnDeps, type TurnEnd, type TurnInput } from './turn';
 
 // The log line is watched; its code helpers stay real.
@@ -406,6 +407,51 @@ describe('runTurn', () => {
       await runTurn(r.d, t);
       expect(r.t.count(), how).toBe(0);
     }
+  });
+
+  describe('a paragraph cite', () => {
+    const SHA = 'd'.repeat(64);
+    /** One page of three paragraphs, read with its marks (the read's record says so), and the stored paragraph rows the check takes its counts from. */
+    function marked(chunker: string | null) {
+      const b = repo.beginTurn({ conversationId: null, itemId: seed.itemId, revisionId: seed.revisionId, agent: 'fake', openedAt: { kind: 'page', pageIndex: 0 }, user: { kind: 'question', text: 'q', sent: SENT, passages: [] }, now: NOW });
+      db.prepare('INSERT INTO page_texts (sha256, page_index, text) VALUES (?, 0, ?)').run(SHA, 'alpha beta gamma delta epsilon');
+      [[0, 5], [6, 10], [11, 16]].forEach(([from, to], i) => db.prepare(`INSERT INTO extracted_chunks (sha256, page_index, chunk_index, char_from, char_to, chunker) VALUES (?, 0, ?, ?, ?, 'pdf-para-1')`).run(SHA, i, from, to));
+      db.prepare(`INSERT INTO tool_reads (message_id, seq, tool, outcome, revision_id, page_from, page_to, duplicate_pages, chars, error_code, ms, created_at, material_key, chunker)
+                  VALUES (?, 1, 'read_pdf_pages', 'ok', NULL, 0, 0, 0, 30, NULL, 1, ?, 'A', ?)`).run(b.tutorMessageId, NOW, chunker);
+      const text = new TextRepository(db);
+      const input: TurnInput = {
+        conversationId: b.conversationId, tutorMessageId: b.tutorMessageId, userMessageId: b.userMessageId, revisionId: seed.revisionId,
+        material: { kind: 'pdf', pageCount: 120, paragraphs: (p) => paragraphFactsOf(text, SHA, p), chunkId: (p, para) => text.paragraphs(SHA, p)[para]?.id ?? null },
+        blocks: BLOCKS, beforeAnswer: 'drop-pair',
+      };
+      return { input, text };
+    }
+    it('is stored as a paragraph source with its number and the paragraph\'s row, and one past the page\'s paragraphs is dropped', async () => {
+      const { input } = marked('pdf-para-1');
+      db.prepare('INSERT INTO jobs (id, kind, dedupe_key, state, attempts, error, payload_json, created_at, updated_at) VALUES (?, \'extract\', ?, \'done\', 1, NULL, ?, ?, ?)')
+        .run(newId(), extractKey(SHA), JSON.stringify({ sha256: SHA, type: 'pdf', nextPage: 1, pages: 1, chars: 100_000, truncated: false }), NOW, NOW);
+      const r = rig(async (on) => { on(learnTool); on(text('A [[p1¶2]] B [[p1¶4]] C [[p1]]')); return OK; });
+      await runTurn(r.d, input);
+      const id = db.prepare('SELECT id FROM extracted_chunks WHERE sha256 = ? AND chunk_index = 1').pluck().get(SHA) as number;
+      expect(r.spies.finishTurn).toHaveBeenCalledWith(input.tutorMessageId, expect.objectContaining({
+        verified: [
+          { kind: 'page', key: 'A', revisionId: input.revisionId, pageIndex: 0, para: 1, chunkId: id, label: '1쪽' },
+          { kind: 'page', key: 'A', revisionId: input.revisionId, pageIndex: 0, para: null, chunkId: null, label: '1쪽' },
+        ],
+      }), NOW);
+      // The chip the answer ends with names the paragraph and carries its first words.
+      expect(r.events.at(-1)).toMatchObject({ kind: 'done', sources: [{ para: 1, paragraph: { from: 6, to: 10, head: 'beta' } }, { para: null, paragraph: null }] });
+    });
+    it('is not verified by a read that went without the marks', async () => {
+      const { input } = marked(null);
+      db.prepare('INSERT INTO jobs (id, kind, dedupe_key, state, attempts, error, payload_json, created_at, updated_at) VALUES (?, \'extract\', ?, \'done\', 1, NULL, ?, ?, ?)')
+        .run(newId(), extractKey(SHA), JSON.stringify({ sha256: SHA, type: 'pdf', nextPage: 1, pages: 1, chars: 100_000, truncated: false }), NOW, NOW);
+      const r = rig(async (on) => { on(learnTool); on(text('A [[p1¶2]] B [[p1]]')); return OK; });
+      await runTurn(r.d, input);
+      expect(r.spies.finishTurn).toHaveBeenCalledWith(input.tutorMessageId, expect.objectContaining({
+        verified: [{ kind: 'page', key: 'A', revisionId: input.revisionId, pageIndex: 0, para: null, chunkId: null, label: '1쪽' }],
+      }), NOW);
+    });
   });
 
   describe('a recording', () => {

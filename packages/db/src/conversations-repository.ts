@@ -21,7 +21,7 @@ const MEDIA = z.enum(['video', 'audio']);
 const TITLE_SNAPSHOT = `substr(COALESCE(NULLIF(i.title, ''), '–'), 1, 500)`;
 /** What a session may hold: documents and recordings (spec 5.2). */
 const SESSION_TYPES: readonly string[] = ['pdf', 'video', 'audio'];
-const TOOLS_STORED = [...TUTOR_TOOLS, 'search_materials'] as const;
+
 const NO_ROOM = '이 세션에는 자료를 더 더할 수 없습니다.';
 
 // main read only the image's header: here the size limits and the sha's form are checked again, not the sha against the bytes.
@@ -111,7 +111,7 @@ export interface FinishTurnInput {
 }
 
 const toolReadSchema = z.object({
-  tool: z.enum(TOOLS_STORED),
+  tool: z.enum(TUTOR_TOOLS),
   outcome: z.enum(TOOL_OUTCOMES),
   revisionId: z.uuid().nullable(),
   materialKey: materialKeySchema.nullable(),
@@ -140,7 +140,7 @@ const toolReadSchema = z.object({
   .refine((r) => r.query === null || r.tool === 'search_materials', { message: 'only a search has a query' })
   .refine((r) => r.places === null || (r.tool === 'search_materials' && (r.outcome === 'ok' || r.outcome === 'limited')), { message: 'only a search that answered has its places' });
 export interface ToolReadInput {
-  tool: TutorTool | 'search_materials'; outcome: ToolOutcome; revisionId: string | null; materialKey: MaterialKey | null; chunker: string | null; query: string | null; places: number | null;
+  tool: TutorTool; outcome: ToolOutcome; revisionId: string | null; materialKey: MaterialKey | null; chunker: string | null; query: string | null; places: number | null;
   pageFrom: number | null; pageTo: number | null;
   msFrom: number | null; msTo: number | null; cueFrom: number | null; cueTo: number | null; trackSha256: string | null;
   duplicatePages: number; chars: number; errorCode: string | null; ms: number;

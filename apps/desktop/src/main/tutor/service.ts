@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import {
-  CONSENT_VERSION, LearnError, TUTOR_TIMEOUTS, checkCitations, checkStored, defaultTrack, formatClock, isTimeSnapshot, pdfSpanAnchor, regroundTargets, sourceCiteKey,
-  type AgentId, type AgentsReport, type AgentStatus, type ErrorCode, type ItemType, type MaterialSnapshot, type SessionsChanged, type SourceChip, type TimeMedia, type TimeSnapshot, type TutorAgentsInput,
+  CONSENT_VERSION, LearnError, TUTOR_TIMEOUTS, checkCitations, checkStored, formatClock, isTimeSnapshot, pdfSpanAnchor, regroundTargets, sourceCiteKey,
+  type AgentId, type AgentsReport, type AgentStatus, type ErrorCode, type ItemType, type MaterialSnapshot, type PdfSpanAnchor, type SessionMaterial, type SessionsChanged, type SourceChip, type TimeMedia, type TimeSnapshot, type TutorAgentsInput,
   type TutorAskAnswer, type TutorAskInput, type TutorPrefs, type TutorRetryInput, type TutorTurnEvent, type TutorWarmInput,
 } from '@learn/domain';
 import type { BeginTurnInput, ConversationsRepository, StoredPassage } from '@learn/db';
@@ -17,7 +17,8 @@ import type { AgentSession, StartInput, TutorBackend } from './backend';
 import { checkFrame } from './frame';
 import { codeOf, tutorLog } from './log';
 import { buildPrompt, promptMaterialOf, regroundInstruction, regroundTimeInstruction, replayWindow, type ReplayTurn } from './prompts';
-import { guardPromptSelection, type ScopeRegistry, type TurnSelection } from './scope';
+import { paragraphFactsOf, scopeMaterialsOf, type FactsDeps } from './facts';
+import type { AcpScope, ScopeRegistry, TurnPassage } from './scope';
 import { sameKey, type SessionKey } from './session-key';
 import { materialsOf, runTurn, verifiedSources, type TurnDeps, type TurnEnd, type TurnMaterial } from './turn';
 
@@ -67,7 +68,7 @@ interface Turn {
   readonly tutorMessageId: string;
   readonly userSeq: number;
   readonly question: string;
-  readonly selection: TurnSelection | null;
+  readonly selection: { anchor: PdfSpanAnchor; text: string } | null;
   readonly reader: MaterialSnapshot;
   /** The still frame the question carries, main's checked bytes; a resend takes it from the stored one. */
   readonly frame: { atMs: number; clock: string; bytes: Buffer } | null;
@@ -85,10 +86,14 @@ const quitting = () => new LearnError('CANCELLED', 'Learn is quitting.');
 const consented = (t: TutorPrefs): boolean => t.consent?.version === CONSENT_VERSION;
 
 /** What the turn's cites are checked against once its answer is in. */
-const turnMaterial = (t: Turn): TurnMaterial =>
+const turnMaterial = (t: Turn, text: FactsDeps['text']): TurnMaterial =>
   isTimeSnapshot(t.reader)
     ? { kind: 'time', media: t.target.kind as TimeMedia, durationMs: t.reader.durationMs }
-    : { kind: 'pdf', pageCount: t.reader.pageCount };
+    : {
+      kind: 'pdf', pageCount: t.reader.pageCount,
+      paragraphs: (p) => paragraphFactsOf(text, t.target.sha256, p),
+      chunkId: (p, para) => text.paragraphs(t.target.sha256, p)[para]?.id ?? null,
+    };
 
 /** An earlier turn as the prompt replays it: a recording's frame is told by its clock, a document's passages are not told again. */
 function replayTurnOf(r: ReturnType<ConversationsRepository['replayTurns']>[number], m: TurnMaterial): ReplayTurn {
@@ -169,27 +174,45 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
     return reader;
   };
 
+  const factsDeps = (): FactsDeps => {
+    const c = d.context();
+    return { text: c.text, reading: c.reading, subtitles: c.subtitles, repo: c.repo };
+  };
+
+  /** The session's active materials; one that has no row yet (a session opened a moment ago) is its home, the material the tab shows. */
+  const activeMaterials = (conversationId: string, target: Target): SessionMaterial[] => {
+    const rows = repo().materials(conversationId).filter((m) => m.state === 'active');
+    if (rows.length > 0) return rows;
+    return [{ key: 'A', itemId: target.itemId, title: target.title, type: target.kind === 'pdf' || target.kind === 'video' || target.kind === 'audio' ? target.kind : null, revisionId: target.revisionId, state: 'active', home: true, addedAt: d.now() }];
+  };
+
+  /** The session's home is the material its tab shows (6.1), so the scope opens with A on screen; a warm has no reader numbers yet. */
   const conversationInput = (conversationId: string, agent: AgentId, target: Target, reader: MaterialSnapshot | null): NonNullable<StartInput['conversation']> => {
     const c = repo().conversation(conversationId);
-    const pdf = reader !== null && !isTimeSnapshot(reader) ? reader : null;
-    const time = reader !== null && isTimeSnapshot(reader) ? reader : null;
     return {
       id: conversationId,
       agentSessionId: c?.agentSessionId ?? null,
       agentOfSession: c?.agent ?? agent,
-      scopeInit: {
-        conversationId, itemId: target.itemId, revisionId: target.revisionId, sha256: target.sha256, title: target.title,
-        // A warm has no reader numbers yet; the turn sets them before its prompt.
-        material: target.kind === 'pdf'
-          ? {
-            kind: 'pdf',
-            pageCount: pdf?.pageCount ?? 1,
-            outline: { entries: pdf?.outline ?? [], complete: pdf?.outlineComplete ?? false, total: pdf?.outlineTotal ?? 0 },
-            readerPage: pdf?.pageIndex ?? 0,
-          }
-          : { kind: 'time', media: target.kind as TimeMedia, durationMs: time?.durationMs ?? 1, readerMs: time?.timeMs ?? 0, track: null },
-      },
+      scopeInit: { conversationId, materials: scopeMaterialsOf(factsDeps(), activeMaterials(conversationId, target), { key: 'A', snapshot: reader }), onScreen: 'A' },
     };
+  };
+
+  /** The turn's numbers into the scope the session already holds: the reader's for the material on screen, what main knows for the others. What was returned stays. */
+  const refreshScope = (scope: AcpScope, t: Turn): void => {
+    for (const fresh of scopeMaterialsOf(factsDeps(), activeMaterials(t.conversationId, t.target), { key: 'A', snapshot: t.reader })) {
+      const held = scope.materials.get(fresh.key);
+      if (held === undefined || held.material.kind !== fresh.material.kind) continue;
+      held.revisionId = fresh.revisionId;
+      held.title = fresh.title;
+      Object.assign(held.material, fresh.material);
+    }
+  };
+
+  /** What the question carries, as get_context tells it (a recording has no selection; a picture an agent that takes no images was not sent). */
+  const passagesOf = (t: Turn, images: boolean): TurnPassage[] => {
+    if (t.selection !== null) return [{ n: 1, key: 'A', kind: 'text', pageIndex: t.selection.anchor.pageIndex, startMs: null, endMs: null, image: null }];
+    if (t.frame !== null) return [{ n: 1, key: 'A', kind: 'frame', pageIndex: null, startMs: t.frame.atMs, endMs: null, image: images ? 'sent' : 'unsent' }];
+    return [];
   };
 
   /** A window that cannot be told must not strand a turn: the rows and the reservation still end. */
@@ -271,27 +294,14 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
       try {
         const scope = s.scope;
         if (scope === null) throw new LearnError('AGENT_START_FAILED', 'The ACP session has no scope.');
-        const reader = t.reader;
-        if (isTimeSnapshot(reader)) {
-          const m = scope.material;
-          if (m.kind !== 'time') throw new LearnError('AGENT_START_FAILED', 'The ACP session reads another kind of material.');
-          // A track the reader showed that is gone now is no refusal: the recording's default one is read instead.
-          const refs = d.context().subtitles.trackRefs(t.target.itemId);
-          const ref = refs.find((x) => x.assetId === reader.trackId) ?? defaultTrack(refs);
-          m.durationMs = reader.durationMs;
-          m.readerMs = reader.timeMs;
-          m.track = ref && { assetId: ref.assetId, sha256: ref.sha256, language: ref.language, cues: ref.cueCount };
-        } else {
-          if (scope.material.kind !== 'pdf') throw new LearnError('AGENT_START_FAILED', 'The ACP session reads another kind of material.');
-          scope.material.pageCount = reader.pageCount;
-          scope.material.outline = { entries: reader.outline, complete: reader.outlineComplete, total: reader.outlineTotal };
-          scope.material.readerPage = reader.pageIndex;
-        }
-        scope.activeTurn = { tutorMessageId: t.tutorMessageId, selection: t.selection, pagesReturned: 0, cuesReturned: 0, frame: t.frame && { atMs: t.frame.atMs, sent: s.images } };
-        if (t.target.kind === 'pdf' && d.context().text.stateOf(t.target.sha256).state === 'pending') d.prioritize(t.target.sha256);
+        refreshScope(scope, t);
+        scope.activeTurn = { tutorMessageId: t.tutorMessageId, passages: passagesOf(t, s.images), pagesReturned: 0, cuesReturned: 0, searches: 0 };
+        // The text a turn reads from is prepared first: a file whose text or paragraphs are not there yet goes to the front of the queue.
+        const sha = t.target.sha256;
+        if (t.target.kind === 'pdf' && (d.context().text.stateOf(sha).state === 'pending' || !d.context().text.paragraphsReady(sha))) d.prioritize(sha);
         keepSession(t, s);
         // A new ACP session that is not a resume knows nothing of this conversation: its first prompt carries it.
-        const replay = s.firstPrompt && s.resumedBy === 'new' ? replayWindow(repo().replayTurns(t.conversationId, t.userSeq).map((r) => replayTurnOf(r, turnMaterial(t)))) : null;
+        const replay = s.firstPrompt && s.resumedBy === 'new' ? replayWindow(repo().replayTurns(t.conversationId, t.userSeq).map((r) => replayTurnOf(r, turnMaterial(t, d.context().text)))) : null;
         const built = buildPrompt({
           nonce: scope.nonce, material: promptMaterialOf(scope), first: s.firstPrompt, replay,
           selection: t.selection && { pageIndex: t.selection.anchor.pageIndex, text: t.selection.text },
@@ -323,7 +333,7 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
         shuttingDown: () => shuttingDown,
       }, {
         conversationId: t.conversationId, tutorMessageId: t.tutorMessageId, userMessageId: t.userMessageId, revisionId: t.target.revisionId,
-        material: turnMaterial(t), blocks, beforeAnswer: t.beforeAnswer,
+        material: turnMaterial(t, d.context().text), blocks, beforeAnswer: t.beforeAnswer,
       });
       if (end.phase === 'abandoned' || shuttingDown) return;
       // A turn the agent never answered may not have reached it: the next prompt carries the head again. One never
@@ -341,7 +351,7 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
         // What was saved while the answer came stays, as a turn failed during its answer keeps its text.
         const r = repo();
         const text = r.message(t.tutorMessageId)?.text ?? '';
-        const verified = verifiedSources(text, r, t.tutorMessageId, turnMaterial(t), t.target.revisionId);
+        const verified = verifiedSources(text, r, t.tutorMessageId, turnMaterial(t, d.context().text), t.target.revisionId);
         r.finishTurn(t.tutorMessageId, { status: 'failed', text, stopReason: null, errorCode: 'INTERNAL', verified }, d.now());
       } catch {
         // The row is gone or already ended; the event below still ends the turn on screen.
@@ -393,7 +403,7 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
   };
 
   /** The passage as a prompt carries it: the reader's span, read as one. */
-  const passage = (sel: TutorAskInput['selection']): TurnSelection | null => {
+  const passage = (sel: TutorAskInput['selection']): Turn['selection'] => {
     if (sel === null) return null;
     const anchor = pdfSpanAnchor.safeParse(sel.anchor);
     if (!anchor.success) throw invalid();
@@ -414,7 +424,8 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
     const selection = passage(i.selection);
     // A recording has no passage; the snapshot schema says so too, and this holds for a caller that did not parse it.
     if (selection !== null && target.kind !== 'pdf') throw invalid();
-    if (!guardPromptSelection({ revisionId: target.revisionId }, selection).ok) throw invalid();
+    // The passage a prompt carries comes from the revision the tools read.
+    if (selection !== null && selection.anchor.revisionId !== target.revisionId) throw invalid();
     const time = isTimeSnapshot(i.reader) ? i.reader : null;
     const given = i.frame ?? null;
     let frame: Turn['frame'] = null;

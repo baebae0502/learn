@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ConversationsRepository, LibraryRepository, SubtitlesRepository, TextRepository, type AssetRow, type Db } from '@learn/db';
+import { ConversationsRepository, LibraryRepository, ReadingRepository, SubtitlesRepository, TextRepository, type AssetRow, type Db } from '@learn/db';
 import {
   CONSENT_VERSION, LearnError, newId, nowIso, type AgentId, type AgentsReport, type AgentState, type AgentStatus, type ErrorCode, type FrameInput, type PdfSpanAnchor, type SessionsChanged,
   type TutorAskInput, type TutorTurnEvent,
@@ -167,6 +167,7 @@ function fakeBackend(sup: ReturnType<typeof fakeSupervisor>, scopes: ScopeRegist
   return { backend, ctl, starts, prompts, interrupts, sessions, open, closes: () => closes };
 }
 
+const ctxReading = (): ReadingRepository => new ReadingRepository(db);
 let db: Db;
 let dir: string;
 beforeEach(() => {
@@ -181,7 +182,7 @@ afterEach(() => {
 interface RigOptions { consent?: boolean; agent?: AgentId | null; cached?: AgentsReport | null; online?: boolean; network?: 'online' | 'offline' | null; fakeAvailable?: boolean; emitThrows?: boolean; images?: boolean }
 function rig(o: RigOptions = {}) {
   const seed = seedItem(db);
-  const ctx = { db, repo: new LibraryRepository(db), conversations: new ConversationsRepository(db), text: new TextRepository(db), subtitles: new SubtitlesRepository(db) } as unknown as LibraryContext;
+  const ctx = { db, repo: new LibraryRepository(db), conversations: new ConversationsRepository(db), text: new TextRepository(db), subtitles: new SubtitlesRepository(db), reading: new ReadingRepository(db) } as unknown as LibraryContext;
   const repo = ctx.conversations;
   const prefs: PrefsStore = openPrefsStore(fs.mkdtempSync(path.join(dir, 'prefs-')));
   if (o.consent !== false) prefs.set({ tutor: { consent: { version: CONSENT_VERSION, at: NOW }, agent: o.agent === undefined ? 'claude' : o.agent } });
@@ -423,7 +424,8 @@ describe('the tutor service', () => {
         ['tutor', 'complete', ANSWER, null],
       ]);
       expect(r.repo.conversation(a.conversationId)).toMatchObject({ agent: 'claude', agentSessionId: s.sessionId });
-      expect(s.scope).toMatchObject({ material: { kind: 'pdf', pageCount: 12, readerPage: 2, outline: { entries: READER.outline, complete: true, total: 1 } }, activeTurn: null });
+      expect(s.scope).toMatchObject({ onScreen: 'A', activeTurn: null });
+      expect(s.scope!.materials.get('A')!.material).toMatchObject({ kind: 'pdf', pageCount: 12, readerPage: 2, outline: { entries: READER.outline, complete: true, total: 1 } });
       expect(s.firstPrompt).toBe(false);
       expect(r.prioritize).toHaveBeenCalledWith(r.seed.asset.sha256);
       expect(r.events.map((e) => e.kind)).toEqual(['text', 'done']);
@@ -438,7 +440,11 @@ describe('the tutor service', () => {
       const a = askIds(await r.ask({ selection: { anchor: span(r.seed.revisionId), text: '붙인 구간의 글' } }));
       await vi.waitFor(() => expect(r.be.prompts).toHaveLength(1), { interval: 1 });
       const s = r.be.sessions.values().next().value!;
-      expect(s.scope!.activeTurn).toEqual({ tutorMessageId: a.tutorMessageId, selection: { anchor: span(r.seed.revisionId), text: '붙인 구간의 글' }, pagesReturned: 0, cuesReturned: 0, frame: null });
+      // The selection is the question's one passage, a text one of the material on screen, on the page it was made on (span's page).
+      expect(s.scope!.activeTurn).toEqual({
+        tutorMessageId: a.tutorMessageId, pagesReturned: 0, cuesReturned: 0, searches: 0,
+        passages: [{ n: 1, key: 'A', kind: 'text', pageIndex: 1, startMs: null, endMs: null, image: null }],
+      });
       answer.resolve(OK);
       await r.ended();
       expect(s.scope!.activeTurn).toBeNull();
@@ -876,6 +882,25 @@ describe('the tutor service', () => {
   });
 
   describe('warm, view and the rest', () => {
+    it('opens the scope with every active material of the session: the one on screen from the reader, the others from what main keeps of them', async () => {
+      const r = rig();
+      const t = r.answered();
+      const other = seedItem(db, { title: 'Second paper' });
+      r.repo.addMaterial(t.conversationId, other.itemId, NOW);
+      ctxReading().save({ itemId: other.itemId, revisionId: other.revisionId, locator: { kind: 'pdf', pageIndex: 0, pages: 33 }, progress: null });
+      await r.service.warm({ itemId: r.seed.itemId, conversationId: t.conversationId });
+      const init = r.be.starts[0]!.conversation!.scopeInit;
+      expect(init).toMatchObject({ conversationId: t.conversationId, onScreen: 'A' });
+      expect(init.materials.map((m) => [m.key, m.itemId])).toEqual([['A', r.seed.itemId], ['B', other.itemId]]);
+      // A warm has no reader numbers: the home stands at its start, the other is told by its saved place and has no outline known yet.
+      expect(init.materials[0]!.material).toMatchObject({ kind: 'pdf', readerPage: 0 });
+      expect(init.materials[1]).toMatchObject({ title: 'Second paper', sha256: other.asset.sha256, material: { kind: 'pdf', pageCount: 33, readerPage: null, outline: null } });
+      // A material taken out of the session is not in the scope.
+      r.repo.removeMaterial(t.conversationId, 'B', NOW);
+      await r.service.warm({ itemId: r.seed.itemId, conversationId: t.conversationId });
+      expect(r.be.starts[1]!.conversation!.scopeInit.materials.map((m) => m.key)).toEqual(['A']);
+    });
+
     it('warm starts the chosen ready agent without reserving, prioritizes a pending body, and stays quiet when it cannot', async () => {
       const r = rig();
       await r.service.warm({ itemId: r.seed.itemId, conversationId: null });
@@ -1044,7 +1069,8 @@ describe('the tutor service on a recording', () => {
       expect(tutor).toMatchObject({ status: 'complete', text: ANSWER });
       expect(r.repo.messageImage(a.userMessageId, 0)).toMatchObject({ width: 1280, height: 720, mime: 'image/jpeg' });
       expect(r.prioritize).not.toHaveBeenCalled();
-      expect(s.scope).toMatchObject({ material: { kind: 'time', media: 'video', durationMs: DURATION, readerMs: 1_100_000 }, activeTurn: null });
+      expect(s.scope).toMatchObject({ onScreen: 'A', activeTurn: null });
+      expect(s.scope!.materials.get('A')!.material).toMatchObject({ kind: 'time', media: 'video', durationMs: DURATION, readerMs: 1_100_000 });
     });
 
     it('holds the frame\'s time on the turn while it runs', async () => {
@@ -1054,7 +1080,10 @@ describe('the tutor service on a recording', () => {
       const v = timed();
       const a = askIds(await askTime(r, v, { frame: frameOf(jpeg()) }));
       await vi.waitFor(() => expect(r.be.prompts).toHaveLength(1), { interval: 1 });
-      expect(r.be.sessions.values().next().value!.scope!.activeTurn).toEqual({ tutorMessageId: a.tutorMessageId, selection: null, pagesReturned: 0, cuesReturned: 0, frame: { atMs: 12_000, sent: true } });
+      expect(r.be.sessions.values().next().value!.scope!.activeTurn).toEqual({
+        tutorMessageId: a.tutorMessageId, pagesReturned: 0, cuesReturned: 0, searches: 0,
+        passages: [{ n: 1, key: 'A', kind: 'frame', pageIndex: null, startMs: 12_000, endMs: null, image: 'sent' }],
+      });
       answer.resolve(OK);
       await r.ended();
     });
@@ -1191,7 +1220,7 @@ describe('the tutor service on a recording', () => {
       await r.ended();
       const s = r.be.sessions.values().next().value!;
       expect(r.be.prompts[0]).toEqual([{ type: 'text', text: INSTRUCTIONS(s.scope!.nonce, { kind: 'time', media: 'audio' }) }, { type: 'text', text: '무슨 얘기야?' }]);
-      expect(s.scope).toMatchObject({ material: { kind: 'time', media: 'audio' } });
+      expect(s.scope!.materials.get('A')!.material).toMatchObject({ kind: 'time', media: 'audio' });
     });
 
     it('a resend and a reground refuse the other kind\'s snapshot as well', async () => {
@@ -1213,7 +1242,7 @@ describe('the tutor service on a recording', () => {
     const trackOf = async (r: ReturnType<typeof rig>, v: { itemId: string }, trackId: string | null) => {
       askIds(await askTime(r, v, { reader: { ...TIME, trackId } }));
       await r.ended();
-      return [...r.be.sessions.values()].at(-1)!.scope!.material;
+      return [...r.be.sessions.values()].at(-1)!.scope!.materials.get('A')!.material;
     };
     it('is the one the reader showed, else the first Korean one, else the first (a dropped track is no refusal)', async () => {
       const r = rig();

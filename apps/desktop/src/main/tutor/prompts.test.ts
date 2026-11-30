@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PromptBlock } from './acp/client';
+import { createScopeRegistry } from './scope';
+import { initOf, pdfInit, timeInit } from './scope-kit';
 import { buildPrompt, frameLead, frameUnsentLead, INSTRUCTIONS, promptMaterialOf, regroundInstruction, regroundTimeInstruction, replayWindow, selectionLead } from './prompts';
 
 const N = 'a1b2c3d4e5f6';
@@ -43,8 +45,11 @@ describe('prompts', () => {
   });
   it('reads the material kind off a scope', () => {
     const time = { kind: 'time', media: 'audio' } as const;
-    expect(promptMaterialOf({ material: { kind: 'pdf', pageCount: 1, outline: { entries: [], complete: true, total: 0 }, readerPage: 0, returnedPages: new Set() } })).toEqual(PDF);
-    expect(promptMaterialOf({ material: { ...time, durationMs: 1, readerMs: 0, track: null, returnedCues: new Set() } })).toEqual(time);
+    const open = (m: Parameters<typeof initOf>[0]) => createScopeRegistry().open(initOf(m));
+    expect(promptMaterialOf(open([pdfInit('A')]))).toEqual(PDF);
+    expect(promptMaterialOf(open([timeInit('A', { media: 'audio' })]))).toEqual(time);
+    // Several: the material on screen tells the kind.
+    expect(promptMaterialOf(createScopeRegistry().open(initOf([pdfInit('A'), timeInit('B', { media: 'audio' })], { onScreen: 'B' })))).toEqual(time);
   });
   it('puts a still frame as head, history, notice, image, question; sent says so', () => {
     const p = buildPrompt({ nonce: N, material: VIDEO, first: true, replay: [{ question: 'q1', answer: 'a1' }], selection: null, frame: { clock: '18:20', data: DATA }, question: '이 장면이 뭐야?' });

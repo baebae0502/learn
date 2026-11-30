@@ -1,4 +1,4 @@
-import { LearnError, TUTOR_LIMITS, checkCitations, formatClock, type CiteMaterials, type ErrorCode, type StopReason, type TimeMedia, type TutorTurnEvent } from '@learn/domain';
+import { LearnError, TUTOR_LIMITS, checkCitations, formatClock, type CiteMaterials, type ErrorCode, type ParagraphFacts, type StopReason, type TimeMedia, type TutorTurnEvent } from '@learn/domain';
 import type { ConversationsRepository, FinishTurnInput } from '@learn/db';
 import { mainStrings } from '../strings';
 import { timeLast } from '../perf';
@@ -7,8 +7,13 @@ import { RpcError } from './acp/jsonrpc';
 import { isLoginRequired } from './agents/isolation';
 import { tutorLog } from './log';
 
-/** What a finished answer's cites are checked against: the document's pages, or the recording's length and the cues it read. */
-export type TurnMaterial = { kind: 'pdf'; pageCount: number } | { kind: 'time'; media: TimeMedia; durationMs: number };
+/**
+ * What a finished answer's cites are checked against: the document's pages and, while its paragraphs are ready, how many each page has and
+ * which stored paragraph a number names; or the recording's length and the cues it read.
+ */
+export type TurnMaterial =
+  | { kind: 'pdf'; pageCount: number; paragraphs?: (pageIndex: number) => ParagraphFacts | null; chunkId?: (pageIndex: number, para: number) => number | null }
+  | { kind: 'time'; media: TimeMedia; durationMs: number };
 
 export interface TurnInput {
   conversationId: string; tutorMessageId: string; userMessageId: string; revisionId: string; material: TurnMaterial;
@@ -57,16 +62,16 @@ export function stripErrorTail(text: string, message: string): string {
   return text;
 }
 
-/** The session's materials as a check takes them while a session holds one: A, a document without paragraph marks or a recording. */
-export const materialsOf = (m: { kind: 'pdf'; pageCount: number } | { kind: 'time'; durationMs: number }): CiteMaterials =>
-  new Map([['A', m.kind === 'pdf' ? { kind: 'pdf' as const, pageCount: m.pageCount, paragraphs: () => null } : { kind: 'time' as const, durationMs: m.durationMs }]]);
+/** The session's materials as a check takes them while a session holds one: A, a document (a page's paragraphs where it has them) or a recording. */
+export const materialsOf = (m: Pick<Extract<TurnMaterial, { kind: 'pdf' }>, 'kind' | 'pageCount' | 'paragraphs'> | { kind: 'time'; durationMs: number }): CiteMaterials =>
+  new Map([['A', m.kind === 'pdf' ? { kind: 'pdf' as const, pageCount: m.pageCount, paragraphs: m.paragraphs ?? (() => null) } : { kind: 'time' as const, durationMs: m.durationMs }]]);
 
 /** The sources a finished answer stores: its verified cites, labelled (pages by mainStrings, times by formatClock), of the revision of the one material a session holds so far. */
 export function verifiedSources(text: string, repo: TurnDeps['repo'], tutorMessageId: string, m: TurnMaterial, revisionId: string): FinishTurnInput['verified'] {
   if (m.kind === 'pdf') {
     const check = checkCitations(text, repo.readUnits(tutorMessageId), materialsOf(m));
     return check.verified.flatMap((v) => (v.kind === 'page'
-      ? [{ kind: 'page' as const, key: v.key, revisionId, pageIndex: v.pageIndex, para: v.para, chunkId: null, label: mainStrings.tutor.pageLabel(v.pageIndex + 1) }] : []));
+      ? [{ kind: 'page' as const, key: v.key, revisionId, pageIndex: v.pageIndex, para: v.para, chunkId: v.para === null ? null : (m.chunkId?.(v.pageIndex, v.para) ?? null), label: mainStrings.tutor.pageLabel(v.pageIndex + 1) }] : []));
   }
   const check = timeLast('tutorTimeCheck', () => checkCitations(text, repo.readUnits(tutorMessageId), materialsOf(m)));
   return check.verified.flatMap((v) => (v.kind === 'time'

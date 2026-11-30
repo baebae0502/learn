@@ -39,4 +39,13 @@ describe('the tool chips over an answer', () => {
   it('the context and the outline are the same chips for a time material, in the order they came', () => {
     expect(mergeToolChips([c('get_context', 'ok'), tr('ok', 0, 30_000), c('get_outline', 'ok')])).toEqual([{ kind: 'position' }, { kind: 'transcript', fromMs: 0, toMs: 30_000 }, { kind: 'outline' }]);
   });
+  it('a search draws no chip here, whatever came of it, running or done; the reads beside it keep theirs', () => {
+    const search = (outcome: ToolChip['outcome'], errorCode: string | null = null): ToolChip =>
+      ({ tool: 'search_materials', outcome, pageFrom: null, pageTo: null, msFrom: null, msTo: null, withSelection: false, errorCode, key: null, query: '세포 신호', places: outcome === 'ok' ? 3 : null });
+    expect(mergeToolChips([c('read_pdf_pages', 'ok', 40)])).toEqual([{ kind: 'read', from: 40, to: 40 }]); // positive control: the read has its chip
+    expect(mergeToolChips([search('ok'), search('limited'), search('failed', 'NO_WORDS'), search('refused', 'SEARCH_BUDGET'), search('refused', 'OUT_OF_SCOPE')])).toEqual([]);
+    expect(mergeToolChips([], search('pending'))).toEqual([]);
+    expect(mergeToolChips([search('ok'), c('read_pdf_pages', 'ok', 40), search('refused', 'SEARCH_BUDGET'), tr('ok', 0, 30_000)])).toEqual([{ kind: 'read', from: 40, to: 40 }, { kind: 'transcript', fromMs: 0, toMs: 30_000 }]);
+    expect(mergeToolChips([search('ok'), c('get_context', 'ok')])).toEqual([{ kind: 'position' }]);
+  });
 });

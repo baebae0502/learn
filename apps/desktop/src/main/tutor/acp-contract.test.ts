@@ -39,8 +39,8 @@ const LECTURE_SRT = fileURLToPath(new URL('../../../../../fixtures/static/subtit
 const LECTURE_MS = 60_000;
 /** What a video's instructions are made for. */
 const VIDEO = { kind: 'time', media: 'video' } as const;
-const TIME_TOOLS = ['get_context', 'get_outline', 'read_transcript'];
-const PDF_TOOLS = ['get_context', 'get_outline', 'read_pdf_pages'];
+const TIME_TOOLS = ['get_context', 'get_outline', 'read_transcript', 'search_materials'];
+const PDF_TOOLS = ['get_context', 'get_outline', 'read_pdf_pages', 'search_materials'];
 const PAGES = 100;
 const SEED = 13;
 /**
@@ -258,7 +258,7 @@ async function makeRig(o: RigOptions = {}) {
     ...timers,
   });
   // Task 14's tutorCall, kept to what the contract needs: a read is recorded on the answer whose question it served.
-  const toolDeps: ToolDeps = { text: ctx.text, cues: ctx.subtitles, prioritize: () => {}, delay: (ms) => new Promise((r) => setTimeout(r, ms)), now: () => Date.now() };
+  const toolDeps: ToolDeps = { text: ctx.text, search: ctx.text, cues: ctx.subtitles, prioritize: () => {}, delay: (ms) => new Promise((r) => setTimeout(r, ms)), now: () => Date.now() };
   const server = createMcpServer({
     version: '0.1.0',
     call: async (scope, name, args) => {

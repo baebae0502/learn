@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { mainStrings } from '../strings';
 import { wrapMaterial } from './boundary';
 import { outlineOf } from './facts';
+import { searchMaterials } from './search';
 import {
   guardToolArgs, materialOfArgs, scopeKeys, toolsOf, type AcpScope, type ActiveTurn, type PdfMaterial, type ScopeMaterial, type TimeMaterial, type TurnPassage,
 } from './scope';
@@ -66,6 +67,8 @@ export const TOOL_ANNOTATIONS = { readOnlyHint: true, destructiveHint: false, id
 
 export interface ToolDeps {
   text: Pick<TextRepository, 'pages' | 'stateOf' | 'paragraphs' | 'paragraphsReady' | 'docFacts'>;
+  /** What a search asks of the stored texts: where each word lies in a file's pages and in a track's cues, and whether a file has text to search. */
+  search: Pick<TextRepository, 'bodyHits' | 'cueHits' | 'stateOf'>;
   cues: Pick<SubtitlesRepository, 'cueRun' | 'cuesAt'>;
   prioritize(sha256: string): void;
   delay(ms: number): Promise<void>;
@@ -83,12 +86,12 @@ export interface ToolCallResult {
 }
 
 /** Why a read was not ok, as tool_reads keeps it. */
-type ReadCode =
+export type ReadCode =
   | 'BAD_ARGS' | 'OUT_OF_SCOPE' | 'PAGE_BUDGET' | 'TEXT_PENDING' | 'BEYOND_INDEX'
-  | 'TEXT_EMPTY' | 'TEXT_LOCKED' | 'TEXT_DAMAGED' | 'TEXT_TOO_LARGE' | 'TEXT_GAVE_UP' | 'TRANSCRIPT_BUDGET' | 'NO_TRANSCRIPT';
+  | 'TEXT_EMPTY' | 'TEXT_LOCKED' | 'TEXT_DAMAGED' | 'TEXT_TOO_LARGE' | 'TEXT_GAVE_UP' | 'TRANSCRIPT_BUDGET' | 'NO_TRANSCRIPT' | 'NO_WORDS' | 'SEARCH_BUDGET';
 
 /** What the model reads: English, like the tool descriptions. */
-const SAY = {
+export const SAY = {
   outside: 'This material is outside this conversation.',
   badArgs: 'Invalid arguments.',
   ended: 'This question has ended; the result was not kept.',
@@ -110,10 +113,14 @@ const SAY = {
   noCues: (from: string, to: string) => `no cues between ${from} and ${to}`,
   passagesNote: '(their text and the user\'s questions about them are in the prompt)',
   imageUnsent: ', but this agent cannot take images, so it was not sent',
+  noWords: 'Search needs a word of two or more letters.',
+  searchBudget: `Search budget for this question is used up (${TUTOR_LIMITS.searchesPerTurn} searches). Answer with what you have read.`,
+  searchLeads: 'these places are leads, not reads: a place can be cited only after read_pdf_pages or read_transcript returns it',
+  searchMore: 'more places match: narrow the query or name one material',
   citeKeyed: 'Cite with the material\'s key: [[A:p42¶3]], [[B:t18:20]]. Read a place with read_pdf_pages or read_transcript before citing it: search_materials only shows where to read.',
 } as const;
 
-const NO_TEXT: Record<'empty' | BodyTextFailure, { why: string; code: ReadCode }> = {
+export const NO_TEXT: Record<'empty' | BodyTextFailure, { why: string; code: ReadCode }> = {
   empty: { why: 'no text layer', code: 'TEXT_EMPTY' },
   locked: { why: 'password-protected', code: 'TEXT_LOCKED' },
   damaged: { why: 'damaged', code: 'TEXT_DAMAGED' },
@@ -125,26 +132,26 @@ const PENDING_POLL_MS = 250;
 
 type ReadArgs = z.infer<typeof TOOL_INPUTS.read_pdf_pages>;
 type TranscriptArgs = z.infer<typeof TOOL_INPUTS.read_transcript>;
-type Row = Omit<ToolReadInput, 'tool' | 'ms'>;
+export type Row = Omit<ToolReadInput, 'tool' | 'ms'>;
 /** A result before the turn is checked: `commit` marks its pages returned once it is known to be kept. */
-interface Built { isError: boolean; text: string; envelope: TutorEnvelope | null; row: Row; commit?: () => void }
+export interface Built { isError: boolean; text: string; envelope: TutorEnvelope | null; row: Row; commit?: () => void }
 
 export const isTutorTool = (name: string): name is TutorTool => (TUTOR_TOOLS as readonly string[]).includes(name);
 const yesNo = (b: boolean): string => (b ? 'yes' : 'no');
-const several = (scope: Pick<AcpScope, 'materials'>): boolean => scope.materials.size > 1;
+export const several = (scope: Pick<AcpScope, 'materials'>): boolean => scope.materials.size > 1;
 /** The key a token or a head carries: only a scope of several materials names them (a token without a key is A's). */
-const keyIn = (scope: Pick<AcpScope, 'materials'>, sm: ScopeMaterial): MaterialKey | undefined => (several(scope) ? sm.key : undefined);
+export const keyIn = (scope: Pick<AcpScope, 'materials'>, sm: ScopeMaterial): MaterialKey | undefined => (several(scope) ? sm.key : undefined);
 const materialTail = (scope: Pick<AcpScope, 'materials'>, sm: ScopeMaterial): string => (several(scope) ? ` · material ${sm.key}` : '');
 /** Which extractor cut the text a PDF is read from: v2 once its paragraphs are in, v1 until then. */
 const provenance = (sm: ScopeMaterial, deps: ToolDeps): TutorEnvelope['provenance'] => ({
   revisionId: sm.revisionId, sha256: sm.sha256,
   parser: sm.material.kind === 'time' ? SUBTITLE_PARSER : deps.text.paragraphsReady(sm.sha256) ? PDF_TEXT_EXTRACTOR : PDF_TEXT_EXTRACTOR_V1,
 });
-const itemOf = (s: AcpScope, sm: ScopeMaterial): TutorEnvelope['item'] => ({ id: sm.itemId, title: wrapMaterial(sm.title, s.nonce, 'title'), key: sm.key });
-const row = (outcome: ToolOutcome, sm: ScopeMaterial | null, errorCode: ReadCode | null, rest: Partial<Row> = {}): Row => ({
+const itemOf = (s: AcpScope, sm: ScopeMaterial): NonNullable<TutorEnvelope['item']> => ({ id: sm.itemId, title: wrapMaterial(sm.title, s.nonce, 'title'), key: sm.key });
+export const row = (outcome: ToolOutcome, sm: ScopeMaterial | null, errorCode: ReadCode | null, rest: Partial<Row> = {}): Row => ({
   outcome, revisionId: sm?.revisionId ?? null, materialKey: sm?.key ?? null, chunker: null, query: null, places: null, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0, chars: 0, errorCode, ...rest,
 });
-const failed = (text: string, r: Row): Built => ({ isError: true, text, envelope: null, row: r });
+export const failed = (text: string, r: Row): Built => ({ isError: true, text, envelope: null, row: r });
 
 /** At most `n` UTF-16 units, never ending inside a surrogate pair. */
 function cut(text: string, n: number): string {
@@ -154,7 +161,7 @@ function cut(text: string, n: number): string {
 }
 
 /** A time as the material's own length writes it; a length not known writes the time by its own size. */
-const clockIn = (m: TimeMaterial | undefined, ms: number): string => formatClock(ms, m?.durationMs ?? ms);
+export const clockIn = (m: TimeMaterial | undefined, ms: number): string => formatClock(ms, m?.durationMs ?? ms);
 
 /** What one passage is called in get_context: where it lies, and for a picture that did not go, that it did not. */
 function passageLabel(scope: AcpScope, p: TurnPassage): string {
@@ -581,7 +588,7 @@ export async function callTool(
   const tool = name;
   const started = deps.now();
   const parsed = TOOL_INPUTS[tool].safeParse(rawArgs === undefined ? {} : rawArgs);
-  const args = parsed.success ? (parsed.data as { material?: string; item?: string; from?: number; to?: number; from_ms?: number; to_ms?: number }) : null;
+  const args = parsed.success ? (parsed.data as { material?: string; item?: string; from?: number; to?: number; from_ms?: number; to_ms?: number; query?: string }) : null;
   const verdict = guardToolArgs(scope, tool, args ?? {});
   const turn = scope.activeTurn;
   if (turn === null || (!verdict.ok && verdict.code === 'NO_TURN')) return { isError: true, text: SAY.outside, envelope: null, read: null };
@@ -591,10 +598,12 @@ export async function callTool(
   const asked = tool === 'read_pdf_pages' && args?.from !== undefined ? { from: args.from - 1, to: (args.to ?? args.from) - 1 } : null;
   const msFrom = tool === 'read_transcript' && args?.from_ms !== undefined ? args.from_ms : null;
   // The material a refusal records: the one the call named, when the scope holds it and the key and the id agree.
-  const named = args === null ? null : tool === 'get_context' ? null : materialOfArgs(scope, args);
+  // A search names a material only when it says so: with none it reads all of them, and A is no default there.
+  const named = args === null ? null : tool === 'get_context' || (tool === 'search_materials' && args.material === undefined) ? null : materialOfArgs(scope, args);
+  const query = tool === 'search_materials' ? args?.query ?? null : null;
   onStart?.({
     tool, outcome: 'ok', pageFrom: asked?.from ?? null, pageTo: asked?.to ?? null, msFrom, msTo: null, withSelection: turn.passages.some((p) => p.kind === 'text'),
-    errorCode: null, key: named?.key ?? null, query: null, places: null,
+    errorCode: null, key: named?.key ?? null, query, places: null,
   });
 
   // The question ended (stopped, failed, or another began) before the result was ready: nothing is kept or recorded.
@@ -608,9 +617,10 @@ export async function callTool(
   if (args === null) return finish(failed(SAY.badArgs, row('failed', null, 'BAD_ARGS')));
   if (!verdict.ok) {
     if (verdict.code === 'BAD_ARGS') return finish(failed(SAY.badArgs, row('failed', null, 'BAD_ARGS')));
-    return finish(failed(verdict.text ?? SAY.outside, row('refused', named, 'OUT_OF_SCOPE')));
+    return finish(failed(verdict.text ?? SAY.outside, row('refused', named, 'OUT_OF_SCOPE', { query })));
   }
   if (tool === 'get_context') return finish(getContext(scope, turn, deps));
+  if (tool === 'search_materials') return finish(await searchMaterials(scope, turn, { query: args.query!, ...(args.material === undefined ? {} : { material: args.material }) }, deps));
   const sm = verdict.material;
   const outside = (): ToolCallResult => finish(failed(SAY.outside, row('refused', named, 'OUT_OF_SCOPE')));
   // Only get_context names no material; a tool the scope does not list was refused by the guard.

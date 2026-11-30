@@ -115,7 +115,7 @@ describe('createMcpTransport', () => {
     const { post, v } = await bind(entry);
     const list = await post({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, v);
     expect(list.headers.get('content-type')).toBe('application/json');
-    expect(((await list.json()) as { result: { tools: Array<{ name: string }> } }).result.tools.map((t) => t.name)).toEqual(['get_context', 'get_outline', 'read_pdf_pages']);
+    expect(((await list.json()) as { result: { tools: Array<{ name: string }> } }).result.tools.map((t) => t.name)).toEqual(['get_context', 'get_outline', 'read_pdf_pages', 'search_materials']);
     const r = await post({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'get_outline', arguments: {} } }, v);
     expect(await r.json()).toEqual({ jsonrpc: '2.0', id: 3, result: { content: [{ type: 'text', text: 'get_outline · ok' }], isError: false, structuredContent: ENVELOPE } });
     expect((await post({ jsonrpc: '2.0', id: 4, method: 'ping' }, v)).status).toBe(200);

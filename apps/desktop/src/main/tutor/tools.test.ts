@@ -107,6 +107,8 @@ function rig(onDelay?: (n: number) => void): Rig {
       pages: (sha, from, to) => repo.pages(sha, from, to), stateOf: (sha) => repo.stateOf(sha),
       paragraphs: (sha, p) => repo.paragraphs(sha, p), paragraphsReady: (sha) => repo.paragraphsReady(sha), docFacts: (sha) => repo.docFacts(sha),
     },
+    // The search has its own tests (search.test.ts); a read never asks for it.
+    search: { bodyHits: () => { throw new Error('no search in a read test'); }, cueHits: () => { throw new Error('no search in a read test'); }, stateOf: (sha) => repo.stateOf(sha) },
     cues: { cueRun: () => { throw new Error('no cues in a PDF test'); }, cuesAt: () => { throw new Error('no cues in a PDF test'); } },
     prioritize: (sha) => void prioritized.push(sha),
     delay: async (ms) => {
@@ -705,10 +707,10 @@ const lines = (r: ToolCallResult) => r.text.replace(/<<<LEARN-MATERIAL \w+ title
 const cueLines = (r: ToolCallResult) => (blocks(r.text).find((b) => b.attr === 'transcript')?.body ?? '').split('\n').filter((l) => l !== '');
 
 describe('the tools of each material', () => {
-  it('lists get_context and get_outline always, a reading tool for each kind present, in TUTOR_TOOLS order', () => {
-    expect(toolsOf(scopeOf())).toEqual(['get_context', 'get_outline', 'read_pdf_pages']);
-    expect(toolsOf(timeScope())).toEqual(['get_context', 'get_outline', 'read_transcript']);
-    expect(toolsOf(mixedScope())).toEqual(['get_context', 'get_outline', 'read_pdf_pages', 'read_transcript']);
+  it('lists get_context, get_outline and search_materials always, a reading tool for each kind present, in TUTOR_TOOLS order', () => {
+    expect(toolsOf(scopeOf())).toEqual(['get_context', 'get_outline', 'read_pdf_pages', 'search_materials']);
+    expect(toolsOf(timeScope())).toEqual(['get_context', 'get_outline', 'read_transcript', 'search_materials']);
+    expect(toolsOf(mixedScope())).toEqual(['get_context', 'get_outline', 'read_pdf_pages', 'read_transcript', 'search_materials']);
   });
 
   it('describes read_transcript with the limits it keeps, and a recording\'s outline as empty; one material\'s descriptions are as they were', () => {

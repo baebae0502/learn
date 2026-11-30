@@ -39,6 +39,8 @@ export function mergeToolChips(chips: readonly ToolChip[], running: ToolChip | n
   const read: Array<[number, number]> = [];
   const heard: Array<[number, number]> = [];
   for (const c of chips) {
+    // A search is drawn by the searches' own chip, not by these (the refusal of one is no reading refused).
+    if (c.tool === 'search_materials') continue;
     if (c.outcome === 'refused') once('refused', { kind: 'refused' });
     else if (c.tool === 'read_transcript') {
       if (DONE.has(c.outcome) && c.msFrom !== null) {

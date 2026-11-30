@@ -220,3 +220,19 @@ describe('adversarial single cues stay linear', () => {
     });
   }
 });
+
+describe('search.ko.srt, the tutor\'s search fixture', () => {
+  it('has four cues, "세포 신호" in the cues at 0:12 and 0:40, and between 0:16 and 0:40 only the 0:25 cue, which lacks "세포"', () => {
+    const cues = ok(readSubtitle(fixture('search.ko.srt'), 'search.ko.srt')).cues;
+    expect(cues).toEqual([
+      { startMs: 0, endMs: 5000, text: '오늘은 막의 수송을 봅니다.' },
+      { startMs: 12_000, endMs: 15_000, text: '세포 신호는 수용체에서 시작합니다.' },
+      { startMs: 25_000, endMs: 30_000, text: '농도 기울기를 따라 움직입니다.' },
+      { startMs: 40_000, endMs: 44_000, text: '세포 신호가 핵까지 전달됩니다.' },
+    ]);
+    expect(cues.filter((c) => c.text.includes('세포 신호')).map((c) => c.startMs)).toEqual([12_000, 40_000]); // the two that have the words
+    const between = cues.filter((c) => c.startMs >= 16_000 && c.startMs < 40_000);
+    expect(between).toHaveLength(1);
+    expect(between[0]!.text).not.toContain('세포');
+  });
+});

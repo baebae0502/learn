@@ -101,12 +101,12 @@ export function scopeKeys(scope: Pick<AcpScope, 'materials'>): MaterialKey[] {
 }
 
 /**
- * The tools a scope lists, in TUTOR_TOOLS order: get_context and get_outline always, read_pdf_pages with a document, read_transcript
- * with a recording. A tool the agent is not told of is one the model never calls, so the list follows the kinds of material present.
+ * The tools a scope lists, in TUTOR_TOOLS order: get_context, get_outline and search_materials always, read_pdf_pages with a document,
+ * read_transcript with a recording. A tool the agent is not told of is one the model never calls, so the list follows the kinds of material present.
  */
 export function toolsOf(scope: Pick<AcpScope, 'materials'>): TutorTool[] {
   const kinds = new Set([...scope.materials.values()].map((m) => m.material.kind));
-  return TUTOR_TOOLS.filter((t) => t === 'get_context' || t === 'get_outline' || (t === 'read_pdf_pages' && kinds.has('pdf')) || (t === 'read_transcript' && kinds.has('time')));
+  return TUTOR_TOOLS.filter((t) => t === 'get_context' || t === 'get_outline' || t === 'search_materials' || (t === 'read_pdf_pages' && kinds.has('pdf')) || (t === 'read_transcript' && kinds.has('time')));
 }
 
 export type Guard = { ok: true; material: ScopeMaterial | null } | { ok: false; code: 'OUT_OF_SCOPE' | 'NO_TURN' | 'BAD_ARGS'; text?: string };
@@ -133,6 +133,8 @@ export function guardToolArgs(scope: AcpScope, tool: TutorTool, args: { material
   // A tool of the reading kinds is judged by the material it names, which tells the agent what to read it with; the rest are listed or refused.
   if (tool !== 'read_pdf_pages' && tool !== 'read_transcript' && !toolsOf(scope).includes(tool)) return outOfScope();
   if (tool === 'get_context') return { ok: true, material: null };
+  // A search with no key reads every material the scope holds, so it needs none of them, A least of all.
+  if (tool === 'search_materials' && args.material === undefined) return { ok: true, material: null };
 
   const found = materialOfArgs(scope, args);
   if (found === null) {

@@ -1,6 +1,6 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`createMcpServer > lists four tools of a document with a recording, in TUTOR_TOOLS order, the reading ones told to name the material 1`] = `
+exports[`createMcpServer > lists all five tools of a document with a recording, in TUTOR_TOOLS order, the reading ones told to name the material 1`] = `
 [
   {
     "annotations": {
@@ -123,10 +123,38 @@ exports[`createMcpServer > lists four tools of a document with a recording, in T
     },
     "name": "read_transcript",
   },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+    },
+    "description": "Find where words appear in this conversation's materials (all of them, or one by its key): pages and paragraphs of documents, cues of recordings. Words of three or more letters are matched by an index, two-letter words as written, one-letter words are ignored; every word must appear in the same page or cue. At most 20 places, each with a short snippet and the token to cite once you have read it. A place found here is a lead, not a read: cite it only after read_pdf_pages or read_transcript returns it.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "material": {
+          "pattern": "^[A-Z]$",
+          "type": "string",
+        },
+        "query": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "query",
+      ],
+      "type": "object",
+    },
+    "name": "search_materials",
+  },
 ]
 `;
 
-exports[`createMcpServer > lists the three read-only tools of a document with strict input schemas, each taking a material key (a renamed tool or field breaks this) 1`] = `
+exports[`createMcpServer > lists the four read-only tools of a document with strict input schemas, each taking a material key (a renamed tool or field breaks this) 1`] = `
 [
   {
     "annotations": {
@@ -211,10 +239,38 @@ exports[`createMcpServer > lists the three read-only tools of a document with st
     },
     "name": "read_pdf_pages",
   },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+    },
+    "description": "Find where words appear in this conversation's materials (all of them, or one by its key): pages and paragraphs of documents, cues of recordings. Words of three or more letters are matched by an index, two-letter words as written, one-letter words are ignored; every word must appear in the same page or cue. At most 20 places, each with a short snippet and the token to cite once you have read it. A place found here is a lead, not a read: cite it only after read_pdf_pages or read_transcript returns it.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "material": {
+          "pattern": "^[A-Z]$",
+          "type": "string",
+        },
+        "query": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "query",
+      ],
+      "type": "object",
+    },
+    "name": "search_materials",
+  },
 ]
 `;
 
-exports[`createMcpServer > lists the three tools of a recording, one of them read_transcript, its own snapshot 1`] = `
+exports[`createMcpServer > lists the four tools of a recording, one of them read_transcript, its own snapshot 1`] = `
 [
   {
     "annotations": {
@@ -298,6 +354,34 @@ exports[`createMcpServer > lists the three tools of a recording, one of them rea
       "type": "object",
     },
     "name": "read_transcript",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+    },
+    "description": "Find where words appear in this conversation's materials (all of them, or one by its key): pages and paragraphs of documents, cues of recordings. Words of three or more letters are matched by an index, two-letter words as written, one-letter words are ignored; every word must appear in the same page or cue. At most 20 places, each with a short snippet and the token to cite once you have read it. A place found here is a lead, not a read: cite it only after read_pdf_pages or read_transcript returns it.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "material": {
+          "pattern": "^[A-Z]$",
+          "type": "string",
+        },
+        "query": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "query",
+      ],
+      "type": "object",
+    },
+    "name": "search_materials",
   },
 ]
 `;

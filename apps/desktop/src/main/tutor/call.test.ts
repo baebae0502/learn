@@ -60,7 +60,7 @@ beforeEach(() => {
   })], { conversationId }));
   scope.activeTurn = newTurn(tutorMessageId);
   events = [];
-  deps = { text: new TextRepository(db), cues: new SubtitlesRepository(db), prioritize: vi.fn(), delay: (ms) => new Promise((r) => setTimeout(r, ms)), now: () => Date.now() };
+  deps = { text: new TextRepository(db), search: new TextRepository(db), cues: new SubtitlesRepository(db), prioritize: vi.fn(), delay: (ms) => new Promise((r) => setTimeout(r, ms)), now: () => Date.now() };
   vi.spyOn(console, 'info').mockImplementation(() => {});
 });
 afterEach(() => {

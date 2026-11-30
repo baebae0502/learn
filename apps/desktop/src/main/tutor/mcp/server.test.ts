@@ -47,6 +47,15 @@ const deps: ToolDeps = {
     paragraphsReady: () => true,
     docFacts: () => null,
   },
+  // The one track of these tests holds 'first line' and 'second line'; a document has no match.
+  search: {
+    bodyHits: () => ({ hits: [], total: 0 }),
+    cueHits: (sha, words) => {
+      const rows = sha === TRACK_SHA ? CUES.filter((c) => words.fts.every((w) => c.text.includes(w))) : [];
+      return { hits: rows.map((c) => ({ cueIndex: c.index, startMs: c.startMs, endMs: c.endMs, at: 0, text: c.text })), total: rows.length };
+    },
+    stateOf: () => ({ state: 'done', pages: 12, truncated: false }),
+  },
   cues: {
     cueRun: (sha, from, end) => (sha === TRACK_SHA ? CUES.filter((c) => c.endMs > from && c.startMs < end) : []),
     cuesAt: () => [],
@@ -116,31 +125,33 @@ describe('createMcpServer', () => {
   type Listed = { result: { tools: Array<{ name: string; description: string; inputSchema: { additionalProperties?: boolean }; annotations: Record<string, boolean> }> } };
   const listed = async (of: AcpScope): Promise<Listed> => (await server.handle(of, await opened('2025-11-25'), { jsonrpc: '2.0', id: 6, method: 'tools/list' })) as Listed;
 
-  it('lists the three read-only tools of a document with strict input schemas, each taking a material key (a renamed tool or field breaks this)', async () => {
+  it('lists the four read-only tools of a document with strict input schemas, each taking a material key (a renamed tool or field breaks this)', async () => {
     const r = await listed(scope);
-    expect(r.result.tools.map((t) => t.name)).toEqual(['get_context', 'get_outline', 'read_pdf_pages']);
+    expect(r.result.tools.map((t) => t.name)).toEqual(['get_context', 'get_outline', 'read_pdf_pages', 'search_materials']);
     expect(r.result.tools.every((t) => t.inputSchema.additionalProperties === false && t.annotations.readOnlyHint === true)).toBe(true);
     expect(JSON.stringify(r.result.tools)).toContain('"material"');
     expect(r.result.tools).toMatchSnapshot();
   });
 
-  it('lists the three tools of a recording, one of them read_transcript, its own snapshot', async () => {
+  it('lists the four tools of a recording, one of them read_transcript, its own snapshot', async () => {
     const time = timeScopeOf();
     const r = await listed(time);
-    expect(r.result.tools.map((t) => t.name)).toEqual(['get_context', 'get_outline', 'read_transcript']);
-    expect(r.result.tools.map((t) => t.description)).toEqual([TOOL_DESCRIPTIONS.get_context, 'A recording has no table of contents: this returns an empty list.', toolDescription('read_transcript', time)]);
+    expect(r.result.tools.map((t) => t.name)).toEqual(['get_context', 'get_outline', 'read_transcript', 'search_materials']);
+    expect(r.result.tools.map((t) => t.description)).toEqual([
+      TOOL_DESCRIPTIONS.get_context, 'A recording has no table of contents: this returns an empty list.', toolDescription('read_transcript', time), TOOL_DESCRIPTIONS.search_materials,
+    ]);
     expect(r.result.tools.every((t) => t.inputSchema.additionalProperties === false && t.annotations.readOnlyHint === true)).toBe(true);
     expect(r.result.tools).toMatchSnapshot();
-    // Nothing of the other material's tool is told to the agent.
-    expect(JSON.stringify(r.result.tools)).not.toContain('read_pdf_pages');
+    // The other material's reading tool is not listed (the search's own text, fixed by the spec, names both).
+    expect(r.result.tools.map((t) => t.name)).not.toContain('read_pdf_pages');
   });
 
-  it('lists four tools of a document with a recording, in TUTOR_TOOLS order, the reading ones told to name the material', async () => {
+  it('lists all five tools of a document with a recording, in TUTOR_TOOLS order, the reading ones told to name the material', async () => {
     const mixed = mixedScopeOf();
     const r = await listed(mixed);
-    expect(r.result.tools.map((t) => t.name)).toEqual(['get_context', 'get_outline', 'read_pdf_pages', 'read_transcript']);
+    expect(r.result.tools.map((t) => t.name)).toEqual(['get_context', 'get_outline', 'read_pdf_pages', 'read_transcript', 'search_materials']);
     expect(r.result.tools.map((t) => t.description)).toEqual([
-      TOOL_DESCRIPTIONS.get_context, toolDescription('get_outline', mixed), toolDescription('read_pdf_pages', mixed), toolDescription('read_transcript', mixed),
+      TOOL_DESCRIPTIONS.get_context, toolDescription('get_outline', mixed), toolDescription('read_pdf_pages', mixed), toolDescription('read_transcript', mixed), TOOL_DESCRIPTIONS.search_materials,
     ]);
     expect(r.result.tools[2]!.description).toContain('Name the material by its key with material');
     expect(r.result.tools).toMatchSnapshot();
@@ -182,16 +193,24 @@ describe('createMcpServer', () => {
     expect(wrong.result).toEqual({ content: [{ type: 'text', text: 'Material B is a recording: read it with read_transcript.' }], isError: true });
   });
 
-  it('a tool the scope does not list is refused as outside, though Learn knows its name', async () => {
-    const r = (await server.handle(scope, await opened('2025-11-25'), { jsonrpc: '2.0', id: 33, method: 'tools/call', params: { name: 'search_materials', arguments: { query: 'ssh' } } })) as CallReply;
-    expect(r.result).toEqual({ content: [{ type: 'text', text: 'This material is outside this conversation.' }], isError: true });
+  it('a search over MCP answers with places and an envelope that has no item; a bad query is an error result, not a protocol error', async () => {
+    const c = await opened('2025-11-25');
+    const time = timeScopeOf();
+    const ok = (await server.handle(time, c, { jsonrpc: '2.0', id: 33, method: 'tools/call', params: { name: 'search_materials', arguments: { query: 'second', extra: 1 } } })) as CallReply;
+    expect(ok.result.isError).toBe(false);
+    const envelope = tutorEnvelope.parse(ok.result.structuredContent);
+    expect(envelope).toMatchObject({ tool: 'search_materials', returned: 1, total: 1, provenance: { parser: 'search-1' }, hits: [{ key: 'A', label: '18:02', cite: '[[t18:02]]' }] });
+    expect(envelope.item).toBeUndefined();
+    expect(ok.result.content[0]!.text).toMatch(/^search_materials · "second" · searched 1 material · returned 1 place/);
+    const none = (await server.handle(time, c, { jsonrpc: '2.0', id: 34, method: 'tools/call', params: { name: 'search_materials', arguments: { query: 'x' } } })) as CallReply;
+    expect(none.result).toEqual({ content: [{ type: 'text', text: 'Search needs a word of two or more letters.' }], isError: true });
   });
 
   it('builds the tool definitions from the strict zod shapes, with spec 5.1\'s descriptions and all four hints', () => {
     const defs = toolDefinitions(scope);
-    expect(toolDefinitions(timeScopeOf()).map((t) => t.name)).toEqual(['get_context', 'get_outline', 'read_transcript']);
-    expect(defs.map((t) => t.name)).toEqual(['get_context', 'get_outline', 'read_pdf_pages']);
-    expect(defs.map((t) => t.description)).toEqual([TOOL_DESCRIPTIONS.get_context, TOOL_DESCRIPTIONS.get_outline, TOOL_DESCRIPTIONS.read_pdf_pages]);
+    expect(toolDefinitions(timeScopeOf()).map((t) => t.name)).toEqual(['get_context', 'get_outline', 'read_transcript', 'search_materials']);
+    expect(defs.map((t) => t.name)).toEqual(['get_context', 'get_outline', 'read_pdf_pages', 'search_materials']);
+    expect(defs.map((t) => t.description)).toEqual([TOOL_DESCRIPTIONS.get_context, TOOL_DESCRIPTIONS.get_outline, TOOL_DESCRIPTIONS.read_pdf_pages, TOOL_DESCRIPTIONS.search_materials]);
     for (const t of defs) {
       expect(t.annotations).toEqual(TOOL_ANNOTATIONS);
       expect(t.inputSchema).toMatchObject({ type: 'object', additionalProperties: false });

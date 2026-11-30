@@ -99,11 +99,11 @@ describe('scopeKeys', () => {
 });
 
 describe('the tools a scope lists', () => {
-  it('get_context and get_outline always, a reading tool for each kind of material present, in TUTOR_TOOLS order', () => {
+  it('get_context, get_outline and search_materials always, a reading tool for each kind of material present, in TUTOR_TOOLS order', () => {
     const reg = createScopeRegistry();
-    expect(toolsOf(reg.open(single()))).toEqual(['get_context', 'get_outline', 'read_pdf_pages']);
-    expect(toolsOf(reg.open(initOf([B])))).toEqual(['get_context', 'get_outline', 'read_transcript']);
-    expect(toolsOf(reg.open(several()))).toEqual(['get_context', 'get_outline', 'read_pdf_pages', 'read_transcript']);
+    expect(toolsOf(reg.open(single()))).toEqual(['get_context', 'get_outline', 'read_pdf_pages', 'search_materials']);
+    expect(toolsOf(reg.open(initOf([B])))).toEqual(['get_context', 'get_outline', 'read_transcript', 'search_materials']);
+    expect(toolsOf(reg.open(several()))).toEqual(['get_context', 'get_outline', 'read_pdf_pages', 'read_transcript', 'search_materials']);
   });
 });
 
@@ -200,11 +200,21 @@ describe('the guard', () => {
     });
 
     it('a tool the scope does not list is out of scope', () => {
-      const s = open();
-      expect(guardToolArgs(s, 'search_materials', {})).toMatchObject({ ok: false, code: 'OUT_OF_SCOPE' });
       const onlyPdf = createScopeRegistry().open(single());
       onlyPdf.activeTurn = turn();
       expect(guardToolArgs(onlyPdf, 'read_transcript', { from_ms: 0 })).toMatchObject({ ok: false, code: 'OUT_OF_SCOPE' });
+    });
+
+    it('a search names no material unless it says so, A being no default: with none it passes though A is gone; a key it names must be held', () => {
+      const s = open();
+      expect(guardToolArgs(s, 'search_materials', {})).toEqual({ ok: true, material: null });
+      expect(guardToolArgs(s, 'search_materials', { material: 'B' })).toMatchObject({ ok: true, material: { key: 'B' } });
+      expect(guardToolArgs(s, 'search_materials', { material: 'Z' })).toMatchObject({ ok: false, code: 'OUT_OF_SCOPE' });
+      s.materials.delete('A');
+      expect(guardToolArgs(s, 'search_materials', {})).toEqual({ ok: true, material: null });
+      expect(guardToolArgs(s, 'read_pdf_pages', { from: 1 })).toMatchObject({ ok: false, code: 'OUT_OF_SCOPE' }); // positive control: the others still need a held A
+      s.activeTurn = null;
+      expect(guardToolArgs(s, 'search_materials', {})).toEqual({ ok: false, code: 'NO_TURN' });
     });
   });
 

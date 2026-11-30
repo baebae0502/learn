@@ -567,16 +567,16 @@ if (!app.requestSingleInstanceLock()) {
       let e2eNonce: string | null = null;
       const scopes = createScopeRegistry(policy.e2e ? { nonce: () => e2eNonce ?? newNonce() } : {});
       const call = createTutorCall({
-        deps: { text: openCtx.text, cues: openCtx.subtitles, prioritize: (sha256) => text?.prioritize(sha256), delay: (ms) => new Promise((resolve) => setTimeout(resolve, ms)), now: () => Date.now() },
+        deps: { text: openCtx.text, search: openCtx.text, cues: openCtx.subtitles, prioritize: (sha256) => text?.prioritize(sha256), delay: (ms) => new Promise((resolve) => setTimeout(resolve, ms)), now: () => Date.now() },
         conversations: () => openCtx.conversations,
         emitTurn,
         now: nowIso,
       });
       const mcpServer = createMcpServer({
         version: app.getVersion(),
-        // A page or transcript read with its record, timed for tutor-perf (spec 15: the reads in main).
+        // A page or transcript read, or a search, with its record, timed for tutor-perf (spec 15: the reads in main).
         call: (scope, name, args) => {
-          const step = name === 'read_pdf_pages' ? 'tutorReadPages' : name === 'read_transcript' ? 'tutorReadTranscript' : null;
+          const step = name === 'read_pdf_pages' ? 'tutorReadPages' : name === 'read_transcript' ? 'tutorReadTranscript' : name === 'search_materials' ? 'tutorSearch' : null;
           return step === null ? call(scope, name, args) : timeLastAsync(step, () => call(scope, name, args));
         },
       });

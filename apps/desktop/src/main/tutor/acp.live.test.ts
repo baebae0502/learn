@@ -191,7 +191,7 @@ describe.skipIf(!LIVE)('Claude Code over ACP, isolated (live: LEARN_AGENT_LIVE=1
       },
       ...timers,
     });
-    const toolDeps: ToolDeps = { text: ctx.text, cues: ctx.subtitles, prioritize: () => {}, delay: (ms) => new Promise((r) => setTimeout(r, ms)), now: () => Date.now() };
+    const toolDeps: ToolDeps = { text: ctx.text, search: ctx.text, cues: ctx.subtitles, prioritize: () => {}, delay: (ms) => new Promise((r) => setTimeout(r, ms)), now: () => Date.now() };
     const server = createMcpServer({
       version: '0.1.0',
       call: async (scope, name, args) => {

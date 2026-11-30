@@ -1026,8 +1026,8 @@ test('the basket across a PDF and a video: @ adds the lecture; spans (an extende
     const frame = await messageImage(app, userMessageId, 4);
     expect([region, frame].every((x) => x !== null)).toBe(true);
     expect(entry.blocks.flatMap((b) => (b.type === 'image' ? [b.sha256] : []))).toEqual([region!.sha256, frame!.sha256]);
-    const said = (await answer.innerText()).replace(/\s+/g, ' ');
-    for (const [n, q] of [[1, asks[0]], [2, asks[1]], [3, asks[2]]] as const) expect(said, `the answer points at ${n}`).toContain(`${n}번: 질문 ‘${q}’에 답합니다.`);
+    // The answer's words come after its status is complete in the window's own read: waited for, per number.
+    for (const [n, q] of [[1, asks[0]], [2, asks[1]], [3, asks[2]]] as const) await expect(answer, `the answer points at ${n}`).toContainText(`${n}번: 질문 ‘${q}’에 답합니다.`);
     await expect(page.getByTestId('tutor-question').last().getByTestId('sent-scope')).toHaveText(nb('구간 3 · 그림 2 · 자료 2'));
     await expectNoSeriousA11y(page, 'the bubble of the five and its sent line');
     await shot(page, 'basket-sent-five');

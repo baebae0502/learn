@@ -144,9 +144,10 @@ function AttachRegionButton({ reason }: { reason: string | null }) {
 }
 
 /**
- * The composer under the conversation (spec 8.4, 8.11; approved mockup .tu-composer): the passage attached by the reader's last
- * selection, as a chip over the text area (× takes it off); the text area — two lines high at rest, growing to eight, then scrolling —
- * and its foot: the agent button, the status of the moment ("답하는 중…" while an answer comes, "에이전트를 찾는
+ * The composer under the conversation (spec 8.4, 8.11; approved mockup .tu-composer): the session's materials as a row of chips when it has
+ * several (spec 5.4), the passage attached by the reader's last selection, as a chip over the text area (× takes it off); the text area is
+ * the combobox of the `@` picker, which opens over the composer (spec 5.1); the text area — two lines high at rest, growing to eight, then scrolling —
+ * and its foot: 자료 더하기 @, the attach buttons of the item's kind, the agent button, the status of the moment ("답하는 중…" while an answer comes, "에이전트를 찾는
  * 중…" while a send waits for the agent's check past 300 ms, as the chooser says it) and 보내기 / 중지. ↩ sends and ⇧↩ breaks the line,
  * never during a Korean composition. While an answer comes, or a send is on its way, the text area is read only; while the item opens
  * it is off. A question waiting for another session's answer stays in it, read only, under the line that says so with 보내지 않기. The
@@ -159,7 +160,6 @@ export function Composer({ visible }: { visible: boolean }) {
   const conversationId = useTutorTab((s) => s.conversationId);
   const key = draftKey(conversationId, scope.id);
   const draft = useTutorTab((s) => s.drafts[key] ?? '');
-  const setDraft = useTutorTab((s) => s.setDraft);
   const waiting = useTutorTab((s) => s.waiting);
   const streaming = useAnswerComing(conversationId) !== null;
   const onTheWay = useQuestionOnTheWay();

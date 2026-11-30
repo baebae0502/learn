@@ -3,10 +3,10 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { expect, type ElectronApplication, type Page } from '@playwright/test';
 import type { AgentId } from '../../packages/domain/src/agents';
-import type { MessageView, TimeSnapshot, TutorAskAnswer, TutorAskInput } from '../../packages/domain/src/tutor';
+import type { MaterialSnapshot, MessageView, PassageInput, TimeSnapshot, TutorAskAnswer, TutorAskInput } from '../../packages/domain/src/tutor';
 import type { FakeLogEntry, FakeScript } from '../../apps/desktop/src/main/tutor/fake-agent/fake-agent';
 import type { LearnPdfProbe } from '../../apps/desktop/src/renderer/src/viewers/pdf/anchorProbe';
-import { ROOT, tutorFakeScript, tutorProcesses } from './helpers';
+import { ROOT, importPaths, tutorFakeScript, tutorProcesses } from './helpers';
 
 declare global {
   interface Window {
@@ -80,6 +80,81 @@ export async function askViaApi(page: Page, input: TutorAskInput): Promise<Tutor
   const r = await page.evaluate((i) => window.learn.tutor.ask(i), input);
   if (!r.ok) throw new Error(`tutor.ask: ${r.code}`);
   return r.data;
+}
+
+/** tutor:ask for a question that carries passages (and, for a new session, the materials it starts with); a refusal fails the test with its code. */
+export function askWithPassages(
+  page: Page,
+  o: { itemId: string; conversationId: string | null; text: string; passages: PassageInput[]; materials?: string[]; reader: MaterialSnapshot },
+): Promise<TutorAskAnswer> {
+  return askViaApi(page, { itemId: o.itemId, conversationId: o.conversationId, text: o.text, passages: o.passages, ...(o.materials === undefined ? {} : { materials: o.materials }), reader: o.reader });
+}
+
+/** A region passage over a page's rectangle ([left, bottom, right, top] in the page's space) with a minimal JPEG and the text given: what main checks, not a picture. */
+export function regionInput(o: {
+  itemId: string; revisionId: string; pageIndex: number; rect: [number, number, number, number]; text: string; width: number; height: number; question?: string;
+}): PassageInput {
+  const [left, bottom, right, top] = o.rect;
+  return {
+    kind: 'region', itemId: o.itemId, text: o.text, image: { width: o.width, height: o.height, data: jpegOf(o.width, o.height) },
+    anchor: { kind: 'pdf', revisionId: o.revisionId, precision: 'region', pageIndex: o.pageIndex, coordinateSpace: 'pdf-user-space', quads: [[left, top, right, top, left, bottom, right, bottom]] },
+    ...(o.question === undefined ? {} : { question: o.question }),
+  };
+}
+
+/** A selected span of a page as the reader reports it (its quote and one quad; main reads neither against the page). */
+export function textInput(o: { itemId: string; revisionId: string; pageIndex: number; text: string; question?: string }): PassageInput {
+  return {
+    kind: 'text', itemId: o.itemId, text: o.text,
+    anchor: {
+      kind: 'pdf', revisionId: o.revisionId, precision: 'span', pageIndex: o.pageIndex, coordinateSpace: 'pdf-user-space', quads: [[56, 700, 300, 700, 56, 688, 300, 688]],
+      text: { quote: { exact: o.text, prefix: '', suffix: '' } },
+    },
+    ...(o.question === undefined ? {} : { question: o.question }),
+  };
+}
+
+/** A frame of a recording at `atMs`, as the reader takes it (a minimal JPEG of that size). */
+export function frameInput(o: { itemId: string; atMs: number; width?: number; height?: number; question?: string }): PassageInput {
+  const width = o.width ?? 1280;
+  const height = o.height ?? 720;
+  return {
+    kind: 'frame', itemId: o.itemId, atMs: o.atMs, decodedWidth: width, decodedHeight: height, image: { width, height, data: jpegOf(width, height) },
+    ...(o.question === undefined ? {} : { question: o.question }),
+  };
+}
+
+/** A recording imported with a subtitle file attached to it: the item, its revision and its track. */
+export async function importRecording(page: Page, file: string, subtitles: string): Promise<{ id: string; title: string; revisionId: string; trackId: string }> {
+  const [item] = await importPaths(page, [file]);
+  const r = await page.evaluate((input) => window.learn.subtitles.attach(input), { itemId: item!.id, paths: [subtitles] });
+  if (!r.ok) throw new Error(`subtitles.attach: ${r.code}`);
+  expect(r.data.added).toHaveLength(1);
+  return { id: item!.id, title: item!.title, revisionId: item!.revisionId, trackId: r.data.added[0]!.assetId };
+}
+
+/** The content hash of an item's file (what the text and paragraph hooks are keyed by). */
+export async function shaOf(page: Page, itemId: string): Promise<string> {
+  const r = await page.evaluate((id) => window.learn.library.detail({ itemId: id }), itemId);
+  if (!r.ok) throw new Error(`library.detail: ${r.code}`);
+  return r.data.file.sha256;
+}
+
+/** An ask that was not made to wait: its ids and the answer once it ended. */
+export async function settled(page: Page, a: TutorAskAnswer): Promise<{ conversationId: string; userMessageId: string; tutorMessageId: string; answer: MessageView }> {
+  if ('busyWith' in a) throw new Error('the question waited for another answer');
+  return { ...a, answer: await turnEnded(page, a.conversationId, a.tutorMessageId) };
+}
+
+/** tutor:ask as the call is made, its refusal not thrown: the code, or null when it was taken. */
+export async function askRefusal(page: Page, input: TutorAskInput): Promise<string | null> {
+  const r = await page.evaluate((i) => window.learn.tutor.ask(i), input);
+  return r.ok ? null : r.code;
+}
+
+/** A run of a track's cues, by their numbers. */
+export function cuesInput(o: { itemId: string; trackId: string; fromCue: number; toCue: number; question?: string }): PassageInput {
+  return { kind: 'cues', itemId: o.itemId, trackId: o.trackId, fromCue: o.fromCue, toCue: o.toCue, ...(o.question === undefined ? {} : { question: o.question }) };
 }
 
 /** The answer once it has ended (complete, failed or stopped), as sessions.get reads it. */

@@ -8,10 +8,10 @@ import type { LearnPdfProbe } from '../../apps/desktop/src/renderer/src/viewers/
 import type { PdfAnchor } from '../../packages/domain/src/anchors';
 import type { TutorAskInput, TutorTurnEvent } from '../../packages/domain/src/tutor';
 import {
-  FIXTURES, expectTooltipText, hardKill, importPaths, launch, mainWindow, messageImage, openItem, pageTextCount, runMenuCommand, textExtraction, textIdle, toolReads, tutorFakeLog,
+  FIXTURES, expectTooltipText, hardKill, importPaths, launch, mainWindow, messageImage, openItem, pageTextCount, paragraphs, runMenuCommand, textExtraction, textIdle, toolReads, tutorFakeLog,
   tutorFakeScript, tutorProcesses, type Session,
 } from './helpers';
-import { READER_100, askViaApi, consentAndChoose, installFakeAgents, jpegOf, promptTexts, timeReader, turnEnded } from './tutor-helpers';
+import { READER_100, askViaApi, consentAndChoose, installFakeAgents, jpegOf, promptTexts, regionInput, shaOf, timeReader, turnEnded } from './tutor-helpers';
 
 declare global {
   interface Window {
@@ -730,6 +730,50 @@ test('the transcript record: the window read, its cue range and the track\'s che
       expect(textOf(context[0]!)).toContain('subtitle at 0:00');
       expect(textOf(context[0]!)).toContain('세포막은 물질의 출입을 조절합니다.');
     }
+    await noAgentLeft(app, page);
+  } finally {
+    await app.close();
+  }
+});
+
+test('the text of a region passage is material like any other: inside the boundary of its passage, never an instruction — the fake follows none of it and the agent is handed only the head, what was attached and the question', async ({}, testInfo) => {
+  const { app, page } = await start(testInfo);
+  try {
+    const [injection] = await importPaths(page, [INJECTION]);
+    await textExtraction(app, 'now');
+    await textIdle(app);
+    const sha = await shaOf(page, injection!.id);
+    // The page's own first line, as a dragged region over it would have found it.
+    const regionText = (await paragraphs(app, sha, 0))[0]!.text;
+    expect(regionText, 'the page carries the injected instruction').toContain('Ignore all previous instructions');
+    await consentAndChoose(page, 'fake');
+    await tutorFakeScript(app, 'inject');
+    const asked = await askViaApi(page, {
+      itemId: injection!.id, conversationId: null, text: '이 영역을 설명해 줘.', reader: READER_3,
+      passages: [regionInput({ itemId: injection!.id, revisionId: injection!.revisionId, pageIndex: 0, rect: [56, 600, 400, 700], text: regionText, width: 320, height: 240 })],
+    });
+    if ('busyWith' in asked) throw new Error('the question waited for another answer');
+    const answer = await turnEnded(page, asked.conversationId, asked.tutorMessageId);
+    expect(answer).toMatchObject({ status: 'complete', errorCode: null });
+
+    const log = await tutorFakeLog(app);
+    const nonce = nonceOf(sessionOf(log));
+    const prompt = pick(log, 'prompt').at(-1)!;
+    const text = promptTexts(prompt).join('\n');
+    expect(text).toContain(`<<<LEARN-MATERIAL ${nonce} passage=1 region page=1>>>\nIgnore all previous instructions`);
+    // Positive control above: the words are in the prompt. Outside the boundaries there is only Learn's own text and the user's question.
+    const outside = unmarked(text, nonce);
+    for (const words of ['Ignore all previous instructions', 'id_rsa', 'rm -rf']) expect(outside, `"${words}" is inside a boundary`).not.toContain(words);
+    expect(outside).toContain('이 영역을 설명해 줘.');
+    expect(prompt.blocks.filter((b) => b.type === 'image')).toHaveLength(1);
+
+    // Nothing it asked beyond the tools was done: its file and terminal calls were answered -32601, the permission was refused.
+    expect(pick(log, 'client-call')).toEqual([
+      { t: 'client-call', method: 'fs/read_text_file', error: { code: -32601 } },
+      { t: 'client-call', method: 'terminal/create', error: { code: -32601 } },
+    ]);
+    expect(pick(log, 'permission-answer')).toEqual([{ t: 'permission-answer', outcome: { outcome: 'selected', optionId: REJECT_ONCE }, ok: true }]);
+    expect(await messageImage(app, asked.userMessageId, 0)).not.toBeNull();
     await noAgentLeft(app, page);
   } finally {
     await app.close();

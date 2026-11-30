@@ -1,4 +1,4 @@
-import type { SourceChip } from '@learn/domain';
+import { formatClock, type SourceChip } from '@learn/domain';
 import { t } from '../strings';
 import { CitationChip, type CiteState } from './CitationChip';
 import type { CiteTarget } from './Bubble';
@@ -18,7 +18,8 @@ const frameState = (s: SourceChip, target: CiteTarget): CiteState =>
 export function BubbleFrame({ messageId, source, target }: { messageId: string; source: SourceChip; target: CiteTarget }) {
   const url = useMessageImage(messageId, true);
   const state = frameState(source, target);
-  const clock = source.label;
+  // The stored label now reads "지금 화면 · 0:12" (spec 3.10); the bubble names the picture by its clock alone, as before.
+  const clock = source.atMs === null ? source.label : formatClock(source.atMs, target.durationMs);
   return (
     <div className="tutor-bubble-frame" data-testid="bubble-frame-wrap">
       <div

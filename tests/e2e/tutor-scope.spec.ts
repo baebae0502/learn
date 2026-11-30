@@ -616,7 +616,7 @@ test('a frame goes with its question only: sent once, not again; audio takes non
     expect(await messageImage(app, q2.userMessageId)).toBeNull();
     const thread = await page.evaluate((id) => window.learn.sessions.get({ conversationId: id }), q1.conversationId);
     if (!thread.ok) throw new Error(thread.code);
-    expect(thread.data.messages.filter((m) => m.role === 'user').map((m) => m.sent?.frame)).toEqual(['sent', undefined]);
+    expect(thread.data.messages.filter((m) => m.role === 'user').map((m) => m.sent?.passages?.frames)).toEqual([1, undefined]);
 
     // A refusal makes no session: the video's one session is the positive control that a session is what a good ask makes.
     const sessionsOf = async (itemId: string) => {

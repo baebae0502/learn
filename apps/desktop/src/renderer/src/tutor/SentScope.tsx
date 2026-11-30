@@ -100,7 +100,7 @@ export function SentScope({ question, answer, itemTitle, agent, kind, durationMs
             {text?.pageIndex != null && <div>{scope.selectionAt(text.pageIndex + 1)}</div>}
             {picture !== undefined && (
               <div data-testid="sent-scope-frame">
-                {t.tutor.frame.sent(picture.label)}
+                {t.tutor.frame.sent(picture.atMs === null ? picture.label : formatClock(picture.atMs, durationMs))}
                 {shown === 'unsupported' && <span className="unsent">{t.tutor.frame.unsentTail}</span>}
               </div>
             )}

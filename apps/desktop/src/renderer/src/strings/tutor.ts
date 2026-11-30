@@ -127,6 +127,8 @@ export const tutor = {
     none: '출처 없음',
     noneTip: (n: number) => `확인되지 않은 인용 · 튜터가 ${n}쪽을 가리켰지만 이번 답에서 그\u00a0쪽을 읽지 않았습니다`,
     outsideTip: (n: number) => `확인되지 않은 인용 · ${n}쪽은 이\u00a0자료에 없습니다`,
+    /** A ¶ chip whose paragraph the answer never read (spec 14): the paragraph is what was not read, not the page; the page and the paragraph are one unit. */
+    noneParaTip: (page: number, para: number) => `확인되지 않은 인용 · 튜터가 가리킨 ${page}쪽\u00a0문단\u00a0${para}${eulReul(para)} 이번 답에서 읽지 않았습니다`,
     lostTip: '이\u00a0쪽이 있던 판본을 찾을 수 없습니다',
     /** A time chip (M8b spec 8.4, 14): the clock is formatted by the caller (formatClock); no particle follows it but 까지. */
     timeGo: (clock: string) => `${clock} 지점으로 이동`,
@@ -164,6 +166,10 @@ export const tutor = {
   scope: {
     selection: (n: number) => `선택\u00a0${n}`,
     material: '자료\u00a01',
+    /** The sent line of spec 3.12: a kind and its count, one unit. */
+    passages: (n: number) => `구간\u00a0${n}`,
+    pictures: (n: number) => `그림\u00a0${n}`,
+    materials: (n: number) => `자료\u00a0${n}`,
     name: (n: number) => `보낸 것 선택 ${n}개, 읽게 열어 둔 것 자료 1개 — 누르면 목록이 열립니다`,
     /** A video counts the screen that went, an audio has nothing to count but the material (K37). */
     screen: (n: number) => `화면\u00a0${n}`,
@@ -220,6 +226,31 @@ export const tutor = {
     multipage: '여러 쪽에 걸친 선택은 첫 쪽의 글만 붙습니다.',
     long: '앞 4,000자만 보냅니다.',
     remove: '구간 떼기',
+  },
+  /**
+   * The passages of a question's basket (spec 3.7, 3.12, 14): the chip's label and tooltip, the question panel's head and the sent list's
+   * line. A clock takes no particle; "지금 화면" is one word, and a number keeps to the word before it (U+00A0).
+   */
+  passage: {
+    /** A chip's label: where the passage is, then its words — or its question, once it has one. */
+    chipText: (where: string, text: string) => `${where} · ${text}`,
+    chipAsked: (where: string, question: string) => `${where} · ‘${question}’`,
+    /** The kind's own word, in the tooltip ("질문에 붙은 구간 · …"), the panel's head and the sent list. */
+    kind: { text: '구간', cues: '문장', region: '영역', frame: '화면' },
+    tip: {
+      text: (where: string) => `질문에 붙은 구간 · ${where} — 질문과 함께 보냅니다`,
+      cues: (where: string) => `질문에 붙은 문장 · ${where} — 질문과 함께 보냅니다`,
+      region: (page: number, withText: boolean) => `질문에 붙은 영역 · ${page}쪽 — ${withText ? '그림과 그\u00a0안의 글을' : '그림을'} 질문과 함께 보냅니다`,
+      frame: (clock: string) => `질문에 붙은 화면 · ${clock} — 질문과 함께 보냅니다`,
+    },
+    /** With a question: the passage's words (cut by the caller) and the question, whatever its kind. */
+    tipAsked: (kind: string, where: string, words: string, question: string) => `질문에 붙은 ${kind} · ${where} — ${words === '' ? '' : `${words} · `}질문: ${question}`,
+    /** The panel's head: "1 · 42쪽 구간에 묻기"; a screen's clock stands last, so no particle follows it. */
+    ask: { text: (where: string) => `${where} 구간에 묻기`, cues: (where: string) => `${where} 문장에 묻기`, region: (where: string) => `${where}에 묻기`, frame: (clock: string) => `지금\u00a0화면에 묻기 · ${clock}` },
+    /** The sent list's line: "1 · 42쪽 구간", the picture that did not go, and the passage's question. */
+    row: { text: (where: string) => `${where} 구간`, cues: (where: string) => `${where} 문장` },
+    unsentRegion: ' — 그림은 보내지 못함',
+    asked: (question: string) => `‘${question}’`,
   },
   /**
    * The video's frame attached to the next question (spec 9.1, 9.8, 14): the composer's button (its name is the command's; off, its reason

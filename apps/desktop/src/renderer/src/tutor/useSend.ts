@@ -254,7 +254,7 @@ async function ask(scope: ReaderScope, text: string): Promise<boolean> {
 function hearFromStart(scope: ReaderScope, conversationId: string, id: string): void {
   const now = scope.tutor.getState();
   if (now.conversationId !== conversationId) return;
-  now.setLive(now.live?.tutorMessageId === id ? { ...now.live, fromStart: true } : { tutorMessageId: id, text: '', tools: [], running: null, verifiedSoFar: new Set(), fromStart: true });
+  now.setLive(now.live?.tutorMessageId === id ? { ...now.live, fromStart: true } : { tutorMessageId: id, text: '', tools: [], running: null, readSoFar: [], fromStart: true });
 }
 
 /**

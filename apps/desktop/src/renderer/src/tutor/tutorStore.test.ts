@@ -63,7 +63,7 @@ describe('the tutor store of one reader tab', () => {
   });
   it('another session drops the live answer of the one before; the same one keeps it', () => {
     const a = createTutorTabStore();
-    const live = { tutorMessageId: 'm', text: '답', tools: [], running: null, verifiedSoFar: new Set<number>() };
+    const live = { tutorMessageId: 'm', text: '답', tools: [], running: null, readSoFar: [] };
     a.getState().setConversation('3f0d9a0e-6b1e-4c1e-8f6a-1d2f9b7c5e11');
     a.getState().setLive(live);
     a.getState().setConversation('3f0d9a0e-6b1e-4c1e-8f6a-1d2f9b7c5e11');

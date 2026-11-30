@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import {
-  CONSENT_VERSION, LearnError, TUTOR_TIMEOUTS, checkCitations, checkStoredTimes, defaultTrack, formatClock, isTimeSnapshot, pdfSpanAnchor, regroundTargets, storedTimes,
+  CONSENT_VERSION, LearnError, TUTOR_TIMEOUTS, checkCitations, checkStored, defaultTrack, formatClock, isTimeSnapshot, pdfSpanAnchor, regroundTargets, sourceCiteKey,
   type AgentId, type AgentsReport, type AgentStatus, type ErrorCode, type ItemType, type MaterialSnapshot, type SessionsChanged, type SourceChip, type TimeMedia, type TimeSnapshot, type TutorAgentsInput,
   type TutorAskAnswer, type TutorAskInput, type TutorPrefs, type TutorRetryInput, type TutorTurnEvent, type TutorWarmInput,
 } from '@learn/domain';
@@ -19,7 +19,7 @@ import { codeOf, tutorLog } from './log';
 import { buildPrompt, promptMaterialOf, regroundInstruction, regroundTimeInstruction, replayWindow } from './prompts';
 import { guardPromptSelection, type ScopeRegistry, type TurnSelection } from './scope';
 import { sameKey, type SessionKey } from './session-key';
-import { runTurn, verifiedSources, type TurnDeps, type TurnEnd, type TurnMaterial } from './turn';
+import { materialsOf, readUnitsOf, runTurn, verifiedSources, type TurnDeps, type TurnEnd, type TurnMaterial } from './turn';
 
 export interface TutorServiceDeps {
   context(): LibraryContext; prefs: PrefsStore; prefsChanged(): void;
@@ -591,7 +591,7 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
       let openedAt: Parameters<typeof ctx.conversations.beginTurn>[0]['openedAt'];
       if (target.kind === 'pdf') {
         const reader = i.reader as Exclude<MaterialSnapshot, TimeSnapshot>;
-        const pages = regroundTargets(checkCitations(doubted.text, ctx.conversations.toolReads(doubted.id), { kind: 'pdf', pageCount: reader.pageCount }))
+        const pages = regroundTargets(checkCitations(doubted.text, readUnitsOf(ctx.conversations.toolReads(doubted.id), []), materialsOf({ kind: 'pdf', pageCount: reader.pageCount })))
           .flatMap((c) => (c.kind === 'page' ? [c.pageIndex] : []));
         if (pages.length === 0) throw invalid();
         text = regroundInstruction(pages.map((p) => p + 1));
@@ -599,7 +599,7 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
       } else {
         const reader = timeOf(i.reader);
         // The answer's stored sources, as its bubble judges them: the cues read then may be gone with a track removed since.
-        const times = regroundTargets(checkStoredTimes(doubted.text, storedTimes(last.sources), reader.durationMs))
+        const times = regroundTargets({ unverified: checkStored(doubted.text, new Set(last.sources.flatMap((s) => sourceCiteKey(s) ?? [])), materialsOf({ kind: 'time', durationMs: reader.durationMs })) })
           .flatMap((c) => (c.kind === 'time' ? [c.atMs] : []));
         if (times.length === 0) throw invalid();
         text = regroundTimeInstruction(times.map((ms) => formatClock(ms, reader.durationMs)));

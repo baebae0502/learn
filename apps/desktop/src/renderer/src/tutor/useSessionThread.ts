@@ -1,6 +1,6 @@
 import { useCallback, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import type { SessionThread, ToolChip } from '@learn/domain';
+import type { PageRead, SessionThread, ToolChip } from '@learn/domain';
 import { api, ApiError, unwrap } from '../api';
 import { keys } from '../data/queries';
 import { queryClient } from '../data/query-client';
@@ -13,8 +13,8 @@ export interface LiveTurn {
   text: string;
   tools: ToolChip[];
   running: ToolChip | null;
-  /** The pages read_pdf_pages returned in this turn so far: a cite of one is drawn as a chip at once, any other as checking. */
-  verifiedSoFar: Set<number>;
+  /** The pages read_pdf_pages returned in this turn so far, of their materials: a cite of one is drawn as a chip at once, any other as checking. */
+  readSoFar: PageRead[];
   /**
    * The answer to this tab's own question (tutor:ask answered with its rows): heard from its start for certain. main's notices and its
    * answers to the window's reads travel apart, so a read of the session can bring what the notices have not brought yet.

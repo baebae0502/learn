@@ -1,6 +1,6 @@
 import { memo, useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { Check, Copy } from 'lucide-react';
-import { citationCopyText, formatClock, verifiedPages, type AgentId, type Cite, type ErrorCode, type ItemType, type MessageView } from '@learn/domain';
+import { citationCopyText, formatClock, pageReadsOf, readsPage, sourceCiteKey, storedCiteKey, type AgentId, type Cite, type ErrorCode, type ItemType, type MessageView } from '@learn/domain';
 import { t } from '../strings';
 import { IconButton } from '../ui/Button';
 import { cx } from '../ui/cx';
@@ -68,7 +68,7 @@ export const UserBubble = memo(function UserBubble({ message, answer, itemTitle,
           <div className="tutor-quote">
             <span className="q">{attached.quote ?? ''}</span>
             {attached.pageIndex !== null && (
-              <CitationChip cite={{ kind: 'page', pageIndex: attached.pageIndex }} state={sourceState(attached, target, `${message.id}:attached`)} current={target.current === `${message.id}:attached`} />
+              <CitationChip cite={{ key: attached.key, kind: 'page', pageIndex: attached.pageIndex, para: attached.para }} state={sourceState(attached, target, `${message.id}:attached`)} current={target.current === `${message.id}:attached`} />
             )}
           </div>
         )}
@@ -82,11 +82,10 @@ export const UserBubble = memo(function UserBubble({ message, answer, itemTitle,
 /** Copies the answer with its cites as "(42쪽)", "(18:20)" and "(출처 없음)" (spec 8.3); the tooltip says 복사했습니다 for 1.5 s. */
 function CopyAnswer({ message, durationMs }: { message: MessageView; durationMs: number }) {
   const { copied, copy } = useCopyFeedback('tutor');
-  const verified = useMemo(() => new Set(message.sources.flatMap((s) => (s.pageIndex === null ? [] : [s.pageIndex]))), [message.sources]);
-  const times = useMemo(() => new Set(message.sources.flatMap((s) => (s.atMs !== null && !s.frame ? [s.atMs] : []))), [message.sources]);
+  const verified = useMemo(() => new Set(message.sources.flatMap((s) => sourceCiteKey(s) ?? [])), [message.sources]);
   return (
     <>
-      <IconButton icon={copied ? Check : Copy} size="small" label={copied ? words.copied : words.copy} tooltipOpen={copied} onPress={() => copy(citationCopyText(message.text, { pages: verified, times }, { ...t.tutor.copy, time: (ms) => t.tutor.copy.time(formatClock(ms, durationMs)) }))} testId="tutor-copy" />
+      <IconButton icon={copied ? Check : Copy} size="small" label={copied ? words.copied : words.copy} tooltipOpen={copied} onPress={() => copy(citationCopyText(message.text, verified, { ...t.tutor.copy, time: (ms) => t.tutor.copy.time(formatClock(ms, durationMs)) }))} testId="tutor-copy" />
       <span className="visually-hidden" role="status">
         {copied ? words.copied : ''}
       </span>
@@ -135,26 +134,27 @@ export const TutorBubble = memo(function TutorBubble({ message, live, mixed, tar
   const streaming = live !== null || message.status === 'streaming';
   const text = live?.text ?? message.text;
   useFirstTextPaint(live !== null, text !== '');
-  const storedVerified = useMemo(() => verifiedPages(message.tools), [message.tools]);
-  const verified = live?.verifiedSoFar ?? storedVerified;
+  const storedReads = useMemo(() => pageReadsOf(message.tools), [message.tools]);
+  const reads = live?.readSoFar ?? storedReads;
   const sources = message.sources;
   const cite = useCallback(
     (c: Cite, ordinal: number) => {
       const key = `${message.id}:${ordinal}`;
       if (c.kind === 'time') {
         // While the answer comes no cue is known to have been returned (K29): "확인 중" until it ends, then the stored sources decide.
-        const source = streaming ? undefined : sources.find((s) => s.atMs === c.atMs && !s.frame);
+        const source = streaming ? undefined : sources.find((s) => sourceCiteKey(s) === storedCiteKey(c));
         const state: CiteState = streaming ? { kind: 'checking' } : source ? timeSourceState(source, target) : { kind: 'none', outside: target.kind === 'pdf' || (target.durationMs > 0 && c.atMs >= target.durationMs) };
         return <CitationChip cite={c} state={state} durationMs={target.durationMs} />;
       }
       const p = c.pageIndex;
       const current = target.current === key;
       if (target.kind !== 'pdf') return <CitationChip cite={c} state={streaming ? { kind: 'checking' } : { kind: 'none', outside: true }} current={current} />;
-      if (streaming) return <CitationChip cite={c} state={verified.has(p) ? { kind: 'go', onPress: () => target.go(p, key, target.revisionId) } : { kind: 'checking' }} current={current} />;
-      const source = sources.find((s) => s.pageIndex === p);
-      return <CitationChip cite={c} state={source ? sourceState(source, target, key) : { kind: 'none', outside: target.pageCount > 0 && p >= target.pageCount }} current={current} />;
+      // A paragraph is verified by a read that carried its marks, which the tool chips do not say: it stays "checking" until the answer ends.
+      if (streaming) return <CitationChip cite={c} state={c.para === null && readsPage(reads, c.key, p) ? { kind: 'go', onPress: () => target.go(p, key, target.revisionId) } : { kind: 'checking' }} current={current} />;
+      const source = sources.find((s) => sourceCiteKey(s) === storedCiteKey(c));
+      return <CitationChip cite={c} state={source ? sourceState(source, target, key) : { kind: 'none', outside: c.key === 'A' && target.pageCount > 0 && p >= target.pageCount }} current={current} />;
     },
-    [message.id, streaming, verified, sources, target],
+    [message.id, streaming, reads, sources, target],
   );
   const end = endLine(message);
   const by = mixed && message.agent !== null ? t.tutor.agentName(message.agent) : null;

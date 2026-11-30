@@ -1,4 +1,4 @@
-import { checkCitations, checkStoredTimes, formatClock, regroundTargets, storedTimes, type AgentId, type BodyTextState, type CitationCheck, type ErrorCode, type MessageStatus, type ReadSpan, type SourceChip } from '@learn/domain';
+import { checkStored, formatClock, regroundTargets, sourceCiteKey, type AgentId, type BodyTextState, type CitationCheck, type ErrorCode, type MessageStatus, type SourceChip } from '@learn/domain';
 import { t } from '../strings';
 
 const { failure: words } = t.tutor;
@@ -113,14 +113,14 @@ export function knownPageCount(readerPages: number, text: BodyTextState | null |
 export type AnswerMaterial = { kind: 'pdf'; pageCount: number } | { kind: 'time'; durationMs: number };
 
 /**
- * An answer's cites against what its turn read. A PDF: the pages its tools returned; null while the page count is not known (no cite
- * can be told inside or past it). A time material (P-19): the renderer never sees the cues a tool returned, so a cited second is
- * verified when main stored a source for it — `sources` after the turn ended; null while the length is not known.
+ * An answer's cites against the sources main stored for it (P-12, P-19: the renderer never sees the cues or pages a tool returned, only
+ * what its turn verified). Null while the page count or the length is not known. The renderer holds no paragraph marks, so a cited
+ * paragraph is judged by its stored source alone.
  */
-export function answerCheck(answer: { text: string; tools: readonly ReadSpan[]; sources: readonly SourceChip[] }, m: AnswerMaterial): Unverified | null {
-  if (m.kind === 'pdf') return m.pageCount > 0 ? checkCitations(answer.text, answer.tools, { kind: 'pdf', pageCount: m.pageCount }) : null;
-  if (m.durationMs < 1) return null;
-  return checkStoredTimes(answer.text, storedTimes(answer.sources), m.durationMs);
+export function answerCheck(answer: { text: string; sources: readonly SourceChip[] }, m: AnswerMaterial): Unverified | null {
+  if (m.kind === 'pdf' ? m.pageCount < 1 : m.durationMs < 1) return null;
+  const material = m.kind === 'pdf' ? { kind: 'pdf' as const, pageCount: m.pageCount, paragraphs: () => null } : { kind: 'time' as const, durationMs: m.durationMs };
+  return { unverified: checkStored(answer.text, new Set(answer.sources.flatMap((s) => sourceCiteKey(s) ?? [])), new Map([['A', material]])) };
 }
 
 /**

@@ -31,7 +31,7 @@ export function BubbleFrame({ messageId, source, target }: { messageId: string; 
       >
         {url !== null && <img src={url} alt="" draggable={false} />}
       </div>
-      <CitationChip cite={{ kind: 'time', atMs: source.atMs ?? 0 }} state={state} durationMs={target.durationMs} testId="bubble-frame-time" placement="top" />
+      <CitationChip cite={{ key: source.key, kind: 'time', atMs: source.atMs ?? 0 }} state={state} durationMs={target.durationMs} testId="bubble-frame-time" placement="top" />
     </div>
   );
 }

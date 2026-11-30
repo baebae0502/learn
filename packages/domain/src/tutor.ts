@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { agentIdSchema, type AgentId } from './agents';
 import { pdfPageAnchor, pdfRegionAnchor, pdfSpanAnchor, type PdfPageAnchor } from './anchors';
 import { PDF_TEXT_EXTRACTOR } from './body-search';
+import type { UnverifiedCite } from './citations';
 import type { ErrorCode } from './errors';
 import type { ItemType } from './library';
 import { SUBTITLE_PARSER } from './subtitles';
@@ -94,6 +95,8 @@ export interface MessageView {
   id: string; seq: number; role: 'user' | 'tutor'; kind: 'question' | 'reground' | 'answer'; text: string; status: MessageStatus;
   stopReason: StopReason | null; errorCode: ErrorCode | null; agent: AgentId | null; createdAt: string;
   attached: SourceChip | null; passages: PassageView[]; sources: SourceChip[]; tools: ToolChip[]; sent: SentScope | null;
+  /** What the answer cited that no stored source holds, with the reason; null while it streams (the thread fills it). */
+  unverified: UnverifiedCite[] | null;
 }
 export interface SessionSummary {
   id: string; itemId: string; title: string; renamed: boolean; agent: AgentId; mixedAgents: boolean; createdAt: string; updatedAt: string;

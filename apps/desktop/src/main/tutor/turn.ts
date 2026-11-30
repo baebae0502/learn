@@ -1,4 +1,4 @@
-import { LearnError, TUTOR_LIMITS, checkCitations, formatClock, type ErrorCode, type StopReason, type TimeMedia, type TutorTurnEvent } from '@learn/domain';
+import { LearnError, TUTOR_LIMITS, checkCitations, formatClock, pageReadsOf, type CiteMaterials, type ErrorCode, type ReadUnits, type StopReason, type TimeMedia, type TutorTurnEvent } from '@learn/domain';
 import type { ConversationsRepository, FinishTurnInput } from '@learn/db';
 import { mainStrings } from '../strings';
 import { timeLast } from '../perf';
@@ -57,15 +57,23 @@ export function stripErrorTail(text: string, message: string): string {
   return text;
 }
 
+/** What the turn's reads of its one material (A) are, as the check takes them: pages without paragraph marks (a paragraph is Task 8's), and the cues it returned. */
+export const readUnitsOf = (reads: ReturnType<TurnDeps['repo']['toolReads']>, cues: ReturnType<TurnDeps['repo']['returnedCues']>): ReadUnits =>
+  ({ pages: pageReadsOf(reads), cues: new Map([['A', cues]]) });
+
+/** The session's materials as a check takes them while a session holds one: A, a document without paragraph marks or a recording. */
+export const materialsOf = (m: { kind: 'pdf'; pageCount: number } | { kind: 'time'; durationMs: number }): CiteMaterials =>
+  new Map([['A', m.kind === 'pdf' ? { kind: 'pdf' as const, pageCount: m.pageCount, paragraphs: () => null } : { kind: 'time' as const, durationMs: m.durationMs }]]);
+
 /** The sources a finished answer stores: its verified cites, labelled (pages by mainStrings, times by formatClock). */
 export function verifiedSources(text: string, repo: TurnDeps['repo'], tutorMessageId: string, m: TurnMaterial): { verified: FinishTurnInput['verified']; anchorKind?: TimeMedia } {
   const reads = repo.toolReads(tutorMessageId);
   if (m.kind === 'pdf') {
-    const check = checkCitations(text, reads, { kind: 'pdf', pageCount: m.pageCount });
+    const check = checkCitations(text, readUnitsOf(reads, []), materialsOf(m));
     return { verified: check.verified.flatMap((v) => (v.kind === 'page' ? [{ kind: 'page' as const, pageIndex: v.pageIndex, label: mainStrings.tutor.pageLabel(v.pageIndex + 1) }] : [])) };
   }
   const cues = repo.returnedCues(tutorMessageId);
-  const check = timeLast('tutorTimeCheck', () => checkCitations(text, reads, { kind: 'time', durationMs: m.durationMs, cues }));
+  const check = timeLast('tutorTimeCheck', () => checkCitations(text, readUnitsOf(reads, cues), materialsOf(m)));
   return {
     verified: check.verified.flatMap((v) => (v.kind === 'time'
       ? [{ kind: 'time' as const, atMs: v.atMs, startMs: v.cue.startMs, endMs: v.cue.endMs, label: formatClock(v.atMs, m.durationMs) }] : [])),

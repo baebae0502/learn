@@ -335,8 +335,8 @@ export const tutor = {
     deleteFailed: '세션을 삭제하지 못했습니다',
     renameFailed: '세션 이름을 바꾸지 못했습니다',
   },
-  /** The copied answer's cites (citationCopyText): "(42쪽)", "(출처 없음)". */
-  copy: { page: (n: number) => `(${n}쪽)`, time: (clock: string) => `(${clock})`, none: '(출처 없음)' },
+  /** The copied answer's cites (citationCopyText puts the label in parentheses): "42쪽", "42쪽 ¶3", "18:20", and "(출처 없음)". */
+  copy: { page: (n: number, para: number | null) => (para === null ? `${n}쪽` : `${n}쪽 ¶${para}`), time: (clock: string) => clock, none: '(출처 없음)' },
   /** An agent's name as a sentence has it: "Claude Code" is one piece. Anything but a known agent reads as the fake's neutral name. */
   agentName: (id: AgentId): string => AGENT_NAMES[id] ?? AGENT_NAMES.fake,
 } as const;

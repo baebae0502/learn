@@ -477,6 +477,7 @@ export class ConversationsRepository {
         sources: own.filter((s) => s.role === 'cited').map(chip),
         tools: (tools.get(m.id) ?? []).map((t) => toToolChip(t, attachedBySeq.get(m.seq - 1) === true)),
         sent: m.sent_json === null ? null : (JSON.parse(m.sent_json) as SentScope),
+        unverified: null,
       };
     });
     const home = this.db.prepare(`SELECT i.type, (SELECT r.id FROM item_assets ia JOIN source_revisions r ON r.asset_id = ia.asset_id WHERE ia.item_id = i.id AND ia.role = 'original' ORDER BY r.rowid DESC LIMIT 1) AS revision_id

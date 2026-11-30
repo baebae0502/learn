@@ -541,7 +541,7 @@ test('the tutor beside a recording (M8b): read_transcript against the real datab
     const specCheck: number[] = [];
     for (let i = 0; i < RUNS + 1; i++) {
       const t0 = performance.now();
-      const checked = checkCitations(specText, [], { kind: 'time', durationMs: 3_000_000, cues: specCues });
+      const checked = checkCitations(specText, { pages: [], cues: new Map([['A', specCues]]) }, new Map([['A', { kind: 'time', durationMs: 3_000_000 }]]));
       if (i > 0) specCheck.push(performance.now() - t0);
       expect(checked.verified.length + checked.unverified.length).toBe(50);
     }

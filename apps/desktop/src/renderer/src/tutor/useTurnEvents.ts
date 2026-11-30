@@ -1,4 +1,4 @@
-import { verifiedPages, type SessionsChanged, type SessionThread, type TutorTurnEvent } from '@learn/domain';
+import { pageReadsOf, type SessionsChanged, type SessionThread, type TutorTurnEvent } from '@learn/domain';
 import { keys } from '../data/queries';
 import { queryClient } from '../data/query-client';
 import { useLearnEvent } from '../events';
@@ -13,11 +13,11 @@ import { startsLive, type LiveTurn } from './useSessionThread';
  */
 export function applyTurnEvent(live: LiveTurn | null, e: TutorTurnEvent): LiveTurn | null {
   if (e.kind === 'done' || e.kind === 'failed') return live;
-  const base: LiveTurn = live?.tutorMessageId === e.messageId ? live : { tutorMessageId: e.messageId, text: '', tools: [], running: null, verifiedSoFar: new Set() };
+  const base: LiveTurn = live?.tutorMessageId === e.messageId ? live : { tutorMessageId: e.messageId, text: '', tools: [], running: null, readSoFar: [] };
   if (e.kind === 'text') return { ...base, text: base.text + e.append };
   if (e.running) return { ...base, running: e.chip };
   const tools = [...base.tools, e.chip];
-  return { ...base, tools, running: null, verifiedSoFar: verifiedPages(tools) };
+  return { ...base, tools, running: null, readSoFar: pageReadsOf(tools) };
 }
 
 /**

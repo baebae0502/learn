@@ -463,7 +463,7 @@ describe('ConversationsRepository: time records', () => {
     const text = Array.from({ length: 600 }, (_, n) => `[[t${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}]]`).join(' ');
     const t0 = performance.now();
     const cues = repo.returnedCues(t.tutorMessageId);
-    const check = checkCitations(text, repo.toolReads(t.tutorMessageId), { kind: 'time', durationMs: 3_600_000, cues });
+    const check = checkCitations(text, { pages: [], cues: new Map([['A', cues]]) }, new Map([['A', { kind: 'time', durationMs: 3_600_000 }]]));
     const ms = performance.now() - t0;
     console.log('[measure] returnedCues + time check, 1,001 reads × 600 cites', ms);
     expect(cues).toHaveLength(400);

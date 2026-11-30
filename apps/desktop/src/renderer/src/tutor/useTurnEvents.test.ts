@@ -17,12 +17,12 @@ describe('the live turn: what the window heard of an answer still coming', () =>
   it('appends the text, shows a tool while it runs and keeps it once recorded, its pages verified so far', () => {
     let live = applyTurnEvent(null, ev({ kind: 'tool', chip: read(41, 42), running: true }));
     expect(live).toMatchObject({ tutorMessageId: M, text: '', tools: [], running: read(41, 42) });
-    expect([...live!.verifiedSoFar]).toEqual([]);
+    expect(live!.readSoFar).toEqual([]);
     live = applyTurnEvent(live, ev({ kind: 'tool', chip: read(41, 42), running: false }));
     expect(live).toMatchObject({ tools: [read(41, 42)], running: null });
     live = applyTurnEvent(live, ev({ kind: 'tool', chip: read(44, 44, 'duplicate'), running: false }));
     live = applyTurnEvent(live, ev({ kind: 'tool', chip: read(50, 50, 'refused'), running: false }));
-    expect([...live!.verifiedSoFar].sort((a, b) => a - b)).toEqual([41, 42, 44]);
+    expect(live!.readSoFar).toEqual([{ key: 'A', from: 41, to: 42, marks: false }, { key: 'A', from: 44, to: 44, marks: false }]);
     live = applyTurnEvent(live, ev({ kind: 'text', append: '앞 ' }));
     live = applyTurnEvent(live, ev({ kind: 'text', append: '[[p42]]' }));
     expect(live!.text).toBe('앞 [[p42]]');
@@ -38,7 +38,7 @@ describe('the live turn: what the window heard of an answer still coming', () =>
 
 const answer = (over: Partial<MessageView> = {}): MessageView => ({
   id: M, seq: 2, role: 'tutor', kind: 'answer', text: '', status: 'streaming', stopReason: null, errorCode: null, agent: 'fake', createdAt: '2026-11-12T00:00:00.000Z',
-  attached: null, passages: [], sources: [], tools: [], sent: null, ...over,
+  attached: null, passages: [], sources: [], tools: [], sent: null, unverified: null, ...over,
 });
 const thread = (...messages: MessageView[]): SessionThread => ({
   session: { id: C, itemId: 'i', title: 'q', renamed: false, agent: 'fake', mixedAgents: false, createdAt: '2026-11-12T00:00:00.000Z', updatedAt: '2026-11-12T00:00:00.000Z', materials: 1, materialTitles: [] },
@@ -47,7 +47,7 @@ const thread = (...messages: MessageView[]): SessionThread => ({
 });
 
 describe('which of the live and the stored answer is drawn', () => {
-  const live = { tutorMessageId: M, text: '읽은 쪽을 바탕으로', tools: [read(41, 42)], running: null, verifiedSoFar: new Set([41, 42]) };
+  const live = { tutorMessageId: M, text: '읽은 쪽을 바탕으로', tools: [read(41, 42)], running: null, readSoFar: [{ key: 'A' as const, from: 41, to: 42, marks: false }] };
   it('the live one while it holds all the stored one has (the stored text is saved every 2 s, a prefix of it)', () => {
     expect(liveOver(null, live)).toBe(live);
     expect(liveOver(thread(), live)).toBe(live);
@@ -83,7 +83,7 @@ describe('the answer still coming in a session: what 중지, esc and 답 중지 
     expect(comingAnswer(null, null)).toBeNull();
   });
   it('needs only the live answer\'s id: whatever its text says against the stored one, the same answer comes', () => {
-    const live = { tutorMessageId: M, text: '그 뒤의 글', tools: [read(41, 42)], running: null, verifiedSoFar: new Set<number>() };
+    const live = { tutorMessageId: M, text: '그 뒤의 글', tools: [read(41, 42)], running: null, readSoFar: [] };
     // Stored text that is not a prefix of the live one, or more tools stored: the stored one is drawn, and it is the same answer.
     for (const stored of [answer({ text: '앞서 받은 글 ' }), answer({ tools: [read(1), read(41, 42)] })]) {
       expect(liveOver(thread(stored), live)).toBeNull();

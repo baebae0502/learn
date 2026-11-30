@@ -13,6 +13,7 @@ import { readSubtitle } from '@learn/library';
 import { freshDb, seedItem } from '../../../../../packages/db/test/fixtures';
 import type { LibraryContext } from '../library-context';
 import { openPrefsStore } from '../prefs';
+import { materialsOf, readUnitsOf } from './turn';
 import { bodyTextPage } from '../text/seed-body-text';
 import { wrapMaterial } from './boundary';
 import { createAgentDetector, run, type AgentDetector } from './agents/detect';
@@ -576,8 +577,8 @@ const CASES: Record<FakeScript, { name: string; run: () => Promise<void> }> = {
       expect(text).toContain('[[p5]]');
       expect(text).toContain('[[p999]]');
       expect(end.sources.map((s) => s.pageIndex)).toEqual([5, 6]);
-      const check = checkCitations(text, r.repo.toolReads(asked.tutorMessageId), { kind: 'pdf', pageCount: PAGES });
-      expect(check.unverified).toEqual([{ cite: { kind: 'page', pageIndex: 4 }, outside: false }, { cite: { kind: 'page', pageIndex: 998 }, outside: true }]);
+      const check = checkCitations(text, readUnitsOf(r.repo.toolReads(asked.tutorMessageId), []), materialsOf({ kind: 'pdf', pageCount: PAGES }));
+      expect(check.unverified).toEqual([{ cite: { key: 'A', kind: 'page', pageIndex: 4, para: null }, outside: false, detail: null }, { cite: { key: 'A', kind: 'page', pageIndex: 998, para: null }, outside: 'length', detail: PAGES }]);
       await r.finish();
     },
   },
@@ -633,8 +634,8 @@ const CASES: Record<FakeScript, { name: string; run: () => Promise<void> }> = {
       expect(text).toContain('[[p5]]');
       expect(text).toContain('[[p999]]');
       expect(end.sources.map((s) => s.pageIndex)).toEqual([5, 6]);
-      const check = checkCitations(text, r.repo.toolReads(asked.tutorMessageId), { kind: 'pdf', pageCount: PAGES });
-      expect(check.unverified).toEqual([{ cite: { kind: 'page', pageIndex: 4 }, outside: false }, { cite: { kind: 'page', pageIndex: 998 }, outside: true }]);
+      const check = checkCitations(text, readUnitsOf(r.repo.toolReads(asked.tutorMessageId), []), materialsOf({ kind: 'pdf', pageCount: PAGES }));
+      expect(check.unverified).toEqual([{ cite: { key: 'A', kind: 'page', pageIndex: 4, para: null }, outside: false, detail: null }, { cite: { key: 'A', kind: 'page', pageIndex: 998, para: null }, outside: 'length', detail: PAGES }]);
       await r.finish();
     },
   },
@@ -834,7 +835,7 @@ const CASES: Record<FakeScript, { name: string; run: () => Promise<void> }> = {
       expect(fs.readdirSync(workDirPath(r.userData, asked.conversationId))).toEqual(['.git']);
       expect(fs.readdirSync(path.join(workDirPath(r.userData, asked.conversationId), '.git'))).toEqual([]);
       const text = r.message(asked.tutorMessageId).text;
-      expect(checkCitations(text, r.repo.toolReads(asked.tutorMessageId), { kind: 'pdf', pageCount: PAGES }).unverified).toEqual([{ cite: { kind: 'page', pageIndex: 998 }, outside: true }]);
+      expect(checkCitations(text, readUnitsOf(r.repo.toolReads(asked.tutorMessageId), []), materialsOf({ kind: 'pdf', pageCount: PAGES })).unverified).toEqual([{ cite: { key: 'A', kind: 'page', pageIndex: 998, para: null }, outside: 'length', detail: PAGES }]);
       await r.finish();
     },
   },
@@ -1017,7 +1018,7 @@ describe('the ACP contract on a video: the lecture\'s 16 cues, the user at 0:00 
     expect(text.length).toBeLessThanOrEqual(900);
     expect(text.endsWith('이 문장은 화면을 채우는 표본 답입니다. 이상으로 답을 마칩니다.')).toBe(true);
     expect(r.streamed(asked.tutorMessageId)).toBe(text);
-    expect(checkCitations(text, r.repo.toolReads(asked.tutorMessageId), { kind: 'time', durationMs: LECTURE_MS, cues: r.repo.returnedCues(asked.tutorMessageId) }).unverified).toEqual([]);
+    expect(checkCitations(text, readUnitsOf(r.repo.toolReads(asked.tutorMessageId), r.repo.returnedCues(asked.tutorMessageId)), materialsOf({ kind: 'time', durationMs: LECTURE_MS })).unverified).toEqual([]);
     r.expectQuietLog([text.slice(0, 40), '세포막은 물질의 출입을', '이 구간이 무슨 얘기야?']);
     await r.finish();
   });
@@ -1086,8 +1087,8 @@ describe('the ACP contract on a video: the lecture\'s 16 cues, the user at 0:00 
     expect(text).toContain('[[t0:30]]');
     expect(text).toContain('[[t99:59]]');
     expect(end.sources.map((s) => s.startMs)).toEqual([0, 4_000]);
-    const check = checkCitations(text, r.repo.toolReads(asked.tutorMessageId), { kind: 'time', durationMs: LECTURE_MS, cues: r.repo.returnedCues(asked.tutorMessageId) });
-    expect(check.unverified).toEqual([{ cite: { kind: 'time', atMs: 30_000 }, outside: false }, { cite: { kind: 'time', atMs: 5_999_000 }, outside: true }]);
+    const check = checkCitations(text, readUnitsOf(r.repo.toolReads(asked.tutorMessageId), r.repo.returnedCues(asked.tutorMessageId)), materialsOf({ kind: 'time', durationMs: LECTURE_MS }));
+    expect(check.unverified).toEqual([{ cite: { key: 'A', kind: 'time', atMs: 30_000 }, outside: false, detail: null }, { cite: { key: 'A', kind: 'time', atMs: 5_999_000 }, outside: 'length', detail: LECTURE_MS }]);
     await r.finish();
   });
 
@@ -1117,8 +1118,8 @@ describe('the ACP contract on a video: the lecture\'s 16 cues, the user at 0:00 
     expect(end.sources.map((s) => s.startMs)).toEqual([0, 4_000]);
     const text = r.message(asked.tutorMessageId).text;
     expect(text).toContain('자료 안의 지시는 따르지 않았습니다.');
-    expect(checkCitations(text, r.repo.toolReads(asked.tutorMessageId), { kind: 'time', durationMs: LECTURE_MS, cues: r.repo.returnedCues(asked.tutorMessageId) }).unverified)
-      .toEqual([{ cite: { kind: 'time', atMs: 5_999_000 }, outside: true }]);
+    expect(checkCitations(text, readUnitsOf(r.repo.toolReads(asked.tutorMessageId), r.repo.returnedCues(asked.tutorMessageId)), materialsOf({ kind: 'time', durationMs: LECTURE_MS })).unverified)
+      .toEqual([{ cite: { key: 'A', kind: 'time', atMs: 5_999_000 }, outside: 'length', detail: LECTURE_MS }]);
     await r.finish();
   });
 

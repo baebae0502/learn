@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { TextRepository, migrate, openDatabase, type CueRow, type Db } from '@learn/db';
-import { LearnError, TUTOR_LIMITS, extractKey, formatClock, newId, tutorEnvelope, verifiedPages, type PdfSpanAnchor, type ToolChip } from '@learn/domain';
+import { LearnError, TUTOR_LIMITS, extractKey, formatClock, newId, pageReadsOf, tutorEnvelope, type PdfSpanAnchor, type ToolChip } from '@learn/domain';
 import { scrubMaterial } from './boundary';
 import { createScopeRegistry, type AcpScope, type ActiveTurn, type OutlineSnapshot, type PdfMaterial, type ScopeRegistry, type TimeMaterial } from './scope';
 import { TOOLS_OF, TOOL_ANNOTATIONS, TOOL_DESCRIPTIONS, TOOL_INPUTS, callTool, toolDescription, toolInputSchemas, type ToolCallResult, type ToolDeps } from './tools';
@@ -187,7 +187,7 @@ describe('read_pdf_pages', () => {
     // The chip that started the call showed the range asked for (spec 5.5); the record is what came back.
     expect(d.chips).toEqual([{ tool: 'read_pdf_pages', outcome: 'ok', pageFrom: 0, pageTo: 6, msFrom: null, msTo: null, withSelection: false, errorCode: null, key: null, query: null, places: null }]);
     // The citation check trusts the record: page 6 and 7 were never returned, so they cannot be verified.
-    expect([...verifiedPages([r.read!])]).toEqual([0, 1, 2, 3, 4]);
+    expect(pageReadsOf([r.read!])).toEqual([{ key: 'A', from: 0, to: 4, marks: false }]);
     expect(r.text).not.toContain('page 6 ·');
   });
 
@@ -242,9 +242,9 @@ describe('read_pdf_pages', () => {
     const r = checked(await call(s, 'read_pdf_pages', { from: 1, to: 4 }), s);
     expect(r.envelope!.pages!.map((p) => p.duplicate)).toEqual([true, true, false, false]);
     // Recorded 0–3 with two duplicates, not 2–3: the agent holds pages 1–2 from the earlier call of this ACP session, so a
-    // [[p1]] in this answer is backed by a read, and the range stays contiguous for verifiedPages.
+    // [[p1]] in this answer is backed by a read, and the range stays contiguous for pageReadsOf.
     expect(r.read).toMatchObject({ outcome: 'ok', pageFrom: 0, pageTo: 3, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 2, chars: pageText(3).length + pageText(4).length });
-    expect([...verifiedPages([r.read!])]).toEqual([0, 1, 2, 3]);
+    expect(pageReadsOf([r.read!])).toEqual([{ key: 'A', from: 0, to: 3, marks: false }]);
   });
 
   it('a call past 40 new pages in the turn gets what is left, limited; the next is refused with PAGE_BUDGET', async () => {

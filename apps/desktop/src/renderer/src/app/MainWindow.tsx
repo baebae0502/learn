@@ -59,6 +59,7 @@ import { useAgentsReread } from '../tutor/useAgents';
 import { useTutorPanelState } from '../tutor/TutorPanel';
 import { useTutorTab } from '../tutor/tutorStore';
 import { useTurnEvents } from '../tutor/useTurnEvents';
+import { attachCues } from '../tutor/attachCues';
 import { attachFrame } from '../tutor/attachFrame';
 import { stopAnswer, useWaitingSends } from '../tutor/useSend';
 import { useAnswerComing } from '../tutor/useSessionThread';
@@ -103,6 +104,7 @@ import { canGoBack, canGoForward } from '../viewers/pdf/history';
 import { reopenSelection, useSelection } from '../translation/useSelectionText';
 import { ReaderTabs } from '../viewers/ReaderTabs';
 import { currentScope, readerScopes } from '../viewers/readerScope';
+import { attachTargetOf } from '../viewers/video/transcriptMarks';
 import { lastInput } from '../ui/inputModality';
 import { useReportIdle } from './useReportIdle';
 import { useWarmUp } from './useWarmUp';
@@ -407,6 +409,8 @@ export function MainWindow(_props: { info: AppInfo }) {
   const videoStage = useVideoStage((s) => s.on);
   const videoCaptions = useVideo((s) => s.trackId !== null);
   const videoCaptionsOn = useVideo((s) => s.trackId !== null && s.captionsOn);
+  // What ⇧⌘A attaches (spec 3.6): the menu bar, the palette and the bar's tooltip name it.
+  const attachTarget = useVideo((s) => attachTargetOf({ media: s.media, listFocused: s.transcript.listFocused, marked: s.transcript.marked !== null, cueNow: s.activeCueRange !== null }));
   const pdfScroll = useReader((s) => s.pdf?.scroll);
   const historyBack = useReader((s) => canGoBack(s.history));
   const historyForward = useReader((s) => canGoForward(s.history));
@@ -501,7 +505,7 @@ export function MainWindow(_props: { info: AppInfo }) {
     ...(pdfOpen ? { pdfOpen: true } : {}),
     ...(imageDrawn && viewKind === 'reader' ? { imageOpen: true } : {}),
     // Named by the stage too (전체 화면으로 보기 / 끝내기): reported as true or false while a video is open, and as true alone when it is not.
-    ...(videoReady && viewKind === 'reader' ? { videoOpen: true, ...(audioReady ? { audioOpen: true } : {}), videoPlaying, videoMuted, videoStage, videoCaptions, videoCaptionsOn } : videoStage ? { videoStage: true } : {}),
+    ...(videoReady && viewKind === 'reader' ? { videoOpen: true, ...(audioReady ? { audioOpen: true } : {}), videoPlaying, videoMuted, videoStage, videoCaptions, videoCaptionsOn, ...(attachTarget ? { attachTarget } : {}) } : videoStage ? { videoStage: true } : {}),
     ...(pdfOpen && pdfScroll ? { pdfScroll } : {}),
     ...(pdfOpen && historyBack ? { historyBack: true } : {}),
     ...(pdfOpen && historyForward ? { historyForward: true } : {}),
@@ -610,8 +614,15 @@ export function MainWindow(_props: { info: AppInfo }) {
     newSession: () => currentScope().tutor.getState().setConversation(null),
     // The answer the shown tab's session receives stops (the panel's esc and 중지 do the same).
     stopAnswer: () => stopAnswer(currentScope()),
-    // The shown video's picture goes to the next question of the shown tab; the panel shows the tutor first.
-    attachFrame: () => void attachFrame(currentScope(), () => showInspectorMode('tutor')),
+    // What the context names goes to the next question of the shown tab (the marked sentences, the video's picture, an audio's sentence now); the panel shows the tutor first.
+    attach: (only) => {
+      const scope = currentScope();
+      const t = scope.video.getState();
+      const target = only ?? attachTargetOf({ media: t.media, listFocused: t.transcript.listFocused, marked: t.transcript.marked !== null, cueNow: t.activeCueRange !== null });
+      const show = () => showInspectorMode('tutor');
+      if (target === 'frame') void attachFrame(scope, show);
+      else if (target !== undefined) attachCues(scope, show, target === 'cueNow' ? 'now' : undefined);
+    },
     // A session's row becomes its name field: in the reader the 세션 pane shows first (the palette names the tutor's session).
     renameSession: (conversationId) => {
       if (viewKind === 'reader') readerActions.showReaderNav('sessions');
@@ -655,7 +666,7 @@ export function MainWindow(_props: { info: AppInfo }) {
       if (next) setSort(next);
     },
     modal,
-  }), [viewKind, blocked, held, pdfOpen, imageDrawn, videoReady, audioReady, videoPlaying, videoMuted, videoStage, videoCaptions, videoCaptionsOn, pdfScroll, historyBack, historyForward, pdfSelection, translationOff, sidebarHidden, showsInspector, inspectorHidden, inspectorMode, tutorConsented, tutorHasMessages, tutorStreaming, sessionFocused, textSize, count, imports, importRunning, backupRunning, startBackup, restoreRunning, startRestore, selectTab, openItems, openAt, revealInLibrary, tabCount, closedOpenable, relink, exportCopy, toggleSidebar, toggleInspector, showShortcuts, checkLibrary, setTextSize, modal, selection.count, selection.available, selection.relinkable, sharedTagPositions, scopeKind, collectionCount, duplicateGroupCount, tagPositions, tagCount, searching, sort.column, sort.direction, columnsShown, trashCount, setSort]);
+  }), [viewKind, blocked, held, pdfOpen, imageDrawn, videoReady, audioReady, videoPlaying, videoMuted, videoStage, videoCaptions, videoCaptionsOn, attachTarget, pdfScroll, historyBack, historyForward, pdfSelection, translationOff, sidebarHidden, showsInspector, inspectorHidden, inspectorMode, tutorConsented, tutorHasMessages, tutorStreaming, sessionFocused, textSize, count, imports, importRunning, backupRunning, startBackup, restoreRunning, startRestore, selectTab, openItems, openAt, revealInLibrary, tabCount, closedOpenable, relink, exportCopy, toggleSidebar, toggleInspector, showShortcuts, checkLibrary, setTextSize, modal, selection.count, selection.available, selection.relinkable, sharedTagPositions, scopeKind, collectionCount, duplicateGroupCount, tagPositions, tagCount, searching, sort.column, sort.direction, columnsShown, trashCount, setSort]);
   useStageLeaves(videoStage, videoReady && viewKind === 'reader' ? (view.kind === 'reader' ? view.itemId : null) : null);
   useMenuCommands(env);
   useReportContext(env);

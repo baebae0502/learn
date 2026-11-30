@@ -129,20 +129,21 @@ function pairRow(p: PairSpec, platform: string, view?: 'library' | 'viewer'): Sh
 }
 
 /** What a video reader reports while a video plays or waits: the commands the reader's list keeps for it are the ones this says yes to. */
-const VIDEO_READER: CommandContextState = { view: 'viewer', blocked: false, textSize: 13, libraryCount: 0, selectionCount: 0, selectionAvailable: 0, selectionRelinkable: 0, ...NO_LIBRARY_VIEW, videoOpen: true, videoCaptions: true, tutorConsented: true };
+const VIDEO_READER: CommandContextState = { view: 'viewer', blocked: false, textSize: 13, libraryCount: 0, selectionCount: 0, selectionAvailable: 0, selectionRelinkable: 0, ...NO_LIBRARY_VIEW, videoOpen: true, videoCaptions: true, tutorConsented: true, attachTarget: 'frame' };
 /** A row of the reader group that a video reader cannot use (the PDF's and the picture's own keys): left out of its sheet. */
 const unusableInVideo = (c: (typeof COMMANDS)[number]): boolean => !isCommandAvailable(c.id, VIDEO_READER);
-/** A key of the video's tutor alone (the frame): the sheets of the PDF and the library (not time readers) leave it out, as they leave out the video's keys. The audio sheet is told by the rules above. */
-const VIDEO_TUTOR_KEYS: ReadonlySet<CommandId> = new Set<CommandId>(['tutor.attachFrame']);
+/** A key of the time readers' tutor alone (붙이기: a video's frame, an audio's sentence now): the sheets of the PDF and the library leave it out, as they leave out the video's keys. The audio sheet is told by the rules above. */
+const VIDEO_TUTOR_KEYS: ReadonlySet<CommandId> = new Set<CommandId>(['tutor.attach']);
 /**
  * An audio reader keeps what a video reader has except the frame steps and the full screen. Those are told apart by the same rules the
  * keys run on, with a video that has a track and is on its stage (esc is a command only there), so no list of ids is kept here.
  */
 const VIDEO_READER_ALL: CommandContextState = { ...VIDEO_READER, videoCaptionsOn: true, videoStage: true };
-const AUDIO_READER_ALL: CommandContextState = { ...VIDEO_READER_ALL, audioOpen: true };
+// An audio reports no frame to attach but its sentence now (spec 3.6), so 붙이기 is on in both.
+const AUDIO_READER_ALL: CommandContextState = { ...VIDEO_READER_ALL, audioOpen: true, attachTarget: 'cueNow' };
 /** The same pair off the stage, where the stage's own rule (esc) is off and a key that needs the panel (the frame) is on. */
 const VIDEO_READER_PANEL: CommandContextState = { ...VIDEO_READER, videoCaptionsOn: true };
-const AUDIO_READER_PANEL: CommandContextState = { ...VIDEO_READER_PANEL, audioOpen: true };
+const AUDIO_READER_PANEL: CommandContextState = { ...VIDEO_READER_PANEL, audioOpen: true, attachTarget: 'cueNow' };
 const unusableInAudio = (c: (typeof COMMANDS)[number]): boolean =>
   (isCommandAvailable(c.id, VIDEO_READER_ALL) && !isCommandAvailable(c.id, AUDIO_READER_ALL)) || (isCommandAvailable(c.id, VIDEO_READER_PANEL) && !isCommandAvailable(c.id, AUDIO_READER_PANEL));
 

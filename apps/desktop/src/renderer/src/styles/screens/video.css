@@ -453,6 +453,21 @@
     width: 88%;
     height: 12px; /* local: a bar the height of a paragraph's x-height */
   }
+  /* The marked run (spec 3.4) and the bar that attaches it: a line of its own above the follow switch. */
+  .cue.is-marked {
+    background: var(--fill-selected);
+  }
+  .attach-cues {
+    flex: none;
+    display: flex;
+    align-items: center;
+    height: 40px; /* local: spec 3.4, the bar is 40 high */
+    padding: 0 var(--space-12);
+    border-top: 1px solid var(--separator);
+  }
+  :root[data-vibrancy='1'] .attach-cues {
+    border-top-color: var(--separator-on-surface);
+  }
   .transcript-foot {
     flex: none;
     display: flex;

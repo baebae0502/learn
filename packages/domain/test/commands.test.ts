@@ -163,7 +163,7 @@ describe('command registry', () => {
       'file.restore', 'item.editInfo', 'item.exportCopy', 'item.open', 'item.openExternally', 'item.openInBackground', 'item.relink', 'item.restore', 'item.showInFolder', 'item.trash', 'library.find', 'library.findEverywhere', 'library.sortBy', 'nav.back', 'nav.historyBack', 'nav.historyForward',
       'reader.findNext', 'reader.findPrevious', 'reader.findSelection', 'reader.goToPage', 'reader.imageBackgroundChecker', 'reader.imageBackgroundDark', 'reader.imageBackgroundLight', 'reader.pageColorAuto', 'reader.pageColorDark', 'reader.pageColorOriginal', 'reader.pageColorSepia', 'reader.rotateCcw', 'reader.rotateCw', 'reader.scrollHorizontal', 'reader.scrollPage', 'reader.scrollVertical', 'reader.showOutline', 'reader.showSessions', 'reader.showThumbnails', 'reader.spreadEven', 'reader.spreadNone', 'reader.spreadOdd', 'reader.zoomAuto', 'reader.zoomPageFit', 'reader.zoomPageWidth',
       'session.rename', 'tab.close', 'tab.closeOthers', 'tab.goTo2', 'tab.goTo3', 'tab.goTo4', 'tab.goTo5', 'tab.goTo6', 'tab.goTo7', 'tab.goTo8', 'tab.last', 'tab.moveLeft', 'tab.moveRight', 'tab.next', 'tab.previous', 'tab.reopenClosed', 'tab.revealInLibrary',
-      'tag.clearColor', 'tag.color1', 'tag.color2', 'tag.color3', 'tag.color4', 'tag.color5', 'tag.color6', 'tag.color7', 'tag.color8', 'tag.delete', 'tag.rename', 'tag.setColor', 'tags.clearFilter', 'translation.translateSelection', 'trash.empty', 'tutor.attachFrame', 'tutor.chooseAgent', 'tutor.newSession', 'tutor.stop',
+      'tag.clearColor', 'tag.color1', 'tag.color2', 'tag.color3', 'tag.color4', 'tag.color5', 'tag.color6', 'tag.color7', 'tag.color8', 'tag.delete', 'tag.rename', 'tag.setColor', 'tags.clearFilter', 'translation.translateSelection', 'trash.empty', 'tutor.attach', 'tutor.chooseAgent', 'tutor.newSession', 'tutor.stop',
       'video.addSubtitles', 'video.back10', 'video.back5', 'video.exitFullScreen', 'video.faster', 'video.forward10', 'video.forward5', 'video.frameBack', 'video.frameForward', 'video.playPause', 'video.slower', 'video.toggleCaptions', 'video.toggleFullScreen', 'video.toggleMute',
       'view.inspectorInfo', 'view.inspectorTutor', 'view.nextPane', 'view.previousPane', 'view.textBigger', 'view.textReset', 'view.textSmaller', 'view.toggleInspector', 'view.toggleSidebar',
     ]);
@@ -1163,20 +1163,30 @@ describe('the tutor beside a time reader (M8b spec 6.1, 12)', () => {
     expect(isCommandAvailable('item.editInfo', VIDEO, [{ kind: 'item', storageMode: 'managed', availability: 'available' }])).toBe(true);
     expect(isCommandAvailable('item.editInfo', { ...VIEWER, imageOpen: true }, [{ kind: 'item', storageMode: 'managed', availability: 'available' }])).toBe(false);
   });
-  it('지금 화면 붙이기 (⇧⌘A, 편집 묶음 2) is on for a video that plays with the consent given, and off for an audio, the stage, an answer coming, no consent, a PDF and a blocked window', () => {
-    const ready: CommandContextState = { ...VIDEO, tutorConsented: true };
-    expect(commandById('tutor.attachFrame')).toMatchObject({ label: '지금\u00a0화면 붙이기', accelerator: 'Shift+CmdOrCtrl+A', menu: { menu: 'edit', group: 2, order: 1 }, contexts: ['viewer'] });
-    expect(isCommandAvailable('tutor.attachFrame', ready)).toBe(true);
-    expect(isCommandAvailable('tutor.attachFrame', { ...ready, audioOpen: true })).toBe(false);
-    expect(isCommandAvailable('tutor.attachFrame', { ...ready, videoStage: true })).toBe(false);
-    expect(isCommandAvailable('tutor.attachFrame', { ...ready, tutorStreaming: true })).toBe(false);
-    expect(isCommandAvailable('tutor.attachFrame', VIDEO)).toBe(false);
-    expect(isCommandAvailable('tutor.attachFrame', { ...VIEWER, pdfOpen: true, tutorConsented: true })).toBe(false);
-    expect(isCommandAvailable('tutor.attachFrame', { ...ready, blocked: true })).toBe(false);
-    expect(isCommandAvailable('tutor.attachFrame', { ...LIB, videoOpen: true, tutorConsented: true })).toBe(false);
-    expect(COMMANDS.filter((c) => c.accelerator === 'Shift+CmdOrCtrl+A').map((c) => c.id)).toEqual(['tutor.attachFrame']);
+  it('붙이기 (⇧⌘A, 편집 묶음 2) is named by what the context attaches and is on only with a target, the consent, no answer coming and no stage', () => {
+    const ready: CommandContextState = { ...VIDEO, tutorConsented: true, attachTarget: 'frame' };
+    expect(commandById('tutor.attach')).toMatchObject({ label: '붙이기', accelerator: 'Shift+CmdOrCtrl+A', menu: { menu: 'edit', group: 2, order: 1 }, contexts: ['viewer'] });
+    expect(() => commandById('tutor.attachFrame' as never)).toThrow();
+    const spec = commandById('tutor.attach');
+    expect(commandLabel(spec, 'darwin', { attachTarget: 'cues' })).toBe('문장\u00a0붙이기');
+    expect(commandLabel(spec, 'darwin', { attachTarget: 'frame' })).toBe('지금\u00a0화면 붙이기');
+    expect(commandLabel(spec, 'darwin', { attachTarget: 'cueNow' })).toBe('지금\u00a0문장\u00a0붙이기');
+    expect(commandLabel(spec, 'darwin', {})).toBe('붙이기');
+    expect(isCommandAvailable('tutor.attach', ready)).toBe(true);
+    expect(isCommandAvailable('tutor.attach', { ...ready, attachTarget: 'cues' })).toBe(true);
+    expect(isCommandAvailable('tutor.attach', { ...ready, audioOpen: true, attachTarget: 'cueNow' })).toBe(true);
+    const { attachTarget: _t, ...noTarget } = ready;
+    expect(isCommandAvailable('tutor.attach', noTarget)).toBe(false);
+    expect(isCommandAvailable('tutor.attach', { ...ready, videoStage: true })).toBe(false);
+    expect(isCommandAvailable('tutor.attach', { ...ready, tutorStreaming: true })).toBe(false);
+    expect(isCommandAvailable('tutor.attach', { ...ready, tutorConsented: false })).toBe(false);
+    expect(isCommandAvailable('tutor.attach', { ...VIDEO, attachTarget: 'frame' })).toBe(false);
+    expect(isCommandAvailable('tutor.attach', { ...VIEWER, pdfOpen: true, tutorConsented: true })).toBe(false);
+    expect(isCommandAvailable('tutor.attach', { ...ready, blocked: true })).toBe(false);
+    expect(isCommandAvailable('tutor.attach', { ...LIB, videoOpen: true, tutorConsented: true, attachTarget: 'frame' })).toBe(false);
+    expect(COMMANDS.filter((c) => c.accelerator === 'Shift+CmdOrCtrl+A').map((c) => c.id)).toEqual(['tutor.attach']);
     // After ⌘F's group in the edit menu, never in the same group.
-    expect(availableMenuCommands(ready).filter((id) => commandById(id).menu?.menu === 'edit').slice(-1)).toEqual(['tutor.attachFrame']);
+    expect(availableMenuCommands(ready).filter((id) => commandById(id).menu?.menu === 'edit').slice(-1)).toEqual(['tutor.attach']);
   });
   it('the thumbnails stay the PDF’s alone', () => {
     expect(isCommandAvailable('reader.showThumbnails', VIDEO)).toBe(false);

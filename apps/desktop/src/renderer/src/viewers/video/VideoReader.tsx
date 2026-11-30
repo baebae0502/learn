@@ -238,7 +238,7 @@ export function VideoReader({ item }: { item: LibraryItem }) {
       store.getState().setHandle(null);
       scope.videoProbe.current = null;
       clearTimeout(metadataAt.current ?? undefined);
-      store.getState().patch({ status: 'opening', playing: false, timeMs: 0, durationMs: 0, bufferedMs: 0, tracks: [], trackId: null, captionsOn: false, cueText: null, transcript: INITIAL_TRANSCRIPT });
+      store.getState().patch({ status: 'opening', playing: false, timeMs: 0, durationMs: 0, bufferedMs: 0, tracks: [], trackId: null, captionsOn: false, cueText: null, activeCueRange: null, transcript: INITIAL_TRANSCRIPT });
     };
   }, [scope, store]);
 

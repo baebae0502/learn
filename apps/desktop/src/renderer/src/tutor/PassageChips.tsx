@@ -11,11 +11,11 @@ import { PassageQuestion } from './PassageQuestion';
 
 const words = t.tutor.passage;
 
-/** Spec 3.7: four rows of 22 and three gaps of 4. */
 /** Spec 3.7: the panel's width, and the gutter the panel's column keeps; the composer's own left padding. */
 const PANEL_WIDTH = 320;
 const PANEL_GUTTER = 16;
 const COMPOSER_PAD = 12;
+/** Spec 3.7: four rows of 22 and three gaps of 4. */
 const MAX_HEIGHT = 100 + 12; // local: spec 3.7's 100, and the area's 6 px of room above and below
 
 /** Whether the chip area has more to scroll to below what shows (the fade at its foot is drawn only then). */
@@ -76,6 +76,7 @@ function PassageChip({ passage, n, numbered, durationMs, held, noPanel, open, on
       data-multipage={passage.kind === 'text' && passage.sel.multipage ? '' : undefined}
       data-long={passage.kind === 'text' && passage.sel.long ? '' : undefined}
       data-at-ms={passage.kind === 'frame' ? passage.frame.atMs : undefined}
+      data-from={passage.kind === 'cues' ? passage.fromCue : undefined}
       data-clock={passage.kind === 'frame' ? passage.frame.clock : undefined}
     >
       <Tooltip label={tip.label} note={tip.note} placement="top" anchorRef={chip} isDisabled={open} wrap>

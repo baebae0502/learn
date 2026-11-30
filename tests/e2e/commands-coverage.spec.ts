@@ -139,7 +139,7 @@ const T1A_COMMANDS: readonly CommandId[] = ['view.inspectorInfo', 'view.inspecto
  * M8b's command (the video's frame for the next question, spec 9.1): it has a menu item (편집), so the video block below runs it from the menu bar
  * with the consent given, and the ledger reads this list. Its audio rules (off for an audio, the stage, an answer coming) are tutor-frame.spec's.
  */
-const M8B_COMMANDS: readonly CommandId[] = ['tutor.attachFrame'];
+const M8B_COMMANDS: readonly CommandId[] = ['tutor.attach'];
 
 /**
  * Enabled in the library with one row selected, but running them here would trash the one sample the rest of the loop
@@ -977,11 +977,17 @@ test('every registry command runs without a page error (library and reader menus
       await expect(page.locator('[data-testid="palette-item"][data-command-id="video.frameForward"]')).toHaveCount(0);
       await page.keyboard.press('Escape');
       // 지금 화면 붙이기 (M8b): the consent is given above, so the video's 편집 item is on, and running it puts the frame on the composer as a chip.
-      await expect.poll(() => menuItemEnabled(app, 'tutor.attachFrame')).toBe(true);
+      await expect.poll(() => menuItemEnabled(app, 'tutor.attach')).toBe(true);
       await expect(page.locator('[data-testid="passage-chip"][data-kind="frame"]')).toHaveCount(0);
-      await runMenuCommand(app, 'tutor.attachFrame');
+      await runMenuCommand(app, 'tutor.attach');
       await expect(page.locator('[data-testid="passage-chip"][data-kind="frame"]')).toBeVisible();
-      ran.add('tutor.attachFrame');
+      ran.add('tutor.attach');
+      // 붙이기's second state (T1b spec 3.6): with the transcript's list focused the same item is 문장 붙이기 and puts the sentence of the cursor row in the basket.
+      expect(await attachName(app), 'the video outside the list attaches its screen').toBe('지금 화면 붙이기');
+      await page.locator('[data-testid="cue-row"]').first().focus();
+      await expect.poll(() => attachName(app)).toBe('문장 붙이기');
+      await runMenuCommand(app, 'tutor.attach');
+      await expect(page.locator('[data-testid="passage-chip"][data-kind="cues"]')).toHaveCount(1);
       await runMenuCommand(app, 'tab.close');
       // The library view has no video: the keys are not commands there.
       await runMenuCommand(app, 'app.palette');
@@ -1080,6 +1086,36 @@ test('the commands an audio reader does not have: no frame step and no full scre
     const onAudio = await listed();
     for (const id of SHARED) expect(onAudio, `audio: ${id}`).toContain(id);
     for (const id of NEEDS_A_PICTURE) expect(onAudio, `audio: ${id}`).not.toContain(id);
+  } finally {
+    await app.close();
+  }
+});
+
+/** What the 편집 menu calls 붙이기 now (it follows what the context attaches). */
+async function attachName(app: ElectronApplication): Promise<string> {
+  const flat = (nodes: Awaited<ReturnType<typeof menuSnapshot>>): Awaited<ReturnType<typeof menuSnapshot>> => nodes.flatMap((n) => [n, ...flat(n.submenu ?? [])]);
+  return (flat(await menuSnapshot(app)).find((n) => n.id === 'tutor.attach')?.label ?? '').replace(/\u00a0/g, ' ');
+}
+
+test('붙이기 on an audio is 지금 문장 붙이기 (T1b spec 3.6): on while a sentence is on, off between two sentences, and it puts that sentence in the basket from the menu', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+  try {
+    const [audio] = await importPaths(page, [path.join(FIXTURES, 'lecture-60s.mp3')]);
+    expect(await page.evaluate((input) => window.learn.subtitles.attach(input), { itemId: audio!.id, paths: [path.join(FIXTURES, 'lecture-60s.ko.srt')] })).toMatchObject({ ok: true });
+    await openItem(page, 'lecture-60s');
+    await videoReady(page);
+    await consentAndChoose(page, 'fake');
+    const seek = (seconds: number) => page.evaluate((x) => void ((document.querySelector('[data-testid="tab-panel"][data-active="true"] [data-testid="audio"]') as HTMLMediaElement).currentTime = x), seconds);
+    // Between two sentences (3.5–4 s) none is on: off (the negative before the positive).
+    await seek(3.75);
+    await expect.poll(async () => (await videoState(page))!.cueText).toBeNull();
+    await expect.poll(() => menuItemEnabled(app, 'tutor.attach')).toBe(false);
+    await seek(1);
+    await expect.poll(async () => (await videoState(page))!.cueText).not.toBeNull();
+    await expect.poll(() => menuItemEnabled(app, 'tutor.attach')).toBe(true);
+    expect(await attachName(app)).toBe('지금 문장 붙이기');
+    await runMenuCommand(app, 'tutor.attach');
+    await expect(page.locator('[data-testid="passage-chip"][data-kind="cues"]')).toHaveCount(1);
   } finally {
     await app.close();
   }

@@ -839,7 +839,7 @@ async function demoAttempt(plan: DemoPlan, history: readonly string[]): Promise<
     await pause(6000);
 
     // 5. The video: ⇧⌘A takes the frame now into the next question; a chip with its time and its picture.
-    await chapter(`동영상에서는 ${accel('tutor.attachFrame')}로 지금 화면을 다음 질문에 붙일 수 있습니다. 누르지 않은 질문에는 화면이 가지 않습니다.`, page, 6500);
+    await chapter(`동영상에서는 ${accel('tutor.attach')}로 지금 화면을 다음 질문에 붙일 수 있습니다. 누르지 않은 질문에는 화면이 가지 않습니다.`, page, 6500);
     await pause(4500); // the caption's reading time
     const library = await press('1', ['command'], 'nav.back', async () => (await shownTab()) === 'library');
     await expect(page.getByTestId('library-table')).toBeVisible();
@@ -860,7 +860,7 @@ async function demoAttempt(plan: DemoPlan, history: readonly string[]): Promise<
     await atTime(12_000, 2500);
     await pictureReady();
     await pause(800);
-    const attached = await press('a', ['shift', 'command'], 'tutor.attachFrame', async () => (await frameChip.count()) > 0);
+    const attached = await press('a', ['shift', 'command'], 'tutor.attach', async () => (await frameChip.count()) > 0);
     await expect(frameChip).toBeVisible();
     await expect(frameChip.getByTestId('passage-chip-body')).toContainText('지금 화면');
     await park(page, 'main');

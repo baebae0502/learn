@@ -48,7 +48,7 @@ const env = (over: Partial<CommandEnv> = {}): CommandEnv => ({
   chooseAgent: vi.fn(),
   newSession: vi.fn(),
   stopAnswer: vi.fn(),
-  attachFrame: vi.fn(),
+  attach: vi.fn(),
   showShortcuts: vi.fn(),
   openPalette: vi.fn(),
   showInFolder: vi.fn(),
@@ -432,23 +432,32 @@ describe('renderer command registry', () => {
     expect(reportedContext(env({ view: 'viewer', pdfOpen: true }))).not.toHaveProperty('tutorConsented');
     expect(reportedContext(env({ view: 'viewer', tutorConsented: true }))).not.toHaveProperty('tutorConsented');
   });
-  it('지금 화면 붙이기 runs only with a video that plays, the consent recorded and no answer coming; the context reports both then, and for a PDF it is off', () => {
-    const e = env({ view: 'viewer', videoOpen: true, tutorConsented: true });
-    expect(runCommand('tutor.attachFrame', e)).toBe(true);
-    expect(e.attachFrame).toHaveBeenCalledTimes(1);
-    for (const off of [
-      env({ view: 'viewer', videoOpen: true }),
-      env({ view: 'viewer', videoOpen: true, audioOpen: true, tutorConsented: true }),
-      env({ view: 'viewer', videoOpen: true, videoStage: true, tutorConsented: true }),
-      env({ view: 'viewer', videoOpen: true, tutorConsented: true, tutorStreaming: true }),
-      env({ view: 'viewer', pdfOpen: true, tutorConsented: true }),
-      env({ view: 'viewer', videoOpen: true, tutorConsented: true, blocked: true }),
-    ]) {
-      expect(runCommand('tutor.attachFrame', off)).toBe(false);
-      expect(off.attachFrame).not.toHaveBeenCalled();
+  it('붙이기 runs only with a target the reader reports, the consent recorded and no answer coming; the context reports the target only for an open time reader', () => {
+    const e = env({ view: 'viewer', videoOpen: true, tutorConsented: true, attachTarget: 'frame' });
+    expect(runCommand('tutor.attach', e)).toBe(true);
+    expect(e.attach).toHaveBeenCalledTimes(1);
+    expect(e.attach).toHaveBeenCalledWith(undefined);
+    // The composer's screen button names the frame, whatever the context names.
+    expect(runCommand('tutor.attach', env({ view: 'viewer', videoOpen: true, tutorConsented: true, attachTarget: 'cues' }), { args: { attach: 'frame' } })).toBe(true);
+    for (const target of ['cues', 'cueNow'] as const) {
+      const on = env({ view: 'viewer', videoOpen: true, audioOpen: target === 'cueNow', tutorConsented: true, attachTarget: target });
+      expect(runCommand('tutor.attach', on)).toBe(true);
+      expect(on.attach).toHaveBeenCalledTimes(1);
+      expect(reportedContext(on)).toMatchObject({ attachTarget: target });
     }
-    expect(reportedContext(e)).toMatchObject({ videoOpen: true, tutorConsented: true });
-    expect(reportedContext(env({ view: 'viewer', videoOpen: true, tutorConsented: true, tutorStreaming: true }))).toMatchObject({ tutorStreaming: true });
+    for (const off of [
+      env({ view: 'viewer', videoOpen: true, attachTarget: 'frame' }),
+      env({ view: 'viewer', videoOpen: true, audioOpen: true, tutorConsented: true }),
+      env({ view: 'viewer', videoOpen: true, videoStage: true, tutorConsented: true, attachTarget: 'frame' }),
+      env({ view: 'viewer', videoOpen: true, tutorConsented: true, tutorStreaming: true, attachTarget: 'frame' }),
+      env({ view: 'viewer', pdfOpen: true, tutorConsented: true }),
+      env({ view: 'viewer', videoOpen: true, tutorConsented: true, attachTarget: 'frame', blocked: true }),
+    ]) {
+      expect(runCommand('tutor.attach', off)).toBe(false);
+      expect(off.attach).not.toHaveBeenCalled();
+    }
+    expect(reportedContext(env({ view: 'viewer', pdfOpen: true, tutorConsented: true, attachTarget: 'frame' }))).not.toHaveProperty('attachTarget');
+    expect(reportedContext(env({ view: 'viewer', videoOpen: true, tutorConsented: true, tutorStreaming: true, attachTarget: 'frame' }))).toMatchObject({ tutorStreaming: true });
   });
   it('새 세션 runs only while the tutor shows a session with a question, beside a PDF, a video or an audio, and the context reports that only with one of them open', () => {
     for (const open of [{ pdfOpen: true }, { videoOpen: true }, { videoOpen: true, audioOpen: true }]) {

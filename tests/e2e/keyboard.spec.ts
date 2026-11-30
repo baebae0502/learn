@@ -9,7 +9,7 @@ import {
   FIXTURES, addToCollection, closeSheet, displayRoom, createCollection, distinctPdfs, drag, dropSource, enabledMenuCommands, expectWindow, holdCopies, holdOpenDialog, holdSaveDialog, importFiles, importPause, importPaths, importResume, importWaiting, launch, libraryTab, mainWindow, readerTab, runMenuAccelerator,
   makeTags, menuItemEnabled, openItem, organizeSnapshot, releaseCopies, releaseOpenDialog, releaseSaveDialog, rowAt, rowByTitle, runMenuCommand, selectRows, sheetReleased, showItemPanel,
   specialRow, stubContextMenu, stubFolderPicker, stubFolderPicks, stubOpenDialog, tagChip, trashItems, translationFake, treeRow, waitImportIdle,
-  selectInPage, textExtraction, textIdle, imageState, quiet, videoReady,
+  selectInPage, textExtraction, textIdle, imageState, quiet, videoReady, menuSnapshot, videoState,
 } from './helpers';
 import { consentAndChoose } from './tutor-helpers';
 
@@ -1045,6 +1045,59 @@ test('the video reader by keyboard: F6 to the stage, Tab through the controls in
     await expect.poll(async () => Math.abs((await state()).timeMs - cues[first + 1]!.startMs)).toBeLessThanOrEqual(80);
     expect((await state()).paused).toBe(true);
     await expect(page.locator(`[data-testid="cue-row"][data-index="${first + 1}"]`)).toBeFocused();
+  } finally {
+    await app.close();
+  }
+});
+
+test('the transcript\'s marks by keyboard and pointer: ⇧↓ and ⇧↑ grow and shrink the run from the cursor row, ⇧-click goes from the cursor row to the pressed one, esc clears it, a plain press moves and clears it; ⇧⌘A is named for it while it stands; axe with rows marked', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+  try {
+    const [item] = await importPaths(page, [LECTURE_MP4]);
+    await openItem(page, 'lecture-60s');
+    await videoReady(page);
+    expect((await page.evaluate((input) => window.learn.subtitles.attach(input), { itemId: item!.id, paths: [LECTURE_KO] })).ok).toBe(true);
+    const row = (n: number) => page.locator(`[data-testid="cue-row"][data-index="${n}"]`);
+    const marked = () => page.evaluate(() => [...document.querySelectorAll('[data-testid="cue-row"][aria-selected="true"]')].map((e) => Number(e.getAttribute('data-index'))));
+    const name = async () => {
+      const flat = (nodes: Awaited<ReturnType<typeof menuSnapshot>>): Awaited<ReturnType<typeof menuSnapshot>> => nodes.flatMap((n) => [n, ...flat(n.submenu ?? [])]);
+      return (flat(await menuSnapshot(app)).find((n) => n.id === 'tutor.attach')?.label ?? '').replace(/\u00a0/g, ' ');
+    };
+    await expect(row(0)).toBeVisible();
+    await expect(page.getByTestId('transcript')).toHaveAttribute('aria-multiselectable', 'true');
+    // Nothing is marked before a key is pressed: the negative first, then every case below is a positive control of it.
+    expect(await marked()).toEqual([]);
+    await row(2).focus();
+    await expect.poll(name).toBe('문장 붙이기');
+    for (let i = 0; i < 3; i += 1) await page.keyboard.press('Shift+ArrowDown');
+    await expect.poll(marked).toEqual([2, 3, 4, 5]);
+    await page.keyboard.press('Shift+ArrowUp');
+    await expect.poll(marked).toEqual([2, 3, 4]);
+    await expect(row(2)).toBeFocused(); // the cursor row stays where the run is anchored
+    await expectNoSeriousA11y(page, 'the transcript with a run marked');
+    await page.keyboard.press('Escape');
+    await expect.poll(marked).toEqual([]);
+    // ⇧↑ from the cursor row marks the row above it as well.
+    await page.keyboard.press('Shift+ArrowUp');
+    await expect.poll(marked).toEqual([1, 2]);
+    // A plain arrow moves the cursor and clears the run (a run the cursor left would be a stale one).
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(marked).toEqual([]);
+    await expect(row(3)).toBeFocused();
+    // ⇧-click: from the cursor row (3) to the row pressed, in the video not moving.
+    const at = (await videoState(page))!.timeMs;
+    await row(6).click({ modifiers: ['Shift'] });
+    await expect.poll(marked).toEqual([3, 4, 5, 6]);
+    expect((await videoState(page))!.timeMs).toBe(at);
+    // The run marked, ⇧⌘A (the focus leaves the list: the mark alone makes the target) is named for the sentences.
+    await page.getByTestId('transcript-search').locator('input').focus();
+    await expect.poll(name).toBe('문장 붙이기');
+    // A plain click ends the run (and moves the video there: the positive control of the ⇧-click above).
+    await row(1).click();
+    await expect.poll(marked).toEqual([]);
+    await row(2).focus();
+    await page.getByTestId('transcript-search').locator('input').focus();
+    await expect.poll(name).toBe('지금 화면 붙이기');
   } finally {
     await app.close();
   }

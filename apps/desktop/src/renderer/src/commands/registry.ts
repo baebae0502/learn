@@ -68,8 +68,12 @@ export interface CommandEnv extends CommandContextState {
   chooseAgent(): void;
   /** 새 세션: this tab's tutor goes to a new empty session (the one it showed stays in the session list). */
   newSession(): void;
-  /** ⇧⌘A: the shown video's current frame is attached to this tab's next question (the panel shows the tutor; the composer takes the focus). */
-  attachFrame(): void;
+  /**
+   * ⇧⌘A (spec 3.6): what the context names — the marked sentences, the shown video's current frame, an audio's sentence now — is attached to this tab's
+   * next question (the panel shows the tutor; the composer takes the focus). `only` is a button's own aim, whatever the context names: the composer's
+   * screen button, the transcript bar's 문장 붙이기.
+   */
+  attach(only?: 'frame' | 'cues'): void;
   /** 답 중지: the answer this tab's session receives stops (the panel's esc and 중지 do the same, as the panel's own keys). */
   stopAnswer(): void;
   /** 이름 바꾸기 on a session: its row in the sidebar becomes its name field (the reader's 세션 pane shown first when it is the tutor's). */
@@ -303,7 +307,7 @@ export const COMMAND_HANDLERS: Record<CommandId, Handler> = {
   'tutor.chooseAgent': (env) => env.chooseAgent(),
   'tutor.newSession': (env) => env.newSession(),
   'tutor.stop': (env) => env.stopAnswer(),
-  'tutor.attachFrame': (env) => env.attachFrame(),
+  'tutor.attach': (env, t) => env.attach(t.args?.attach),
   'app.shortcuts': (env) => env.showShortcuts(),
   'app.palette': (env) => env.openPalette(),
   'app.settings': (env) => env.openSettings(),
@@ -378,6 +382,7 @@ export function contextOf(env: CommandEnv): CommandContextState {
     ...(env.pdfOpen ? { pdfOpen: true } : {}),
     ...(env.imageOpen ? { imageOpen: true } : {}),
     ...(env.videoOpen ? { videoOpen: true, ...(env.audioOpen ? { audioOpen: true } : {}), videoPlaying: env.videoPlaying === true, videoMuted: env.videoMuted === true, videoStage: env.videoStage === true, videoCaptions: env.videoCaptions === true, videoCaptionsOn: env.videoCaptionsOn === true } : env.videoStage ? { videoStage: true } : {}),
+    ...(env.videoOpen && env.attachTarget ? { attachTarget: env.attachTarget } : {}),
     ...(env.pdfOpen && env.pdfScroll ? { pdfScroll: env.pdfScroll } : {}),
     ...(env.historyBack ? { historyBack: true } : {}),
     ...(env.historyForward ? { historyForward: true } : {}),

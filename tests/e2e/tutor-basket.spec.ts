@@ -4,7 +4,10 @@
 import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { expectNoSeriousA11y } from './a11y';
-import { FIXTURES, importPaths, launch, mainWindow, messageImage, openItem, paragraphs, runMenuCommand, sessionMaterials, textExtraction, textIdle, tutorFakeLog, tutorFakeScript, tutorProcesses, videoReady } from './helpers';
+import {
+  FIXTURES, expectDisabledReason, expectTooltipText, hoverLikeUser, importPaths, launch, mainWindow, menuItemEnabled, menuSnapshot, messageImage, openItem, paragraphs, runMenuAccelerator, runMenuCommand, sessionMaterials, textExtraction, textIdle, tutorFakeLog, tutorFakeScript,
+  tutorProcesses, videoReady, videoState, type MenuNode,
+} from './helpers';
 import {
   askRefusal, askWithPassages, consentAndChoose, cuesInput, frameInput, importRecording, nextFakeScript, promptText, regionInput, settled, shaOf, textInput,
 } from './tutor-helpers';
@@ -602,5 +605,185 @@ test('while an answer comes a chip\'s body does not open its panel (it says why)
     await noAgentLeft(app, page);
   } finally {
     await app.close();
+  }
+});
+
+// ---- T1b Task 14 (spec 3.4, 3.6): the sentences of a transcript — a marked run, the bar's 문장 붙이기, ⇧⌘A as 붙이기 named by what the context attaches ----
+const LECTURE_MP3 = path.join(FIXTURES, 'lecture-60s.mp3');
+const row = (page: Page, n: number) => page.locator(`[data-testid="cue-row"][data-index="${n}"]`);
+const bar = (page: Page) => page.getByTestId('transcript-attach');
+const marked = (page: Page) => page.locator('[data-testid="cue-row"][aria-selected="true"]');
+const attachLabel = async (app: ElectronApplication) => nb((await menuSnapshot(app)).flatMap(function flat(n): MenuNode[] { return [n, ...(n.submenu ?? []).flatMap(flat)]; }).find((n) => n.id === 'tutor.attach')?.label ?? '');
+
+/** A recording with its subtitles open at 1440 wide, the consent given and the fake chosen: the tutor on a new empty session, the transcript beside it. */
+async function atRecording(where: { outputPath(...p: string[]): string }, file: string, tag = ''): Promise<{ app: ElectronApplication; page: Page; itemId: string }> {
+  const s = await launch(where.outputPath(`library${tag}`), where.outputPath(`userdata${tag}`), { env: UNSET, colorScheme: null });
+  await tutorFakeScript(s.app, 'answer');
+  await (await mainWindow(s.app)).evaluate((w, shots) => w.setContentSize(1440, shots ? 900 : w.getContentSize()[1]!), SHOTS !== undefined);
+  const item = await importRecording(s.page, file, LECTURE_KO);
+  await openItem(s.page, path.basename(file, path.extname(file)));
+  await videoReady(s.page);
+  await consentAndChoose(s.page, 'fake');
+  await runMenuCommand(s.app, 'view.inspectorTutor');
+  await expect(s.page.getByTestId('tutor-empty')).toBeVisible();
+  await expect(s.page.getByTestId('cue-row').first()).toBeVisible();
+  return { app: s.app, page: s.page, itemId: item.id };
+}
+
+test('a video: the list focused, ⇧↓ twice marks three rows, the bar says 문장 3개 붙이기 and its press puts the run in the basket with its clocks and words, clears the mark and takes the composer; the prompt has the three lines main read', async ({}, testInfo) => {
+  const { app, page } = await atRecording(testInfo, LECTURE);
+  try {
+    // The bar is drawn with the slot shown, and with no mark says its plain name; nothing is marked yet (the negative before the positive).
+    await expect(bar(page)).toHaveText(nb('문장 붙이기'));
+    await expect(marked(page)).toHaveCount(0);
+    await expect(page.getByTestId('transcript')).toHaveAttribute('aria-multiselectable', 'true');
+    await row(page, 0).focus();
+    await expect.poll(() => attachLabel(app)).toBe('문장 붙이기');
+    await page.keyboard.press('Shift+ArrowDown');
+    await expect(marked(page)).toHaveCount(2);
+    await page.keyboard.press('Shift+ArrowDown');
+    await expect(marked(page)).toHaveCount(3);
+    await expect(bar(page)).toHaveText(nb('문장 3개 붙이기'));
+    await expectNoSeriousA11y(page, 'three rows marked');
+    await shot(page, 'cues-marked-three');
+    await hoverLikeUser(page, 'transcript-attach');
+    await expectTooltipText(page, /^문장\s붙이기(⇧⌘A|Ctrl\+Shift\+A)$/, 'transcript-attach');
+    await shot(page, 'cues-bar-tooltip');
+    await page.mouse.move(5, 5);
+    await bar(page).click();
+    await expect(chips(page)).toHaveCount(1);
+    await expect(chips(page)).toHaveAttribute('data-kind', 'cues');
+    expect(nb(await chips(page).first().getByTestId('passage-chip-body').innerText()).replace(/\s+/g, ' ')).toMatch(/^0:00–0:10 · 세포막은 물질의 출입을 조절합니다\./);
+    await expect(marked(page)).toHaveCount(0);
+    await expect(bar(page)).toHaveText(nb('문장 붙이기'));
+    await expect(composer(page)).toBeFocused();
+    await expectNoSeriousA11y(page, 'the cues chip in the composer');
+    await shot(page, 'cues-chip-in-composer');
+    await typeInto(page, '이 대본은 무슨 말인가요?');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('tutor-answer').last()).toHaveAttribute('data-status', 'complete');
+    const text = promptText((await prompts(app)).at(-1)!);
+    expect(text).toContain('Passage 1 · 0:00–0:10 of the recording:');
+    for (const line of ['[0:00] 세포막은 물질의 출입을 조절합니다.', '[0:04] 인지질 이중층은', '[0:07] 단백질은 이중층에 박혀 있거나']) expect(text, line).toContain(line);
+    const question = page.getByTestId('tutor-question');
+    await expect(question.getByTestId('bubble-passage')).toHaveCount(1);
+    await expect(question.getByTestId('bubble-passage').getByTestId('cite-chip')).toHaveText('0:00'); // the chip goes to the run's first sentence
+    // Runs of sentences count with the spans as 구간 (the sent line's words are 구간 · 그림 · 자료), and the list names the kind.
+    await expect(question.getByTestId('sent-scope')).toHaveText(nb('구간 1 · 자료 1'));
+    await question.getByTestId('sent-scope').click();
+    await expect(question.getByTestId('sent-scope-passage')).toHaveText(nb('1 · 0:00–0:10 문장'));
+    await expectNoSeriousA11y(page, 'the sent bubble with the cues passage');
+    await shot(page, 'cues-bubble');
+    await expect(chips(page)).toHaveCount(0);
+    await noAgentLeft(app, page);
+  } finally {
+    await app.close();
+  }
+});
+
+test('with the right slot folded the bar is still there: its press opens the slot, attaches the cursor row and gives the composer the focus; ⇧-click marks from the cursor row to the pressed one, and a plain click or esc clears the mark', async ({}, testInfo) => {
+  const { app, page } = await atRecording(testInfo, LECTURE);
+  try {
+    // ⇧-click: from the cursor row (focused first) to the row pressed, with no move of the video.
+    await row(page, 1).focus();
+    const before = (await videoState(page))!.timeMs;
+    await row(page, 3).click({ modifiers: ['Shift'] });
+    await expect(marked(page)).toHaveCount(3);
+    await expect(row(page, 1)).toHaveAttribute('aria-selected', 'true');
+    await expect(row(page, 3)).toHaveAttribute('aria-selected', 'true');
+    await expect(row(page, 2)).toHaveAttribute('aria-selected', 'true');
+    expect((await videoState(page))!.timeMs, 'a ⇧-click does not move').toBe(before);
+    await page.keyboard.press('Escape');
+    await expect(marked(page)).toHaveCount(0);
+    // A plain click moves (the positive control for "the video moved"), and marks nothing.
+    await row(page, 3).click({ modifiers: ['Shift'] });
+    await expect(marked(page)).toHaveCount(3);
+    await row(page, 3).click();
+    await expect(marked(page)).toHaveCount(0);
+    await expect.poll(async () => (await videoState(page))!.timeMs).toBeGreaterThan(before);
+    // ↩ moves and clears too.
+    await row(page, 3).click({ modifiers: ['Shift'] });
+    await expect(marked(page).count()).resolves.toBeGreaterThan(0);
+    await page.keyboard.press('Enter');
+    await expect(marked(page)).toHaveCount(0);
+    // The slot folded: the bar stays, and attaches the cursor row (3, the list having been focused).
+    await runMenuCommand(app, 'view.toggleInspector');
+    await expect(page.getByTestId('tutor-input')).toBeHidden();
+    await expect(bar(page)).toBeVisible();
+    await bar(page).click();
+    await expect(page.getByTestId('tutor-input')).toBeVisible();
+    await expect(chips(page)).toHaveCount(1);
+    await expect(composer(page)).toBeFocused();
+    expect(nb(await chips(page).first().getByTestId('passage-chip-body').innerText()).replace(/\s+/g, ' ')).toMatch(/^0:11 · 확산은/);
+    await noAgentLeft(app, page);
+  } finally {
+    await app.close();
+  }
+});
+
+test('a video with no subtitles: the bar is there, off, with its reason; with them it is on (the positive control is every test above)', async ({}, testInfo) => {
+  const s = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'), { env: UNSET, colorScheme: null });
+  const { app, page } = s;
+  try {
+    await (await mainWindow(app)).evaluate((w, shots) => w.setContentSize(1440, shots ? 900 : w.getContentSize()[1]!), SHOTS !== undefined);
+    await importPaths(page, [LECTURE]);
+    await openItem(page, 'lecture-60s');
+    await videoReady(page);
+    await consentAndChoose(page, 'fake');
+    await runMenuCommand(app, 'view.inspectorTutor');
+    await expect(page.getByTestId('transcript-empty')).toBeVisible();
+    await expectDisabledReason(bar(page), '문장 붙이기 — 자막이 없습니다');
+    await bar(page).click({ force: true });
+    await expect(chips(page)).toHaveCount(0);
+    await hoverLikeUser(page, 'transcript-attach');
+    await expectTooltipText(page, '문장 붙이기자막이 없습니다', 'transcript-attach');
+    await expectNoSeriousA11y(page, 'the bar with no subtitles');
+    await shot(page, 'cues-bar-disabled');
+    await noAgentLeft(app, page);
+  } finally {
+    await app.close();
+  }
+});
+
+test('⇧⌘A is 붙이기 named by what the context attaches: outside the list a video\'s screen, in an audio its sentence now (the list focused: the cursor row)', async ({}, testInfo) => {
+  const video = await atRecording(testInfo, LECTURE);
+  try {
+    const { app, page } = video;
+    // Outside the list: the frame, named so in the menu bar.
+    await expect.poll(() => attachLabel(app)).toBe('지금 화면 붙이기');
+    await runMenuAccelerator(app, 'tutor.attach');
+    await expect(chips(page)).toHaveCount(1);
+    await expect(chips(page)).toHaveAttribute('data-kind', 'frame');
+    expect(nb(await chips(page).first().getByTestId('passage-chip-body').innerText()).replace(/\s+/g, ' ')).toMatch(/^지금 화면 · /);
+    // In the list the same key attaches sentences, and the name follows the focus.
+    await row(page, 2).focus();
+    await expect.poll(() => attachLabel(app)).toBe('문장 붙이기');
+    await runMenuAccelerator(app, 'tutor.attach');
+    await expect(chips(page)).toHaveCount(2);
+    await expect(chips(page).nth(1)).toHaveAttribute('data-kind', 'cues');
+    await expect(chips(page).nth(1)).toHaveAttribute('data-from', '2');
+    await expect(composer(page)).toBeFocused();
+    await expect.poll(() => attachLabel(app)).toBe('지금 화면 붙이기');
+  } finally {
+    await video.app.close();
+  }
+  const audio = await atRecording(testInfo, LECTURE_MP3, '-audio');
+  try {
+    const { app, page } = audio;
+    // The sentence now needs a cue on: at 1 s the first one is.
+    await expect.poll(async () => (await videoState(page))!.media).toBe('audio');
+    await page.evaluate(() => void ((document.querySelector('[data-testid="tab-panel"][data-active="true"] [data-testid="audio"]') as HTMLMediaElement).currentTime = 1));
+    await expect.poll(async () => (await videoState(page))!.cueText).not.toBeNull();
+    await expect.poll(() => attachLabel(app)).toBe('지금 문장 붙이기');
+    await shot(page, 'audio-attach-now');
+    await runMenuAccelerator(app, 'tutor.attach');
+    await expect(chips(audio.page)).toHaveCount(1);
+    expect(nb(await chips(page).first().getByTestId('passage-chip-body').innerText()).replace(/\s+/g, ' ')).toBe('0:00 · 세포막은 물질의 출입을 조절합니다.');
+    // Between two cues (3.5–4 s) none is on: the item is off (nothing to attach), where a sentence of the list would still be.
+    await page.evaluate(() => void ((document.querySelector('[data-testid="tab-panel"][data-active="true"] [data-testid="audio"]') as HTMLMediaElement).currentTime = 3.75));
+    await expect.poll(async () => (await videoState(page))!.cueText).toBeNull();
+    await expect.poll(() => menuItemEnabled(app, 'tutor.attach')).toBe(false);
+  } finally {
+    await audio.app.close();
   }
 });

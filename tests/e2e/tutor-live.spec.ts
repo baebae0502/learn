@@ -113,8 +113,8 @@ test('the video\'s frame with Claude Code: 12 s, ⇧⌘A, "이 화면에 무엇�
     });
     await expect.poll(async () => (await videoState(page))!.timeMs).toBe(12_000);
     // A real agent takes seconds to start; the command is off until the tutor reports it ready (main's menu state).
-    await expect.poll(() => menuItemEnabled(app, 'tutor.attachFrame'), { timeout: 60_000 }).toBe(true);
-    await runMenuCommand(app, 'tutor.attachFrame');
+    await expect.poll(() => menuItemEnabled(app, 'tutor.attach'), { timeout: 60_000 }).toBe(true);
+    await runMenuCommand(app, 'tutor.attach');
     await expect(page.locator('[data-testid="passage-chip"][data-kind="frame"]')).toBeVisible();
     await page.getByTestId('tutor-input').click();
     await page.keyboard.insertText('이 화면에 무엇이 보이나요?');

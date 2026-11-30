@@ -41,5 +41,16 @@ export function useCueLines(cues: readonly Cue[] | undefined, on: boolean): stri
   useEffect(() => {
     store.getState().patch({ cueText: text });
   }, [text, store]);
+  // The run the cues on span, for 지금 문장 붙이기: an index of the same track as the lines (`active` is read through `found.index`).
+  const from = active[0];
+  const to = active.at(-1);
+  useEffect(() => {
+    const now = store.getState().activeCueRange;
+    if (from === undefined || to === undefined) {
+      if (now !== null) store.getState().patch({ activeCueRange: null });
+    } else if (now?.from !== from || now.to !== to) {
+      store.getState().patch({ activeCueRange: { from, to } });
+    }
+  }, [from, to, store]);
   return lines;
 }

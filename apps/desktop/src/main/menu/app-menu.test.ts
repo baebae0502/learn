@@ -92,8 +92,8 @@ const EDIT: Shape = {
     { id: 'reader.findPrevious', label: '이전 찾기', accelerator: 'Shift+CmdOrCtrl+G' },
     { id: 'reader.findSelection', label: '선택한 글로 찾기', accelerator: 'CmdOrCtrl+E' },
     SEP,
-    // The video's frame for the next question (M8b): its own group after 찾기.
-    { id: 'tutor.attachFrame', label: '지금\u00a0화면 붙이기', accelerator: 'Shift+CmdOrCtrl+A' },
+    // What the next question takes from a time reader (M8b, T1b 3.6): its own group after 찾기, named by what the context attaches.
+    { id: 'tutor.attach', label: '붙이기', accelerator: 'Shift+CmdOrCtrl+A' },
   ],
 };
 const VIEW = (platform: NodeJS.Platform): Shape => ({
@@ -455,6 +455,17 @@ describe('both panes\' state labels and the menu bar\'s item commands (P-2, P-3)
       const find = (labels: MenuLabelState) => buildAppMenu({ isDev: false, platform, commands: COMMANDS, enabled: ALL, onCommand: vi.fn(), labels });
       expect(walk(find(menuLabelState(next({ view: 'viewer', videoOpen: true })))).find((i) => i.id === outline.id)?.label, platform).toBe('대본 보기');
       expect(walk(find(menuLabelState(next({ view: 'viewer' })))).find((i) => i.id === outline.id)?.label, platform).toBe('목차 보기');
+    }
+  });
+  it('carries what 붙이기 attaches and renames the item when it changes (문장 · 지금 화면 · 지금 문장, D33)', () => {
+    expect(menuLabelState(next({ view: 'viewer', videoOpen: true, attachTarget: 'cues' })).attachTarget).toBe('cues');
+    expect(menuLabelState(next({ view: 'viewer', videoOpen: true })).attachTarget).toBeUndefined();
+    expect(menuLabelsChanged(menuLabelState(next({ view: 'viewer', videoOpen: true, attachTarget: 'frame' })), menuLabelState(next({ view: 'viewer', videoOpen: true, attachTarget: 'cues' })))).toBe(true);
+    expect(menuLabelsChanged(menuLabelState(next({ view: 'viewer', videoOpen: true, attachTarget: 'frame' })), menuLabelState(next({ view: 'viewer', videoOpen: true, attachTarget: 'frame', videoPlaying: true })))).toBe(false);
+    const attach = commandById('tutor.attach');
+    for (const [target, name] of [['cues', '문장\u00a0붙이기'], ['frame', '지금\u00a0화면 붙이기'], ['cueNow', '지금\u00a0문장\u00a0붙이기']] as const) {
+      const bar = buildAppMenu({ isDev: false, platform: 'darwin', commands: COMMANDS, enabled: ALL, onCommand: vi.fn(), labels: menuLabelState(next({ view: 'viewer', videoOpen: true, attachTarget: target })) });
+      expect(walk(bar).find((i) => i.id === attach.id)?.label, target).toBe(name);
     }
   });
   it('carries a focused session row and relabels when it comes or goes (⌘⌫ is 세션 삭제 then)', () => {

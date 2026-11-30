@@ -154,7 +154,7 @@ test('the button and ⇧⌘A take the video\'s own frame: a chip with its time a
     // never replaces one (T1b 3.2) — and the two are numbered.
     await seekTo(page, 20);
     await input(page).click();
-    await runMenuAccelerator(app, 'tutor.attachFrame');
+    await runMenuAccelerator(app, 'tutor.attach');
     await expect(chip(page)).toHaveCount(2);
     await expect(chip(page).nth(0)).toHaveAttribute('data-at-ms', '12000');
     await expect(chip(page).nth(1)).toHaveAttribute('data-at-ms', '20000');
@@ -381,7 +381,7 @@ test('⇧⌘A from 정보, from a folded panel and from both: the panel opens on
         await expect.poll(shown, { message: start }).toBe('hidden');
       }
       await page.getByTestId('video-stage').focus();
-      await runMenuAccelerator(app, 'tutor.attachFrame');
+      await runMenuAccelerator(app, 'tutor.attach');
       await expect.poll(shown, { message: start }).toBe('shown');
       await expect(page.getByTestId('inspector'), start).toHaveAttribute('data-mode', 'tutor');
       await expect(chip(page), start).toHaveAttribute('data-at-ms', String(at * 1000));
@@ -501,12 +501,12 @@ test('a deleted session takes its picture: gone for good at the next start', asy
   }
 });
 
-test('an audio and a PDF have no button, and ⇧⌘A is off in the menu there (the video tab is the control: on)', async ({}, testInfo) => {
+test('an audio with no subtitles and a PDF have no button, and ⇧⌘A is off in the menu there (the video tab is the control: on; an audio with a sentence on has 지금 문장 붙이기, commands-coverage)', async ({}, testInfo) => {
   const { app, page } = await atTutor(testInfo);
   try {
     // Positive control: a video with the consent given has the button and the menu item.
     await expect(button(page)).toBeVisible();
-    await expect.poll(() => menuItemEnabled(app, 'tutor.attachFrame')).toBe(true);
+    await expect.poll(() => menuItemEnabled(app, 'tutor.attach')).toBe(true);
     await closeReaderTab(page);
 
     const [audio] = await importPaths(page, [LECTURE_MP3]);
@@ -517,7 +517,7 @@ test('an audio and a PDF have no button, and ⇧⌘A is off in the menu there (t
     await expect(page.getByTestId('tutor-empty')).toBeVisible();
     await expect(input(page)).toBeVisible();
     await expect(button(page)).toHaveCount(0);
-    await expect.poll(() => menuItemEnabled(app, 'tutor.attachFrame')).toBe(false);
+    await expect.poll(() => menuItemEnabled(app, 'tutor.attach')).toBe(false);
     await closeReaderTab(page);
 
     await openItem(page, 'paper-100');
@@ -525,7 +525,7 @@ test('an audio and a PDF have no button, and ⇧⌘A is off in the menu there (t
     await expect(page.getByTestId('tutor-empty')).toBeVisible();
     await expect(input(page)).toBeVisible();
     await expect(button(page)).toHaveCount(0);
-    await expect.poll(() => menuItemEnabled(app, 'tutor.attachFrame')).toBe(false);
+    await expect.poll(() => menuItemEnabled(app, 'tutor.attach')).toBe(false);
     // The PDF tutor's tooltips stay inside the panel too (the agent button, the send button).
     for (const id of ['tutor-agent', 'tutor-send']) {
       await page.mouse.move(5, 5);
@@ -546,7 +546,7 @@ test('while an answer comes the button is off with its reason after the name (it
     await send(page, '천천히 답해 주세요.');
     await expect(page.getByTestId('tutor-answering')).toBeVisible();
     await expectDisabledReason(button(page), '지금 화면 붙이기 — 답을 받는 중입니다');
-    await expect.poll(() => menuItemEnabled(app, 'tutor.attachFrame')).toBe(false);
+    await expect.poll(() => menuItemEnabled(app, 'tutor.attach')).toBe(false);
     await hoverLikeUser(page, 'attach-frame');
     await expectTooltipText(page, '지금 화면 붙이기답을 받는 중입니다', 'attach-frame');
     await insidePanel(page);
@@ -557,14 +557,14 @@ test('while an answer comes the button is off with its reason after the name (it
     await tutorFakeScript(app, 'answer');
     await expect(page.getByTestId('tutor-answer').last()).toHaveAttribute('data-status', 'complete');
     await expectDisabledReason(button(page), null);
-    await expect.poll(() => menuItemEnabled(app, 'tutor.attachFrame')).toBe(true);
+    await expect.poll(() => menuItemEnabled(app, 'tutor.attach')).toBe(true);
     // The stage hides the panel: the key is off there.
     await page.getByTestId('video-stage').focus();
     await page.keyboard.press('f');
     await expect(page.locator('html')).toHaveAttribute('data-video-stage', '');
-    await expect.poll(() => menuItemEnabled(app, 'tutor.attachFrame')).toBe(false);
+    await expect.poll(() => menuItemEnabled(app, 'tutor.attach')).toBe(false);
     await page.keyboard.press('Escape');
-    await expect.poll(() => menuItemEnabled(app, 'tutor.attachFrame')).toBe(true);
+    await expect.poll(() => menuItemEnabled(app, 'tutor.attach')).toBe(true);
   } finally {
     await app.close();
   }

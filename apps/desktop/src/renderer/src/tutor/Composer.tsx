@@ -68,7 +68,7 @@ function AttachFrameButton({ reason }: { reason: string | null }) {
     <>
       <Tooltip label={frameWords.button} accelerator="Shift+CmdOrCtrl+A" reason={off ? reason : undefined} placement="top">
         <AriaButton
-          {...withoutPresses({ onPress: () => run('tutor.attachFrame') }, disabled.soft)}
+          {...withoutPresses({ onPress: () => run('tutor.attach', { args: { attach: 'frame' } }) }, disabled.soft)}
           {...disabled.controlProps}
           aria-label={frameWords.button}
           className="icon-btn"

@@ -67,6 +67,13 @@ export const video = {
   transcriptCount: (n: number) => `${n}개`,
   /** The switch under the list: the list keeps the sentence that is on in view. */
   follow: '현재\u00a0위치\u00a0따라가기',
+  /** The bar under the list that attaches sentences to the tutor's next question (T1b spec 3.4): its name, and with a run marked, its size. */
+  attachCues: {
+    button: '문장\u00a0붙이기',
+    marked: (n: number) => `문장\u00a0${n}개 붙이기`,
+    /** The bar's description while it is off: its name, then why. */
+    off: (reason: string) => `문장\u00a0붙이기 — ${reason}`,
+  },
   /** No sentence has the query: the word joiner keeps the particle with the closing quote. */
   noMatchTitle: (query: string) => `‘${query}’\u2060${iGa(query)} 나오는 문장이 없습니다`,
   noMatchText: '자막\u00a0파일의 글자에서만 찾습니다. 다른\u00a0낱말로 찾아보세요.',

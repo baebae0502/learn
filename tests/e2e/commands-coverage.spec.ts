@@ -1083,7 +1083,7 @@ test('every registry command runs without a page error (library and reader menus
     expect(T1B_COMMANDS.filter((id) => !all.includes(id)), 'T1b commands gone from the registry').toEqual([]);
     expect(T1B_COMMANDS.filter((id) => !ran.has(id)), 'T1b commands this test did not run itself').toEqual([]);
     expect(Object.keys(COVERED_ELSEWHERE).filter((id) => T1B_COMMANDS.includes(id as CommandId)), 'T1b commands left to another test').toEqual([]);
-    expect(all.filter((id) => id.startsWith('tutor.attach')).sort(), 'the attach commands in the registry').toEqual([...M8B_COMMANDS, ...T1B_COMMANDS].sort());
+    expect(all.filter((id) => id.startsWith('tutor.attach')).sort(), 'the attach commands in the registry').toEqual([...M8B_COMMANDS, ...T1B_COMMANDS.filter((id) => id.startsWith('tutor.attach'))].sort());
     expect(sessionWay, 'item.trash ran its session way (세션 삭제) from a session row\'s menu').toBe(true);
     // The M7a commands: each ran here or is named in COVERED_ELSEWHERE with the test that runs it. The reader's and the translation's commands
     // are exactly the two lists' (M7a's and M7b's), compared by id: a new one is added to the list of the milestone that made it.

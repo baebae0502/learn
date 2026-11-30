@@ -118,6 +118,14 @@ export function Conversation({ conversationId, visible }: { conversationId: stri
         handle?.jumpToPage(pageIndex + 1);
         handle?.flashPage(pageIndex);
       },
+      // The page, as a cite goes there, and instead of the page's own outline the region's.
+      goRegion: (pageIndex, key, revision, quad) => {
+        setCurrentCite({ key, pageIndex, revisionId: revision, shown: false });
+        const handle = scope.reader.getState().handle;
+        handle?.jumpToPage(pageIndex + 1);
+        if (quad === null) handle?.flashPage(pageIndex);
+        else handle?.flashRegion(pageIndex, quad);
+      },
       current: ringed,
     }),
     [kind, revisionId, pageCount, durationMs, ownKey, titles, scope, setCurrentCite, ringed, openAt],

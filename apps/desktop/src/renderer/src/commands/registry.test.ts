@@ -49,6 +49,7 @@ const env = (over: Partial<CommandEnv> = {}): CommandEnv => ({
   newSession: vi.fn(),
   stopAnswer: vi.fn(),
   attach: vi.fn(),
+  toggleRegionMode: vi.fn(),
   showShortcuts: vi.fn(),
   openPalette: vi.fn(),
   showInFolder: vi.fn(),
@@ -458,6 +459,23 @@ describe('renderer command registry', () => {
     }
     expect(reportedContext(env({ view: 'viewer', pdfOpen: true, tutorConsented: true, attachTarget: 'frame' }))).not.toHaveProperty('attachTarget');
     expect(reportedContext(env({ view: 'viewer', videoOpen: true, tutorConsented: true, tutorStreaming: true, attachTarget: 'frame' }))).toMatchObject({ tutorStreaming: true });
+  });
+  it('영역 붙이기 toggles the region mode of a PDF with the consent recorded and no answer coming, and the context reports the mode only with a PDF open', () => {
+    const e = env({ view: 'viewer', pdfOpen: true, tutorConsented: true });
+    expect(runCommand('tutor.attachRegion', e)).toBe(true);
+    expect(e.toggleRegionMode).toHaveBeenCalledTimes(1);
+    for (const off of [
+      env({ view: 'viewer', pdfOpen: true }),
+      env({ view: 'viewer', pdfOpen: true, tutorConsented: true, tutorStreaming: true }),
+      env({ view: 'viewer', pdfOpen: true, tutorConsented: true, blocked: true }),
+      env({ view: 'viewer', videoOpen: true, tutorConsented: true, attachTarget: 'frame' }),
+    ]) {
+      expect(runCommand('tutor.attachRegion', off)).toBe(false);
+      expect(off.toggleRegionMode).not.toHaveBeenCalled();
+    }
+    expect(reportedContext(env({ view: 'viewer', pdfOpen: true, tutorConsented: true, regionMode: true }))).toMatchObject({ regionMode: true });
+    expect(reportedContext(env({ view: 'viewer', pdfOpen: true, tutorConsented: true }))).not.toHaveProperty('regionMode');
+    expect(reportedContext(env({ view: 'viewer', videoOpen: true, regionMode: true }))).not.toHaveProperty('regionMode');
   });
   it('새 세션 runs only while the tutor shows a session with a question, beside a PDF, a video or an audio, and the context reports that only with one of them open', () => {
     for (const open of [{ pdfOpen: true }, { videoOpen: true }, { videoOpen: true, audioOpen: true }]) {

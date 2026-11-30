@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { createPortal } from 'react-dom';
 import { FileX } from 'lucide-react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import type { ScrollModeName, SpreadModeName } from '@learn/domain';
+import type { Quad, ScrollModeName, SpreadModeName } from '@learn/domain';
 import { t } from '../../strings';
 import { Icon } from '../../ui/Icon';
 import { pdfViewerModule, pdfjs } from '../pdfjs';
@@ -10,13 +10,14 @@ import { readWindowParams } from '../../ui/platform';
 import { watchDevicePixelRatio } from './displayChange';
 import { CITE_FLASH_MS, INITIAL_PDF, useReader, type PdfPlace, type PdfViewHandle, type ZoomValue } from './readerStore';
 import { drawAttached, type MarkViewport } from './attachedMark';
+import { drawRegionRing, drawRegions } from './regionMark';
 import { dropOutline } from './outlineCache';
 import { goBack, goForward, recordJump } from './history';
 import { linkHistory } from './historyAdapter';
 import { usePageColor } from './usePageColor';
 import { usePinchZoom } from './usePinchZoom';
 import { useReaderScope, useReaderShown } from '../readerScope';
-import { basketKeyOf, basketStore, spansOnPage } from '../../tutor/basketStore';
+import { basketKeyOf, basketStore, regionsOnPage, spansOnPage } from '../../tutor/basketStore';
 import { fitScale, tallestHeight, widestPage, type FitLayout, type FitMode } from './fit';
 import { roomAfterJump } from './placement';
 import { spreadStep } from './spread';
@@ -352,6 +353,14 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
           flashed.div.classList.remove('cite-page');
           flashed = null;
         };
+        /** The rectangle a pressed region picture outlines, and the timer that takes the outline off. */
+        let ringed: { off: () => void; timer: ReturnType<typeof setTimeout> } | null = null;
+        const unring = () => {
+          if (ringed === null) return;
+          clearTimeout(ringed.timer);
+          ringed.off();
+          ringed = null;
+        };
         const handle: PdfViewHandle = {
           place,
           goToPage: (n) => place({ pageNumber: n }),
@@ -370,6 +379,12 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
             if (!div) return;
             div.classList.add('cite-page');
             flashed = { div, timer: setTimeout(unflash, CITE_FLASH_MS) };
+          },
+          flashRegion: (pageIndex, quad: Quad) => {
+            unring();
+            const view = viewer.getPageView(pageIndex) as { div?: HTMLElement; viewport?: MarkViewport } | undefined;
+            if (!view?.div || !view.viewport) return;
+            ringed = { off: drawRegionRing(view.div, quad, view.viewport), timer: setTimeout(unring, CITE_FLASH_MS) };
           },
           historyBack: () => step('back'),
           historyForward: () => step('forward'),
@@ -494,6 +509,8 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
               });
               return;
             }
+            // A page that cannot be drawn ends the region mode with nothing attached (spec 4.2).
+            store.setRegionMode(false);
             let host = failed.get(e.pageNumber);
             if (!host) {
               host = document.createElement('div');
@@ -517,20 +534,29 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
         /** The spans of the basket of the session this tab shows that are on page `pageIndex` of this revision (spec 3.3). */
         const basketKey = () => basketKeyOf(scope.tutor.getState().conversationId, scope.id);
         const spansHere = (pageIndex: number) => spansOnPage(basketStore.getState().baskets[basketKey()] ?? [], scope.id, revisionId, pageIndex);
+        const regionsOf = (pageIndex: number) => regionsOnPage(basketStore.getState().baskets[basketKey()] ?? [], scope.id, revisionId, pageIndex);
         /** The page's marks, one for each span of the basket on it, drawn for its viewport now, or taken off a page none is on. */
         const markPage = (pageIndex: number) => {
           const view = viewer.getPageView(pageIndex) as { div?: HTMLElement; viewport?: MarkViewport } | undefined;
           if (!view?.div || !view.viewport) return;
           drawAttached(view.div, null, view.viewport);
           for (const sel of spansHere(pageIndex)) drawAttached(view.div, sel.anchor, view.viewport, sel.margin);
+          drawRegions(view.div, regionsOf(pageIndex), view.viewport);
         };
         // A span of another revision cannot go with a question about this one.
         const inBasket = basketStore.getState().baskets[basketKey()] ?? [];
-        for (const p of inBasket) if (p.kind === 'text' && p.itemId === scope.id && p.sel.anchor.revisionId !== revisionId) basketStore.getState().remove(basketKey(), p.id);
+        for (const p of inBasket) {
+          const stale = p.kind === 'text' ? p.sel.anchor.revisionId !== revisionId : p.kind === 'region' ? p.region.anchor.revisionId !== revisionId : false;
+          if (stale && p.itemId === scope.id) basketStore.getState().remove(basketKey(), p.id);
+        }
         let marked = new Set<number>();
         /** Another span in the basket, or none: the pages that had a mark and the pages that have one now are drawn again (a page not drawn yet gets it with pagerendered). */
         const remark = () => {
-          const pages = new Set((basketStore.getState().baskets[basketKey()] ?? []).flatMap((p) => (p.kind === 'text' && p.itemId === scope.id && p.sel.anchor.revisionId === revisionId ? [p.sel.pageIndex] : [])));
+          const pages = new Set(
+            (basketStore.getState().baskets[basketKey()] ?? []).flatMap((p) =>
+              p.itemId !== scope.id ? [] : p.kind === 'text' && p.sel.anchor.revisionId === revisionId ? [p.sel.pageIndex] : p.kind === 'region' && p.region.anchor.revisionId === revisionId ? [p.region.anchor.pageIndex] : [],
+            ),
+          );
           for (const page of new Set([...marked, ...pages])) markPage(page);
           marked = pages;
         };
@@ -622,6 +648,7 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
         teardown = () => {
           onShown.current = null;
           unflash();
+          unring();
           container.removeEventListener('scroll', onScroll);
           // Before the viewer lets go of the document: a fit scheduled for the next frame would draw pages of a document that is going away.
           stageObserver.disconnect();

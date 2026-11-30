@@ -1,7 +1,7 @@
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import type { EventBus, PDFLinkService, PDFViewer } from 'pdfjs-dist/web/pdf_viewer.mjs';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import type { ReadingLocator, ReaderNav, ScrollModeName, SpreadModeName } from '@learn/domain';
+import type { Quad, ReadingLocator, ReaderNav, ScrollModeName, SpreadModeName } from '@learn/domain';
 import { emptyHistory, type History } from './history';
 import type { OutlineCache } from './outlineCache';
 import type { ImageZoom, Rotation, Size } from '../image/imageFit';
@@ -39,6 +39,8 @@ export interface PdfViewHandle {
   jumpToPage(pageNumber: number): void;
   /** The page a pressed citation points to (0-based), outlined for CITE_FLASH_MS (.cite-page): the page only, never a passage (spec 7). */
   flashPage(pageIndex: number): void;
+  /** A pressed region picture (spec 3.11): its rectangle on its page outlined for CITE_FLASH_MS (.cite-region), the page going nowhere else. */
+  flashRegion(pageIndex: number, quad: Quad): void;
   historyBack(): void;
   historyForward(): void;
   next(): void;
@@ -138,6 +140,12 @@ export interface ReaderStore {
   setNoPages(source: 'host' | 'reader', reason: NoPages | null): void;
   setPdf(p: Partial<PdfState> | null): void;
   setHandle(h: PdfViewHandle | null): void;
+  /**
+   * 영역 붙이기's mode (spec 4.2): the cross cursor, no text selection, the guide bar and the drag layer. A transient state of this tab, never
+   * saved; ended by a capture, esc, a change of tab, the tutor leaving the screen, a zoom or a turn.
+   */
+  regionMode: boolean;
+  setRegionMode(on: boolean): void;
   setImage(p: Partial<ImageState> | null): void;
   setImageHandle(h: ImageViewHandle | null): void;
 }
@@ -159,6 +167,8 @@ export function createReaderStore(): StoreApi<ReaderStore> {
     setNoPages: (source, reason) => set((s) => (s.noPages[source] === reason ? s : { noPages: { ...s.noPages, [source]: reason } })),
     setPdf: (p) => set((s) => ({ pdf: p === null ? null : { ...(s.pdf ?? INITIAL_PDF), ...p } })),
     setHandle: (handle) => set({ handle }),
+    regionMode: false,
+    setRegionMode: (regionMode) => set((s) => (s.regionMode === regionMode ? s : { regionMode })),
     setImage: (p) => set((s) => ({ image: p === null ? null : { ...(s.image ?? INITIAL_IMAGE), ...p } })),
     setImageHandle: (imageHandle) => set({ imageHandle }),
   }));

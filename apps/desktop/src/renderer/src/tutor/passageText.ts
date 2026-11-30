@@ -71,6 +71,10 @@ function factsOf(p: Passage, durationMs: number): Facts {
       const where = cueClocks(p, durationMs);
       return { kind: 'cues', where, place: where, page: null, clock: null, text: p.quote, question: p.question, notes: [] };
     }
+    case 'region': {
+      const where = words.regionWhere(p.region.pageIndex + 1);
+      return { kind: 'region', where, place: t.tutor.cite.page(p.region.pageIndex + 1), page: p.region.pageIndex + 1, clock: null, text: p.region.text, question: p.question, notes: [] };
+    }
     case 'frame':
       return { kind: 'frame', where: t.tutor.frame.chip(p.frame.clock), place: p.frame.clock, page: null, clock: p.frame.clock, text: '', question: p.question, notes: [] };
   }
@@ -89,7 +93,7 @@ export function chipTipParts(p: Passage, durationMs = 0): { label: string; note?
   const note = f.notes.length === 0 ? undefined : f.notes.join(' ');
   const label =
     f.question !== null
-      ? words.tipAsked(words.kind[f.kind], f.place, f.kind === 'region' || f.kind === 'frame' ? '' : cut(f.text), f.question)
+      ? words.tipAsked(words.kind[f.kind], f.place, f.kind === 'frame' ? '' : cut(f.text), f.question)
       : f.kind === 'text'
         ? words.tip.text(f.place)
         : f.kind === 'cues'

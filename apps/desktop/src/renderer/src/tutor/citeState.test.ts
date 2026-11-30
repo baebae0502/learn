@@ -3,7 +3,7 @@ import type { SourceChip } from '@learn/domain';
 import { pageSourceState, timeSourceState } from './citeState';
 
 const source = (over: Partial<SourceChip> = {}): SourceChip => ({ pageIndex: null, atMs: 4000, startMs: 4000, frame: false, label: '0:04', anchorId: 'a1', revisionId: 'r1', quote: null, key: 'A', para: null, paragraph: null, ...over });
-const target = () => ({ revisionId: 'r1' as string | null, go: vi.fn(), goTime: vi.fn() });
+const target = () => ({ revisionId: 'r1' as string | null, go: vi.fn(), goRegion: vi.fn(), goTime: vi.fn() });
 
 describe('a time source\'s chip', () => {
   it('goes to its cue\'s start in its revision when the anchor is there and the revision is the open one', () => {

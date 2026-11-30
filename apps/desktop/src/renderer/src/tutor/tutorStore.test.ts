@@ -72,8 +72,8 @@ describe('the tutor store of one reader tab', () => {
   });
   it('holds nothing but the tab\'s own fields', () => {
     expect(Object.keys(createTutorTabStore().getState()).sort()).toEqual([
-      'alert', 'choosing', 'composerFocus', 'conversationId', 'currentCite', 'drafts', 'droppedAnswers', 'failFrame', 'focusComposer', 'frameFailed', 'live', 'logFocus', 'noteDropped', 'notice',
-      'refuse', 'refused', 'retryRefused', 'say', 'sent', 'setChoosing', 'setConversation', 'setCurrentCite', 'setDraft', 'setLive', 'setLogFocus', 'setNotice', 'setRetryRefused', 'setSent',
+      'alert', 'choosing', 'composerFocus', 'conversationId', 'currentCite', 'drafts', 'droppedAnswers', 'failFrame', 'failRegion', 'focusComposer', 'frameFailed', 'live', 'logFocus', 'noteDropped', 'notice',
+      'refuse', 'refused', 'regionFailed', 'retryRefused', 'say', 'sent', 'setChoosing', 'setConversation', 'setCurrentCite', 'setDraft', 'setLive', 'setLogFocus', 'setNotice', 'setRetryRefused', 'setSent',
       'setWaiting', 'waiting',
     ]);
   });

@@ -324,7 +324,7 @@ function setUiContext(next: CommandContextState): void {
   const reshape = submenuShapeKey(uiContext) !== submenuShapeKey(next);
   uiContext = next;
   if (!appMenu) return;
-  applyMenuEnabled(appMenu, new Set(availableMenuCommands(next)));
+  applyMenuEnabled(appMenu, new Set(availableMenuCommands(next)), COMMANDS, SUBMENUS, next);
   if (relabel) applyMenuLabels(appMenu, process.platform, menuLabelState(next));
   if (reshape) menuRebuild.request();
 }

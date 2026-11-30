@@ -1,8 +1,9 @@
 import { useStore } from 'zustand';
 import { createStore, type StoreApi } from 'zustand/vanilla';
-import { TUTOR_LIMITS, type PassageInput } from '@learn/domain';
+import { TUTOR_LIMITS, type PassageInput, type Quad } from '@learn/domain';
 import type { AttachableSelection } from '../viewers/pdf/selectionAnchor';
 import { useReaderScope } from '../viewers/readerScope';
+import type { CapturedRegion } from '../viewers/pdf/captureRegion';
 import type { CapturedFrame } from '../viewers/video/captureFrame';
 import { useTutorTab } from './tutorStore';
 
@@ -18,18 +19,18 @@ interface PassageBase {
 export type BasketPassage =
   | (PassageBase & { kind: 'text'; sel: AttachableSelection })
   | (PassageBase & { kind: 'cues'; trackId: string; fromCue: number; toCue: number; startMs: number; endMs: number; quote: string })
-  | (PassageBase & { kind: 'frame'; frame: CapturedFrame });
-// Task 15 adds | (PassageBase & { kind: 'region'; region: CapturedRegion }) with its rule ③ (picture, characters) and its PassageInput.
+  | (PassageBase & { kind: 'frame'; frame: CapturedFrame })
+  | (PassageBase & { kind: 'region'; region: CapturedRegion });
 
 export type AddResult = 'added' | 'replaced' | 'same' | 'full' | 'images' | 'chars';
 /** Why a passage did not fit: the three limits of one question (spec 3.1). */
 export type BasketRefusal = Extract<AddResult, 'full' | 'images' | 'chars'>;
 
 /** The blob: address a passage's thumbnail has, which the store owns until the passage is taken. */
-const urlOf = (p: BasketPassage): string | null => (p.kind === 'frame' ? p.frame.url : null);
-const isPicture = (p: BasketPassage): boolean => p.kind === 'frame';
+const urlOf = (p: BasketPassage): string | null => (p.kind === 'frame' ? p.frame.url : p.kind === 'region' ? p.region.url : null);
+const isPicture = (p: BasketPassage): boolean => p.kind === 'frame' || p.kind === 'region';
 /** The characters a passage adds to the question's text budget (spec 3.1: the sum of the passages' own words). */
-const charsOf = (p: BasketPassage): number => (p.kind === 'text' ? p.sel.text.length : p.kind === 'cues' ? p.quote.length : 0);
+const charsOf = (p: BasketPassage): number => (p.kind === 'text' ? p.sel.text.length : p.kind === 'cues' ? p.quote.length : p.kind === 'region' ? p.region.text.length : 0);
 
 function revoke(...passages: readonly BasketPassage[]): void {
   for (const p of passages) {
@@ -49,6 +50,10 @@ function sameAs(a: BasketPassage, b: BasketPassage): boolean {
     return a.itemId === b.itemId && a.sel.anchor.revisionId === b.sel.anchor.revisionId && a.sel.pageIndex === b.sel.pageIndex && (x !== null && y !== null ? x.start === y.start && x.end === y.end : a.sel.text === b.sel.text);
   }
   if (a.kind === 'cues' && b.kind === 'cues') return a.itemId === b.itemId && a.trackId === b.trackId && a.fromCue === b.fromCue && a.toCue === b.toCue;
+  if (a.kind === 'region' && b.kind === 'region') {
+    const [x, y] = [a.region.anchor, b.region.anchor];
+    return a.itemId === b.itemId && x.revisionId === y.revisionId && x.pageIndex === y.pageIndex && x.quads[0]!.every((n, i) => n === y.quads[0]![i]);
+  }
   return false;
 }
 
@@ -108,6 +113,8 @@ export function toPassageInput(p: BasketPassage): PassageInput {
       return { kind: 'text', itemId: p.itemId, anchor: p.sel.anchor, text: p.sel.text, ...question };
     case 'cues':
       return { kind: 'cues', itemId: p.itemId, trackId: p.trackId, fromCue: p.fromCue, toCue: p.toCue, ...question };
+    case 'region':
+      return { kind: 'region', itemId: p.itemId, anchor: p.region.anchor, text: p.region.text, image: p.region.image, ...question };
     case 'frame': {
       const { atMs, decodedWidth, decodedHeight, image } = p.frame;
       return { kind: 'frame', itemId: p.itemId, atMs, decodedWidth, decodedHeight, image, ...question };
@@ -223,6 +230,11 @@ export const basketStore: StoreApi<BasketStore> = createBasketStore();
  */
 export function spansOnPage(passages: readonly BasketPassage[], itemId: string, revisionId: string, pageIndex: number): AttachableSelection[] {
   return passages.flatMap((p) => (p.kind === 'text' && p.itemId === itemId && p.sel.anchor.revisionId === revisionId && p.sel.pageIndex === pageIndex ? [p.sel] : []));
+}
+
+/** The regions of a basket on page `pageIndex` (0-based) of revision `revisionId` of item `itemId`, as their quads, in the order they were attached (spec 4.5). */
+export function regionsOnPage(passages: readonly BasketPassage[], itemId: string, revisionId: string, pageIndex: number): Quad[] {
+  return passages.flatMap((p) => (p.kind === 'region' && p.itemId === itemId && p.region.anchor.revisionId === revisionId && p.region.anchor.pageIndex === pageIndex ? [p.region.anchor.quads[0]!] : []));
 }
 
 /** The materials of a basket that its session no longer holds as active ones (taken out, in the trash, gone): their passages cannot be sent (spec 3.2 end). */

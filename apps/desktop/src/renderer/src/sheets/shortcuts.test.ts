@@ -7,8 +7,8 @@ describe('shortcut sheet content (design-spec 7.4 from the registry)', () => {
     const groups = shortcutGroups('darwin');
     const spoken = groups.flatMap((g) => g.rows.map((r) => r.spoken));
     // ⌘2…⌘8 are hidden menu items inside the "⌘1…⌘8 / ⌘9" line.
-    // 붙이기 is a time reader's own key: only a video's and an audio's sheet list it (below).
-    for (const c of COMMANDS.filter((x) => x.accelerator && tagSlot(x.id) === null && !/^tab\.goTo[2-8]$/.test(x.id) && x.id !== 'tutor.attach')) {
+    // 붙이기 is a time reader's own key: only a video's and an audio's sheet list it (below); 영역 붙이기 is a PDF's, listed by its sheet alone.
+    for (const c of COMMANDS.filter((x) => x.accelerator && tagSlot(x.id) === null && !/^tab\.goTo[2-8]$/.test(x.id) && x.id !== 'tutor.attach' && x.id !== 'tutor.attachRegion')) {
       const key = acceleratorLabel(c.accelerator!, 'darwin');
       expect(spoken.filter((sp) => sp.split(/ \/ |부터 /).includes(key)), c.id).toHaveLength(1);
     }
@@ -140,8 +140,18 @@ describe('shortcut sheet content (design-spec 7.4 from the registry)', () => {
     expect(rows[at - 1]!.label).toBe('썸네일 / 목차 보기');
     expect(shortcutGroups('linux', 'viewer').flatMap((g) => g.rows).find((r) => r.label === '세션 보기')?.keys).toEqual(['Ctrl', 'Alt', '5']);
   });
-  it('lists ⌃⌘1 / ⌃⌘2 as one line, the reader\'s right panel modes, under 리더', () => {
-    const viewer = shortcutGroups('darwin', 'viewer').find((g) => g.title === '리더')!;
+  it('⌥⌘A is a PDF row only, in 리더 after ⌘F, and the PDF sheet keeps its 754 by moving ⌃⌘1 / ⌃⌘2 to 앱 after ⌃⌘S (R-D34b)', () => {
+    const has = (view?: 'library' | 'viewer' | 'video' | 'audio') => shortcutGroups('darwin', view).some((g) => g.rows.some((r) => r.spoken === '⌥⌘A'));
+    expect(has('viewer')).toBe(true);
+    for (const view of [undefined, 'library', 'video', 'audio'] as const) expect(has(view), String(view)).toBe(false);
+    const reader = shortcutGroups('darwin', 'viewer').find((g) => g.title === '리더')!.rows;
+    expect(reader.some((r) => r.label === '영역\u00a0붙이기')).toBe(true);
+    expect(reader.some((r) => r.label === '정보 / 튜터 보기')).toBe(false);
+    const app = shortcutGroups('darwin', 'viewer').find((g) => g.title === '앱')!.rows.map((r) => r.label);
+    expect(app.slice(3, 5)).toEqual(['사이드바 보기/가리기', '정보 / 튜터 보기']);
+  });
+  it('lists ⌃⌘1 / ⌃⌘2 as one line, the reader\'s right panel modes, under 리더 on the library\'s sheet and under 앱 on a PDF\'s', () => {
+    const viewer = shortcutGroups('darwin', 'viewer').find((g) => g.title === '앱')!;
     const row = viewer.rows.find((r) => r.label === '정보 / 튜터 보기');
     expect(row).toEqual({ label: '정보 / 튜터 보기', keys: ['⌃', '⌘', '1'], pairKeys: ['⌃', '⌘', '2'], spoken: '⌃⌘1 / ⌃⌘2' });
     expect(shortcutGroups('darwin', 'viewer').flatMap((g) => g.rows).filter((r) => r.spoken.includes('⌃⌘1')).length).toBe(1);

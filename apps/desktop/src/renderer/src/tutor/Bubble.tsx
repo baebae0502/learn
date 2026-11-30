@@ -1,6 +1,6 @@
 import { memo, useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { Check, Copy } from 'lucide-react';
-import { pageReadsOf, readsPage, sourceCiteKey, storedCiteKey, type AgentId, type Cite, type ErrorCode, type ItemType, type MaterialKey, type MessageView } from '@learn/domain';
+import { pageReadsOf, readsPage, sourceCiteKey, storedCiteKey, type AgentId, type Cite, type ErrorCode, type ItemType, type MaterialKey, type MessageView, type Quad } from '@learn/domain';
 import { t } from '../strings';
 import { IconButton } from '../ui/Button';
 import { cx } from '../ui/cx';
@@ -40,6 +40,8 @@ export interface CiteTarget {
   titles: ReadonlyMap<MaterialKey, string>;
   go(pageIndex: number, key: string, revisionId: string | null): void;
   goTime(startMs: number, revisionId: string | null): void;
+  /** A region picture's press (spec 3.11): the page, and the region's rectangle outlined there for a moment. */
+  goRegion(pageIndex: number, key: string, revisionId: string | null, quad: Quad | null): void;
   current: string | null;
 }
 

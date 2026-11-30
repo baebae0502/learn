@@ -105,6 +105,7 @@ import { reopenSelection, useSelection } from '../translation/useSelectionText';
 import { ReaderTabs } from '../viewers/ReaderTabs';
 import { currentScope, readerScopes } from '../viewers/readerScope';
 import { attachTargetOf } from '../viewers/video/transcriptMarks';
+import { toggleRegionMode } from '../tutor/attachRegion';
 import { lastInput } from '../ui/inputModality';
 import { useReportIdle } from './useReportIdle';
 import { useWarmUp } from './useWarmUp';
@@ -412,6 +413,8 @@ export function MainWindow(_props: { info: AppInfo }) {
   // What ⇧⌘A attaches (spec 3.6): the menu bar, the palette and the bar's tooltip name it.
   const attachTarget = useVideo((s) => attachTargetOf({ media: s.media, listFocused: s.transcript.listFocused, marked: s.transcript.marked !== null, cueNow: s.activeCueRange !== null }));
   const pdfScroll = useReader((s) => s.pdf?.scroll);
+  // The shown PDF tab's region mode (spec 4.2): the menu draws ✓ on 영역 붙이기 while it is on.
+  const regionMode = useReader((s) => s.regionMode);
   const historyBack = useReader((s) => canGoBack(s.history));
   const historyForward = useReader((s) => canGoForward(s.history));
   // A PDF that is still opening keeps the item panel's place, width and fold, its translation section disabled (R39, design-spec 6:
@@ -431,6 +434,12 @@ export function MainWindow(_props: { info: AppInfo }) {
   const tutorState = useTutorPanelState();
   const tutorConversation = useTutorTab((s) => s.conversationId);
   const tutorShown = view.kind === 'reader' && showsInspector && !inspectorHidden && inspectorMode === 'tutor' && tutorState === 'ready';
+  // The tutor leaving the screen ends a region mode with no capture (spec 4.2); only the leaving does, so the turn-on that shows the tutor is not taken for it.
+  const tutorWasShown = useRef(tutorShown);
+  useEffect(() => {
+    if (tutorWasShown.current && !tutorShown && view.kind === 'reader') readerScopes.get(view.itemId).reader.getState().setRegionMode(false);
+    tutorWasShown.current = tutorShown;
+  }, [tutorShown]);
   useTutorView(tutorShown ? { itemId: view.itemId, conversationId: tutorConversation } : null);
   // 새 세션 needs a session with a question on screen; 답 중지 an answer of the active tab's session still coming, shown or not.
   const tutorHasMessages = tutorShown && tutorConversation !== null;
@@ -506,6 +515,7 @@ export function MainWindow(_props: { info: AppInfo }) {
     ...(imageDrawn && viewKind === 'reader' ? { imageOpen: true } : {}),
     // Named by the stage too (전체 화면으로 보기 / 끝내기): reported as true or false while a video is open, and as true alone when it is not.
     ...(videoReady && viewKind === 'reader' ? { videoOpen: true, ...(audioReady ? { audioOpen: true } : {}), videoPlaying, videoMuted, videoStage, videoCaptions, videoCaptionsOn, ...(attachTarget ? { attachTarget } : {}) } : videoStage ? { videoStage: true } : {}),
+    ...(pdfOpen && regionMode ? { regionMode: true } : {}),
     ...(pdfOpen && pdfScroll ? { pdfScroll } : {}),
     ...(pdfOpen && historyBack ? { historyBack: true } : {}),
     ...(pdfOpen && historyForward ? { historyForward: true } : {}),
@@ -623,6 +633,13 @@ export function MainWindow(_props: { info: AppInfo }) {
       if (target === 'frame') void attachFrame(scope, show);
       else if (target !== undefined) attachCues(scope, show, target === 'cueNow' ? 'now' : undefined);
     },
+    // The shown PDF tab's region mode turns on after the tutor is shown (the same way ⌃⌘2 shows it), or off when it is on.
+    // The panel is shown without its focus request: the mode's keys (↩, esc) are the stage's, so the focus stays on the pages.
+    toggleRegionMode: () =>
+      toggleRegionMode(currentScope(), () => {
+        chooseTutorMode();
+        revealInspector('tutor');
+      }),
     // A session's row becomes its name field: in the reader the 세션 pane shows first (the palette names the tutor's session).
     renameSession: (conversationId) => {
       if (viewKind === 'reader') readerActions.showReaderNav('sessions');
@@ -666,7 +683,7 @@ export function MainWindow(_props: { info: AppInfo }) {
       if (next) setSort(next);
     },
     modal,
-  }), [viewKind, blocked, held, pdfOpen, imageDrawn, videoReady, audioReady, videoPlaying, videoMuted, videoStage, videoCaptions, videoCaptionsOn, attachTarget, pdfScroll, historyBack, historyForward, pdfSelection, translationOff, sidebarHidden, showsInspector, inspectorHidden, inspectorMode, tutorConsented, tutorHasMessages, tutorStreaming, sessionFocused, textSize, count, imports, importRunning, backupRunning, startBackup, restoreRunning, startRestore, selectTab, openItems, openAt, revealInLibrary, tabCount, closedOpenable, relink, exportCopy, toggleSidebar, toggleInspector, showShortcuts, checkLibrary, setTextSize, modal, selection.count, selection.available, selection.relinkable, sharedTagPositions, scopeKind, collectionCount, duplicateGroupCount, tagPositions, tagCount, searching, sort.column, sort.direction, columnsShown, trashCount, setSort]);
+  }), [viewKind, blocked, held, pdfOpen, imageDrawn, videoReady, audioReady, videoPlaying, videoMuted, videoStage, videoCaptions, videoCaptionsOn, attachTarget, regionMode, pdfScroll, historyBack, historyForward, pdfSelection, translationOff, sidebarHidden, showsInspector, inspectorHidden, inspectorMode, tutorConsented, tutorHasMessages, tutorStreaming, sessionFocused, textSize, count, imports, importRunning, backupRunning, startBackup, restoreRunning, startRestore, selectTab, openItems, openAt, revealInLibrary, tabCount, closedOpenable, relink, exportCopy, toggleSidebar, toggleInspector, showShortcuts, checkLibrary, setTextSize, modal, selection.count, selection.available, selection.relinkable, sharedTagPositions, scopeKind, collectionCount, duplicateGroupCount, tagPositions, tagCount, searching, sort.column, sort.direction, columnsShown, trashCount, setSort]);
   useStageLeaves(videoStage, videoReady && viewKind === 'reader' ? (view.kind === 'reader' ? view.itemId : null) : null);
   useMenuCommands(env);
   useReportContext(env);

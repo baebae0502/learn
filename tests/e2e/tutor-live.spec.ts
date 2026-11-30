@@ -7,9 +7,10 @@
 //     taskset -c 0-1 xvfb-run -a -s "-screen 0 1920x1200x24" pnpm exec playwright test tests/e2e/tutor-live.spec.ts
 //
 // What a run found is written as the test's annotations (the agent's state; the answer's page chips).
+import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
-import { FIXTURES, importPaths, launch, mainWindow, menuItemEnabled, openItem, runMenuCommand, textExtraction, textIdle, videoReady, videoState } from './helpers';
+import { FIXTURES, importPaths, paragraphs, launch, mainWindow, menuItemEnabled, openItem, runMenuCommand, textExtraction, textIdle, videoReady, videoState } from './helpers';
 
 const LIVE = process.env.LEARN_AGENT_LIVE === '1';
 const PAPER = path.join(FIXTURES, 'paper-100.pdf');
@@ -130,6 +131,68 @@ test('the video\'s frame with Claude Code: 12 s, ⇧⌘A, "이 화면에 무엇�
     }, lecture!.id);
     expect(thread, 'the question\'s record says the picture went').toMatchObject({ passages: { frames: 1 } });
     testInfo.annotations.push({ type: 'live: frame', description: `status ${await answer.getAttribute('data-status')}; sent ${JSON.stringify(thread)}` });
+  } finally {
+    await app.close();
+  }
+});
+
+test('the basket with Claude Code (T1b Task 15, P-25): two spans of paragraphs.pdf and a region of figure.pdf, a question each and an overall one — the answer completes; whether it points to the passages by number is recorded, not asserted', async ({}, testInfo) => {
+  test.setTimeout(DETECT_MS + ANSWER_MS + 120_000);
+  const home = process.env.LEARN_AGENT_LIVE_HOME ?? '';
+  const bins = process.env.LEARN_AGENT_LIVE_PATH ?? '';
+  expect(home, 'LEARN_AGENT_LIVE_HOME: the Learn-only login folder').not.toBe('');
+  expect(bins, 'LEARN_AGENT_LIVE_PATH: the folders of claude and claude-agent-acp').not.toBe('');
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'), {
+    env: { LEARN_E2E_SETTINGS: '', LEARN_AGENT_LIVE: '1', LEARN_AGENT_LIVE_HOME: home, LEARN_AGENT_LIVE_PATH: bins, LEARN_AGENT_SEARCH_PATH: bins },
+  });
+  try {
+    await (await mainWindow(app)).evaluate((w) => w.setContentSize(1440, 900));
+    const [paragraphsDoc, figureDoc] = await importPaths(page, [path.join(FIXTURES, 'paragraphs.pdf'), path.join(FIXTURES, 'figure.pdf')]);
+    await textExtraction(app, 'now');
+    await textIdle(app);
+    await openItem(page, 'paragraphs');
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
+    await page.getByTestId('tutor-consent-agree').click();
+    await expect(page.getByTestId('tutor-chooser')).toBeVisible();
+    const claude = page.getByTestId('agent-row').and(page.locator('[data-agent="claude"]'));
+    await expect(claude).toBeVisible({ timeout: DETECT_MS });
+    await expect(page.getByTestId('agent-searching')).toHaveCount(0, { timeout: DETECT_MS });
+    const state = (await claude.getByTestId('agent-flag').innerText()).trim();
+    testInfo.annotations.push({ type: 'live: Claude Code', description: state });
+    if (state !== '준비됨') {
+      test.skip(true, 'Claude Code is not ready (its Learn-only login?): recorded, not failed');
+      return;
+    }
+    await claude.click();
+    await page.getByTestId('agent-start').click();
+    await expect(page.getByTestId('tutor-empty')).toBeVisible();
+
+    // The two passages' text as the extractor read it, and a real picture for the region: the session's second material is not on a screen
+    // before the `@` picker (Task 16), so the question goes through the call the composer makes.
+    const sha = await page.evaluate((id) => window.learn.library.detail({ itemId: id }).then((r) => (r.ok ? r.data.file.sha256 : '')), paragraphsDoc!.id);
+    const first = (await paragraphs(app, sha, 0))[0]!.text;
+    const second = (await paragraphs(app, sha, 1))[0]!.text;
+    const jpeg = fs.readFileSync(path.join(FIXTURES, 'frame-1280x720.jpg')).toString('base64');
+    const asked = await page.evaluate(
+      (a) => window.learn.tutor.ask(a),
+      {
+        itemId: paragraphsDoc!.id, conversationId: null, text: '두 구간과 그림을 함께 설명해 주세요.', materials: [figureDoc!.id],
+        reader: { pageIndex: 0, pageCount: 4, outline: [], outlineComplete: true, outlineTotal: 0 },
+        passages: [
+          { kind: 'text', itemId: paragraphsDoc!.id, text: first.slice(0, 400), question: '이 구간의 요점은?', anchor: { kind: 'pdf', revisionId: paragraphsDoc!.revisionId, precision: 'span', pageIndex: 0, coordinateSpace: 'pdf-user-space', quads: [[56, 700, 300, 700, 56, 688, 300, 688]], text: { quote: { exact: first.slice(0, 40), prefix: '', suffix: '' } } } },
+          { kind: 'text', itemId: paragraphsDoc!.id, text: second.slice(0, 400), anchor: { kind: 'pdf', revisionId: paragraphsDoc!.revisionId, precision: 'span', pageIndex: 1, coordinateSpace: 'pdf-user-space', quads: [[56, 700, 300, 700, 56, 688, 300, 688]], text: { quote: { exact: second.slice(0, 40), prefix: '', suffix: '' } } } },
+          { kind: 'region', itemId: figureDoc!.id, text: 'Figure 1. Calcium pump', question: '이 그림은 무엇을 보여 주나요?', image: { width: 1280, height: 720, data: jpeg }, anchor: { kind: 'pdf', revisionId: figureDoc!.revisionId, precision: 'region', pageIndex: 0, coordinateSpace: 'pdf-user-space', quads: [[48, 676, 290, 676, 48, 470, 290, 470]] } },
+        ],
+      } as never,
+    );
+    expect(asked.ok, 'the question was taken').toBe(true);
+    const answer = page.getByTestId('tutor-answer');
+    await expect(answer).toHaveAttribute('data-status', /^(complete|failed|stopped)$/, { timeout: ANSWER_MS });
+    await expect(answer).toHaveAttribute('data-status', 'complete');
+    // Recorded, never asserted: whether the answer points to passages 1 and 3 by their numbers.
+    const text = await answer.innerText();
+    const byNumber = /(^|\n)\s*(Passage |)?[13][.:번)]/.test(text);
+    testInfo.annotations.push({ type: 'live: basket', description: `status complete; points by number: ${byNumber}; answer: ${text.replace(/\s+/g, ' ').slice(0, 300)}` });
   } finally {
     await app.close();
   }

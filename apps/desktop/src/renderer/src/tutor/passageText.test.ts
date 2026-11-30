@@ -77,7 +77,9 @@ describe('the chip tooltip (spec 14)', () => {
     expect(chipTip(text({ question: '왜?', words: '가'.repeat(30) }))).toBe(`질문에 붙은 구간 · 42쪽 — ${'가'.repeat(24)}… · 질문: 왜?`);
     expect(chipTip(text({ question: '왜?', words: '가'.repeat(24) }))).toBe(`질문에 붙은 구간 · 42쪽 — ${'가'.repeat(24)} · 질문: 왜?`);
     expect(chipTip(cues({ question: '왜?' }))).toBe('질문에 붙은 문장 · 20:20–22:42 — 칼슘 펌프는 ATP를 씁니다 · 질문: 왜?');
-    expect(chipTip(region({ question: '여기는?', quote: '캡션' }))).toBe('질문에 붙은 영역 · 7쪽 — 질문: 여기는?');
+    // A region's own words stand there as a span's do (spec 14: "문장 · 영역 · 화면도 같은 꼴"); a picture alone has none to say, and a screen never has.
+    expect(chipTip(region({ question: '여기는?', quote: '캡션' }))).toBe('질문에 붙은 영역 · 7쪽 — 캡션 · 질문: 여기는?');
+    expect(chipTip(region({ question: '여기는?' }))).toBe('질문에 붙은 영역 · 7쪽 — 질문: 여기는?');
     expect(chipTip(frame('이 그림은?'))).toBe('질문에 붙은 화면 · 20:20 — 질문: 이 그림은?');
   });
   it('a stored screen\'s clock takes the recording\'s own length where it is given (h:mm:ss from an hour)', () => {

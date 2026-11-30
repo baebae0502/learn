@@ -1827,3 +1827,48 @@ for (const kind of ['video', 'audio'] as const) {
     }
   });
 }
+
+test('T1b region mode keyboard only: the button (Tab, ↩) turns it on with the focus on the stage → esc ends it → the key again → ↩ takes the visible page and the composer takes the focus → Tab order text → 영역 붙이기 → 에이전트, with axe at each new stop', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+  try {
+    await importPaths(page, [PDF]);
+    await openItem(page, 'sample');
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
+    await consentAndChoose(page, 'fake');
+    await runMenuCommand(app, 'view.inspectorTutor');
+    await expect(page.getByTestId('tutor-empty')).toBeVisible();
+    // The text area, then Tab to the button: it is named by the command and not pressed.
+    await page.getByTestId('tutor-input').focus();
+    await page.keyboard.press('Tab');
+    expect(await focusedTestId(page)).toBe('attach-region');
+    await expect(page.getByTestId('attach-region')).toHaveAttribute('aria-pressed', 'false');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('region-bar')).toBeVisible();
+    await expect(page.getByTestId('attach-region')).toHaveAttribute('aria-pressed', 'true');
+    // The keys of the mode are the stage's: the focus is on it, not on the button.
+    await expect.poll(() => focusedTestId(page)).toBe('pdf-stage');
+    await expectNoSeriousA11y(page, 't15-keyboard: the region mode');
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('region-bar')).toHaveCount(0);
+    await expect(page.locator('[data-testid="passage-chip"][data-kind="region"]')).toHaveCount(0);
+    // The key (a menu item here) and ↩: the visible page is one region, and the composer takes the focus.
+    await runMenuCommand(app, 'tutor.attachRegion');
+    await expect(page.getByTestId('region-bar')).toBeVisible();
+    await expect.poll(() => focusedTestId(page)).toBe('pdf-stage');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('[data-testid="passage-chip"][data-kind="region"]')).toHaveCount(1);
+    await expect(page.getByTestId('region-bar')).toHaveCount(0);
+    await expect(page.getByTestId('tutor-input')).toBeFocused();
+    // The chip's body and ×, the text area, then the region button and the agent.
+    await page.getByTestId('passage-chip-body').focus();
+    const order: Array<string | null> = [await focusedTestId(page)];
+    for (let i = 0; i < 4; i++) {
+      await page.keyboard.press('Tab');
+      order.push(await focusedTestId(page));
+    }
+    expect(order).toEqual(['passage-chip-body', 'passage-remove', 'tutor-input', 'attach-region', 'tutor-agent']);
+    await expectNoSeriousA11y(page, 't15-keyboard: the composer with the region chip');
+  } finally {
+    await app.close();
+  }
+});

@@ -1079,10 +1079,23 @@
     text-align: start;
     cursor: default;
   }
-  /* The ring runs inside the chip's own shape (radius 6), not past its 22 into the gap to the next row. */
+  /*
+   * The ring runs inside the chip's own shape (radius 6), not past its 22 into the gap to the next row. The body has no padding on its right, so
+   * the ring is drawn 4 px wider there, into the gap before the × (R1-1): inside the body it covered the label's last glyph.
+   */
+  .passage-chip .passage-body {
+    position: relative;
+  }
   .passage-chip .passage-body[data-focus-visible] {
-    outline: var(--focus-ring-width) solid var(--focus);
-    outline-offset: calc(var(--focus-ring-width) * -1);
+    outline: none;
+  }
+  .passage-chip .passage-body[data-focus-visible]::after {
+    content: '';
+    position: absolute;
+    inset: 0 -4px 0 0; /* local: the gap before the × (space-4) */
+    border: var(--focus-ring-width) solid var(--focus);
+    border-radius: var(--radius-md);
+    pointer-events: none;
   }
   .passage-chip .passage-num {
     display: grid;
@@ -1124,6 +1137,12 @@
     border-radius: var(--radius-xs);
     background: var(--video-stage);
     object-fit: cover;
+  }
+  /* A region's thumbnail 24 × 18, the whole picture on the content's colour (spec 3.7). */
+  .passage-chip .thumb.is-region {
+    width: 24px; /* local: spec 3.7 — a region's thumbnail 24 × 18 */
+    background: var(--bg-content);
+    object-fit: contain;
   }
   .passage-chip:hover {
     background: var(--fill-pressed);
@@ -1185,6 +1204,11 @@
     font-variant-numeric: tabular-nums;
   }
   /* A capture that failed: one line over the composer for 3 s (mockup .tu-frame-fail). */
+  /* 영역 붙이기 while its mode is on (approved mockup .attach-region.is-pressed). */
+  .tutor-composer .foot .icon-btn.is-pressed {
+    background: var(--fill-selected);
+    color: var(--accent-text);
+  }
   .tutor-frame-fail {
     flex: none;
     display: flex;

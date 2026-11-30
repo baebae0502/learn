@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { PdfSpanAnchor } from '@learn/domain';
-import { basketAdd, basketKeyOf, createBasketStore, inactiveItems, spansOnPage, toPassageInput, type BasketPassage } from './basketStore';
+import type { PdfRegionAnchor, PdfSpanAnchor } from '@learn/domain';
+import { basketAdd, basketKeyOf, createBasketStore, inactiveItems, regionsOnPage, spansOnPage, toPassageInput, type BasketPassage } from './basketStore';
 
 const ITEM = '3f0d9a0e-6b1e-4c1e-8f6a-1d2f9b7c5e11';
 const OTHER = '9b1f7a52-0c44-4a77-9d0e-6f3c2b8a1d20';
@@ -27,6 +27,10 @@ const frame = (atMs = 1000, url = `blob:frame-${seq + 1}`, itemId = ITEM): Baske
   id: `f${(seq += 1)}`, itemId, question: null, kind: 'frame',
   frame: { atMs, decodedWidth: 1920, decodedHeight: 1080, image: { width: 640, height: 360, data: 'AAAA' }, url, clock: '0:01' },
 });
+const region = (over: { page?: number; url?: string; text?: string; x0?: number; rev?: string; item?: string } = {}): BasketPassage => {
+  const anchor: PdfRegionAnchor = { kind: 'pdf', revisionId: over.rev ?? REV, precision: 'region', pageIndex: over.page ?? 0, quads: [[over.x0 ?? 10, 90, 60, 90, over.x0 ?? 10, 40, 60, 40]], coordinateSpace: 'pdf-user-space' };
+  return { id: `r${(seq += 1)}`, itemId: over.item ?? ITEM, question: null, kind: 'region', region: { anchor, text: over.text ?? '', image: { width: 200, height: 100, data: 'BBBB' }, url: over.url ?? `blob:region-${seq + 1}`, pageIndex: over.page ?? 0 } };
+};
 const ids = (list: readonly BasketPassage[]) => list.map((p) => p.id);
 
 afterEach(() => vi.restoreAllMocks());
@@ -119,6 +123,24 @@ describe('basketAdd (spec 3.2 L5)', () => {
     expect(fifth.result).toBe('images');
     expect(fifth.list).toHaveLength(4);
     expect(basketAdd(list, text()).result).toBe('added');
+  });
+
+  it('a region is a picture: four screens and a region make the fifth picture (images), and a region ends its own page\'s mark list in order', () => {
+    let list: BasketPassage[] = [];
+    for (let n = 0; n < 4; n += 1) list = basketAdd(list, frame(n * 1000)).list;
+    const fifth = basketAdd(list, region());
+    expect(fifth.result).toBe('images');
+    expect(fifth.list).toHaveLength(4);
+    // The positive control: with three screens the region is the fourth picture and goes in.
+    expect(basketAdd(list.slice(0, 3), region()).result).toBe('added');
+  });
+
+  it('a region counts its words toward the 16,000 characters and is the same region only at the same page and rectangle', () => {
+    const [a, b] = [region({ text: 'x'.repeat(16_000) }), region({ text: 'y', x0: 11 })];
+    expect(basketAdd([a], b).result).toBe('chars');
+    expect(basketAdd([region()], region()).result).toBe('same');
+    expect(basketAdd([region()], region({ x0: 11 })).result).toBe('added');
+    expect(basketAdd([region()], region({ page: 1 })).result).toBe('added');
   });
 
   it('the characters of all the passages stay within 16,000: 16,000 fit, one more is refused (chars)', () => {
@@ -346,6 +368,23 @@ describe('the blob: address of a picture belongs to the basket', () => {
     expect(spy).not.toHaveBeenCalled();
     expect(s.getState().add(KEY, frame(9, 'blob:fifth'))).toBe('images');
     expect(spy.mock.calls).toEqual([['blob:fifth']]);
+  });
+
+  it('a region goes to main as its anchor, its words and its picture, with its question; its marks are those on its own page and revision', () => {
+    const r = { ...region({ text: 'Figure 1.', page: 2 }), question: '이 그림은?' } as BasketPassage;
+    expect(toPassageInput(r)).toEqual({ kind: 'region', itemId: ITEM, anchor: (r as { region: { anchor: unknown } }).region.anchor, text: 'Figure 1.', image: { width: 200, height: 100, data: 'BBBB' }, question: '이 그림은?' });
+    const list = [r, region({ page: 2, rev: OTHER }), region({ page: 3 }), text(), region({ page: 2, item: OTHER })];
+    expect(regionsOnPage(list, ITEM, REV, 2)).toEqual([[10, 90, 60, 90, 10, 40, 60, 40]]);
+    expect(regionsOnPage(list, ITEM, REV, 0)).toEqual([]);
+  });
+
+  it('a region\'s address is let go with it, as a screen\'s is', () => {
+    const spy = revoke();
+    const s = createBasketStore();
+    const r = region({ url: 'blob:r1' });
+    s.getState().add(KEY, r);
+    s.getState().remove(KEY, r.id);
+    expect(spy.mock.calls).toEqual([['blob:r1']]);
   });
 
   it('dropItem, dropKey and the dropped end of giveBack let their pictures go; text has none to let go', () => {

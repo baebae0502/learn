@@ -90,6 +90,8 @@ export interface ToolChip {
 export interface PassageView {
   ordinal: number; kind: PassageKind; key: MaterialKey; label: string; quote: string | null; question: string | null;
   anchorId: string | null; revisionId: string | null; pageIndex: number | null; atMs: number | null; startMs: number | null; /** A run of cues' last end (its time anchor's); null for the others. */ endMs: number | null; image: { width: number; height: number } | null;
+  /** A region's rectangle on its page (the anchor's one quad, page space, 8 numbers), for the outline a pressed picture draws; absent for the others. */
+  quad?: number[] | null;
 }
 export interface MessageView {
   id: string; seq: number; role: 'user' | 'tutor'; kind: 'question' | 'reground' | 'answer'; text: string; status: MessageStatus;

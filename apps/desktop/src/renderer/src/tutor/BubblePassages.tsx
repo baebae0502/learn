@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, MessageCircleQuestion } from 'lucide-react';
 import { Button as AriaButton } from 'react-aria-components';
-import { cueWordsOf, formatClock, type MessageView, type PassageView, type SourceChip } from '@learn/domain';
+import { cueWordsOf, formatClock, type MessageView, type PassageView, type Quad, type SourceChip } from '@learn/domain';
 import { t } from '../strings';
 import { Icon } from '../ui/Icon';
 import { CitationChip, type CiteState } from './CitationChip';
@@ -45,7 +45,12 @@ function BubblePassage({ messageId, p, numbered, target }: { messageId: string; 
   const n = p.ordinal + 1;
   const ringKey = `${messageId}:passage${n}`;
   const text = p.kind === 'text';
-  const state: CiteState = p.kind === 'cues' ? timeSourceState(source, target) : p.kind === 'frame' ? frameState(source, target) : pageSourceState(source, target, ringKey);
+  const pageState = p.kind === 'cues' ? timeSourceState(source, target) : p.kind === 'frame' ? frameState(source, target) : pageSourceState(source, target, ringKey);
+  // A region goes to its page and outlines its own rectangle there (spec 3.11), where a span's chip outlines the page.
+  const state: CiteState =
+    p.kind === 'region' && pageState.kind === 'go' && p.pageIndex !== null
+      ? { ...pageState, onPress: () => target.goRegion(p.pageIndex!, p.key, p.revisionId, (p.quad as Quad | null | undefined) ?? null) }
+      : pageState;
   const atMs = p.kind === 'cues' ? (p.startMs ?? p.atMs ?? 0) : (p.atMs ?? 0);
   const clock = formatClock(atMs, target.durationMs);
   return (

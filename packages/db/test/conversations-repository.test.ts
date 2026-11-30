@@ -828,6 +828,9 @@ describe('ConversationsRepository: passages', () => {
     expect(count(db, `SELECT COUNT(*) FROM anchors WHERE precision = 'span' AND kind = 'pdf'`)).toBe(1);
     expect(count(db, `SELECT COUNT(*) FROM anchors WHERE precision = 'region' AND kind = 'pdf'`)).toBe(1);
     expect(repo.messageImage(t.userMessageId, 2)).toMatchObject({ mime: 'image/jpeg', width: 1280, height: 720, sha256: '2'.repeat(64) });
+    // The thread gives a region its rectangle (the outline a pressed picture draws) and no other kind one.
+    const shown = repo.thread(t.conversationId).messages.find((m) => m.id === t.userMessageId)!.passages;
+    expect(shown.map((v) => [v.kind, v.quad ?? null])).toEqual([['text', null], ['cues', null], ['region', [0, 0, 1, 0, 0, 1, 1, 1]], ['frame', null]]);
     expect(repo.messageImage(t.userMessageId, 3)).toMatchObject({ sha256: '3'.repeat(64) });
     expect(repo.messageImage(t.userMessageId, 0)).toBeNull();
     const back = repo.passagesOf(t.userMessageId);

@@ -141,6 +141,9 @@ const T1A_COMMANDS: readonly CommandId[] = ['view.inspectorInfo', 'view.inspecto
  */
 const M8B_COMMANDS: readonly CommandId[] = ['tutor.attach'];
 
+/** T1b's region command (영역 붙이기, spec 4.1): a PDF tab's menu item runs it, with the consent given, and turns the region mode on and off. */
+const T1B_COMMANDS: readonly CommandId[] = ['tutor.attachRegion'];
+
 /**
  * Enabled in the library with one row selected, but running them here would trash the one sample the rest of the loop
  * (and the reader pass) needs: ⌘⌫ is 휴지통으로 이동. Their test is the COVERED_ELSEWHERE entry of the same id.
@@ -810,6 +813,28 @@ test('every registry command runs without a page error (library and reader menus
       await expect(page.getByTestId('pdf-viewer')).toHaveCount(0);
     }
 
+    // 영역 붙이기 (T1b spec 4.1): on a PDF tab with the consent given the 편집 item turns the region mode on (the guide bar over the stage, the tutor shown, the
+    // item checked) and the same item turns it off; off in the library, where no PDF is shown.
+    {
+      await expect.poll(() => menuItemEnabled(app, 'tutor.attachRegion')).toBe(false);
+      await openItem(page, 'sample');
+      await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
+      await runMenuCommand(app, 'view.inspectorInfo');
+      await expect(page.getByTestId('inspector')).toHaveAttribute('data-mode', 'info');
+      await expect(page.getByTestId('region-bar')).toHaveCount(0);
+      await runMenuCommand(app, 'tutor.attachRegion');
+      await expect(page.getByTestId('region-bar')).toBeVisible();
+      await expect(page.getByTestId('inspector')).toHaveAttribute('data-mode', 'tutor');
+      await expect.poll(() => app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('tutor.attachRegion')?.checked)).toBe(true);
+      await runMenuCommand(app, 'tutor.attachRegion');
+      await expect(page.getByTestId('region-bar')).toHaveCount(0);
+      await expect.poll(() => app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('tutor.attachRegion')?.checked)).toBe(false);
+      ran.add('tutor.attachRegion');
+      await runMenuCommand(app, 'view.inspectorInfo');
+      await runMenuCommand(app, 'tab.close');
+      await expect(page.getByTestId('pdf-viewer')).toHaveCount(0);
+    }
+
     // 답 중지 (T1a, the palette's; the panel's esc and 중지 are the panel's own keys, not the registry's): off with no answer coming; while
     // the fake's slow answer comes the palette runs it and the answer ends stopped.
     {
@@ -1029,7 +1054,10 @@ test('every registry command runs without a page error (library and reader menus
     expect(M8B_COMMANDS.filter((id) => !all.includes(id)), 'M8b commands gone from the registry').toEqual([]);
     expect(M8B_COMMANDS.filter((id) => !ran.has(id)), 'M8b commands this test did not run itself').toEqual([]);
     expect(Object.keys(COVERED_ELSEWHERE).filter((id) => M8B_COMMANDS.includes(id as CommandId)), 'M8b commands left to another test').toEqual([]);
-    expect(all.filter((id) => id.startsWith('tutor.attach')).sort(), 'the frame commands in the registry').toEqual([...M8B_COMMANDS].sort());
+    expect(T1B_COMMANDS.filter((id) => !all.includes(id)), 'T1b commands gone from the registry').toEqual([]);
+    expect(T1B_COMMANDS.filter((id) => !ran.has(id)), 'T1b commands this test did not run itself').toEqual([]);
+    expect(Object.keys(COVERED_ELSEWHERE).filter((id) => T1B_COMMANDS.includes(id as CommandId)), 'T1b commands left to another test').toEqual([]);
+    expect(all.filter((id) => id.startsWith('tutor.attach')).sort(), 'the attach commands in the registry').toEqual([...M8B_COMMANDS, ...T1B_COMMANDS].sort());
     expect(sessionWay, 'item.trash ran its session way (세션 삭제) from a session row\'s menu').toBe(true);
     // The M7a commands: each ran here or is named in COVERED_ELSEWHERE with the test that runs it. The reader's and the translation's commands
     // are exactly the two lists' (M7a's and M7b's), compared by id: a new one is added to the list of the milestone that made it.

@@ -148,6 +148,9 @@ export interface TutorTabStore {
   /** Counts the captures that failed: the composer says so in one line for 3 s (each failure is a new one). */
   frameFailed: number;
   failFrame(): void;
+  /** The same for a region that could not be drawn (spec 4.3). */
+  regionFailed: number;
+  failRegion(): void;
   /** The last passage the basket would not take, and why: the composer says so in one line for 3 s (each refusal is a new one). */
   refused: { why: BasketRefusal; at: number } | null;
   refuse(why: BasketRefusal): void;
@@ -222,6 +225,8 @@ export function createTutorTabStore(tabId = ''): StoreApi<TutorTabStore> {
     setWaiting: (waiting) => set({ waiting }),
     frameFailed: 0,
     failFrame: () => set(({ frameFailed }) => ({ frameFailed: frameFailed + 1 })),
+    regionFailed: 0,
+    failRegion: () => set(({ regionFailed }) => ({ regionFailed: regionFailed + 1 })),
     refused: null,
     refuse: (why) => set(({ refused }) => ({ refused: { why, at: (refused?.at ?? 0) + 1 } })),
     droppedAnswers: [],

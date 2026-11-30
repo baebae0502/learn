@@ -287,6 +287,22 @@ export const tutor = {
     unsentTail: ' — 보내지 못함',
   },
   /**
+   * 영역 붙이기 (spec 4, 14): the composer's button (its name is the command's; off, the reason after it), the guide bar over the stage while
+   * the mode is on, and the one line when the region could not be drawn.
+   */
+  region: {
+    button: '영역\u00a0붙이기',
+    opening: 'PDF를 여는 중입니다',
+    receiving: '답을 받는 중입니다',
+    images: '질문 하나에 그림은 4장까지 붙습니다',
+    off: (reason: string) => `영역\u00a0붙이기 — ${reason}`,
+    /** The bar's one line: the drag, the key for the visible page, the key that leaves. */
+    bar: '붙일 영역을 끌어서 고르세요 · ↩ 보이는 쪽 전체 · esc 취소',
+    failed: '이\u00a0영역을 붙이지 못했습니다. 다시 골라 주세요.',
+    /** The stage's name for a reader that reads the drag layer. */
+    layer: '붙일 영역 고르기',
+  },
+  /**
    * The composer's agent button and its menu (spec 8.4, 8.7; the approved mockup: the button's tooltip, the disabled row's reason by
    * state, the fake row's tooltip). The agent's name is one piece wherever a tooltip may wrap.
    */

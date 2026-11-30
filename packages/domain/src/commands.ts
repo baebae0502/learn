@@ -83,6 +83,7 @@ export type CommandId =
   | 'tutor.newSession'
   | 'tutor.stop'
   | 'tutor.attach'
+  | 'tutor.attachRegion'
   | 'app.shortcuts'
   | 'app.palette'
   | 'app.settings'
@@ -264,6 +265,8 @@ export interface CommandSpec {
    */
   submenu?: SubmenuSource;
   contexts: CommandContext[];
+  /** A command that is a switch: the menu draws it as a checked item while this holds of the reported context (영역 붙이기 while the region mode is on, spec 12). */
+  checked?(c: CommandContextState): boolean;
   /** In the ⌘K palette while available. Default: yes, unless the command needs item targets. */
   palette?: boolean;
   /** Extra palette search words: Korean first (초성 search applies), English for habit. */
@@ -352,6 +355,12 @@ export const COMMANDS: readonly CommandSpec[] = [
     id: 'tutor.attach', label: '붙이기', accelerator: 'Shift+CmdOrCtrl+A', menu: { menu: 'edit', group: 2, order: 1 }, contexts: ['viewer'],
     stateLabels: { attach: { cues: '문장\u00a0붙이기', frame: '지금\u00a0화면 붙이기', cueNow: '지금\u00a0문장\u00a0붙이기' } },
     keywords: ['화면', '지금 화면', '문장', '지금 문장', '대본', '붙이기', '캡처', '프레임', '튜터', '질문', 'frame', 'screenshot', 'attach', 'tutor', 'sentence'],
+  },
+  // 영역 붙이기 (T1b spec 4.1, 12): a switch for the region mode of the PDF tab shown — ✓ in the menu while it is on. ⌥⌘A is the neighbour of ⇧⌘A.
+  {
+    id: 'tutor.attachRegion', label: '영역\u00a0붙이기', accelerator: 'Alt+CmdOrCtrl+A', menu: { menu: 'edit', group: 2, order: 2 }, contexts: ['viewer'],
+    checked: (c) => c.regionMode === true,
+    keywords: ['영역', '그림', '캡처', '사각형', '붙이기', '튜터', '질문', 'region', 'screenshot', 'attach', 'tutor', 'figure'],
   },
   // 내 라이브러리 전체에서 찾기 (spec 7.1): the no-results state's second button and a palette command — the view returns to
   // 내 라이브러리 and the query stays. No menu bar item, key or context menu: the design spec draws none for it.
@@ -1085,6 +1094,8 @@ const RULES: Partial<Record<CommandId, Rule>> = {
   'tutor.stop': (c) => c.tutorStreaming === true,
   // Only a video's own picture is taken (an audio has none; the stage hides the panel the chip stands in), once the tutor is consented to, and not while an answer comes.
   'tutor.attach': (c) => c.attachTarget !== undefined && c.tutorConsented === true && c.tutorStreaming !== true && c.videoStage !== true,
+  // A PDF's page is drawn again as a picture (spec 4.1): the document is open, the tutor consented to, and no answer comes. The switch itself stays available while on, so it can be turned off.
+  'tutor.attachRegion': (c) => c.pdfOpen === true && c.tutorConsented === true && c.tutorStreaming !== true,
   'translation.translateSelection': (c) => c.pdfOpen === true && c.pdfSelection === true && c.translationOff !== true,
   // The sort acts on the table, which the empty library does not have (its first-run screen replaces it).
   'library.sortBy': (c) => c.libraryCount > 0,

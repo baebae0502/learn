@@ -26,7 +26,7 @@ export function frameSize(width: number, height: number): { width: number; heigh
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
 }
 
-const encode = (canvas: CanvasLike, quality: number): Promise<Blob> =>
+const encode = (canvas: Pick<CanvasLike, 'toBlob'>, quality: number): Promise<Blob> =>
   new Promise((resolve, reject) => {
     try {
       canvas.toBlob((blob) => (blob === null ? reject(new Error('the frame could not be encoded')) : resolve(blob)), 'image/jpeg', quality);
@@ -36,8 +36,16 @@ const encode = (canvas: CanvasLike, quality: number): Promise<Blob> =>
     }
   });
 
+/** The canvas as a JPEG at 0.85, once more at 0.70 when it is over 1 MiB (a frame and a region alike); throws when it is still too large or cannot be encoded. */
+export async function jpegUnderLimit(canvas: Pick<CanvasLike, 'toBlob'>): Promise<Blob> {
+  let blob = await encode(canvas, IMAGE_LIMITS.quality);
+  if (blob.size > IMAGE_LIMITS.maxBytes) blob = await encode(canvas, IMAGE_LIMITS.retryQuality);
+  if (blob.size > IMAGE_LIMITS.maxBytes) throw new Error('the picture is too large');
+  return blob;
+}
+
 /** Base64 of the bytes, in pieces so a large picture does not overrun the argument limit. */
-function base64(bytes: Uint8Array): string {
+export function base64(bytes: Uint8Array): string {
   let out = '';
   for (let at = 0; at < bytes.length; at += 0x8000) out += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
   return btoa(out);
@@ -61,9 +69,7 @@ export async function captureFrame(video: HTMLVideoElement, durationMs: number, 
   const context = canvas.getContext('2d');
   if (context === null) throw new Error('no 2d canvas');
   context.drawImage(video, 0, 0, width, height);
-  let blob = await encode(canvas, IMAGE_LIMITS.quality);
-  if (blob.size > IMAGE_LIMITS.maxBytes) blob = await encode(canvas, IMAGE_LIMITS.retryQuality);
-  if (blob.size > IMAGE_LIMITS.maxBytes) throw new Error('the frame is too large');
+  const blob = await jpegUnderLimit(canvas);
   const data = base64(new Uint8Array(await blob.arrayBuffer()));
   return { atMs, decodedWidth, decodedHeight, image: { width, height, data }, url: URL.createObjectURL(blob), clock: formatClock(atMs, durationMs) };
 }

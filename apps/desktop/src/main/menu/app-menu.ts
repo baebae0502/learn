@@ -141,7 +141,7 @@ function commandItems(c: CommandSpec, opts: AppMenuOptions): Item[] {
   const click: NonNullable<Item['click']> = (_item, _window, event) => (event?.triggeredByAccelerator ? opts.onCommand(c.id, undefined, true) : opts.onCommand(c.id));
   const [id, ...twinIds] = menuItemIds(c);
   // A hidden item (⌘2…⌘9) is not drawn and its key works.
-  const item: Item = { id, label, enabled, click, ...(c.menu?.hidden ? { visible: false } : {}) };
+  const item: Item = { id, label, enabled, click, ...(c.menu?.hidden ? { visible: false } : {}), ...(c.checked ? { type: 'checkbox' as const, checked: c.checked(opts.context ?? DEFAULT_CONTEXT) } : {}) };
   if (c.accelerator) item.accelerator = platformAccelerator(c.accelerator, opts.platform);
   return [item, ...twinAccelerators(c).map((acc, i): Item => ({ id: twinIds[i], label, enabled, visible: false, accelerator: platformAccelerator(acc, opts.platform), click }))];
 }
@@ -238,7 +238,7 @@ export function buildAppMenu(opts: AppMenuOptions): Item[] {
 
 /** What applyMenuEnabled / applyMenuLabels need from Electron's Menu (a plain lookup in unit tests). */
 export interface MenuItemLookup {
-  getMenuItemById(id: string): { enabled?: boolean; label?: string } | null;
+  getMenuItemById(id: string): { enabled?: boolean; label?: string; checked?: boolean } | null;
 }
 
 /**
@@ -252,6 +252,7 @@ export function applyMenuEnabled(
   enabled: ReadonlySet<CommandId>,
   commands: readonly CommandSpec[] = COMMANDS,
   submenus: readonly SubmenuSpec[] = SUBMENUS,
+  context?: CommandContextState,
 ): void {
   const grouped = new Set<CommandId>(submenus.flatMap((s) => (s.menu ? s.commands : [])));
   for (const c of commands) {
@@ -259,7 +260,11 @@ export function applyMenuEnabled(
     const on = isEnabled(c.id, enabled);
     for (const id of menuItemIds(c)) {
       const item = menu.getMenuItemById(id);
-      if (item) item.enabled = on;
+      if (item) {
+        item.enabled = on;
+        // A switch's ✓ follows the reported context (영역 붙이기 while its mode is on).
+        if (c.checked && context) item.checked = c.checked(context);
+      }
     }
   }
   for (const s of submenus) {

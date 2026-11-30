@@ -98,6 +98,8 @@ function PassageChip({ passage, n, numbered, durationMs, held, noPanel, open, on
           )}
           {passage.kind === 'frame' ? (
             <img className="thumb" src={passage.frame.url} alt="" draggable={false} data-testid="passage-thumb" />
+          ) : passage.kind === 'region' ? (
+            <img className="thumb is-region" src={passage.region.url} alt="" draggable={false} data-testid="passage-thumb" />
           ) : (
             <Icon icon={passage.kind === 'cues' ? Captions : TextQuote} size="sm" />
           )}

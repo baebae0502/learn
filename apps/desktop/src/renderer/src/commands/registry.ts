@@ -74,6 +74,8 @@ export interface CommandEnv extends CommandContextState {
    * screen button, the transcript bar's 문장 붙이기.
    */
   attach(only?: 'frame' | 'cues'): void;
+  /** ⌥⌘A (spec 4.1): the shown PDF tab's region mode turns on (the tutor shown first), or off when it is on. */
+  toggleRegionMode(): void;
   /** 답 중지: the answer this tab's session receives stops (the panel's esc and 중지 do the same, as the panel's own keys). */
   stopAnswer(): void;
   /** 이름 바꾸기 on a session: its row in the sidebar becomes its name field (the reader's 세션 pane shown first when it is the tutor's). */
@@ -308,6 +310,7 @@ export const COMMAND_HANDLERS: Record<CommandId, Handler> = {
   'tutor.newSession': (env) => env.newSession(),
   'tutor.stop': (env) => env.stopAnswer(),
   'tutor.attach': (env, t) => env.attach(t.args?.attach),
+  'tutor.attachRegion': (env) => env.toggleRegionMode(),
   'app.shortcuts': (env) => env.showShortcuts(),
   'app.palette': (env) => env.openPalette(),
   'app.settings': (env) => env.openSettings(),
@@ -383,6 +386,7 @@ export function contextOf(env: CommandEnv): CommandContextState {
     ...(env.imageOpen ? { imageOpen: true } : {}),
     ...(env.videoOpen ? { videoOpen: true, ...(env.audioOpen ? { audioOpen: true } : {}), videoPlaying: env.videoPlaying === true, videoMuted: env.videoMuted === true, videoStage: env.videoStage === true, videoCaptions: env.videoCaptions === true, videoCaptionsOn: env.videoCaptionsOn === true } : env.videoStage ? { videoStage: true } : {}),
     ...(env.videoOpen && env.attachTarget ? { attachTarget: env.attachTarget } : {}),
+    ...(env.pdfOpen && env.regionMode ? { regionMode: true } : {}),
     ...(env.pdfOpen && env.pdfScroll ? { pdfScroll: env.pdfScroll } : {}),
     ...(env.historyBack ? { historyBack: true } : {}),
     ...(env.historyForward ? { historyForward: true } : {}),

@@ -31,7 +31,7 @@ describe('tutorAskInput', () => {
     expect(tutorAskInput.safeParse({ ...ask, reader: last }).success).toBe(true);
     expect(tutorAskInput.safeParse({ ...ask, reader: { ...last, pageIndex: 10 } }).success).toBe(false);
     expect(tutorAskInput.safeParse({ ...ask, reader: { ...last, outline: [{ title: 'Past', depth: 0, pageIndex: 10 }] } }).success).toBe(false);
-    expect(tutorRetryInput.safeParse({ messageId: ID, reader: { ...last, pageIndex: 10 } }).success).toBe(false);
+    expect(tutorRetryInput.safeParse({ messageId: ID, itemId: ID, reader: { ...last, pageIndex: 10 } }).success).toBe(false);
   });
   it('takes passages and pending materials, each omitted is none', () => {
     const textPassage = { kind: 'text', itemId: ID, anchor: span, text: 'x' };
@@ -80,8 +80,8 @@ describe('tutorAskInput on a recording', () => {
   const time = { kind: 'time' as const, timeMs: 1_100_000, durationMs: 3_130_000, trackId: null };
   it('takes a time reader', () => {
     expect(tutorAskInput.safeParse({ ...ask, reader: time }).success).toBe(true);
-    expect(tutorRetryInput.safeParse({ messageId: ID, reader: time }).success).toBe(true);
-    expect(tutorRetryInput.safeParse({ messageId: ID, reader: { ...time, timeMs: 3_130_001 } }).success).toBe(false);
+    expect(tutorRetryInput.safeParse({ messageId: ID, itemId: ID, reader: time }).success).toBe(true);
+    expect(tutorRetryInput.safeParse({ messageId: ID, itemId: ID, reader: { ...time, timeMs: 3_130_001 } }).success).toBe(false);
   });
 });
 
@@ -103,7 +103,7 @@ describe('the other inputs', () => {
     expect(sessionsRenameInput.safeParse({ conversationId: ID, title: '  ' }).success).toBe(false);
   });
   it('retry carries the reader', () => {
-    expect(tutorRetryInput.safeParse({ messageId: ID, reader }).success).toBe(true);
+    expect(tutorRetryInput.safeParse({ messageId: ID, itemId: ID, reader }).success).toBe(true);
     expect(tutorRetryInput.safeParse({ messageId: ID }).success).toBe(false);
   });
   it('the sent scope takes selection 0 to 8', () => {

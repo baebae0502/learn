@@ -282,7 +282,7 @@ export const tutorAskInput = z.object({
   .refine((i) => i.materials.length === 0 || (i.conversationId === null && new Set(i.materials).size === i.materials.length && !i.materials.includes(i.itemId)), { message: 'pending materials belong to a new session, once each', path: ['materials'] });
 export const tutorStopInput = z.object({ messageId: z.uuid() }).strict();
 /** Resend and reground: the failed or doubted answer, and the reader as it is now. */
-export const tutorRetryInput = z.object({ messageId: z.uuid(), reader: z.union([readerSnapshotSchema, timeSnapshotSchema]) }).strict();
+export const tutorRetryInput = z.object({ messageId: z.uuid(), itemId: z.uuid(), reader: z.union([readerSnapshotSchema, timeSnapshotSchema]) }).strict();
 export const sessionsListInput = z.object({ itemId: z.uuid() }).strict();
 /** sessions:get, delete and restore. */
 export const sessionIdInput = z.object({ conversationId: z.uuid() }).strict();

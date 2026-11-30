@@ -388,7 +388,7 @@ export async function resendAnswer(scope: ReaderScope, messageId: string): Promi
     if (reader === null) return;
     let r: Awaited<ReturnType<ReturnType<typeof api>['tutor']['resend']>>;
     try {
-      r = await api().tutor.resend({ messageId, reader });
+      r = await api().tutor.resend({ messageId, itemId: scope.id, reader });
     } catch {
       r = { ok: false, code: 'INTERNAL', message: '', retryable: false };
     }
@@ -428,7 +428,7 @@ export async function regroundAnswer(scope: ReaderScope, messageId: string): Pro
     if (reader === null) return;
     let r: Awaited<ReturnType<ReturnType<typeof api>['tutor']['reground']>>;
     try {
-      r = await api().tutor.reground({ messageId, reader });
+      r = await api().tutor.reground({ messageId, itemId: scope.id, reader });
     } catch {
       r = { ok: false, code: 'INTERNAL', message: '', retryable: false };
     }

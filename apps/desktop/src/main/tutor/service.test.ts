@@ -268,8 +268,8 @@ describe('the tutor service', () => {
       expect(await code(r.service.chooseAgent('claude'))).toBe('TUTOR_CONSENT_REQUIRED');
       expect(await code(r.ask())).toBe('TUTOR_CONSENT_REQUIRED');
       const id = '0d4f5b8e-1c2a-4e7f-9a3b-5c6d7e8f9a01';
-      expect(await code(r.service.resend({ messageId: id, reader: READER }))).toBe('TUTOR_CONSENT_REQUIRED');
-      expect(await code(r.service.reground({ messageId: id, reader: READER }))).toBe('TUTOR_CONSENT_REQUIRED');
+      expect(await code(r.service.resend({ messageId: id, itemId: r.seed.itemId, reader: READER }))).toBe('TUTOR_CONSENT_REQUIRED');
+      expect(await code(r.service.reground({ messageId: id, itemId: r.seed.itemId, reader: READER }))).toBe('TUTOR_CONSENT_REQUIRED');
       await expect(r.service.warm({ itemId: r.seed.itemId, conversationId: null })).resolves.toBeUndefined();
       r.service.view({ itemId: r.seed.itemId, conversationId: null });
       r.service.stop(id);
@@ -705,8 +705,8 @@ describe('the tutor service', () => {
       const rows = r.count();
       await r.service.shutdown(2000);
       expect(await code(r.ask())).toBe('CANCELLED');
-      expect(await code(r.service.resend({ messageId: failed.tutorMessageId, reader: READER }))).toBe('CANCELLED');
-      expect(await code(r.service.reground({ messageId: doubted.tutorMessageId, reader: READER }))).toBe('CANCELLED');
+      expect(await code(r.service.resend({ messageId: failed.tutorMessageId, itemId: r.seed.itemId, reader: READER }))).toBe('CANCELLED');
+      expect(await code(r.service.reground({ messageId: doubted.tutorMessageId, itemId: r.seed.itemId, reader: READER }))).toBe('CANCELLED');
       expect(await code(r.service.agents({ mode: 'recheck', agent: 'claude' }))).toBe('CANCELLED');
       expect(await code(r.service.chooseAgent('fake'))).toBe('CANCELLED');
       await expect(r.service.warm({ itemId: r.seed.itemId, conversationId: null })).resolves.toBeUndefined();
@@ -740,13 +740,13 @@ describe('the tutor service', () => {
       const t = r.answered('부분', { status: 'failed' });
       const retry = vi.spyOn(r.repo, 'retryTurn');
       r.net.online = false;
-      expect(await code(r.service.resend({ messageId: t.tutorMessageId, reader: READER }))).toBe('OFFLINE');
+      expect(await code(r.service.resend({ messageId: t.tutorMessageId, itemId: r.seed.itemId, reader: READER }))).toBe('OFFLINE');
       r.net.online = true;
       r.supCtl.reserve({ itemId: 'another', conversationId: 'another' });
-      expect(await code(r.service.resend({ messageId: t.tutorMessageId, reader: READER }))).toBe('AGENT_BUSY');
+      expect(await code(r.service.resend({ messageId: t.tutorMessageId, itemId: r.seed.itemId, reader: READER }))).toBe('AGENT_BUSY');
       r.supCtl.sup.streaming({ itemId: 'another', conversationId: 'another' }, false);
       r.setCached(report('old'));
-      expect(await code(r.service.resend({ messageId: t.tutorMessageId, reader: READER }))).toBe('AGENT_NOT_READY');
+      expect(await code(r.service.resend({ messageId: t.tutorMessageId, itemId: r.seed.itemId, reader: READER }))).toBe('AGENT_NOT_READY');
       expect(retry).not.toHaveBeenCalled();
       expect(r.repo.message(t.tutorMessageId)).toMatchObject({ status: 'failed', text: '부분' });
     });
@@ -755,8 +755,8 @@ describe('the tutor service', () => {
       const r = rig();
       const done = r.answered();
       const locked = r.answered('', { status: 'failed', code: 'AGENT_LOCKDOWN' });
-      for (const t of [done, locked]) expect(await code(r.service.resend({ messageId: t.tutorMessageId, reader: READER }))).toBe('VALIDATION_FAILED');
-      expect(await code(r.service.resend({ messageId: done.userMessageId, reader: READER }))).toBe('VALIDATION_FAILED');
+      for (const t of [done, locked]) expect(await code(r.service.resend({ messageId: t.tutorMessageId, itemId: r.seed.itemId, reader: READER }))).toBe('VALIDATION_FAILED');
+      expect(await code(r.service.resend({ messageId: done.userMessageId, itemId: r.seed.itemId, reader: READER }))).toBe('VALIDATION_FAILED');
       expect(r.be.starts).toEqual([]);
     });
 
@@ -765,7 +765,7 @@ describe('the tutor service', () => {
       const older = r.answered('부분', { status: 'failed' });
       r.answered(ANSWER, { conversationId: older.conversationId });
       const retry = vi.spyOn(r.repo, 'retryTurn');
-      expect(await code(r.service.resend({ messageId: older.tutorMessageId, reader: READER }))).toBe('VALIDATION_FAILED');
+      expect(await code(r.service.resend({ messageId: older.tutorMessageId, itemId: r.seed.itemId, reader: READER }))).toBe('VALIDATION_FAILED');
       expect(retry).not.toHaveBeenCalled();
       expect(r.be.starts).toEqual([]);
       expect(r.count()).toBe(4);
@@ -774,7 +774,7 @@ describe('the tutor service', () => {
     it('asks the same question with its passage again, in a new answer row', async () => {
       const r = rig();
       const t = r.answered('부분', { status: 'failed', attached: true });
-      const { tutorMessageId } = await r.service.resend({ messageId: t.tutorMessageId, reader: READER });
+      const { tutorMessageId } = await r.service.resend({ messageId: t.tutorMessageId, itemId: r.seed.itemId, reader: READER });
       expect(tutorMessageId).not.toBe(t.tutorMessageId);
       await r.ended();
       const blocks = r.be.prompts[0]!.map(textOf);
@@ -802,7 +802,7 @@ describe('the tutor service', () => {
         on({ kind: 'text', text: ANSWER });
         return OK;
       };
-      const { tutorMessageId } = await r.service.resend({ messageId: a.tutorMessageId, reader: READER });
+      const { tutorMessageId } = await r.service.resend({ messageId: a.tutorMessageId, itemId: r.seed.itemId, reader: READER });
       expect(r.supCtl.log.closes).toBe(1);
       await r.ended(2);
       const second = [...r.be.sessions.values()].find((x) => x !== first);
@@ -818,7 +818,7 @@ describe('the tutor service', () => {
       r.be.ctl.start = async () => {
         throw new LearnError('AGENT_START_FAILED', 'no');
       };
-      const first = await r.service.resend({ messageId: t.tutorMessageId, reader: READER });
+      const first = await r.service.resend({ messageId: t.tutorMessageId, itemId: r.seed.itemId, reader: READER });
       await r.ended();
       expect(r.events).toEqual([{ conversationId: t.conversationId, messageId: first.tutorMessageId, kind: 'failed', phase: 'during', code: 'AGENT_START_FAILED' }]);
       expect(r.repo.thread(t.conversationId).messages.map((m) => [m.id, m.status, m.errorCode])).toEqual([
@@ -829,7 +829,7 @@ describe('the tutor service', () => {
         throw new LearnError('AGENT_TIMEOUT', 'late');
       };
       r.be.ctl.start = async (i) => r.be.open(i);
-      const second = await r.service.resend({ messageId: first.tutorMessageId, reader: READER });
+      const second = await r.service.resend({ messageId: first.tutorMessageId, itemId: r.seed.itemId, reader: READER });
       await r.ended(2);
       expect(r.events.at(-1)).toEqual({ conversationId: t.conversationId, messageId: second.tutorMessageId, kind: 'failed', phase: 'during', code: 'AGENT_TIMEOUT' });
       expect(r.repo.message(second.tutorMessageId)).toMatchObject({ status: 'failed', errorCode: 'AGENT_TIMEOUT' });
@@ -843,10 +843,10 @@ describe('the tutor service', () => {
       const failed = r.answered('x [[p2]]', { status: 'failed' });
       const outside = r.answered('x [[p999]]');
       const clean = r.answered('x');
-      for (const t of [failed, outside, clean]) expect(await code(r.service.reground({ messageId: t.tutorMessageId, reader: READER }))).toBe('VALIDATION_FAILED');
+      for (const t of [failed, outside, clean]) expect(await code(r.service.reground({ messageId: t.tutorMessageId, itemId: r.seed.itemId, reader: READER }))).toBe('VALIDATION_FAILED');
       r.supCtl.reserve({ itemId: 'another', conversationId: 'another' });
       const doubted = r.answered('x [[p2]] y [[p999]]');
-      expect(await code(r.service.reground({ messageId: doubted.tutorMessageId, reader: READER }))).toBe('AGENT_BUSY');
+      expect(await code(r.service.reground({ messageId: doubted.tutorMessageId, itemId: r.seed.itemId, reader: READER }))).toBe('AGENT_BUSY');
       expect(r.count()).toBe(8);
     });
 
@@ -854,10 +854,10 @@ describe('the tutor service', () => {
       const r = rig();
       const older = r.answered('x [[p2]]');
       const last = r.answered('y [[p5]]', { conversationId: older.conversationId });
-      expect(await code(r.service.reground({ messageId: older.tutorMessageId, reader: READER }))).toBe('VALIDATION_FAILED');
+      expect(await code(r.service.reground({ messageId: older.tutorMessageId, itemId: r.seed.itemId, reader: READER }))).toBe('VALIDATION_FAILED');
       expect(r.count()).toBe(4);
       expect(r.be.starts).toEqual([]);
-      const g = await r.service.reground({ messageId: last.tutorMessageId, reader: READER });
+      const g = await r.service.reground({ messageId: last.tutorMessageId, itemId: r.seed.itemId, reader: READER });
       await r.ended();
       expect(r.repo.message(g.userMessageId)).toMatchObject({ kind: 'reground', text: pagesInstruction(5), seq: 4 });
     });
@@ -865,7 +865,7 @@ describe('the tutor service', () => {
     it('asks with the reground instruction as a visible user turn', async () => {
       const r = rig();
       const t = r.answered('x [[p2]] y [[p5]] z [[p999]]');
-      const g = await r.service.reground({ messageId: t.tutorMessageId, reader: READER });
+      const g = await r.service.reground({ messageId: t.tutorMessageId, itemId: r.seed.itemId, reader: READER });
       await r.ended();
       const instruction = pagesInstruction(2, 5);
       expect(r.repo.message(g.userMessageId)).toMatchObject({ kind: 'reground', text: instruction, seq: 2 });
@@ -879,7 +879,7 @@ describe('the tutor service', () => {
       r.be.ctl.start = async () => {
         throw new LearnError('AGENT_START_FAILED', 'no');
       };
-      const g = await r.service.reground({ messageId: t.tutorMessageId, reader: READER });
+      const g = await r.service.reground({ messageId: t.tutorMessageId, itemId: r.seed.itemId, reader: READER });
       await r.ended();
       expect(r.events).toEqual([{ conversationId: t.conversationId, messageId: g.tutorMessageId, kind: 'failed', phase: 'before', code: 'AGENT_START_FAILED' }]);
       expect(r.repo.thread(t.conversationId).messages.map((m) => m.id)).toEqual([t.userMessageId, t.tutorMessageId]);
@@ -1162,7 +1162,7 @@ describe('the tutor service on a recording', () => {
         on({ kind: 'text', text: ANSWER });
         return OK;
       };
-      const { tutorMessageId } = await r.service.resend({ messageId: a.tutorMessageId, reader: TIME });
+      const { tutorMessageId } = await r.service.resend({ messageId: a.tutorMessageId, itemId: v.itemId, reader: TIME });
       await r.ended(2);
       const second = r.be.prompts[1]!;
       expect(second.map((x) => x.type)).toEqual(['text', 'text', 'text', 'image', 'text']);
@@ -1191,7 +1191,7 @@ describe('the tutor service on a recording', () => {
         on({ kind: 'text', text: ANSWER });
         return OK;
       };
-      await r.service.resend({ messageId: a.tutorMessageId, reader: TIME });
+      await r.service.resend({ messageId: a.tutorMessageId, itemId: v.itemId, reader: TIME });
       await r.ended(2);
       const again = r.be.prompts[1]!;
       expect(again.filter((b) => b.type === 'image').map((b) => createHash('sha256').update(Buffer.from((b as { data: string }).data, 'base64')).digest('hex'))).toEqual(stored);
@@ -1212,7 +1212,7 @@ describe('the tutor service on a recording', () => {
         on({ kind: 'text', text: ANSWER });
         return OK;
       };
-      await r.service.resend({ messageId: a.tutorMessageId, reader: TIME });
+      await r.service.resend({ messageId: a.tutorMessageId, itemId: v.itemId, reader: TIME });
       await r.ended(2);
       expect(textOf(r.be.prompts[1]![2]!)).toBe('Passage 1 · a still frame of the video at 0:12, but this agent cannot take images, so it was not sent:');
       expect(r.repo.thread(a.conversationId).messages[0]).toMatchObject({ sent: { imagesUnsent: 1 }, passages: [{ kind: 'frame' }] });
@@ -1271,9 +1271,9 @@ describe('the tutor service on a recording', () => {
       };
       const a = askIds(await askTime(r, v));
       await r.ended();
-      expect(await code(r.service.resend({ messageId: a.tutorMessageId, reader: READER }))).toBe('VALIDATION_FAILED');
+      expect(await code(r.service.resend({ messageId: a.tutorMessageId, itemId: r.seed.itemId, reader: READER }))).toBe('VALIDATION_FAILED');
       const p = r.answered('x [[p2]]');
-      expect(await code(r.service.reground({ messageId: p.tutorMessageId, reader: TIME }))).toBe('VALIDATION_FAILED');
+      expect(await code(r.service.reground({ messageId: p.tutorMessageId, itemId: r.seed.itemId, reader: TIME }))).toBe('VALIDATION_FAILED');
     });
   });
 
@@ -1329,7 +1329,7 @@ describe('the tutor service on a recording', () => {
       const r = rig();
       const v = timed();
       const t = answeredTime(r, v, '앞 [[t18:20]] 뒤 [[t21:05]] 끝 [[t99:00]]');
-      const g = await r.service.reground({ messageId: t.tutorMessageId, reader: TIME });
+      const g = await r.service.reground({ messageId: t.tutorMessageId, itemId: v.itemId, reader: TIME });
       await r.ended();
       const instruction = timesInstruction(1_100_000, 1_265_000);
       expect(r.repo.message(g.userMessageId)).toMatchObject({ kind: 'reground', text: instruction, seq: 2 });
@@ -1353,7 +1353,7 @@ describe('the tutor service on a recording', () => {
       // Positive control: the cues are gone, the stored source is not.
       expect(subtitles.cueTextCount({ sha256: track!.sha256 })).toBe(0);
       expect(r.repo.thread(t.conversationId).messages[1]!.sources).toMatchObject([{ atMs: 3_000, frame: false }]);
-      const g = await r.service.reground({ messageId: t.tutorMessageId, reader: TIME });
+      const g = await r.service.reground({ messageId: t.tutorMessageId, itemId: v.itemId, reader: TIME });
       await r.ended();
       expect(r.repo.message(g.userMessageId)).toMatchObject({ kind: 'reground', text: timesInstruction(1_100_000) });
     });
@@ -1362,7 +1362,7 @@ describe('the tutor service on a recording', () => {
       const v = timed();
       const t = answeredTime(r, v, '끝 [[t99:00]]');
       const none = answeredTime(r, v, '인용 없음');
-      for (const x of [t, none]) expect(await code(r.service.reground({ messageId: x.tutorMessageId, reader: TIME }))).toBe('VALIDATION_FAILED');
+      for (const x of [t, none]) expect(await code(r.service.reground({ messageId: x.tutorMessageId, itemId: v.itemId, reader: TIME }))).toBe('VALIDATION_FAILED');
       expect(r.be.starts).toEqual([]);
     });
   });
@@ -1421,6 +1421,27 @@ describe('the tutor service with several materials', () => {
       expect(scope.onScreen).toBe('B');
       expect(scope.materials.get('B')!.material).toMatchObject({ kind: 'pdf', pageCount: 33, readerPage: 2 });
       expect(r.sessions.at(-1)).toEqual({ reason: 'updated', itemIds: [r.seed.itemId, other.itemId], conversationIds: [a.conversationId] });
+    });
+
+    it('a resend from B\'s tab puts B on screen with the reader\'s numbers, and A keeps its own: page 57 of the 300-page A is readable (I3)', async () => {
+      const r = rig();
+      new ReadingRepository(db).save({ itemId: r.seed.itemId, revisionId: r.seed.revisionId, locator: { kind: 'pdf', pageIndex: 0, pages: 300 }, progress: null });
+      const t = r.answered('부분', { status: 'failed' });
+      const b = secondPdf('Short', 10);
+      r.repo.addMaterial(t.conversationId, b.itemId, NOW);
+      const answer = gate<PromptOutcome>();
+      r.be.ctl.prompt = () => answer.p;
+      // A tab that is none of the session's materials is refused.
+      expect(await code(r.service.resend({ messageId: t.tutorMessageId, itemId: seedItem(db).itemId, reader: READER }))).toBe('VALIDATION_FAILED');
+      await r.service.resend({ messageId: t.tutorMessageId, itemId: b.itemId, reader: { ...READER, pageCount: 10, pageIndex: 3, outline: [], outlineTotal: 0 } });
+      await vi.waitFor(() => expect(r.be.prompts).toHaveLength(1), { interval: 1 });
+      const scope = [...r.be.sessions.values()].at(-1)!.scope!;
+      expect(scope.onScreen).toBe('B');
+      expect(scope.materials.get('A')!.material).toMatchObject({ pageCount: 300, readerPage: null });
+      expect(scope.materials.get('B')!.material).toMatchObject({ pageCount: 10, readerPage: 3 });
+      expect(guardToolArgs(scope, 'read_pdf_pages', { material: 'A', from: 57, to: 57 })).toMatchObject({ ok: true });
+      answer.resolve(OK);
+      await r.ended();
     });
 
     it('a live process asked from A\'s tab and then from B\'s tells its scope the tab that asked now: B is on screen with its numbers, A has none (I1)', async () => {
@@ -1751,7 +1772,7 @@ describe('the tutor service with several materials', () => {
 
     it('names the places of each material that were cited and not read, with their material; a place past a material\'s end is not listed', async () => {
       const { r, t } = await doubted('가 [[A:p2]] 나 [[B:t18:20]] 다 [[A:p999]] 라 [[B:t99:00]]');
-      const g = await r.service.reground({ messageId: t.tutorMessageId, reader: READER });
+      const g = await r.service.reground({ messageId: t.tutorMessageId, itemId: r.seed.itemId, reader: READER });
       await r.ended();
       const instruction = 'Your previous answer cited page 2 of material A, 18:20 of material B without reading them in that answer. Read those places with Learn\'s tools first, then answer the previous question again, citing only what you read. Answer in the language of the previous question.';
       expect(r.repo.message(g.userMessageId)).toMatchObject({ kind: 'reground', text: instruction });
@@ -1763,7 +1784,7 @@ describe('the tutor service with several materials', () => {
 
     it('is refused when every cite lies past its material or was read', async () => {
       const { r, t } = await doubted('끝 [[A:p999]] [[B:t99:00]]');
-      expect(await code(r.service.reground({ messageId: t.tutorMessageId, reader: READER }))).toBe('VALIDATION_FAILED');
+      expect(await code(r.service.reground({ messageId: t.tutorMessageId, itemId: r.seed.itemId, reader: READER }))).toBe('VALIDATION_FAILED');
       expect(r.be.starts).toEqual([]);
     });
   });

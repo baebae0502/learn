@@ -193,11 +193,11 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
   /** A document is read with a page snapshot and a recording with a time one: no other pairing is a request this session can answer. */
   const fits = (b: Basket, reader: MaterialSnapshot): boolean => b.mats.find((m) => m.key === b.onScreen)!.material.kind === 'time' === isTimeSnapshot(reader);
 
-  /** The material a resend or reground reads against: the home when its kind fits the reader, else the first active one that does. */
-  const onScreenFor = (rows: readonly SessionMaterial[], mats: readonly ScopeMaterialInit[], reader: MaterialSnapshot): MaterialKey | null => {
-    const timed = isTimeSnapshot(reader);
-    const ok = mats.filter((m) => (m.material.kind === 'time') === timed);
-    return (ok.find((m) => m.key === 'A') ?? ok[0] ?? rows.find(() => false))?.key ?? null;
+  /** The material a resend or reground reads against: the tab's own, one of the session's active ones whose kind the reader's snapshot fits (as basketOf does). */
+  const onScreenFor = (rows: readonly SessionMaterial[], mats: readonly ScopeMaterialInit[], itemId: string, reader: MaterialSnapshot): MaterialKey | null => {
+    const on = rows.find((r) => r.itemId === itemId);
+    const m = on === undefined ? undefined : mats.find((x) => x.key === on.key);
+    return on !== undefined && m !== undefined && (m.material.kind === 'time') === isTimeSnapshot(reader) ? on.key : null;
   };
 
   const conversationInput = (conversationId: string, agent: AgentId, onScreen: MaterialKey, reader: MaterialSnapshot | null): NonNullable<StartInput['conversation']> => {
@@ -452,7 +452,7 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
     if (failed.role !== 'tutor' || failed.status !== 'failed' || failed.errorCode === 'AGENT_LOCKDOWN' || c.deleted || c.itemTrashed) throw invalid();
     const rows = activeRows(c.id);
     const mats = scopeMaterialsOf(factsDeps(), rows, { key: 'A', snapshot: null });
-    const onScreen = onScreenFor(rows, mats, i.reader);
+    const onScreen = onScreenFor(rows, mats, i.itemId, i.reader);
     if (onScreen === null) throw invalid();
     const messages = ctx.conversations.thread(c.id).messages;
     // Only the conversation's last answer: what follows it would be asked again out of its place.
@@ -653,7 +653,7 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
       if (last?.id !== doubted.id) throw invalid();
       const rows = activeRows(c.id);
       const mats = scopeMaterialsOf(factsDeps(), rows, { key: 'A', snapshot: null });
-      const onScreen = onScreenFor(rows, mats, i.reader);
+      const onScreen = onScreenFor(rows, mats, i.itemId, i.reader);
       if (onScreen === null) throw invalid();
       const on = mats.find((m) => m.key === onScreen)!;
       // The answer's stored sources decide, as its bubble judges it: the reader's numbers are the screen's, the rest are what main holds.

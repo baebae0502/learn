@@ -67,8 +67,8 @@ const VALID: Record<string, { input: unknown; called: (s: ReturnType<typeof fake
     called: (s) => s.ask.mock.calls, args: [{ itemId: ITEM, conversationId: null, text: '어텐션이 뭐야?', passages: [], materials: [], reader: READER }],
   },
   'tutor:stop': { input: { messageId: MSG }, called: (s) => s.stop.mock.calls, args: [MSG] },
-  'tutor:resend': { input: { messageId: MSG, reader: READER }, called: (s) => s.resend.mock.calls, args: [{ messageId: MSG, reader: READER }] },
-  'tutor:reground': { input: { messageId: MSG, reader: READER }, called: (s) => s.reground.mock.calls, args: [{ messageId: MSG, reader: READER }] },
+  'tutor:resend': { input: { messageId: MSG, itemId: MSG, reader: READER }, called: (s) => s.resend.mock.calls, args: [{ messageId: MSG, itemId: MSG, reader: READER }] },
+  'tutor:reground': { input: { messageId: MSG, itemId: MSG, reader: READER }, called: (s) => s.reground.mock.calls, args: [{ messageId: MSG, itemId: MSG, reader: READER }] },
 };
 const CHANNELS = Object.keys(VALID);
 

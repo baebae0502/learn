@@ -449,7 +449,7 @@ async function resumeCase(script: 'resume' | 'load' | 'no-load', time = false) {
   r.service.killAgent();
   expect(await r.ended(q3.tutorMessageId)).toMatchObject({ kind: 'failed', phase: 'during', code: 'AGENT_EXITED' });
   await until('the killed agent gone', () => r.service.processes().count === 0);
-  const again = await r.service.resend({ messageId: q3.tutorMessageId, reader: r.reader });
+  const again = await r.service.resend({ messageId: q3.tutorMessageId, itemId: r.seed.itemId, reader: r.reader });
   expect(await r.ended(again.tutorMessageId)).toMatchObject({ kind: 'done', status: 'complete' });
 
   const procs = byProcess(r.log('fake'));

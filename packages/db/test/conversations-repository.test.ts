@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkCitations, newId, nowIso, type MaterialKey, type PdfRegionAnchor, type PdfSpanAnchor } from '@learn/domain';
+import { checkCitations, checkStored, newId, sourceCiteKey, nowIso, type MaterialKey, type PdfRegionAnchor, type PdfSpanAnchor } from '@learn/domain';
 import { AnchorsRepository, ConversationsRepository, LibraryRepository, SubtitlesRepository, purgeTrash, type AssetRow, type BeginTurnInput, type Db, type FinishTurnInput, type ToolReadInput, type VerifiedSource } from '../src/index';
 import { expectLearnError, freshDb, seedItem } from './fixtures';
 
@@ -1162,6 +1162,14 @@ describe('ConversationsRepository: lists and search of several materials', () =>
     const ms = time('conversations search, 10,000 sessions', () => repo.search('감자 번호'));
     expect(repo.search('감자 번호')).toHaveLength(5);
     expect(ms).toBeLessThan(60);
+    // The worst cases scan every session: no hit at all, and a word only the oldest session's passage question holds.
+    db.prepare(`UPDATE message_sources SET question = '맨끝낱말' WHERE message_id = (SELECT m.id FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.role = 'user' ORDER BY c.updated_at ASC, c.rowid ASC LIMIT 1) AND ordinal = 0`).run();
+    const none = time('conversations search, no match over 10,000 sessions', () => repo.search('없는낱말 감자'));
+    const late = time('conversations search, one late match over 10,000 sessions', () => repo.search('맨끝낱말'));
+    expect(repo.search('없는낱말 감자')).toEqual([]);
+    expect(repo.search('맨끝낱말')).toHaveLength(1);
+    expect(none).toBeLessThan(60);
+    expect(late).toBeLessThan(60);
   });
 });
 
@@ -1196,14 +1204,45 @@ describe('ConversationsRepository: attached anchors swept at a purge at start', 
   });
 });
 
-describe('ConversationsRepository: the stored-source judgement keeps a removed material\'s reason (carry-over)', () => {
-  it('an answer\'s stored cite of a removed material is still stored, and the thread says the material is removed', () => {
+describe('ConversationsRepository: the stored-source judgement of a removed material (carry-over)', () => {
+  // The verdict itself is tested in the domain (checkStored); here the thread's stored sources and material states feed it as the renderer does.
+  it('a stored cite of a removed material is judged removed, and the same cite of an active one is held', () => {
     const db = freshDb(); const a = seedItem(db); const b = seedItem(db); const repo = new ConversationsRepository(db);
     const t = go(repo, a, { materials: pending(b) });
     repo.finishTurn(t.tutorMessageId, { ...FINISH, text: '[[B:p2]]', verified: [{ kind: 'page', key: 'B', revisionId: b.revisionId, pageIndex: 1, para: null, chunkId: null, label: '2쪽' }] } as never, NOW);
+    const judge = () => {
+      const thread = repo.thread(t.conversationId);
+      const stored = new Set(thread.messages[1]!.sources.flatMap((c) => sourceCiteKey(c) ?? []));
+      const materials = new Map(thread.materials.map((m) => [m.key, m.state === 'active' ? { kind: 'pdf' as const, pageCount: 10, paragraphs: () => null } : 'removed' as const]));
+      return checkStored(thread.messages[1]!.text, stored, materials).map((u) => u.outside);
+    };
+    expect(judge()).toEqual([]);
     repo.removeMaterial(t.conversationId, 'B', at(9));
-    const thread = repo.thread(t.conversationId);
-    expect(thread.materials.find((m) => m.key === 'B')).toMatchObject({ state: 'removed' });
-    expect(thread.messages[1]!.sources).toMatchObject([{ key: 'B', pageIndex: 1 }]);
+    expect(judge()).toEqual(['removed']);
+  });
+});
+
+describe('ConversationsRepository: a cite of a material deleted for good', () => {
+  it('is dropped (출처 없음) while the answer and the other sources are stored; no turn stays streaming for a source', () => {
+    const db = freshDb(); const a = seedItem(db); const b = seedItem(db); const repo = new ConversationsRepository(db);
+    const t = go(repo, a, { materials: pending(b) });
+    const cite = (s: Seeded, key: 'A' | 'B', pageIndex: number) => ({ kind: 'page' as const, key, revisionId: s.revisionId, pageIndex, para: null, chunkId: null, label: `${pageIndex + 1}쪽` });
+    // Positive control: before the purge both cites of this answer are stored.
+    const early = go(repo, a, { conversationId: t.conversationId });
+    expect(repo.finishTurn(early.tutorMessageId, { ...FINISH, verified: [cite(a, 'A', 0), cite(b, 'B', 1)] }, NOW).map((c) => c.key)).toEqual(['A', 'B']);
+    new LibraryRepository(db).trash([b.itemId]);
+    purgeTrash(db, { itemIds: [b.itemId], collectionIds: [] });
+    expect(repo.materials(t.conversationId).find((m) => m.key === 'B')).toMatchObject({ state: 'purged' });
+    const late = go(repo, a, { conversationId: t.conversationId });
+    const chips = repo.finishTurn(late.tutorMessageId, { ...FINISH, text: '[[p3]] [[B:p2]]', verified: [cite(a, 'A', 2), cite(b, 'B', 1)] }, NOW);
+    expect(chips.map((c) => [c.key, c.pageIndex])).toEqual([['A', 2]]);
+    expect(repo.message(late.tutorMessageId)).toMatchObject({ status: 'complete', text: '[[p3]] [[B:p2]]' });
+    expect(db.prepare(`SELECT material_key, page_index FROM message_sources WHERE message_id = ? AND role = 'cited'`).all(late.tutorMessageId)).toEqual([{ material_key: 'A', page_index: 2 }]);
+    // A cite that is only refused for a live material still throws, and the row is untouched, never half-finished.
+    const wrong = go(repo, a, { conversationId: t.conversationId });
+    expectLearnError(() => repo.finishTurn(wrong.tutorMessageId, { ...FINISH, verified: [cite(b, 'A', 1)] }, NOW), 'VALIDATION_FAILED');
+    expect(repo.message(wrong.tutorMessageId)).toMatchObject({ status: 'streaming' });
+    expect(repo.finishTurn(wrong.tutorMessageId, { ...FINISH, verified: [] }, NOW)).toEqual([]);
+    expect(repo.message(wrong.tutorMessageId)).toMatchObject({ status: 'complete' });
   });
 });

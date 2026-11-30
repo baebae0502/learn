@@ -449,16 +449,19 @@ export class ConversationsRepository {
       if (!row) throw new LearnError('NOT_FOUND', '답을 찾을 수 없습니다.');
       if (row.status !== 'streaming') throw new LearnError('VALIDATION_FAILED', '이미 끝난 답입니다.');
       // A cite names its material's own revision and the kind that material is, whether the material is still in the session or not: a cut taken out in the middle of a turn keeps what the turn verified.
-      const material = this.db.prepare(`SELECT cm.item_id, i.type FROM conversation_materials cm JOIN items i ON i.id = cm.item_id WHERE cm.conversation_id = ? AND cm.key = ?`);
-      const checked = new Map<MaterialKey, { item_id: string; type: string } | undefined>();
-      for (const cite of f.verified) {
-        if (!checked.has(cite.key)) checked.set(cite.key, material.get(row.conversation_id, cite.key) as { item_id: string; type: string } | undefined);
+      // A material deleted for good has no item left to check against: its cite is dropped (출처 없음) and the answer and the other sources are kept.
+      const material = this.db.prepare(`SELECT cm.item_id, i.type FROM conversation_materials cm LEFT JOIN items i ON i.id = cm.item_id WHERE cm.conversation_id = ? AND cm.key = ?`);
+      const checked = new Map<MaterialKey, { item_id: string | null; type: string | null } | undefined>();
+      const verified = f.verified.filter((cite) => {
+        if (!checked.has(cite.key)) checked.set(cite.key, material.get(row.conversation_id, cite.key) as { item_id: string | null; type: string | null } | undefined);
         const m = checked.get(cite.key);
+        if (m !== undefined && m.item_id === null) return false;
         const fits = cite.kind === 'page' ? m?.type === 'pdf' : m?.type === cite.media;
         if (!m || !fits || this.db.prepare(OWN_REVISION).pluck().get(m.item_id, cite.revisionId) !== 1) throw new LearnError('VALIDATION_FAILED', '이 자료에 맞지 않는 출처입니다.');
-      }
+        return true;
+      });
       const insert = this.db.prepare(`INSERT INTO message_sources (message_id, role, ordinal, material_key, anchor_id, page_index, para_index, chunk_id, at_ms, label) VALUES (?, 'cited', ?, ?, ?, ?, ?, ?, ?, ?)`);
-      const chips = f.verified.map((cite, ordinal): SourceChip => {
+      const chips = verified.map((cite, ordinal): SourceChip => {
         if (cite.kind === 'page') {
           const anchor = pageAnchorIn(this.db, cite.revisionId, cite.pageIndex);
           insert.run(id, ordinal, cite.key, anchor.id, cite.pageIndex, cite.para, cite.chunkId, null, cite.label);
@@ -612,16 +615,24 @@ export class ConversationsRepository {
     // A word has no whitespace, so it never spans the joins of title, text and questions: each is tested alone, and the questions only when the others do not hold it.
     const holds = words.map((_, n) => `(c.title LIKE @w${n} ESCAPE '\\' OR fm.text LIKE @w${n} ESCAPE '\\'
       OR EXISTS (SELECT 1 FROM message_sources s WHERE s.message_id = fm.id AND s.role = 'attached' AND s.question LIKE @w${n} ESCAPE '\\'))`).join(' AND ');
+    // A first word few sessions hold is looked up in each place alone first (three scans, cut at 200), so a word nothing holds ends the search without a probe per session;
+    // a common one is walked newest first, which stops at the fifth session that names it.
+    const firstOf = `(SELECT f.id FROM messages f WHERE f.conversation_id = m.conversation_id AND f.role = 'user' ORDER BY f.seq LIMIT 1)`;
+    const firstWordHolders = `SELECT id FROM conversations WHERE title LIKE @w0 ESCAPE '\\'
+      UNION SELECT m.conversation_id FROM messages m WHERE m.role = 'user' AND m.text LIKE @w0 ESCAPE '\\' AND m.id = ${firstOf}
+      UNION SELECT m.conversation_id FROM message_sources s JOIN messages m ON m.id = s.message_id WHERE s.role = 'attached' AND s.question LIKE @w0 ESCAPE '\\' AND m.id = ${firstOf}`;
+    const holders = this.db.prepare(`${firstWordHolders} LIMIT 201`).pluck().all({ w0: likePattern(words[0]!) }) as string[];
+    const few = holders.length <= 200 ? JSON.stringify(holders) : null;
     const rows = this.db.prepare(`SELECT c.id, c.title, fm.text AS first_text,
         CASE WHEN c.title IS NULL AND trim(fm.text, char(9, 10, 11, 12, 13, 32)) = '' THEN
           (SELECT s.question FROM message_sources s WHERE s.message_id = fm.id AND s.role = 'attached' AND s.question IS NOT NULL ORDER BY s.ordinal LIMIT 1) END AS first_question
       FROM conversations c INDEXED BY conversations_recent JOIN messages fm ON fm.id = (SELECT m.id FROM messages m WHERE m.conversation_id = c.id AND m.role = 'user' ORDER BY m.seq LIMIT 1)
-      WHERE ${VISIBLE} AND ${holds} ORDER BY c.updated_at DESC, c.rowid DESC`);
+      WHERE ${VISIBLE} AND ${few === null ? '1' : 'c.id IN (SELECT value FROM json_each(@few))'} AND ${holds} ORDER BY c.updated_at DESC, c.rowid DESC`);
     // The newest first, so the walk ends with the fifth session that names the first word; the rest follow in the order they came.
     const named: string[] = [];
     const rest: string[] = [];
     const first = asciiFold(words[0]!);
-    for (const r of rows.iterate(Object.fromEntries(words.map((w, n) => [`w${n}`, likePattern(w)]))) as IterableIterator<{ id: string; title: string | null; first_text: string; first_question: string | null }>) {
+    for (const r of rows.iterate({ ...Object.fromEntries(words.map((w, n) => [`w${n}`, likePattern(w)])), ...(few === null ? {} : { few }) }) as IterableIterator<{ id: string; title: string | null; first_text: string; first_question: string | null }>) {
       const name = r.title ?? (firstLine(r.first_text) || firstLine(r.first_question));
       if (asciiFold(name).includes(first)) named.push(r.id);
       else if (rest.length < max) rest.push(r.id);
@@ -663,7 +674,8 @@ export class ConversationsRepository {
       const active = held.filter((m) => m.removed_at === null);
       if (active.length >= TUTOR_LIMITS.materialsPerSession) return refuse(NO_ROOM);
       // The revisions the session already holds, active rows only: a removed copy of the same file may come back, but not beside its twin.
-      const revisions = new Set(active.flatMap((m) => (m.item_id === null ? [] : [this.db.prepare(ORIGINAL_REVISION).pluck().get(m.item_id) as string | undefined ?? ''])));
+      const revisionOf = this.db.prepare(ORIGINAL_REVISION).pluck();
+      const revisions = new Set(active.flatMap((m) => (m.item_id === null ? [] : [(revisionOf.get(m.item_id) as string | undefined) ?? ''])));
       this.checkAddable(iid, revisions);
       const key = mine?.key ?? nextMaterialKey(held.map((m) => m.key));
       if (key === null) return refuse(NO_ROOM);

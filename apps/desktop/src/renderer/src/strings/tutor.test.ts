@@ -41,4 +41,15 @@ describe('the tutor copy (approved mockup, 2026-11-12)', () => {
     expect(tutor.empty.video).toContain('지금\u00a0화면을');
     expect(tutor.empty.videoNoSubtitles).toContain('붙인\u00a0화면으로');
   });
+  it('binds 연결 도구 (the chooser) and the @ picker\'s words with U+00A0', () => {
+    const all = JSON.stringify(tutor);
+    expect(all).not.toContain('연결 도구');
+    expect(tutor.agents.flag.adapter).toBe('연결\u00a0도구 필요');
+    expect(tutor.material.button).toBe('자료\u00a0더하기 @');
+    expect(tutor.material.off.inSession).toContain('이\u00a0세션');
+    expect(tutor.material.off.sameFile).toBe('같은\u00a0파일의 자료가 이미 이\u00a0세션에 있습니다');
+    expect(tutor.material.off.missing).toContain('원본\u00a0파일');
+    expect(tutor.material.tip('B', '세포막 강의', '동영상', false)).toBe('B · 세포막 강의 · 동영상');
+    expect(tutor.material.tip('A', '분자생물학', 'PDF', true)).toBe('A · 분자생물학 · PDF · 세션을 연 자료');
+  });
 });

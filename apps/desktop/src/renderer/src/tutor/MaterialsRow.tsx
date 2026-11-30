@@ -29,7 +29,6 @@ function MaterialChipView({ chip, ownItemId, receiving, onOpen, onRemove }: { ch
   const removeReason = own ? words.removeTab : receiving ? words.removeReceiving : null;
   const off = removeReason !== null;
   const disabled = useDisabledReason(off, off ? removeReason : undefined);
-  const name = tail === null ? `${chip.key} ${chip.title}` : `${chip.key} ${chip.title} ${tail}`;
   return (
     <div
       role="listitem"
@@ -40,7 +39,7 @@ function MaterialChipView({ chip, ownItemId, receiving, onOpen, onRemove }: { ch
       data-item-id={chip.itemId ?? undefined}
     >
       <Tooltip label={words.tip(chip.key, chip.title, kind, chip.home)} placement="top">
-        <AriaButton className="mat-body" aria-label={name} aria-disabled={gone ? true : undefined} onPress={() => !gone && onOpen(chip)} data-testid="material-chip-body">
+        <AriaButton className="mat-body" aria-disabled={gone ? true : undefined} onPress={() => !gone && onOpen(chip)} data-testid="material-chip-body">
           <MaterialBadge k={chip.key} />
           <Icon icon={itemIcon(chip.type ?? 'pdf')} size="sm" />
           <span className="t">{chip.title}</span>

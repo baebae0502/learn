@@ -1465,8 +1465,8 @@
     outline: var(--focus-ring-width) solid var(--focus);
     outline-offset: var(--focus-ring-offset);
   }
-  /* Under a panel narrower than 380 (the composer's 348) a title stops at 8 characters; the tooltip has it whole (spec 5.4). */
-  @container (max-width: 347px) {
+  /* Under a panel narrower than 380 (the composer content is 327 wide at 380) a title stops at 8 characters; the tooltip has it whole (spec 5.4). */
+  @container (max-width: 326px) {
     .mat-chip .t {
       max-width: 8em; /* local: spec 5.4 — 8 characters below 380 */
     }

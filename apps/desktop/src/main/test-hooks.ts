@@ -4,7 +4,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import {
   PDF_TEXT_EXTRACTOR_V1, SUBTITLE_MIMES, TEXT_LIMITS, TUTOR_LIMITS, citeToken, extractKey, newId, nowIso, type ImportQueueState, type JobProgress, type LibraryCheck, type ImportReport, type LearnEventMap, type StorageMode,
-  type AgentId, type TagColorId,
+  type AgentId, type SessionMaterial, type TagColorId,
 } from '@learn/domain';
 import {
   SqliteError, type CollectionsRepository, type ConversationsRepository, type Db, type LibraryRepository, type SubtitlesRepository, type TagsRepository, type TextRepository, type ToolReadInput,
@@ -487,7 +487,7 @@ export interface TutorHooksDeps {
   setNetwork(mode: 'online' | 'offline' | null): void;
   /** The nonce of every ACP scope opened from now; null: random again. */
   setNonce(nonce: string | null): void;
-  sessions(): Pick<ConversationsRepository, 'toolReads'>;
+  sessions(): Pick<ConversationsRepository, 'toolReads' | 'materials'>;
   images(): Pick<ConversationsRepository, 'messageImage'>;
   /** seedSessions in the open library, announced once. */
   seed(input: SeedSessionsInput): { conversationIds: string[] };
@@ -603,8 +603,12 @@ export interface LearnTestHooks {
   seedSessions(input: SeedSessionsInput): { conversationIds: string[] };
   /** The tool reads recorded on an answer, in order. */
   toolReads(messageId: string): Array<ToolReadInput & { seq: number }>;
-  /** The frame a message carried, as what main stored of it (never its bytes), or null. */
-  messageImage(messageId: string): { sha256: string; width: number; height: number; bytes: number } | null;
+  /** The picture a message carried at a passage's number, as what main stored of it (never its bytes), or null. */
+  messageImage(input: { messageId: string; ordinal: number }): { sha256: string; width: number; height: number; bytes: number } | null;
+  /** Every material row of a session with its state now (active, removed, trashed, purged). */
+  sessionMaterials(conversationId: string): SessionMaterial[];
+  /** A stored page whose text no longer matches its PDF (the highlight's fallback test): the text is replaced, its paragraph rows kept. */
+  replacePageText(input: { sha256: string; pageIndex: number; text: string }): void;
   /** The main window's video stage, its full screen, and whether a full-screen change is in flight (video-stage.ts). */
   stageState(): StageHookState;
 }
@@ -956,9 +960,15 @@ export function installTestHooks(deps: {
     tutorFailAgents: (n) => tutor('tutorFailAgents').service.failNextAgents(n),
     seedSessions: (input) => tutor('seedSessions').seed(input),
     toolReads: (messageId) => tutor('toolReads').sessions().toolReads(messageId),
-    messageImage(messageId) {
-      const image = tutor('messageImage').images().messageImage(messageId, 0);
+    messageImage({ messageId, ordinal }) {
+      const image = tutor('messageImage').images().messageImage(messageId, ordinal);
       return image && { sha256: image.sha256, width: image.width, height: image.height, bytes: image.bytes.byteLength };
+    },
+    sessionMaterials: (conversationId) => tutor('sessionMaterials').sessions().materials(conversationId),
+    replacePageText({ sha256, pageIndex, text }) {
+      if (!deps.seedFiles) throw new Error('replacePageText: no library');
+      const r = deps.seedFiles().db.prepare('UPDATE page_texts SET text = ? WHERE sha256 = ? AND page_index = ?').run(text, sha256, pageIndex);
+      if (r.changes !== 1) throw new Error('replacePageText: no such page');
     },
     stageState() {
       if (!deps.stage) throw new Error('stageState: no stage to read');

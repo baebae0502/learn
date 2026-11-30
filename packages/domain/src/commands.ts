@@ -813,6 +813,10 @@ export interface CommandContextState {
   tutorStreaming?: boolean;
   /** A tutor session row of the sidebar has the focus (the reader's 세션 pane, the library's 세션 section): ⌘⌫ is 세션 삭제. Absent otherwise. */
   sessionFocused?: boolean;
+  /** What the next attach goes to while the tutor waits for a selection; absent otherwise. */
+  attachTarget?: 'cues' | 'frame' | 'cueNow';
+  /** The reader is in region mode, where keys mean the region's; absent otherwise. */
+  regionMode?: boolean;
   /** UI text size in pt (prefs.fontSize, Task 10): ⌘+ / ⌘− stop at 15 / 12, ⌘0 only away from 13. */
   textSize: 12 | 13 | 14 | 15;
   /** Items in the library; 0 is the empty library (nothing to find or inspect). */

@@ -686,14 +686,14 @@ test('the frame is the session\'s: sessions.image gives its bytes to the main wi
     }));
     id = video.id;
     userMessageId = q.userMessageId;
-    expect(await page.evaluate((m) => window.learn.sessions.image({ messageId: m }), userMessageId)).toEqual({
+    expect(await page.evaluate((m) => window.learn.sessions.image({ messageId: m, ordinal: 0 }), userMessageId)).toEqual({
       ok: true, data: { mime: 'image/jpeg', data: jpegOf(1280, 720), width: 1280, height: 720 },
     });
     // The answer's message has no picture.
-    expect(await page.evaluate((m) => window.learn.sessions.image({ messageId: m }), q.tutorMessageId)).toMatchObject({ ok: false, code: 'NOT_FOUND' });
+    expect(await page.evaluate((m) => window.learn.sessions.image({ messageId: m, ordinal: 0 }), q.tutorMessageId)).toMatchObject({ ok: false, code: 'NOT_FOUND' });
     expect(await page.evaluate((c) => window.learn.sessions.delete({ conversationId: c }), q.conversationId)).toMatchObject({ ok: true });
     // Deleted: not shown to the window; its rows wait for the next start.
-    expect(await page.evaluate((m) => window.learn.sessions.image({ messageId: m }), userMessageId)).toMatchObject({ ok: false, code: 'NOT_FOUND' });
+    expect(await page.evaluate((m) => window.learn.sessions.image({ messageId: m, ordinal: 0 }), userMessageId)).toMatchObject({ ok: false, code: 'NOT_FOUND' });
     expect(await messageImage(app, userMessageId)).not.toBeNull();
     await noAgentLeft(app, page);
   } finally {

@@ -22,7 +22,7 @@ exposeSurface({
     backup: ['create', 'cancel', 'restore'],
     translation: ['translate', 'cancel'],
     tutor: ['consent', 'agents', 'chooseAgent', 'view', 'warm', 'ask', 'stop', 'resend', 'reground'],
-    sessions: ['list', 'recent', 'get', 'rename', 'delete', 'restore', 'image'],
+    sessions: ['list', 'recent', 'get', 'rename', 'delete', 'restore', 'image', 'addMaterial', 'removeMaterial', 'search'],
     subtitles: ['list', 'cues', 'pick', 'attach', 'remove', 'restore'],
     ui: ['showContextMenu', 'windowState', 'reportContext', 'confirm', 'confirmPurge', 'showShortcuts', 'openSettings', 'themeShown', 'showColumnMenu', 'reportIdle', 'stage'],
   },

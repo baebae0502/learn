@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ERROR_COPY, IDLE_BACKUP_PROGRESS, IDLE_IMPORT_STATE, IDLE_RESTORE_PROGRESS, itemMetadataSchema, newId, nowIso, toLearnError, type ImportReport, type LibraryItem } from '@learn/domain';
+import { ERROR_COPY, IDLE_BACKUP_PROGRESS, IDLE_IMPORT_STATE, IDLE_RESTORE_PROGRESS, itemMetadataSchema, newId, nowIso, toLearnError, type ImportReport, type LibraryItem, type SessionMaterial } from '@learn/domain';
 import { CollectionsRepository, ConversationsRepository, LibraryRepository, SubtitlesRepository, TagsRepository, TextRepository, migrate, openDatabase, readOrganizeSnapshot, type Db } from '@learn/db';
 import { checkLibrary, ensureLayout, libraryLayout, managedRelativePath, refreshLinkedAvailability, type BackupHooks } from '@learn/library';
 import {
@@ -454,6 +454,41 @@ describe('the paragraph hooks (T1b Task 5)', () => {
   });
 });
 
+describe('replacePageText (T1b Task 12)', () => {
+  const g = globalThis as { __learnTest?: LearnTestHooks };
+  afterEach(() => {
+    delete g.__learnTest;
+  });
+
+  it('replaces a stored page\'s text and keeps its paragraph rows, so a highlight finds a page that no longer matches its PDF', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'learn-hooks-replace-'));
+    const layout = libraryLayout(path.join(dir, 'Library'));
+    ensureLayout(layout);
+    const db = openDatabase(layout.dbFile);
+    migrate(db, { dbFile: layout.dbFile });
+    try {
+      const repo = new LibraryRepository(db);
+      const texts = new TextRepository(db);
+      installTestHooks({
+        importCommits: () => ({}) as never, repo: () => repo, organize: () => { throw new Error('not used'); }, broadcast: vi.fn(),
+        seedFiles: () => ({ db, repo, layout }),
+        text: { extractor: {} as never, assetsDir: '/assets', repo: () => texts },
+      });
+      const hooks = g.__learnTest!;
+      const sha = hooks.seedBodyText({ docs: 1, pages: 2, chars: 100, seed: 3, paragraphs: { perPage: 2 } }).sha256[0]!;
+      const before = texts.paragraphs(sha, 1);
+      hooks.replacePageText({ sha256: sha, pageIndex: 1, text: 'x'.repeat(100) });
+      expect(texts.pages(sha, 1, 1)[0]!.text).toBe('x'.repeat(100));
+      expect(texts.pages(sha, 0, 0)[0]!.text).not.toBe('x'.repeat(100));
+      expect(texts.paragraphs(sha, 1)).toEqual(before);
+      expect(() => hooks.replacePageText({ sha256: sha, pageIndex: 9, text: 'y' })).toThrow('replacePageText');
+    } finally {
+      db.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('holding a backup copy (Task 9: the backup\'s toast, its 취소, a copy that reads back different)', () => {
   it('backupPause holds the first copy written until backupResume, says which file, and lets the copies after it pass', async () => {
     let hooks: BackupHooks | undefined;
@@ -701,7 +736,8 @@ describe('the tutor hooks (spec 12)', () => {
       ['tutorNonce', () => h.tutorNonce('abcdefabcdef')],
       ['seedSessions', () => h.seedSessions({ itemId: 'x', sessions: 1, messagesPerSession: 2, citationsPerAnswer: 1 })],
       ['toolReads', () => h.toolReads('x')],
-      ['messageImage', () => h.messageImage('x')],
+      ['messageImage', () => h.messageImage({ messageId: 'x', ordinal: 0 })],
+      ['sessionMaterials', () => h.sessionMaterials('x')],
     ];
     for (const [name, run] of calls) expect(run, name).toThrow(`${name}: no tutor (the library is not open)`);
   });
@@ -711,6 +747,9 @@ describe('the tutor hooks (spec 12)', () => {
     const log = [{ t: 'cancel' as const }];
     const reads = [{ seq: 0, tool: 'get_context' as const, outcome: 'ok' as const, revisionId: null, pageFrom: null, pageTo: null, duplicatePages: 0, chars: 0, errorCode: null, ms: 1 }];
     const order: string[] = [];
+    const material = (key: SessionMaterial['key'], state: SessionMaterial['state']): SessionMaterial =>
+      ({ key, itemId: state === 'purged' ? null : `item-${key}`, title: `자료 ${key}`, type: state === 'purged' ? null : 'pdf', revisionId: null, state, home: key === 'A', addedAt: '2026-01-01T00:00:00.000Z' });
+    const materials = [material('A', 'active'), material('B', 'removed'), material('C', 'trashed'), material('D', 'purged')];
     const tutor = {
       service: {
         setTimeouts: vi.fn(),
@@ -726,8 +765,8 @@ describe('the tutor hooks (spec 12)', () => {
       fakeLog: vi.fn(() => log),
       setNetwork: vi.fn(),
       setNonce: vi.fn(),
-      sessions: vi.fn(() => ({ toolReads: vi.fn(() => reads) }) as never),
-      images: vi.fn(() => ({ messageImage: vi.fn((id: string) => (id === 'm' ? { mime: 'image/jpeg' as const, width: 1280, height: 720, bytes: Buffer.alloc(9, 7), sha256: 'a'.repeat(64) } : null)) }) as never),
+      sessions: vi.fn(() => ({ toolReads: vi.fn(() => reads), materials: vi.fn((id: string) => (id === 'c' ? materials : [])) }) as never),
+      images: vi.fn(() => ({ messageImage: vi.fn((id: string, ordinal: number) => (id === 'm' && ordinal < 5 ? { mime: 'image/jpeg' as const, width: 1280, height: 720, bytes: Buffer.alloc(9, 7), sha256: 'a'.repeat(64) } : null)) }) as never),
       seed: vi.fn(() => ({ conversationIds: ['a', 'b'] })),
     } satisfies TutorHooksDeps;
     install(tutor);
@@ -758,8 +797,13 @@ describe('the tutor hooks (spec 12)', () => {
     expect(tutor.seed).toHaveBeenCalledWith(input);
     expect(h.toolReads('m')).toBe(reads);
     // What main stored, by size and sha: the bytes are not carried.
-    expect(h.messageImage('m')).toEqual({ sha256: 'a'.repeat(64), width: 1280, height: 720, bytes: 9 });
-    expect(h.messageImage('none')).toBeNull();
+    expect(h.messageImage({ messageId: 'm', ordinal: 0 })).toEqual({ sha256: 'a'.repeat(64), width: 1280, height: 720, bytes: 9 });
+    expect(h.messageImage({ messageId: 'm', ordinal: 4 })).not.toBeNull();
+    expect(h.messageImage({ messageId: 'm', ordinal: 5 })).toBeNull();
+    expect(h.messageImage({ messageId: 'none', ordinal: 0 })).toBeNull();
+    // Every state a row can be in, with its key and item, in the order the repository gives.
+    expect(h.sessionMaterials('c').map((m) => [m.key, m.state, m.itemId])).toEqual([['A', 'active', 'item-A'], ['B', 'removed', 'item-B'], ['C', 'trashed', 'item-C'], ['D', 'purged', null]]);
+    expect(h.sessionMaterials('other')).toEqual([]);
   });
 
   it('readFakeLog: one entry per line of the fake agent\'s log, none before it wrote one', () => {

@@ -258,8 +258,8 @@ export const passageInputSchema = z.discriminatedUnion('kind', [
 ]);
 export type PassageInput = z.input<typeof passageInputSchema>;
 
-/** sessions:image — the frame an asked message carried. */
-export const sessionsImageInput = z.object({ messageId: z.uuid() }).strict();
+/** sessions:image — the picture an asked message carried at a passage's number (0-based, as many as a question may attach). */
+export const sessionsImageInput = z.object({ messageId: z.uuid(), ordinal: z.number().int().min(0).max(7) }).strict();
 export type SessionsImageInput = z.input<typeof sessionsImageInput>;
 export interface SessionImage { mime: 'image/jpeg'; data: string; width: number; height: number }
 
@@ -305,3 +305,6 @@ export type TutorRetryInput = z.input<typeof tutorRetryInput>;
 export type SessionsListInput = z.input<typeof sessionsListInput>;
 export type SessionIdInput = z.input<typeof sessionIdInput>;
 export type SessionsRenameInput = z.input<typeof sessionsRenameInput>;
+export type SessionsAddMaterialInput = z.input<typeof sessionsAddMaterialInput>;
+export type SessionsRemoveMaterialInput = z.input<typeof sessionsRemoveMaterialInput>;
+export type SessionsSearchInput = z.input<typeof sessionsSearchInput>;

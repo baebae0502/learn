@@ -2124,10 +2124,16 @@ export async function seedSessions(app: ElectronApplication, input: SeedSessions
 }
 /** The tool reads recorded on an answer, in order. */
 export const toolReads = (app: ElectronApplication, messageId: string) => whenFree(() => app.evaluate((_e, arg) => (globalThis as unknown as WithTutorHooks).__learnTest.toolReads(arg), messageId));
-/** The frame a message carried as main stored it (sha, size, byte count — not the bytes), or null. */
-export const messageImage = (app: ElectronApplication, messageId: string) =>
+/** The picture a message carried at a passage's number as main stored it (sha, size, byte count — not the bytes), or null. */
+export const messageImage = (app: ElectronApplication, messageId: string, ordinal = 0) =>
   // The hook can land inside a query the window is running (see whenFree).
-  whenFree(() => app.evaluate((_e, arg) => (globalThis as unknown as WithTutorHooks).__learnTest.messageImage(arg), messageId));
+  whenFree(() => app.evaluate((_e, arg) => (globalThis as unknown as WithTutorHooks).__learnTest.messageImage(arg), { messageId, ordinal }));
+/** Every material row of a session with its state now (active, removed, trashed, purged). */
+export const sessionMaterials = (app: ElectronApplication, conversationId: string) =>
+  whenFree(() => app.evaluate((_e, arg) => (globalThis as unknown as WithTutorHooks).__learnTest.sessionMaterials(arg), conversationId));
+/** A stored page whose text no longer matches its PDF: the text is replaced, its paragraph rows kept. */
+export const replacePageText = (app: ElectronApplication, input: { sha256: string; pageIndex: number; text: string }) =>
+  whenFree(() => app.evaluate((_e, arg) => (globalThis as unknown as WithTutorHooks).__learnTest.replacePageText(arg), input));
 
 /** The reader toolbar's smallest width (what READER_CONTENT_MIN must hold), at one text size. */
 export interface ToolbarMin {

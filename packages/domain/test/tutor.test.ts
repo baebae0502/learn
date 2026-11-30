@@ -149,8 +149,11 @@ describe('the time shapes', () => {
     }
   });
   it('asks for an image of a message by its id only', () => {
-    expect(sessionsImageInput.safeParse({ messageId: ID }).success).toBe(true);
-    expect(sessionsImageInput.safeParse({ messageId: ID, extra: 1 }).success).toBe(false);
+    expect(sessionsImageInput.safeParse({ messageId: ID, ordinal: 0 }).success).toBe(true);
+    expect(sessionsImageInput.safeParse({ messageId: ID, ordinal: 7 }).success).toBe(true);
+    for (const ordinal of [8, -1, 1.5, '0']) expect(sessionsImageInput.safeParse({ messageId: ID, ordinal }).success, String(ordinal)).toBe(false);
+    expect(sessionsImageInput.safeParse({ messageId: ID }).success).toBe(false);
+    expect(sessionsImageInput.safeParse({ messageId: ID, ordinal: 0, extra: 1 }).success).toBe(false);
   });
   it('limits what a transcript read returns', () => {
     expect(TUTOR_LIMITS).toMatchObject({ transcriptWindowMs: 600_000, cuesPerCall: 400, cuesPerTurn: 2_000 });
@@ -237,6 +240,7 @@ describe('the tutor and sessions over IPC (spec 12)', () => {
     });
     expect(Channels.sessions).toEqual({
       list: 'sessions:list', recent: 'sessions:recent', get: 'sessions:get', rename: 'sessions:rename', delete: 'sessions:delete', restore: 'sessions:restore', image: 'sessions:image',
+      addMaterial: 'sessions:addMaterial', removeMaterial: 'sessions:removeMaterial', search: 'sessions:search',
     });
   });
   it('pushes the turn and the sessions notice on their own channels', () => {

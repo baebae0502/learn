@@ -50,7 +50,7 @@ export const keys = {
   sessionsRecent: ['sessions', 'recent'] as const,
   sessionThread: (conversationId: string) => ['sessions', 'get', conversationId] as const,
   /** The frame a question carried (sessions:image), read while its bubble is on screen. */
-  sessionImage: (messageId: string) => ['sessions', 'image', messageId] as const,
+  sessionImage: (messageId: string, ordinal: number) => ['sessions', 'image', messageId, ordinal] as const,
   /** A video's subtitle tracks, and one track's cues under them: subtitles:changed marks both stale (useSubtitlesSync). */
   subtitleTracks: (itemId: string) => ['subtitles', itemId] as const,
   subtitleCues: (itemId: string, assetId: string) => ['subtitles', itemId, assetId, 'cues'] as const,

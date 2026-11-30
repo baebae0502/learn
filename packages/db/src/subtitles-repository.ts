@@ -83,6 +83,11 @@ export class SubtitlesRepository {
     return rows.map((r) => ({ assetId: r.asset_id, sha256: r.sha256, language: r.language, cueCount: r.cue_count }));
   }
 
+  /** Where a track's last cue ends, the length a recording is taken to have when nothing else says; null for a sha with no cue. */
+  lastCueEndMs(sha256: string): number | null {
+    return (this.db.prepare('SELECT MAX(end_ms) FROM cue_texts WHERE sha256 = ?').pluck().get(sha256) as number | null) ?? null;
+  }
+
   /** Cues fromCue..toCue of a track by number (at most sixty: TUTOR_LIMITS.cuesPerPassage), in order. */
   cueSpan(sha256: string, fromCue: number, toCue: number): CueRow[] {
     return (this.db.prepare(`${CUE_COLUMNS} WHERE sha256 = ? AND cue_index BETWEEN ? AND ? ORDER BY cue_index LIMIT 60`).all(sha256, fromCue, toCue) as Parameters<typeof toCueRow>[0][]).map(toCueRow);

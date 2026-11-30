@@ -260,6 +260,13 @@ describe('cue reads for the tutor', () => {
     expect(subs.trackRefs(seedItem(db, { type: 'video' }).itemId)).toEqual([]);
   });
 
+  it('lastCueEndMs: the latest end among a track\'s cues, whatever their order; null for a sha with no cue', () => {
+    const { db, subs } = setup();
+    const sha = spans(db, seedItem(db, { type: 'audio' }).itemId, subs, [[0, 60_000], [1000, 2000], [70_000, 71_500], [3000, 4000]]);
+    expect(subs.lastCueEndMs(sha)).toBe(71_500);
+    expect(subs.lastCueEndMs('f'.repeat(64))).toBeNull();
+  });
+
   it('cueRun: from the first cue that ends after the window start, every cue that starts before its end — a short cue after a long one comes along', () => {
     const { db, subs } = setup();
     const sha = spans(db, seedItem(db, { type: 'audio' }).itemId, subs, [[0, 60_000], [1000, 2000], [70_000, 71_000]]);

@@ -3,7 +3,7 @@
 import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { expectNoSeriousA11y } from './a11y';
-import { FIXTURES, displayRoom, dragAlong, importPaths, ipcCalls, launch, mainWindow, menuSnapshot, openItem, readerToolbarMin, runMenuCommand, textExtraction, textIdle, windowReach, type MenuNode } from './helpers';
+import { FIXTURES, displayRoom, dragAlong, importPaths, ipcCalls, launch, mainWindow, menuSnapshot, openItem, readerToolbarMin, runMenuCommand, seedMetadata, textExtraction, textIdle, windowReach, type MenuNode } from './helpers';
 import { READER_100, askViaApi, consentAndChoose, turnEnded } from './tutor-helpers';
 
 const PAPER = path.join(FIXTURES, 'paper-100.pdf');
@@ -492,6 +492,123 @@ test('beside a video the right panel has the PDF\'s thresholds (1060 whole, 1000
     await page.locator(`[data-testid="item-row"][data-item-id="${audio!.id}"]`).dblclick();
     await expect.poll(async () => (await page.evaluate(() => window.__learnVideo!.state()))?.media).toBe('audio');
     await expect.poll(() => rowsFit(page)).toEqual(['fits', 'fits']);
+  } finally {
+    await app.close();
+  }
+});
+
+
+/** Screens for the design critique, written only when LEARN_T16_SHOTS names a folder (the controller's run at 1440 × 900); never a check. */
+const SHOTS = process.env['LEARN_T16_SHOTS'];
+async function shot(page: Page, name: string): Promise<void> {
+  if (SHOTS === undefined) return;
+  for (const theme of ['light', 'dark'] as const) {
+    await page.evaluate((t) => window.learn.prefs.set({ theme: t }), theme);
+    await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(theme === 'dark');
+    await page.mouse.move(2, 2);
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+    });
+    await page.screenshot({ path: path.join(SHOTS, `${name}-${theme}.png`) });
+  }
+  await page.evaluate(() => window.learn.prefs.set({ theme: 'light' }));
+}
+
+// ---- T1b Task 16 (spec 15 ⑩): the composer with a full basket, five materials and its four foot buttons, at 320, 344, 380 and 960 ----
+const LONG_TITLES = ['분자생물학 6장 · 신호 전달과 증폭의 정량 모델', '세포막 수용체의 구조와 리간드 결합 강의 녹음', '효소 반응 속도론과 억제제의 작용 기전 노트', '단백질 접힘과 샤페론의 역할에 관한 종설'] as const;
+
+/** The composer's own boxes and what they hold: a row or a foot wider than its box, or a foot button past the composer's edge, is a failure. */
+const composerFit = (page: Page) =>
+  page.evaluate(() => {
+    const out: string[] = [];
+    const box = (id: string) => [...document.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`)].find((e) => e.getClientRects().length > 0) ?? null;
+    const composer = box('tutor-composer');
+    if (composer === null) return { out: ['no composer on screen'], seen: [] as string[] };
+    const seen: string[] = [];
+    for (const [name, el] of [['materials-row', box('materials-row')], ['passage-chips', box('passage-chips')], ['foot', composer.querySelector<HTMLElement>('.foot')]] as const) {
+      if (el === null) continue;
+      seen.push(name);
+      if (el.scrollWidth > el.clientWidth + 1) out.push(`${name} ${el.scrollWidth} > ${el.clientWidth}`);
+    }
+    if (composer.scrollWidth > composer.clientWidth + 1) out.push(`the composer ${composer.scrollWidth} > ${composer.clientWidth}`);
+    const edge = composer.getBoundingClientRect().right;
+    for (const id of ['add-material', 'attach-region', 'tutor-agent', 'tutor-send']) {
+      const el = box(id);
+      if (el === null) {
+        out.push(`${id} is not drawn`);
+        continue;
+      }
+      seen.push(id);
+      if (el.getBoundingClientRect().right > edge + 0.5) out.push(`${id} ends at ${el.getBoundingClientRect().right} past ${edge}`);
+    }
+    for (const el of composer.querySelectorAll<HTMLElement>('[data-testid="material-chip"]')) if (el.getBoundingClientRect().right > edge + 0.5) out.push('a material chip past the composer');
+    return { out, seen };
+  });
+
+test('the composer with five materials, a full basket row and its four buttons does not overflow at 320, 344 and 380, nor at 960 shown on demand (and 960 folded shows none)', async ({}, testInfo) => {
+  const { app, page } = await launch(...dirs(testInfo), UNSET);
+  try {
+    const paper = await importPaths(page, [PAPER]);
+    const others = await importPaths(page, [SAMPLE, path.join(FIXTURES, 'paragraphs.pdf'), path.join(FIXTURES, 'figure.pdf'), path.join(FIXTURES, 'korean.pdf')]);
+    await seedMetadata(page, paper[0]!.id, { creators: [] }, '분자생물학 6장 · 신호 전달');
+    for (const [i, item] of others.entries()) await seedMetadata(page, item.id, { creators: [] }, LONG_TITLES[i]!);
+    await textExtraction(app, 'now');
+    await textIdle(app);
+    await consentAndChoose(page, 'fake');
+    await contentWidth(app, 1440);
+    await openItem(page, '분자생물학 6장 · 신호 전달');
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
+    await expect(page.getByTestId('tutor-empty')).toBeVisible();
+    // Four materials besides the tab's own, picked as a person picks them (Tab takes the cursor row).
+    const input = page.getByTestId('tutor-input');
+    for (const title of LONG_TITLES) {
+      await input.focus();
+      await page.keyboard.insertText(`@${title.slice(0, 6)}`);
+      await expect(page.getByTestId('material-picker')).toBeVisible();
+      await page.keyboard.press('Tab');
+      await expect(page.getByTestId('material-picker')).toHaveCount(0);
+    }
+    await expect(page.getByTestId('material-chip')).toHaveCount(5);
+    // Eight passages: the chip area fills to its four rows.
+    await page.waitForFunction(() => window.__learnPdf !== undefined);
+    const text = await page.evaluate(() => window.__learnPdf!.pageText(0));
+    const words = [...text.matchAll(/[^\s]{4,}/g)].slice(0, 8);
+    for (const [i, m] of words.entries()) {
+      await page.evaluate(async ([from, to]) => {
+        (document.activeElement as HTMLElement | null)?.blur();
+        await window.__learnPdf!.selectText(0, from!, to!);
+      }, [m.index!, m.index! + m[0].length] as const);
+      await expect(page.getByTestId('passage-chip')).toHaveCount(i + 1);
+    }
+
+    const widths: Array<[string, number, number]> = [['380', 1440, 380], ['344', 1024, 344], ['320', 1000, 320]];
+    for (const [label, window_, slot] of widths) {
+      await contentWidth(app, window_);
+      await expect.poll(() => slotWidth(page), { message: `the tutor is ${slot} in a ${window_} window` }).toBe(slot);
+      await expect.poll(async () => (await composerFit(page)).out, { message: `nothing sideways in the composer at ${label}` }).toEqual([]);
+      expect((await composerFit(page)).seen, `the boxes looked at at ${label}`).toEqual(expect.arrayContaining(['materials-row', 'passage-chips', 'foot', 'add-material', 'attach-region', 'tutor-agent', 'tutor-send']));
+      await expectNothingSideways(page, []);
+      // The titles stop at 16 characters, 8 under 380 (the whole title is the tooltip's).
+      const longest = await page.locator('[data-testid="material-chip"]:visible .t').evaluateAll((els) => Math.max(...els.map((e) => e.getBoundingClientRect().width)));
+      expect(longest, `a title's width at ${label}`).toBeLessThanOrEqual(slot < 380 ? 8 * 12 + 1 : 16 * 12 + 1);
+      if (slot === 320) await expectNoSeriousA11y(page, 'the full composer at 320');
+      await shot(page, `narrow-w${slot}`);
+    }
+    // 960: folded, no composer is drawn; shown on demand the tutor is 380 (spec 2.5 — the mockup's 320 for 960 is not the spec's), whole.
+    await contentWidth(app, 960);
+    await expect.poll(() => shell(page, 'data-inspector')).toBe('hidden');
+    await shot(page, 'narrow-w960-folded');
+    // Folded, the panel is inert and clipped to nothing: its composer is not on screen, and the window has no sideways scroll.
+    expect(await page.getByTestId('inspector-panel').evaluate((el) => el.closest('[inert]') !== null || el.getBoundingClientRect().width < 40)).toBe(true);
+    await expectNothingSideways(page, []);
+    await runMenuCommand(app, 'view.toggleInspector');
+    await expect.poll(() => shell(page, 'data-inspector')).toBe('shown');
+    await expect.poll(() => slotWidth(page)).toBe(380);
+    await expect.poll(async () => (await composerFit(page)).out).toEqual([]);
+    await expectNothingSideways(page, []);
+    await expectNoSeriousA11y(page, 'the full composer at 960 shown on demand');
+    await shot(page, 'narrow-w960-open');
   } finally {
     await app.close();
   }

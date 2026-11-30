@@ -11,7 +11,8 @@ import {
   specialRow, stubContextMenu, stubFolderPicker, stubFolderPicks, stubOpenDialog, tagChip, trashItems, translationFake, treeRow, waitImportIdle,
   selectInPage, textExtraction, textIdle, imageState, quiet, videoReady, menuSnapshot, videoState,
 } from './helpers';
-import { consentAndChoose } from './tutor-helpers';
+import { attachPassage, consentAndChoose } from './tutor-helpers';
+import { atMaterials, chipOf, clearComposer, composer, options, optionOf, picker, typeInComposer } from './tutor-scene';
 
 const PDF = path.join(FIXTURES, 'sample.pdf');
 const MP4 = path.join(FIXTURES, 'sample-h264-aac.mp4');
@@ -1749,6 +1750,8 @@ test('the video tutor composer\'s Tab order: the frame chip\'s body → × → t
     // No chip yet: the text area first (positive control for the stop the chip adds before it).
     await page.getByTestId('tutor-input').focus();
     await page.keyboard.press('Tab');
+    expect(await focusedTestId(page)).toBe('add-material');
+    await page.keyboard.press('Tab');
     expect(await focusedTestId(page)).toBe('attach-frame');
     await page.keyboard.press('Enter');
     await expect(page.locator('[data-testid="passage-chip"][data-kind="frame"]')).toBeVisible();
@@ -1757,17 +1760,17 @@ test('the video tutor composer\'s Tab order: the frame chip\'s body → × → t
 
     await page.getByTestId('passage-chip-body').focus();
     const order: Array<string | null> = [await focusedTestId(page)];
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 6; i++) {
       await page.keyboard.press('Tab');
       order.push(await focusedTestId(page));
     }
-    expect(order).toEqual(['passage-chip-body', 'passage-remove', 'tutor-input', 'attach-frame', 'tutor-agent', 'tutor-send']);
+    expect(order).toEqual(['passage-chip-body', 'passage-remove', 'tutor-input', 'add-material', 'attach-frame', 'tutor-agent', 'tutor-send']);
     const back: Array<string | null> = [];
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 6; i++) {
       await page.keyboard.press('Shift+Tab');
       back.push(await focusedTestId(page));
     }
-    expect(back).toEqual(['tutor-agent', 'attach-frame', 'tutor-input', 'passage-remove', 'passage-chip-body']);
+    expect(back).toEqual(['tutor-agent', 'attach-frame', 'add-material', 'tutor-input', 'passage-remove', 'passage-chip-body']);
     // Enter on the × takes the chip off, the focus to the text area.
     await page.keyboard.press('Tab');
     expect(await focusedTestId(page)).toBe('passage-remove');
@@ -1804,7 +1807,7 @@ for (const kind of ['video', 'audio'] as const) {
       await expect(page.getByTestId('tutor-input')).toBeFocused();
       await expectNoSeriousA11y(page, `m8b-journey: the tutor's text area with the focus (${kind})`);
 
-      const stops = kind === 'video' ? ['attach-frame', 'tutor-agent', 'tutor-send'] : ['tutor-agent', 'tutor-send'];
+      const stops = kind === 'video' ? ['add-material', 'attach-frame', 'tutor-agent', 'tutor-send'] : ['add-material', 'tutor-agent', 'tutor-send'];
       const forward: Array<string | null> = [];
       for (let i = 0; i < stops.length; i++) {
         await page.keyboard.press('Tab');
@@ -1840,6 +1843,8 @@ test('T1b region mode keyboard only: the button (Tab, ↩) turns it on with the 
     // The text area, then Tab to the button: it is named by the command and not pressed.
     await page.getByTestId('tutor-input').focus();
     await page.keyboard.press('Tab');
+    expect(await focusedTestId(page)).toBe('add-material');
+    await page.keyboard.press('Tab');
     expect(await focusedTestId(page)).toBe('attach-region');
     await expect(page.getByTestId('attach-region')).toHaveAttribute('aria-pressed', 'false');
     await page.keyboard.press('Enter');
@@ -1862,12 +1867,98 @@ test('T1b region mode keyboard only: the button (Tab, ↩) turns it on with the 
     // The chip's body and ×, the text area, then the region button and the agent.
     await page.getByTestId('passage-chip-body').focus();
     const order: Array<string | null> = [await focusedTestId(page)];
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 5; i++) {
       await page.keyboard.press('Tab');
       order.push(await focusedTestId(page));
     }
-    expect(order).toEqual(['passage-chip-body', 'passage-remove', 'tutor-input', 'attach-region', 'tutor-agent']);
+    expect(order).toEqual(['passage-chip-body', 'passage-remove', 'tutor-input', 'add-material', 'attach-region', 'tutor-agent']);
     await expectNoSeriousA11y(page, 't15-keyboard: the composer with the region chip');
+  } finally {
+    await app.close();
+  }
+});
+
+// T1b Task 16 (spec 3.7, 5.1): the `@` picker's keys (↑↓ move over the rows that can be taken, ↩ and Tab pick, esc closes and leaves the text) and
+// the composer's Tab order at its fullest — the materials row's chips (each its body, then its ×) → the basket's chip (body, ×) → the text area →
+// 자료 더하기 → 영역 붙이기 → the agent → 보내기 — and back with Shift+Tab.
+test('the @ picker\'s keys and the composer\'s whole Tab order: materials row → basket chip → text → 자료 더하기 → 영역 → 에이전트 → 보내기', async ({}, testInfo) => {
+  const { app, page, ids } = await atMaterials(testInfo);
+  try {
+    // ↑ ↓: the cursor row moves over the rows that can be taken; it starts on the first of them; the ends stop.
+    await typeInComposer(page, '@세포');
+    await expect(options(page)).toHaveCount(6);
+    const stands = async () => composer(page).getAttribute('aria-activedescendant');
+    const idOf = async (itemId: string) => optionOf(page, itemId).getAttribute('id');
+    const first = await stands();
+    expect(first, 'the cursor stands on a row').not.toBeNull();
+    await expect(page.locator(`[data-testid="material-option"][aria-selected="true"]`)).toHaveCount(1);
+    await page.keyboard.press('ArrowUp');
+    expect(await stands(), 'the first row is the end: ↑ stays').toBe(first);
+    await page.keyboard.press('ArrowDown');
+    const second = await stands();
+    expect(second).not.toBe(first);
+    for (const dead of [ids.gone]) expect(second, 'never on a row that cannot be taken').not.toBe(await idOf(dead));
+    for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowDown');
+    const last = await stands();
+    await page.keyboard.press('ArrowDown');
+    expect(await stands(), 'the last row is the end: ↓ stays').toBe(last);
+    await page.keyboard.press('ArrowUp');
+    expect(await stands()).not.toBe(last);
+    // esc closes it and leaves the text; the keys are the text area's again (↓ moves nothing, nothing is picked).
+    await page.keyboard.press('Escape');
+    await expect(picker(page)).toHaveCount(0);
+    await expect(composer(page)).toHaveValue('@세포');
+    await expect(composer(page)).toBeFocused();
+    await clearComposer(page);
+
+    // ↩ picks (positive control for what comes after: a pick does not send), then Tab picks a second one and the focus stays in the text.
+    await typeInComposer(page, '@세포 신호 전달');
+    await page.keyboard.press('Enter');
+    await expect(picker(page)).toHaveCount(0);
+    await expect(composer(page)).toHaveValue('');
+    await expect(page.getByTestId('tutor-conversation')).toHaveCount(0);
+    await typeInComposer(page, '@강의 04');
+    await page.keyboard.press('Tab');
+    await expect(composer(page)).toBeFocused();
+    await expect(composer(page)).toHaveValue('');
+    expect((await page.locator('[data-testid="material-chip"]:visible').evaluateAll((els) => els.map((e) => e.getAttribute('data-key'))))).toEqual(['A', 'B', 'C']);
+    // With no picker open, Tab leaves the text area as it always did.
+    await page.keyboard.press('Tab');
+    expect(await focusedTestId(page)).toBe('add-material');
+    await composer(page).focus();
+
+    // The whole order, with one chip of the basket.
+    await attachPassage(page);
+    await expect(composer(page)).toBeVisible();
+    const stop = () =>
+      page.evaluate(() => {
+        const el = document.activeElement;
+        const id = el?.closest('[data-testid]')?.getAttribute('data-testid') ?? null;
+        const key = el?.closest('[data-testid="material-chip"]')?.getAttribute('data-key');
+        return key === null || key === undefined ? id : `${id}:${key}`;
+      });
+    await chipOf(page, 'A').getByTestId('material-chip-body').focus();
+    const order: Array<string | null> = [await stop()];
+    for (let i = 0; i < 10; i++) {
+      await page.keyboard.press('Tab');
+      order.push(await stop());
+    }
+    expect(order).toEqual([
+      'material-chip-body:A', 'material-chip-body:B', 'material-remove:B', 'material-chip-body:C', 'material-remove:C',
+      'passage-chip-body', 'passage-remove', 'tutor-input', 'add-material', 'attach-region', 'tutor-agent',
+    ]);
+    await page.keyboard.press('Tab');
+    expect(await stop()).toBe('tutor-send');
+    const back: Array<string | null> = [];
+    for (let i = 0; i < 11; i++) {
+      await page.keyboard.press('Shift+Tab');
+      back.push(await stop());
+    }
+    expect(back).toEqual([
+      'tutor-agent', 'attach-region', 'add-material', 'tutor-input', 'passage-remove', 'passage-chip-body',
+      'material-remove:C', 'material-chip-body:C', 'material-remove:B', 'material-chip-body:B', 'material-chip-body:A',
+    ]);
+    await expectNoSeriousA11y(page, 't16-keyboard: the composer with materials, a chip and its four buttons');
   } finally {
     await app.close();
   }

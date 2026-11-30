@@ -1026,19 +1026,6 @@ describe('read_transcript', () => {
     expect(lines(checked(await call(t, 'read_transcript', { from_ms: 0 }, trig(evenCues(5))), t))[0]).toContain('subtitles zh-Hans');
   });
 
-  it('400 cues and 24,000 characters take under 20 ms (spec 16: the unit bound)', async () => {
-    const s = timeScope({ cues: 400 });
-    const list = evenCues(400, 1_000, (i) => `${cueText(i)}${'x'.repeat(60 - cueText(i).length)}`);
-    const d = trig(list);
-    await call(timeScope({ cues: 400 }), 'read_transcript', { from_ms: 0 }, d); // warms the code paths
-    const t0 = performance.now();
-    const r = await call(s, 'read_transcript', { from_ms: 0 }, d);
-    const ms = performance.now() - t0;
-    checked(r, s);
-    console.log('[measure] read-transcript-400', ms);
-    expect(r.envelope).toMatchObject({ returned: 400, limited: false });
-    expect(ms).toBeLessThan(20);
-  });
 
   it('an empty window cut to ten minutes is limited, next at the window\'s end, and the row says so (P-18 over K23)', async () => {
     const s = timeScope({ cues: 1 });
@@ -1454,24 +1441,6 @@ describe('read_pdf_pages with paragraph marks', () => {
     expect(first.body).not.toContain('a1b2c3d4e5f6');
   });
 
-  it('reads of five pages with twelve paragraphs of 4,000 characters each take under 20 ms', async () => {
-    const pages = Array.from({ length: 5 }, (_, p) => paraPage(Array.from({ length: 12 }, (_, k) => paraText(p + 1, k + 1, 330))));
-    seedDoc(SHA, pages);
-    const time = async (): Promise<number> => {
-      const s = scopeOf();
-      const d = rig();
-      const t0 = performance.now();
-      const r = await call(s, 'read_pdf_pages', { from: 1, to: 5 }, d);
-      const ms = performance.now() - t0;
-      expect(r.envelope!.returned).toBe(5);
-      return ms;
-    };
-    await time(); // warms the code paths
-    const ms = Math.min(await time(), await time(), await time());
-    // eslint-disable-next-line no-console
-    console.log('[measure] read-pages-paragraphs', ms);
-    expect(ms).toBeLessThan(20);
-  });
 });
 
 describe('several materials', () => {

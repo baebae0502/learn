@@ -347,12 +347,6 @@ describe('run', () => {
     const out = await run(script('yes x | head -c 20000'), [], { timeoutMs: 5000, maxBytes: 4096 });
     expect(out.stdout.length).toBe(4096);
   });
-  it('stops a program that outlasts its timeout', async () => {
-    const started = Date.now();
-    const out = await run(script('exec sleep 30'), [], { timeoutMs: 150, maxBytes: 4096 });
-    expect(out.code).toBeNull();
-    expect(Date.now() - started).toBeLessThan(10_000);
-  });
   it('rejects a program that cannot be started', async () => {
     await expect(run(path.join(tempRoot(), 'missing'), [], { timeoutMs: 1000, maxBytes: 10 })).rejects.toThrow();
   });

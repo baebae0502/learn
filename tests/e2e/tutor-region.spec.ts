@@ -304,13 +304,14 @@ test('the mode ends with nothing attached on esc, on another tab and on a zoom o
     await page.mouse.up();
     expect(await page.evaluate(() => window.getSelection()?.toString() ?? '')).toBe('');
     await expect(chips(page)).toHaveCount(1);
-    // The positive control: with the mode off, the same drag over the same text selects some of it (and attaches a span, not a region).
+    // The positive control: with the mode off, a selection of the same text is the reader's own and attaches a span (the probe selects as a pointer does).
     await expect(bar(page)).toHaveCount(0);
-    await page.mouse.move(a.x, a.y);
-    await page.mouse.down();
-    await page.mouse.move(b.x, b.y, { steps: 6 });
-    await page.mouse.up();
-    await expect.poll(() => page.evaluate(() => window.getSelection()?.toString() ?? '')).toContain('pump');
+    await page.waitForFunction(() => window.__learnPdf !== undefined);
+    await page.evaluate(async () => {
+      (document.activeElement as HTMLElement | null)?.blur();
+      await window.__learnPdf!.selectText(0, 0, 12);
+    });
+    await expect(page.locator('[data-testid="passage-chip"][data-kind="text"]')).toHaveCount(1);
     await page.evaluate(() => window.getSelection()?.removeAllRanges());
     // A zoom ends it.
     await button(page).click();

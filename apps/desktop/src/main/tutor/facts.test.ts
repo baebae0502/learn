@@ -15,12 +15,16 @@ interface Seed {
 const seeds = new Map<string, Seed>();
 const bySha = (sha: string): Seed => [...seeds.values()].find((s) => s.sha === sha)!;
 
+/** The outlines parsed, by file: what a cite check must leave at none. */
+const outlinesRead: string[] = [];
 const deps: FactsDeps = {
   text: {
     docFacts: (sha) => {
+      outlinesRead.push(sha);
       const d = bySha(sha).doc;
       return d == null ? null : { pageCount: d.pageCount, outline: { total: d.total ?? d.entries?.length ?? 0, entries: d.entries ?? [] } };
     },
+    docPageCount: (sha) => bySha(sha).doc?.pageCount ?? null,
     pageCount: (sha) => bySha(sha).pageRows ?? 0,
     paragraphsReady: (sha) => bySha(sha).ready === true,
     paragraphsFailed: (sha) => bySha(sha).failed === true,
@@ -190,6 +194,18 @@ describe('the check map of a session\'s materials', () => {
     expect(pdf.paragraphs(0)).toEqual({ count: 3, shown: 3 });
     expect(pdf.paragraphs(1)).toBeNull();
     expect(map.get('B')).toEqual({ kind: 'time', durationMs: 60_000 });
+  });
+
+  it('a cited document\'s page count is asked without its outline: no outline is parsed for the check', () => {
+    const a = seed({ type: 'pdf', doc: { pageCount: 9, entries: [{ title: 'One', depth: 0, pageIndex: 0 }] }, ready: true });
+    // Positive control: a scope's numbers for the same file do read the outline once.
+    outlinesRead.length = 0;
+    scopeMaterialsOf(deps, [row('A', a)], { key: 'A', snapshot: null });
+    expect(outlinesRead).toEqual([a.sha]);
+    outlinesRead.length = 0;
+    const pdf = citeMaterialsOf(deps, [row('A', a)]).get('A')!;
+    expect(pdf).toMatchObject({ kind: 'pdf', pageCount: 9 });
+    expect(outlinesRead).toEqual([]);
   });
 
   it('a scope\'s own numbers (the reader\'s page count, the length it was given) win over the facts, for the materials it holds', () => {

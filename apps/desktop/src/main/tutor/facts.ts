@@ -6,7 +6,7 @@ import {
 import type { AcpScope, OutlineSnapshot, ScopeMaterialInit } from './scope';
 
 export interface FactsDeps {
-  text: Pick<TextRepository, 'docFacts' | 'pageCount' | 'paragraphs' | 'paragraphsReady' | 'paragraphsFailed'>;
+  text: Pick<TextRepository, 'docFacts' | 'docPageCount' | 'pageCount' | 'paragraphs' | 'paragraphsReady' | 'paragraphsFailed'>;
   reading: Pick<ReadingRepository, 'get'>;
   subtitles: Pick<SubtitlesRepository, 'trackRefs' | 'lastCueEndMs'>;
   repo: Pick<LibraryRepository, 'getItem' | 'getAsset'>;
@@ -46,7 +46,7 @@ export function outlineOf(text: Pick<FactsDeps['text'], 'docFacts' | 'paragraphs
 }
 
 function pdfPageCount(d: FactsDeps, f: Found, locator: ReadingLocator | undefined): number {
-  return d.text.docFacts(f.sha256)?.pageCount
+  return d.text.docPageCount(f.sha256)
     ?? (locator?.kind === 'pdf' ? locator.pages : undefined)
     ?? (d.text.pageCount(f.sha256) || 1);
 }

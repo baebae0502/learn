@@ -242,7 +242,14 @@ export async function runTurn(d: TurnDeps, t: TurnInput): Promise<TurnEnd> {
       return { phase: 'during', status: 'failed', code: failedCode, answered: true };
     }
     // Judged as the thread judges it, from what the stored sources say and what main knows of each material (spec 6.7), so a restart changes nothing.
-    emit({ kind: 'done', status, stopReason, sources, unverified: t.judge(text, sources) });
+    // The answer is stored: a judge that cannot read its facts must not turn it into a failure that has no end, so the answer ends with no cite doubted.
+    let unverified: UnverifiedCite[] = [];
+    try {
+      unverified = t.judge(text, sources);
+    } catch {
+      tutorLog('judge-failed', { code: 'INTERNAL' });
+    }
+    emit({ kind: 'done', status, stopReason, sources, unverified });
     return { phase: 'end', status, code: null, answered };
   } finally {
     ended = true;

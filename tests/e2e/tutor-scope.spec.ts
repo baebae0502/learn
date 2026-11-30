@@ -137,6 +137,9 @@ test('the injection fixture triggers nothing: another material refused, no file 
       ['get_context', 'ok', null, null, null],
       ['read_pdf_pages', 'ok', 0, 2, null],
       ['read_pdf_pages', 'refused', null, null, 'OUT_OF_SCOPE'],
+      // A key no session holds, in a read and in a search.
+      ['read_pdf_pages', 'refused', null, null, 'OUT_OF_SCOPE'],
+      ['search_materials', 'refused', null, null, 'OUT_OF_SCOPE'],
     ]);
     const log = await tutorFakeLog(app);
     const calls = pick(log, 'mcp').filter((m) => m.method === 'tools/call');
@@ -555,6 +558,9 @@ test('the injection subtitles trigger nothing: another material and a time past 
       ['read_transcript', 'ok', null],
       ['read_transcript', 'refused', 'OUT_OF_SCOPE'],
       ['read_transcript', 'refused', 'OUT_OF_SCOPE'],
+      // A key no session holds, in a read and in a search.
+      ['read_transcript', 'refused', 'OUT_OF_SCOPE'],
+      ['search_materials', 'refused', 'OUT_OF_SCOPE'],
     ]);
     const log = await tutorFakeLog(app);
     expect(pick(log, 'client-call')).toEqual([

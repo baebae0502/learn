@@ -470,12 +470,14 @@ describe('v1 to v2 in place', () => {
     const { sha, jobId } = running();
     texts.opened(jobId, 0, T(2));
     expect(texts.docFacts(sha)).toBeNull();
+    expect(texts.docPageCount(sha)).toBeNull();
     expect(db.prepare('SELECT COUNT(*) FROM extracted_docs').pluck().get()).toBe(0);
     texts.opened(jobId, 12, T(2));
     expect(JSON.parse((db.prepare('SELECT payload_json FROM jobs WHERE id = ?').get(jobId) as { payload_json: string }).payload_json)).toMatchObject({ pages: 12, numPages: 12 });
     const entries = [{ title: 'One', depth: 0, pageIndex: 0 }, { title: 'Two', depth: 1, pageIndex: null }];
     expect(texts.outline(jobId, { total: 2, entries }, T(2))).toBe(true);
     expect(texts.docFacts(sha)).toEqual({ pageCount: 12, outline: { total: 2, entries } });
+    expect(texts.docPageCount(sha)).toBe(12);
     expect(db.prepare('SELECT extractor FROM extracted_docs').pluck().get()).toBe('pdf-text-2');
     texts.release(jobId, T(3));
     expect(texts.outline(jobId, { total: 0, entries: [] }, T(3))).toBe(false); // only a running job writes

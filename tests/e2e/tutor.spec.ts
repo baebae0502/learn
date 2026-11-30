@@ -744,9 +744,10 @@ test('a conversation: the empty session, then a question\'s tool chips and its a
     await expect(answer).toHaveAttribute('data-status', 'complete');
     const chips = answer.getByTestId('cite-chip');
     await expect(chips).toHaveText(['41쪽', '42쪽']);
-    // While the answer came, a page this turn had read was a chip at once (never 확인 중), and it stayed one at the end.
-    expect(await seen()).toEqual(expect.arrayContaining(['streaming:go:41', 'streaming:go:42', 'complete:go:41', 'complete:go:42']));
-    expect((await seen()).filter((v) => !v.includes(':go:'))).toEqual([]);
+    // While the answer came, a page this turn had read was a chip at once (never 확인 중) — the first by its paragraph waits for the end, as a
+    // read's chip does not say whether it carried the marks — and every one was a chip at the end.
+    expect(await seen()).toEqual(expect.arrayContaining(['streaming:checking:41', 'streaming:go:42', 'complete:go:41', 'complete:go:42']));
+    expect((await seen()).filter((v) => !v.includes(':go:'))).toEqual(['streaming:checking:41']);
     await expect(page.getByTestId('tutor-said')).toHaveText('답을 받았습니다');
     await expect(page.getByTestId('tutor-session-head')).toHaveText(/^오늘 (오전|오후) \d{1,2}:\d{2}$/);
     await expect(newSession).not.toHaveAttribute('aria-disabled');
@@ -802,12 +803,12 @@ test('a conversation: the empty session, then a question\'s tool chips and its a
     await runMenuCommand(app, 'nav.historyBack');
     await expect(field).toHaveValue('1');
 
-    // 답 복사: the answer's text with its cites as "(41쪽)", "(42쪽)"; the tooltip says it is copied, and the glyph is ✓ meanwhile.
+    // 답 복사: the answer's text with its cites as "(41쪽 ¶1)" (the first page came with its paragraphs, so it is cited by its first), "(42쪽)"; the tooltip says it is copied, and the glyph is ✓ meanwhile.
     const glyphs = await recordGlyphs(page, '[data-testid="tutor-answer"] [data-testid="tutor-copy"]');
     await answer.getByTestId('tutor-copy').click();
     await expect.poll(() => readClipboard(app)).toContain('(42쪽)');
     const copied = await readClipboard(app);
-    expect(copied).toContain('(41쪽)');
+    expect(copied).toContain('(41쪽 ¶1)');
     expect(copied).not.toContain('[[p');
     await expectTooltipText(page, '복사했습니다', 'tutor-copy');
     await expect.poll(glyphs).toEqual(['lucide-copy', 'lucide-check', 'lucide-copy']);
@@ -870,10 +871,10 @@ test('a cite of a page the answer did not read: 확인 중 while it comes, 출�
     await turnEnded(page, asked.conversationId, asked.tutorMessageId);
     const answer = page.getByTestId('tutor-answer');
     await expect(answer).toHaveAttribute('data-status', 'complete');
-    // Read 41–42; it also pointed at 43 (not read) and 999 (past the last page).
+    // Read 41–42 (41 by its first paragraph); it also pointed at 43 (not read), 999 (past the last page) and a paragraph of 41 the page does not have.
     const chips = answer.getByTestId('cite-chip');
-    await expect(chips).toHaveText(['41쪽', '42쪽', '출처 없음', '출처 없음']);
-    expect(await chips.evaluateAll((els) => els.map((e) => `${e.getAttribute('data-cite')}:${e.getAttribute('data-page')}`))).toEqual(['go:41', 'go:42', 'none:43', 'none:999']);
+    await expect(chips).toHaveText(['41쪽', '42쪽', '출처 없음', '출처 없음', '출처 없음']);
+    expect(await chips.evaluateAll((els) => els.map((e) => `${e.getAttribute('data-cite')}:${e.getAttribute('data-page')}`))).toEqual(['go:41', 'go:42', 'none:43', 'none:999', 'none:41']);
     // A chip with its glyph keeps the paragraph's 20 px lines: from one chip's line to the next chip's, whole lines of 20 ± 1 px each.
     const tops = (await chips.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().top))).sort((a, b) => a - b);
     let steps = 0;
@@ -887,7 +888,7 @@ test('a cite of a page the answer did not read: 확인 중 while it comes, 출�
     }
     expect(steps).toBeGreaterThan(0);
     const states = await seen();
-    expect(states).toEqual(expect.arrayContaining(['streaming:go:41', 'streaming:checking:43', 'streaming:checking:999', 'complete:none:43', 'complete:none:999']));
+    expect(states).toEqual(expect.arrayContaining(['streaming:go:42', 'streaming:checking:43', 'streaming:checking:999', 'complete:none:43', 'complete:none:999', 'complete:none:41']));
     expect(states.filter((v) => v.startsWith('streaming:') && v.includes(':none:'))).toEqual([]); // no warning while it came (J41)
     // Not a link to anywhere: in the Tab order, its reason in the tooltip, a press goes nowhere.
     const unread = chips.nth(2);
@@ -907,7 +908,7 @@ test('a cite of a page the answer did not read: 확인 중 while it comes, 출�
     await expect(page.getByTestId('pdf-page-field')).toHaveValue('1');
     await answer.getByTestId('tutor-copy').click();
     await expect.poll(() => readClipboard(app)).toContain('(출처 없음)');
-    expect(await readClipboard(app)).toContain('(41쪽)');
+    expect(await readClipboard(app)).toContain('(41쪽 ¶1)');
     await expectNoSeriousA11y(page, 'tutor answer with unverified cites');
   } finally {
     await app.close();

@@ -551,4 +551,13 @@ describe('verifiedSources of a session of two materials', () => {
     expect(judge).toHaveBeenCalledWith('x [[A:p5]] y [[B:t18:21]] z [[A:p9]]', [expect.objectContaining({ key: 'A', pageIndex: 4 })]);
     expect(r.events.at(-1)).toMatchObject({ kind: 'done', unverified: [{ cite: { key: 'A', pageIndex: 8 }, outside: false }] });
   });
+  it('a judge that cannot read the facts leaves the stored answer complete: the turn still ends done, with no unverified cite', async () => {
+    const t = twoReads();
+    const input: TurnInput = { ...t, judge: () => { throw new Error('the facts could not be read'); } };
+    const r = rig(async (on) => { on(learnTool); on(text('x [[A:p5]] y')); return OK; });
+    const end = await runTurn(r.d, input);
+    expect(end).toMatchObject({ phase: 'end', status: 'complete', code: null });
+    expect(repo.message(t.tutorMessageId)).toMatchObject({ status: 'complete', text: 'x [[A:p5]] y' });
+    expect(r.events.at(-1)).toMatchObject({ kind: 'done', status: 'complete', sources: [expect.objectContaining({ pageIndex: 4 })], unverified: [] });
+  });
 });

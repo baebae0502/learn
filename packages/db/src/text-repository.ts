@@ -305,6 +305,11 @@ export class TextRepository {
     return { pageCount: r.page_count, outline: { total: r.outline_total, entries: JSON.parse(r.outline_json) as OutlineEntry[] } };
   }
 
+  /** The page count the extractor found, without the outline it stored beside it (a reader of the count alone must not parse it); null before a v2 run opened the file. */
+  docPageCount(sha256: string): number | null {
+    return (this.db.prepare('SELECT page_count FROM extracted_docs WHERE sha256 = ?').pluck().get(sha256) as number | undefined) ?? null;
+  }
+
   /** All stored paragraphs, for a backup's counts. */
   paragraphCount(): number {
     return this.db.prepare('SELECT COUNT(*) FROM extracted_chunks').pluck().get() as number;

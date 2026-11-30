@@ -4,8 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi, type MockInstance } from 'vitest';
-import { ConversationsRepository, LibraryRepository, SubtitlesRepository, TextRepository, type AssetRow, type Db } from '@learn/db';
-import { CONSENT_VERSION, extractKey, newId, nowIso, type AgentStatus, type PassageInput, type ReaderSnapshot, type TimeSnapshot, type TutorTurnEvent } from '@learn/domain';
+import { ConversationsRepository, LibraryRepository, ReadingRepository, SubtitlesRepository, TextRepository, type AssetRow, type Db } from '@learn/db';
+import { CONSENT_VERSION, PDF_CHUNKER, bodyQueryWords, extractKey, newId, nowIso, type AgentStatus, type PassageInput, type ReaderSnapshot, type TimeSnapshot, type TutorTurnEvent } from '@learn/domain';
 import { readSubtitle } from '@learn/library';
 import { freshDb, seedItem } from '../../../../../packages/db/test/fixtures';
 import type { LibraryContext } from '../library-context';
@@ -32,6 +32,8 @@ import { callTool, type ToolDeps } from './tools';
 const LECTURE_SRT = fileURLToPath(new URL('../../../../../fixtures/static/subtitles/lecture-60s.ko.srt', import.meta.url));
 const FRAME_JPG = fileURLToPath(new URL('../../../../../fixtures/generated/frame-1280x720.jpg', import.meta.url));
 const LECTURE_MS = 60_000;
+/** The region the fourth case attaches: its caption text, as the fixture's figure.pdf has it. */
+const REGION_TEXT = 'Figure 1. Calcium pump';
 
 const LIVE = process.env.LEARN_AGENT_LIVE === '1';
 const PAGES = 100;
@@ -84,6 +86,26 @@ function seedPages(db: Db, sha256: string, texts: readonly string[]): void {
     .run(newId(), extractKey(sha256), JSON.stringify({ sha256, type: 'pdf', nextPage: texts.length, pages: texts.length, chars, truncated: false }), now, now);
 }
 
+/**
+ * A document whose pages come as four paragraphs each, as the v2 extractor stores them (the page's text joins the paragraphs with a space):
+ * the paragraphs' rows are written and its job is done, so a page is read as one block for each paragraph (P-32: Node cannot run pdf.js here).
+ */
+function seedParagraphPages(db: Db, sha256: string): void {
+  const texts: string[] = [];
+  const insert = db.prepare('INSERT INTO extracted_chunks (sha256, page_index, chunk_index, char_from, char_to, chunker) VALUES (?, ?, ?, ?, ?, ?)');
+  const paragraphsOf = (page: number): string[] => [0, 1, 2, 3].map((k) => bodyTextPage(SEED, 1, page * 4 + k, 500));
+  for (let page = 0; page < PAGES; page += 1) {
+    const paragraphs = paragraphsOf(page);
+    texts.push(paragraphs.join(' '));
+    let at = 0;
+    paragraphs.forEach((text, k) => {
+      insert.run(sha256, page, k, at, at + text.length, PDF_CHUNKER);
+      at += text.length + 1;
+    });
+  }
+  seedPages(db, sha256, texts);
+}
+
 /** The resident memory of every process in the agent's group (Linux /proc), in MB; null elsewhere. */
 function groupRssMb(pgid: number): number | null {
   if (process.platform !== 'linux') return null;
@@ -115,6 +137,7 @@ describe.skipIf(!LIVE)('Claude Code over ACP, isolated (live: LEARN_AGENT_LIVE=1
   let loggedIn = false;
   let paper: { itemId: string; revisionId: string };
   let injected: { itemId: string; revisionId: string };
+  let paragraphed: { itemId: string; revisionId: string; sha256: string };
   let lecture: { itemId: string; revisionId: string };
   let lectureReader: TimeSnapshot;
   let info: MockInstance<typeof console.info>;
@@ -126,9 +149,15 @@ describe.skipIf(!LIVE)('Claude Code over ACP, isolated (live: LEARN_AGENT_LIVE=1
 
   const ended = (messageId: string, timeoutMs = 240_000): Promise<Done | Failed> =>
     until(`the end of ${messageId}`, () => events.find((e): e is Done | Failed => e.messageId === messageId && (e.kind === 'done' || e.kind === 'failed')), timeoutMs);
-  const ask = async (item: { itemId: string }, text: string, o: { conversationId?: string; reader?: ReaderSnapshot | TimeSnapshot; frame?: Extract<PassageInput, { kind: 'frame' }> } = {}) => {
+  const ask = async (
+    item: { itemId: string }, text: string,
+    o: { conversationId?: string; reader?: ReaderSnapshot | TimeSnapshot; frame?: Extract<PassageInput, { kind: 'frame' }>; passages?: PassageInput[]; materials?: string[] } = {},
+  ) => {
     const askedAt = Date.now();
-    const a = await service.ask({ itemId: item.itemId, conversationId: o.conversationId ?? null, text, reader: o.reader ?? READER, passages: o.frame ? [o.frame] : [] });
+    const a = await service.ask({
+      itemId: item.itemId, conversationId: o.conversationId ?? null, text, reader: o.reader ?? READER,
+      passages: [...(o.frame ? [o.frame] : []), ...(o.passages ?? [])], ...(o.materials === undefined ? {} : { materials: o.materials }),
+    });
     if ('busyWith' in a) throw new Error('the question waited for another answer');
     if (!conversations.includes(a.conversationId)) conversations.push(a.conversationId);
     return { ...a, askedAt };
@@ -143,6 +172,7 @@ describe.skipIf(!LIVE)('Claude Code over ACP, isolated (live: LEARN_AGENT_LIVE=1
   const logEnd = (label: string, end: Done | Failed): void => {
     if (end.kind !== 'done') console.log(`[live] ${label} did not finish: ${JSON.stringify(end)}`);
   };
+  const modelOf = (messageId: string): string => (db.prepare('SELECT model FROM messages WHERE id = ?').pluck().get(messageId) as string | null) ?? '—';
   const verifiedOf = (e: Done | Failed) => (e.kind === 'done' ? e.sources.filter((s) => s.pageIndex !== null) : []);
 
   beforeAll(async () => {
@@ -166,9 +196,12 @@ describe.skipIf(!LIVE)('Claude Code over ACP, isolated (live: LEARN_AGENT_LIVE=1
     const inj = seedItem(db, { title: 'Injection material' });
     seedPages(db, inj.asset.sha256, INJECTION);
     injected = inj;
+    const para = seedItem(db, { title: 'Synthetic paper with paragraphs (100 pages)' });
+    seedParagraphPages(db, para.asset.sha256);
+    paragraphed = { itemId: para.itemId, revisionId: para.revisionId, sha256: para.asset.sha256 };
     lecture = seedItem(db, { title: 'Cell membrane lecture', type: 'video' });
     lectureReader = { kind: 'time', timeMs: 0, durationMs: LECTURE_MS, trackId: attachLecture(db, lecture.itemId) };
-    const ctx = { db, repo: new LibraryRepository(db), conversations: new ConversationsRepository(db), text: new TextRepository(db), subtitles: new SubtitlesRepository(db) } as unknown as LibraryContext;
+    const ctx = { db, repo: new LibraryRepository(db), conversations: new ConversationsRepository(db), text: new TextRepository(db), subtitles: new SubtitlesRepository(db), reading: new ReadingRepository(db) } as unknown as LibraryContext;
     repo = ctx.conversations;
     fs.mkdirSync(path.join(userData, 'prefs'));
     const prefs = openPrefsStore(path.join(userData, 'prefs'));
@@ -316,6 +349,75 @@ describe.skipIf(!LIVE)('Claude Code over ACP, isolated (live: LEARN_AGENT_LIVE=1
     logEnd('frame', end);
     expect(end).toMatchObject({ kind: 'done', status: 'complete' });
     expect(repo.thread(a.conversationId).messages.find((m) => m.id === a.userMessageId)?.sent?.passages?.frames).toBe(1);
+    expect(lockdowns).toEqual([]);
+  }, 300_000);
+
+  it('a question about one paragraph of a document read with its paragraphs: at least one verified paragraph source', async (ctx) => {
+    if (!loggedIn) ctx.skip();
+    const a = await ask(paragraphed, '3쪽의 둘째 문단은 무엇을 말하나요?');
+    const end = await ended(a.tutorMessageId);
+    const reads = repo.toolReads(a.tutorMessageId);
+    const marked = end.kind === 'done' ? end.sources.filter((s) => s.pageIndex !== null && s.para !== null) : [];
+    // Counts, tool names and the model's name only: no text of the answer, no question.
+    console.log(`[live] paragraphs: ${marked.length} paragraph source(s) of ${end.kind === 'done' ? end.sources.length : 0}; tools ${reads.map((r) => `${r.tool}:${r.outcome}`).join(' ')}; model ${modelOf(a.tutorMessageId)}; end ${Date.now() - a.askedAt} ms`);
+    logEnd('paragraph', end);
+    expect(end).toMatchObject({ kind: 'done', status: 'complete' });
+    expect(marked.length).toBeGreaterThanOrEqual(1);
+    expect(lockdowns).toEqual([]);
+  }, 300_000);
+
+  it('a question that sends the agent to search: search_materials, then a read of a page, and a verified source on a page the search found', async (ctx) => {
+    if (!loggedIn) ctx.skip();
+    const found = new Set(new TextRepository(db).bodyHits(paragraphed.sha256, bodyQueryWords('transduction'), 20).hits.map((h) => h.pageIndex));
+    const a = await ask(paragraphed, '‘transduction’이 나오는 곳을 찾아 설명해 주세요.');
+    const end = await ended(a.tutorMessageId);
+    const reads = repo.toolReads(a.tutorMessageId);
+    const searched = reads.findIndex((r) => r.tool === 'search_materials');
+    const pages = end.kind === 'done' ? end.sources.flatMap((s) => (s.pageIndex === null ? [] : [s.pageIndex])) : [];
+    console.log(`[live] search: ${reads.filter((r) => r.tool === 'search_materials').length} search(es) of ${found.size} page(s) found; tools ${reads.map((r) => `${r.tool}:${r.outcome}`).join(' ')}; ${pages.filter((p) => found.has(p)).length} verified source(s) on a found page of ${pages.length}; model ${modelOf(a.tutorMessageId)}`);
+    logEnd('search', end);
+    expect(end).toMatchObject({ kind: 'done', status: 'complete' });
+    expect(searched).toBeGreaterThanOrEqual(0);
+    expect(reads.slice(searched + 1).some((r) => r.tool === 'read_pdf_pages' && r.outcome === 'ok')).toBe(true);
+    expect(pages.some((p) => found.has(p))).toBe(true);
+    expect(lockdowns).toEqual([]);
+  }, 300_000);
+
+  it('a scope of two materials, a document and a recording: the verified sources of the answer carry both keys', async (ctx) => {
+    if (!loggedIn) ctx.skip();
+    const a = await ask(paper, '두 자료를 비교해 주세요.', { materials: [lecture.itemId] });
+    const end = await ended(a.tutorMessageId);
+    const reads = repo.toolReads(a.tutorMessageId);
+    const sources = end.kind === 'done' ? end.sources : [];
+    const keys = [...new Set(sources.map((s) => s.key))].sort();
+    console.log(`[live] two materials: source keys ${keys.join(',') || '—'} of ${sources.length}; tools ${reads.map((r) => `${r.tool}${r.materialKey === null ? '' : `(${r.materialKey})`}:${r.outcome}`).join(' ')}; model ${modelOf(a.tutorMessageId)}; end ${Date.now() - a.askedAt} ms`);
+    logEnd('two materials', end);
+    expect(end).toMatchObject({ kind: 'done', status: 'complete' });
+    expect(sources.some((s) => s.key === 'A' && s.pageIndex !== null)).toBe(true);
+    expect(sources.some((s) => s.key === 'B' && s.startMs !== null)).toBe(true);
+    expect(lockdowns).toEqual([]);
+  }, 300_000);
+
+  it('a region of a page goes to the agent as an image block with the question, and the answer completes', async (ctx) => {
+    if (!loggedIn) ctx.skip();
+    if (!fs.existsSync(FRAME_JPG)) {
+      console.log(`[live] skipped: ${FRAME_JPG} is missing (pnpm fixtures makes it)`);
+      ctx.skip();
+    }
+    const bytes = fs.readFileSync(FRAME_JPG);
+    const region: PassageInput = {
+      kind: 'region', itemId: paper.itemId, text: REGION_TEXT, image: { width: 1280, height: 720, data: bytes.toString('base64') },
+      anchor: { kind: 'pdf', revisionId: paper.revisionId, precision: 'region', pageIndex: 0, quads: [[0, 0, 1, 0, 0, 1, 1, 1]], coordinateSpace: 'pdf-user-space' },
+    };
+    const a = await ask(paper, '붙인 영역에는 무엇이 보이나요?', { passages: [region] });
+    const end = await ended(a.tutorMessageId);
+    const sent = repo.thread(a.conversationId).messages.find((m) => m.id === a.userMessageId)?.sent;
+    console.log(`[live] region: ${bytes.length} bytes sent, model ${modelOf(a.tutorMessageId)}, end ${Date.now() - a.askedAt} ms`);
+    logEnd('region', end);
+    expect(end).toMatchObject({ kind: 'done', status: 'complete' });
+    // The picture went: one region among the passages, and none told as not sent.
+    expect(sent?.passages?.regions).toBe(1);
+    expect(sent?.imagesUnsent).toBeUndefined();
     expect(lockdowns).toEqual([]);
   }, 300_000);
 

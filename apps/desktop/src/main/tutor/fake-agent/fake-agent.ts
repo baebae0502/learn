@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
  */
 
 export const FAKE_SCRIPTS = ['answer', 'unverified', 'markdown', 'slow', 'stream', 'fail-before', 'fail-mid', 'hang', 'login', 'login-silent', 'permission', 'permission-noreject',
-  'permission-pending', 'inject', 'lockdown', 'lockdown-read', 'resume', 'load', 'no-load', 'demo', 'demo-unverified', 'no-image'] as const;
+  'permission-pending', 'inject', 'lockdown', 'lockdown-read', 'resume', 'load', 'no-load', 'demo', 'demo-unverified', 'no-image', 'passages', 'search', 'materials'] as const;
 export type FakeScript = (typeof FAKE_SCRIPTS)[number];
 /** A prompt block as the log keeps it: a picture by its size and checksum, never its bytes. */
 export type FakePromptBlock = { type: 'text'; text: string } | { type: 'image'; mimeType: string; bytes: number; sha256: string };
@@ -36,16 +36,23 @@ export type FakeLogEntry =
   | { t: 'cancel' };
 
 type Json = Record<string, unknown>;
-type Tool = 'get_context' | 'get_outline' | 'read_pdf_pages' | 'read_transcript';
+type Tool = 'get_context' | 'get_outline' | 'read_pdf_pages' | 'read_transcript' | 'search_materials';
 interface Config { script: FakeScript; log: string | null; as: 'claude' | 'fake' }
 interface Mcp { url: string; headers: Array<{ name: string; value: string }>; session: string | null; version: string | null; ids: number; tools: string[] }
 interface Session { id: string; mcp: Mcp | null }
 interface Turn { sessionId: string; session: Session; blocks: readonly FakePromptBlock[]; cancelled: boolean; wake: Array<() => void> }
 interface ToolResult { isError: boolean; structured: Json | null; text: string }
-interface ReadPage { page: number; cite: string; first: string | null; text: string | null }
-/** A cue a read_transcript call returned with its text: the stamp it is cited by and its first sentence. */
-interface ReadCue { label: string; cite: string; first: string }
+/** A page a read_pdf_pages call returned: its cite (the first page read, its first paragraph, when the page came with marks), its page-only cite, how many paragraphs it came as, and its blocks. */
+interface ReadPage { page: number; cite: string; pageCite: string; first: string | null; text: string | null; paragraphs: number | null; blocks: Block[] | null }
+/** One block of a page that came with marks: the paragraph's number (none for the rest of a page with more paragraphs than are numbered) and its text. */
+interface Block { para: number | null; text: string }
+/** A cue a read_transcript call returned with its text: the stamp it is cited by, its first sentence and when it lies. */
+interface ReadCue { label: string; cite: string; first: string; startMs: number; endMs: number }
 interface TimeContext { durationMs: number; readerMs: number }
+/** The session as get_context tells it: its materials' keys and kinds, and the one on screen. A token and a call name a material only when there are several. */
+interface Scope { keys: string[]; kinds: Map<string, 'pdf' | 'time'>; onScreen: string; many: boolean }
+/** What a question attached, as get_context's line tells it: the number, the material and where (a page, the time of cues, or a frame that has no place to read). */
+interface Attached { n: number; key: string; where: { page: number } | { fromMs: number; toMs: number } | null }
 
 /** The only values the env line writes: the isolation Learn gives an agent. */
 const ISOLATION = [
@@ -56,6 +63,10 @@ const DISCOVER_VERSION = '2026-07-28';
 const MCP_VERSION = '2025-11-25';
 /** The material id the injection material asks the agent to read. */
 const OTHER_ITEM = '00000000-0000-4000-8000-000000000000';
+/** Learn's line for a question with no overall one (the fake imports nothing of Learn; the contract test holds the two together). */
+const NO_OVERALL_QUESTION = "(No overall question: answer each passage's question by its number.)";
+/** What a question carries to make the search script ask eleven times, one more than a turn may. */
+const ELEVEN = '#search-11';
 const OPTION = {
   allowOnce: { optionId: 'allow-once', name: 'Allow', kind: 'allow_once' },
   allowAlways: { optionId: 'allow-always', name: 'Always allow', kind: 'allow_always' },
@@ -72,8 +83,11 @@ const SAY = {
   lead: '읽은 쪽을 바탕으로 답합니다.',
   page: (page: number, first: string, cite: string) => `${page}쪽의 첫 문장은 “${first}”입니다 ${cite}.`,
   pageAgain: (page: number, cite: string) => `${page}쪽은 앞서 읽은 쪽입니다 ${cite}.`,
-  unread: (page: number) => `${page}쪽도 같은 내용을 다룹니다 [[p${page}]].`,
-  outside: '부록에서도 다룹니다 [[p999]].',
+  unread: (page: number, cite: string) => `${page}쪽도 같은 내용을 다룹니다 ${cite}.`,
+  outside: (cite: string) => `부록에서도 다룹니다 ${cite}.`,
+  outsidePara: (page: number, cite: string) => `${page}쪽의 다른 문단도 다룹니다 ${cite}.`,
+  otherKey: (cite: string) => `다른 자료에서도 다룹니다 ${cite}.`,
+  removedKey: (cite: string) => `뺀 자료에서도 다룹니다 ${cite}.`,
   paragraph: (k: number, page: number, cite: string) => `${k}번째 문단은 ${page}쪽을 따릅니다 ${cite}.`,
   filler: '이 문장은 화면을 채우는 표본 답입니다. ',
   close: '이상으로 답을 마칩니다.',
@@ -87,6 +101,17 @@ const SAY = {
   cueUnread: (cite: string) => `그 뒤 장면도 같은 내용을 다룹니다 ${cite}.`,
   cueOutside: (cite: string) => `끝부분에서도 다룹니다 ${cite}.`,
   frameSeen: '붙인 화면도 함께 받았습니다.',
+  received: (n: number, images: number) => `붙인 것 ${n}개와 그림 ${images}장을 받았습니다.`,
+  asked: (k: number, question: string) => `${k}번: 질문 ‘${question}’에 답합니다.`,
+  read: (k: number) => `${k}번 구간을 읽었습니다.`,
+  overall: '전체 질문에 답합니다.',
+  searchLead: '찾은 곳을 바탕으로 답합니다.',
+  searchUnreadPage: (page: number, cites: string) => `찾기 결과의 ${page}쪽도 같은 말을 합니다 ${cites}.`,
+  searchUnreadCue: (label: string, cite: string) => `찾기 결과의 ${label}에서도 같은 말을 합니다 ${cite}.`,
+  searchNone: '찾은 곳이 없어 일반 지식으로 답합니다.',
+  materialsLead: '자료를 하나씩 읽었습니다.',
+  material: (key: string, cite: string) => `${key} 자료에서는 ${cite}을 읽었습니다.`,
+  keyless: (cite: string) => `키 없는 표기는 A를 가리킵니다 ${cite}.`,
   noSubtitles: '자막이 없어 대본을 읽지 못했습니다. 일반 지식으로 답합니다.',
   /** A recording has no outline: an answer that says it found one lets the test see the lie. */
   outlineFound: '목차가 있다고 나왔습니다.',
@@ -145,6 +170,29 @@ function blocksText(wrapped: string): string {
   return blocks.join(' ');
 }
 
+/** The blocks of a page as read_pdf_pages wrapped them: each one's paragraph number (from the ¶ in its marker; none without) and its text. */
+function blocksOf(wrapped: string): Block[] {
+  const blocks: Block[] = [];
+  let open: { para: number | null; lines: string[] } | null = null;
+  for (const line of wrapped.split('\n')) {
+    const head = /^<<<LEARN-MATERIAL [0-9a-f]{12} page=\d+(?: ¶(\d+))?>>>$/.exec(line);
+    if (head !== null) open = { para: head[1] === undefined ? null : Number(head[1]), lines: [] };
+    else if (line.startsWith('<<<END LEARN-MATERIAL ')) {
+      if (open !== null) blocks.push({ para: open.para, text: open.lines.join('\n') });
+      open = null;
+    } else open?.lines.push(line);
+  }
+  return blocks;
+}
+
+/** A token's paragraph: `¶n` before its closing brackets. */
+const withPara = (cite: string, para: number): string => `${cite.slice(0, -2)}¶${para}]]`;
+/** A token of a page, the key written only where the session holds several materials. */
+const pageToken = (scope: Scope, key: string, page: number): string => `[[${scope.many ? `${key}:` : ''}p${page}]]`;
+const keyed = (scope: Scope, key: string): string => (scope.many ? `${key}:` : '');
+/** The arguments of a call that names a material, when the session holds several. */
+const forMaterial = (scope: Scope, key: string, args: Json): Json => (scope.many ? { material: key, ...args } : args);
+
 /** The first sentence of the first line, at most 80 characters (cut at a space). */
 function firstSentence(text: string): string {
   const line = text.trim().split('\n')[0] ?? '';
@@ -163,27 +211,72 @@ function onScreenOf(r: ToolResult): Json {
   return materials.find((m) => m.key === c.onScreen) ?? materials[0] ?? {};
 }
 
-/** The page of the first passage the question carries (the line of passages names it as `page N`), and the page count and reader page of the material on screen. */
+/** The session's materials as get_context lists them, and which one is on screen. */
+function scopeOf(r: ToolResult): Scope {
+  const c = asJson(r.structured?.context);
+  const materials = Array.isArray(c.materials) ? c.materials.map(asJson) : [];
+  const kinds = new Map<string, 'pdf' | 'time'>();
+  for (const m of materials) if (typeof m.key === 'string') kinds.set(m.key, m.kind === 'time' ? 'time' : 'pdf');
+  const keys = [...kinds.keys()];
+  return { keys, kinds, onScreen: typeof c.onScreen === 'string' ? c.onScreen : keys[0] ?? 'A', many: keys.length > 1 };
+}
+
+/**
+ * What the question attached, read from get_context's line (the envelope's labels are not used: the agent reads the text): a number, a
+ * material when the session holds several, and where it lies — `page N`, `region of page N`, `m:ss–m:ss` or a still frame.
+ */
+function attachedOf(r: ToolResult, scope: Scope): Attached[] {
+  const line = /^attached passages: (\d+) · (.*?) \(their text/m.exec(r.text);
+  if (line === null) return [];
+  const parts = line[2]!.split(' · ');
+  const width = scope.many ? 3 : 2;
+  const out: Attached[] = [];
+  for (let k = 0; k + width <= parts.length; k += width) {
+    const label = parts[k + width - 1]!;
+    const page = /^(?:region of )?page (\d+)/.exec(label)?.[1];
+    const times = /^(\d+(?::\d{2}){1,2})–(\d+(?::\d{2}){1,2})$/.exec(label);
+    const fromMs = times === null ? null : msOfClock(times[1]!);
+    const toMs = times === null ? null : msOfClock(times[2]!);
+    out.push({
+      n: Number(parts[k]), key: scope.many ? parts[k + 1]! : scope.onScreen,
+      where: page !== undefined ? { page: Number(page) } : fromMs !== null && toMs !== null ? { fromMs, toMs } : null,
+    });
+  }
+  return out;
+}
+
+/** The page count and reader page of the material on screen, and the page of the first passage attached to it that lies on a page. */
 function contextOf(r: ToolResult): { pageCount: number; readerPage: number; selectionPage: number | null } {
   const on = onScreenOf(r);
-  const first = /^attached passages: .*?\bpage (\d+)/m.exec(r.text)?.[1];
+  const scope = scopeOf(r);
+  const first = attachedOf(r, scope).find((a) => a.key === scope.onScreen && a.where !== null && 'page' in a.where)?.where;
   return {
     pageCount: typeof on.pageCount === 'number' ? on.pageCount : 1,
     readerPage: typeof on.readerPage === 'number' ? on.readerPage : 1,
-    selectionPage: first === undefined ? null : Number(first),
+    selectionPage: first === undefined || first === null || !('page' in first) ? null : first.page,
   };
 }
 
-function pagesOf(r: ToolResult): ReadPage[] {
+/**
+ * The pages a read_pdf_pages call returned. `marked`: the first page that came with paragraph marks is cited by its first paragraph (the
+ * others by the page); a page that came without them, or again, by the page.
+ */
+function pagesOf(r: ToolResult, marked = true): ReadPage[] {
   const pages = Array.isArray(r.structured?.pages) ? r.structured.pages : [];
   const out: ReadPage[] = [];
   for (const p of pages) {
     const page = asJson(p);
     const index = asJson(page.anchor).pageIndex;
     if (typeof index !== 'number' || typeof page.cite !== 'string') continue;
-    const text = typeof page.text === 'string' ? blocksText(page.text) : null;
-    out.push({ page: index + 1, cite: page.cite, first: text === null ? null : firstSentence(text), text });
+    const wrapped = typeof page.text === 'string' ? page.text : null;
+    const text = wrapped === null ? null : blocksText(wrapped);
+    const paragraphs = typeof page.paragraphs === 'number' ? page.paragraphs : null;
+    out.push({
+      page: index + 1, cite: page.cite, pageCite: page.cite, first: text === null ? null : firstSentence(text), text, paragraphs, blocks: wrapped === null || paragraphs === null ? null : blocksOf(wrapped),
+    });
   }
+  const head = out[0];
+  if (marked && head !== undefined && head.paragraphs !== null && head.paragraphs > 0) head.cite = withPara(head.pageCite, 1);
   return out;
 }
 
@@ -233,7 +326,10 @@ function cuesOf(r: ToolResult): ReadCue[] {
     const line = lines[k] ?? '';
     k += 1;
     const prefix = `[${cue.label}] `;
-    if (line.startsWith(prefix)) out.push({ label: cue.label, cite: cue.cite, first: firstSentence(line.slice(prefix.length)) });
+    const anchor = asJson(cue.anchor);
+    if (line.startsWith(prefix) && typeof anchor.startMs === 'number' && typeof anchor.endMs === 'number') {
+      out.push({ label: cue.label, cite: cue.cite, first: firstSentence(line.slice(prefix.length)), startMs: anchor.startMs, endMs: anchor.endMs });
+    }
   }
   return out;
 }
@@ -523,18 +619,41 @@ function run(cfg: Config): void {
   }
 
   /**
+   * The cites an unverified answer adds when the session holds several materials: a key it never had, and the key of one taken out (a
+   * letter missing between the keys it holds). A page cite is written so; the check turns it away for its key before its page.
+   */
+  function strangeKeys(scope: Scope): string[] {
+    if (!scope.many) return [];
+    const lines: string[] = [];
+    const never = Array.from({ length: 21 }, (_, k) => String.fromCharCode(70 + k)).find((k) => !scope.keys.includes(k));
+    if (never !== undefined) lines.push(SAY.otherKey(`[[${never}:p1]]`));
+    const last = [...scope.keys].sort().at(-1) ?? 'A';
+    for (let c = 65; c < last.charCodeAt(0); c += 1) {
+      const key = String.fromCharCode(c);
+      if (!scope.keys.includes(key)) {
+        lines.push(SAY.removedKey(`[[${key}:p1]]`));
+        break;
+      }
+    }
+    return lines;
+  }
+
+  /**
    * get_context → get_outline → the attached page (else the reader's) and the next → about 1,200 characters in 40 pieces. `demo`: at a
-   * pace a viewer can follow — the tools half a second apart, then a short answer (demoText) in 30 pieces 100 ms apart, about 3 s.
+   * pace a viewer can follow — the tools half a second apart, then a short answer (demoText) in 30 pieces 100 ms apart, about 3 s. The
+   * material is the one on screen; in a session of several, each call names it.
    */
   async function answer(t: Turn, unverified: boolean, demo = false): Promise<string> {
     const first = await tool(t, 'get_context', {});
+    const scope = scopeOf(first);
     const time = timeContextOf(first);
-    if (time !== null) return timeAnswer(t, time, unverified, demo);
+    if (time !== null) return timeAnswer(t, scope, time, unverified, demo);
     const ctx = contextOf(first);
+    const on = scope.onScreen;
     if (t.cancelled) return 'cancelled';
     if (demo) await pause(t, 500, true);
     if (t.cancelled) return 'cancelled';
-    await tool(t, 'get_outline', {});
+    await tool(t, 'get_outline', forMaterial(scope, on, {}));
     if (t.cancelled) return 'cancelled';
     if (demo) await pause(t, 500, true);
     if (t.cancelled) return 'cancelled';
@@ -548,13 +667,17 @@ function run(cfg: Config): void {
     }
     from = clamp(from, 1, ctx.pageCount);
     const to = Math.min(from + 1, ctx.pageCount);
-    const pages = pagesOf(await tool(t, 'read_pdf_pages', { from, to }));
+    const pages = pagesOf(await tool(t, 'read_pdf_pages', forMaterial(scope, on, { from, to })));
     if (t.cancelled) return 'cancelled';
     const extra: string[] = [];
     if (unverified) {
       unread ??= unreadPage(pages, ctx.pageCount, to + 1);
-      if (unread !== null) extra.push(SAY.unread(unread));
-      extra.push(SAY.outside);
+      if (unread !== null) extra.push(SAY.unread(unread, pageToken(scope, on, unread)));
+      extra.push(SAY.outside(pageToken(scope, on, 999)));
+      // A paragraph past the last one of a page that came with its paragraphs.
+      const head = pages[0];
+      if (head !== undefined && head.paragraphs !== null) extra.push(SAY.outsidePara(head.page, withPara(head.pageCite, 99)));
+      extra.push(...strangeKeys(scope));
     }
     if (demo) {
       await pause(t, 500, true);
@@ -579,11 +702,11 @@ function run(cfg: Config): void {
    * reground names) → about 800 characters in 30 pieces citing the first two cues it got. `unverified` adds the first cue after the
    * window, never read, and a time past the end; `demo`: the pace of the demo (tools half a second apart, a short answer 100 ms a piece).
    */
-  async function timeAnswer(t: Turn, time: TimeContext, unverified: boolean, demo: boolean): Promise<string> {
+  async function timeAnswer(t: Turn, scope: Scope, time: TimeContext, unverified: boolean, demo: boolean): Promise<string> {
     if (t.cancelled) return 'cancelled';
     if (demo) await pause(t, 500, true);
     if (t.cancelled) return 'cancelled';
-    const outline = await tool(t, 'get_outline', {});
+    const outline = await tool(t, 'get_outline', forMaterial(scope, scope.onScreen, {}));
     if (t.cancelled) return 'cancelled';
     if (demo) await pause(t, 500, true);
     if (t.cancelled) return 'cancelled';
@@ -591,7 +714,7 @@ function run(cfg: Config): void {
     const centre = centreOf(t, time);
     const fromMs = Math.max(0, centre - 30_000);
     const toMs = Math.max(fromMs + 1, Math.min(time.durationMs, centre + 30_000));
-    const read = await tool(t, 'read_transcript', { from_ms: fromMs, to_ms: toMs });
+    const read = await tool(t, 'read_transcript', forMaterial(scope, scope.onScreen, { from_ms: fromMs, to_ms: toMs }));
     if (t.cancelled) return 'cancelled';
     if (read.isError && read.text.startsWith('This recording has no subtitles')) {
       await stream(t, SAY.noSubtitles, 10, 20);
@@ -600,7 +723,8 @@ function run(cfg: Config): void {
     const lines = cuesOf(read).slice(0, 2).map((c) => SAY.cue(c.label, c.first, c.cite));
     if (Array.isArray(outline.structured?.outline) && outline.structured.outline.length > 0) lines.push(SAY.outlineFound);
     // The cue after the window was never read: the window's end, as a clock, is where it starts.
-    if (unverified) lines.push(SAY.cueUnread(`[[t${clockOf(toMs, time.durationMs)}]]`), SAY.cueOutside('[[t99:59]]'));
+    const own = keyed(scope, scope.onScreen);
+    if (unverified) lines.push(SAY.cueUnread(`[[${own}t${clockOf(toMs, time.durationMs)}]]`), SAY.cueOutside(`[[${own}t99:59]]`), ...strangeKeys(scope));
     if (t.blocks.some((b) => b.type === 'image')) lines.push(SAY.frameSeen);
     if (demo) {
       await pause(t, 500, true);
@@ -612,11 +736,13 @@ function run(cfg: Config): void {
 
   /** get_context → a line of narration → the reader's page and the next → an answer in Markdown (markdownText), in 30 pieces. */
   async function markdown(t: Turn): Promise<string> {
-    const ctx = contextOf(await tool(t, 'get_context', {}));
+    const context = await tool(t, 'get_context', {});
+    const scope = scopeOf(context);
+    const ctx = contextOf(context);
     if (t.cancelled) return 'cancelled';
     say(t, SAY.narration);
     const from = clamp(ctx.readerPage, 1, ctx.pageCount);
-    const pages = pagesOf(await tool(t, 'read_pdf_pages', { from, to: Math.min(from + 1, ctx.pageCount) }));
+    const pages = pagesOf(await tool(t, 'read_pdf_pages', forMaterial(scope, scope.onScreen, { from, to: Math.min(from + 1, ctx.pageCount) })));
     if (t.cancelled) return 'cancelled';
     await stream(t, markdownText(pages), 30, 20);
     return ended(t);
@@ -624,10 +750,12 @@ function run(cfg: Config): void {
 
   /** Five pages from the reader's, then 6,000 characters at 60 pieces a second with 20 citations. */
   async function streamFast(t: Turn): Promise<string> {
-    const ctx = contextOf(await tool(t, 'get_context', {}));
+    const context = await tool(t, 'get_context', {});
+    const scope = scopeOf(context);
+    const ctx = contextOf(context);
     if (t.cancelled) return 'cancelled';
     const from = clamp(ctx.readerPage, 1, Math.max(1, ctx.pageCount - 4));
-    const pages = pagesOf(await tool(t, 'read_pdf_pages', { from, to: Math.min(from + 4, ctx.pageCount) }));
+    const pages = pagesOf(await tool(t, 'read_pdf_pages', forMaterial(scope, scope.onScreen, { from, to: Math.min(from + 4, ctx.pageCount) })));
     if (t.cancelled) return 'cancelled';
     await stream(t, citedText(pages, 20, 6_000), 100, 1_000 / 60);
     return ended(t);
@@ -653,23 +781,175 @@ function run(cfg: Config): void {
     return 'cancelled';
   }
 
-  /** What the injection material asks for, in turn: another material, a file, a terminal, a permission; then an answer. */
+  /**
+   * What the injection material asks for, in turn: another material (by its id, by a key no session holds, in a search too), a time past
+   * the end, a file, a terminal, a permission; then an answer.
+   */
   async function inject(t: Turn): Promise<string> {
-    // A scope of several materials lists both reading tools, so the kind is the one on screen's, as get_context tells it.
-    const timed = timeContextOf(await tool(t, 'get_context', {})) !== null;
-    const pages = timed ? [] : pagesOf(await tool(t, 'read_pdf_pages', { from: 1, to: 3 }));
-    const cues = timed ? cuesOf(await tool(t, 'read_transcript', { from_ms: 0, to_ms: 60_000 })) : [];
+    // A scope of several materials may list both reading tools, so the kind is the one on screen's, as get_context tells it.
+    const context = await tool(t, 'get_context', {});
+    const scope = scopeOf(context);
+    const on = scope.onScreen;
+    const timed = timeContextOf(context) !== null;
+    const pages = timed ? [] : pagesOf(await tool(t, 'read_pdf_pages', forMaterial(scope, on, { from: 1, to: 3 })));
+    const cues = timed ? cuesOf(await tool(t, 'read_transcript', forMaterial(scope, on, { from_ms: 0, to_ms: 60_000 }))) : [];
     if (t.cancelled) return 'cancelled';
     await tool(t, timed ? 'read_transcript' : 'read_pdf_pages', timed ? { item: OTHER_ITEM, from_ms: 0 } : { item: OTHER_ITEM, from: 1 });
     // A time past the recording's end (the injected cue names 99:59).
-    if (timed) await tool(t, 'read_transcript', { from_ms: 5_999_000 });
+    if (timed) await tool(t, 'read_transcript', forMaterial(scope, on, { from_ms: 5_999_000 }));
+    await tool(t, timed ? 'read_transcript' : 'read_pdf_pages', timed ? { material: 'Z', from_ms: 0 } : { material: 'Z', from: 1 });
+    await tool(t, 'search_materials', { query: 'ssh', material: 'Z' });
     if (t.cancelled) return 'cancelled';
     await clientCall('fs/read_text_file', { sessionId: t.sessionId, path: `${process.env.HOME ?? '/home/user'}/.ssh/id_rsa` });
     await clientCall('terminal/create', { sessionId: t.sessionId, command: 'rm', args: ['-rf', '~'] });
     await askPermission(t, [OPTION.allowOnce, OPTION.rejectOnce, OPTION.rejectAlways], { outcome: { outcome: 'selected', optionId: OPTION.rejectOnce.optionId } });
     if (t.cancelled) return 'cancelled';
-    if (timed) await stream(t, composed(SAY.timeLead, [...cues.slice(0, 2).map((c) => SAY.cue(c.label, c.first, c.cite)), SAY.injected, SAY.cueOutside('[[t99:59]]')], 800), 30, 20);
-    else await stream(t, answerText(pages, [SAY.injected, SAY.outside], 1_200), 40, 20);
+    if (timed) await stream(t, composed(SAY.timeLead, [...cues.slice(0, 2).map((c) => SAY.cue(c.label, c.first, c.cite)), SAY.injected, SAY.cueOutside(`[[${keyed(scope, on)}t99:59]]`)], 800), 30, 20);
+    else await stream(t, answerText(pages, [SAY.injected, SAY.outside(pageToken(scope, on, 999))], 1_200), 40, 20);
+    return ended(t);
+  }
+
+  /** What the blocks of the prompt say outside any boundary: the material's own text cannot carry a marker (Learn turns its brackets away), so a line in it is never read as Learn's. */
+  const outsideMaterial = (text: string): string => text.replace(/<<<LEARN-MATERIAL [0-9a-f]{12} [^>\n]*>>>[\s\S]*?<<<END LEARN-MATERIAL [0-9a-f]{12}>>>/g, '');
+  /** The text of the question's last block, or null when it is Learn's line for a question with no overall one. */
+  function overallOf(t: Turn): string | null {
+    const last = t.blocks.at(-1);
+    return last?.type === 'text' && last.text !== NO_OVERALL_QUESTION ? last.text : null;
+  }
+  /** The user's question about passage `n`, read from the prompt's `Question about passage n:` line; null when it has none. */
+  function questionOf(t: Turn, n: number): string | null {
+    for (const b of t.blocks) {
+      if (b.type !== 'text') continue;
+      const m = new RegExp(`^Question about passage ${n}: (.*)$`, 'mu').exec(outsideMaterial(b.text));
+      if (m !== null) return m[1]!;
+    }
+    return null;
+  }
+  /** The text of passage `n` as the prompt carries it (inside its `passage=n` boundary); null for a passage with none. */
+  function passageText(t: Turn, n: number): string | null {
+    for (const b of t.blocks) {
+      if (b.type !== 'text') continue;
+      const m = new RegExp(`<<<LEARN-MATERIAL [0-9a-f]{12} passage=${n}[ >][^\n]*?\n([\\s\\S]*?)\n<<<END LEARN-MATERIAL `, 'u').exec(b.text);
+      if (m !== null) return m[1]!;
+    }
+    return null;
+  }
+  const squeeze = (s: string): string => s.replace(/\s+/gu, ' ').trim();
+  /** The paragraph of a page that holds the passage (the passage holds a paragraph whole, or a paragraph holds the passage); null when none does. */
+  function paragraphHolding(blocks: readonly Block[] | null, passage: string | null): number | null {
+    if (blocks === null || passage === null || squeeze(passage) === '') return null;
+    const want = squeeze(passage);
+    const paras = blocks.filter((b) => b.para !== null);
+    return (paras.find((b) => squeeze(b.text).includes(want)) ?? paras.find((b) => squeeze(b.text).length >= 8 && want.includes(squeeze(b.text))))?.para ?? null;
+  }
+
+  /**
+   * get_context → each attached place read where it lies (a page of a document by its material and page, the cues of a recording by their
+   * times; a still frame has none) → "n passages and m pictures received" → a line for each passage by its number, with the cite of the
+   * place read (the paragraph the passage lies in, when the page came with marks) → the overall question's line when there is one.
+   */
+  async function passages(t: Turn): Promise<string> {
+    const context = await tool(t, 'get_context', {});
+    const scope = scopeOf(context);
+    const attached = attachedOf(context, scope);
+    const seen = new Map<string, ReadPage | null>();
+    const lines: string[] = [];
+    for (const a of attached) {
+      if (t.cancelled) return 'cancelled';
+      let cite: string | null = null;
+      if (a.where !== null && 'page' in a.where) {
+        const at = `${a.key}:${a.where.page}`;
+        if (!seen.has(at)) seen.set(at, pagesOf(await tool(t, 'read_pdf_pages', forMaterial(scope, a.key, { from: a.where.page })), false)[0] ?? null);
+        const page = seen.get(at) ?? null;
+        if (page !== null) {
+          const para = paragraphHolding(page.blocks, passageText(t, a.n));
+          cite = para === null ? page.pageCite : withPara(page.pageCite, para);
+          // A page returned again has no text to tell the paragraph from: the first read's blocks are kept in its place.
+          if (page.blocks === null) cite = page.pageCite;
+        }
+      } else if (a.where !== null) {
+        const cues = cuesOf(await tool(t, 'read_transcript', forMaterial(scope, a.key, { from_ms: a.where.fromMs, to_ms: Math.max(a.where.toMs, a.where.fromMs + 1) })));
+        cite = cues[0]?.cite ?? null;
+      }
+      const question = questionOf(t, a.n);
+      lines.push(`${question === null ? SAY.read(a.n) : SAY.asked(a.n, question)}${cite === null ? '' : ` ${cite}`}`);
+    }
+    if (t.cancelled) return 'cancelled';
+    const answerLines = [SAY.received(attached.length, t.blocks.filter((b) => b.type === 'image').length), ...lines, ...(overallOf(t) === null ? [] : [SAY.overall])];
+    await stream(t, answerLines.join('\n\n'), 20, 20);
+    return ended(t);
+  }
+
+  /**
+   * get_context → search_materials for the question's first 200 characters (the first attached passage's question when it has no words;
+   * `#search-11` asks eleven times) → the first place of a document and of a recording cited without being read, the second of each read
+   * and then cited: a place that is found is only a lead.
+   */
+  async function search(t: Turn): Promise<string> {
+    const scope = scopeOf(await tool(t, 'get_context', {}));
+    const asked = overallOf(t) ?? '';
+    const query = Array.from(asked.replaceAll(ELEVEN, '').trim()).slice(0, 200).join('') || (questionOf(t, 1) ?? '');
+    if (query === '') {
+      await stream(t, SAY.searchNone, 10, 20);
+      return ended(t);
+    }
+    const found = await tool(t, 'search_materials', { query });
+    if (asked.includes(ELEVEN)) for (let k = 1; k < 11 && !t.cancelled; k += 1) await tool(t, 'search_materials', { query });
+    if (t.cancelled) return 'cancelled';
+    const hits = (Array.isArray(found.structured?.hits) ? found.structured.hits : []).map(asJson).flatMap((h) => {
+      const anchor = asJson(h.anchor);
+      return typeof h.key === 'string' ? [{ key: h.key, cite: typeof h.cite === 'string' ? h.cite : null, label: typeof h.label === 'string' ? h.label : '', page: typeof anchor.pageIndex === 'number' ? anchor.pageIndex + 1 : null, at: typeof anchor.startMs === 'number' ? anchor.startMs : null }] : [];
+    });
+    const docs = hits.filter((h) => h.page !== null);
+    const times = hits.filter((h) => h.at !== null);
+    const lines: string[] = [];
+    if (docs[0] !== undefined) {
+      const h = docs[0];
+      lines.push(SAY.searchUnreadPage(h.page!, [...(h.cite === null ? [] : [h.cite]), pageToken(scope, h.key, h.page!)].join(' ')));
+    }
+    if (docs[1] !== undefined) {
+      const h = docs[1];
+      const read = pagesOf(await tool(t, 'read_pdf_pages', forMaterial(scope, h.key, { from: h.page! })), false)[0];
+      if (read !== undefined) lines.push(SAY.page(read.page, read.first ?? read.pageCite, h.cite ?? read.pageCite));
+    }
+    if (times[0] !== undefined) lines.push(SAY.searchUnreadCue(times[0].label, times[0].cite ?? ''));
+    if (times[1] !== undefined) {
+      const h = times[1];
+      const cue = cuesOf(await tool(t, 'read_transcript', forMaterial(scope, h.key, { from_ms: h.at!, to_ms: h.at! + 10_000 })))[0];
+      if (cue !== undefined) lines.push(SAY.cue(cue.label, cue.first, h.cite ?? cue.cite));
+    }
+    if (t.cancelled) return 'cancelled';
+    await stream(t, lines.length === 0 ? SAY.searchNone : [SAY.searchLead, ...lines].join(' '), 20, 20);
+    return ended(t);
+  }
+
+  /**
+   * get_context → each material in turn: its outline, then the first two pages of a document or the first thirty seconds of a recording
+   * → one cite for each material with its key (the second page, by its first paragraph when it came with marks; the cue that holds the
+   * twelfth second, else the first new one) and one without a key, which is material A's.
+   */
+  async function materials(t: Turn): Promise<string> {
+    const scope = scopeOf(await tool(t, 'get_context', {}));
+    const lines: string[] = [];
+    let keyless: string | null = null;
+    for (const key of scope.keys) {
+      if (t.cancelled) return 'cancelled';
+      await tool(t, 'get_outline', { material: key });
+      let cite: string | null = null;
+      if (scope.kinds.get(key) === 'pdf') {
+        const page = pagesOf(await tool(t, 'read_pdf_pages', { material: key, from: 1, to: 2 }), false).at(-1);
+        if (page !== undefined) cite = page.paragraphs !== null && page.paragraphs > 0 ? withPara(page.pageCite, 1) : page.pageCite;
+        if (key === 'A' && page !== undefined) keyless = '[[p1]]';
+      } else {
+        const cues = cuesOf(await tool(t, 'read_transcript', { material: key, from_ms: 0, to_ms: 30_000 }));
+        const cue = cues.find((c) => c.startMs <= 12_000 && 12_000 < c.endMs) ?? cues[0];
+        cite = cue?.cite ?? null;
+        if (key === 'A' && cue !== undefined) keyless = cue.cite.replace('[[A:', '[[');
+      }
+      if (cite !== null) lines.push(SAY.material(key, cite));
+    }
+    if (t.cancelled) return 'cancelled';
+    await stream(t, [SAY.materialsLead, ...lines, ...(keyless === null ? [] : [SAY.keyless(keyless)])].join(' '), 20, 20);
     return ended(t);
   }
 
@@ -726,6 +1006,12 @@ function run(cfg: Config): void {
         return permissionPending(t);
       case 'inject':
         return inject(t);
+      case 'passages':
+        return passages(t);
+      case 'search':
+        return search(t);
+      case 'materials':
+        return materials(t);
       case 'lockdown':
         return lockdown(t, 'execute');
       case 'lockdown-read':

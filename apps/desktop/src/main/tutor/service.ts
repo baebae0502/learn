@@ -680,7 +680,7 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
       const onScreen = onScreenFor(rows, mats, i.itemId, i.reader);
       if (onScreen === null) throw invalid();
       const on = mats.find((m) => m.key === onScreen)!;
-      // The answer's stored sources decide, as its bubble judges it: the reader's numbers are the screen's, the rest are what main holds.
+      // The answer's stored sources decide, as its bubble judges it; what is held here only tells the clocks of the instruction their lengths (the reader's for the recording on screen, main's for the rest).
       const inScope = scopeMaterialsOf(factsDeps(), rows, { key: onScreen, snapshot: i.reader });
       const held = { materials: new Map(inScope.map((m) => [m.key, scopeMaterialOf(m)] as const)) };
       const targets = regroundTargets({ unverified: judgeStored(c.id, doubted.text, last.sources) });

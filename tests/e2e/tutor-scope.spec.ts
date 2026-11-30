@@ -37,7 +37,7 @@ const CLAUDE_META = {
   claudeCode: {
     options: {
       tools: [], settingSources: [], strictMcpConfig: true,
-      allowedTools: ['mcp__learn__get_context', 'mcp__learn__get_outline', 'mcp__learn__read_pdf_pages', 'mcp__learn__read_transcript'],
+      allowedTools: ['mcp__learn__get_context', 'mcp__learn__get_outline', 'mcp__learn__read_pdf_pages', 'mcp__learn__read_transcript', 'mcp__learn__search_materials'],
       allowDangerouslySkipPermissions: false, promptSuggestions: false,
     },
   },

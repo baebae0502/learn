@@ -577,7 +577,7 @@ audio('tone-5s-vorbis.ogg', 'libvorbis', 48000, 5, ['-f', 'ogg']);
 audio('tone-5s.flac', 'flac', 48000, 5, []);
 audio('tone-5s.aac', 'aac', 48000, 5, ['-b:a', '64k', '-f', 'adts']);
 audio('tone-5s-audio-only.mp4', 'aac', 48000, 5, ['-b:a', '64k', '-f', 'mp4', '-movflags', '+faststart']);
-for (const name of ['lecture-60s.ko.srt', 'lecture-60s.en.vtt', 'broken.srt', 'notes.ko.srt', 'cp949.srt', 'injection.srt']) {
+for (const name of ['lecture-60s.ko.srt', 'lecture-60s.en.vtt', 'broken.srt', 'notes.ko.srt', 'cp949.srt', 'injection.srt', 'search.ko.srt']) {
   if (need(name)) fs.copyFileSync(path.join(here, 'static', 'subtitles', name), path.join(out, name));
 }
 const koSrt = () => fs.readFileSync(path.join(here, 'static', 'subtitles', 'lecture-60s.ko.srt'));

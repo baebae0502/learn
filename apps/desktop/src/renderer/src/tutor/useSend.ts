@@ -99,7 +99,8 @@ function giveBack(scope: ReaderScope, turn: SentTurn, code: ErrorCode): void {
   // The session was never kept (its rows are gone), so the materials it was made with wait again, ahead of what was picked since.
   if (turn.from === null && turn.kind === 'question' && (turn.materials?.length ?? 0) > 0) {
     const now = scope.tutor.getState();
-    now.setPendingMaterials([...turn.materials!, ...now.pendingMaterials]);
+    // Only a tab still on a new empty session has a list for them; a shown session has none.
+    if (now.conversationId === null) now.setPendingMaterials([...turn.materials!, ...now.pendingMaterials]);
   }
   if (turn.kind === 'question') putBack(scope, turn.from, turn.passages);
   else letGoOfSentPictures(turn);

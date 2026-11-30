@@ -28,6 +28,12 @@ describe('the tab of a material taken out of a session (spec 5.3)', () => {
     expect([shown(HOME), shown(C)], 'the tabs of materials still in the session').toEqual([CONV, CONV]);
     expect(shown(B)).toBeNull();
   });
+  it('sends every tab whose material is removed to a new empty session, not only the first (the tabs share one scope per material, so two removed materials show it)', async () => {
+    reply = { ok: true, data: { materials: [mat('A', HOME, 'active'), mat('B', B, 'removed'), mat('C', C, 'removed')] } };
+    await leaveRemovedMaterialTabs(CONV);
+    expect([shown(B), shown(C)]).toEqual([null, null]);
+    expect(shown(HOME), 'positive control: the home tab stays').toBe(CONV);
+  });
   it('leaves a tab that shows another session alone', async () => {
     readerScopes.get(B).tutor.getState().setConversation('another');
     reply = { ok: true, data: { materials: [mat('A', HOME, 'active'), mat('B', B, 'removed')] } };

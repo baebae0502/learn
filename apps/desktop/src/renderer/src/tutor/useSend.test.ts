@@ -709,6 +709,19 @@ describe('the materials a new session waits with go with its first question (spe
     expect(tab().conversationId).toBeNull();
     expect(tab().pendingMaterials).toEqual([B, C, 'd', 'e']);
   });
+  it('do not come back onto a session the tab was moved to meanwhile (the case before this one is the positive control)', async () => {
+    const ELSEWHERE = '8d8d8d8d-4a5b-4c6d-8e7f-9a0b1c2d3e4f';
+    tab().setPendingMaterials([B]);
+    const going = sendQuestion(scope, '첫 질문', 'fake');
+    await drain();
+    tab().setConversation(MADE.conversationId);
+    asks[0]!.settle(ok(MADE));
+    await going;
+    tab().setConversation(ELSEWHERE);
+    hearTurn({ conversationId: MADE.conversationId, messageId: MADE.tutorMessageId, kind: 'failed', phase: 'before', code: 'AGENT_EXITED' });
+    expect(tab().conversationId).toBe(ELSEWHERE);
+    expect(tab().pendingMaterials, 'a shown session has no pending materials').toEqual([]);
+  });
   it('come back when the failure beat tutor:ask\'s own answer', async () => {
     tab().setPendingMaterials([B]);
     tab().setDraft(draftKey(null, ITEM), '첫 질문');

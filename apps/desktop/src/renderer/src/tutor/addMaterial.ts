@@ -1,3 +1,4 @@
+import { TUTOR_LIMITS } from '@learn/domain';
 import { atInsertion } from './atTrigger';
 import { draftKey } from './tutorStore';
 import type { ReaderScope } from '../viewers/readerScope';
@@ -8,6 +9,7 @@ export interface ComposerInput {
   selectionEnd: number | null;
   readOnly: boolean;
   disabled: boolean;
+  maxLength?: number;
   focus(): void;
   setRangeText(text: string, start: number, end: number, mode: 'end'): void;
   dispatchEvent(e: Event): boolean;
@@ -34,12 +36,17 @@ export function addMaterial(scope: ReaderScope, input: ComposerInput | null, sho
     if (input.readOnly || input.disabled) return;
     const caret = input.selectionEnd ?? input.value.length;
     input.focus();
-    input.setRangeText(atInsertion(input.value, caret), caret, caret, 'end');
+    // setRangeText ignores maxLength, so a full field takes nothing rather than going over it.
+    const put = atInsertion(input.value, caret);
+    if (input.value.length + put.length > (input.maxLength !== undefined && input.maxLength > 0 ? input.maxLength : TUTOR_LIMITS.questionChars)) return;
+    input.setRangeText(put, caret, caret, 'end');
     input.dispatchEvent(new Event('input', { bubbles: true }));
   } else {
     const key = draftKey(tab.conversationId, scope.id);
     const text = tab.drafts[key] ?? '';
-    tab.setDraft(key, text + atInsertion(text, text.length));
+    const put = atInsertion(text, text.length);
+    if (text.length + put.length > TUTOR_LIMITS.questionChars) return;
+    tab.setDraft(key, text + put);
     tab.focusComposer();
   }
   tab.setPickerOpen(true);

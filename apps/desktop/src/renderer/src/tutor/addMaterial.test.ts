@@ -11,10 +11,10 @@ const scope = readerScopes.get(ITEM);
 const tab = () => scope.tutor.getState();
 
 /** A text area the way the page has it: setRangeText moves the caret to the end of what went in, and the input event is heard. */
-function textArea(value: string, caret: number, o: { readOnly?: boolean; disabled?: boolean } = {}) {
+function textArea(value: string, caret: number, o: { readOnly?: boolean; disabled?: boolean; maxLength?: number } = {}) {
   const heard = vi.fn();
   const el = {
-    value, selectionEnd: caret as number | null, readOnly: o.readOnly ?? false, disabled: o.disabled ?? false,
+    value, selectionEnd: caret as number | null, readOnly: o.readOnly ?? false, disabled: o.disabled ?? false, maxLength: o.maxLength ?? 8000,
     focus: vi.fn(),
     setRangeText(text: string, start: number, end: number) {
       el.value = el.value.slice(0, start) + text + el.value.slice(end);
@@ -67,5 +67,25 @@ describe('자료 더하기… (spec 5.1)', () => {
     expect(tab().drafts[key]).toBe('질문 @');
     expect(tab().composerFocus).toBe(focus + 1);
     expect(tab().pickerOpen).toBe(true);
+  });
+  it('puts nothing in where it would go over the text area\'s maxLength, and asks for no picker (positive control: room for the bare @ takes it)', () => {
+    const room = textArea(`${'가'.repeat(7998)} `, 7999);
+    addMaterial(scope, room.el, vi.fn());
+    expect(room.el.value).toBe(`${'가'.repeat(7998)} @`);
+    expect(room.el.value).toHaveLength(8000);
+    expect(tab().pickerOpen).toBe(true);
+    tab().setPickerOpen(false);
+    const full = textArea('가'.repeat(8000), 8000);
+    addMaterial(scope, full.el, vi.fn());
+    expect(full.el.value).toBe('가'.repeat(8000));
+    expect(full.heard).not.toHaveBeenCalled();
+    expect(tab().pickerOpen).toBe(false);
+  });
+  it('the draft fallback keeps the limit too', () => {
+    const key = draftKey(null, ITEM);
+    tab().setDraft(key, '가'.repeat(8000));
+    addMaterial(scope, null, vi.fn());
+    expect(tab().drafts[key]).toBe('가'.repeat(8000));
+    expect(tab().pickerOpen).toBe(false);
   });
 });

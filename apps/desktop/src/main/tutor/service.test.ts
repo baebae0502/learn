@@ -838,8 +838,14 @@ describe('the tutor service', () => {
   });
 
   describe('a reground (I1, M6, P-10)', () => {
-    it('only an answer with an unverified cite inside the document is asked again', async () => {
+    // The page count main holds is the reader's saved one: a reground judges by it, as the thread does.
+    const rig12 = () => {
       const r = rig();
+      new ReadingRepository(db).save({ itemId: r.seed.itemId, revisionId: r.seed.revisionId, locator: { kind: 'pdf', pageIndex: 2, pages: READER.pageCount }, progress: null });
+      return r;
+    };
+    it('only an answer with an unverified cite inside the document is asked again', async () => {
+      const r = rig12();
       const failed = r.answered('x [[p2]]', { status: 'failed' });
       const outside = r.answered('x [[p999]]');
       const clean = r.answered('x');
@@ -851,7 +857,7 @@ describe('the tutor service', () => {
     });
 
     it('only the conversation\'s last answer: the turn goes at the end, and asks about the answer right before it', async () => {
-      const r = rig();
+      const r = rig12();
       const older = r.answered('x [[p2]]');
       const last = r.answered('y [[p5]]', { conversationId: older.conversationId });
       expect(await code(r.service.reground({ messageId: older.tutorMessageId, itemId: r.seed.itemId, reader: READER }))).toBe('VALIDATION_FAILED');
@@ -863,7 +869,7 @@ describe('the tutor service', () => {
     });
 
     it('asks with the reground instruction as a visible user turn', async () => {
-      const r = rig();
+      const r = rig12();
       const t = r.answered('x [[p2]] y [[p5]] z [[p999]]');
       const g = await r.service.reground({ messageId: t.tutorMessageId, itemId: r.seed.itemId, reader: READER });
       await r.ended();
@@ -874,7 +880,7 @@ describe('the tutor service', () => {
     });
 
     it('a reground that fails before its answer drops only its own pair', async () => {
-      const r = rig();
+      const r = rig12();
       const t = r.answered('x [[p2]]');
       r.be.ctl.start = async () => {
         throw new LearnError('AGENT_START_FAILED', 'no');
@@ -1328,6 +1334,8 @@ describe('the tutor service on a recording', () => {
     it('asks to read the unread times inside the recording first, in clock words; a time past the end is not listed', async () => {
       const r = rig();
       const v = timed();
+      // The length main holds is the saved one: a reground judges by it, as the thread does.
+      new ReadingRepository(db).save({ itemId: v.itemId, revisionId: v.revisionId, locator: { kind: 'video', timeMs: 0, durationMs: DURATION }, progress: null });
       const t = answeredTime(r, v, '앞 [[t18:20]] 뒤 [[t21:05]] 끝 [[t99:00]]');
       const g = await r.service.reground({ messageId: t.tutorMessageId, itemId: v.itemId, reader: TIME });
       await r.ended();
@@ -1732,6 +1740,24 @@ describe('the tutor service with several materials', () => {
       answer.resolve(OK);
       await r.ended(2);
       expect(r.service.thread(a.conversationId).messages.find((m) => m.id === next.tutorMessageId)!.unverified).toEqual([]);
+    });
+
+    it('a fresh PDF main knows nothing of (no extracted row, no saved position): done, thread() and a reground judge a cite the same way, by what main holds (ruling b)', async () => {
+      const r = rig();
+      // The reader says 120 pages, which main cannot know: the verdict is the stored one, and it does not flip when the thread is read.
+      r.be.ctl.prompt = async (_s, _b, on) => {
+        on({ kind: 'text', text: '가 [[p57]] 나' });
+        return OK;
+      };
+      const a = askIds(await r.ask({ reader: { ...READER, pageCount: 120, pageIndex: 3 } }));
+      await r.ended();
+      const done = r.events.at(-1)!;
+      const doneUnverified = done.kind === 'done' ? done.unverified : null;
+      expect(doneUnverified).toMatchObject([{ cite: { kind: 'page', pageIndex: 56 }, outside: 'length' }]);
+      const thread = r.service.thread(a.conversationId);
+      expect(thread.messages.find((m) => m.id === a.tutorMessageId)!.unverified).toEqual(doneUnverified);
+      // A reground is judged by the same rule: the bubble offers nothing for a cite that main judges past the end, and the reground refuses it.
+      expect(await code(r.service.reground({ messageId: a.tutorMessageId, itemId: r.seed.itemId, reader: { ...READER, pageCount: 120, pageIndex: 3 } }))).toBe('VALIDATION_FAILED');
     });
 
     it('a failure while the sources are made leaves no answer streaming: the turn is forced to a failed end with no source', async () => {

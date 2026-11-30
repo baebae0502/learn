@@ -1,4 +1,4 @@
-import { LearnError, TUTOR_LIMITS, checkCitations, formatClock, type CiteMaterials, type ErrorCode, type MaterialKey, type StopReason, type TimeMedia, type TutorTurnEvent, type UnverifiedCite } from '@learn/domain';
+import { LearnError, TUTOR_LIMITS, checkCitations, formatClock, type CiteMaterials, type ErrorCode, type MaterialKey, type SourceChip, type StopReason, type TimeMedia, type TutorTurnEvent, type UnverifiedCite } from '@learn/domain';
 import type { ConversationsRepository, FinishTurnInput } from '@learn/db';
 import { mainStrings } from '../strings';
 import { timeLast } from '../perf';
@@ -22,6 +22,8 @@ export interface TurnInput {
   materials(): TurnMaterials;
   /** The stored paragraph a verified paragraph cite names (null: no row). */
   chunkOf(key: MaterialKey, pageIndex: number, para: number): number | null;
+  /** The cites of a stored answer that main cannot vouch for, by the thread's own rule. */
+  judge(text: string, sources: readonly SourceChip[]): UnverifiedCite[];
   blocks: PromptBlock[];
   /** What a failure before the answer does: a question or a reground drops its pair; a resend keeps the question and leaves a failed answer. */
   beforeAnswer: 'drop-pair' | 'keep-failed';
@@ -72,7 +74,7 @@ export function stripErrorTail(text: string, message: string): string {
  * mainStrings, a paragraph with its page, a time by formatClock), and the cites left unverified for the renderer to judge.
  */
 export function verifiedSources(text: string, repo: TurnDeps['repo'], tutorMessageId: string, m: TurnMaterials, chunkOf: TurnInput['chunkOf']):
-  { verified: FinishTurnInput['verified']; unverified: UnverifiedCite[] } {
+  FinishTurnInput['verified'] {
   const check = timeLast('tutorCheck', () => checkCitations(text, repo.readUnits(tutorMessageId), m.check));
   const verified = check.verified.flatMap((v): FinishTurnInput['verified'] => {
     const material = m.of(v.key);
@@ -88,7 +90,7 @@ export function verifiedSources(text: string, repo: TurnDeps['repo'], tutorMessa
     if (material.kind !== 'time') return [];
     return [{ kind: 'time', key: v.key, revisionId: material.revisionId, media: material.media, atMs: v.atMs, startMs: v.cue.startMs, endMs: v.cue.endMs, label: formatClock(v.atMs, material.durationMs ?? v.atMs) }];
   });
-  return { verified, unverified: check.unverified };
+  return verified;
 }
 
 /** What separates text that ends here from a new paragraph: nothing when it already ends one, the rest of the blank line otherwise. */
@@ -230,7 +232,7 @@ export async function runTurn(d: TurnDeps, t: TurnInput): Promise<TurnEnd> {
     }
 
     flush();
-    const { verified, unverified } = verifiedSources(text, d.repo, t.tutorMessageId, t.materials(), t.chunkOf);
+    const verified = verifiedSources(text, d.repo, t.tutorMessageId, t.materials(), t.chunkOf);
     const sources = d.repo.finishTurn(t.tutorMessageId, {
       status, text, stopReason, errorCode: failedCode, verified,
       model: outcome?.model ?? null, inputTokens: outcome?.inputTokens ?? null, outputTokens: outcome?.outputTokens ?? null,
@@ -239,7 +241,8 @@ export async function runTurn(d: TurnDeps, t: TurnInput): Promise<TurnEnd> {
       emit({ kind: 'failed', phase: 'during', code: failedCode! });
       return { phase: 'during', status: 'failed', code: failedCode, answered: true };
     }
-    emit({ kind: 'done', status, stopReason, sources, unverified });
+    // Judged as the thread judges it, from what the stored sources say and what main knows of each material (spec 6.7), so a restart changes nothing.
+    emit({ kind: 'done', status, stopReason, sources, unverified: t.judge(text, sources) });
     return { phase: 'end', status, code: null, answered };
   } finally {
     ended = true;

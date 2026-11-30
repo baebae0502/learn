@@ -125,10 +125,14 @@ export function citeMaterialsOf(d: FactsDeps, rows: readonly SessionMaterial[], 
       map.set(row.key, 'inactive');
       continue;
     }
-    const m = held?.material ?? (f!.type === 'pdf' ? pdfOf(d, f!, null, false) : timeOf(d, f!, null, false));
-    map.set(row.key, m.kind === 'pdf'
-      ? { kind: 'pdf', pageCount: m.pageCount, paragraphs: (p) => paragraphFactsOf(d.text, sha256, p) }
-      : { kind: 'time', durationMs: m.durationMs });
+    // The cite check needs a page count or a length and nothing else: the outline's JSON is not read for it.
+    if (held !== undefined ? held.material.kind === 'pdf' : f!.type === 'pdf') {
+      const pageCount = held?.material.kind === 'pdf' ? held.material.pageCount : pdfPageCount(d, f!, d.reading.get(f!.itemId)?.locator);
+      map.set(row.key, { kind: 'pdf', pageCount, paragraphs: (p) => paragraphFactsOf(d.text, sha256, p) });
+    } else {
+      const m = held?.material ?? timeOf(d, f!, null, false);
+      map.set(row.key, { kind: 'time', durationMs: m.kind === 'time' ? m.durationMs : null });
+    }
   }
   return map;
 }

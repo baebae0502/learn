@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import {
   CONSENT_VERSION, LearnError, TUTOR_TIMEOUTS, checkStored, citeMarks, formatClock, isTimeSnapshot, regroundTargets, sourceCiteKey,
-  type AgentId, type AgentsReport, type AgentStatus, type ErrorCode, type MaterialKey, type MaterialSnapshot, type SessionMaterial, type SessionThread, type SessionsChanged, type SourceChip,
+  type AgentId, type CiteMaterials, type UnverifiedCite, type AgentsReport, type AgentStatus, type ErrorCode, type MaterialKey, type MaterialSnapshot, type SessionMaterial, type SessionThread, type SessionsChanged, type SourceChip,
   type TutorAgentsInput, type TutorAskAnswer, type TutorAskInput, type TutorPrefs, type TutorRetryInput, type TutorTurnEvent, type TutorWarmInput,
 } from '@learn/domain';
 import type { ConversationsRepository } from '@learn/db';
@@ -290,6 +290,10 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
     if (c && s.sessionId !== null && (c.agentSessionId !== s.sessionId || c.agent !== t.agent)) repo().setAgentSession(t.conversationId, t.agent, s.sessionId, d.now());
   };
 
+  /** The cites of a stored answer main cannot vouch for: the thread's rule, from the stored sources and what main knows of each material. */
+  const judgeStored = (conversationId: string, text: string, sources: readonly SourceChip[], facts?: () => CiteMaterials): UnverifiedCite[] =>
+    citeMarks(text).length === 0 ? [] : checkStored(text, new Set(sources.flatMap((s) => sourceCiteKey(s) ?? [])), facts?.() ?? citeMaterialsOf(factsDeps(), repo().materials(conversationId)));
+
   /** What a finished answer's cites are checked and stamped against: the session's materials as they are when the answer is in. */
   const turnMaterials = (t: Turn): TurnMaterials => {
     const rows = repo().materials(t.conversationId);
@@ -383,6 +387,7 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
       }, {
         conversationId: t.conversationId, tutorMessageId: t.tutorMessageId, userMessageId: t.userMessageId,
         materials: () => turnMaterials(t),
+        judge: (text, sources) => judgeStored(t.conversationId, text, sources),
         chunkOf: (key, pageIndex, para) => {
           const sha = s.scope?.materials.get(key)?.sha256 ?? shaOf(repo().materials(t.conversationId).find((r) => r.key === key)?.itemId ?? null);
           return sha === null ? null : (d.context().text.paragraphs(sha, pageIndex)[para]?.id ?? null);
@@ -659,8 +664,7 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
       // The answer's stored sources decide, as its bubble judges it: the reader's numbers are the screen's, the rest are what main holds.
       const inScope = scopeMaterialsOf(factsDeps(), rows, { key: onScreen, snapshot: i.reader });
       const held = { materials: new Map(inScope.map((m) => [m.key, scopeMaterialOf(m)] as const)) };
-      const stored = new Set(last.sources.flatMap((s) => sourceCiteKey(s) ?? []));
-      const targets = regroundTargets({ unverified: checkStored(doubted.text, stored, citeMaterialsOf(factsDeps(), ctx.conversations.materials(c.id), held)) });
+      const targets = regroundTargets({ unverified: judgeStored(c.id, doubted.text, last.sources) });
       if (targets.length === 0) throw invalid();
       const keyed = rows.length > 1 || targets.some((x) => x.key !== 'A');
       const text = regroundCitesInstruction(targets, {
@@ -721,12 +725,13 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
 
     thread(conversationId) {
       const thread = repo().thread(conversationId);
-      const check = citeMaterialsOf(factsDeps(), thread.materials);
+      // The facts are read once, and only when an answer has a cite to judge.
+      let check: CiteMaterials | null = null;
+      const facts = () => (check ??= citeMaterialsOf(factsDeps(), thread.materials));
       for (const m of thread.messages) {
         if (m.role !== 'tutor') continue;
-        if (m.status === 'streaming') m.unverified = null;
         // An answer with no cite has nothing to judge, and its sources are not read for it.
-        else m.unverified = citeMarks(m.text).length === 0 ? [] : checkStored(m.text, new Set(m.sources.flatMap((s) => sourceCiteKey(s) ?? [])), check);
+        m.unverified = m.status === 'streaming' ? null : judgeStored(conversationId, m.text, m.sources, facts);
       }
       return thread;
     },

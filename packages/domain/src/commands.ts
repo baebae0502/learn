@@ -366,7 +366,7 @@ export const COMMANDS: readonly CommandSpec[] = [
   // 자료 더하기 (T1b spec 5.1, 12): the palette's way to the `@` picker, as the composer's own button; no key and no menu item.
   {
     id: 'tutor.addMaterial', label: '자료\u00a0더하기…', contexts: ['viewer'],
-    keywords: ['자료', '더하기', '추가', '튜터', '세션', '질문', '골라', 'material', 'add', 'tutor', 'session'],
+    keywords: ['자료 더하기', '자료', '더하기', '추가', '튜터', '세션', '질문', '골라', 'material', 'add', 'tutor', 'session'],
   },
   // 내 라이브러리 전체에서 찾기 (spec 7.1): the no-results state's second button and a palette command — the view returns to
   // 내 라이브러리 and the query stays. No menu bar item, key or context menu: the design spec draws none for it.

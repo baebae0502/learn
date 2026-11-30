@@ -1116,6 +1116,19 @@ test('붙이기 on an audio is 지금 문장 붙이기 (T1b spec 3.6): on while 
     expect(await attachName(app)).toBe('지금 문장 붙이기');
     await runMenuCommand(app, 'tutor.attach');
     await expect(page.locator('[data-testid="passage-chip"][data-kind="cues"]')).toHaveCount(1);
+    // The sentence now follows the playhead, not the captions: with them off nothing is drawn and the item is still on, naming the sentence at 5 s.
+    await runPalette(page, app, '자막 끄기', 'video.toggleCaptions');
+    await expect.poll(async () => (await videoState(page))!.captionsOn).toBe(false);
+    await seek(5);
+    await expect.poll(async () => (await videoState(page))!.timeMs).toBeGreaterThanOrEqual(5000);
+    expect((await videoState(page))!.cueText, 'no line is drawn with the captions off').toBeNull();
+    await expect.poll(() => menuItemEnabled(app, 'tutor.attach')).toBe(true);
+    expect(await attachName(app)).toBe('지금 문장 붙이기');
+    await runMenuCommand(app, 'tutor.attach');
+    await expect(page.locator('[data-testid="passage-chip"][data-kind="cues"]')).toHaveCount(2);
+    // Between two sentences it is off again, captions on or not.
+    await seek(3.75);
+    await expect.poll(() => menuItemEnabled(app, 'tutor.attach')).toBe(false);
   } finally {
     await app.close();
   }

@@ -148,7 +148,7 @@ async function shot(page: Page, name: string): Promise<void> {
     await page.evaluate((t) => window.learn.prefs.set({ theme: t }), theme);
     await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(theme === 'dark');
     // A shot of a tooltip keeps the pointer on its control.
-    if (!/tooltip|disabled/.test(name)) await page.mouse.move(1439, 899);
+    if (!/tooltip|disabled/.test(name)) await page.mouse.move(...(await page.evaluate(() => [innerWidth - 1, innerHeight - 1] as [number, number])));
     await page.evaluate(async () => {
       await document.fonts.ready;
       await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
@@ -668,13 +668,20 @@ test('a video: the list focused, ⇧↓ twice marks three rows, the bar says 문
     for (const line of ['[0:00] 세포막은 물질의 출입을 조절합니다.', '[0:04] 인지질 이중층은', '[0:07] 단백질은 이중층에 박혀 있거나']) expect(text, line).toContain(line);
     const question = page.getByTestId('tutor-question');
     await expect(question.getByTestId('bubble-passage')).toHaveCount(1);
-    await expect(question.getByTestId('bubble-passage').getByTestId('cite-chip')).toHaveText('0:00'); // the chip goes to the run's first sentence
+    await expect(question.getByTestId('bubble-passage').getByTestId('cite-chip')).toHaveText('0:00–0:10'); // the run's clocks, as the composer's chip and the list say them; the press goes to its first sentence
+    await expect(question.getByTestId('bubble-passage').getByTestId('cite-chip')).toHaveAttribute('data-time', '0:00');
+    // The bubble shows the sentences as a person reads them: not main's prompt form (its clock heads and its " / ").
+    const quote = (await question.getByTestId('bubble-passage-quote').innerText()).replace(/\s+/g, ' ');
+    expect(quote.startsWith('세포막은 물질의 출입을 조절합니다. 인지질 이중층은')).toBe(true);
+    expect(quote).not.toContain('[0:');
+    expect(quote).not.toContain(' / ');
+    await expect(question.getByTestId('bubble-passage')).toHaveAccessibleName(/^0:00–0:10 · 세포막은 물질의 출입을 조절합니다\. 인지질 이중층은/);
     // Runs of sentences count with the spans as 구간 (the sent line's words are 구간 · 그림 · 자료), and the list names the kind.
     await expect(question.getByTestId('sent-scope')).toHaveText(nb('구간 1 · 자료 1'));
     await question.getByTestId('sent-scope').click();
     await expect(question.getByTestId('sent-scope-passage')).toHaveText(nb('1 · 0:00–0:10 문장'));
     await expectNoSeriousA11y(page, 'the sent bubble with the cues passage');
-    await shot(page, 'cues-bubble');
+    await shot(page, 'bubble-cues');
     await expect(chips(page)).toHaveCount(0);
     await noAgentLeft(app, page);
   } finally {
@@ -780,11 +787,96 @@ test('⇧⌘A is 붙이기 named by what the context attaches: outside the list 
     await runMenuAccelerator(app, 'tutor.attach');
     await expect(chips(audio.page)).toHaveCount(1);
     expect(nb(await chips(page).first().getByTestId('passage-chip-body').innerText()).replace(/\s+/g, ' ')).toBe('0:00 · 세포막은 물질의 출입을 조절합니다.');
+    await shot(page, 'audio-cue-chip');
     // Between two cues (3.5–4 s) none is on: the item is off (nothing to attach), where a sentence of the list would still be.
     await page.evaluate(() => void ((document.querySelector('[data-testid="tab-panel"][data-active="true"] [data-testid="audio"]') as HTMLMediaElement).currentTime = 3.75));
     await expect.poll(async () => (await videoState(page))!.cueText).toBeNull();
     await expect.poll(() => menuItemEnabled(app, 'tutor.attach')).toBe(false);
   } finally {
     await audio.app.close();
+  }
+});
+
+test('a run of sentences in the composer: the chip\'s tooltip, its question panel and the asked chip; the bar off while the answer comes; a current row beside the mark; 960 with the slot folded and rows marked', async ({}, testInfo) => {
+  const { app, page } = await atRecording(testInfo, LECTURE);
+  try {
+    // The playhead is on the first sentence (current); rows 1–3 are marked beside it: the two fills side by side.
+    await row(page, 1).focus();
+    await page.keyboard.press('Shift+ArrowDown');
+    await page.keyboard.press('Shift+ArrowDown');
+    await expect(marked(page)).toHaveCount(3);
+    await expect(row(page, 0)).toHaveAttribute('data-current', 'true');
+    await expect(row(page, 0)).toHaveAttribute('aria-selected', 'false');
+    // One shape: the first row loses its lower corners, the middle one all, the last its upper ones (the cursor ring keeps its own).
+    const radii = await page.evaluate(() => [1, 2, 3].map((n) => getComputedStyle(document.querySelector(`[data-testid="cue-row"][data-index="${n}"]`)!).borderRadius));
+    expect(radii[0]).toBe('6px 6px 0px 0px');
+    expect(radii[1]).toBe('0px');
+    expect(radii[2]).toBe('0px 0px 6px 6px');
+    await shot(page, 'cues-mark-beside-current');
+    await bar(page).click();
+    await expect(chips(page)).toHaveCount(1);
+    const body = chips(page).first().getByTestId('passage-chip-body');
+    await expect(body).toContainText('0:04–0:15');
+    await hoverLikeUser(page, 'passage-chip-body');
+    await expectTooltipText(page, /^질문에 붙은 문장 · 0:04–0:15 — 질문과 함께 보냅니다$/, 'passage-chip-body');
+    await shot(page, 'cues-chip-tooltip');
+    await page.mouse.move(5, 5);
+    await body.click();
+    await expect(page.getByTestId('passage-question')).toBeVisible();
+    await expect(page.getByTestId('passage-question')).toContainText('0:04–0:15 문장에 묻기');
+    await expect(page.getByTestId('passage-question').locator('input, textarea')).toHaveAttribute('placeholder', /이.문장에 대해 물을 것/);
+    await expectNoSeriousA11y(page, 'the question panel of a run of sentences');
+    await shot(page, 'cues-question-panel');
+    await typeInto(page, '이 대목은 왜 이렇게 설명하나요?');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('passage-question')).toHaveCount(0);
+    await expect(body).toContainText('‘이 대목은 왜 이렇게 설명하나요?’');
+    await shot(page, 'cues-chip-asked');
+    // The bar is off while the answer comes, with its reason (the fake holds the answer).
+    await tutorFakeScript(app, 'hang');
+    await composer(page).click();
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('tutor-answer').last()).toHaveAttribute('data-status', 'streaming');
+    await expectDisabledReason(bar(page), '문장 붙이기 — 답을 받는 중입니다');
+    await hoverLikeUser(page, 'transcript-attach');
+    await expectTooltipText(page, /^문장\s붙이기답을 받는 중입니다$/, 'transcript-attach');
+    await shot(page, 'cues-bar-answering-tooltip');
+    await bar(page).click({ force: true });
+    await expect(chips(page)).toHaveCount(0);
+    await page.getByTestId('tutor-stop').click();
+    await expect(page.getByTestId('tutor-answer').last()).toHaveAttribute('data-status', 'stopped');
+    await expectDisabledReason(bar(page), null);
+    // 960 wide with the slot folded: the bar is still there with three rows marked.
+    await (await mainWindow(app)).evaluate((w) => w.setContentSize(960, 700));
+    // Judged once the width has stopped changing; a panel the resize folded by itself is left alone, else the command folds it.
+    let width = -1;
+    await expect
+      .poll(async () => {
+        const now = await page.evaluate(() => innerWidth);
+        const settled = now === width;
+        width = now;
+        if (!settled) return 'resizing';
+        const state = await page.getByTestId('shell').getAttribute('data-inspector');
+        if (state !== 'hidden') {
+          await runMenuCommand(app, 'view.toggleInspector');
+          await page.waitForFunction(() => document.querySelector('[data-testid="shell"]')?.getAttribute('data-inspector') === 'hidden', undefined, { timeout: 2_000 }).catch(() => {});
+        }
+        return page.getByTestId('shell').getAttribute('data-inspector');
+      }, { intervals: [200], timeout: 15_000, message: 'the slot never folded' })
+      .toBe('hidden');
+    expect(width).toBeLessThanOrEqual(960);
+    await expect(page.getByTestId('tutor-input')).toBeHidden();
+    await page.mouse.move(5, 5);
+    await row(page, 2).focus();
+    await page.keyboard.press('Shift+ArrowDown');
+    await page.keyboard.press('Shift+ArrowDown');
+    await expect(marked(page)).toHaveCount(3);
+    await expect(bar(page)).toHaveText(nb('문장 3개 붙이기'));
+    await expect(bar(page)).toBeVisible();
+    await expectNoSeriousA11y(page, 'the bar at 960 with the slot folded and three rows marked');
+    await shot(page, 'cues-960-folded-marked');
+    await noAgentLeft(app, page);
+  } finally {
+    await app.close();
   }
 });

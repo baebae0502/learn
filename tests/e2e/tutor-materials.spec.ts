@@ -547,3 +547,34 @@ test('screen: the consent card says what the session\'s materials send, (380 and
     await app.close();
   }
 });
+
+test('screen: a failure before the first answer gives the pending materials back with the question, and no session is left', async ({}, testInfo) => {
+  const { app, page, ids } = await atMaterials(testInfo);
+  try {
+    await typeInComposer(page, '@세포막 강의 녹음');
+    await cursorTo(page, ids.audio);
+    await page.keyboard.press('Enter');
+    expect(await chipStates(page)).toEqual([['A', 'active'], ['B', 'pending']]);
+    await nextFakeScript(page, app, 'fail-before');
+    await composer(page).focus();
+    await page.keyboard.insertText('답하기 전에 멈춥니다.');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('tutor-failure')).toBeVisible();
+    // The question and the material are back, on the new empty session the tab is on again.
+    await expect(composer(page)).toHaveValue('답하기 전에 멈춥니다.');
+    expect(await chipStates(page)).toEqual([['A', 'active'], ['B', 'pending']]);
+    await expect(chipOf(page, 'B')).toContainText(TITLES.audio);
+    expect(await shownConversation(page)).toBeNull();
+    expect(await page.evaluate((id) => window.learn.sessions.list({ itemId: id }), ids.home)).toMatchObject({ ok: true, data: [] });
+    // The next question carries it again (the positive control for the give-back).
+    await nextFakeScript(page, app, 'answer');
+    await composer(page).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('[data-testid="tutor-conversation"]:visible')).toHaveAttribute('data-drawn', '');
+    const conversationId = (await shownConversation(page))!;
+    expect((await sessionMaterials(app, conversationId)).map((m) => [m.key, m.itemId, m.state])).toEqual([['A', ids.home, 'active'], ['B', ids.audio, 'active']]);
+    expect(await page.evaluate(() => window.learn.tutor.view({ view: null }))).toMatchObject({ ok: true });
+  } finally {
+    await app.close();
+  }
+});

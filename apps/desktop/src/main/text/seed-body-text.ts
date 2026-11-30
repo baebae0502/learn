@@ -80,7 +80,7 @@ export function seedBodyText(deps: SeedAssetsDeps, input: SeedBodyTextInput): { 
           inBatch = 0;
         }
       }
-      const payload: ExtractPayload = { sha256, type: 'pdf', nextPage: pages, pages, chars: pages * chars, truncated };
+      const payload: ExtractPayload = { sha256, type: 'pdf', nextPage: pages, pages, numPages: pages, chars: pages * chars, truncated };
       insertJob.run(newId(), extractKey(sha256), JSON.stringify(payload), new Date(base - doc * 1000).toISOString(), now);
     });
     commit();

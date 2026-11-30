@@ -234,6 +234,8 @@ export function createTextScheduler(d: TextSchedulerDeps): TextScheduler {
         },
         {
           opened: (pages) => void repo.opened(job.id, pages, now()),
+          // The outline and the paragraphs are kept by the repository that knows both extractor versions, not by this one.
+          outline: () => {},
           pages: (from, texts) => {
             const t0 = performance.now();
             const written = repo.writePages(job.id, from, texts.map((t) => guardStoredText(t, TEXT_LIMITS.maxPageChars)), now());

@@ -62,7 +62,7 @@ export class TextRepository {
       );
       let added = 0;
       for (const { sha256, created } of files) {
-        const payload: ExtractPayload = { sha256, type: 'pdf', nextPage: 0, pages: null, chars: 0, truncated: false };
+        const payload: ExtractPayload = { sha256, type: 'pdf', nextPage: 0, pages: null, numPages: null, chars: 0, truncated: false };
         added += insert.run(newId(), extractKey(sha256), JSON.stringify(payload), created, now).changes;
       }
       return added;

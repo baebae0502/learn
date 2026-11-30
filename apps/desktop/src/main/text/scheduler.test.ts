@@ -39,13 +39,15 @@ function addPdf(day: number): { itemId: string; sha: string } {
 
 type Step = (req: Omit<ExtractRequest, 'type'>, events: ExtractEvents) => Promise<ExtractOutcome> | ExtractOutcome;
 const pageTexts = (from: number, n: number) => Array.from({ length: n }, (_, k) => `page ${from + k}`);
+const noParas = (texts: readonly string[]): Array<Array<[number, number]>> => texts.map(() => []);
 /** Opens a file of `pages` pages and sends it in batches of `size`, from the request's start page. */
 const reads =
   (pages: number, size = 20, truncated = false): Step =>
   async (req, events) => {
     events.opened(pages);
+    events.outline({ total: 0, entries: [] });
     for (let from = req.startPage; from < pages; from += size) {
-      if (!(await events.pages(from, pageTexts(from, Math.min(size, pages - from))))) return { kind: 'stopped' };
+      if (!(await events.pages(from, pageTexts(from, Math.min(size, pages - from)), noParas(pageTexts(from, Math.min(size, pages - from)))))) return { kind: 'stopped' };
     }
     return { kind: 'done', pages, truncated };
   };
@@ -228,7 +230,7 @@ describe('the work line', () => {
     const first: Step = async (req, events) => {
       events.opened(2);
       await new Promise<void>((go) => (continueFirst = go));
-      await events.pages(0, pageTexts(0, 2));
+      await events.pages(0, pageTexts(0, 2), [[], []]);
       return { kind: 'done', pages: 2, truncated: false };
     };
     const r = rig([first, reads(2)]);
@@ -319,7 +321,7 @@ describe('order and results', () => {
     const marked = `abc${'z'.repeat(TEXT_LIMITS.maxPageChars + 5)}`;
     const r = rig([async (_req, events) => {
       events.opened(1);
-      await events.pages(0, [marked]);
+      await events.pages(0, [marked], [[]]);
       return { kind: 'done', pages: 1, truncated: true };
     }]);
     await startUp(r);
@@ -367,7 +369,7 @@ describe('order and results', () => {
     const r = rig([async (_req, events) => {
       events.opened(40);
       db.prepare(`UPDATE jobs SET state = 'interrupted'`).run();
-      const keep = await events.pages(0, pageTexts(0, 20));
+      const keep = await events.pages(0, pageTexts(0, 20), noParas(pageTexts(0, 20)));
       if (!keep) stops += 1;
       return keep ? { kind: 'done', pages: 40, truncated: false } : { kind: 'stopped' };
     }]);
@@ -475,7 +477,7 @@ describe('prioritize (a question about a PDF whose text is pending)', () => {
     const first: Step = async (_req, events) => {
       events.opened(2);
       await new Promise<void>((go) => (continueFirst = go));
-      await events.pages(0, pageTexts(0, 2));
+      await events.pages(0, pageTexts(0, 2), [[], []]);
       return { kind: 'done', pages: 2, truncated: false };
     };
     const r = rig([first, reads(1), reads(1)], { files: fileOf });

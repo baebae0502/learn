@@ -1929,7 +1929,8 @@ export const isCloseNoise = (text: string): boolean => CLOSE_NOISE.test(text);
 export interface ExtractFileResult {
   outcome: { kind: 'done'; pages: number; truncated: boolean } | { kind: 'failed'; reason: 'locked' | 'damaged' | 'too-large' } | { kind: 'crashed' | 'timeout' | 'bad-message' | 'stopped' };
   opened: number | null;
-  batches: Array<{ from: number; texts: string[] }>;
+  outline: { total: number; entries: Array<{ title: string; depth: number; pageIndex: number | null }> } | null;
+  batches: Array<{ from: number; texts: string[]; paras: Array<Array<[number, number]>> }>;
 }
 type WithTextHooks = {
   __learnTest: { extractFile(input: { file: string; startPage?: number; limits?: Partial<{ maxPages: number; maxPageChars: number; maxDocChars: number; maxFileBytes: number }> }): Promise<ExtractFileResult> };

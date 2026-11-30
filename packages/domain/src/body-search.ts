@@ -1,4 +1,9 @@
 export const PDF_TEXT_EXTRACTOR = 'pdf-text-1';
+export const PDF_TEXT_EXTRACTOR_V1 = 'pdf-text-1';
+/** The paragraph rules a v2 extraction cut its pages by. */
+export const PDF_CHUNKER = 'pdf-para-1';
+/** The longest paragraph and the most paragraphs on one page. */
+export const PARAGRAPH_LIMITS = { chars: 3_000, perPage: 400 } as const;
 export const extractKey = (sha256: string): string => `extract:${sha256}:${PDF_TEXT_EXTRACTOR}`;
 
 export const TEXT_LIMITS = {
@@ -14,7 +19,7 @@ export type BodyTextState =
   | { state: 'empty'; pages: number }
   | { state: 'failed'; reason: BodyTextFailure };
 
-export interface ExtractPayload { sha256: string; type: 'pdf'; nextPage: number; pages: number | null; chars: number; truncated: boolean }
+export interface ExtractPayload { sha256: string; type: 'pdf'; nextPage: number; pages: number | null; numPages: number | null; chars: number; truncated: boolean }
 
 /** Private-use marks around a match in a snippet; the screen turns them into highlights. */
 export const MARK_START = '';

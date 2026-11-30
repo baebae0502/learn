@@ -295,7 +295,7 @@ describe('backfill order and plan', () => {
     ]);
     const made = seedItem(db, { sha: '4'.repeat(64) }); // one queued by an import, newest
     db.prepare(`INSERT INTO jobs (id, kind, dedupe_key, state, payload_json, created_at, updated_at) VALUES ('imp', 'extract', ?, 'queued', ?, ?, ?)`)
-      .run(extractKey(made.asset.sha256), JSON.stringify({ sha256: made.asset.sha256, type: 'pdf', nextPage: 0, pages: null, chars: 0, truncated: false }), T(5), T(5));
+      .run(extractKey(made.asset.sha256), JSON.stringify({ sha256: made.asset.sha256, type: 'pdf', nextPage: 0, pages: null, numPages: null, chars: 0, truncated: false }), T(5), T(5));
     const order: string[] = [];
     const skip = new Set<string>();
     for (let job = texts.next(skip); job; job = texts.next(skip)) { order.push(job.sha256); skip.add(job.sha256); }

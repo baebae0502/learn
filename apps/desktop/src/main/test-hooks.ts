@@ -537,7 +537,12 @@ export interface LearnTestHooks {
   /** A fresh check, then recovery:show to the main window: the automatic sheet again (the tour, after it sized the window). */
   requestLibraryCheck(): Promise<void>;
   /** Reads one PDF's body text through the app's worker and returns what it sent; nothing is written to the library. */
-  extractFile(input: { file: string; startPage?: number; limits?: Partial<ExtractLimits> }): Promise<{ outcome: ExtractOutcome; opened: number | null; batches: Array<{ from: number; texts: string[] }> }>;
+  extractFile(input: { file: string; startPage?: number; limits?: Partial<ExtractLimits> }): Promise<{
+    outcome: ExtractOutcome;
+    opened: number | null;
+    outline: { total: number; entries: Array<{ title: string; depth: number; pageIndex: number | null }> } | null;
+    batches: Array<{ from: number; texts: string[]; paras: Array<Array<[number, number]>> }>;
+  }>;
   /** PDF items with their body text already stored: `docs` × `pages` pages of `chars` characters, finished jobs. */
   seedBodyText(input: SeedBodyTextInput): { itemIds: string[]; sha256: string[] };
   /** Video items with a subtitle track of `cuesEach` cues each, written to the tables with no files. */
@@ -742,21 +747,25 @@ export function installTestHooks(deps: {
     },
     async extractFile({ file, startPage = 0, limits }) {
       if (!deps.text) throw new Error('extractFile: no extractor');
-      const batches: Array<{ from: number; texts: string[] }> = [];
+      const batches: Array<{ from: number; texts: string[]; paras: Array<Array<[number, number]>> }> = [];
       let opened: number | null = null;
+      let outline: { total: number; entries: Array<{ title: string; depth: number; pageIndex: number | null }> } | null = null;
       const outcome = await deps.text.extractor.run(
         { jobId: newId(), file, startPage, limits: { ...TEXT_LIMITS_FOR_HOOK, ...limits }, assetsDir: deps.text.assetsDir },
         {
           opened: (pages) => {
             opened = pages;
           },
-          pages: (from, texts) => {
-            batches.push({ from, texts });
+          outline: (o) => {
+            outline = o;
+          },
+          pages: (from, texts, paras) => {
+            batches.push({ from, texts, paras });
             return true;
           },
         },
       );
-      return { outcome, opened, batches };
+      return { outcome, opened, outline, batches };
     },
     seedBodyText(input) {
       if (!deps.seedFiles) throw new Error('seedBodyText: no library to seed');

@@ -64,10 +64,11 @@ function setup(timing?: Parameters<typeof createTextExtractor>[0]['timing']) {
   return { ex, ports, timers, fire };
 }
 const req = () => ({ jobId: randomUUID(), file: '/x.pdf', startPage: 0, limits, assetsDir: '/a' });
-const events = (over: Partial<ExtractEvents> = {}): ExtractEvents => ({ opened: () => {}, pages: () => true, ...over });
+const events = (over: Partial<ExtractEvents> = {}): ExtractEvents => ({ opened: () => {}, outline: () => {}, pages: () => true, ...over });
 const tick = () => new Promise((r) => setImmediate(r));
 async function finishJob(p: FakePort, pages = 1): Promise<void> {
   p.send({ type: 'opened', jobId: p.jobId, pages });
+  p.send({ type: 'outline', jobId: p.jobId, total: 0, entries: [] });
   p.send({ type: 'done', jobId: p.jobId, pages, truncated: false });
 }
 
@@ -75,15 +76,23 @@ describe('text extractor', () => {
   it('runs two jobs on one worker, sends the request and reports the batches in order', async () => {
     const { ex, ports } = setup();
     const seen: string[] = [];
-    const a = ex.run(req(), events({ opened: (n) => seen.push(`opened ${n}`), pages: (from, t) => (seen.push(`pages ${from}+${t.length}`), true) }));
+    const a = ex.run(
+      req(),
+      events({
+        opened: (n) => seen.push(`opened ${n}`),
+        outline: (o) => seen.push(`outline ${o.total} ${o.entries.map((e) => e.title).join()}`),
+        pages: (from, t, paras) => (seen.push(`pages ${from}+${t.length} ${JSON.stringify(paras)}`), true),
+      }),
+    );
     const p = ports[0]!;
     expect(p.requests[0]).toMatchObject({ type: 'extract', file: '/x.pdf' });
     p.send({ type: 'opened', jobId: p.jobId, pages: 3 });
-    p.send({ type: 'pages', jobId: p.jobId, from: 0, texts: ['a', 'b'] });
-    p.send({ type: 'pages', jobId: p.jobId, from: 2, texts: ['c'] });
+    p.send({ type: 'outline', jobId: p.jobId, total: 5, entries: [{ title: 'Intro', depth: 0, pageIndex: 1 }] });
+    p.send({ type: 'pages', jobId: p.jobId, from: 0, texts: ['ab', 'b'], paras: [[[0, 2]], []] });
+    p.send({ type: 'pages', jobId: p.jobId, from: 2, texts: ['c'], paras: [[[0, 1]]] });
     p.send({ type: 'done', jobId: p.jobId, pages: 3, truncated: false });
     expect(await a).toEqual({ kind: 'done', pages: 3, truncated: false });
-    expect(seen).toEqual(['opened 3', 'pages 0+2', 'pages 2+1']);
+    expect(seen).toEqual(['opened 3', 'outline 5 Intro', 'pages 0+2 [[[0,2]],[]]', 'pages 2+1 [[[0,1]]]']);
     const b = ex.run(req(), events());
     await finishJob(p);
     expect((await b).kind).toBe('done');
@@ -124,7 +133,8 @@ describe('text extractor', () => {
     const r = ex.run(req(), events({ pages: () => new Promise<boolean>((res) => (release = res)) }));
     const p = ports[0]!;
     p.send({ type: 'opened', jobId: p.jobId, pages: 2 });
-    p.send({ type: 'pages', jobId: p.jobId, from: 0, texts: ['a'] });
+    p.send({ type: 'outline', jobId: p.jobId, total: 0, entries: [] });
+    p.send({ type: 'pages', jobId: p.jobId, from: 0, texts: ['a'], paras: [[]] });
     await tick();
     expect(fire(TEXT_LIMITS.messageGapMs)).toBe(false);
     expect(p.killed).toBe(false);
@@ -139,6 +149,7 @@ describe('text extractor', () => {
     const { ex, ports, fire } = setup();
     const r = ex.run(req(), events());
     ports[0]!.send({ type: 'opened', jobId: ports[0]!.jobId, pages: 2 });
+    ports[0]!.send({ type: 'outline', jobId: ports[0]!.jobId, total: 0, entries: [] });
     expect(fire(TEXT_LIMITS.jobMs)).toBe(true);
     expect(await r).toEqual({ kind: 'timeout' });
     expect(ports[0]!.killed).toBe(true);
@@ -170,7 +181,7 @@ describe('text extractor', () => {
   it('kills on a bad message', async () => {
     const { ex, ports } = setup();
     const r = ex.run(req(), events());
-    ports[0]!.send({ type: 'pages', jobId: ports[0]!.jobId, from: 0, texts: ['a'] }); // before opened
+    ports[0]!.send({ type: 'pages', jobId: ports[0]!.jobId, from: 0, texts: ['a'], paras: [[]] }); // before opened
     expect(await r).toEqual({ kind: 'bad-message' });
     expect(ports[0]!.killed).toBe(true);
     const r2 = ex.run(req(), events());
@@ -178,13 +189,32 @@ describe('text extractor', () => {
     expect(await r2).toEqual({ kind: 'bad-message' });
   });
 
+  it('kills on pages or done before the outline, and on a second outline', async () => {
+    const outline = (p: FakePort) => p.send({ type: 'outline', jobId: p.jobId, total: 0, entries: [] });
+    const cases: Array<[outlinedFirst: boolean, send: (p: FakePort) => void]> = [
+      [false, (p) => p.send({ type: 'pages', jobId: p.jobId, from: 0, texts: ['a'], paras: [[]] })],
+      [false, (p) => p.send({ type: 'done', jobId: p.jobId, pages: 1, truncated: false })],
+      [true, outline],
+    ];
+    for (const [outlinedFirst, send] of cases) {
+      const { ex, ports } = setup();
+      const r = ex.run(req(), events());
+      const p = ports[0]!;
+      p.send({ type: 'opened', jobId: p.jobId, pages: 2 });
+      if (outlinedFirst) outline(p);
+      send(p);
+      expect(await r).toEqual({ kind: 'bad-message' });
+    }
+  });
+
   it('stops when the pages handler says false', async () => {
     const { ex, ports } = setup();
     const r = ex.run(req(), events({ pages: () => false }));
     const p = ports[0]!;
     p.send({ type: 'opened', jobId: p.jobId, pages: 2 });
-    p.send({ type: 'pages', jobId: p.jobId, from: 0, texts: ['a'] });
-    p.send({ type: 'pages', jobId: p.jobId, from: 1, texts: ['b'] });
+    p.send({ type: 'outline', jobId: p.jobId, total: 0, entries: [] });
+    p.send({ type: 'pages', jobId: p.jobId, from: 0, texts: ['a'], paras: [[]] });
+    p.send({ type: 'pages', jobId: p.jobId, from: 1, texts: ['b'], paras: [[]] });
     expect(await r).toEqual({ kind: 'stopped' });
     expect(p.killed).toBe(true);
   });
@@ -202,8 +232,9 @@ describe('text extractor', () => {
     }));
     const p = ports[0]!;
     p.send({ type: 'opened', jobId: p.jobId, pages: 2 });
-    p.send({ type: 'pages', jobId: p.jobId, from: 0, texts: ['a'] });
-    p.send({ type: 'pages', jobId: p.jobId, from: 1, texts: ['b'] });
+    p.send({ type: 'outline', jobId: p.jobId, total: 0, entries: [] });
+    p.send({ type: 'pages', jobId: p.jobId, from: 0, texts: ['a'], paras: [[]] });
+    p.send({ type: 'pages', jobId: p.jobId, from: 1, texts: ['b'], paras: [[]] });
     p.send({ type: 'done', jobId: p.jobId, pages: 2, truncated: false });
     expect((await r).kind).toBe('done');
     expect(log).toEqual(['start 0', 'end 0', 'start 1', 'end 1']);

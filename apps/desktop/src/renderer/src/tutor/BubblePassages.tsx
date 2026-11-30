@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, MessageCircleQuestion } from 'lucide-react';
 import { Button as AriaButton } from 'react-aria-components';
-import { formatClock, type MessageView, type PassageView, type SourceChip } from '@learn/domain';
+import { cueWordsOf, formatClock, type MessageView, type PassageView, type SourceChip } from '@learn/domain';
 import { t } from '../strings';
 import { Icon } from '../ui/Icon';
 import { CitationChip, type CiteState } from './CitationChip';
@@ -60,7 +60,7 @@ function BubblePassage({ messageId, p, numbered, target }: { messageId: string; 
       <div className="bp-main">
         {(text || p.kind === 'cues') && (
           <div className="bp-quote" data-testid="bubble-passage-quote">
-            {p.quote ?? ''}
+            {p.kind === 'cues' ? cueWordsOf(p.quote ?? '') : (p.quote ?? '')}
           </div>
         )}
         {(p.kind === 'frame' || p.kind === 'region') && (
@@ -74,7 +74,7 @@ function BubblePassage({ messageId, p, numbered, target }: { messageId: string; 
         {p.kind === 'text' || p.kind === 'region' ? (
           p.pageIndex !== null && <CitationChip cite={{ key: p.key, kind: 'page', pageIndex: p.pageIndex, para: null }} state={state} current={target.current === ringKey} placement="top" />
         ) : (
-          <CitationChip cite={{ key: p.key, kind: 'time', atMs }} state={state} durationMs={target.durationMs} testId={p.kind === 'frame' ? 'bubble-frame-time' : 'cite-chip'} placement="top" />
+          <CitationChip cite={{ key: p.key, kind: 'time', atMs }} {...(p.kind === 'cues' ? { range: p.label } : {})} state={state} durationMs={target.durationMs} testId={p.kind === 'frame' ? 'bubble-frame-time' : 'cite-chip'} placement="top" />
         )}
         {p.question !== null && (
           <p className="bp-q" data-testid="bubble-passage-question">

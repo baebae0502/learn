@@ -1,6 +1,6 @@
 import type { PassageRecord, StoredPassage } from '@learn/db';
 import type { CueRow, TrackRef } from '@learn/db';
-import { TUTOR_LIMITS, formatClock, type MaterialKey, type PassageInput, type PassageKind } from '@learn/domain';
+import { TUTOR_LIMITS, formatClock, joinCueLines, type MaterialKey, type PassageInput, type PassageKind } from '@learn/domain';
 import { mainStrings } from '../strings';
 import { wrapMaterial } from './boundary';
 import { checkImage } from './image';
@@ -29,32 +29,6 @@ export type Checked = { ok: true; attached: Attached[]; records: PassageRecord[]
 
 /** Bytes a base64 picture holds, for a log line that must never carry the picture. */
 const sizeOf = (p: PassageInput): number => (p.kind === 'region' || p.kind === 'frame' ? Math.floor((p.image.data.length * 3) / 4) : 0);
-
-/** A text cut at `max` characters without splitting a surrogate pair. */
-const cut = (text: string, max: number): string => {
-  const end = text.charCodeAt(max - 1);
-  return text.slice(0, end >= 0xd800 && end <= 0xdbff ? max - 1 : max);
-};
-
-/** Spec P-13: cue lines in the form read_transcript lists them, whole cues up to the passage limit (the first cue alone is cut). */
-function joinCues(rows: readonly CueRow[], durationMs: number): { text: string; used: number } {
-  let text = '';
-  let used = 0;
-  for (const r of rows) {
-    const line = `[${formatClock(r.startMs, durationMs)}] ${r.text.replace(/\r?\n/g, ' / ')}`;
-    const next = used === 0 ? line : `${text}\n${line}`;
-    if (next.length > TUTOR_LIMITS.passageChars) {
-      if (used === 0) {
-        text = cut(line, TUTOR_LIMITS.passageChars);
-        used = 1;
-      }
-      break;
-    }
-    text = next;
-    used += 1;
-  }
-  return { text, used };
-}
 
 /**
  * The passages of one question against the materials of its session (spec 3.8): each belongs to a material the session holds, is of
@@ -100,10 +74,11 @@ export function checkPassages(env: PassageEnv, given: readonly PassageInput[]): 
       const rows = env.cueSpan(track.sha256, p.fromCue, p.toCue);
       if (rows.length !== p.toCue - p.fromCue + 1) return refused;
       const duration = m.durationMs ?? rows.at(-1)!.endMs;
-      const { text, used } = joinCues(rows, duration);
+      const { text, used } = joinCueLines(rows, duration, TUTOR_LIMITS.passageChars);
       const first = rows[0]!;
       const last = rows[used - 1]!;
-      const clocks = mainStrings.tutor.cuesLabel(formatClock(first.startMs, duration), formatClock(last.endMs, duration));
+      // One cue is one clock (spec 3.1); a run is its first start to its last end.
+      const clocks = used === 1 ? formatClock(first.startMs, duration) : mainStrings.tutor.cuesLabel(formatClock(first.startMs, duration), formatClock(last.endMs, duration));
       chars += text.length;
       attached.push({ ...base, kind: 'cues', pageIndex: null, startMs: first.startMs, endMs: last.endMs, text, bytes: null, clocks });
       records.push({ kind: 'cues', key: mat.key, revisionId: mat.revisionId, media: m.media, startMs: first.startMs, endMs: last.endMs, quote: text, label: clocks, question });

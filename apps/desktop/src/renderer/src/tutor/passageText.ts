@@ -1,4 +1,4 @@
-import { formatClock, type PassageView } from '@learn/domain';
+import { cueWordsOf, formatClock, type PassageView } from '@learn/domain';
 import { t } from '../strings';
 import type { BasketPassage } from './basketStore';
 
@@ -41,7 +41,9 @@ function factsOf(p: Passage, durationMs: number): Facts {
     const labelled = p.label.includes(' · ') ? p.label.slice(p.label.lastIndexOf(' · ') + 3) : null;
     const clock = p.kind === 'frame' ? (labelled ?? (p.atMs === null ? null : formatClock(p.atMs, durationMs))) : null;
     const place = p.kind === 'region' || p.kind === 'text' ? t.tutor.cite.page(page ?? 0) : p.kind === 'frame' ? (clock ?? p.label) : p.label;
-    return { kind: p.kind, where: p.label, place, page, clock, text: p.quote ?? '', question: p.question, notes: [] };
+    // A run's stored quote is main's prompt form (clock heads, " / "): the screen shows its words.
+    const text = p.kind === 'cues' ? cueWordsOf(p.quote ?? '') : (p.quote ?? '');
+    return { kind: p.kind, where: p.label, place, page, clock, text, question: p.question, notes: [] };
   }
   switch (p.kind) {
     case 'text': {

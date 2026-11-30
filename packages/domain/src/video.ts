@@ -25,3 +25,41 @@ export function formatClock(ms: number, durationMs: number): string {
   const h = Math.floor(total / 3600);
   return whole(durationMs) >= 3600 ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${Math.floor(total / 60)}:${s}`;
 }
+
+/** One cue as the prompt and read_transcript list it: its clock in brackets, then its text with a line break as " / " (spec P-13). */
+export const cueLine = (cue: { startMs: number; text: string }, durationMs: number): string => `[${formatClock(cue.startMs, durationMs)}] ${cue.text.replace(/\r?\n/g, ' / ')}`;
+
+/**
+ * The cues of a passage in the prompt's form, one `cueLine` per line: whole cues up to `maxChars` (a first cue that alone is longer is cut,
+ * not split in a surrogate pair). `used` is how many cues went in. This is the one place the form is made; `cueWordsOf` reads it back.
+ */
+export function joinCueLines(cues: readonly { startMs: number; text: string }[], durationMs: number, maxChars: number): { text: string; used: number } {
+  let text = '';
+  let used = 0;
+  for (const cue of cues) {
+    const line = cueLine(cue, durationMs);
+    const next = used === 0 ? line : `${text}\n${line}`;
+    if (next.length > maxChars) {
+      if (used === 0) {
+        const end = line.charCodeAt(maxChars - 1);
+        text = line.slice(0, end >= 0xd800 && end <= 0xdbff ? maxChars - 1 : maxChars);
+        used = 1;
+      }
+      break;
+    }
+    text = next;
+    used += 1;
+  }
+  return { text, used };
+}
+
+/**
+ * The plain words of cue lines for the screen: each line's `[m:ss] ` or `[h:mm:ss] ` head dropped, the " / " that stood for a line break
+ * and the lines themselves joined by a space. A cue whose own text has " / " reads the same way (the form cannot tell the two apart).
+ */
+export const cueWordsOf = (quote: string): string =>
+  quote
+    .split('\n')
+    .map((line) => line.replace(/^\[\d+(?::\d{2})+\] /, '').replaceAll(' / ', ' '))
+    .join(' ')
+    .trim();

@@ -23,15 +23,15 @@ export type CiteState = { kind: 'go'; onPress(): void } | { kind: 'checking' } |
  * say it twice. The chips that cannot be pressed stay in the Tab order with their reason as the tooltip (a link that is disabled):
  * "확인 중" while the answer comes, "출처 없음" once it ended unverified, the page or time dimmed when its revision is gone. `current`: the
  * reader was sent here by this chip and still shows its page (a ring; a time chip has none, K28). A time chip needs `durationMs`, which
- * sets its clock's form (h:mm:ss from an hour) and its "길이 밖" tooltip. `testId`: the bubble's picture names its own time chip; `placement` 'top' keeps its tooltip off the question under it.
+ * sets its clock's form (h:mm:ss from an hour) and its "길이 밖" tooltip. `testId`: the bubble's picture names its own time chip; `placement` 'top' keeps its tooltip off the question under it. `range`: a run of sentences shows its clocks ("0:00–0:10") and still goes to its first (the tooltip and `data-time` name that one).
  */
-export function CitationChip({ cite: c, state, current = false, durationMs = 0, testId = 'cite-chip', placement }: { cite: Cite; state: CiteState; current?: boolean; durationMs?: number; testId?: string; placement?: 'bottom' | 'top' }) {
+export function CitationChip({ cite: c, state, current = false, durationMs = 0, testId = 'cite-chip', placement, range }: { cite: Cite; state: CiteState; current?: boolean; range?: string; durationMs?: number; testId?: string; placement?: 'bottom' | 'top' }) {
   const described = useId();
   const chipRef = useRef<HTMLSpanElement>(null);
   const time = c.kind === 'time';
   const n = c.kind === 'page' ? c.pageIndex + 1 : 0;
   const clock = c.kind === 'time' ? formatClock(c.atMs, durationMs) : '';
-  const label = time ? clock : cite.page(n);
+  const label = time ? (range ?? clock) : cite.page(n);
   const where = time ? { 'data-time': clock } : { 'data-page': n };
   const go = time ? cite.timeGo(clock) : cite.go(n);
   if (state.kind === 'go') {

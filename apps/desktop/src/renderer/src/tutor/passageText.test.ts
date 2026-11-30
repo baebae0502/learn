@@ -136,3 +136,17 @@ describe('the tooltip of a ¶ chip whose paragraph was not read (carry-over from
     expect(unreadParagraphTip(1, 9)).toContain('9를 이번');
   });
 });
+
+describe('a stored run of sentences shows its words, not main\'s prompt form (the label, the tip and the sent row)', () => {
+  const run = (over: Partial<PassageView> = {}) =>
+    view('cues', { label: '0:00–0:10', startMs: 0, quote: '[0:00] 세포막은 물질의 출입을 조절합니다.\n[0:04] 인지질 이중층은 물에 녹는 머리와 / 물을 피하는 꼬리로 이루어집니다.', ...over });
+  it('the chip label carries the words with no clock heads and no " / "', () => {
+    const label = chipLabel(run());
+    expect(label.startsWith('0:00–0:10 · 세포막은 물질의 출입을 조절합니다. 인지질 이중층은 물에 녹는 머리와 물을 피하는')).toBe(true);
+    expect(label).not.toMatch(/\[\d|\//);
+  });
+  it('a question still replaces the words, and the tip speaks of the words cut', () => {
+    expect(chipLabel(run({ question: '왜요?' }))).toContain('왜요?');
+    expect(chipTip(run({ question: '왜요?' }))).not.toContain('[0:');
+  });
+});

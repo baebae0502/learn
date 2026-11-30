@@ -40,7 +40,7 @@ describe('migrate', () => {
   it('creates the latest schema on an empty database', () => {
     const { db, file } = tempDb();
     expect(migrate(db, { dbFile: file })).toEqual({ from: 0, to: LATEST_SCHEMA_VERSION, backupFile: null });
-    expect(LATEST_SCHEMA_VERSION).toBe(7);
+    expect(LATEST_SCHEMA_VERSION).toBe(8);
     expect(tables(db)).toContain('page_texts');
     expect(tables(db)).toContain('reading_positions');
     expect(tables(db)).toContain('translation_cache');
@@ -910,5 +910,258 @@ describe('migration v7 (audio-time)', () => {
     expect(db.prepare('SELECT COUNT(*) FROM items').pluck().get()).toBe(10_001);
     expect(db.prepare('SELECT COUNT(*) FROM anchors').pluck().get()).toBe(10_000);
     expect(db.prepare('SELECT COUNT(*) FROM tool_reads').pluck().get()).toBe(10_000);
+  });
+});
+
+describe('migration v8 (tutor-materials)', () => {
+  const v7 = MIGRATIONS.filter((m) => m.version <= 7);
+  const snapshotRows = (db: Db, table: string) => db.prepare(`SELECT rowid AS _rowid, * FROM ${table} ORDER BY rowid`).all() as Record<string, unknown>[];
+  const V7_TABLES = (db: Db) => tables(db).filter((t) => !t.startsWith('sqlite_') && !t.includes('_fts') && t !== 'schema_migrations');
+  const NEW_COLUMNS: Record<string, string[]> = {
+    message_sources: ['material_key', 'para_index', 'chunk_id', 'passage', 'question'],
+    tool_reads: ['material_key', 'chunker', 'query', 'places'],
+  };
+  const withoutNew = (table: string, r: Record<string, unknown>) => {
+    const copy = { ...r };
+    for (const c of NEW_COLUMNS[table] ?? []) delete copy[c];
+    return copy;
+  };
+  const SHA = 'c'.repeat(64);
+  const PSHA = '1'.repeat(64);
+  const indexSql = (db: Db, name: string) => db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?`).pluck().get(name) as string | undefined;
+
+  function seedV7(db: Db) {
+    const repo = new LibraryRepository(db);
+    const pdf = seedItem(repo, 1);
+    const video = seedItem(repo, 2);
+    db.prepare(`UPDATE items SET type = 'video' WHERE id = ?`).run(video.itemId);
+    const audio = seedItem(repo, 3);
+    db.prepare(`UPDATE items SET type = 'audio' WHERE id = ?`).run(audio.itemId);
+    const trashed = seedItem(repo, 4);
+    db.prepare(`UPDATE items SET deleted_at = '2026-11-01T00:00:00.000Z' WHERE id = ?`).run(trashed.itemId);
+    const page = db.prepare(`INSERT INTO page_texts (sha256, page_index, text) VALUES (?, ?, ?)`);
+    page.run(PSHA, 0, '현미경 관찰 기록');
+    page.run(PSHA, 1, '세포막 전위');
+    const assetId = newId();
+    db.prepare(`INSERT INTO assets (id, sha256, storage_mode, relative_path, external_path, original_name, mime, size, availability, created_at, checked_at)
+                VALUES (?, ?, 'managed', 'assets/55/s', NULL, 's.srt', 'application/x-subrip', 10, 'available', 'now', 'now')`).run(assetId, '5'.repeat(64));
+    db.prepare(`INSERT INTO item_assets (item_id, asset_id, role) VALUES (?, ?, 'subtitle')`).run(video.itemId, assetId);
+    db.prepare(`INSERT INTO subtitle_tracks (item_id, asset_id, language, position, created_at) VALUES (?, ?, 'ko', 0, 'now')`).run(video.itemId, assetId);
+    const cue = db.prepare(`INSERT INTO cue_texts (sha256, cue_index, start_ms, end_ms, text) VALUES (?, ?, ?, ?, ?)`);
+    for (const [i, t] of ['칼슘 이온 농도', '나트륨 이온 농도', '세포막 전위'].entries()) cue.run('5'.repeat(64), i, i * 1000, i * 1000 + 1000, t);
+    const conv = db.prepare(`INSERT INTO conversations (id, item_id, title, agent, created_at, updated_at, deleted_at) VALUES (?, ?, ?, 'claude', ?, ?, ?)`);
+    conv.run('c1', pdf.itemId, '막 전위', '2026-11-02T00:00:00.000Z', 'now', null);
+    conv.run('c2', video.itemId, null, '2026-11-03T00:00:00.000Z', 'now', '2026-11-04T00:00:00.000Z');
+    const msg = db.prepare(`INSERT INTO messages (id, conversation_id, seq, role, kind, text, status, agent, created_at) VALUES (?, ?, ?, ?, ?, 't', 'complete', ?, 'now')`);
+    msg.run('m0', 'c1', 0, 'user', 'question', null);
+    msg.run('m1', 'c1', 1, 'tutor', 'answer', 'claude');
+    msg.run('m2', 'c2', 0, 'user', 'question', null);
+    msg.run('m3', 'c2', 1, 'tutor', 'answer', 'claude');
+    const anchor = db.prepare(`INSERT INTO anchors (id, revision_id, kind, locator_json, schema_version, precision) VALUES (?, ?, ?, '{}', 2, 'span')`);
+    anchor.run('a1', pdf.revisionId, 'pdf');
+    anchor.run('a2', video.revisionId, 'video');
+    const source = db.prepare(`INSERT INTO message_sources (message_id, role, ordinal, anchor_id, page_index, at_ms, label, quote_snapshot) VALUES (?, ?, ?, ?, ?, ?, 'l', ?)`);
+    source.run('m0', 'attached', 0, 'a1', 0, null, '구간');
+    source.run('m2', 'attached', 0, 'a2', null, 4000, null);
+    source.run('m1', 'cited', 0, 'a1', 1, null, null);
+    source.run('m3', 'cited', 0, 'a2', null, 2000, null);
+    db.prepare(`INSERT INTO message_images (message_id, ordinal, mime, width, height, bytes, sha256, created_at) VALUES ('m2', 0, 'image/jpeg', 640, 360, ?, ?, 'now')`).run(Buffer.alloc(10), SHA);
+    const ctx = db.prepare(`INSERT INTO conversation_context (conversation_id, anchor_id, role, created_at) VALUES (?, ?, 'opened_from', 'now')`);
+    ctx.run('c1', 'a1');
+    ctx.run('c2', 'a2');
+    const read = db.prepare(`INSERT INTO tool_reads (message_id, seq, tool, outcome, revision_id, page_from, page_to, ms_from, ms_to, cue_from, cue_to, track_sha256, ms, created_at)
+                             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'now')`);
+    read.run('m1', 0, 'read_pdf_pages', 'ok', pdf.revisionId, 0, 1, null, null, null, null, null);
+    read.run('m1', 1, 'get_context', 'ok', pdf.revisionId, null, null, null, null, null, null, null);
+    read.run('m3', 0, 'read_transcript', 'ok', video.revisionId, null, null, 0, 3000, 0, 2, '5'.repeat(64));
+    read.run('m3', 1, 'read_pdf_pages', 'refused', null, null, null, null, null, null, null, null);
+    return { pdf, video, audio, trashed };
+  }
+
+  it('upgrades a real v7 library: every row kept, each session gets its A, sources and reads are filled, foreign keys whole and on, a v7 snapshot', () => {
+    const { db, file } = tempDb();
+    migrate(db, { dbFile: file, migrations: v7 });
+    seedV7(db);
+    const names = V7_TABLES(db);
+    const before = Object.fromEntries(names.map((t) => [t, snapshotRows(db, t)]));
+    expect(migrate(db, { dbFile: file })).toEqual({ from: 7, to: 8, backupFile: `${file}.pre-v8.bak` });
+    for (const t of names) expect(snapshotRows(db, t).map((r) => withoutNew(t, r)), t).toEqual(before[t]);
+    expect(before.conversations).toHaveLength(2);
+    expect(before.message_sources).toHaveLength(4);
+    expect(before.tool_reads).toHaveLength(4);
+    expect(db.pragma('foreign_key_check')).toEqual([]);
+    expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
+
+    const materials = db.prepare(`SELECT conversation_id, key, item_id, title_snapshot, added_at, removed_at FROM conversation_materials ORDER BY conversation_id`).all();
+    const expected = (before.conversations as { id: string; item_id: string; created_at: string }[]).map((c) => ({
+      conversation_id: c.id, key: 'A', item_id: c.item_id,
+      title_snapshot: (before.items as { id: string; title: string }[]).find((i) => i.id === c.item_id)!.title,
+      added_at: c.created_at, removed_at: null,
+    }));
+    expect(materials).toEqual(expected.sort((a, b) => a.conversation_id.localeCompare(b.conversation_id)));
+    expect(db.prepare(`SELECT deleted_at FROM conversations WHERE id = 'c2'`).pluck().get()).not.toBeNull();
+
+    const sources = db.prepare(`SELECT message_id, role, material_key, passage, para_index, chunk_id, question FROM message_sources ORDER BY id`).all();
+    expect(sources).toEqual([
+      { message_id: 'm0', role: 'attached', material_key: 'A', passage: 'text', para_index: null, chunk_id: null, question: null },
+      { message_id: 'm2', role: 'attached', material_key: 'A', passage: 'frame', para_index: null, chunk_id: null, question: null },
+      { message_id: 'm1', role: 'cited', material_key: 'A', passage: null, para_index: null, chunk_id: null, question: null },
+      { message_id: 'm3', role: 'cited', material_key: 'A', passage: null, para_index: null, chunk_id: null, question: null },
+    ]);
+    const reads = db.prepare(`SELECT tool, outcome, material_key, chunker, query, places FROM tool_reads ORDER BY id`).all();
+    expect(reads).toEqual([
+      { tool: 'read_pdf_pages', outcome: 'ok', material_key: 'A', chunker: null, query: null, places: null },
+      { tool: 'get_context', outcome: 'ok', material_key: 'A', chunker: null, query: null, places: null },
+      { tool: 'read_transcript', outcome: 'ok', material_key: 'A', chunker: null, query: null, places: null },
+      { tool: 'read_pdf_pages', outcome: 'refused', material_key: null, chunker: null, query: null, places: null },
+    ]);
+
+    expect(indexSql(db, 'message_sources_cited_page')).toMatch(/material_key.*COALESCE\(para_index, -1\)/s);
+    expect(indexSql(db, 'message_sources_cited_time')).toContain('material_key');
+    for (const name of ['message_sources_chunk', 'conversation_materials_item', 'conversation_materials_by_item']) expect(indexSql(db, name), name).toBeDefined();
+    expect(rows(db, 'extracted_chunks', 'extracted_docs')).toEqual([0, 0]);
+    const snap = openDatabase(`${file}.pre-v8.bak`);
+    dbs.push(snap);
+    expect(currentVersion(snap)).toBe(7);
+  });
+
+  function fixture() {
+    const { db } = tempDb();
+    migrate(db, { dbFile: null });
+    const repo = new LibraryRepository(db);
+    const a = seedItem(repo, 1);
+    const b = seedItem(repo, 2);
+    db.prepare(`INSERT INTO conversations (id, item_id, agent, created_at, updated_at) VALUES ('c1', ?, 'claude', 'now', 'now')`).run(a.itemId);
+    db.prepare(`INSERT INTO messages (id, conversation_id, seq, role, kind, text, status, agent, created_at) VALUES ('m1', 'c1', 0, 'tutor', 'answer', 't', 'complete', 'claude', 'now')`).run();
+    db.prepare(`INSERT INTO page_texts (sha256, page_index, text) VALUES (?, 0, 'x')`).run(PSHA);
+    return { db, a, b };
+  }
+
+  it('conversation materials hold their key, title and pairing rules', () => {
+    const { db, a, b } = fixture();
+    const row = (c: Record<string, unknown>) => db.prepare(`INSERT INTO conversation_materials (conversation_id, key, item_id, title_snapshot, added_at, removed_at)
+      VALUES ('c1', @key, @item_id, @title, 'now', @removed_at)`).run({ key: 'B', item_id: b.itemId, title: 't', removed_at: null, ...c });
+    row({ removed_at: 'now' }); // positive control: a removed B
+    expect(() => row({ key: 'a' })).toThrow(/CHECK/);
+    expect(() => row({ key: 'AA' })).toThrow(/CHECK/);
+    expect(() => row({ key: 'A', item_id: a.itemId, removed_at: 'now' })).toThrow(/CHECK/);
+    expect(() => row({ key: 'C' })).toThrow(/UNIQUE/); // the same item twice in a session
+    expect(() => row({ key: 'D', item_id: null, title: '' })).toThrow(/CHECK/);
+    expect(rows(db, 'conversation_materials')).toEqual([1]); // only the removed B: the fixture's conversation came after the backfill
+  });
+
+  it('deleting a non-home item sets item_id NULL, deleting the conversation drops the rows', () => {
+    const { db, b } = fixture();
+    db.prepare(`INSERT INTO conversation_materials (conversation_id, key, item_id, title_snapshot, added_at) VALUES ('c1', 'B', ?, 't', 'now')`).run(b.itemId);
+    db.prepare(`DELETE FROM items WHERE id = ?`).run(b.itemId);
+    expect(db.prepare(`SELECT item_id FROM conversation_materials WHERE key = 'B'`).pluck().get()).toBeNull();
+    db.prepare(`DELETE FROM conversations WHERE id = 'c1'`).run();
+    expect(rows(db, 'conversation_materials')).toEqual([0]);
+  });
+
+  it('extracted chunks hold their limits and go with their page text', () => {
+    const { db } = fixture();
+    const chunk = (c: Record<string, unknown>) => db.prepare(`INSERT INTO extracted_chunks (sha256, page_index, chunk_index, char_from, char_to, chunker)
+      VALUES (@sha, @page, @idx, @from, @to, 'v1')`).run({ sha: PSHA, page: 0, idx: 0, from: 0, to: 3000, ...c });
+    chunk({}); // positive control: the longest paragraph
+    const id = db.prepare('SELECT id FROM extracted_chunks').pluck().get() as number;
+    chunk({ idx: 399, from: 5, to: 6 }); // positive control: the last index
+    expect(() => chunk({ idx: 400 })).toThrow(/CHECK/);
+    expect(() => chunk({ idx: 1, from: 5, to: 5 })).toThrow(/CHECK/);
+    expect(() => chunk({ idx: 1, from: 0, to: 3001 })).toThrow(/CHECK/);
+    expect(() => chunk({ idx: 1, page: 9 })).toThrow(/FOREIGN KEY/);
+    db.prepare(`INSERT INTO message_sources (message_id, role, ordinal, page_index, para_index, chunk_id, label) VALUES ('m1', 'cited', 0, 0, 0, ?, 'l')`).run(id);
+    db.prepare(`DELETE FROM page_texts WHERE sha256 = ? AND page_index = 0`).run(PSHA);
+    expect(rows(db, 'extracted_chunks')).toEqual([0]);
+    expect(db.prepare('SELECT chunk_id FROM message_sources').pluck().get()).toBeNull();
+  });
+
+  it('extracted docs hold their limits', () => {
+    const { db } = fixture();
+    const doc = (c: Record<string, unknown>) => db.prepare(`INSERT INTO extracted_docs (sha256, extractor, page_count, outline_json) VALUES (@sha, 'pdfjs', @pages, @outline)`)
+      .run({ sha: SHA, pages: 1, outline: '[]', ...c });
+    doc({}); // positive control
+    expect(() => doc({ sha: 'd'.repeat(64), pages: 0 })).toThrow(/CHECK/);
+    expect(() => doc({ sha: 'd'.repeat(64), outline: 'x' })).toThrow(/CHECK/);
+    expect(() => doc({ sha: 'd'.repeat(63) })).toThrow(/CHECK/);
+    expect(rows(db, 'extracted_docs')).toEqual([1]);
+  });
+
+  it('message sources hold the key, paragraph, passage and question rules, and their unique indexes', () => {
+    const { db } = fixture();
+    let ordinal = 0;
+    const source = (c: Record<string, unknown>) => db.prepare(`INSERT INTO message_sources (message_id, role, ordinal, page_index, at_ms, para_index, passage, question, material_key, label)
+      VALUES ('m1', @role, @ordinal, @page, @at, @para, @passage, @question, @key, 'l')`)
+      .run({ role: 'cited', ordinal: ordinal++, page: 3, at: null, para: null, passage: null, question: null, key: 'A', ...c });
+    source({ role: 'attached', passage: 'text', question: 'q' }); // positive controls
+    source({ para: 0 });
+    expect(() => source({ key: 'a' })).toThrow(/CHECK/);
+    expect(() => source({ page: 4, para: 400 })).toThrow(/CHECK/);
+    expect(() => source({ page: null, at: 5, para: 1 })).toThrow(/CHECK/);
+    expect(() => source({ page: 5, passage: 'x' })).toThrow(/CHECK/);
+    expect(() => source({ page: 6, question: 'q' })).toThrow(/CHECK/);
+    expect(() => source({ role: 'attached', page: 7, question: 'q'.repeat(201) })).toThrow(/CHECK/);
+    source({ role: 'attached', page: 8, question: 'q'.repeat(200) });
+    // the page citation (para NULL) and the paragraph citation (para 0) of one page coexist; the same paragraph twice does not
+    source({ page: 3 });
+    expect(() => source({ page: 3, para: 0 })).toThrow(/UNIQUE/);
+    expect(() => source({ page: 3 })).toThrow(/UNIQUE/);
+    source({ page: 3, key: 'B' });
+    source({ page: null, at: 9000 });
+    expect(() => source({ page: null, at: 9000 })).toThrow(/UNIQUE/);
+    source({ page: null, at: 9000, key: 'B' });
+  });
+
+  it('tool reads hold the key, query, places and chunker rules', () => {
+    const { db, a } = fixture();
+    let seq = 0;
+    const read = (c: Record<string, unknown>) => db.prepare(`INSERT INTO tool_reads (message_id, seq, tool, outcome, revision_id, material_key, chunker, query, places, ms, created_at)
+      VALUES ('m1', ?, 'search_materials', 'ok', ?, @key, @chunker, @query, @places, 1, 'now')`)
+      .run(seq++, a.revisionId, { key: 'A', chunker: 'v1', query: 'q', places: 20, ...c });
+    read({}); // positive control
+    expect(() => read({ key: 'a' })).toThrow(/CHECK/);
+    expect(() => read({ places: 21 })).toThrow(/CHECK/);
+    expect(() => read({ query: '' })).toThrow(/CHECK/);
+    expect(() => read({ chunker: 'c'.repeat(33) })).toThrow(/CHECK/);
+    expect(rows(db, 'tool_reads')).toEqual([1]);
+  });
+
+  it('a failing 008 leaves v7 and keeps the rows', () => {
+    const { db, file } = tempDb();
+    migrate(db, { dbFile: file, migrations: v7 });
+    seedV7(db);
+    const broken = [...v7, { version: 8, name: 'bad', sql: 'CREATE TABLE extracted_docs(x); CREATE TABLE extracted_docs(y);' }];
+    expect(() => migrate(db, { dbFile: file, migrations: broken })).toThrow(/^v8 업데이트에 실패했습니다\. 데이터베이스는 v7 상태입니다\./);
+    expect(currentVersion(db)).toBe(7);
+    expect(rows(db, 'message_sources')).toEqual([4]);
+    expect(tables(db)).not.toContain('extracted_docs');
+    expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
+  });
+
+  it('10,000 sessions, 40,000 sources and 40,000 tool reads migrate within two seconds', () => {
+    const { db } = tempDb();
+    migrate(db, { dbFile: null, migrations: v7 });
+    const { itemId, revisionId } = seedItem(new LibraryRepository(db), 1);
+    const conv = db.prepare(`INSERT INTO conversations (id, item_id, agent, created_at, updated_at) VALUES (?, ?, 'claude', 'now', 'now')`);
+    const msg = db.prepare(`INSERT INTO messages (id, conversation_id, seq, role, kind, text, status, agent, created_at) VALUES (?, ?, 0, 'tutor', 'answer', 't', 'complete', 'claude', 'now')`);
+    const source = db.prepare(`INSERT INTO message_sources (message_id, role, ordinal, page_index, label) VALUES (?, ?, ?, ?, 'l')`);
+    const read = db.prepare(`INSERT INTO tool_reads (message_id, seq, tool, outcome, revision_id, page_from, page_to, ms, created_at) VALUES (?, ?, 'read_pdf_pages', 'ok', ?, 0, 0, 1, 'now')`);
+    db.transaction(() => {
+      for (let i = 0; i < 10_000; i++) {
+        const c = `c${i}`;
+        const m = `m${i}`;
+        conv.run(c, itemId);
+        msg.run(m, c);
+        source.run(m, 'attached', 0, 0);
+        for (let k = 0; k < 3; k++) source.run(m, 'cited', k, k);
+        for (let k = 0; k < 4; k++) read.run(m, k, revisionId);
+      }
+    })();
+    const t0 = performance.now();
+    migrate(db, { dbFile: null });
+    const ms = performance.now() - t0;
+    console.log('[measure] migrate-008', ms);
+    expect(ms).toBeLessThan(2000);
+    expect(rows(db, 'conversation_materials', 'message_sources', 'tool_reads')).toEqual([10_000, 40_000, 40_000]);
   });
 });

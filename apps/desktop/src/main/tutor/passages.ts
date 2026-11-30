@@ -77,8 +77,7 @@ export function checkPassages(env: PassageEnv, given: readonly PassageInput[]): 
       const { text, used } = joinCueLines(rows, duration, TUTOR_LIMITS.passageChars);
       const first = rows[0]!;
       const last = rows[used - 1]!;
-      // One cue is one clock (spec 3.1); a run is its first start to its last end.
-      const clocks = used === 1 ? formatClock(first.startMs, duration) : mainStrings.tutor.cuesLabel(formatClock(first.startMs, duration), formatClock(last.endMs, duration));
+      const clocks = mainStrings.tutor.cuesLabel(formatClock(first.startMs, duration), formatClock(last.endMs, duration));
       chars += text.length;
       attached.push({ ...base, kind: 'cues', pageIndex: null, startMs: first.startMs, endMs: last.endMs, text, bytes: null, clocks });
       records.push({ kind: 'cues', key: mat.key, revisionId: mat.revisionId, media: m.media, startMs: first.startMs, endMs: last.endMs, quote: text, label: clocks, question });

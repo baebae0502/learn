@@ -652,7 +652,7 @@ test('a turn that fails on the login reads the agents again: the chooser then sh
 
 /** paper-100.pdf on page 41 as the composer would send it: the answer script reads pages 41–42 and cites them. */
 const READER_41: TutorAskInput['reader'] = { ...READER_100, pageIndex: 40 };
-const EMPTY_TEXT = '이 자료에 대해 물어보세요. 본문에서 구간을 선택하면 질문에 붙고, 답에는 근거가 된 쪽이 함께 표시됩니다.';
+const EMPTY_TEXT = '이 자료에 대해 물어보세요. 본문에서 구간을 선택하면 질문에 붙고, @로 다른 자료를 더할 수 있습니다. 답에는 근거가 된 쪽과 문단이 함께 표시됩니다.';
 
 /** paper-100.pdf with its body text read, open; the consent given and the fake agent chosen: the tutor shows its new empty session. */
 async function atSession(testInfo: { outputPath(...p: string[]): string }, size: { width?: number; height?: number } = {}): Promise<Session & { itemId: string }> {

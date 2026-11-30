@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { ArrowUp, CircleAlert, CircleStop, ImagePlus, Scan } from 'lucide-react';
+import { ArrowUp, AtSign, CircleAlert, CircleStop, ImagePlus, Scan } from 'lucide-react';
 import { Button as AriaButton } from 'react-aria-components';
 import { TUTOR_LIMITS } from '@learn/domain';
 import { api } from '../api';
@@ -15,17 +15,21 @@ import { Tooltip } from '../ui/Tooltip';
 import { useReader } from '../viewers/pdf/readerStore';
 import { useReaderScope } from '../viewers/readerScope';
 import { AgentMenu } from './AgentMenu';
+import { MaterialPicker } from './MaterialPicker';
+import { MaterialsRow } from './MaterialsRow';
 import { composerKey, frameOffReason } from './composerKeys';
 import { useBasket } from './basketStore';
 import { useDurationMs, useItemKind } from './material';
 import { PassageChips } from './PassageChips';
 import { draftKey, useTutorTab } from './tutorStore';
+import { useMaterialPicker, useMaterialRowActions } from './useMaterialPicker';
+import { useSessionMaterials } from './useSessionMaterials';
 import { useAgents } from './useAgents';
 import { useQuestionOnTheWay, useSend } from './useSend';
 import { useAnswerComing } from './useSessionThread';
 import { useAttachSelection } from './watchSelections';
 
-const { composer: words, agents, frame: frameWords, passage: passageWords, region: regionWords } = t.tutor;
+const { composer: words, agents, frame: frameWords, passage: passageWords, region: regionWords, material: materialWords } = t.tutor;
 
 /**
  * 보내기 and 중지 are one button, one stop of the Tab order (spec 8.11): it changes its face and its press when an answer starts or ends,
@@ -50,6 +54,33 @@ function SendStopButton({ streaming, onSend, onStop, reason }: { streaming: bool
             {streaming && words.stop}
           </AriaButton>
         </SoftDisabled>
+      </Tooltip>
+      {disabled.description}
+    </>
+  );
+}
+
+/**
+ * 자료 더하기 @, the first button of the foot (spec 5.1; approved mockup ③ .add-material): `at-sign`, named 자료 더하기 @. It runs the registry's
+ * command, which puts an @ at the caret and opens the picker, so the button, the palette and typing @ are one path. Off while the item opens
+ * or an answer comes, with its reason after the name (still focusable).
+ */
+function AddMaterialButton({ reason }: { reason: string | null }) {
+  const { run } = useCommands();
+  const off = reason !== null;
+  const disabled = useDisabledReason(off, off ? reason : undefined);
+  return (
+    <>
+      <Tooltip label={materialWords.button} reason={off ? reason : undefined} placement="top">
+        <AriaButton
+          {...withoutPresses({ onPress: () => run('tutor.addMaterial') }, disabled.soft)}
+          {...disabled.controlProps}
+          aria-label={materialWords.button}
+          className="icon-btn"
+          data-testid="add-material"
+        >
+          <Icon icon={AtSign} size="md" />
+        </AriaButton>
       </Tooltip>
       {disabled.description}
     </>
@@ -138,6 +169,8 @@ export function Composer({ visible }: { visible: boolean }) {
   const { send, stop, cancelWaiting, disabledReason } = useSend();
   const input = useRef<HTMLTextAreaElement>(null);
   useAttachSelection(visible);
+  const mats = useSessionMaterials();
+  const rowActions = useMaterialRowActions();
   const { key: basketKey, passages } = useBasket();
   const durationMs = useDurationMs();
   const video = useItemKind() === 'video';
@@ -190,9 +223,12 @@ export function Composer({ visible }: { visible: boolean }) {
   const pictures = passages.filter((p) => p.kind === 'frame' || p.kind === 'region').length;
   const regionReason = frameOff === 'opening' ? regionWords.opening : frameOff === 'receiving' ? regionWords.receiving : pictures >= TUTOR_LIMITS.imagesPerQuestion ? regionWords.images : null;
   const asking = passages.some((p) => p.question !== null);
+  const addReason = opening ? words.sendOpening : streaming || onTheWay || held ? words.receiving : null;
+  const picker = useMaterialPicker({ input, draft, readOnly, session: mats.session, items: mats.items });
   const placeholder = streaming ? words.receiving : opening ? words.opening : asking ? passageWords.overall : words.placeholder;
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (picker.onKeyDown(e)) return;
     const k = composerKey(
       { key: e.key, shiftKey: e.shiftKey, isComposing: e.nativeEvent.isComposing, keyCode: e.keyCode },
       { hasText: disabledReason !== 'empty', streaming, canSend: reason === null && !onTheWay },
@@ -243,14 +279,30 @@ export function Composer({ visible }: { visible: boolean }) {
         </div>
       )}
       <div className={cx('tutor-composer', opening && 'is-disabled', held && 'is-readonly')} data-testid="tutor-composer">
+        {picker.open && (
+          <MaterialPicker
+            listId={picker.listId}
+            optionId={picker.optionId}
+            rows={picker.rows}
+            note={picker.note}
+            failure={picker.failure}
+            current={picker.current}
+            onTake={picker.pick}
+            onHover={picker.setActive}
+          />
+        )}
+        {mats.row && <MaterialsRow chips={mats.chips} ownItemId={mats.ownItemId} receiving={streaming || onTheWay} onOpen={rowActions.open} onRemove={rowActions.remove} />}
         {passages.length > 0 && <PassageChips basketKey={basketKey} passages={passages} durationMs={durationMs} held={held || onTheWay} receiving={streaming} onRemoved={focusText} />}
         <textarea
           ref={input}
           className="tutor-input"
           value={draft}
-          onChange={(e) => setDraft(key, e.target.value)}
+          {...picker.textProps}
+          onFocus={(e) => {
+            picker.textProps.onFocus(e);
+            warm();
+          }}
           onKeyDown={onKeyDown}
-          onFocus={warm}
           aria-label={words.placeholder}
           placeholder={placeholder}
           readOnly={readOnly}
@@ -261,6 +313,7 @@ export function Composer({ visible }: { visible: boolean }) {
           data-testid="tutor-input"
         />
         <div className="foot">
+          <AddMaterialButton reason={addReason} />
           {video && <AttachFrameButton reason={frameReason} />}
           {pdf && <AttachRegionButton reason={regionReason} />}
           <AgentMenu visible={visible} disabled={opening} />

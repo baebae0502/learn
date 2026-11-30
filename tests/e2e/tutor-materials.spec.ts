@@ -1,10 +1,12 @@
 // T1b Task 12 (AC10): a session's materials at the API — keys given in order, cites by key (and the keyless one that means A), a removed
 // material's cite unverified, a revived one under its own key, a change refused while an answer is coming, and one agent process at a time
 // across the new ACP sessions each change opens. The fake agent only.
+import fs from 'node:fs';
 import path from 'node:path';
-import { expect, test } from '@playwright/test';
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { expectNoSeriousA11y } from './a11y';
 import type { FakeLogEntry } from '../../apps/desktop/src/main/tutor/fake-agent/fake-agent';
-import { FIXTURES, importPaths, launch, sessionMaterials, textExtraction, textIdle, tutorFakeLog, tutorProcesses } from './helpers';
+import { FIXTURES, expectDisabledReason, expectTooltipText, importPaths, launch, mainWindow, openItem, seedMetadata, sessionMaterials, textExtraction, textIdle, tutorFakeLog, tutorFakeScript, tutorProcesses, trashItems } from './helpers';
 import { READER_100, askViaApi, consentAndChoose, importRecording, nextFakeScript, settled, turnEnded } from './tutor-helpers';
 
 const PAPER = path.join(FIXTURES, 'paper-100.pdf');
@@ -92,6 +94,106 @@ test('keys, removal and a new ACP session: A, B and C in the order they came; a 
     expect((await tutorProcesses(app)).max).toBe(1);
     await page.evaluate(() => window.learn.tutor.view({ view: null }));
     await expect.poll(async () => (await tutorProcesses(app)).count).toBe(0);
+  } finally {
+    await app.close();
+  }
+});
+
+// ---- T1b Task 16 part B (spec 5, 14, 15 ③): the `@` picker, the materials row and the tabs they open, on screen ----
+const UNSET = { LEARN_E2E_SETTINGS: '' };
+const nb = (s: string) => s.replace(/\u00a0/g, ' ').replace(/\u2060/g, '');
+/** Screens for the design critique, written only when LEARN_T16_SHOTS names a folder (the controller's run at 1440 × 900); never a check. */
+const SHOTS = process.env['LEARN_T16_SHOTS'];
+async function shot(page: Page, name: string): Promise<void> {
+  if (SHOTS === undefined) return;
+  for (const theme of ['light', 'dark'] as const) {
+    await page.evaluate((t) => window.learn.prefs.set({ theme: t }), theme);
+    await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(theme === 'dark');
+    // A shot of a tooltip keeps the pointer on its control.
+    if (!/tooltip|tip-/.test(name)) await page.mouse.move(...(await page.evaluate(() => [innerWidth - 1, innerHeight - 1] as [number, number])));
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+    });
+    await page.screenshot({ path: path.join(SHOTS, `${name}-${theme}.png`) });
+  }
+  await page.evaluate(() => window.learn.prefs.set({ theme: 'light' }));
+}
+
+const composer = (page: Page) => page.getByTestId('tutor-input');
+const picker = (page: Page) => page.getByTestId('material-picker');
+const options = (page: Page) => page.getByTestId('material-option');
+const mchips = (page: Page) => page.getByTestId('material-chip');
+const chipOf = (page: Page, key: string) => page.locator(`[data-testid="material-chip"][data-key="${key}"]`);
+const TITLES = {
+  home: '분자생물학 6장 · 신호 전달',
+  lecture: '세포막 강의',
+  copy: '세포막 강의 (사본)',
+  review: '세포 신호 전달 리뷰',
+  lecture4: '강의 04 · 세포 신호',
+  gone: '세포막 수용체 정리',
+  model: '신호 증폭의 정량 모델',
+  audio: '세포막 강의 녹음',
+} as const;
+type Scene = { app: ElectronApplication; page: Page; ids: Record<keyof typeof TITLES, string>; revisions: Record<keyof typeof TITLES, string> };
+
+/**
+ * A library of eight materials with Korean titles (the approved mockup ③'s): the PDF `home` open on a new empty session with the fake agent
+ * chosen; `copy` is the same file as `lecture` (one revision) and `gone` a linked PDF whose original was taken away. Every title is found by `@세포`.
+ */
+async function atMaterials(where: { outputPath(...p: string[]): string }, o: { width?: number } = {}): Promise<Scene> {
+  const { app, page } = await launch(where.outputPath('library'), where.outputPath('userdata'), { env: UNSET, colorScheme: null });
+  await tutorFakeScript(app, 'answer');
+  await (await mainWindow(app)).evaluate((w, size) => w.setContentSize(size.width, size.height), { width: o.width ?? 1440, height: SHOTS !== undefined ? 900 : 1100 });
+  const src = where.outputPath('src');
+  fs.mkdirSync(src, { recursive: true });
+  const linked = path.join(src, 'korean-gone.pdf');
+  fs.copyFileSync(path.join(FIXTURES, 'korean.pdf'), linked);
+  const [home, review, model] = await importPaths(page, [PAPER, PARAGRAPHS, SAMPLE]);
+  const lecture = await importRecording(page, LECTURE, LECTURE_KO);
+  const [copy] = await importPaths(page, [LECTURE], { allowDuplicate: true });
+  const [lecture4] = await importPaths(page, [path.join(FIXTURES, 'sample-h264-aac.mp4')]);
+  const [audio] = await importPaths(page, [path.join(FIXTURES, 'lecture-60s.m4a')]);
+  const [gone] = await importPaths(page, [linked], { mode: 'linked' });
+  const named: Array<[keyof typeof TITLES, { id: string; revisionId: string }, string[], number | null]> = [
+    ['home', home!, ['한서진', '이수민'], 2024], ['lecture', lecture, ['윤재하'], 2025], ['copy', copy!, ['윤재하'], 2025], ['review', review!, ['한서진'], 2025],
+    ['lecture4', lecture4!, ['윤재하'], 2025], ['gone', gone!, [], 2026], ['model', model!, ['배유나'], 2022], ['audio', audio!, ['윤재하'], 2025],
+  ];
+  const ids = {} as Record<keyof typeof TITLES, string>;
+  const revisions = {} as Record<keyof typeof TITLES, string>;
+  for (const [k, item, creators, year] of named) {
+    await seedMetadata(page, item.id, { creators: creators.map((name) => ({ name, role: 'author' as const })), ...(year === null ? {} : { date: String(year) }) }, TITLES[k]);
+    ids[k] = item.id;
+    revisions[k] = item.revisionId;
+  }
+  fs.rmSync(linked);
+  await page.evaluate((id) => window.learn.library.get({ itemId: id }), gone!.id);
+  await textExtraction(app, 'now');
+  await textIdle(app);
+  await consentAndChoose(page, 'fake');
+  await openItem(page, TITLES.home);
+  await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
+  await expect(page.getByTestId('tutor-empty')).toBeVisible();
+  return { app, page, ids, revisions };
+}
+
+/** Text into the composer as a person types it: the focus there first, the characters going in at the caret. */
+async function typeInComposer(page: Page, text: string): Promise<void> {
+  await composer(page).focus();
+  await page.keyboard.insertText(text);
+}
+
+test('screen: @ and Korean letters list the matching materials with the match marked; initials find the same row; a pick leaves a pending material and takes the @query out', async ({}, testInfo) => {
+  const { app, page, ids, revisions } = await atMaterials(testInfo);
+  try {
+    expect(revisions.copy, 'the copy is the lecture\'s file').toBe(revisions.lecture);
+    await expect(composer(page)).toHaveAttribute('role', 'combobox');
+    await expect(composer(page)).toHaveAttribute('aria-expanded', 'false');
+    await expect(picker(page)).toHaveCount(0);
+    await typeInComposer(page, '@세포');
+    await expect(picker(page)).toBeVisible();
+    await expect(composer(page)).toHaveAttribute('aria-expanded', 'true');
+    await shot(page, 'picker-query');
   } finally {
     await app.close();
   }

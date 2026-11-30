@@ -1,0 +1,111 @@
+import { useEffect, useRef, useState } from 'react';
+import { CircleAlert } from 'lucide-react';
+import { itemIcon } from '../library/itemIcon';
+import { highlight } from '../palette/highlight';
+import { itemMeta } from '../palette/items';
+import { t } from '../strings';
+import { cx } from '../ui/cx';
+import { Icon } from '../ui/Icon';
+import { Tooltip } from '../ui/Tooltip';
+import type { PickerRow } from './useMaterialPicker';
+
+const words = t.tutor.material;
+
+const reasonOf = (state: PickerRow['state']): string | null => (state === 'ok' ? null : words.off[state]);
+
+/**
+ * One row (spec 5.1; approved mockup ③ .at-row), 32 high: the kind's glyph, the title with the matched letters in <mark>, the author and year
+ * in the secondary colour. A row the session cannot take is `aria-disabled` and its tooltip is the reason (the reason is also its
+ * description). A row is never focused — the text area keeps the focus — and a press on it does not take it.
+ */
+function Option({ row, id, active, onTake, onHover }: { row: PickerRow; id: string; active: boolean; onTake(): void; onHover(): void }) {
+  const reason = reasonOf(row.state);
+  const describedBy = `${id}-why`;
+  const el = useRef<HTMLDivElement>(null);
+  // A row is no control to focus, so its tooltip is the pointer's: it stands after the same 600 ms every tooltip waits.
+  const [tip, setTip] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stopTimer = () => {
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = null;
+  };
+  useEffect(() => stopTimer, []);
+  return (
+    <>
+      <div
+        ref={el}
+        id={id}
+        role="option"
+        aria-selected={active}
+        aria-disabled={reason === null ? undefined : true}
+        aria-describedby={reason === null ? undefined : describedBy}
+        className={cx('at-row', reason !== null && 'is-disabled', active && 'is-active')}
+        // The text area keeps the focus: pressing a row must not blur it, or the picker would close before the pick.
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => reason === null && onTake()}
+        onMouseEnter={() => {
+          if (reason === null) onHover();
+          else if (timer.current === null) timer.current = setTimeout(() => setTip(true), 600);
+        }}
+        onMouseLeave={() => {
+          stopTimer();
+          setTip(false);
+        }}
+        data-testid="material-option"
+        data-state={row.state}
+        data-item-id={row.item.id}
+      >
+        <Icon icon={itemIcon(row.item.type)} size="sm" />
+        <span className="t">{highlight(row.item.title, row.match)}</span>
+        <span className="m">{itemMeta(row.item)}</span>
+      </div>
+      {reason !== null && (
+        <>
+          <Tooltip label={reason} forceOpen={tip} anchorRef={el} placement="top">
+            <span hidden />
+          </Tooltip>
+          <span id={describedBy} hidden>
+            {reason}
+          </span>
+        </>
+      )}
+    </>
+  );
+}
+
+/**
+ * The `@` picker over the composer (spec 5.1; approved mockup ③): the library's pdf, video and audio matched on their titles, eight at
+ * most; or the one line that takes the rows' place (five materials, no key left, nothing matching); and under it the line of an add main
+ * refused. The listbox is named "자료 더하기"; the text area is its combobox.
+ */
+export function MaterialPicker({ listId, optionId, rows, note, failure, current, onTake, onHover }: {
+  listId: string;
+  optionId(itemId: string): string;
+  rows: readonly PickerRow[];
+  note: 'full' | 'keysUsed' | 'none' | null;
+  failure: string | null;
+  current: number;
+  onTake(row: PickerRow): void;
+  onHover(itemId: string): void;
+}) {
+  return (
+    <div className="at-picker" data-testid="material-picker" data-note={note ?? undefined}>
+      <div id={listId} role="listbox" aria-label={words.list} className="at-list">
+        {rows.map((row, i) => (
+          <Option key={row.item.id} row={row} id={optionId(row.item.id)} active={i === current} onTake={() => onTake(row)} onHover={() => onHover(row.item.id)} />
+        ))}
+      </div>
+      {note !== null && (
+        <div className="at-note" role="status" data-testid="material-note">
+          {note === 'full' ? words.full : note === 'keysUsed' ? words.keysUsed : words.none}
+        </div>
+      )}
+      {failure !== null && (
+        <div className="at-fail" role="status" data-testid="material-failure">
+          <Icon icon={CircleAlert} size="sm" />
+          <span>{failure}</span>
+        </div>
+      )}
+    </div>
+  );
+}

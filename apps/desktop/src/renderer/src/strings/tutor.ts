@@ -40,10 +40,10 @@ export const tutor = {
     lead: `튜터는 이 Mac에 설치한 에이전트 프로그램 ${AGENT_NAMES.claude}로 답합니다. 질문은 Anthropic이 처리합니다. 사용량과 요금은 ${AGENT_NAMES.claude}에 로그인한 계정에서 나갑니다.`,
     sends: {
       title: '보내는 것',
-      text: '지금 질문, 질문에 붙인 구간이나 동영상\u00a0화면, 이\u00a0세션의 앞선 대화, 자료의 이름과 목차, 지금 보는 쪽이나 재생\u00a0위치와 그때의 자막, 튜터가 이\u00a0자료에서 찾아 읽은 쪽과 대본',
+      text: '지금 질문, 질문에 붙인 구간·문장·영역·화면, 이\u00a0세션의 앞선 대화, 세션\u00a0자료의 이름과 목차, 지금 보는 쪽이나 재생\u00a0위치와 그때의 자막, 튜터가 세션의 자료에서 찾아 읽은 쪽과 대본',
     },
-    notSent: { title: '보내지 않는 것', text: '다른\u00a0자료와 라이브러리 전체는 보내지 않습니다. 동영상\u00a0화면은 ‘지금\u00a0화면\u00a0붙이기’\u2060를 누른 질문에만 보냅니다.' },
-    tools: { title: '에이전트의 도구', text: '파일·셸·웹 도구를 끄고, Learn이 허락한 이 자료만 읽게 합니다.' },
+    notSent: { title: '보내지 않는 것', text: '세션에 더하지 않은 자료와 라이브러리 전체는 보내지 않습니다. 영역과 동영상\u00a0화면은 붙이기를 누른 질문에만 보냅니다.' },
+    tools: { title: '에이전트의 도구', text: '파일·셸·웹 도구를 끄고, Learn이 허락한 이\u00a0세션의 자료만 읽게 합니다.' },
     config: { title: 'Learn 전용 설정', text: consentConfigText(SPIKE_FACTS) },
     login: { title: '로그인', text: '로그인 정보는 에이전트 프로그램이 직접 다룹니다. Learn은 이를 보거나 저장하지 않습니다.' },
     note: '질문마다 보낸 범위가 질문 아래에 표시됩니다.',
@@ -61,12 +61,12 @@ export const tutor = {
     title: '에이전트 고르기',
     lead: '튜터는 이\u00a0Mac에 설치된 Claude\u00a0Code로 답합니다. 로그인은 Claude\u00a0Code에서 합니다.',
     groupLabel: '에이전트',
-    flag: { ready: '준비됨', login: '로그인 필요', missing: '설치 안 됨', old: '지원하지 않는 버전', adapter: '연결 도구 필요' },
+    flag: { ready: '준비됨', login: '로그인 필요', missing: '설치 안 됨', old: '지원하지 않는 버전', adapter: '연결\u00a0도구 필요' },
     description: {
       ready: '바로 쓸 수 있습니다.',
       adapter: 'Learn과 연결하는 도구를 설치해야 합니다. 터미널에서 아래 명령을 실행한 뒤 다시 확인하세요. 설치할 때 약\u00a0350\u00a0MB를 내려받습니다.',
       login: 'Learn 전용 설정으로 한 번 로그인해야 합니다. 터미널에서 아래 명령을 실행한 뒤 다시 확인하세요.',
-      missing: '설치되어 있지 않습니다. 터미널에서 아래 명령으로 설치한 뒤 다시 찾기를 누르세요. 연결 도구는 설치할 때 약\u00a0350\u00a0MB를 내려받습니다.',
+      missing: '설치되어 있지 않습니다. 터미널에서 아래 명령으로 설치한 뒤 다시 찾기를 누르세요. 연결\u00a0도구는 설치할 때 약\u00a0350\u00a0MB를 내려받습니다.',
       old: (min: { cli: string; adapter: string }) => `Claude\u00a0Code\u00a0${min.cli} 이상과 연결\u00a0도구\u00a0${min.adapter} 이상이 필요합니다. 업데이트한 뒤 다시 확인하세요.`,
       lockdown: '이\u00a0버전은 꺼 둔 도구를 쓰려 했습니다. 업데이트한 뒤 다시 확인하세요.',
       fake: '정해 둔 답과 인용을 돌려줍니다.',
@@ -98,14 +98,14 @@ export const tutor = {
    * up, too large).
    */
   empty: {
-    readable: '이\u00a0자료에 대해 물어보세요. 본문에서 구간을 선택하면 질문에 붙고, 답에는 근거가 된 쪽이 함께 표시됩니다.',
-    noText: '이\u00a0자료에 대해 물어보세요. 튜터는 일반\u00a0지식으로 답하고, 답의 쪽은 확인되지 않습니다.',
-    unread: '이\u00a0자료에 대해 물어보세요. 본문에서 구간을 선택하면 질문에 붙지만, 답의 쪽은 확인되지 않습니다.',
+    readable: '이\u00a0자료에 대해 물어보세요. 본문에서 구간을 선택하면 질문에 붙고, @로 다른\u00a0자료를 더할 수 있습니다. 답에는 근거가 된 쪽과 문단이 함께 표시됩니다.',
+    noText: '이\u00a0자료에 대해 물어보세요. 튜터는 일반\u00a0지식으로 답하고, 답의 쪽은 확인되지 않습니다. @로 다른\u00a0자료를 더할 수 있습니다.',
+    unread: '이\u00a0자료에 대해 물어보세요. 본문에서 구간을 선택하면 질문에 붙지만, 답의 쪽은 확인되지 않습니다. @로 다른\u00a0자료를 더할 수 있습니다.',
     /** A video or an audio (M8b spec 14): with subtitles the answer's times are checked; without, the tutor answers from what it knows. */
-    video: '이\u00a0동영상에 대해 물어보세요. 지금\u00a0화면을 붙여 물을 수 있고, 답에는 근거가 된 대본의 시간이 함께 표시됩니다.',
-    audio: '이\u00a0오디오에 대해 물어보세요. 답에는 근거가 된 대본의 시간이 함께 표시됩니다.',
-    videoNoSubtitles: '이\u00a0동영상에 대해 물어보세요. 자막이 없어 튜터는 일반\u00a0지식과 붙인\u00a0화면으로 답하고, 답의 시간은 확인되지 않습니다.',
-    audioNoSubtitles: '이\u00a0오디오에 대해 물어보세요. 자막이 없어 튜터는 일반\u00a0지식으로 답하고, 답의 시간은 확인되지 않습니다.',
+    video: '이\u00a0동영상에 대해 물어보세요. 지금\u00a0화면을 붙여 물을 수 있고, 답에는 근거가 된 대본의 시간이 함께 표시됩니다. @로 다른\u00a0자료를 더할 수 있습니다.',
+    audio: '이\u00a0오디오에 대해 물어보세요. 답에는 근거가 된 대본의 시간이 함께 표시됩니다. @로 다른\u00a0자료를 더할 수 있습니다.',
+    videoNoSubtitles: '이\u00a0동영상에 대해 물어보세요. 자막이 없어 튜터는 일반\u00a0지식과 붙인\u00a0화면으로 답하고, 답의 시간은 확인되지 않습니다. @로 다른\u00a0자료를 더할 수 있습니다.',
+    audioNoSubtitles: '이\u00a0오디오에 대해 물어보세요. 자막이 없어 튜터는 일반\u00a0지식으로 답하고, 답의 시간은 확인되지 않습니다. @로 다른\u00a0자료를 더할 수 있습니다.',
   },
   /** The line over the session when a video or an audio has no subtitles (spec 10.1, 14); asking is not held back. */
   noSubtitles: '자막이 없어 튜터가 대본을 읽을 수 없습니다. 자막\u00a0파일을 붙이면 대본을 읽고 시간을 인용합니다.',
@@ -193,6 +193,33 @@ export const tutor = {
     refused: '에이전트가 이\u00a0질문에 답하지 않았습니다.',
     /** After the last line of an answer that failed midway: the part that came, cut off (mockup .tu-cut). */
     cutMark: '\u00a0…',
+  },
+  /**
+   * `@` materials (spec 5, 14): the composer's button, the picker over the text area with the reasons of its disabled rows and its lines,
+   * and the materials row with its tooltips. A determiner and its noun, "자료 더하기" and a kind with its count keep to one line (U+00A0).
+   */
+  material: {
+    button: '자료\u00a0더하기 @',
+    list: '자료\u00a0더하기',
+    off: {
+      inSession: '이미 이\u00a0세션에 있습니다',
+      sameFile: '같은\u00a0파일의 자료가 이미 이\u00a0세션에 있습니다',
+      missing: '원본\u00a0파일이 없습니다',
+    },
+    full: '자료는 다섯 개까지 더할 수 있습니다',
+    keysUsed: '이\u00a0세션에는 자료를 더 더할 수 없습니다',
+    none: '맞는 자료가 없습니다',
+    /** The one line under the picker when main refused the add (AGENT_BUSY, VALIDATION_FAILED). */
+    busy: '답을 받는 중에는 자료를 더할 수 없습니다',
+    refused: '이\u00a0자료는 더할 수 없습니다',
+    row: '이\u00a0세션의 자료',
+    kind: { pdf: 'PDF', video: '동영상', audio: '오디오' },
+    tip: (key: string, title: string, kind: string, home: boolean) => `${key} · ${title} · ${kind}${home ? ' · 세션을 연 자료' : ''}`,
+    remove: '이\u00a0세션에서 빼기',
+    removeTab: '이\u00a0탭의 자료는 뺄 수 없습니다',
+    removeReceiving: '답을 받는 중입니다',
+    trashed: '휴지통에 있음',
+    deleted: '삭제된 자료',
   },
   /**
    * The composer (spec 8.4, 13; the approved mockup's .tu-composer and its tooltips). A disabled 보내기 says its name and then why,

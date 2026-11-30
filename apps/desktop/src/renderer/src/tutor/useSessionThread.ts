@@ -64,7 +64,7 @@ export function comingAnswer(thread: SessionThread | null, liveId: string | null
 }
 
 /** sessions:get as a query: the one read of a session that every reader of it shares. */
-const threadQuery = (conversationId: string | null) => ({
+export const threadQuery = (conversationId: string | null) => ({
   queryKey: keys.sessionThread(conversationId ?? ''),
   queryFn: () => unwrap(api().sessions.get({ conversationId: conversationId! })),
 });

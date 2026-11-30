@@ -182,7 +182,7 @@ test('a PDF without readable text is named over the session, its empty session s
     const line = page.getByTestId('tutor-no-text');
     await expect(line).toHaveAttribute('data-kind', 'empty');
     expect(nb(await line.innerText())).toBe('이 PDF에서 글자를 찾지 못해 튜터가 쪽을 읽을 수 없습니다. 스캔한 PDF일 수 있습니다.');
-    expect(nb(await page.getByTestId('tutor-empty').locator('.pe-text').innerText())).toBe('이 자료에 대해 물어보세요. 튜터는 일반 지식으로 답하고, 답의 쪽은 확인되지 않습니다.');
+    expect(nb(await page.getByTestId('tutor-empty').locator('.pe-text').innerText())).toBe('이 자료에 대해 물어보세요. 튜터는 일반 지식으로 답하고, 답의 쪽은 확인되지 않습니다. @로 다른 자료를 더할 수 있습니다.');
     // Over the session, under the panel's head (and the fake's band).
     const [l, band] = [(await line.boundingBox())!, (await page.getByTestId('tutor-fake-band').boundingBox())!];
     expect(l.y).toBeGreaterThanOrEqual(band.y + band.height - 1);
@@ -289,7 +289,7 @@ test('a locked PDF is named over the session as such, and its empty session says
     const line = page.getByTestId('tutor-no-text');
     await expect(line).toHaveAttribute('data-kind', 'locked');
     expect(nb(await line.innerText())).toBe('암호로 보호된 PDF라 튜터가 본문을 읽을 수 없습니다.');
-    expect(nb(await page.getByTestId('tutor-empty').locator('.pe-text').innerText())).toBe('이 자료에 대해 물어보세요. 본문에서 구간을 선택하면 질문에 붙지만, 답의 쪽은 확인되지 않습니다.');
+    expect(nb(await page.getByTestId('tutor-empty').locator('.pe-text').innerText())).toBe('이 자료에 대해 물어보세요. 본문에서 구간을 선택하면 질문에 붙지만, 답의 쪽은 확인되지 않습니다. @로 다른 자료를 더할 수 있습니다.');
   } finally {
     await app.close();
   }

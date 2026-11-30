@@ -28,7 +28,7 @@ describe('the tutor copy (approved mockup, 2026-11-12)', () => {
   it('binds "이 Mac" and "다른 자료" with U+00A0, and never says an internal word', () => {
     expect(tutor.consent.title).toContain('이 Mac');
     expect(tutor.consent.lead).toContain('이 Mac');
-    expect(tutor.consent.notSent.text).toContain('다른 자료');
+    expect(tutor.consent.notSent.text).toContain('세션에 더하지 않은 자료');
     expect(JSON.stringify(tutor)).not.toMatch(/ACP|MCP|어댑터|백엔드|토큰|프로세스/);
   });
   it('names the agent that starts with the right particle', () => {
@@ -36,7 +36,6 @@ describe('the tutor copy (approved mockup, 2026-11-12)', () => {
     expect(tutor.agents.startWith('Learn 앱')).toBe('Learn 앱으로 시작');
   });
   it('binds the consent card\'s video words so a narrow column never splits them (the mockup\'s own binds)', () => {
-    expect(tutor.consent.sends.text).toContain('동영상\u00a0화면');
     expect(tutor.consent.sends.text).toContain('재생\u00a0위치와');
     expect(tutor.consent.notSent.text).toContain('동영상\u00a0화면은');
     expect(tutor.empty.video).toContain('지금\u00a0화면을');

@@ -12,7 +12,7 @@ describe('agentRow: the five states of the Claude Code row (approved copy)', () 
   it('adapter: the connection tool\'s install command and a recheck, with the download size bound', () => {
     const cmd = 'npm install -g @agentclientprotocol/claude-agent-acp@0.103.0';
     const r = row({ state: 'adapter', command: cmd });
-    expect(r).toMatchObject({ flag: '연결 도구 필요', action: 'copy-install', recheck: true, command: cmd, selectable: false });
+    expect(r).toMatchObject({ flag: '연결 도구 필요', action: 'copy-install', recheck: true, command: cmd, selectable: false });
     expect(r.description.endsWith('설치할 때 약 350 MB를 내려받습니다.')).toBe(true);
   });
   it('login: the Learn-only login command and a recheck', () => {
@@ -36,7 +36,7 @@ describe('agentRow: the five states of the Claude Code row (approved copy)', () 
     const cmd = 'npm install -g @anthropic-ai/claude-code @agentclientprotocol/claude-agent-acp@0.103.0';
     const r = row({ state: 'missing', command: cmd, cliVersion: null, adapterVersion: null });
     expect(r).toMatchObject({ flag: '설치 안 됨', action: 'copy-install', recheck: false, command: cmd, selectable: false });
-    expect(r.description).toBe('설치되어 있지 않습니다. 터미널에서 아래 명령으로 설치한 뒤 다시 찾기를 누르세요. 연결 도구는 설치할 때 약 350 MB를 내려받습니다.');
+    expect(r.description).toBe('설치되어 있지 않습니다. 터미널에서 아래 명령으로 설치한 뒤 다시 찾기를 누르세요. 연결 도구는 설치할 때 약 350 MB를 내려받습니다.');
   });
   it('the fake agent: named so, with its badge and description, selectable when ready, never a command', () => {
     expect(agentRow({ ...base, id: 'fake', name: 'x', command: null, minimum: null })).toMatchObject({

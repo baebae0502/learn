@@ -1364,4 +1364,184 @@
     font: var(--type-caption);
     font-weight: var(--weight-semibold);
   }
+  /* The materials row over the composer's chips (spec 5.4; mockup .materials-row): the session's materials, 22 high, wrapping. */
+  .materials-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-4);
+    min-width: 0;
+  }
+  .mat-chip {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    min-width: 0;
+    max-width: 100%;
+    height: 22px; /* local: spec 5.4 — the chip's 22 */
+    padding: 0 var(--space-4) 0 var(--space-6);
+    border-radius: var(--radius-md);
+    box-shadow: inset 0 0 0 1px var(--separator-on-surface);
+    color: var(--text-secondary);
+    font: var(--type-footnote);
+  }
+  .mat-chip.is-pending {
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+  .mat-chip:hover {
+    background: var(--fill-hover);
+  }
+  .mat-chip.is-gone {
+    padding-right: var(--space-8);
+  }
+  .mat-chip.is-gone:hover {
+    background: transparent;
+  }
+  .mat-chip .mat-body {
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    outline: none;
+    cursor: default;
+  }
+  .mat-chip .mat-body > .icon {
+    flex: none;
+    color: var(--text-tertiary);
+  }
+  .mat-chip .mat-body[data-focus-visible] {
+    outline: var(--focus-ring-width) solid var(--focus);
+    outline-offset: var(--focus-ring-offset);
+    border-radius: var(--radius-sm);
+  }
+  .mat-chip .t {
+    min-width: 0;
+    max-width: 16em; /* local: spec 5.4 — a title stops at 16 characters */
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-primary);
+  }
+  .mat-chip.is-gone .t {
+    color: var(--text-secondary);
+  }
+  .mat-chip .tail {
+    flex: none;
+    white-space: nowrap;
+  }
+  .mat-chip .x {
+    position: relative;
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 16px; /* local: the passage chip's × */
+    height: 16px; /* local: the passage chip's × */
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-secondary);
+    outline: none;
+    cursor: default;
+  }
+  .mat-chip .x::before {
+    content: '';
+    position: absolute;
+    inset: calc(var(--space-6) * -1);
+  }
+  .mat-chip:hover .x,
+  .mat-chip .x[data-pressed] {
+    background: var(--fill-pressed);
+  }
+  .mat-chip .x[aria-disabled='true'] {
+    background: transparent;
+    opacity: 0.45; /* local: a disabled control's 45 % */
+  }
+  .mat-chip .x[data-focus-visible] {
+    outline: var(--focus-ring-width) solid var(--focus);
+    outline-offset: var(--focus-ring-offset);
+  }
+  /* Under a panel narrower than 380 (the composer's 348) a title stops at 8 characters; the tooltip has it whole (spec 5.4). */
+  @container (max-width: 347px) {
+    .mat-chip .t {
+      max-width: 8em; /* local: spec 5.4 — 8 characters below 380 */
+    }
+  }
+
+  /* The @ picker (spec 5.1; mockup .at-picker): over the composer, as wide as it, eight rows of 32 at most, so it never scrolls. */
+  .tutor-composer {
+    position: relative;
+  }
+  .at-picker {
+    position: absolute;
+    z-index: 50;
+    bottom: calc(100% + var(--space-4));
+    left: 0;
+    right: 0;
+    display: flex;
+    flex-direction: column;
+    padding: var(--space-4);
+    border-radius: var(--radius-lg);
+    background: var(--bg-raised);
+    box-shadow: var(--shadow-e2);
+  }
+  .at-list:empty {
+    display: none;
+  }
+  .at-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    height: 32px; /* local: spec 5.1 — a row is 32 high */
+    padding: 0 var(--space-8);
+    border-radius: var(--radius-md);
+    font: var(--type-footnote);
+    cursor: default;
+  }
+  .at-row > .icon {
+    flex: none;
+    color: var(--text-secondary);
+  }
+  .at-row .t {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-primary);
+    font: var(--type-paragraph);
+  }
+  .at-row .m {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-secondary);
+  }
+  .at-row mark {
+    background: none;
+    color: var(--accent-text);
+    font-weight: var(--weight-semibold);
+  }
+  .at-row.is-active {
+    background: var(--fill-selected);
+  }
+  .at-row.is-disabled {
+    opacity: 0.45; /* local: a disabled row's 45 % */
+  }
+  .at-note,
+  .at-fail {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    height: 32px; /* local: spec 5.1 — as high as a row */
+    padding: 0 var(--space-8);
+    color: var(--text-secondary);
+    font: var(--type-footnote);
+  }
 }

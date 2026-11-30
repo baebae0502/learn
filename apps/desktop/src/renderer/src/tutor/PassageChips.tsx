@@ -12,6 +12,10 @@ import { PassageQuestion } from './PassageQuestion';
 const words = t.tutor.passage;
 
 /** Spec 3.7: four rows of 22 and three gaps of 4. */
+/** Spec 3.7: the panel's width, and the gutter the panel's column keeps; the composer's own left padding. */
+const PANEL_WIDTH = 320;
+const PANEL_GUTTER = 16;
+const COMPOSER_PAD = 12;
 const MAX_HEIGHT = 100 + 12; // local: spec 3.7's 100, and the area's 6 px of room above and below
 
 /** Whether the chip area has more to scroll to below what shows (the fade at its foot is drawn only then). */
@@ -74,7 +78,7 @@ function PassageChip({ passage, n, numbered, durationMs, held, noPanel, open, on
       data-at-ms={passage.kind === 'frame' ? passage.frame.atMs : undefined}
       data-clock={passage.kind === 'frame' ? passage.frame.clock : undefined}
     >
-      <Tooltip label={tip.label} note={tip.note} placement="top" anchorRef={chip} isDisabled={open}>
+      <Tooltip label={tip.label} note={tip.note} placement="top" anchorRef={chip} isDisabled={open} wrap>
         <AriaButton
           ref={bodyRef}
           className="attach-label passage-body"
@@ -127,25 +131,43 @@ export function PassageChips({ basketKey, passages, durationMs, held, receiving,
   const bodies = useRef(new Map<string, HTMLElement>());
   const [openId, setOpenId] = useState<string | null>(null);
   const saveRef = useRef<(() => void) | null>(null);
-  const [place, setPlace] = useState<{ bottom: number } | null>(null);
+  const [place, setPlace] = useState<{ bottom: number; left: number; width: number } | null>(null);
   const { scrolls, more } = useScrollState(chips, passages);
   const open = passages.find((p) => p.id === openId) ?? null;
   // A passage that goes (×, sent, the session changed) takes its open panel with it; so does a hold, which the panel cannot be written in.
   useEffect(() => {
     if (openId !== null && (open === null || held || receiving)) setOpenId(null);
   }, [openId, open, held, receiving]);
-  // The panel stands over its own chip: the chip is brought into view first, then the panel's foot is put 4 above the chip's top.
+  // The panel stands over its own chip: the chip is brought into view first, then the panel's foot is put 4 above the chip's top and its
+  // left edge on the chip's, kept inside the composer's left edge and the panel's 16 gutter (spec 3.7). It follows a re-wrap or a resize.
+  const openId_ = open?.id ?? null;
   useLayoutEffect(() => {
-    if (open === null) {
+    if (openId_ === null) {
       setPlace(null);
       return;
     }
-    const chip = chips.current?.querySelector<HTMLElement>(`[data-passage-id="${open.id}"]`);
-    if (chip == null || wrap.current === null || chips.current === null) return;
-    chip.scrollIntoView({ block: 'nearest' });
-    const top = chip.offsetTop - chips.current.scrollTop;
-    setPlace({ bottom: wrap.current.clientHeight - top + 4 });
-  }, [open]);
+    const area = chips.current;
+    const box = wrap.current;
+    if (area === null || box === null) return;
+    area.querySelector<HTMLElement>(`[data-passage-id="${openId_}"]`)?.scrollIntoView({ block: 'nearest' });
+    const measure = () => {
+      const chip = area.querySelector<HTMLElement>(`[data-passage-id="${openId_}"]`);
+      if (chip === null) return;
+      const pane = box.closest('[data-pane="inspector"]')?.getBoundingClientRect() ?? null;
+      const from = box.getBoundingClientRect();
+      const width = Math.min(PANEL_WIDTH, (pane?.width ?? PANEL_WIDTH + PANEL_GUTTER * 2) - PANEL_GUTTER * 2);
+      const composerLeft = -COMPOSER_PAD;
+      const farthest = pane === null ? Number.POSITIVE_INFINITY : pane.right - from.left - PANEL_GUTTER - width;
+      const left = Math.max(composerLeft, Math.min(chip.offsetLeft - area.scrollLeft, farthest));
+      const bottom = box.clientHeight - (chip.offsetTop - area.scrollTop) + 4;
+      setPlace((p) => (p !== null && p.bottom === bottom && p.left === left && p.width === width ? p : { bottom, left, width }));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, [openId_]);
   const numbered = passages.length > 1;
   const close = (focusChip: boolean) => {
     const id = openId;
@@ -191,7 +213,7 @@ export function PassageChips({ basketKey, passages, durationMs, held, receiving,
           n={numbered ? passages.indexOf(open) + 1 : null}
           passage={open}
           durationMs={durationMs}
-          style={{ bottom: place.bottom }}
+          style={{ bottom: place.bottom, left: place.left, width: place.width }}
           saveRef={saveRef}
           onSave={(question) => basketStore.getState().setQuestion(basketKey, open.id, question)}
           onClose={close}

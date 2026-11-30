@@ -170,6 +170,8 @@ export const tutor = {
     materials: (n: number) => `자료\u00a0${n}`,
     /** A count said aloud: "구간 2" is "구간 2개". */
     counted: (label: string) => `${label}개`,
+    /** The line read aloud: what went (the groups that have a count), what the agent was let read, and that a press opens the list. */
+    describe: (went: string, materials: string) => `${went === '' ? '' : `보낸 것 ${went}, `}읽게 열어 둔 것 ${materials} — 누르면 목록이 열립니다`,
     transcript: '읽은\u00a0대본',
     sent: '보낸 것',
     open: '읽게 열어 둔 것',

@@ -40,7 +40,6 @@ export const picturesUnsent = (sent: Pick<SentScope, 'frame' | 'imagesUnsent'>):
 
 /** The line as it is read: what went (the groups that have a count), what the agent was let read, and that a press opens the list. */
 export function sentDescription(sent: SentScope): string {
-  const sentParts = sentSummary(sent).filter((c) => c.icon === 'send').map((c) => scope.counted(c.label));
-  const head = sentParts.length === 0 ? '' : `보낸 것 ${sentParts.join(', ')}, `;
-  return `${head}읽게 열어 둔 것 ${scope.counted(scope.materials(sent.materials ?? 1))} — 누르면 목록이 열립니다`;
+  const went = sentSummary(sent).filter((c) => c.icon === 'send').map((c) => scope.counted(c.label));
+  return scope.describe(went.join(', '), scope.counted(scope.materials(sent.materials ?? 1)));
 }

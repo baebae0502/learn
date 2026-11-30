@@ -55,7 +55,8 @@ export const PassageQuestion = forwardRef<HTMLDivElement, { n: number | null; pa
       document.addEventListener('pointerdown', onDown, true);
       return () => document.removeEventListener('pointerdown', onDown, true);
     }, [passage.id]);
-    const count = [...value].length;
+    // What maxLength counts: UTF-16 units.
+    const count = value.length;
     return (
       <div
         ref={(el) => {

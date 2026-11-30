@@ -1061,7 +1061,7 @@
   .tutor-attach.passage-chip {
     flex: 0 1 auto;
     gap: var(--space-4);
-    padding-left: var(--space-4);
+    padding-left: 0;
   }
   /* The chip's body is a button, whose press opens the passage's question panel; its focus ring is the chip's. */
   .passage-chip .passage-body {
@@ -1069,18 +1069,19 @@
     align-self: stretch; /* the whole chip's height is the press */
     align-items: center;
     gap: var(--space-4);
-    padding: 0;
+    padding: 0 var(--space-4);
     border: 0;
+    border-radius: var(--radius-md);
     background: transparent;
     color: inherit;
     font: inherit;
     text-align: start;
     cursor: default;
   }
+  /* The ring runs inside the chip's own shape (radius 6), not past its 22 into the gap to the next row. */
   .passage-chip .passage-body[data-focus-visible] {
     outline: var(--focus-ring-width) solid var(--focus);
-    outline-offset: var(--focus-ring-offset);
-    border-radius: var(--radius-sm);
+    outline-offset: calc(var(--focus-ring-width) * -1);
   }
   .passage-chip .passage-num {
     display: grid;
@@ -1096,7 +1097,8 @@
     font-variant-numeric: tabular-nums;
     line-height: 14px; /* local: the circle's own height */
   }
-  .passage-chip .q-ic {
+  /* Over .tutor-attach .attach-label > .icon, which greys every glyph of the label. */
+  .tutor-attach .passage-body > .icon.q-ic {
     color: var(--accent-text);
   }
   .passage-chip .lbl {
@@ -1106,7 +1108,7 @@
     white-space: nowrap;
   }
   /* A screen alone in the basket is M8b's chip: its thumbnail inset 2 in the 22. */
-  .tutor-attach.passage-chip[data-kind='frame']:not(:has(.passage-num)) {
+  .passage-chip[data-kind='frame']:not(:has(.passage-num)) .passage-body {
     padding-left: 0;
   }
   .passage-chip[data-kind='frame']:not(:has(.passage-num)) .thumb {
@@ -1138,7 +1140,6 @@
   .passage-question {
     position: absolute;
     z-index: 50;
-    left: calc(var(--space-12) * -1); /* the composer's own left padding: the panel's edge is the composer's */
     display: flex;
     flex-direction: column;
     gap: var(--space-4);

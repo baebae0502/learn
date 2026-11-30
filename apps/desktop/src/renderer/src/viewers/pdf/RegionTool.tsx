@@ -6,6 +6,7 @@ import { pdfjs } from '../pdfjs';
 import { useReaderScope, useReaderShown } from '../readerScope';
 import type { RegionRect } from './captureRegion';
 import { isChoice, visibleOf } from './regionArea';
+import { regionModeStep } from './regionWatch';
 import { useReader } from './readerStore';
 
 type Rotation = 0 | 90 | 180 | 270;
@@ -73,18 +74,17 @@ export function RegionTool({ revisionId, stage }: { revisionId: string; stage: H
     stage.classList.add('is-region');
     // The keys of the mode (↩, esc) reach the stage, not a button the press came from.
     if (!stage.contains(document.activeElement) || isEditing(document.activeElement as Element)) stage.focus({ preventScroll: true });
-    const started = reader.getState().pdf;
-    // The reader's own choice of zoom (a number, or another preset) or a turn ends the mode. A fit that follows the stage (the tutor opening or
-    // folding, the window) keeps its preset's name and only changes the scale: that is no choice, it cancels a drag in progress and nothing else.
+    // The reader's own choice of zoom or a turn ends the mode; a fit that follows the stage cancels a drag in progress and nothing else, and
+    // the saved place applied after the mode turned on (⌥⌘A as the document opens) is no choice at all (regionWatch.ts).
+    let seen = reader.getState().pdf;
     let cancelDrag = (): void => {};
     const unsubscribe = reader.subscribe((now) => {
-      if (now.pdf?.zoom !== started?.zoom || now.pdf?.rotation !== started?.rotation) end();
-      else if (now.pdf?.scale !== lastScale) {
-        lastScale = now.pdf?.scale;
-        cancelDrag();
-      }
+      if (now.pdf === seen) return;
+      const step = regionModeStep(seen, now.pdf);
+      seen = now.pdf;
+      if (step === 'end') end();
+      else if (step === 'cancelDrag') cancelDrag();
     });
-    let lastScale = started?.scale;
 
     const pageOf = (el: Element | null): PageBox | null => {
       const div = el?.closest<HTMLElement>('.page[data-page-number]') ?? null;

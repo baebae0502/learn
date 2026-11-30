@@ -5,7 +5,7 @@
 import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { expectNoSeriousA11y } from './a11y';
-import { FIXTURES, expectDisabledReason, expectTooltipText, hoverLikeUser, importPaths, launch, mainWindow, messageImage, openItem, runMenuAccelerator, runMenuCommand, tutorFakeLog, tutorFakeScript } from './helpers';
+import { FIXTURES, expectDisabledReason, expectTooltipText, hoverLikeUser, importPaths, launch, mainWindow, menuItemEnabled, messageImage, openItem, runMenuAccelerator, runMenuCommand, tutorFakeLog, tutorFakeScript } from './helpers';
 import { consentAndChoose, promptText } from './tutor-helpers';
 
 const FIGURE = path.join(FIXTURES, 'figure.pdf');
@@ -578,6 +578,60 @@ test('⌥⌘A with the right panel hidden opens it and the mode stays through th
     await runMenuAccelerator(app, 'tutor.attachRegion');
     await expect(page.getByTestId('shell')).toHaveAttribute('data-inspector', 'shown');
     await modeStaysAndAttaches(page);
+  } finally {
+    await app.close();
+  }
+});
+
+/** Main holds every read of a saved place (reader:getPosition) until the returned call: a document opening comes up (its pages, ⌥⌘A on) and waits to be placed. */
+async function holdPlaces(app: ElectronApplication): Promise<() => Promise<void>> {
+  await app.evaluate(({ ipcMain }) => {
+    const g = globalThis as { __learnPlaceRelease?: () => void };
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...a: unknown[]) => Promise<unknown>> })._invokeHandlers;
+    const original = handlers.get('reader:getPosition')!;
+    const held = new Promise<void>((r) => (g.__learnPlaceRelease = r));
+    ipcMain.removeHandler('reader:getPosition');
+    ipcMain.handle('reader:getPosition', async (...a) => {
+      await held;
+      return original(...(a as [unknown, unknown]));
+    });
+  });
+  return () => app.evaluate(() => (globalThis as { __learnPlaceRelease?: () => void }).__learnPlaceRelease?.());
+}
+
+test('⌥⌘A as a PDF opens, before its saved place (한 쪽 전체 보기) is applied: the restore is no zoom of the reader\'s, the mode and the ✓ stay; a zoom chosen after it ends the mode', async ({}, testInfo) => {
+  const { app, page, itemId } = await atFigure(testInfo);
+  try {
+    // The figure's saved place gets a zoom other than the viewer's own start (auto).
+    await runMenuCommand(app, 'reader.zoomPageFit');
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-zoom', 'page-fit');
+    await runMenuCommand(app, 'tab.close');
+    await expect(page.getByTestId('pdf-viewer')).toHaveCount(0);
+    await expect.poll(() => page.evaluate(async (id) => {
+      const r = await window.learn.reader.getPosition({ itemId: id });
+      return r.ok && r.data?.locator.kind === 'pdf' ? r.data.locator.zoom : null;
+    }, itemId)).toBe('page-fit');
+    // Opened again with its saved place held in main: the pages are up and ⌥⌘A is on, the place is not applied yet.
+    const release = await holdPlaces(app);
+    await openItem(page, 'figure');
+    await expect.poll(() => menuItemEnabled(app, 'tutor.attachRegion')).toBe(true);
+    await expect(page.getByTestId('pdf-scroll')).not.toHaveAttribute('data-restored');
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-zoom', 'auto');
+    await runMenuAccelerator(app, 'tutor.attachRegion');
+    await expect(bar(page)).toBeVisible();
+    await expect.poll(() => menuChecked(app)).toBe(true);
+    // The place applied (its zoom written over the start's in the same render as data-restored): the mode is still on.
+    await release();
+    await expect(page.getByTestId('pdf-scroll')).toHaveAttribute('data-restored', '');
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-zoom', 'page-fit');
+    await expect(bar(page)).toBeVisible();
+    await expect(button(page)).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(() => menuChecked(app)).toBe(true);
+    // The positive control: the restored zoom is the one a choice is told from, and a zoom chosen now ends the mode and its ✓.
+    await runMenuCommand(app, 'reader.zoomPageWidth');
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-zoom', 'page-width');
+    await expect(bar(page)).toHaveCount(0);
+    await expect.poll(() => menuChecked(app)).toBe(false);
   } finally {
     await app.close();
   }

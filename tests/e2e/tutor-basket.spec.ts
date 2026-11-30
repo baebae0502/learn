@@ -4,8 +4,9 @@
 import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { expectNoSeriousA11y } from './a11y';
+import { askInComposer, chipOf, typeInComposer } from './tutor-scene';
 import {
-  FIXTURES, expectDisabledReason, expectTooltipText, hoverLikeUser, importPaths, launch, mainWindow, menuItemEnabled, menuSnapshot, messageImage, openItem, paragraphs, runMenuAccelerator, runMenuCommand, sessionMaterials, textExtraction, textIdle, tutorFakeLog, tutorFakeScript,
+  FIXTURES, expectDisabledReason, readerTab, expectTooltipText, hoverLikeUser, importPaths, launch, mainWindow, menuItemEnabled, menuSnapshot, messageImage, openItem, paragraphs, runMenuAccelerator, runMenuCommand, sessionMaterials, textExtraction, textIdle, tutorFakeLog, tutorFakeScript,
   tutorProcesses, videoReady, videoState, type MenuNode,
 } from './helpers';
 import {
@@ -888,5 +889,201 @@ test('a run of sentences in the composer: the chip\'s tooltip, its question pane
     await noAgentLeft(app, page);
   } finally {
     await app.close();
+  }
+});
+
+// ---- T1b Task 16 (spec 1, the basket line end to end): a PDF's session with a video added by @, the basket filled across the two tabs, one passage taken off, questions
+// on three, sent, read again, the ninth refused (the eighth taken), and a failure before the answer giving the five back ----
+test('the basket across a PDF and a video: @ adds the lecture; spans (an extended one stays one), a region in the PDF tab; the lecture\'s chip opens its tab on the same session for a run of sentences and a screen; one span off; questions on two spans and the region; a failure before the answer gives the five back, the next send goes out in order with its blocks and pictures; the bubble, its chips and the sent line after a new run; the ninth is refused', async ({}, testInfo) => {
+  const dirsOf = [testInfo.outputPath('library'), testInfo.outputPath('userdata')] as const;
+  let conversationId = '';
+  let videoId = '';
+  const first = await launch(...dirsOf, { env: UNSET, colorScheme: null });
+  const { app, page } = first;
+  try {
+    await tutorFakeScript(app, 'answer');
+    await (await mainWindow(app)).evaluate((w, shots) => w.setContentSize(1440, shots ? 900 : w.getContentSize()[1]!), SHOTS !== undefined);
+    const [doc] = await importPaths(page, [PARAGRAPHS]);
+    const video = await importRecording(page, LECTURE, LECTURE_KO);
+    videoId = video.id;
+    await textExtraction(app, 'now');
+    await textIdle(app);
+    await consentAndChoose(page, 'fake');
+    await openItem(page, 'paragraphs');
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
+    await expect(page.getByTestId('tutor-empty')).toBeVisible();
+    await page.waitForFunction(() => window.__learnPdf !== undefined);
+
+    // @ adds the lecture to a new session; its first question makes the session (A and B).
+    await typeInComposer(page, '@lecture');
+    await expect(page.getByTestId('material-option')).toHaveCount(1);
+    await page.keyboard.press('Enter');
+    await expect(chipOf(page, 'B')).toHaveAttribute('data-state', 'pending');
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await composer(page).focus();
+    conversationId = await askInComposer(page, '먼저 두 자료를 나란히 보겠습니다.');
+    expect((await sessionMaterials(app, conversationId)).map((m) => [m.key, m.itemId, m.state])).toEqual([['A', doc!.id, 'active'], ['B', video.id, 'active']]);
+
+    // The PDF tab: an extended span stays one passage (the positive control is its chip count), one on page 2, one more on page 1.
+    const words = (await wordsOf(page, 0)).filter((w, i, all) => i === 0 || w.from >= all[i - 1]!.to);
+    await select(page, 0, words[0]!.from, words[0]!.to);
+    await expect(chips(page)).toHaveCount(1);
+    await select(page, 0, words[0]!.from, words[1]!.to);
+    await expect(chips(page), 'a selection that grows over the first is the same passage').toHaveCount(1);
+    const second = (await wordsOf(page, 1))[0]!;
+    await select(page, 1, second.from, second.to);
+    await expect(chips(page)).toHaveCount(2);
+    await select(page, 0, words[4]!.from, words[4]!.to);
+    await expect(chips(page)).toHaveCount(3);
+    // A region: the button, then ↩ takes the visible page.
+    await page.getByTestId('attach-region').click();
+    await expect(page.getByTestId('region-bar')).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(chips(page)).toHaveCount(4);
+    await expect(chips(page).nth(3)).toHaveAttribute('data-kind', 'region');
+
+    // The lecture's chip opens its tab on the same session: the basket is the session's, so its four are there.
+    await chipOf(page, 'B').getByTestId('material-chip-body').click();
+    await expect(readerTab(page, video.id)).toHaveAttribute('aria-selected', 'true');
+    await videoReady(page);
+    await expect.poll(async () => (await page.locator('[data-testid="tutor-conversation"]:visible').getAttribute('data-conversation-id'))).toBe(conversationId);
+    await expect(chips(page)).toHaveCount(4);
+    await row(page, 0).focus();
+    await page.keyboard.press('Shift+ArrowDown');
+    await expect(marked(page)).toHaveCount(2);
+    await bar(page).click();
+    await expect(chips(page)).toHaveCount(5);
+    await expect(chips(page).nth(4)).toHaveAttribute('data-kind', 'cues');
+    await page.evaluate((x) => void ((document.querySelector('[data-testid="tab-panel"][data-active="true"] [data-testid="video"]') as HTMLVideoElement).currentTime = x), 12);
+    await expect.poll(() => page.evaluate(() => {
+      const v = document.querySelector('[data-testid="tab-panel"][data-active="true"] [data-testid="video"]') as HTMLVideoElement;
+      return !v.seeking && v.readyState >= 2;
+    })).toBe(true);
+    await page.getByTestId('attach-frame').click();
+    await expect(chips(page)).toHaveCount(6);
+    await expect(chips(page).evaluateAll((els) => els.map((e) => e.getAttribute('data-kind')))).resolves.toEqual(['text', 'text', 'text', 'region', 'cues', 'frame']);
+    await expectNoSeriousA11y(page, 'the basket of six across two tabs');
+    await shot(page, 'basket-six-across-tabs');
+
+    // Back in the PDF tab one span goes (the third); the five that stay are numbered 1–5 again, and three of them ask.
+    await readerTab(page, doc!.id).click();
+    await expect.poll(async () => (await page.locator('[data-testid="tutor-conversation"]:visible').getAttribute('data-conversation-id'))).toBe(conversationId);
+    await expect(chips(page)).toHaveCount(6);
+    await chips(page).nth(2).getByTestId('passage-remove').click();
+    await expect(chips(page)).toHaveCount(5);
+    await expect(chips(page).evaluateAll((els) => els.map((e) => [e.getAttribute('data-n'), e.getAttribute('data-kind')]))).resolves.toEqual([['1', 'text'], ['2', 'text'], ['3', 'region'], ['4', 'cues'], ['5', 'frame']]);
+    const asks = ['첫 구간은 무슨 뜻인가요?', '둘째 쪽의 구간은 왜 나오나요?', '이 영역은 무엇을 그린 건가요?'];
+    for (const [i, q] of asks.entries()) {
+      await chips(page).nth(i).getByTestId('passage-chip-body').click();
+      await typeInto(page, q);
+      await page.keyboard.press('Enter');
+      await expect(chips(page).nth(i)).toHaveAttribute('data-asked', '');
+    }
+    await expect(composer(page)).toHaveValue('');
+    await expect(composer(page)).toHaveAttribute('placeholder', '전체\u00a0질문 — 비워 두어도 됩니다');
+    await expectDisabledReason(page.getByTestId('tutor-send'), null);
+
+    // A failure before the answer: the five and their questions are back in the basket, the text area is empty as it was.
+    const thread = async () => {
+      const r = await page.evaluate((id) => window.learn.sessions.get({ conversationId: id }), conversationId);
+      if (!r.ok) throw new Error(`sessions.get: ${r.code}`);
+      return r.data;
+    };
+    const rowsBefore = (await thread()).messages.length;
+    await nextFakeScript(page, app, 'fail-before');
+    await composer(page).click();
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('tutor-failure')).toBeVisible();
+    await expect(chips(page)).toHaveCount(5);
+    await expect(chips(page).evaluateAll((els) => els.map((e) => [e.getAttribute('data-kind'), e.hasAttribute('data-asked')]))).resolves.toEqual([['text', true], ['text', true], ['region', true], ['cues', false], ['frame', false]]);
+    expect((await thread()).messages, 'the failed question left no row').toHaveLength(rowsBefore);
+    expect(await sessionMaterials(app, conversationId)).toHaveLength(2);
+
+    // The same five go out: in number order, each wrapped on its own, the two pictures as image blocks, the three questions after their blocks.
+    await nextFakeScript(page, app, 'passages');
+    await composer(page).click();
+    await page.keyboard.press('Enter');
+    const answer = page.getByTestId('tutor-answer').last();
+    await expect(answer).toHaveAttribute('data-status', 'complete');
+    await expect(chips(page)).toHaveCount(0);
+    const entry = (await prompts(app)).at(-1)!;
+    const text = promptText(entry);
+    const heads = [
+      /Passage 1 · material A · page 1:/, /Passage 2 · material A · page 2:/, /Passage 3 · material A · a region of page \d+ \(the image below, then the text Learn found in it\):/,
+      /Passage 4 · material B · 0:00–0:0\d/, /Passage 5 · material B · a still frame at 0:12 \(the image below\):/,
+    ];
+    const at = heads.map((h) => text.search(h));
+    expect(at.every((n) => n >= 0), `every head line is there: ${JSON.stringify(at)}`).toBe(true);
+    expect([...at].sort((a, b) => a - b), 'in the order they were attached').toEqual(at);
+    for (const [n, q] of [[1, asks[0]], [2, asks[1]], [3, asks[2]]] as const) expect(text).toContain(`Question about passage ${n}: ${q}`);
+    expect(text).not.toMatch(/Question about passage [45]:/);
+    for (const [n, q] of [[1, asks[0]], [2, asks[1]], [3, asks[2]]] as const) expect(text.indexOf(`Question about passage ${n}:`), `the question of ${n} comes after its block`).toBeGreaterThan(at[n - 1]!);
+    expect(text.trimEnd().endsWith("(No overall question: answer each passage's question by its number.)")).toBe(true);
+    expect(entry.blocks.filter((b) => b.type === 'image')).toHaveLength(2);
+    const stored = await thread();
+    const userMessageId = stored.messages.filter((m) => m.role === 'user').at(-1)!.id;
+    const region = await messageImage(app, userMessageId, 2);
+    const frame = await messageImage(app, userMessageId, 4);
+    expect([region, frame].every((x) => x !== null)).toBe(true);
+    expect(entry.blocks.flatMap((b) => (b.type === 'image' ? [b.sha256] : []))).toEqual([region!.sha256, frame!.sha256]);
+    const said = (await answer.innerText()).replace(/\s+/g, ' ');
+    for (const [n, q] of [[1, asks[0]], [2, asks[1]], [3, asks[2]]] as const) expect(said, `the answer points at ${n}`).toContain(`${n}번: 질문 ‘${q}’에 답합니다.`);
+    await expect(page.getByTestId('tutor-question').last().getByTestId('sent-scope')).toHaveText(nb('구간 3 · 그림 2 · 자료 2'));
+    await expectNoSeriousA11y(page, 'the bubble of the five and its sent line');
+    await shot(page, 'basket-sent-five');
+
+    // The eighth is taken and the ninth is not (the same basket, after the answer).
+    const more = (await wordsOf(page, 0)).filter((w, i, all) => i === 0 || w.from >= all[i - 1]!.to);
+    for (let i = 0; i < 8; i += 1) {
+      await select(page, 0, more[i]!.from, more[i]!.to);
+      await expect(chips(page)).toHaveCount(i + 1);
+    }
+    await expect(page.getByTestId('basket-refused')).toHaveCount(0);
+    await select(page, 0, more[8]!.from, more[8]!.to);
+    await expect(page.getByTestId('basket-refused')).toHaveText('질문 하나에 붙일 수 있는 것은 8개까지입니다');
+    await expect(chips(page)).toHaveCount(8);
+    await noAgentLeft(app, page);
+  } finally {
+    await app.close();
+  }
+
+  // A new run reads the same thread: the five passages and their questions are as they were, and the chips lead to their places.
+  const next = await launch(...dirsOf, { env: UNSET, colorScheme: null });
+  try {
+    await (await mainWindow(next.app)).evaluate((w) => w.setContentSize(1440, w.getContentSize()[1]!));
+    const page2 = next.page;
+    await expect(page2.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
+    await runMenuCommand(next.app, 'reader.showSessions');
+    await page2.locator(`[data-testid="session-row"][data-conversation-id="${conversationId}"]`).click();
+    const question = page2.getByTestId('tutor-question').last();
+    await expect(question.getByTestId('bubble-passage').first()).toBeVisible();
+    await question.getByTestId('bubble-passages-more').click();
+    const passages = question.getByTestId('bubble-passage');
+    await expect(passages).toHaveCount(5);
+    await expect(passages.evaluateAll((els) => els.map((e) => e.getAttribute('data-n')))).resolves.toEqual(['1', '2', '3', '4', '5']);
+    await expect(passages.evaluateAll((els) => els.map((e) => e.querySelector('[data-testid="bubble-passage-question"]')?.textContent ?? null))).resolves.toEqual([
+      '첫 구간은 무슨 뜻인가요?', '둘째 쪽의 구간은 왜 나오나요?', '이 영역은 무엇을 그린 건가요?', null, null,
+    ]);
+    await expect(question.getByTestId('sent-scope')).toHaveText(nb('구간 3 · 그림 2 · 자료 2'));
+    // The span of page 2 and the region take this tab's reader to their places.
+    await passages.nth(1).getByTestId('cite-chip').click();
+    await expect(page2.locator('.pdfViewer .page[data-page-number="2"]')).toHaveClass(/\bcite-page\b/);
+    await expectNoSeriousA11y(page2, 'the five passages read again');
+    // The lecture's own: its tab shows the same session, and the sentences and the screen lead to their time there.
+    await readerTab(page2, videoId).click();
+    await videoReady(page2);
+    await runMenuCommand(next.app, 'reader.showSessions');
+    await page2.locator(`[data-testid="session-row"][data-conversation-id="${conversationId}"]:visible`).click();
+    const q2 = page2.locator('[data-testid="tutor-question"]:visible').last();
+    await q2.getByTestId('bubble-passages-more').click();
+    const p2 = q2.getByTestId('bubble-passage');
+    await expect(p2).toHaveCount(5);
+    await p2.nth(4).getByTestId('bubble-frame').click();
+    await expect.poll(async () => (await videoState(page2))!.timeMs).toBeGreaterThanOrEqual(11_900);
+    expect((await videoState(page2))!.timeMs).toBeLessThan(13_000);
+    await p2.nth(3).getByTestId('cite-chip').click();
+    await expect.poll(async () => (await videoState(page2))!.timeMs).toBeLessThan(1_000);
+  } finally {
+    await next.app.close();
   }
 });

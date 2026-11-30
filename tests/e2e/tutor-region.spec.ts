@@ -175,6 +175,9 @@ test('⌥⌘A and the button each turn the mode on; a drag over the figure attac
     await shot(page, 'region-marks');
     await hoverLikeUser(page, 'passage-chip-body');
     await expectTooltipText(page, nb('질문에 붙은 영역 · 1쪽 — 그림과 그\u00a0안의 글을 질문과 함께 보냅니다'), 'passage-chip-body');
+    // The plain tooltip's box hugs its text too (it was shot before the hugging fix): under 250 wide.
+    await expect.poll(async () => (await page.getByRole('tooltip').boundingBox())!.width).toBeLessThan(250);
+    await shot(page, 'region-chip-tooltip-plain');
     await shot(page, 'region-chip-tooltip-plain');
 
     await send(page, '이 그림은 무엇을 보여 주나요?');
@@ -722,6 +725,103 @@ test('at 1024 wide the bar and the region work the same (spec 15 ②)', async ({
     await drag(page, 1, FIGURE_RECT.from, FIGURE_RECT.to);
     await expect(chips(page)).toHaveCount(1);
     await shot(page, 'region-1024-chip');
+  } finally {
+    await app.close();
+  }
+});
+
+// ---- T1b Task 16 (carried from Task 15's re-review): the overlay's seams — a drag over the bar, the wheel on it, a refit in the middle of a drag ----
+
+test('a drag that starts below the guide bar and runs up past it draws its rectangle above the bar, and what it captures reaches the page\'s top edge', async ({}, testInfo) => {
+  const { app, page, itemId } = await atFigure(testInfo);
+  try {
+    await button(page).click();
+    await expect(bar(page)).toBeVisible();
+    const barBox = (await bar(page).boundingBox())!;
+    const stageTop = (await page.getByTestId('pdf-scroll').boundingBox())!.y;
+    const start = await at(page, 1, 150, 600);
+    expect(start.y, 'the drag starts below the bar').toBeGreaterThan(barBox.y + barBox.height);
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    // Short of the bar the rectangle is under it (the positive control), over it once the pointer is on it.
+    await page.mouse.move(start.x + 90, barBox.y + barBox.height + 40, { steps: 4 });
+    await expect(page.getByTestId('region-rect')).toBeVisible();
+    const stack = () => page.evaluate(() => ({ tool: Number(getComputedStyle(document.querySelector('[data-testid="region-tool"]')!).zIndex), bar: Number(getComputedStyle(document.querySelector('[data-testid="region-bar"]')!).zIndex) }));
+    const during = await stack();
+    expect(during.tool, 'the rectangle of a drag stands over the bar').toBeGreaterThan(during.bar);
+    await page.mouse.move(start.x + 90, stageTop + 2, { steps: 6 });
+    const rectBox = (await page.getByTestId('region-rect').boundingBox())!;
+    expect(rectBox.y, 'its top edge is seen in the bar\'s own height').toBeLessThan(barBox.y + barBox.height - 2);
+    await shot(page, 'region-drag-over-bar');
+    await page.mouse.up();
+    await expect(chips(page)).toHaveCount(1);
+    await expect(page.getByTestId('region-tool'), 'the mode ended with the capture, layer and bar with it').toHaveCount(0);
+    // The page's top edge is where it reaches: the quad's top is the page's, not the bar's bottom (nothing on the page is out of reach).
+    await send(page, '이 영역을 설명해 주세요.');
+    await expect(page.getByTestId('tutor-answer').last()).toHaveAttribute('data-status', 'complete');
+    const quad = (await thread(page, itemId)).messages.find((m) => m.role === 'user')!.passages[0]!.quad!;
+    expect(quad[1], 'the top of the captured rectangle is the page\'s top edge').toBeGreaterThanOrEqual(PAGE.h - 1);
+    expect(quadSize(quad).h, 'from the press at y = 600 to the top of the page').toBeCloseTo(PAGE.h - 600, -1);
+  } finally {
+    await app.close();
+  }
+});
+
+test('a wheel over the guide bar scrolls the pages under it, the way a wheel over the pages does, and the mode stays', async ({}, testInfo) => {
+  const { app, page } = await atFigure(testInfo);
+  try {
+    await button(page).click();
+    await expect(bar(page)).toBeVisible();
+    const scroller = page.getByTestId('pdf-scroll');
+    const top = () => scroller.evaluate((el) => el.scrollTop);
+    const box = (await scroller.boundingBox())!;
+    expect(await top()).toBe(0);
+    // Over the pages: it scrolls (the positive control).
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, 200);
+    await expect.poll(top).toBeGreaterThan(100);
+    const afterPages = await top();
+    // Over the bar: the same.
+    const barBox = (await bar(page).boundingBox())!;
+    await page.mouse.move(barBox.x + barBox.width / 2, barBox.y + barBox.height / 2);
+    await page.mouse.wheel(0, 200);
+    await expect.poll(top).toBeGreaterThan(afterPages + 100);
+    await page.mouse.wheel(0, -150);
+    await expect.poll(top).toBeLessThan(afterPages + 100);
+    await expect(bar(page)).toBeVisible();
+    await expect(button(page)).toHaveAttribute('aria-pressed', 'true');
+  } finally {
+    await app.close();
+  }
+});
+
+test('a refit in the middle of a drag cancels the drag and keeps the mode: the rectangle goes, the release attaches nothing, and the next drag does', async ({}, testInfo) => {
+  const { app, page } = await atFigure(testInfo);
+  try {
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-zoom', 'auto');
+    await button(page).click();
+    await expect(bar(page)).toBeVisible();
+    const a = await at(page, 1, 100, 600);
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    await page.mouse.move(a.x + 80, a.y + 80, { steps: 3 });
+    await expect(page.getByTestId('region-rect')).toBeVisible();
+    // The window narrows: the stage refits the page (the fit that follows the stage), which is no choice of the reader's.
+    const before = (await page.getByTestId('pdf-scroll').boundingBox())!.width;
+    await (await mainWindow(app)).evaluate((w) => w.setContentSize(1200, w.getContentSize()[1]!));
+    await expect.poll(async () => (await page.getByTestId('pdf-scroll').boundingBox())!.width).toBeLessThan(before - 100);
+    await expect(page.getByTestId('region-rect'), 'the drag is cancelled with the refit').toBeHidden();
+    await expect(bar(page)).toBeVisible();
+    await expect(button(page)).toHaveAttribute('aria-pressed', 'true');
+    // The release of the cancelled drag takes nothing.
+    await page.mouse.up();
+    await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 300)))));
+    await expect(chips(page)).toHaveCount(0);
+    await expect(bar(page)).toBeVisible();
+    // The mode took a new drag, as before.
+    await drag(page, 1, FIGURE_RECT.from, FIGURE_RECT.to);
+    await expect(chips(page)).toHaveCount(1);
+    await expect(bar(page)).toHaveCount(0);
   } finally {
     await app.close();
   }

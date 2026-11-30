@@ -105,6 +105,8 @@ test('screen: @ and Korean letters list the matching materials with the match ma
     await expect(composer(page)).toHaveAttribute('aria-expanded', 'false');
     await expect(picker(page)).toHaveCount(0);
     await expect(page.getByTestId('materials-row'), 'one material draws no row').toHaveCount(0);
+    expect(nb(await page.getByTestId('tutor-empty').locator('.pe-text').innerText())).toBe('이 자료에 대해 물어보세요. 본문에서 구간을 선택하면 질문에 붙고, @로 다른 자료를 더할 수 있습니다. 답에는 근거가 된 쪽과 문단이 함께 표시됩니다.');
+    await shot(page, 'empty-session');
 
     await typeInComposer(page, '@세포');
     await expect(picker(page)).toBeVisible();

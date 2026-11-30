@@ -47,7 +47,7 @@ beforeEach(() => {
   seedPages(item.asset.sha256, PAGES);
   const b = repo.beginTurn({
     conversationId: null, itemId: item.itemId, revisionId: item.revisionId, agent: 'fake', openedAt: { kind: 'page', pageIndex: 0 },
-    user: { kind: 'question', text: '무엇을 다루나요?', sent: { selection: 0, replayedTurns: 0, preamble: true }, attached: null }, now: nowIso(),
+    user: { kind: 'question', text: '무엇을 다루나요?', sent: { selection: 0, replayedTurns: 0, preamble: true }, passages: [] }, now: nowIso(),
   });
   tutorMessageId = b.tutorMessageId;
   conversationId = b.conversationId;
@@ -100,7 +100,7 @@ describe('tutorCall', () => {
     new SubtitlesRepository(db).attach({ itemId: video.itemId, asset, assetIsNew: true, revision: { id: newId(), createdAt: nowIso() }, language: 'ko', cues, createdAt: nowIso() });
     const b = repo.beginTurn({
       conversationId: null, itemId: video.itemId, revisionId: video.revisionId, agent: 'fake', openedAt: { kind: 'time', ms: 0 },
-      user: { kind: 'question', text: '질문', sent: { selection: 0, replayedTurns: 0, preamble: true }, attached: null }, now: nowIso(),
+      user: { kind: 'question', text: '질문', sent: { selection: 0, replayedTurns: 0, preamble: true }, passages: [] }, now: nowIso(),
     } as never);
     const s = createScopeRegistry().open({
       conversationId: b.conversationId, itemId: video.itemId, revisionId: video.revisionId, sha256: video.asset.sha256, title: 'Lecture',
@@ -121,7 +121,7 @@ describe('tutorCall', () => {
       ['read_transcript', 'failed', 'BAD_ARGS'], ['read_pdf_pages', 'refused', 'OUT_OF_SCOPE'], ['get_context', 'ok', null], ['get_outline', 'ok', null],
     ]);
     // The limited read's 300 cues, each once: the duplicate read listed 60 of them again.
-    const returned = repo.returnedCues(b.tutorMessageId);
+    const returned = repo.readUnits(b.tutorMessageId).cues.get('A') ?? [];
     expect(returned).toHaveLength(300);
     expect([returned[0]!.startMs, returned.at(-1)!.startMs]).toEqual([1_080_000, 1_678_000]);
   });
@@ -131,7 +131,7 @@ describe('tutorCall', () => {
     expect(r.isError).toBe(false);
     expect(events).toEqual([
       { conversationId, messageId: tutorMessageId, kind: 'tool', running: true, chip: { tool: 'read_pdf_pages', outcome: 'ok', pageFrom: 1, pageTo: 2, msFrom: null, msTo: null, withSelection: false, errorCode: null, key: null, query: null, places: null } },
-      { conversationId, messageId: tutorMessageId, kind: 'tool', running: false, chip: { tool: 'read_pdf_pages', outcome: 'ok', pageFrom: 1, pageTo: 2, msFrom: null, msTo: null, withSelection: false, errorCode: null, key: null, query: null, places: null } },
+      { conversationId, messageId: tutorMessageId, kind: 'tool', running: false, chip: { tool: 'read_pdf_pages', outcome: 'ok', pageFrom: 1, pageTo: 2, msFrom: null, msTo: null, withSelection: false, errorCode: null, key: 'A', query: null, places: null } },
     ]);
     // The refused call has its chip too: the user sees the agent asked.
     events.length = 0;
@@ -144,7 +144,7 @@ describe('tutorCall', () => {
     const pending = seedItem(db, { title: 'Pending' });
     const b = repo.beginTurn({
       conversationId: null, itemId: pending.itemId, revisionId: pending.revisionId, agent: 'fake', openedAt: { kind: 'page', pageIndex: 0 },
-      user: { kind: 'question', text: '기다리는 질문', sent: { selection: 0, replayedTurns: 0, preamble: true }, attached: null }, now: nowIso(),
+      user: { kind: 'question', text: '기다리는 질문', sent: { selection: 0, replayedTurns: 0, preamble: true }, passages: [] }, now: nowIso(),
     });
     const s = createScopeRegistry().open({
       conversationId: b.conversationId, itemId: pending.itemId, revisionId: pending.revisionId, sha256: pending.asset.sha256, title: 'Pending',

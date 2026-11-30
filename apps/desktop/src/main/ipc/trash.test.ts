@@ -152,7 +152,7 @@ describe('library:purge and library:emptyTrash (spec 4.5)', () => {
     const ask = (itemId: string, revisionId: string) =>
       ctx.conversations.beginTurn({
         conversationId: null, itemId, revisionId, agent: 'fake', openedAt: { kind: 'page', pageIndex: 0 },
-        user: { kind: 'question', text: '질문', sent: { selection: 0, replayedTurns: 0, preamble: true }, attached: null }, now: nowIso(),
+        user: { kind: 'question', text: '질문', sent: { selection: 0, replayedTurns: 0, preamble: true }, passages: [] }, now: nowIso(),
       }).conversationId;
     const sessions = [ask(a.item.id, a.item.revisionId), ask(a.item.id, a.item.revisionId)];
     const kept = ask(b.item.id, b.item.revisionId);

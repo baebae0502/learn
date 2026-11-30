@@ -1,4 +1,4 @@
-import { LearnError, TUTOR_LIMITS, checkCitations, formatClock, pageReadsOf, type CiteMaterials, type ErrorCode, type ReadUnits, type StopReason, type TimeMedia, type TutorTurnEvent } from '@learn/domain';
+import { LearnError, TUTOR_LIMITS, checkCitations, formatClock, type CiteMaterials, type ErrorCode, type StopReason, type TimeMedia, type TutorTurnEvent } from '@learn/domain';
 import type { ConversationsRepository, FinishTurnInput } from '@learn/db';
 import { mainStrings } from '../strings';
 import { timeLast } from '../perf';
@@ -22,7 +22,7 @@ export interface TurnDeps {
   prompt(blocks: TurnInput['blocks'], on: (u: SessionUpdate) => void): Promise<PromptOutcome>;
   /** Cancel and kill: 'always' after a lockdown, 'if-not-ended' after a stop, a timeout or the length limit. */
   interrupt(kill: 'always' | 'if-not-ended'): void;
-  repo: Pick<ConversationsRepository, 'saveText' | 'finishTurn' | 'dropBeforeAnswer' | 'toolReads' | 'returnedCues'>;
+  repo: Pick<ConversationsRepository, 'saveText' | 'finishTurn' | 'dropBeforeAnswer' | 'readUnits'>;
   emit(e: TutorTurnEvent): void;
   timers: { setTimer(fn: () => void, ms: number): unknown; clearTimer(id: unknown): void };
   now(): string;
@@ -57,28 +57,20 @@ export function stripErrorTail(text: string, message: string): string {
   return text;
 }
 
-/** What the turn's reads of its one material (A) are, as the check takes them: pages without paragraph marks (a paragraph is Task 8's), and the cues it returned. */
-export const readUnitsOf = (reads: ReturnType<TurnDeps['repo']['toolReads']>, cues: ReturnType<TurnDeps['repo']['returnedCues']>): ReadUnits =>
-  ({ pages: pageReadsOf(reads), cues: new Map([['A', cues]]) });
-
 /** The session's materials as a check takes them while a session holds one: A, a document without paragraph marks or a recording. */
 export const materialsOf = (m: { kind: 'pdf'; pageCount: number } | { kind: 'time'; durationMs: number }): CiteMaterials =>
   new Map([['A', m.kind === 'pdf' ? { kind: 'pdf' as const, pageCount: m.pageCount, paragraphs: () => null } : { kind: 'time' as const, durationMs: m.durationMs }]]);
 
-/** The sources a finished answer stores: its verified cites, labelled (pages by mainStrings, times by formatClock). */
-export function verifiedSources(text: string, repo: TurnDeps['repo'], tutorMessageId: string, m: TurnMaterial): { verified: FinishTurnInput['verified']; anchorKind?: TimeMedia } {
-  const reads = repo.toolReads(tutorMessageId);
+/** The sources a finished answer stores: its verified cites, labelled (pages by mainStrings, times by formatClock), of the revision of the one material a session holds so far. */
+export function verifiedSources(text: string, repo: TurnDeps['repo'], tutorMessageId: string, m: TurnMaterial, revisionId: string): FinishTurnInput['verified'] {
   if (m.kind === 'pdf') {
-    const check = checkCitations(text, readUnitsOf(reads, []), materialsOf(m));
-    return { verified: check.verified.flatMap((v) => (v.kind === 'page' ? [{ kind: 'page' as const, pageIndex: v.pageIndex, label: mainStrings.tutor.pageLabel(v.pageIndex + 1) }] : [])) };
+    const check = checkCitations(text, repo.readUnits(tutorMessageId), materialsOf(m));
+    return check.verified.flatMap((v) => (v.kind === 'page'
+      ? [{ kind: 'page' as const, key: v.key, revisionId, pageIndex: v.pageIndex, para: v.para, chunkId: null, label: mainStrings.tutor.pageLabel(v.pageIndex + 1) }] : []));
   }
-  const cues = repo.returnedCues(tutorMessageId);
-  const check = timeLast('tutorTimeCheck', () => checkCitations(text, readUnitsOf(reads, cues), materialsOf(m)));
-  return {
-    verified: check.verified.flatMap((v) => (v.kind === 'time'
-      ? [{ kind: 'time' as const, atMs: v.atMs, startMs: v.cue.startMs, endMs: v.cue.endMs, label: formatClock(v.atMs, m.durationMs) }] : [])),
-    anchorKind: m.media,
-  };
+  const check = timeLast('tutorTimeCheck', () => checkCitations(text, repo.readUnits(tutorMessageId), materialsOf(m)));
+  return check.verified.flatMap((v) => (v.kind === 'time'
+    ? [{ kind: 'time' as const, key: v.key, revisionId, media: m.media, atMs: v.atMs, startMs: v.cue.startMs, endMs: v.cue.endMs, label: formatClock(v.atMs, m.durationMs) }] : []));
 }
 
 /** What separates text that ends here from a new paragraph: nothing when it already ends one, the rest of the blank line otherwise. */
@@ -213,16 +205,16 @@ export async function runTurn(d: TurnDeps, t: TurnInput): Promise<TurnEnd> {
         emit({ kind: 'failed', phase: 'before', code: failedCode! });
         return { phase: 'before', code: failedCode!, answered: false };
       }
-      d.repo.finishTurn(t.tutorMessageId, { status: 'failed', text: '', stopReason: null, errorCode: failedCode, revisionId: t.revisionId, verified: [],
+      d.repo.finishTurn(t.tutorMessageId, { status: 'failed', text: '', stopReason: null, errorCode: failedCode, verified: [],
         model: outcome?.model ?? null, inputTokens: outcome?.inputTokens ?? null, outputTokens: outcome?.outputTokens ?? null }, d.now());
       emit({ kind: 'failed', phase: 'during', code: failedCode! });
       return { phase: 'during', status: 'failed', code: failedCode, answered: false };
     }
 
     flush();
-    const { verified, anchorKind } = verifiedSources(text, d.repo, t.tutorMessageId, t.material);
+    const verified = verifiedSources(text, d.repo, t.tutorMessageId, t.material, t.revisionId);
     const sources = d.repo.finishTurn(t.tutorMessageId, {
-      status, text, stopReason, errorCode: failedCode, revisionId: t.revisionId, verified, ...(anchorKind && { anchorKind }),
+      status, text, stopReason, errorCode: failedCode, verified,
       model: outcome?.model ?? null, inputTokens: outcome?.inputTokens ?? null, outputTokens: outcome?.outputTokens ?? null,
     }, d.now());
     if (status === 'failed') {

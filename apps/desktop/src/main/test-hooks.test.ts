@@ -778,7 +778,7 @@ describe('the tutor hooks (spec 12)', () => {
 describe('seedSessions (spec 15: the sessions fixture)', () => {
   function library() {
     const { db, ids } = libraryOf(2);
-    return { db, deps: { db, repo: new LibraryRepository(db), conversations: new ConversationsRepository(db) }, itemId: ids[0]! };
+    return { db, deps: { db, repo: new LibraryRepository(db), conversations: new ConversationsRepository(db) }, itemId: ids[0]!, ids };
   }
 
   it('sessions × messages, question and answer in turn, each answer with its verified citations', () => {
@@ -795,6 +795,20 @@ describe('seedSessions (spec 15: the sessions fixture)', () => {
         expect(m.text).toContain('[[p3]]');
       }
     }
+  });
+
+  it('adds the given items as B, C to every session, and a second line to the first questions of the first sessions that search finds but the name does not hold', () => {
+    const { deps, itemId, db } = library();
+    // libraryOf's items share one file, and a session never holds two items of one file.
+    const now = nowIso();
+    const second = newId();
+    new LibraryRepository(db).insertImported({ item: { id: second, type: 'pdf', title: 'second', createdAt: now },
+      asset: { id: newId(), sha256: 'b'.repeat(64), storageMode: 'managed', relativePath: 'assets/bb/bbbb', externalPath: null, originalName: 'b.pdf', mime: 'application/pdf', size: 1, availability: 'available', createdAt: now, checkedAt: now },
+      assetIsNew: true, revision: { id: newId(), createdAt: now }, job: null });
+    const { conversationIds } = seedSessions(deps, { itemId, sessions: 2, messagesPerSession: 2, citationsPerAnswer: 0, materials: [second], searchable: ['쿼카꼬리'] });
+    expect(conversationIds.map((id) => deps.conversations.materials(id).map((x) => x.key))).toEqual([['A', 'B'], ['A', 'B']]);
+    expect(deps.conversations.search('쿼카꼬리').map((h) => [h.session.id, h.session.title, h.others])).toEqual([[conversationIds[0], 'Seeded question 1 of session 1', 1]]);
+    expect(() => seedSessions(deps, { itemId, sessions: 1, messagesPerSession: 2, citationsPerAnswer: 0, materials: ['nope'] })).toThrow(/material/);
   });
 
   it('sessions of another day and with questions of their own, for the session list (its day groups and names)', () => {

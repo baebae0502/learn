@@ -53,7 +53,9 @@ export function SentScope({ question, answer, itemTitle, agent, kind, durationMs
   }, [open]);
   const listId = useId();
   const describedBy = useId();
-  const n = question.sent?.selection ?? (question.attached === null ? 0 : 1);
+  const text = question.passages.find((p) => p.kind === 'text');
+  const picture = question.passages.find((p) => p.kind === 'frame');
+  const n = question.sent?.selection ?? (question.passages.length === 0 ? 0 : 1);
   const counts = sentSummary(kind, { selection: n, replayedTurns: 0, preamble: false, ...(question.sent?.frame === undefined ? {} : { frame: question.sent.frame }) });
   const frames = question.sent?.frame === 'sent' ? 1 : 0;
   const replayed = question.sent?.replayedTurns ?? 0;
@@ -84,10 +86,10 @@ export function SentScope({ question, answer, itemTitle, agent, kind, durationMs
           <dt>{scope.sent}</dt>
           <dd>
             <div>{question.kind === 'reground' ? scope.reground : scope.question}</div>
-            {question.attached?.pageIndex != null && <div>{scope.selectionAt(question.attached.pageIndex + 1)}</div>}
-            {question.attached?.frame === true && (
+            {text?.pageIndex != null && <div>{scope.selectionAt(text.pageIndex + 1)}</div>}
+            {picture !== undefined && (
               <div data-testid="sent-scope-frame">
-                {t.tutor.frame.sent(question.attached.label)}
+                {t.tutor.frame.sent(picture.label)}
                 {question.sent?.frame === 'unsupported' && <span className="unsent">{t.tutor.frame.unsentTail}</span>}
               </div>
             )}

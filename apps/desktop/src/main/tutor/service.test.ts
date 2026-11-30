@@ -226,11 +226,11 @@ function rig(o: RigOptions = {}) {
   const answered = (text = ANSWER, over: { status?: 'complete' | 'stopped' | 'failed'; code?: ErrorCode | null; attached?: boolean; conversationId?: string } = {}) => {
     const t = repo.beginTurn({
       conversationId: over.conversationId ?? null, itemId: seed.itemId, revisionId: seed.revisionId, agent: 'claude', openedAt: { kind: 'page', pageIndex: 0 },
-      user: { kind: 'question', text: '어텐션이 뭐야?', sent: SENT, attached: over.attached ? { kind: 'span', anchor: span(seed.revisionId), quote: '붙인 구간의 글', label: '2쪽' } : null }, now: NOW,
+      user: { kind: 'question', text: '어텐션이 뭐야?', sent: SENT, passages: over.attached ? [{ kind: 'text', key: 'A', revisionId: seed.revisionId, anchor: span(seed.revisionId), quote: '붙인 구간의 글', label: '2쪽', question: null }] : [] }, now: NOW,
     });
     const status = over.status ?? 'complete';
     repo.finishTurn(t.tutorMessageId, {
-      status, text, stopReason: status === 'failed' ? null : 'end_turn', errorCode: status === 'failed' ? (over.code ?? 'AGENT_EXITED') : null, revisionId: seed.revisionId, verified: [],
+      status, text, stopReason: status === 'failed' ? null : 'end_turn', errorCode: status === 'failed' ? (over.code ?? 'AGENT_EXITED') : null, verified: [],
     }, NOW);
     return t;
   };
@@ -1040,9 +1040,9 @@ describe('the tutor service on a recording', () => {
         { type: 'text', text: '이 장면이 뭐야?' },
       ]);
       const [user, tutor] = r.repo.thread(a.conversationId).messages;
-      expect(user).toMatchObject({ sent: { selection: 0, replayedTurns: 0, preamble: true, frame: 'sent' }, attached: { frame: true, atMs: 12_000, label: '0:12' } });
+      expect(user).toMatchObject({ sent: { selection: 0, replayedTurns: 0, preamble: true, frame: 'sent' }, passages: [{ kind: 'frame', key: 'A', atMs: 12_000, label: '0:12', ordinal: 0 }] });
       expect(tutor).toMatchObject({ status: 'complete', text: ANSWER });
-      expect(r.repo.messageImage(a.userMessageId)).toMatchObject({ width: 1280, height: 720, mime: 'image/jpeg' });
+      expect(r.repo.messageImage(a.userMessageId, 0)).toMatchObject({ width: 1280, height: 720, mime: 'image/jpeg' });
       expect(r.prioritize).not.toHaveBeenCalled();
       expect(s.scope).toMatchObject({ material: { kind: 'time', media: 'video', durationMs: DURATION, readerMs: 1_100_000 }, activeTurn: null });
     });
@@ -1066,7 +1066,7 @@ describe('the tutor service on a recording', () => {
       await r.ended();
       expect(r.be.prompts[0]!.map((b) => b.type)).toEqual(['text', 'text', 'text']);
       expect(textOf(r.be.prompts[0]![1]!)).toBe(frameUnsentLead('0:12'));
-      expect(r.repo.thread(a.conversationId).messages[0]).toMatchObject({ sent: { frame: 'unsupported' }, attached: { frame: true } });
+      expect(r.repo.thread(a.conversationId).messages[0]).toMatchObject({ sent: { frame: 'unsupported' }, passages: [{ kind: 'frame' }] });
       expect(frames(r)).toBe(1);
     });
 
@@ -1147,7 +1147,7 @@ describe('the tutor service on a recording', () => {
       await r.service.resend({ messageId: a.tutorMessageId, reader: TIME });
       await r.ended(2);
       expect(textOf(r.be.prompts[1]![1]!)).toBe(frameUnsentLead('0:12'));
-      expect(r.repo.thread(a.conversationId).messages[0]).toMatchObject({ sent: { frame: 'unsupported' }, attached: { frame: true } });
+      expect(r.repo.thread(a.conversationId).messages[0]).toMatchObject({ sent: { frame: 'unsupported' }, passages: [{ kind: 'frame' }] });
     });
 
     it('a new ACP session replays the earlier turn with its frame named and never sends the picture again', async () => {
@@ -1238,7 +1238,7 @@ describe('the tutor service on a recording', () => {
       const v = timed();
       r.be.ctl.prompt = async (s, _b, on) => {
         const id = db.prepare(`SELECT id FROM messages WHERE role = 'tutor' ORDER BY rowid DESC`).pluck().get() as string;
-        r.repo.addToolRead(id, { tool: 'read_transcript', outcome: 'ok', revisionId: null, pageFrom: null, pageTo: null, msFrom: 0, msTo: 600_000, cueFrom: 0, cueTo: 0, trackSha256: v.assets[0]!.sha256, duplicatePages: 0, chars: 5, errorCode: null, ms: 1 }, NOW);
+        r.repo.addToolRead(id, { tool: 'read_transcript', outcome: 'ok', revisionId: v.revisionId, materialKey: 'A', chunker: null, query: null, places: null, pageFrom: null, pageTo: null, msFrom: 0, msTo: 600_000, cueFrom: 0, cueTo: 0, trackSha256: v.assets[0]!.sha256, duplicatePages: 0, chars: 5, errorCode: null, ms: 1 }, NOW);
         on({ kind: 'text', text: '처음 [[t0:03]] 그리고 [[t18:21]]' });
         void s;
         return OK;
@@ -1247,14 +1247,14 @@ describe('the tutor service on a recording', () => {
       await r.ended();
       const tutor = r.repo.thread(a.conversationId).messages[1]!;
       expect(tutor.sources).toMatchObject([{ atMs: 3_000, startMs: 1_000, label: '0:03', frame: false }]);
-      expect(r.repo.thread(a.conversationId).messages[0]!.attached).toBeNull();
+      expect(r.repo.thread(a.conversationId).messages[0]!.passages).toEqual([]);
     });
   });
 
   describe('a reground of times', () => {
     const answeredTime = (r: ReturnType<typeof rig>, v: { itemId: string; revisionId: string }, text: string) => {
-      const t = r.repo.beginTurn({ conversationId: null, itemId: v.itemId, revisionId: v.revisionId, agent: 'claude', openedAt: { kind: 'time', ms: 0 }, user: { kind: 'question', text: '질문', sent: SENT, attached: null }, now: NOW });
-      r.repo.finishTurn(t.tutorMessageId, { status: 'complete', text, stopReason: 'end_turn', errorCode: null, revisionId: v.revisionId, verified: [] }, NOW);
+      const t = r.repo.beginTurn({ conversationId: null, itemId: v.itemId, revisionId: v.revisionId, agent: 'claude', openedAt: { kind: 'time', ms: 0 }, user: { kind: 'question', text: '질문', sent: SENT, passages: [] }, now: NOW });
+      r.repo.finishTurn(t.tutorMessageId, { status: 'complete', text, stopReason: 'end_turn', errorCode: null, verified: [] }, NOW);
       return t;
     };
     it('asks to read the unread times inside the recording first, in clock words; a time past the end is not listed', async () => {
@@ -1274,11 +1274,11 @@ describe('the tutor service on a recording', () => {
       const r = rig();
       const v = timed();
       const [track] = v.assets;
-      const t = r.repo.beginTurn({ conversationId: null, itemId: v.itemId, revisionId: v.revisionId, agent: 'claude', openedAt: { kind: 'time', ms: 0 }, user: { kind: 'question', text: '질문', sent: SENT, attached: null }, now: NOW });
+      const t = r.repo.beginTurn({ conversationId: null, itemId: v.itemId, revisionId: v.revisionId, agent: 'claude', openedAt: { kind: 'time', ms: 0 }, user: { kind: 'question', text: '질문', sent: SENT, passages: [] }, now: NOW });
       // The answer read the first cue only: 0:03 is verified and stored, 18:20 was cited without its cue being read.
-      r.repo.addToolRead(t.tutorMessageId, { tool: 'read_transcript', outcome: 'ok', revisionId: v.revisionId, pageFrom: null, pageTo: null, msFrom: 1_000, msTo: 4_000, cueFrom: 0, cueTo: 0, trackSha256: track!.sha256, duplicatePages: 0, chars: 4, errorCode: null, ms: 1 }, NOW);
-      r.repo.finishTurn(t.tutorMessageId, { status: 'complete', text: '처음 [[t0:03]] 그리고 [[t18:20]]', stopReason: 'end_turn', errorCode: null, revisionId: v.revisionId,
-        verified: [{ kind: 'time', atMs: 3_000, startMs: 1_000, endMs: 4_000, label: '0:03' }], anchorKind: 'video' }, NOW);
+      r.repo.addToolRead(t.tutorMessageId, { tool: 'read_transcript', outcome: 'ok', revisionId: v.revisionId, materialKey: 'A', chunker: null, query: null, places: null, pageFrom: null, pageTo: null, msFrom: 1_000, msTo: 4_000, cueFrom: 0, cueTo: 0, trackSha256: track!.sha256, duplicatePages: 0, chars: 4, errorCode: null, ms: 1 }, NOW);
+      r.repo.finishTurn(t.tutorMessageId, { status: 'complete', text: '처음 [[t0:03]] 그리고 [[t18:20]]', stopReason: 'end_turn', errorCode: null,
+        verified: [{ kind: 'time', key: 'A', revisionId: v.revisionId, media: 'video', atMs: 3_000, startMs: 1_000, endMs: 4_000, label: '0:03' }] }, NOW);
       const subtitles = new SubtitlesRepository(db);
       subtitles.remove(v.itemId, track!.id);
       subtitles.sweepOrphans();

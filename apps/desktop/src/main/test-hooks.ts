@@ -403,6 +403,10 @@ export interface SeedSessionsInput {
   questions?: readonly string[];
   /** Whose answers they are: the fake agent's unless named. */
   agent?: AgentId;
+  /** Items added to every seeded session as B, C, … with its first question (documents or recordings, not the home's own file). */
+  materials?: readonly string[];
+  /** A second line of the first question of the first sessions, one each: a word the name does not hold. */
+  searchable?: readonly string[];
 }
 export interface SessionSeedDeps {
   db: Db;
@@ -430,7 +434,12 @@ export function seedSessions(deps: SessionSeedDeps, input: SeedSessionsInput): {
   if (!item || (!timed && item.type !== 'pdf')) throw new Error('seedSessions: the item must be a PDF, a video or an audio in the library');
   if (timed && citationsPerAnswer > 0) throw new Error('seedSessions: a video or an audio has no pages to cite');
   const pages = Array.from({ length: citationsPerAnswer }, (_, p) => p);
-  const verified = pages.map((p) => ({ kind: 'page' as const, pageIndex: p, label: mainStrings.tutor.pageLabel(p + 1) }));
+  const verified = pages.map((p) => ({ kind: 'page' as const, key: 'A' as const, revisionId: item.revisionId, pageIndex: p, para: null, chunkId: null, label: mainStrings.tutor.pageLabel(p + 1) }));
+  const materials = (input.materials ?? []).map((id) => {
+    const m = deps.repo.getItem(id);
+    if (!m) throw new Error('seedSessions: a material must be an item in the library');
+    return { itemId: id, title: m.title };
+  });
   const base = input.startedAt === undefined ? Date.now() : Date.parse(input.startedAt);
   if (!Number.isFinite(base)) throw new Error('seedSessions: startedAt is an ISO time');
   let tick = 0;
@@ -442,12 +451,14 @@ export function seedSessions(deps: SessionSeedDeps, input: SeedSessionsInput): {
       for (let k = 0; k < messagesPerSession / 2; k += 1) {
         const b = deps.conversations.beginTurn({
           conversationId, itemId: item.id, revisionId: item.revisionId, agent: input.agent ?? 'fake', openedAt: timed ? { kind: 'time', ms: 0 } : { kind: 'page', pageIndex: 0 },
-          user: { kind: 'question', text: (k === 0 ? input.questions?.[s] : undefined) ?? `Seeded question ${k + 1} of session ${s + 1}`, sent: { selection: 0, replayedTurns: 0, preamble: k === 0 }, attached: null },
+          materials: k === 0 ? materials : [],
+          user: { kind: 'question', text: [(k === 0 ? input.questions?.[s] : undefined) ?? `Seeded question ${k + 1} of session ${s + 1}`, ...(k === 0 && input.searchable?.[s] !== undefined ? [input.searchable[s]!] : [])].join('\n'),
+            sent: { selection: 0, replayedTurns: 0, preamble: k === 0 }, passages: [] },
           now: at(),
         });
         conversationId = b.conversationId;
         const text = [`Seeded answer ${k + 1} of session ${s + 1}.`, ...pages.map((p) => `Page ${p + 1} says so ${citeToken(p)}.`)].join(' ');
-        deps.conversations.finishTurn(b.tutorMessageId, { status: 'complete', text, stopReason: 'end_turn', errorCode: null, revisionId: item.revisionId, verified }, at());
+        deps.conversations.finishTurn(b.tutorMessageId, { status: 'complete', text, stopReason: 'end_turn', errorCode: null, verified }, at());
       }
       conversationIds.push(conversationId!);
     }
@@ -946,7 +957,7 @@ export function installTestHooks(deps: {
     seedSessions: (input) => tutor('seedSessions').seed(input),
     toolReads: (messageId) => tutor('toolReads').sessions().toolReads(messageId),
     messageImage(messageId) {
-      const image = tutor('messageImage').images().messageImage(messageId);
+      const image = tutor('messageImage').images().messageImage(messageId, 0);
       return image && { sha256: image.sha256, width: image.width, height: image.height, bytes: image.bytes.byteLength };
     },
     stageState() {

@@ -94,7 +94,7 @@ export interface PassageView {
 export interface MessageView {
   id: string; seq: number; role: 'user' | 'tutor'; kind: 'question' | 'reground' | 'answer'; text: string; status: MessageStatus;
   stopReason: StopReason | null; errorCode: ErrorCode | null; agent: AgentId | null; createdAt: string;
-  attached: SourceChip | null; passages: PassageView[]; sources: SourceChip[]; tools: ToolChip[]; sent: SentScope | null;
+  passages: PassageView[]; sources: SourceChip[]; tools: ToolChip[]; sent: SentScope | null;
   /** What the answer cited that no stored source holds, with the reason; null while it streams (the thread fills it). */
   unverified: UnverifiedCite[] | null;
 }

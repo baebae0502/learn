@@ -19,7 +19,8 @@ export function registerSessionsIpc(handle: Handle, deps: IpcDeps): void {
 
   // The handler records nothing of the picture: not its bytes, not its base64.
   handle(Channels.sessions.image, sessionsImageInput, ({ messageId }) => {
-    const image = repo().visibleMessageImage(messageId);
+    // The picture a frame question carried is its first passage's; the input widens with the passages' own numbers.
+    const image = repo().visibleMessageImage(messageId, 0);
     if (!image) throw new LearnError('NOT_FOUND', mainStrings.imageMissing);
     return { mime: image.mime, data: Buffer.from(image.bytes).toString('base64'), width: image.width, height: image.height };
   });

@@ -45,7 +45,7 @@ function session(title = '어텐션이 뭐야?') {
   const item = seedItem(db);
   const b = ctx!.conversations.beginTurn({
     conversationId: null, itemId: item.itemId, revisionId: item.revisionId, agent: 'fake', openedAt: { kind: 'page', pageIndex: 0 },
-    user: { kind: 'question', text: title, sent: { selection: 0, replayedTurns: 0, preamble: true }, attached: null }, now: nowIso(),
+    user: { kind: 'question', text: title, sent: { selection: 0, replayedTurns: 0, preamble: true }, passages: [] }, now: nowIso(),
   });
   return { itemId: item.itemId, conversationId: b.conversationId, userMessageId: b.userMessageId };
 }
@@ -171,7 +171,7 @@ describe('sessions:* (spec 12)', () => {
       const b = ctx!.conversations.beginTurn({
         conversationId: null, itemId: item.itemId, revisionId: item.revisionId, agent: 'fake', openedAt: { kind: 'time', ms: 1000 },
         user: { kind: 'question', text: '이 화면은?', sent: { selection: 0, replayedTurns: 0, preamble: true },
-          attached: { kind: 'frame', atMs: 1000, decoded: { width: 4, height: 3 }, image: { width: 4, height: 3, bytes: new Uint8Array(bytes), sha256: 'e'.repeat(64) }, label: '0:01' } },
+          passages: [{ kind: 'frame', key: 'A', revisionId: item.revisionId, atMs: 1000, decoded: { width: 4, height: 3 }, image: { width: 4, height: 3, bytes: new Uint8Array(bytes), sha256: 'e'.repeat(64) }, label: '0:01', question: null }] },
         now: nowIso(),
       });
       return { ...b, itemId: item.itemId };

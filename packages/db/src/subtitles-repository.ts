@@ -83,6 +83,11 @@ export class SubtitlesRepository {
     return rows.map((r) => ({ assetId: r.asset_id, sha256: r.sha256, language: r.language, cueCount: r.cue_count }));
   }
 
+  /** Cues fromCue..toCue of a track by number (at most sixty: TUTOR_LIMITS.cuesPerPassage), in order. */
+  cueSpan(sha256: string, fromCue: number, toCue: number): CueRow[] {
+    return (this.db.prepare(`${CUE_COLUMNS} WHERE sha256 = ? AND cue_index BETWEEN ? AND ? ORDER BY cue_index LIMIT 60`).all(sha256, fromCue, toCue) as Parameters<typeof toCueRow>[0][]).map(toCueRow);
+  }
+
   /**
    * From the first cue that ends after fromMs and began less than ten minutes before it, every cue that starts before endMs, in index
    * order: one contiguous run, so a short cue after a long one stays in it even when it lies before the window. The look-back is the

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { newId } from '@learn/domain';
-import { CollectionsRepository, LibraryRepository, SubtitlesRepository, TagsRepository, TextRepository, readOrganizeSnapshot, trashCount, type Db } from '../src/index';
+import { CollectionsRepository, ConversationsRepository, LibraryRepository, SubtitlesRepository, TagsRepository, TextRepository, purgeTrash, readOrganizeSnapshot, trashCount, type Db } from '../src/index';
 import { freshDb, seedItem } from './fixtures';
 
 let db: Db;
@@ -299,5 +299,26 @@ describe('cue texts at a purge', () => {
     repo.purge({ itemIds: [v2.itemId], collectionIds: [] });
     expect(subs.hasCues(sha)).toBe(false);
     expect(fts()).toBe(0);
+  });
+});
+
+describe('a purge sweeps the anchors the purged sessions\' passages made (P-9)', () => {
+  it('purging the home deletes the other material\'s span and region anchors its sessions attached, and keeps one a note points at', () => {
+    const conv = new ConversationsRepository(db);
+    const home = seedItem(db); const other = seedItem(db);
+    const span = (pageIndex: number) => ({ kind: 'pdf' as const, revisionId: other.revisionId, precision: 'span' as const, pageIndex, quads: [[0, 0, 1, 0, 0, 1, 1, 1] as [number, number, number, number, number, number, number, number]], coordinateSpace: 'pdf-user-space' as const, text: { quote: { exact: 'q', prefix: '', suffix: '' } } });
+    const passage = (anchor: ReturnType<typeof span>) => ({ kind: 'text' as const, key: 'B' as const, revisionId: other.revisionId, anchor, quote: 'q', label: '쪽', question: null });
+    const box = { kind: 'region' as const, key: 'B' as const, revisionId: other.revisionId, anchor: { ...span(3), precision: 'region' as const, text: undefined }, quote: null, label: '영역', question: null, image: { width: 4, height: 3, bytes: new Uint8Array([1]), sha256: 'a'.repeat(64) } };
+    const t = conv.beginTurn({ conversationId: null, itemId: home.itemId, revisionId: home.revisionId, agent: 'fake', openedAt: { kind: 'page', pageIndex: 0 }, materials: [{ itemId: other.itemId, title: 'b' }],
+      user: { kind: 'question', text: 'q', sent: { selection: 3, replayedTurns: 0, preamble: true }, passages: [passage(span(1)), passage(span(2)), box] }, now: '2026-10-31T01:00:00.000Z' });
+    const anchorIds = db.prepare('SELECT anchor_id FROM message_sources WHERE message_id = ? ORDER BY ordinal').pluck().all(t.userMessageId) as string[];
+    db.prepare(`INSERT INTO annotations (id, anchor_id, type, body_json, operation_id, created_at, updated_at) VALUES (?, ?, 'note', '{}', ?, ?, ?)`)
+      .run(newId(), anchorIds[1], newId(), '2026-10-31T00:00:00.000Z', '2026-10-31T00:00:00.000Z');
+    expect(db.prepare('SELECT COUNT(*) FROM anchors WHERE revision_id = ?').pluck().get(other.revisionId)).toBe(3);
+    repo.trash([home.itemId]);
+    const result = purgeTrash(db, { itemIds: [home.itemId], collectionIds: [] });
+    expect(result.conversationIds).toEqual([t.conversationId]);
+    expect(db.prepare('SELECT id FROM anchors WHERE revision_id = ?').pluck().all(other.revisionId)).toEqual([anchorIds[1]]);
+    expect(exists('items', other.itemId)).toBe(true);
   });
 });

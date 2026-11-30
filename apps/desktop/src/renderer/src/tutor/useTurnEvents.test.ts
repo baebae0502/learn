@@ -38,7 +38,7 @@ describe('the live turn: what the window heard of an answer still coming', () =>
 
 const answer = (over: Partial<MessageView> = {}): MessageView => ({
   id: M, seq: 2, role: 'tutor', kind: 'answer', text: '', status: 'streaming', stopReason: null, errorCode: null, agent: 'fake', createdAt: '2026-11-12T00:00:00.000Z',
-  attached: null, passages: [], sources: [], tools: [], sent: null, unverified: null, ...over,
+  passages: [], sources: [], tools: [], sent: null, unverified: null, ...over,
 });
 const thread = (...messages: MessageView[]): SessionThread => ({
   session: { id: C, itemId: 'i', title: 'q', renamed: false, agent: 'fake', mixedAgents: false, createdAt: '2026-11-12T00:00:00.000Z', updatedAt: '2026-11-12T00:00:00.000Z', materials: 1, materialTitles: [] },

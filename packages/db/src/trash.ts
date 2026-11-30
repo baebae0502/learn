@@ -1,5 +1,6 @@
 import type { StorageMode, TrashedCollection } from '@learn/domain';
 import type { Db } from './connection';
+import { attachedAnchorsOf, sweepAnchors } from './anchor-sweep';
 
 /** An asset whose row a purge removed because no item, live or trashed, uses it any more (ADR-0006). */
 export interface PurgedAsset {
@@ -120,22 +121,26 @@ function removeCollectionRows(db: Db, ids: readonly string[]): string[] {
 }
 
 /** Removes the asked items that are in the trash (cascading their memberships, tags, position); the assets they used. */
-function removeItems(db: Db, ids: readonly string[]): { itemIds: string[]; assetIds: Set<string>; conversationIds: string[] } {
+function removeItems(db: Db, ids: readonly string[]): { itemIds: string[]; assetIds: Set<string>; conversationIds: string[]; sessionAnchors: string[] } {
   const sessionsOf = db.prepare('SELECT id FROM conversations WHERE item_id = ?').pluck();
   const assetsOf = db.prepare('SELECT asset_id FROM item_assets WHERE item_id = ?').pluck();
   const del = db.prepare('DELETE FROM items WHERE id = ? AND deleted_at IS NOT NULL');
   const itemIds: string[] = [];
   const assetIds = new Set<string>();
   const conversationIds: string[] = [];
+  const sessionAnchors: string[] = [];
   for (const id of new Set(ids)) {
     const used = assetsOf.all(id) as string[];
     const sessions = sessionsOf.all(id) as string[];
+    // Read before the delete: the sessions' rows go with the item, and what their passages made in another material's revision stays behind.
+    const anchors = attachedAnchorsOf(db, sessions);
     if (del.run(id).changes === 0) continue;
     itemIds.push(id);
     conversationIds.push(...sessions);
+    sessionAnchors.push(...anchors);
     for (const assetId of used) assetIds.add(assetId);
   }
-  return { itemIds, assetIds, conversationIds };
+  return { itemIds, assetIds, conversationIds, sessionAnchors };
 }
 
 interface AssetFacts { id: string; sha256: string; storage_mode: StorageMode; relative_path: string | null; size: number }
@@ -195,8 +200,10 @@ export function removeUnusedAssets(db: Db, assetIds: ReadonlySet<string>): Purge
 export function purgeTrash(db: Db, asked: { itemIds: readonly string[]; collectionIds: readonly string[] }): PurgeResult {
   return db.transaction((): PurgeResult => {
     const collectionIds = removeCollectionRows(db, asked.collectionIds);
-    const { itemIds, assetIds, conversationIds } = removeItems(db, asked.itemIds);
-    return { itemIds, collectionIds, assets: removeUnusedAssets(db, assetIds), conversationIds };
+    const { itemIds, assetIds, conversationIds, sessionAnchors } = removeItems(db, asked.itemIds);
+    const assets = removeUnusedAssets(db, assetIds);
+    sweepAnchors(db, sessionAnchors);
+    return { itemIds, collectionIds, assets, conversationIds };
   })();
 }
 

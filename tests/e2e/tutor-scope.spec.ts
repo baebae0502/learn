@@ -267,7 +267,7 @@ test('what the agent was handed is in scope: the head, the attached passage and 
     // What was sent, as the session keeps it (the sent-scope line).
     const thread = await page.evaluate((id) => window.learn.sessions.get({ conversationId: id }), q1.conversationId);
     if (!thread.ok) throw new Error(thread.code);
-    const sent = thread.data.messages.filter((m) => m.role === 'user').map((m) => [m.sent, m.attached?.pageIndex ?? null]);
+    const sent = thread.data.messages.filter((m) => m.role === 'user').map((m) => [m.sent, m.passages[0]?.pageIndex ?? null]);
     expect(sent).toEqual([[{ selection: 1, replayedTurns: 0, preamble: true }, 0], [{ selection: 0, replayedTurns: 0, preamble: false }, null]]);
     // Everything the tools returned was of this material's revision.
     for (const id of [q1.tutorMessageId, q2.tutorMessageId]) {

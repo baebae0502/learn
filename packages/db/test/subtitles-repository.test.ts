@@ -295,4 +295,15 @@ describe('cue reads for the tutor', () => {
     expect(subs.cuesAt(sha, 795_000, 10).map((c) => c.index)).toEqual([1, 2, 3, 4]);
     expect(subs.cuesAt(sha, 100)).toEqual([{ index: 0, startMs: 0, endMs: 900_000, text: '큐 0' }]);
   });
+
+  it('cueSpan: cues fromCue..toCue of a track by number, in order, at most sixty, none of another track', () => {
+    const { db, subs } = setup();
+    const sha = spans(db, seedItem(db, { type: 'video' }).itemId, subs, Array.from({ length: 100 }, (_, i): [number, number] => [i * 1000, i * 1000 + 900]));
+    expect(subs.cueSpan(sha, 2, 4)).toEqual([2, 3, 4].map((i) => ({ index: i, startMs: i * 1000, endMs: i * 1000 + 900, text: `큐 ${i}` })));
+    expect(subs.cueSpan(sha, 98, 120).map((c) => c.index)).toEqual([98, 99]);
+    expect(subs.cueSpan(sha, 0, 99)).toHaveLength(60);
+    expect(subs.cueSpan(sha, 0, 99).at(-1)!.index).toBe(59);
+    expect(subs.cueSpan(sha, 5, 4)).toEqual([]);
+    expect(subs.cueSpan('0'.repeat(64), 0, 9)).toEqual([]);
+  });
 });

@@ -1,6 +1,6 @@
 import { memo, useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { Check, Copy } from 'lucide-react';
-import { citationCopyText, formatClock, pageReadsOf, readsPage, sourceCiteKey, storedCiteKey, type AgentId, type Cite, type ErrorCode, type ItemType, type MessageView } from '@learn/domain';
+import { citationCopyText, formatClock, pageReadsOf, readsPage, sourceCiteKey, storedCiteKey, type AgentId, type Cite, type ErrorCode, type ItemType, type MessageView, type PassageView, type SourceChip } from '@learn/domain';
 import { t } from '../strings';
 import { IconButton } from '../ui/Button';
 import { cx } from '../ui/cx';
@@ -51,6 +51,11 @@ function endLine(m: MessageView): string | null {
   return null;
 }
 
+/** The chip a passage a question carried is shown as: the first text passage by its page, the first frame by its time (one material so far, so the first of each kind stands for the question). */
+const passageChip = (p: PassageView): SourceChip => ({
+  key: p.key, para: null, paragraph: null, pageIndex: p.pageIndex, atMs: p.atMs, startMs: null, frame: p.kind === 'frame', label: p.label, anchorId: p.anchorId, revisionId: p.revisionId, quote: p.quote,
+});
+
 /**
  * The user's turn (design-spec 2.6): on the right in the accent wash, the passage it carried on top (two lines, its page's chip) or the
  * video's frame it carried (its picture and its time chip), then
@@ -59,7 +64,8 @@ function endLine(m: MessageView): string | null {
  */
 export const UserBubble = memo(function UserBubble({ message, answer, itemTitle, agent, target, shown }: { message: MessageView; answer: MessageView | null; itemTitle: string; agent: AgentId; target: CiteTarget; shown?: string }) {
   countRender('UserBubble');
-  const attached = message.attached;
+  const passage = message.passages.find((p) => p.kind === 'text' || p.kind === 'frame');
+  const attached = passage === undefined ? null : passageChip(passage);
   return (
     <div className="tutor-msg user" data-testid="tutor-question">
       <div className="bubble">

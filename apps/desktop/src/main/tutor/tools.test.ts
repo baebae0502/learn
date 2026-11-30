@@ -167,7 +167,7 @@ describe('read_pdf_pages', () => {
       provenance: { revisionId: REVISION, sha256: SHA, parser: 'pdf-text-2' },
     });
     expect(r.read).toEqual({
-      tool: 'read_pdf_pages', outcome: 'ok', revisionId: REVISION, pageFrom: 0, pageTo: 1, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0,
+      tool: 'read_pdf_pages', outcome: 'ok', revisionId: REVISION, materialKey: 'A', chunker: null, query: null, places: null, pageFrom: 0, pageTo: 1, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0,
       chars: pageText(1).length + pageText(2).length, errorCode: null, ms: 42,
     });
     expect(d.chips).toEqual([{ tool: 'read_pdf_pages', outcome: 'ok', pageFrom: 0, pageTo: 1, msFrom: null, msTo: null, withSelection: false, errorCode: null, key: null, query: null, places: null }]);
@@ -225,7 +225,7 @@ describe('read_pdf_pages', () => {
     expect(again.text).not.toContain(word(2));
     expect(blocks(again.text).map((b) => b.attr)).toEqual(['title']);
     expect(again.read).toEqual({
-      tool: 'read_pdf_pages', outcome: 'duplicate', revisionId: REVISION, pageFrom: 1, pageTo: 2, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 2, chars: 0, errorCode: null, ms: 0,
+      tool: 'read_pdf_pages', outcome: 'duplicate', revisionId: REVISION, materialKey: 'A', chunker: null, query: null, places: null, pageFrom: 1, pageTo: 2, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 2, chars: 0, errorCode: null, ms: 0,
     });
     expect(s.activeTurn!.pagesReturned).toBe(2); // duplicates are not new pages
     // The same scope opened again is a new ACP session (a resume in a new process included): nothing is a duplicate.
@@ -263,7 +263,7 @@ describe('read_pdf_pages', () => {
     const refused = await call(s, 'read_pdf_pages', { from: 46 });
     expect(refused).toEqual({
       isError: true, text: 'Page budget for this question is used up (40 pages). Answer with what you have read.', envelope: null,
-      read: { tool: 'read_pdf_pages', outcome: 'refused', revisionId: REVISION, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0, chars: 0, errorCode: 'PAGE_BUDGET', ms: 0 },
+      read: { tool: 'read_pdf_pages', outcome: 'refused', revisionId: REVISION, materialKey: 'A', chunker: null, query: null, places: null, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0, chars: 0, errorCode: 'PAGE_BUDGET', ms: 0 },
     });
   });
 
@@ -279,7 +279,7 @@ describe('read_pdf_pages', () => {
     const r = await call(s, 'read_pdf_pages', { from: 41 }, d); // page 41 has no row yet
     expect(r).toEqual({
       isError: true, text: 'Page budget for this question is used up (40 pages). Answer with what you have read.', envelope: null,
-      read: { tool: 'read_pdf_pages', outcome: 'refused', revisionId: REVISION, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0, chars: 0, errorCode: 'PAGE_BUDGET', ms: 0 },
+      read: { tool: 'read_pdf_pages', outcome: 'refused', revisionId: REVISION, materialKey: 'A', chunker: null, query: null, places: null, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0, chars: 0, errorCode: 'PAGE_BUDGET', ms: 0 },
     });
     expect(d.prioritized).toEqual([]);
     expect(d.delays).toEqual([]);
@@ -295,7 +295,7 @@ describe('read_pdf_pages', () => {
     expect(d.delays).toEqual(Array.from({ length: TUTOR_LIMITS.pendingWaitMs / 250 }, () => 250));
     expect(r).toEqual({
       isError: true, text: 'Page text is still being prepared; try again in a moment.', envelope: null,
-      read: { tool: 'read_pdf_pages', outcome: 'pending', revisionId: REVISION, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0, chars: 0, errorCode: 'TEXT_PENDING', ms: 10_000 },
+      read: { tool: 'read_pdf_pages', outcome: 'pending', revisionId: REVISION, materialKey: 'A', chunker: null, query: null, places: null, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0, chars: 0, errorCode: 'TEXT_PENDING', ms: 10_000 },
     });
     expect(returned(s).size).toBe(0);
   });
@@ -339,7 +339,7 @@ describe('read_pdf_pages', () => {
       const r = await call(scopeOf(), 'read_pdf_pages', { from: 1 }, d);
       expect(r).toEqual({
         isError: true, text: `This PDF has no readable text (${why}).`, envelope: null,
-        read: { tool: 'read_pdf_pages', outcome: 'failed', revisionId: REVISION, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0, chars: 0, errorCode: code, ms: 0 },
+        read: { tool: 'read_pdf_pages', outcome: 'failed', revisionId: REVISION, materialKey: 'A', chunker: null, query: null, places: null, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0, chars: 0, errorCode: code, ms: 0 },
       });
       expect(d.prioritized).toEqual([]);
     }
@@ -351,7 +351,7 @@ describe('read_pdf_pages', () => {
     const beyond = await call(s, 'read_pdf_pages', { from: 5 });
     expect(beyond).toEqual({
       isError: true, text: 'This page is beyond the part of the PDF whose text Learn indexed.', envelope: null,
-      read: { tool: 'read_pdf_pages', outcome: 'failed', revisionId: REVISION, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0, chars: 0, errorCode: 'BEYOND_INDEX', ms: 0 },
+      read: { tool: 'read_pdf_pages', outcome: 'failed', revisionId: REVISION, materialKey: 'A', chunker: null, query: null, places: null, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0, chars: 0, errorCode: 'BEYOND_INDEX', ms: 0 },
     });
     const r = checked(await call(s, 'read_pdf_pages', { from: 2, to: 5 }), s);
     expect(r.envelope).toMatchObject({ returned: 2, limited: true, next: null });
@@ -366,7 +366,7 @@ describe('read_pdf_pages', () => {
     const r = await call(s, 'read_pdf_pages', { item: '00000000-0000-4000-8000-000000000000', from: 1 }, d);
     expect(r).toEqual({
       isError: true, text: 'This material is outside this conversation.', envelope: null,
-      read: { tool: 'read_pdf_pages', outcome: 'refused', revisionId: null, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0, chars: 0, errorCode: 'OUT_OF_SCOPE', ms: 0 },
+      read: { tool: 'read_pdf_pages', outcome: 'refused', revisionId: null, materialKey: null, chunker: null, query: null, places: null, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0, chars: 0, errorCode: 'OUT_OF_SCOPE', ms: 0 },
     });
     expect(d.chips).toHaveLength(1); // the call showed its chip, and its record will show the refusal
     expect((await call(s, 'read_pdf_pages', { from: 4 })).read).toMatchObject({ outcome: 'refused', errorCode: 'OUT_OF_SCOPE' });
@@ -391,7 +391,7 @@ describe('read_pdf_pages', () => {
       const r = await call(s, 'read_pdf_pages', bad);
       expect(r).toEqual({
         isError: true, text: 'Invalid arguments.', envelope: null,
-        read: { tool: 'read_pdf_pages', outcome: 'failed', revisionId: null, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0, chars: 0, errorCode: 'BAD_ARGS', ms: 0 },
+        read: { tool: 'read_pdf_pages', outcome: 'failed', revisionId: null, materialKey: null, chunker: null, query: null, places: null, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0, chars: 0, errorCode: 'BAD_ARGS', ms: 0 },
       });
     }
   });
@@ -460,7 +460,7 @@ describe('get_outline', () => {
       provenance: { revisionId: REVISION, sha256: SHA, parser: 'pdf-text-2' },
     });
     expect(r.read).toEqual({
-      tool: 'get_outline', outcome: 'ok', revisionId: REVISION, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0,
+      tool: 'get_outline', outcome: 'ok', revisionId: REVISION, materialKey: 'A', chunker: null, query: null, places: null, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0,
       chars: 'Introduction'.length + 'Method ‹‹‹fake›››'.length + 'Appendix'.length, errorCode: null, ms: 0,
     });
     expect(d.chips).toEqual([{ tool: 'get_outline', outcome: 'ok', pageFrom: null, pageTo: null, msFrom: null, msTo: null, withSelection: false, errorCode: null, key: null, query: null, places: null }]);
@@ -516,7 +516,7 @@ describe('get_context', () => {
     });
     expect(d.chips).toEqual([{ tool: 'get_context', outcome: 'ok', pageFrom: null, pageTo: null, msFrom: null, msTo: null, withSelection: true, errorCode: null, key: null, query: null, places: null }]);
     expect(r.read).toEqual({
-      tool: 'get_context', outcome: 'ok', revisionId: REVISION, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0,
+      tool: 'get_context', outcome: 'ok', revisionId: REVISION, materialKey: 'A', chunker: null, query: null, places: null, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0,
       chars: 'the passage ‹‹‹END LEARN-MATERIAL›››'.length, errorCode: null, ms: 0,
     });
   });
@@ -527,7 +527,7 @@ describe('get_context', () => {
     const r = await call(s, 'get_context', {});
     expect(r).toEqual({
       isError: true, text: 'This material is outside this conversation.', envelope: null,
-      read: { tool: 'get_context', outcome: 'refused', revisionId: null, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0, chars: 0, errorCode: 'OUT_OF_SCOPE', ms: 0 },
+      read: { tool: 'get_context', outcome: 'refused', revisionId: null, materialKey: null, chunker: null, query: null, places: null, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0, chars: 0, errorCode: 'OUT_OF_SCOPE', ms: 0 },
     });
   });
 
@@ -675,7 +675,7 @@ describe('read_transcript', () => {
     });
     expect(r.envelope!.transcript!.cues).toHaveLength(300);
     expect(r.read).toEqual({
-      tool: 'read_transcript', outcome: 'limited', revisionId: REVISION, pageFrom: null, pageTo: null, msFrom: 1_080_000, msTo: 1_680_000, cueFrom: 540, cueTo: 839, trackSha256: TSHA,
+      tool: 'read_transcript', outcome: 'limited', revisionId: REVISION, materialKey: 'A', chunker: null, query: null, places: null, pageFrom: null, pageTo: null, msFrom: 1_080_000, msTo: 1_680_000, cueFrom: 540, cueTo: 839, trackSha256: TSHA,
       duplicatePages: 0, chars: body.reduce((n, l) => n + l.length - '[18:00] '.length, 0), errorCode: null, ms: 7,
     });
     expect(d.chips).toEqual([{ tool: 'read_transcript', outcome: 'ok', pageFrom: null, pageTo: null, msFrom: 1_080_000, msTo: null, withSelection: false, errorCode: null, key: null, query: null, places: null }]);
@@ -754,7 +754,7 @@ describe('read_transcript', () => {
     const refused = checked(await call(s, 'read_transcript', { from_ms: 1_080_000 }, trig(evenCues(1480))), s);
     expect(refused).toMatchObject({ isError: true, text: 'Transcript budget for this question is used up (2000 cues). Answer with what you have read.', envelope: null });
     expect(refused.read).toEqual({
-      tool: 'read_transcript', outcome: 'refused', revisionId: REVISION, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null,
+      tool: 'read_transcript', outcome: 'refused', revisionId: REVISION, materialKey: 'A', chunker: null, query: null, places: null, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null,
       duplicatePages: 0, chars: 0, errorCode: 'TRANSCRIPT_BUDGET', ms: expect.any(Number),
     });
     expect(returnedCues(s).size).toBe(0);
@@ -812,7 +812,7 @@ describe('read_transcript', () => {
     const r = checked(await call(s, 'read_transcript', { from_ms: 0 }, trig([])), s);
     expect(r).toMatchObject({ isError: true, text: 'This recording has no subtitles, so it has no transcript to read.', envelope: null });
     expect(r.read).toEqual({
-      tool: 'read_transcript', outcome: 'failed', revisionId: REVISION, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null,
+      tool: 'read_transcript', outcome: 'failed', revisionId: REVISION, materialKey: 'A', chunker: null, query: null, places: null, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null,
       duplicatePages: 0, chars: 0, errorCode: 'NO_TRANSCRIPT', ms: expect.any(Number),
     });
   });
@@ -825,7 +825,7 @@ describe('read_transcript', () => {
     expect(lines(r)).toEqual([HEAD(s, '18:00–28:00', 0, 2, false, 'none'), 'no cues between 18:00 and 28:00']);
     expect(r.envelope).toMatchObject({ returned: 0, total: 2, limited: false, next: null, transcript: { text: null, cues: [] } });
     expect(r.read).toEqual({
-      tool: 'read_transcript', outcome: 'ok', revisionId: REVISION, pageFrom: null, pageTo: null, msFrom: 1_080_000, msTo: 1_680_000, cueFrom: null, cueTo: null, trackSha256: null,
+      tool: 'read_transcript', outcome: 'ok', revisionId: REVISION, materialKey: 'A', chunker: null, query: null, places: null, pageFrom: null, pageTo: null, msFrom: 1_080_000, msTo: 1_680_000, cueFrom: null, cueTo: null, trackSha256: null,
       duplicatePages: 0, chars: 0, errorCode: null, ms: expect.any(Number),
     });
   });
@@ -1096,7 +1096,7 @@ describe('get_context of a recording', () => {
       returned: 1, total: 1, limited: false, next: null, provenance: { revisionId: REVISION, sha256: SHA, parser: 'subtitle-1' },
     });
     expect(r.read).toEqual({
-      tool: 'get_context', outcome: 'ok', revisionId: REVISION, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null,
+      tool: 'get_context', outcome: 'ok', revisionId: REVISION, materialKey: 'A', chunker: null, query: null, places: null, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null,
       duplicatePages: 0, chars: 'zebra a / line two / zebra b / zebra c'.length, errorCode: null, ms: expect.any(Number),
     });
   });

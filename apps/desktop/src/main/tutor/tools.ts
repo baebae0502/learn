@@ -117,7 +117,7 @@ const provenance = (s: AcpScope): TutorEnvelope['provenance'] => ({
 });
 const itemOf = (s: AcpScope): TutorEnvelope['item'] => ({ id: s.itemId, title: wrapMaterial(s.title, s.nonce, 'title') });
 const row = (outcome: ToolOutcome, revisionId: string | null, errorCode: ReadCode | null, rest: Partial<Row> = {}): Row => ({
-  outcome, revisionId, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0, chars: 0, errorCode, ...rest,
+  outcome, revisionId, materialKey: revisionId === null ? null : 'A', chunker: null, query: null, places: null, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0, chars: 0, errorCode, ...rest,
 });
 const failed = (text: string, r: Row): Built => ({ isError: true, text, envelope: null, row: r });
 

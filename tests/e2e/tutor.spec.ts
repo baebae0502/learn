@@ -2079,7 +2079,7 @@ test('a selection across two pages attaches the first page\'s text only, and one
     const [first] = await answersOf(page, itemId);
     const thread = await page.evaluate((id) => window.learn.sessions.get({ conversationId: id }), first!.conversationId);
     if (!thread.ok) throw new Error(`sessions.get: ${thread.code}`);
-    const sent = thread.data.messages.find((m) => m.role === 'user')!.attached!;
+    const sent = thread.data.messages.find((m) => m.role === 'user')!.passages[0]!;
     expect(sent.pageIndex).toBe(0);
     expect(sent.quote!.startsWith('We propose a new simple network architecture.')).toBe(true);
     // The words as they go: white space folded to single spaces, a line ending with a hyphen joined to the next.
@@ -2115,7 +2115,7 @@ test('a selection across two pages attaches the first page\'s text only, and one
     await expect(page.getByTestId('tutor-answer').last()).toHaveAttribute('data-status', 'complete');
     const again = await page.evaluate((id) => window.learn.sessions.get({ conversationId: id }), first!.conversationId);
     if (!again.ok) throw new Error(`sessions.get: ${again.code}`);
-    const long = again.data.messages.filter((m) => m.role === 'user').at(-1)!.attached!;
+    const long = again.data.messages.filter((m) => m.role === 'user').at(-1)!.passages[0]!;
     expect(long.pageIndex).toBe(1);
     expect(long.quote).toBe(fold(text2).slice(0, 4000).normalize('NFC'));
     expect(long.quote).toContain('transduc-tion');

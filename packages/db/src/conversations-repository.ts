@@ -615,14 +615,22 @@ export class ConversationsRepository {
     // A word has no whitespace, so it never spans the joins of title, text and questions: each is tested alone, and the questions only when the others do not hold it.
     const holds = words.map((_, n) => `(c.title LIKE @w${n} ESCAPE '\\' OR fm.text LIKE @w${n} ESCAPE '\\'
       OR EXISTS (SELECT 1 FROM message_sources s WHERE s.message_id = fm.id AND s.role = 'attached' AND s.question LIKE @w${n} ESCAPE '\\'))`).join(' AND ');
-    // A first word few sessions hold is looked up in each place alone first (three scans, cut at 200), so a word nothing holds ends the search without a probe per session;
-    // a common one is walked newest first, which stops at the fifth session that names it.
+    // A word few sessions hold is looked up in each place alone first (three scans, cut at 200), so a word nothing holds ends the search without a probe per session.
+    // The words are tried in order and the first rare one narrows the walk: a common first word (cut after 201 holders, so cheap) must not leave a later word that no
+    // session holds to be found out one session at a time. When every word is common the sessions are walked newest first, which stops at the fifth that names the first word.
     const firstOf = `(SELECT f.id FROM messages f WHERE f.conversation_id = m.conversation_id AND f.role = 'user' ORDER BY f.seq LIMIT 1)`;
-    const firstWordHolders = `SELECT id FROM conversations WHERE title LIKE @w0 ESCAPE '\\'
-      UNION SELECT m.conversation_id FROM messages m WHERE m.role = 'user' AND m.text LIKE @w0 ESCAPE '\\' AND m.id = ${firstOf}
-      UNION SELECT m.conversation_id FROM message_sources s JOIN messages m ON m.id = s.message_id WHERE s.role = 'attached' AND s.question LIKE @w0 ESCAPE '\\' AND m.id = ${firstOf}`;
-    const holders = this.db.prepare(`${firstWordHolders} LIMIT 201`).pluck().all({ w0: likePattern(words[0]!) }) as string[];
-    const few = holders.length <= 200 ? JSON.stringify(holders) : null;
+    const holdersOf = this.db.prepare(`SELECT id FROM conversations WHERE title LIKE @h ESCAPE '\\'
+      UNION SELECT m.conversation_id FROM messages m WHERE m.role = 'user' AND m.text LIKE @h ESCAPE '\\' AND m.id = ${firstOf}
+      UNION SELECT m.conversation_id FROM message_sources s JOIN messages m ON m.id = s.message_id WHERE s.role = 'attached' AND s.question LIKE @h ESCAPE '\\' AND m.id = ${firstOf}
+      LIMIT 201`).pluck();
+    let few: string | null = null;
+    for (const w of words) {
+      const holders = holdersOf.all({ h: likePattern(w) }) as string[];
+      if (holders.length <= 200) {
+        few = JSON.stringify(holders);
+        break;
+      }
+    }
     const rows = this.db.prepare(`SELECT c.id, c.title, fm.text AS first_text,
         CASE WHEN c.title IS NULL AND trim(fm.text, char(9, 10, 11, 12, 13, 32)) = '' THEN
           (SELECT s.question FROM message_sources s WHERE s.message_id = fm.id AND s.role = 'attached' AND s.question IS NOT NULL ORDER BY s.ordinal LIMIT 1) END AS first_question

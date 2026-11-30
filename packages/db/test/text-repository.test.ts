@@ -692,3 +692,21 @@ describe('bodyHits and cueHits (the tutor\'s search: where each match lies)', ()
     expect(texts.bodyHits(book.asset.sha256, words('membrane signal'), 20).total).toBe(1000); // positive control: the book answers
   });
 });
+
+describe('paragraphsFailed: v2 has given up on the file', () => {
+  it('is true once v2 failed, whatever v1 holds, and false before, while it runs and once it is done', () => {
+    const sha = v1Done(4);
+    expect(texts.paragraphsFailed(sha)).toBe(false); // positive control: v1 alone, v2 never seen
+    const jobId = startV2(sha);
+    expect(texts.paragraphsFailed(sha)).toBe(false);
+    texts.fail(jobId, 'damaged', T(3));
+    expect(texts.stateOf(sha)).toEqual({ state: 'done', pages: 4, truncated: false });
+    expect(texts.paragraphsFailed(sha)).toBe(true);
+    const { asset } = seedItem(db);
+    putJob(asset.sha256, 'pdf-text-2', 'failed', {}, 'locked');
+    expect(texts.paragraphsFailed(asset.sha256)).toBe(true);
+    const ok = seedItem(db);
+    putJob(ok.asset.sha256, 'pdf-text-2', 'done', { sha256: ok.asset.sha256, type: 'pdf', nextPage: 1, pages: 1, chars: 100_000, truncated: false });
+    expect(texts.paragraphsFailed(ok.asset.sha256)).toBe(false);
+  });
+});

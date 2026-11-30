@@ -1170,6 +1170,11 @@ describe('ConversationsRepository: lists and search of several materials', () =>
     expect(repo.search('맨끝낱말')).toHaveLength(1);
     expect(none).toBeLessThan(60);
     expect(late).toBeLessThan(60);
+    // A common first word (every session holds it, far more than the 200 the lookup reads first) and a later word no session holds.
+    const commonThenAbsent = time('conversations search, a common first word and a later word no session holds', () => repo.search('감자 없는낱말'));
+    expect(repo.search('감자 없는낱말')).toEqual([]);
+    expect(repo.search('질문 감자')).toHaveLength(5); // the positive control: the common words alone find sessions
+    expect(commonThenAbsent).toBeLessThan(60);
   });
 });
 

@@ -270,6 +270,14 @@ export class TextRepository {
     return this.rowOfSha(sha256)?.state === 'done';
   }
 
+  /**
+   * v2 has given up on this file (its run failed): no outline or paragraph is coming for it, so a reader of them need not wait.
+   * A file v2 never saw has none failed, and a retried one stops being so once its job runs again.
+   */
+  paragraphsFailed(sha256: string): boolean {
+    return this.rowOfSha(sha256)?.state === 'failed';
+  }
+
   /** The page's paragraphs in order; none until the file's v2 is done, so one file's pages are never a mix of two cuts. */
   paragraphs(sha256: string, pageIndex: number): Array<{ id: number; index: number; from: number; to: number }> {
     if (!this.paragraphsReady(sha256)) return [];

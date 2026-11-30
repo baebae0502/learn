@@ -474,7 +474,7 @@ function readPages(scope: AcpScope, sm: ScopeMaterial, m: PdfMaterial, turn: Act
   const last = (args.to ?? args.from) - 1;
   const rows = new Map(deps.text.pages(sm.sha256, first, Math.min(last, first + TUTOR_LIMITS.pagesPerCall - 1)).map((r) => [r.pageIndex, r.text]));
   const remaining = Math.max(0, TUTOR_LIMITS.pagesPerTurn - turn.pagesReturned);
-  const out: Array<{ pageIndex: number; text: string | null; truncated: boolean; chunks: Chunk[] | null }> = [];
+  const out: Array<{ pageIndex: number; text: string | null; truncated: boolean; chunks: Chunk[] | null; marked: boolean }> = [];
   let chars = 0;
   let fresh = 0;
   let stop: { at: number; why: 'call' | 'budget' | 'pending' | 'beyond' } | null = null;
@@ -489,7 +489,7 @@ function readPages(scope: AcpScope, sm: ScopeMaterial, m: PdfMaterial, turn: Act
       break;
     }
     if (m.returnedPages.has(p)) {
-      out.push({ pageIndex: p, text: null, truncated: false, chunks: null });
+      out.push({ pageIndex: p, text: null, truncated: false, chunks: null, marked: m.returnedPages.get(p) === PDF_CHUNKER });
       continue;
     }
     if (fresh >= remaining) {
@@ -503,7 +503,9 @@ function readPages(scope: AcpScope, sm: ScopeMaterial, m: PdfMaterial, turn: Act
     }
     chars += kept.length;
     fresh += 1;
-    out.push({ pageIndex: p, text: kept, truncated: kept.length < text.length, chunks: ready ? chunksOf(kept, deps.text.paragraphs(sm.sha256, p)) : null });
+    const chunks = ready ? chunksOf(kept, deps.text.paragraphs(sm.sha256, p)) : null;
+    // A blank page has no paragraph to mark once the file's paragraphs are done, so it must neither break the call's marks nor stay unmarked.
+    out.push({ pageIndex: p, text: kept, truncated: kept.length < text.length, chunks, marked: chunks !== null || (ready && kept.trim() === '') });
   }
 
   if (out.length === 0) {
@@ -550,7 +552,7 @@ function readPages(scope: AcpScope, sm: ScopeMaterial, m: PdfMaterial, turn: Act
   const duplicates = pages.filter((p) => p.duplicate).length;
   const newPages = out.filter((o) => o.text !== null);
   // One record holds the whole range, so its marks are the call's only when every page in it, a duplicate too, went with them first.
-  const marked = out.every((o) => (o.text === null ? m.returnedPages.get(o.pageIndex) === PDF_CHUNKER : o.chunks !== null));
+  const marked = out.every((o) => o.marked);
   return {
     isError: false,
     text: lines.join('\n'),
@@ -559,7 +561,7 @@ function readPages(scope: AcpScope, sm: ScopeMaterial, m: PdfMaterial, turn: Act
       pageFrom: first, pageTo: first + out.length - 1, duplicatePages: duplicates, chars, chunker: marked ? PDF_CHUNKER : null,
     }),
     commit: () => {
-      for (const o of newPages) if (!m.returnedPages.has(o.pageIndex)) m.returnedPages.set(o.pageIndex, o.chunks === null ? null : PDF_CHUNKER);
+      for (const o of newPages) if (!m.returnedPages.has(o.pageIndex)) m.returnedPages.set(o.pageIndex, o.marked ? PDF_CHUNKER : null);
       turn.pagesReturned += newPages.length;
       m.paragraphs = ready;
     },

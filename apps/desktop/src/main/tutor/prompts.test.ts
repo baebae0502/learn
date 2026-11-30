@@ -79,6 +79,8 @@ describe('the passages of a question', () => {
     const p = buildPrompt(base({ passages: [{ n: 1, key: null, kind: 'region', where: 'w', text: null, image: { data: 'R' }, question: null }], question: '' }));
     expect(textOf(p.blocks[3])).toBe('Learn found no text in this region.');
     expect(textOf(p.blocks.at(-1))).toBe(NO_OVERALL_QUESTION);
+    // Only spaces and line breaks are none as well (M4).
+    expect(textOf(buildPrompt(base({ passages: [{ n: 1, key: null, kind: 'region', where: 'w', text: null, image: { data: 'R' }, question: null }], question: '  \n ' })).blocks.at(-1))).toBe(NO_OVERALL_QUESTION);
     expect(NO_OVERALL_QUESTION).toBe("(No overall question: answer each passage's question by its number.)");
   });
   it('sends no picture to an agent that takes none: the head line says so and sent counts them', () => {

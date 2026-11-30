@@ -556,6 +556,25 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
     }
   }
 
+  /** A change in a session's materials: an idle process closes, a live scope drops what left (P-15). A local function, so a handler passed unbound still works. */
+  const materialsChanged = (conversationIds: readonly string[]): void => {
+    for (const id of conversationIds) {
+      const t = active?.conversationId === id ? active : null;
+      if (t === null) {
+        // An idle process holds the old scope and tool list; the next question starts a new one.
+        void d.supervisor.closeConversation(id).catch((e: unknown) => tutorLog('agent-close-failed', { code: codeOf(e) }));
+        continue;
+      }
+      // The answer in flight goes on, but what left the session (a trashed material: adding and removing wait for the answer) is no longer readable.
+      t.closeAfter = true;
+      const scope = t.session?.scope;
+      if (scope) {
+        const rows = repo().materials(id);
+        for (const key of [...scope.materials.keys()]) if (rows.find((r) => r.key === key)?.state !== 'active') scope.materials.delete(key);
+      }
+    }
+  };
+
   return {
     consent() {
       d.prefs.set({ tutor: { ...tutorPrefs(), consent: { version: CONSENT_VERSION, at: d.now() } } });
@@ -691,7 +710,7 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
       refuseOwnAnswer(c.id);
       const m = repo().addMaterial(i.conversationId, i.itemId, d.now());
       sessionsChanged('materials', { itemIds: [...new Set([c.itemId, i.itemId])], conversationId: c.id });
-      this.materialsChanged([c.id]);
+      materialsChanged([c.id]);
       return m;
     },
 
@@ -702,26 +721,10 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
       const itemId = repo().materials(c.id).find((m) => m.key === i.key)?.itemId ?? null;
       repo().removeMaterial(i.conversationId, i.key, d.now());
       sessionsChanged('materials', { itemIds: [...new Set([c.itemId, ...(itemId === null ? [] : [itemId])])], conversationId: c.id });
-      this.materialsChanged([c.id]);
+      materialsChanged([c.id]);
     },
 
-    materialsChanged(conversationIds) {
-      for (const id of conversationIds) {
-        const t = active?.conversationId === id ? active : null;
-        if (t === null) {
-          // An idle process holds the old scope and tool list; the next question starts a new one.
-          void d.supervisor.closeConversation(id).catch((e: unknown) => tutorLog('agent-close-failed', { code: codeOf(e) }));
-          continue;
-        }
-        // The answer in flight goes on, but what left the session (a trashed material: adding and removing wait for the answer) is no longer readable.
-        t.closeAfter = true;
-        const scope = t.session?.scope;
-        if (scope) {
-          const rows = repo().materials(id);
-          for (const key of [...scope.materials.keys()]) if (rows.find((r) => r.key === key)?.state !== 'active') scope.materials.delete(key);
-        }
-      }
-    },
+    materialsChanged,
 
     thread(conversationId) {
       const thread = repo().thread(conversationId);

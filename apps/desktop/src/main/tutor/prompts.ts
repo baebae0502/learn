@@ -152,7 +152,7 @@ export function buildPrompt(p: PromptParts): { blocks: PromptBlock[]; sent: Sent
       const told = list.map((x) => `${x.n} · ${x.where}${x.question === null ? '' : ` · asked: ${x.question}`}`).join('; ');
       return `(with ${list.length} passage${list.length === 1 ? '' : 's'}, not sent again — ${told}) `;
     };
-    const turn = (t: ReplayTurn) => `Q: ${passagesOf(t)}${t.question === '' ? '(no overall question)' : t.question}\nA: ${t.answer}`;
+    const turn = (t: ReplayTurn) => `Q: ${passagesOf(t)}${t.question.trim() === '' ? '(no overall question)' : t.question}\nA: ${t.answer}`;
     text(wrapHistory(replay.map(turn).join('\n\n'), p.nonce));
   }
   if (p.passages.length > 0) text(passagesLead(p.passages.length));
@@ -171,7 +171,7 @@ export function buildPrompt(p: PromptParts): { blocks: PromptBlock[]; sent: Sent
       text([headLine, body, asked].filter((l): l is string => l !== null).join('\n'));
     }
   }
-  text(p.question === '' ? NO_OVERALL_QUESTION : p.question);
+  text(p.question.trim() === '' ? NO_OVERALL_QUESTION : p.question);
   const count = (k: PassageKind) => p.passages.filter((x) => x.kind === k).length;
   const unsent = p.passages.filter((x) => x.image === 'unsent').length;
   const sent: SentScope = { selection: count('text') + count('cues'), replayedTurns: replay.length, preamble: p.first, materials: p.activeMaterials };

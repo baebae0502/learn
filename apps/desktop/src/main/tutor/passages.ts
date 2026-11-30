@@ -110,10 +110,11 @@ export function checkPassages(env: PassageEnv, given: readonly PassageInput[]): 
       continue;
     }
     // A frame: only a video has one, and its moment is inside the recording as far as main knows it.
-    if (m.media !== 'video' || m.durationMs === null || p.atMs > m.durationMs) return refused;
+    // A length main does not know is no bound (the on-screen recording always has one).
+    if (m.media !== 'video' || (m.durationMs !== null && p.atMs > m.durationMs)) return refused;
     const image = checkImage(p.image);
     if (image === null) return refused;
-    const clock = formatClock(p.atMs, m.durationMs);
+    const clock = formatClock(p.atMs, m.durationMs ?? p.atMs);
     attached.push({ ...base, kind: 'frame', pageIndex: null, startMs: p.atMs, endMs: null, text: null, bytes: image.bytes, clocks: clock });
     records.push({
       kind: 'frame', key: mat.key, revisionId: mat.revisionId, atMs: p.atMs, decoded: { width: p.decodedWidth, height: p.decodedHeight }, label: mainStrings.tutor.frameLabel(clock), question,

@@ -1760,25 +1760,39 @@ describe('the tutor service with several materials', () => {
       expect(await code(r.service.reground({ messageId: a.tutorMessageId, itemId: r.seed.itemId, reader: { ...READER, pageCount: 120, pageIndex: 3 } }))).toBe('VALIDATION_FAILED');
     });
 
-    it('a failure while the sources are made leaves no answer streaming: the turn is forced to a failed end with no source', async () => {
+    it('a frame of a recording whose length main does not know is not bounded by it (M3)', async () => {
+      const r = rig();
+      const bare = seedItem(db, { type: 'video' });
+      const a = askIds(await r.ask({ materials: [bare.itemId], passages: [{ kind: 'frame', itemId: bare.itemId, atMs: 5_000, decodedWidth: 1920, decodedHeight: 1080, image: { width: 1280, height: 720, data: jpeg().toString('base64') } }] }));
+      await r.ended();
+      expect(r.repo.message(a.tutorMessageId)).toMatchObject({ status: 'complete' });
+      expect(frames(r)).toBe(1);
+    });
+
+    it('a failure while the sources are made leaves no answer streaming: the turn is forced to a failed end with no source, though a verified one was there to store', async () => {
       const r = rig();
       const b = seedTimed('video');
+      new ReadingRepository(db).save({ itemId: r.seed.itemId, revisionId: r.seed.revisionId, locator: { kind: 'pdf', pageIndex: 2, pages: READER.pageCount }, progress: null });
       r.be.ctl.prompt = async (_s, _b, on) => {
+        const id = db.prepare(`SELECT id FROM messages WHERE role = 'tutor' AND status = 'streaming'`).pluck().get() as string;
+        r.repo.addToolRead(id, { tool: 'read_pdf_pages', outcome: 'ok', revisionId: r.seed.revisionId, materialKey: 'A', chunker: null, query: null, places: null, pageFrom: 1, pageTo: 1, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0, chars: 4, errorCode: null, ms: 1 }, NOW);
         on({ kind: 'text', text: '가 [[A:p2]]' });
         return OK;
       };
+      // The store refuses whatever carries a verified source: only a catch that drops them can end the row.
       const real = r.repo.finishTurn.bind(r.repo);
-      const finish = vi.spyOn(r.repo, 'finishTurn').mockImplementationOnce(() => {
-        throw new LearnError('VALIDATION_FAILED', 'a refused source');
+      const finish = vi.spyOn(r.repo, 'finishTurn').mockImplementation((id, input, now) => {
+        if (input.verified.length > 0) throw new LearnError('VALIDATION_FAILED', 'a refused source');
+        return real(id, input, now);
       });
       const a = askIds(await r.ask({ materials: [b.itemId] }));
       await r.ended();
+      expect(finish.mock.calls[0]![1].verified).toHaveLength(1);
       expect(finish).toHaveBeenCalledTimes(2);
       expect(finish.mock.calls[1]![1]).toMatchObject({ status: 'failed', errorCode: 'INTERNAL', verified: [] });
       expect(r.repo.message(a.tutorMessageId)).toMatchObject({ status: 'failed', errorCode: 'INTERNAL' });
       expect(r.events.at(-1)).toMatchObject({ kind: 'failed', phase: 'during', code: 'INTERNAL' });
       finish.mockRestore();
-      void real;
     });
   });
 

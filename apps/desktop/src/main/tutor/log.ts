@@ -1,14 +1,15 @@
 import { LearnError } from '@learn/domain';
 
 /**
- * The tutor's only log line: an event, then at most a code, a latency and a request id. A question, an answer, a page's
+ * The tutor's only log line: an event, then at most a code, a latency, a request id and a byte count. A question, an answer, a page's
  * text or the agent's stderr can never be a field, so none of them reaches the log.
  */
-export function tutorLog(event: string, f: { code?: string; ms?: number; req?: string | number } = {}): void {
+export function tutorLog(event: string, f: { code?: string; ms?: number; req?: string | number; bytes?: number } = {}): void {
   let line = `[tutor] ${event}`;
   if (f.code !== undefined) line += ` code=${f.code}`;
   if (f.ms !== undefined) line += ` ms=${f.ms}`;
   if (f.req !== undefined) line += ` req=${f.req}`;
+  if (f.bytes !== undefined) line += ` bytes=${f.bytes}`;
   console.info(line);
 }
 

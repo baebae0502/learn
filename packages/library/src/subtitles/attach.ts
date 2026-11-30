@@ -57,11 +57,11 @@ function isFileError(e: unknown): boolean {
 /**
  * The files one by one, each one its own outcome: a failure never stops the next (spec 5.4). A file that is not a
  * subtitle by name or size is refused before it is opened. The call as a whole is refused (NOT_FOUND) when the item is
- * not a live video, before the first file.
+ * not a live video or audio item, before the first file.
  */
 export async function attachSubtitleFiles(deps: AttachDeps, itemId: string, paths: readonly string[]): Promise<AttachResult> {
   const item = deps.repo.getItem(itemId);
-  if (!item || item.type !== 'video') throw new LearnError('NOT_FOUND', '동영상을 찾지 못했습니다.');
+  if (!item || (item.type !== 'video' && item.type !== 'audio')) throw new LearnError('NOT_FOUND', '자료를 찾지 못했습니다.');
   const result: AttachResult = { added: [], already: [], failed: [] };
   for (const p of paths) {
     const name = displayFileName(p);

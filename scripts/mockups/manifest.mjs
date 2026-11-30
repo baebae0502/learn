@@ -1,7 +1,7 @@
 // Which mockup renders exist. Shared by scripts/render-mockups.mjs (Linux, xvfb) and
 // tests/evidence/mockups.evidence.ts (macOS runner, real SF fonts).
 
-/** @typedef {{ name: string, page: string, query: Record<string, string>, group: 'base' | 'variant' | 'tutor' | 'm6' | 'm7a' | 'm7b' | 'm7c' | 'm8a', label: string }} Render */
+/** @typedef {{ name: string, page: string, query: Record<string, string>, group: 'base' | 'variant' | 'tutor' | 'm6' | 'm7a' | 'm7b' | 'm7c' | 'm8a' | 'm8b', label: string }} Render */
 
 export const SCREENS = [
   ['library', '라이브러리'],
@@ -264,6 +264,95 @@ export const VARIANTS = [
     ['library', { m: '8a', state: 'drop' }, 'm8a-drop-summary', '⑦ 드롭 오버레이 · 파일 3개(동영상 1 · 자막 2)'],
     ['library', { m: '8a', toast: 'unpaired' }, 'm8a-toast-unpaired', '⑦ 짝 없는 자막의 가져오기 실패 토스트'],
   ].flatMap(([screen, query, suffix, label]) => THEMES.map((t) => ({ ...variant(screen, t, 'B', query, suffix, label), group: /** @type {const} */ ('m8a') }))),
+  // M8b (docs/superpowers/specs/2026-11-26-m8b-audio-video-tutor-design.md §15): layout B, both themes. `--only m8b` renders these.
+  // ① the audio reader (`media=audio`): the stage, its states, narrow widths. ② the tutor beside the video and the audio reader
+  // (`tutor=1`): widths, 정보, the sidebar's 세션 칸, the consent card, the chooser, the empty sessions, the stage mode.
+  // ③ conversations: tool chips, time chips, unverified citations, the reground turn. ④ the still frame (`frame=…`).
+  // ⑤ tutor.html (`m=8b`): the consent card's copy and the PDF's sent-scope line. ⑥ library.html · library-empty.html.
+  ...[
+    // ① the audio reader
+    ['reader-video', { m: '8b', media: 'audio' }, 'm8b-audio', '① 오디오 리더 · 재생 중 · 지금 줄 한 줄 · 전체 화면 단추 없음 · 도구 막대 [자막 ▾ · 오른쪽 패널]'],
+    ['reader-video', { m: '8b' }, 'm8b-video', '① 동영상 리더 · 도구 막대에 오른쪽 패널 토글(패널 접힘)'],
+    ['reader-video', { m: '8b', media: 'audio', sub: 'two' }, 'm8b-audio-sub-two', '① 오디오 · 겹친 두 줄'],
+    ['reader-video', { m: '8b', media: 'audio', cue: 'long', at: '18:29' }, 'm8b-audio-cue-long', '① 오디오 · 긴 문장 세 줄(타일 · 제목 · 세 줄 자리 고정)'],
+    ['reader-video', { m: '8b', media: 'audio', cue: 'longer', at: '18:29' }, 'm8b-audio-cue-longer', '① 오디오 · 세 줄이 넘는 문장 · 넷째 줄은 아래로 자람(타일 · 제목은 그대로)'],
+    ['reader-video', { m: '8b', media: 'audio', play: 'paused' }, 'm8b-audio-paused', '① 오디오 · 일시정지'],
+    ['reader-video', { m: '8b', media: 'audio', captions: 'off' }, 'm8b-audio-captions-off', '① 오디오 · 자막 끔 · 줄 자리 그대로'],
+    ['reader-video', { m: '8b', media: 'audio', state: 'nosubs' }, 'm8b-audio-nosubs', '① 오디오 · 자막 없음 · 자막 단추 비활성'],
+    ['reader-video', { m: '8b', media: 'audio', state: 'nosubs', tip: 'captions' }, 'm8b-audio-nosubs-tip', '① 오디오 · 자막 없음 · 비활성 단추의 이유 툴팁'],
+    ['reader-video', { m: '8b', media: 'audio', state: 'opening' }, 'm8b-audio-opening', '① 오디오 · 여는 중 · 타일 + 제목 · 컨트롤 비활성'],
+    ['reader-video', { m: '8b', media: 'audio', state: 'unplayable' }, 'm8b-audio-unplayable', '① 오디오 · 재생 불가 안내(volume-off 타일, 내용 바탕)'],
+    ['reader-video', { m: '8b', media: 'audio', short: '1', w: '1024' }, 'm8b-audio-short', '① 오디오 · 무대 높이 260 · 타일 없음(보호 장치 장면)'],
+    ['reader-video', { m: '8b', media: 'audio', w: '960', h: '600' }, 'm8b-audio-w960-h600', '① 오디오 · 창 960×600(실제 최소) · 지금 줄 20px'],
+    ['reader-video', { m: '8b', media: 'audio', focus: 'stage' }, 'm8b-audio-focus', '① 오디오 · 무대 포커스 링(내용 바탕)'],
+    ['reader-video', { m: '8b', media: 'audio', drop: 'subs' }, 'm8b-audio-drop', '① 오디오 탭 끌어 놓기 · 자막으로 붙이기'],
+    ['reader-video', { m: '8b', media: 'audio', toast: 'attached', toastAt: 'stage-top' }, 'm8b-audio-toast', '① 오디오 · 붙이기 토스트(무대 오른쪽 위)'],
+    ['reader-video', { m: '8b', media: 'audio', menu: 'subtitles' }, 'm8b-audio-menu-subtitles', '① 오디오 · 자막 ▾'],
+    ['reader-video', { m: '8b', media: 'audio', menu: 'speed' }, 'm8b-audio-menu-speed', '① 오디오 · 속도 ▾'],
+    ['reader-video', { m: '8b', media: 'audio', w: '1024' }, 'm8b-audio-w1024', '① 오디오 · 창 1024'],
+    ['reader-video', { m: '8b', media: 'audio', w: '960' }, 'm8b-audio-w960', '① 오디오 · 창 960'],
+    // ② the tutor beside the readers
+    ['reader-video', { m: '8b', tutor: '1' }, 'm8b-beside-video', '② 동영상 옆 튜터 · 1440(사이드바 240 + 튜터 380)'],
+    ['reader-video', { m: '8b', tutor: '1', media: 'audio' }, 'm8b-beside-audio', '② 오디오 옆 튜터 · 1440'],
+    ['reader-video', { m: '8b', tutor: '1', w: '1060' }, 'm8b-beside-video-w1060', '② 동영상 · 창 1060(튜터가 줄기 시작 · 리더 440)'],
+    ['reader-video', { m: '8b', tutor: '1', w: '1024' }, 'm8b-beside-video-w1024', '② 동영상 · 창 1024(튜터 344 · 리더 440)'],
+    ['reader-video', { m: '8b', tutor: '1', media: 'audio', w: '1024' }, 'm8b-beside-audio-w1024', '② 오디오 · 창 1024(튜터 344 · 리더 440)'],
+    ['reader-video', { m: '8b', tutor: '1', w: '960' }, 'm8b-beside-video-w960', '② 동영상 · 창 960(패널 접힘)'],
+    ['reader-video', { m: '8b', tutor: '1', w: '960', open: 'tutor' }, 'm8b-beside-video-w960-open', '② 동영상 · 창 960 · 튜터를 펴면 사이드바가 접힘'],
+    ['reader-video', { m: '8b', tutor: '1', media: 'audio', w: '960', open: 'tutor' }, 'm8b-beside-audio-w960-open', '② 오디오 · 창 960 · 튜터를 펴면 사이드바가 접힘'],
+    ['reader-video', { m: '8b', tutor: '1', mode: 'info' }, 'm8b-info-video', '② 정보 모드 · 동영상(번역 절 없음)'],
+    ['reader-video', { m: '8b', tutor: '1', mode: 'info', media: 'audio' }, 'm8b-info-audio', '② 정보 모드 · 오디오(길이 · 자막 줄)'],
+    ['reader-video', { m: '8b', tutor: '1', nav: 'sessions' }, 'm8b-sessions-video', '② 사이드바 [대본 | 세션] · 세션 칸(동영상)'],
+    ['reader-video', { m: '8b', tutor: '1', nav: 'sessions', media: 'audio' }, 'm8b-sessions-audio-nav', '② 사이드바 · 세션 칸(오디오)'],
+    ['reader-video', { m: '8b', tutor: '1', step: 'consent' }, 'm8b-consent', '② 패널 머리 · 동의 카드(동영상 옆)'],
+    ['reader-video', { m: '8b', tutor: '1', step: 'agents', media: 'audio' }, 'm8b-agents', '② 패널 머리 · 에이전트 고르기(오디오 옆)'],
+    ['reader-video', { m: '8b', tutor: '1', empty: 'subs' }, 'm8b-empty-video-subs', '② 빈 세션 · 동영상 · 자막 있음'],
+    ['reader-video', { m: '8b', tutor: '1', empty: 'nosubs' }, 'm8b-empty-video-nosubs', '② 빈 세션 · 동영상 · 자막 없음(안내 줄)'],
+    ['reader-video', { m: '8b', tutor: '1', empty: 'subs', media: 'audio' }, 'm8b-empty-audio-subs', '② 빈 세션 · 오디오 · 자막 있음'],
+    ['reader-video', { m: '8b', tutor: '1', empty: 'nosubs', media: 'audio' }, 'm8b-empty-audio-nosubs', '② 빈 세션 · 오디오 · 자막 없음(안내 줄)'],
+    ['reader-video', { m: '8b', tutor: '1', notice: 'nosubs', state: 'conv' }, 'm8b-notice-nosubs', '② 자막 없음 안내 줄 · 대화 위(동영상)'],
+    ['reader-video', { m: '8b', tutor: '1', notice: 'nosubs', media: 'audio', state: 'conv' }, 'm8b-notice-nosubs-audio', '② 자막 없음 안내 줄 · 대화 위(오디오)'],
+    ['reader-video', { m: '8b', tutor: '1', full: '1' }, 'm8b-beside-full', '② 무대 모드 · 오른쪽 패널도 숨음'],
+    // ③ conversations
+    ['reader-video', { m: '8b', tutor: '1', state: 'conv' }, 'm8b-conv', '③ 대화 · "0:00–0:30 대본 읽음" · 시간 칩 보통(동영상)'],
+    ['reader-video', { m: '8b', tutor: '1', state: 'conv', media: 'audio' }, 'm8b-conv-audio', '③ 대화(오디오)'],
+    ['reader-video', { m: '8b', tutor: '1', state: 'conv', chip: 'reading' }, 'm8b-conv-chip-reading', '③ 도구 칩 · 도는 중 "0:00부터 대본 읽는 중"'],
+    ['reader-video', { m: '8b', tutor: '1', state: 'conv', chip: 'failed' }, 'm8b-conv-chip-failed', '③ 도구 칩 · "대본을 읽지 못함"(자막 없음)'],
+    ['reader-video', { m: '8b', tutor: '1', state: 'conv', cite: 'checking' }, 'm8b-conv-cite-checking', '③ 시간 칩 · 받는 동안 "확인 중"'],
+    ['reader-video', { m: '8b', tutor: '1', state: 'conv', cite: 'none', tip: 'unread' }, 'm8b-conv-cite-none-unread', '③ "출처 없음" · 읽지 않음 툴팁'],
+    ['reader-video', { m: '8b', tutor: '1', state: 'conv', cite: 'none', tip: 'outside' }, 'm8b-conv-cite-none-outside', '③ "출처 없음" · 길이 밖 툴팁(안내에 단추 없음)'],
+    ['reader-video', { m: '8b', tutor: '1', state: 'conv', unverified: '1' }, 'm8b-conv-unverified', '③ 확인 못 한 인용 안내(인용 2개) · 원문 근거로 다시 묻기'],
+    ['reader-video', { m: '8b', tutor: '1', state: 'conv', reground: '1' }, 'm8b-conv-reground', '③ 원문 근거 요청 말풍선 · 읽고 다시 답한 시간 칩'],
+    ['reader-video', { m: '8b', tutor: '1', state: 'conv', jumped: '1' }, 'm8b-conv-jumped', '③ 칩을 누른 뒤 · 대본 칸의 지금 문장 0:12'],
+    ['reader-video', { m: '8b', tutor: '1', state: 'conv', refused: '1' }, 'm8b-conv-refused', '③ 거절 칩 · 범위 밖 요청'],
+    // ④ the still frame
+    ['reader-video', { m: '8b', tutor: '1', frame: 'button', empty: 'subs' }, 'm8b-frame-button', '④ 입력창 단추 · 지금 화면 붙이기 ⇧⌘A'],
+    ['reader-video', { m: '8b', tutor: '1', frame: 'tip-opening', state: 'opening' }, 'm8b-frame-tip-opening', '④ 단추 비활성 · 동영상을 여는 중입니다'],
+    ['reader-video', { m: '8b', tutor: '1', frame: 'tip-streaming' }, 'm8b-frame-tip-streaming', '④ 단추 비활성 · 답을 받는 중입니다'],
+    ['reader-video', { m: '8b', tutor: '1', frame: 'chip' }, 'm8b-frame-chip', '④ 입력창 화면 칩(380)'],
+    ['reader-video', { m: '8b', tutor: '1', frame: 'chip', w: '1024' }, 'm8b-frame-chip-w1024', '④ 입력창 화면 칩(창 1024, 튜터 344)'],
+    ['reader-video', { m: '8b', tutor: '1', frame: 'chip', w: '1000' }, 'm8b-frame-chip-w1000', '④ 입력창 화면 칩(창 1000, 튜터 320)'],
+    ['reader-video', { m: '8b', tutor: '1', frame: 'chip-tip' }, 'm8b-frame-chip-tip', '④ 화면 칩 툴팁'],
+    ['reader-video', { m: '8b', tutor: '1', frame: 'failed' }, 'm8b-frame-failed', '④ 붙이기 실패 한 줄'],
+    ['reader-video', { m: '8b', tutor: '1', frame: 'bubble' }, 'm8b-frame-bubble', '④ 사용자 말풍선 · 그림 160×90 + 시간 칩'],
+    ['reader-video', { m: '8b', tutor: '1', frame: 'sent' }, 'm8b-frame-sent', '④ 보낸 범위 줄 "화면 1 · 자료 1"'],
+    ['reader-video', { m: '8b', tutor: '1', frame: 'sent-list' }, 'm8b-frame-sent-list', '④ 열린 목록 · "지금 화면 · 18:20"'],
+    ['reader-video', { m: '8b', tutor: '1', frame: 'sent-unsupported' }, 'm8b-frame-sent-unsupported', '④ 열린 목록 · "— 보내지 못함"'],
+    ['reader-video', { m: '8b', tutor: '1', media: 'audio', state: 'conv', sent: 'list' }, 'm8b-audio-sent-list', '④ 오디오 · "자료 1" 줄과 "읽은 대본"'],
+    // ⑤ tutor.html
+    ['tutor', { m: '8b', state: '2' }, 'm8b-consent-card', '⑤ 동의 카드 · 바뀐 "보내는 것" · "보내지 않는 것"(380)'],
+    ['tutor', { m: '8b', state: '2', width: '320' }, 'm8b-consent-card-w320', '⑤ 동의 카드(튜터 최소 폭 320)'],
+    ['tutor', { m: '8b', state: '5' }, 'm8b-pdf-scope', '⑤ PDF 보낸 범위 줄 회귀 · "선택 1 · 자료 1" 그대로'],
+    // ⑥ the library
+    ['library', { m: '8b', row: 'audio' }, 'm8b-library-row', '⑥ 표의 오디오 행 · 종류 아이콘 · "오디오" · 항목 패널(정보의 길이 · 파일의 자막 줄)'],
+    ['library', { m: '8b', matches: 'time-audio' }, 'm8b-library-matches', '⑥ 본문 일치 · 오디오의 시간 행'],
+    ['library', { m: '8b', state: 'drop' }, 'm8b-library-drop', '⑥ 드롭 오버레이 · 파일 3개(오디오 1 · 자막 2)'],
+    ['library', { m: '8b', toast: 'unpaired' }, 'm8b-library-toast-unpaired', '⑥ 짝 없는 자막 실패 토스트(새 문구)'],
+    ['library', { m: '8b', toast: 'unsupported' }, 'm8b-library-toast-unsupported', '⑥ 지원하지 않는 형식 실패 토스트'],
+    ['library', { m: '8b', sidebar: 'sessions-audio' }, 'm8b-library-sessions', '⑥ 사이드바 "세션" 묶음 · 오디오 자료 줄'],
+    ['library-empty', { m: '8b' }, 'm8b-empty-formats', '⑥ 첫 실행 · 형식 줄(오디오) · 1440'],
+    ['library-empty', { m: '8b', w: '1024' }, 'm8b-empty-formats-w1024', '⑥ 첫 실행 · 형식 줄 · 창 1024'],
+  ].flatMap(([screen, query, suffix, label]) => THEMES.map((t) => ({ ...variant(screen, t, 'B', query, suffix, label), group: /** @type {const} */ ('m8b') }))),
 ];
 
 /**

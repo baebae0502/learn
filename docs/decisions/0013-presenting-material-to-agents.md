@@ -32,19 +32,25 @@
 | 쪽 — PDF | 쪽(경계를 지킨다), 목차 → 쪽 범위 | 텍스트 레이어 | 그림·표 영역은 잘라낸 이미지 + 설명 | T1 |
 | 쪽 — 이미지 | 한 장 | OCR 글(있으면) | 그 이미지 | M7 |
 | 쪽 — 슬라이드 | 한 장 | 슬라이드 글 + 발표자 노트 | 슬라이드 이미지 | M14(PPTX) |
-| 시간 — 영상·오디오 | 자막·전사 구간 | 대본 | 그 시각의 정지 화면(요청할 때) | M8 |
+| 시간 — 영상·오디오 | 자막·전사 구간 | 대본 | 그 시각의 정지 화면(요청할 때) | M8b 채택 |
 | 재배치 — EPUB·웹·Markdown | 제목 경로 + 문단 | 읽기 모드 → Markdown | 본문 그림(요청할 때) | M12 |
 | 코드 | 파일 + 줄 | 원문 | — | M11 |
 | 노트(Learn) | 노트 | Markdown, 앵커는 자리표시 `{{anchor:…}}` | — | M9 |
 
 - 모든 결과에 한 호출의 상한을 두고, 넘으면 `limited`와 다음 위치를 준다. MCP에는 진행 채널이 없으니 오래 도는 도구를 두지 않는다.
 - **T1a 쪽 계열의 상한**(T1a 명세 5.2, J26): 한 번에 5쪽 · 24,000자(넘는 쪽은 다음 호출로, `limited: true`와 `next`), 쪽 하나 12,000자(넘으면 자르고 `truncated: true`), 턴마다 새로 돌려준 쪽 40쪽(넘으면 거절과 "Page budget for this question is used up (40 pages). Answer with what you have read."), 목차 300항목(렌더러 스냅숏의 상한, 제목 300자). 도구가 본문을 기다리는 것은 10초가 전부다(J29). 같은 ACP 세션에서 이미 돌려준 쪽은 `duplicate: true`로 글 없이 돌려주고, 그것도 그 턴에 도구가 돌려준 쪽으로 센다(J27, ADR-0010 "T1a 스파이크 결과").
+- **M8b 시간 계열 채택**(M8b 명세 7절):
+  - 읽는 단위는 시간 범위 하나(`read_transcript { from_ms, to_ms? }`)다. 상한은 한 번에 10분 · 큐 400개(중복 포함) · 글 24,000자(큐 글 합, 큐 하나는 많아야 1,000자), 턴마다 새로 돌려준 큐 2,000개(넘으면 "Transcript budget for this question is used up (2000 cues). Answer with what you have read." 거절). 넘으면 `limited`와 `next = { from_ms }`다 — `from_ms`는 엄격히 늘어 고리가 없다. 창의 첫 큐는 `start_ms > from_ms − 600,000`인 것부터라 녹음 전체에 걸친 큐 하나가 모든 창을 붙잡지 못한다.
+  - 봉투는 같은 `TutorEnvelope`다: 머리 줄(`read_transcript · <title> · 18:00–20:04 of 52:10 · subtitles ko · returned 31 of 1480 cues · limited: no · next: none`) + 표시 안내 줄(`cite a cue by its stamp: [18:20] gives [[t18:20]]`) + 경계 표시 하나로 감싼 새 큐들(`[18:00] 글`, 줄바꿈은 " / ") + 이미 돌려준 큐의 덩이마다 한 줄. 구조화된 `transcript`는 글 없는 큐 목록(앵커 · 라벨 · 인용 표기 · `duplicate`)이고 `provenance`의 sha는 **자막**의 것, `parser`는 `subtitle-1`이다. 표시와 글은 감싸기 전에 `scrubMaterial`을 거친다.
+  - 표시는 도메인 `formatClock`(1시간 미만 `m:ss`, 이상 `h:mm:ss`)이라 칩 · 대본 칸 · 스크러버와 같은 글자다. 인용 표기는 `[[t18:20]]`이고 1초 겹침 규칙으로 확인한다(`[t, t + 1000)`가 돌려준 큐와 겹치면 확인된 것).
+  - 자료에서 온 글(큐 글 · 지금 자막 줄 · 제목)은 언제나 데이터다: main이 저장된 큐에서만 읽고(렌더러의 화면 글을 받지 않는다), 경계 표시로 감싸며, 주입 자막 시험(AC19)이 지킨다.
 - 같은 읽기를 반복하면 `duplicate: true`로 막는다.
 
 ### 4. 그림은 에이전트 능력에 따라
 - 그림을 보낼 수 있는지는 ACP `initialize`의 `promptCapabilities.image`와 에이전트별 확인으로 정한다. 보낼 수 없으면 설명 글로 대신하고 "그림은 보내지 못함"을 "보낸 범위" 줄에 표시한다(가짜 금지).
 - MCP 도구 결과의 이미지가 실제로 모델까지 가는지는 어댑터(`claude-agent-acp`, `codex-acp`)마다 T1 스파이크로 확인한다. 안 가면 그림은 1절의 push(프롬프트의 이미지 블록)로만 보낸다.
 - **T1a 스파이크 결과(S13, 2026-11-10)**: `@agentclientprotocol/claude-agent-acp` 0.103.0(`claude` 2.1.318)과 `@agentclientprotocol/codex-acp` 2.6.0(Codex 0.166.0) 모두 `initialize`의 `promptCapabilities.image`가 `true`이고, **프롬프트의 이미지 블록**(`{ type: 'image', mimeType: 'image/png', data }`)과 **MCP 도구 결과의 이미지 블록**(`tools/call` 결과 `content`의 `{ type: 'image', data, mimeType }`) 둘 다 모델에 닿았다 — "LEARN"이라는 낱말을 그린 PNG의 낱말을 두 경로 모두에서 맞혔다(MCP 서버 이름과 모든 글에서 그 낱말을 빼 그림만이 단서였다). 그래서 T1b는 두 길(push·pull)을 모두 쓸 수 있다. Claude Code는 MCP 결과 이미지를 자기 대화 기록 폴더(`<설정 폴더>/projects/<작업 폴더>/<sessionId>/tool-results/`)에 파일로도 남긴다. T1a는 그림을 보내지 않는다.
+- **M8b 시간 계열의 그림(K34)**: 사용자가 그 질문에 누른 지금 화면 한 장만, 프롬프트의 그림 블록(push)으로 보낸다 — 누르지 않은 질문에는 가지 않고, 앞선 대화로 다시 가지 않으며(다시 보내기는 그 질문의 그림만 다시 싣는다), MCP 결과의 그림 경로는 쓰지 않는다. 최대 1280px · JPEG 0.85 · 1 MiB. **그림을 받지 못하는 에이전트(`promptCapabilities.image`가 거짓)에는 보내지 않고**, 안내 글이 그 사실을 말하며 보낸 범위 줄이 "보내지 못함"을 보인다(가짜 금지). 그림 자체는 앵커가 아니라 메시지의 것이라 대화와 함께 DB(`message_images`)에 둔다(ADR-0003 "스키마 v7", ADR-0009 "M8b 결과").
 - 캡처한 그림은 쪽 앵커(PDF user space의 영역)로 저장한다. 그래서 그림도 인용 칩이 되고 원래 쪽으로 돌아간다.
 
 ### 5. 자료는 언제나 데이터다

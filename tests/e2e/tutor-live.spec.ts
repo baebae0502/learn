@@ -9,7 +9,7 @@
 // What a run found is written as the test's annotations (the agent's state; the answer's page chips).
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
-import { FIXTURES, importPaths, launch, mainWindow, openItem, textExtraction, textIdle } from './helpers';
+import { FIXTURES, importPaths, launch, mainWindow, menuItemEnabled, openItem, runMenuCommand, textExtraction, textIdle, videoReady, videoState } from './helpers';
 
 const LIVE = process.env.LEARN_AGENT_LIVE === '1';
 const PAPER = path.join(FIXTURES, 'paper-100.pdf');
@@ -72,6 +72,64 @@ test('the whole app with Claude Code: detected, chosen, and a question about pap
     testInfo.annotations.push({ type: 'live: answer', description: `status ${await answer.getAttribute('data-status')}; chips ${cites.join(' ') || 'none'}` });
     await expect(answer).toHaveAttribute('data-status', 'complete');
     expect(cites.filter((c) => c.startsWith('go:')).length, 'at least one verified page chip').toBeGreaterThanOrEqual(1);
+  } finally {
+    await app.close();
+  }
+});
+
+// M8b Task 15 (P-24): the frame with the real agent — written here, run by the controller only. lecture-60s.mp4 at 12 s, ⇧⌘A, one question about the
+// picture: the answer completes, and the question's record says the picture went (sent.frame 'sent') — one picture block in the turn.
+test('the video\'s frame with Claude Code: 12 s, ⇧⌘A, "이 화면에 무엇이 보이나요?" — the answer completes and the picture went with the question', async ({}, testInfo) => {
+  test.setTimeout(DETECT_MS + ANSWER_MS + 120_000);
+  const home = process.env.LEARN_AGENT_LIVE_HOME ?? '';
+  const bins = process.env.LEARN_AGENT_LIVE_PATH ?? '';
+  expect(home, 'LEARN_AGENT_LIVE_HOME: the Learn-only login folder').not.toBe('');
+  expect(bins, 'LEARN_AGENT_LIVE_PATH: the folders of claude and claude-agent-acp').not.toBe('');
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'), {
+    env: { LEARN_E2E_SETTINGS: '', LEARN_AGENT_LIVE: '1', LEARN_AGENT_LIVE_HOME: home, LEARN_AGENT_LIVE_PATH: bins, LEARN_AGENT_SEARCH_PATH: bins },
+  });
+  try {
+    await (await mainWindow(app)).evaluate((w) => w.setContentSize(1440, 900));
+    const [lecture] = await importPaths(page, [path.join(FIXTURES, 'lecture-60s.mp4')]);
+    await openItem(page, 'lecture-60s');
+    await videoReady(page);
+    await page.getByTestId('tutor-consent-agree').click();
+    await expect(page.getByTestId('tutor-chooser')).toBeVisible();
+    const claude = page.getByTestId('agent-row').and(page.locator('[data-agent="claude"]'));
+    await expect(claude).toBeVisible({ timeout: DETECT_MS });
+    await expect(page.getByTestId('agent-searching')).toHaveCount(0, { timeout: DETECT_MS });
+    const state = (await claude.getByTestId('agent-flag').innerText()).trim();
+    testInfo.annotations.push({ type: 'live: Claude Code', description: state });
+    if (state !== '준비됨') {
+      test.skip(true, 'Claude Code is not ready (its Learn-only login?): recorded, not failed');
+      return;
+    }
+    await claude.click();
+    await page.getByTestId('agent-start').click();
+    await expect(page.getByTestId('tutor-empty')).toBeVisible();
+
+    await page.evaluate(() => {
+      (document.querySelector('[data-testid="tab-panel"][data-active="true"] [data-testid="video"]') as HTMLVideoElement).currentTime = 12;
+    });
+    await expect.poll(async () => (await videoState(page))!.timeMs).toBe(12_000);
+    // A real agent takes seconds to start; the command is off until the tutor reports it ready (main's menu state).
+    await expect.poll(() => menuItemEnabled(app, 'tutor.attachFrame'), { timeout: 60_000 }).toBe(true);
+    await runMenuCommand(app, 'tutor.attachFrame');
+    await expect(page.getByTestId('frame-chip')).toBeVisible();
+    await page.getByTestId('tutor-input').click();
+    await page.keyboard.insertText('이 화면에 무엇이 보이나요?');
+    await page.keyboard.press('Enter');
+    const answer = page.getByTestId('tutor-answer');
+    await expect(answer).toHaveAttribute('data-status', /^(complete|failed|stopped)$/, { timeout: ANSWER_MS });
+    await expect(answer).toHaveAttribute('data-status', 'complete');
+    const thread = await page.evaluate(async (id) => {
+      const list = await window.learn.sessions.list({ itemId: id });
+      if (!list.ok) return null;
+      const t = await window.learn.sessions.get({ conversationId: list.data[0]!.id });
+      return t.ok ? t.data.messages.find((m) => m.role === 'user')?.sent ?? null : null;
+    }, lecture!.id);
+    expect(thread, 'the question\'s record says the picture went').toMatchObject({ frame: 'sent' });
+    testInfo.annotations.push({ type: 'live: frame', description: `status ${await answer.getAttribute('data-status')}; sent ${JSON.stringify(thread)}` });
   } finally {
     await app.close();
   }

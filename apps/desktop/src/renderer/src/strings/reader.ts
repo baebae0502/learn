@@ -47,6 +47,11 @@ export const reader = {
     'Learn의 재생 엔진이 이\u00a0파일의 형식을 지원하지 않습니다. MP4(H.264/AAC)\u2060로 변환한 파일을 가져오면 재생할 수 있습니다. 원본\u00a0파일은 그대로 보관됩니다.',
   videoErrorTitle: '이\u00a0동영상을 재생하지 못했습니다',
   videoErrorBody: '파일이 손상되었거나 읽는 중에 문제가 생겼습니다. 원본\u00a0파일은 그대로 보관됩니다.',
+  audioUnsupportedTitle: '이\u00a0오디오는 재생할 수 없습니다',
+  audioUnsupportedBody:
+    'Learn의 재생 엔진이 이\u00a0파일의 형식을 지원하지 않습니다. MP3나 M4A(AAC)\u2060로 변환한 파일을 가져오면 재생할 수 있습니다. 원본\u00a0파일은 그대로 보관됩니다.',
+  audioErrorTitle: '이\u00a0오디오를 재생하지 못했습니다',
+  audioErrorBody: '파일이 손상되었거나 읽는 중에 문제가 생겼습니다. 원본\u00a0파일은 그대로 보관됩니다.',
   missingTitle: '원본\u00a0파일을 찾을 수 없습니다',
   missingLinkedBody: '외부 연결 자료입니다. 파일을 옮겼거나 이름을 바꿨다면 새\u00a0위치를 지정하세요.',
   missingManagedBody:

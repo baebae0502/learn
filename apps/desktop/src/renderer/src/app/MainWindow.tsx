@@ -59,6 +59,7 @@ import { useAgentsReread } from '../tutor/useAgents';
 import { useTutorPanelState } from '../tutor/TutorPanel';
 import { useTutorTab } from '../tutor/tutorStore';
 import { useTurnEvents } from '../tutor/useTurnEvents';
+import { attachFrame } from '../tutor/attachFrame';
 import { stopAnswer, useWaitingSends } from '../tutor/useSend';
 import { useAnswerComing } from '../tutor/useSessionThread';
 import { useTutorView } from '../tutor/useTutorView';
@@ -400,6 +401,7 @@ export function MainWindow(_props: { info: AppInfo }) {
   // A video with its first frame in the shown reader tab: the video commands (K J L ← → , . ⇧, ⇧. M) are on only then; its play and mute
   // state name the toggles. The mute is the remembered setting.
   const videoReady = useVideo((s) => s.status === 'ready');
+  const audioReady = useVideo((s) => s.status === 'ready' && s.media === 'audio');
   const videoPlaying = useVideo((s) => s.playing);
   const videoMuted = useVideoSettings().muted;
   const videoStage = useVideoStage((s) => s.on);
@@ -414,7 +416,9 @@ export function MainWindow(_props: { info: AppInfo }) {
   const readerKind = useTabKind(view.kind === 'reader' ? view.itemId : null);
   const pdfEnded = useReader((s) => (s.noPages.host ?? s.noPages.reader) !== null);
   const pdfOpening = view.kind === 'reader' && readerKind === 'pdf' && !pdfEnded && !pdfOpen;
-  const showsInspector = showsTable || (view.kind === 'reader' && (pdfOpen || pdfOpening));
+  // A video or an audio that is opening keeps the panel's place the same way; the ends that need the person have none.
+  const timeOpening = view.kind === 'reader' && (readerKind === 'video' || readerKind === 'audio') && !pdfEnded && !videoReady;
+  const showsInspector = showsTable || (view.kind === 'reader' && (pdfOpen || pdfOpening || videoReady || timeOpening));
   const inspectorHidden = useInspectorHidden(showsInspector);
   // The right panel's mode: the reader's remembered one (튜터 until one is chosen), the library's 정보 alone.
   const inspectorMode = useInspectorMode();
@@ -497,7 +501,7 @@ export function MainWindow(_props: { info: AppInfo }) {
     ...(pdfOpen ? { pdfOpen: true } : {}),
     ...(imageDrawn && viewKind === 'reader' ? { imageOpen: true } : {}),
     // Named by the stage too (전체 화면으로 보기 / 끝내기): reported as true or false while a video is open, and as true alone when it is not.
-    ...(videoReady && viewKind === 'reader' ? { videoOpen: true, videoPlaying, videoMuted, videoStage, videoCaptions, videoCaptionsOn } : videoStage ? { videoStage: true } : {}),
+    ...(videoReady && viewKind === 'reader' ? { videoOpen: true, ...(audioReady ? { audioOpen: true } : {}), videoPlaying, videoMuted, videoStage, videoCaptions, videoCaptionsOn } : videoStage ? { videoStage: true } : {}),
     ...(pdfOpen && pdfScroll ? { pdfScroll } : {}),
     ...(pdfOpen && historyBack ? { historyBack: true } : {}),
     ...(pdfOpen && historyForward ? { historyForward: true } : {}),
@@ -507,8 +511,8 @@ export function MainWindow(_props: { info: AppInfo }) {
     sidebar: sidebarHidden ? 'hidden' : 'shown',
     // The 보기 menu names what ⌥⌘I does now; where there is no panel no state is reported, so it says the neutral name.
     inspector: showsInspector ? (inspectorHidden ? 'hidden' : 'shown') : undefined,
-    // The reader's right panel mode, reported while a PDF is open (⌃⌘1 / ⌃⌘2 and the menu bar follow it).
-    ...(pdfOpen ? { inspectorMode } : {}),
+    // The reader's right panel mode, reported while a PDF or a time reader is open (⌃⌘1 / ⌃⌘2 and the menu bar follow it).
+    ...(pdfOpen || videoReady ? { inspectorMode } : {}),
     ...(tutorConsented ? { tutorConsented: true } : {}),
     ...(tutorHasMessages ? { tutorHasMessages: true } : {}),
     ...(tutorStreaming ? { tutorStreaming: true } : {}),
@@ -606,6 +610,8 @@ export function MainWindow(_props: { info: AppInfo }) {
     newSession: () => currentScope().tutor.getState().setConversation(null),
     // The answer the shown tab's session receives stops (the panel's esc and 중지 do the same).
     stopAnswer: () => stopAnswer(currentScope()),
+    // The shown video's picture goes to the next question of the shown tab; the panel shows the tutor first.
+    attachFrame: () => void attachFrame(currentScope(), () => showInspectorMode('tutor')),
     // A session's row becomes its name field: in the reader the 세션 pane shows first (the palette names the tutor's session).
     renameSession: (conversationId) => {
       if (viewKind === 'reader') readerActions.showReaderNav('sessions');
@@ -649,7 +655,7 @@ export function MainWindow(_props: { info: AppInfo }) {
       if (next) setSort(next);
     },
     modal,
-  }), [viewKind, blocked, held, pdfOpen, imageDrawn, videoReady, videoPlaying, videoMuted, videoStage, videoCaptions, videoCaptionsOn, pdfScroll, historyBack, historyForward, pdfSelection, translationOff, sidebarHidden, showsInspector, inspectorHidden, inspectorMode, tutorConsented, tutorHasMessages, tutorStreaming, sessionFocused, textSize, count, imports, importRunning, backupRunning, startBackup, restoreRunning, startRestore, selectTab, openItems, openAt, revealInLibrary, tabCount, closedOpenable, relink, exportCopy, toggleSidebar, toggleInspector, showShortcuts, checkLibrary, setTextSize, modal, selection.count, selection.available, selection.relinkable, sharedTagPositions, scopeKind, collectionCount, duplicateGroupCount, tagPositions, tagCount, searching, sort.column, sort.direction, columnsShown, trashCount, setSort]);
+  }), [viewKind, blocked, held, pdfOpen, imageDrawn, videoReady, audioReady, videoPlaying, videoMuted, videoStage, videoCaptions, videoCaptionsOn, pdfScroll, historyBack, historyForward, pdfSelection, translationOff, sidebarHidden, showsInspector, inspectorHidden, inspectorMode, tutorConsented, tutorHasMessages, tutorStreaming, sessionFocused, textSize, count, imports, importRunning, backupRunning, startBackup, restoreRunning, startRestore, selectTab, openItems, openAt, revealInLibrary, tabCount, closedOpenable, relink, exportCopy, toggleSidebar, toggleInspector, showShortcuts, checkLibrary, setTextSize, modal, selection.count, selection.available, selection.relinkable, sharedTagPositions, scopeKind, collectionCount, duplicateGroupCount, tagPositions, tagCount, searching, sort.column, sort.direction, columnsShown, trashCount, setSort]);
   useStageLeaves(videoStage, videoReady && viewKind === 'reader' ? (view.kind === 'reader' ? view.itemId : null) : null);
   useMenuCommands(env);
   useReportContext(env);
@@ -785,7 +791,7 @@ export function MainWindow(_props: { info: AppInfo }) {
     <CommandProvider env={env}>
       <ScopeViewProvider view={scopeView}>
       <Shell
-        sidebar={view.kind === 'reader' ? <ReaderSidebar key={view.itemId} video={readerKind === 'video'} /> : <LibrarySidebar onFilesDrop={onDrop} />}
+        sidebar={view.kind === 'reader' ? <ReaderSidebar key={view.itemId} video={readerKind === 'video' || readerKind === 'audio'} /> : <LibrarySidebar onFilesDrop={onDrop} />}
         sidebarFoot={showsTable ? <TagSelector /> : undefined}
         launcher={<Launcher />}
         toolbar={toolbar}
@@ -796,7 +802,7 @@ export function MainWindow(_props: { info: AppInfo }) {
             <Palette />
             {/* Finder → window while the library shows and nothing holds the window; a file drag closes the palette. */}
             <DropOverlay enabled={dndOpen} onDrop={onDrop} intoName={intoRef.current?.name} />
-            <SubtitleDropOverlay enabled={subsDropOpen} onDrop={onSubtitleDrop} />
+            <SubtitleDropOverlay enabled={subsDropOpen} audio={audioReady} onDrop={onSubtitleDrop} />
             <Toasts />
             {/* Demo recordings only (main sets demo=1 for LEARN_DEMO_OVERLAY=1 in an unpackaged build). */}
             {readWindowParams(location.search).demo && <DemoOverlay />}

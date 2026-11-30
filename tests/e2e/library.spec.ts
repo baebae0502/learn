@@ -60,6 +60,26 @@ test('import, duplicate prompt, failure toast, missing linked file and relink', 
   await expect(s.page.getByTestId('import-failures')).toContainText('파일 1개를 가져오지 못했습니다');
   await expect(s.page.getByTestId('import-failures')).toContainText('notes.txt');
   await expect(s.page.getByTestId('import-failures')).toContainText('지원하지 않는 형식');
+  // The kinds the library takes, audio among them (M8b spec 3.2): the formats of each, one kind to a clause.
+  await expect(s.page.getByTestId('import-failures')).toContainText(/오디오\u2060\(MP3\s·\sM4A\s·\sAAC\s·\sWAV\s·\sOGG\s·\sFLAC\)/);
+  // Each kind name stays on the line of its "(" (U+2060): no line of the hint starts with "(".
+  const splits = await s.page.getByTestId('import-failures').evaluate((root) => {
+    const found: string[] = [];
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
+      for (let i = n.data.indexOf('\u2060('); i >= 0; i = n.data.indexOf('\u2060(', i + 1)) {
+        const top = (at: number) => {
+          const r = document.createRange();
+          r.setStart(n, at);
+          r.setEnd(n, at + 1);
+          return Math.round(r.getClientRects()[0]!.top);
+        };
+        found.push(top(i - 1) === top(i + 1) ? 'same' : `split at ${n.data.slice(Math.max(0, i - 3), i + 4)}`);
+      }
+    }
+    return found;
+  });
+  expect(splits).toEqual(['same', 'same', 'same']);
   await s.page.getByTestId('import-failures').getByTestId('toast-close').click();
   await expect(s.page.getByTestId('import-failures')).toHaveCount(0);
 
@@ -87,15 +107,15 @@ test('import, duplicate prompt, failure toast, missing linked file and relink', 
   await s.app.close();
 });
 
-test('the empty library names the three kinds, breaks its sentence at word boundaries and keeps the formats on one line at 1024 and at 1440', async ({}, testInfo) => {
+test('the empty library names the four kinds, keeps its first line whole and breaks the formats line only between the kinds, at 1024 and at 1440', async ({}, testInfo) => {
   const s = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
   try {
     const empty = s.page.getByTestId('empty-state');
     await expect(empty).toBeVisible();
     const text = (await empty.locator('p').textContent())!;
-    expect(text).toBe('PDF\u2060·동영상\u2060·이미지를 이\u00a0창에 끌어다 놓거나 가져올 파일을 선택하세요.원본은 그대로 두고 라이브러리에 사본을 만듭니다.');
+    expect(text).toBe('PDF\u2060·동영상\u2060·오디오\u2060·이미지를 이\u00a0창에 끌어다 놓거나 가져올 파일을 선택하세요.원본은 그대로 두고 라이브러리에 사본을 만듭니다.');
     const formats = empty.locator('.hints .row').last();
-    await expect(formats).toHaveText('PDF, MP4\u00a0·\u00a0MOV\u00a0·\u00a0WebM 동영상, PNG\u00a0·\u00a0JPEG\u00a0·\u00a0WebP\u00a0·\u00a0GIF\u00a0·\u00a0AVIF 이미지를 지원합니다.');
+    await expect(formats).toHaveText('PDF, MP4\u00a0·\u00a0MOV\u00a0·\u00a0WebM\u00a0동영상, MP3\u00a0·\u00a0M4A\u00a0·\u00a0AAC\u00a0·\u00a0WAV\u00a0·\u00a0OGG\u00a0·\u00a0FLAC\u00a0오디오, PNG\u00a0·\u00a0JPEG\u00a0·\u00a0WebP\u00a0·\u00a0GIF\u00a0·\u00a0AVIF\u00a0이미지를 지원합니다.');
     for (const width of [1440, 1024]) {
       await (await mainWindow(s.app)).evaluate((w, width) => w.setContentSize(width, w.getContentSize()[1]!), width);
       await expect.poll(() => s.page.evaluate(() => innerWidth)).toBe(width);
@@ -120,10 +140,14 @@ test('the empty library names the three kinds, breaks its sentence at word bound
         first.selectNodeContents(p.firstChild!);
         const row = root.querySelector('.hints .row:last-child')!;
         const rowBox = row.getBoundingClientRect();
-        return { body: linesOf(p), formatsHeight: rowBox.height, formatsWidth: Math.max(...Array.from(row.getClientRects()).map((r) => r.width)), lineHeight: parseFloat(getComputedStyle(row).lineHeight) };
+        return { body: linesOf(p), formats: linesOf(row), formatsHeight: rowBox.height, formatsWidth: Math.max(...Array.from(row.getClientRects()).map((r) => r.width)), lineHeight: parseFloat(getComputedStyle(row).lineHeight) };
       });
       expect(lines.body.broken, `a word is broken at ${width}`).toEqual([]);
-      expect(lines.formatsHeight, `the formats line wraps at ${width}`).toBeLessThanOrEqual(lines.lineHeight * 1.2);
+      // The first line is P-9's: one line. The formats name three kinds and take two, broken after a space and never inside a run of formats.
+      expect(lines.body.lines, `the first line wraps at ${width}`).toBe(1);
+      expect(lines.formats.broken, `a format run is broken at ${width}`).toEqual([]);
+      expect(lines.formats.lines).toBe(2);
+      expect(lines.formatsHeight).toBeLessThanOrEqual(lines.lineHeight * 2.2);
       expect(lines.formatsWidth).toBeLessThanOrEqual(520);
     }
   } finally {

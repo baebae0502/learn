@@ -9,6 +9,7 @@ export const drop = {
   files: (n: number) => `파일 ${n}개`,
   pdf: 'PDF',
   video: '동영상',
+  audio: '오디오',
   image: '이미지',
   subtitles: '자막',
   other: '기타',
@@ -23,4 +24,6 @@ export const drop = {
   subtitlesLabel: '자막 놓기',
   subtitlesTitle: '자막으로 붙이기',
   subtitlesBody: 'SRT\u00a0· VTT 파일을 이\u00a0동영상에 붙입니다',
+  /** The audio tab's overlay (M8b spec 5.2). */
+  subtitlesBodyAudio: 'SRT\u00a0· VTT 파일을 이\u00a0오디오에 붙입니다',
 } as const;

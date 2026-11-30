@@ -71,6 +71,9 @@ describe('ReadingRepository', () => {
     vi.setSystemTime(new Date('2026-10-21T09:30:00.000Z'));
     repo.markOpened(pdf.itemId);
     repo.markOpened(video.itemId);
+    const audio = seedItem(db, { type: 'audio' });
+    repo.markOpened(audio.itemId);
+    expect(repo.get(audio.itemId)?.locator).toEqual({ kind: 'video', timeMs: 0 });
     expect(repo.get(pdf.itemId)).toEqual({
       itemId: pdf.itemId, revisionId: later, locator: { kind: 'pdf', pageIndex: 0 }, progress: null,
       openedAt: '2026-10-21T09:30:00.000Z', updatedAt: '2026-10-21T09:30:00.000Z',

@@ -1,5 +1,6 @@
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import type { PlaybackRate, SubtitleTrack } from '@learn/domain';
+import type { CapturedFrame } from './captureFrame';
 import type { CueHit } from './transcriptSearch';
 
 /** opening: before the first frame; ready: it plays; unplayable: the engine cannot decode it; failed: it did not open for another reason. */
@@ -26,6 +27,8 @@ export interface VideoHandle {
   attachPaths(paths: readonly string[]): void;
   /** 이 자막 제거: takes the shown track off, with a toast that brings it back. `name` is how the screen calls it. */
   removeTrack(name: string): void;
+  /** The picture on screen now, for the tutor's next question (spec 9.2): a video's own frame; rejects for an audio and when the picture cannot be read. */
+  captureFrame(): Promise<CapturedFrame>;
 }
 
 /**
@@ -47,6 +50,8 @@ export interface TranscriptState {
 export const INITIAL_TRANSCRIPT: TranscriptState = { follow: true, query: '', hits: [], hit: -1, arrived: false, cursor: -1, wrapped: false };
 
 export interface VideoStore {
+  /** What the reader plays: the picture's stage or the audio's. Set when the reader mounts; the commands' rules and the controls read it. */
+  media: 'video' | 'audio';
   status: VideoStatus;
   playing: boolean;
   timeMs: number;
@@ -62,8 +67,8 @@ export interface VideoStore {
   captionsOn: boolean;
   cueText: string | null;
   transcript: TranscriptState;
-  /** ⌘F: counted up to take the transcript search field's focus (the pane answers when it is shown). */
-  transcriptFocus: number;
+  /** ⌘F asked for the transcript search field's focus: the pane takes it and clears it, so a pane that is drawn only after the request (from 세션) answers too. */
+  transcriptFocus: boolean;
   handle: VideoHandle | null;
   patch(p: Partial<Omit<VideoStore, 'patch' | 'setHandle'>>): void;
   setHandle(h: VideoHandle | null): void;
@@ -72,6 +77,7 @@ export interface VideoStore {
 /** One video reader's state; the store of each document is made with its scope (viewers/readerScope). */
 export function createVideoStore(): StoreApi<VideoStore> {
   return createStore<VideoStore>()((set) => ({
+    media: 'video',
     status: 'opening',
     playing: false,
     timeMs: 0,
@@ -84,7 +90,7 @@ export function createVideoStore(): StoreApi<VideoStore> {
     captionsOn: false,
     cueText: null,
     transcript: INITIAL_TRANSCRIPT,
-    transcriptFocus: 0,
+    transcriptFocus: false,
     handle: null,
     patch: (p) => set(p),
     setHandle: (handle) => set({ handle }),
@@ -101,6 +107,7 @@ export { useVideoScoped as useVideo } from '../readerScope';
 
 /** What a test reads of the video: the element's own values beside the store's (E2E only, window.__learnVideo). */
 export interface VideoProbe {
+  media: 'video' | 'audio';
   status: VideoStatus;
   timeMs: number;
   paused: boolean;

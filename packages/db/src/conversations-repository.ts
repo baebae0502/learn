@@ -1,26 +1,44 @@
 import { z } from 'zod';
 import {
-  ERROR_CODES, LearnError, STOP_REASONS, TOOL_OUTCOMES, TUTOR_LIMITS, TUTOR_TOOLS, agentIdSchema, newId, pdfSpanAnchor, sentScopeSchema,
-  type AgentId, type ErrorCode, type MessageStatus, type MessageView, type PdfSpanAnchor, type PurgeVariant, type RecentSessions, type SentScope,
-  type SessionSummary, type SessionThread, type SourceChip, type StopReason, type ToolChip, type ToolOutcome, type TutorTool,
+  ERROR_CODES, FRAME_LIMITS, LearnError, STOP_REASONS, SUBTITLE_LIMITS, TOOL_OUTCOMES, TUTOR_LIMITS, TUTOR_TOOLS, agentIdSchema, newId, pdfSpanAnchor, sentScopeSchema,
+  type AgentId, type CueSpan, type ErrorCode, type ItemType, type MessageStatus, type MessageView, type PdfSpanAnchor, type PurgeVariant, type RecentSessions, type SentScope,
+  type SessionSummary, type SessionThread, type SourceChip, type StopReason, type TimeMedia, type ToolChip, type ToolOutcome, type TutorTool,
 } from '@learn/domain';
-import { AnchorsRepository, pageAnchorIn } from './anchors-repository';
+import { AnchorsRepository, pageAnchorIn, timeAnchorIn } from './anchors-repository';
 import type { Db } from './connection';
 
 const ANSWER_COLUMN_MAX = 200_000;
+/** The revision is one of this item's own: a source or an anchor never reaches across materials. */
+const OWN_REVISION = `SELECT EXISTS (SELECT 1 FROM item_assets ia JOIN source_revisions r ON r.asset_id = ia.asset_id WHERE ia.item_id = ? AND ia.role = 'original' AND r.id = ?)`;
 const LABEL = z.string().min(1).max(32);
+const SHA256 = z.string().regex(/^[0-9a-f]{64}$/);
 
 const beginTurnSchema = z.object({
   conversationId: z.uuid().nullable(),
   itemId: z.uuid(),
   revisionId: z.uuid(),
   agent: agentIdSchema,
-  openedAtPage: z.number().int().min(0),
+  openedAt: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('page'), pageIndex: z.number().int().min(0) }).strict(),
+    z.object({ kind: z.literal('time'), ms: z.number().int().min(0) }).strict(),
+  ]),
   user: z.object({
     kind: z.enum(['question', 'reground']),
     text: z.string().min(1).max(TUTOR_LIMITS.questionChars),
     sent: sentScopeSchema,
-    attached: z.object({ anchor: pdfSpanAnchor, quote: z.string().min(1).max(TUTOR_LIMITS.selectionChars), label: LABEL }).strict().nullable(),
+    attached: z.discriminatedUnion('kind', [
+      z.object({ kind: z.literal('span'), anchor: pdfSpanAnchor, quote: z.string().min(1).max(TUTOR_LIMITS.selectionChars), label: LABEL }).strict(),
+      // main read only the image's header: here the size limits and the sha's form are checked again, not the sha against the bytes.
+      z.object({
+        kind: z.literal('frame'), atMs: z.number().int().min(0),
+        decoded: z.object({ width: z.number().int().min(1).max(16_384), height: z.number().int().min(1).max(16_384) }).strict(),
+        image: z.object({
+          width: z.number().int().min(1).max(FRAME_LIMITS.maxSide), height: z.number().int().min(1).max(FRAME_LIMITS.maxSide),
+          bytes: z.instanceof(Uint8Array).refine((b) => b.byteLength >= 1 && b.byteLength <= FRAME_LIMITS.maxBytes), sha256: SHA256,
+        }).strict(),
+        label: LABEL,
+      }).strict(),
+    ]).nullable(),
   }).strict(),
   now: z.string().min(1).max(64),
 }).strict();
@@ -33,16 +51,25 @@ const finishTurnSchema = z.object({
   errorCode: z.enum(ERROR_CODES).nullable(),
   revisionId: z.uuid(),
   // No count of its own: a verified page is inside the document (checkCitations), and pages read again are free of the turn's budget.
-  verified: z.array(z.object({ pageIndex: z.number().int().min(0), label: LABEL }).strict())
-    .refine((v) => new Set(v.map((p) => p.pageIndex)).size === v.length, { message: 'a page is cited once' }),
+  verified: z.array(z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('page'), pageIndex: z.number().int().min(0), label: LABEL }).strict(),
+    z.object({ kind: z.literal('time'), atMs: z.number().int().min(0), startMs: z.number().int().min(0), endMs: z.number().int().min(0), label: LABEL }).strict()
+      .refine((t) => t.endMs >= t.startMs),
+  ]))
+    .refine((v) => new Set(v.flatMap((c) => (c.kind === 'page' ? [c.pageIndex] : []))).size === v.filter((c) => c.kind === 'page').length, { message: 'a page is cited once' })
+    .refine((v) => new Set(v.flatMap((c) => (c.kind === 'time' ? [c.atMs] : []))).size === v.filter((c) => c.kind === 'time').length, { message: 'a time is cited once' }),
+  anchorKind: z.enum(['video', 'audio']).optional(),
   agentVersion: z.string().max(64).nullable().optional(),
   model: z.string().max(128).nullable().optional(),
   inputTokens: z.number().int().min(0).nullable().optional(),
   outputTokens: z.number().int().min(0).nullable().optional(),
-}).strict();
+}).strict().refine((f) => f.anchorKind !== undefined || !f.verified.some((c) => c.kind === 'time'), { message: 'a time source needs its media kind' });
+export type VerifiedSource = { kind: 'page'; pageIndex: number; label: string } | { kind: 'time'; atMs: number; startMs: number; endMs: number; label: string };
 export interface FinishTurnInput {
   status: 'complete' | 'stopped' | 'failed'; text: string; stopReason: StopReason | null; errorCode: ErrorCode | null;
-  revisionId: string; verified: Array<{ pageIndex: number; label: string }>;
+  revisionId: string; verified: VerifiedSource[];
+  /** Required when a time source is verified: the item's kind (the anchor made is of it). */
+  anchorKind?: TimeMedia;
   agentVersion?: string | null; model?: string | null; inputTokens?: number | null; outputTokens?: number | null;
 }
 
@@ -52,12 +79,30 @@ const toolReadSchema = z.object({
   revisionId: z.uuid().nullable(),
   pageFrom: z.number().int().min(0).nullable(),
   pageTo: z.number().int().min(0).nullable(),
+  msFrom: z.number().int().min(0).nullable(),
+  msTo: z.number().int().min(0).nullable(),
+  cueFrom: z.number().int().min(0).nullable(),
+  cueTo: z.number().int().min(0).nullable(),
+  trackSha256: SHA256.nullable(),
   duplicatePages: z.number().int().min(0),
   chars: z.number().int().min(0),
   errorCode: z.string().min(1).max(64).nullable(),
   ms: z.number().int().min(0),
-}).strict().refine((r) => (r.pageFrom === null) === (r.pageTo === null) && (r.pageFrom === null || r.pageTo! >= r.pageFrom), { message: 'a page range has both ends, in order' });
-export interface ToolReadInput { tool: TutorTool; outcome: ToolOutcome; revisionId: string | null; pageFrom: number | null; pageTo: number | null; duplicatePages: number; chars: number; errorCode: string | null; ms: number }
+}).strict()
+  .refine((r) => (r.pageFrom === null) === (r.pageTo === null) && (r.pageFrom === null || r.pageTo! >= r.pageFrom), { message: 'a page range has both ends, in order' })
+  .refine((r) => r.pageFrom === null || r.msFrom === null, { message: 'a page range and a time range do not come together' })
+  .refine((r) => (r.msFrom === null) === (r.msTo === null) && (r.msFrom === null || r.msTo! > r.msFrom), { message: 'a time range has both ends, in order' })
+  .refine((r) => (r.cueFrom === null) === (r.cueTo === null) && (r.cueFrom === null) === (r.trackSha256 === null)
+    && (r.cueFrom === null || (r.msFrom !== null && r.cueTo! >= r.cueFrom && r.cueTo! - r.cueFrom < SUBTITLE_LIMITS.cues)), { message: 'a cue range has both ends, a track and a time range, within a track' });
+export interface ToolReadInput {
+  tool: TutorTool; outcome: ToolOutcome; revisionId: string | null; pageFrom: number | null; pageTo: number | null;
+  msFrom: number | null; msTo: number | null; cueFrom: number | null; cueTo: number | null; trackSha256: string | null;
+  duplicatePages: number; chars: number; errorCode: string | null; ms: number;
+}
+export interface StoredImage { mime: 'image/jpeg'; width: number; height: number; bytes: Buffer; sha256: string }
+export type AttachedOf =
+  | { kind: 'span'; anchor: PdfSpanAnchor; quote: string; label: string }
+  | { kind: 'frame'; atMs: number; label: string; image: StoredImage };
 
 const titleSchema = z.string().normalize('NFC').trim().min(1).max(TUTOR_LIMITS.sessionTitle).nullable();
 const idSchema = z.string().min(1).max(64);
@@ -80,10 +125,13 @@ interface MessageRow {
   id: string; conversation_id: string; seq: number; role: 'user' | 'tutor'; kind: MessageView['kind']; text: string; status: MessageStatus;
   stop_reason: StopReason | null; error_code: ErrorCode | null; agent: AgentId | null; sent_json: string | null; created_at: string;
 }
-interface SourceRow { message_id: string; role: 'cited' | 'attached'; page_index: number | null; label: string; quote_snapshot: string | null; anchor_id: string | null; revision_id: string | null }
+interface SourceRow {
+  message_id: string; role: 'cited' | 'attached'; page_index: number | null; at_ms: number | null; start_ms: number | null; label: string;
+  quote_snapshot: string | null; anchor_id: string | null; revision_id: string | null;
+}
 interface ToolRow {
   message_id: string; seq: number; tool: TutorTool; outcome: ToolOutcome; revision_id: string | null; page_from: number | null; page_to: number | null;
-  duplicate_pages: number; chars: number; error_code: string | null; ms: number;
+  ms_from: number | null; ms_to: number | null; cue_from: number | null; cue_to: number | null; track_sha256: string | null; duplicate_pages: number; chars: number; error_code: string | null; ms: number;
 }
 
 const SUMMARY = `
@@ -106,8 +154,8 @@ function toSummary(r: SummaryRow): SessionSummary {
   };
 }
 
-function toToolChip(r: { tool: TutorTool; outcome: ToolOutcome; page_from: number | null; page_to: number | null }, withSelection: boolean): ToolChip {
-  return { tool: r.tool, outcome: r.outcome, pageFrom: r.page_from, pageTo: r.page_to, withSelection };
+function toToolChip(r: { tool: TutorTool; outcome: ToolOutcome; page_from: number | null; page_to: number | null; ms_from: number | null; ms_to: number | null; error_code: string | null }, withSelection: boolean): ToolChip {
+  return { tool: r.tool, outcome: r.outcome, pageFrom: r.page_from, pageTo: r.page_to, msFrom: r.ms_from, msTo: r.ms_to, withSelection, errorCode: r.error_code };
 }
 
 /** A span anchor a passage made is kept while a message, a session's context or an annotation still points at it. */
@@ -124,11 +172,20 @@ export class ConversationsRepository {
 
   beginTurn(input: BeginTurnInput): BeginTurnResult {
     const i = parse(beginTurnSchema, input);
-    if (i.user.attached && i.user.attached.anchor.revisionId !== i.revisionId) throw new LearnError('VALIDATION_FAILED', '붙인 선택이 이 자료의 것이 아닙니다.');
+    const attached = i.user.attached;
+    if (attached?.kind === 'span' && attached.anchor.revisionId !== i.revisionId) throw new LearnError('VALIDATION_FAILED', '붙인 선택이 이 자료의 것이 아닙니다.');
     return this.db.transaction((): BeginTurnResult => {
+      const type = this.db.prepare('SELECT type FROM items WHERE id = ?').pluck().get(i.itemId) as string | undefined;
+      // The item's kind decides which opening and which attachment make sense (a page of a recording, a frame of audio, are nothing).
+      if (type === undefined) throw new LearnError('VALIDATION_FAILED', '이 자료의 세션이 아닙니다.');
+      const timed = type === 'video' || type === 'audio';
+      if (attached?.kind === 'frame' && type !== 'video') throw new LearnError('VALIDATION_FAILED', '화면을 붙일 수 없는 자료입니다.');
+      if (attached?.kind === 'span' && type !== 'pdf') throw new LearnError('VALIDATION_FAILED', '선택을 붙일 수 없는 자료입니다.');
+      if (this.db.prepare(OWN_REVISION).pluck().get(i.itemId, i.revisionId) !== 1) throw new LearnError('VALIDATION_FAILED', '이 자료의 판본이 아닙니다.');
       let conversationId = i.conversationId;
       const created = conversationId === null;
       if (conversationId === null) {
+        if ((i.openedAt.kind === 'time') !== timed) throw new LearnError('VALIDATION_FAILED', '이 자료를 열 수 없는 위치입니다.');
         const ok = this.db.prepare(`SELECT EXISTS (SELECT 1 FROM items i JOIN item_assets ia ON ia.item_id = i.id AND ia.role = 'original'
                                                  JOIN source_revisions r ON r.asset_id = ia.asset_id
                                                  WHERE i.id = ? AND i.deleted_at IS NULL AND r.id = ?)`).pluck().get(i.itemId, i.revisionId) === 1;
@@ -136,8 +193,8 @@ export class ConversationsRepository {
         conversationId = newId();
         this.db.prepare(`INSERT INTO conversations (id, item_id, title, agent, agent_session_id, created_at, updated_at) VALUES (?, ?, NULL, ?, NULL, ?, ?)`)
           .run(conversationId, i.itemId, i.agent, i.now, i.now);
-        const page = pageAnchorIn(this.db, i.revisionId, i.openedAtPage);
-        this.db.prepare(`INSERT INTO conversation_context (conversation_id, anchor_id, role, created_at) VALUES (?, ?, 'opened_from', ?)`).run(conversationId, page.id, i.now);
+        const opened = i.openedAt.kind === 'page' ? pageAnchorIn(this.db, i.revisionId, i.openedAt.pageIndex) : timeAnchorIn(this.db, type as TimeMedia, i.revisionId, i.openedAt.ms, i.openedAt.ms);
+        this.db.prepare(`INSERT INTO conversation_context (conversation_id, anchor_id, role, created_at) VALUES (?, ?, 'opened_from', ?)`).run(conversationId, opened.id, i.now);
       } else {
         const row = this.db.prepare('SELECT item_id, deleted_at FROM conversations WHERE id = ?').get(conversationId) as { item_id: string; deleted_at: string | null } | undefined;
         if (!row || row.item_id !== i.itemId || row.deleted_at !== null) throw new LearnError('VALIDATION_FAILED', '이 자료의 세션이 아닙니다.');
@@ -148,11 +205,18 @@ export class ConversationsRepository {
       const insert = this.db.prepare(`INSERT INTO messages (id, conversation_id, seq, role, kind, text, status, agent, sent_json, created_at)
                                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
       insert.run(userMessageId, conversationId, seq, 'user', i.user.kind, i.user.text, 'complete', null, JSON.stringify(i.user.sent), i.now);
-      if (i.user.attached) {
-        const { anchor, quote, label } = i.user.attached;
+      if (attached?.kind === 'span') {
+        const { anchor, quote, label } = attached;
         const record = this.anchors.create(anchor);
         this.db.prepare(`INSERT INTO message_sources (message_id, role, ordinal, anchor_id, page_index, label, quote_snapshot) VALUES (?, 'attached', 0, ?, ?, ?, ?)`)
           .run(userMessageId, record.id, anchor.pageIndex, label, quote);
+      } else if (attached) {
+        const { atMs, decoded, image, label } = attached;
+        const record = this.anchors.create({ kind: 'video', revisionId: i.revisionId, startMs: atMs, endMs: atMs, frame: { atMs, width: decoded.width, height: decoded.height } });
+        this.db.prepare(`INSERT INTO message_sources (message_id, role, ordinal, anchor_id, page_index, at_ms, label, quote_snapshot) VALUES (?, 'attached', 0, ?, NULL, ?, ?, NULL)`)
+          .run(userMessageId, record.id, atMs, label);
+        this.db.prepare(`INSERT INTO message_images (message_id, ordinal, mime, width, height, bytes, sha256, created_at) VALUES (?, 0, 'image/jpeg', ?, ?, ?, ?, ?)`)
+          .run(userMessageId, image.width, image.height, Buffer.from(image.bytes), image.sha256, i.now);
       }
       insert.run(tutorMessageId, conversationId, seq + 1, 'tutor', 'answer', '', 'streaming', i.agent, null, i.now);
       this.db.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?').run(i.now, conversationId);
@@ -174,7 +238,11 @@ export class ConversationsRepository {
       if (!owner || owner.deleted_at !== null || owner.item_deleted !== null) throw new LearnError('VALIDATION_FAILED', '이 자료의 세션이 아닙니다.');
       const user = this.db.prepare(`SELECT id FROM messages WHERE conversation_id = ? AND seq = ? AND role = 'user'`).pluck().get(row.conversation_id, row.seq - 1) as string | undefined;
       if (user === undefined) throw new LearnError('NOT_FOUND', '질문을 찾을 수 없습니다.');
+      // A failure during the answer stored the times it had verified; their anchors are its own unless another row still points at one.
+      const spans = this.db.prepare(`SELECT s.anchor_id FROM message_sources s JOIN anchors a ON a.id = s.anchor_id
+                                     WHERE s.message_id = ? AND s.role = 'cited' AND a.precision = 'span'`).pluck().all(id) as string[];
       this.db.prepare('DELETE FROM messages WHERE id = ?').run(id);
+      this.sweepAnchors(spans);
       const tutorMessageId = newId();
       this.db.prepare(`INSERT INTO messages (id, conversation_id, seq, role, kind, text, status, agent, created_at) VALUES (?, ?, ?, 'tutor', 'answer', '', 'streaming', ?, ?)`)
         .run(tutorMessageId, row.conversation_id, row.seq, a, at);
@@ -196,13 +264,51 @@ export class ConversationsRepository {
     if (r.changes === 0) throw new LearnError('NOT_FOUND', '질문을 찾을 수 없습니다.');
   }
 
-  attachedOf(userMessageId: string): { anchor: PdfSpanAnchor; quote: string; label: string } | null {
-    const row = this.db.prepare(`SELECT anchor_id, quote_snapshot, label FROM message_sources WHERE message_id = ? AND role = 'attached' AND ordinal = 0`)
-      .get(parse(idSchema, userMessageId)) as { anchor_id: string | null; quote_snapshot: string | null; label: string } | undefined;
-    if (!row || row.anchor_id === null || row.quote_snapshot === null) return null;
+  attachedOf(userMessageId: string): AttachedOf | null {
+    const id = parse(idSchema, userMessageId);
+    const row = this.db.prepare(`SELECT anchor_id, quote_snapshot, label, at_ms FROM message_sources WHERE message_id = ? AND role = 'attached' AND ordinal = 0`)
+      .get(id) as { anchor_id: string | null; quote_snapshot: string | null; label: string; at_ms: number | null } | undefined;
+    if (!row) return null;
+    if (row.at_ms !== null) {
+      const image = this.messageImage(id);
+      return image && { kind: 'frame', atMs: row.at_ms, label: row.label, image };
+    }
+    if (row.anchor_id === null || row.quote_snapshot === null) return null;
     const record = this.anchors.get(row.anchor_id);
     const parsed = record ? pdfSpanAnchor.safeParse(record.anchor) : undefined;
-    return parsed?.success ? { anchor: parsed.data, quote: row.quote_snapshot, label: row.label } : null;
+    return parsed?.success ? { kind: 'span', anchor: parsed.data, quote: row.quote_snapshot, label: row.label } : null;
+  }
+
+  messageImage(messageId: string): StoredImage | null {
+    const r = this.db.prepare('SELECT mime, width, height, bytes, sha256 FROM message_images WHERE message_id = ? AND ordinal = 0').get(parse(idSchema, messageId)) as
+      { mime: 'image/jpeg'; width: number; height: number; bytes: Buffer; sha256: string } | undefined;
+    return r ?? null;
+  }
+
+  /** The image of a message of a session the list shows (the same rule as the thread: not deleted, its item not in the trash). */
+  visibleMessageImage(messageId: string): StoredImage | null {
+    const id = parse(idSchema, messageId);
+    const visible = this.db.prepare(`SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.id = ? AND ${VISIBLE}`).get(id);
+    return visible ? this.messageImage(id) : null;
+  }
+
+  /** The cues read_transcript returned in this answer's turn (ok, limited, duplicate), each once, by start (spec 7.8). */
+  returnedCues(tutorMessageId: string): CueSpan[] {
+    // Nothing bounds how often a turn reads the same window again, so the reads' ranges are joined first: each cue is fetched once,
+    // and the result is at most the tracks' cues, however many reads listed them.
+    const ranges = this.db.prepare(`SELECT DISTINCT track_sha256 AS sha, cue_from AS cueFrom, cue_to AS cueTo FROM tool_reads
+                                    WHERE message_id = ? AND tool = 'read_transcript' AND outcome IN ('ok', 'limited', 'duplicate') AND track_sha256 IS NOT NULL
+                                    ORDER BY sha, cueFrom, cueTo`).all(parse(idSchema, tutorMessageId)) as Array<{ sha: string; cueFrom: number; cueTo: number }>;
+    const joined: typeof ranges = [];
+    for (const r of ranges) {
+      const last = joined.at(-1);
+      if (last !== undefined && last.sha === r.sha && r.cueFrom <= last.cueTo + 1) last.cueTo = Math.max(last.cueTo, r.cueTo);
+      else joined.push({ ...r });
+    }
+    const cues = this.db.prepare('SELECT start_ms, end_ms FROM cue_texts WHERE sha256 = ? AND cue_index BETWEEN ? AND ?');
+    return joined
+      .flatMap((r) => (cues.all(r.sha, r.cueFrom, r.cueTo) as Array<{ start_ms: number; end_ms: number }>).map((c) => ({ startMs: c.start_ms, endMs: c.end_ms })))
+      .sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs);
   }
 
   /** The partial answer, while it comes. The session's time is left alone: it moves at a turn's start and end only. */
@@ -220,11 +326,24 @@ export class ConversationsRepository {
       const row = this.db.prepare(`SELECT conversation_id, status FROM messages WHERE id = ? AND role = 'tutor'`).get(id) as { conversation_id: string; status: MessageStatus } | undefined;
       if (!row) throw new LearnError('NOT_FOUND', '답을 찾을 수 없습니다.');
       if (row.status !== 'streaming') throw new LearnError('VALIDATION_FAILED', '이미 끝난 답입니다.');
-      const insert = this.db.prepare(`INSERT INTO message_sources (message_id, role, ordinal, anchor_id, page_index, label) VALUES (?, 'cited', ?, ?, ?, ?)`);
-      const chips = f.verified.map((page, ordinal): SourceChip => {
-        const anchor = pageAnchorIn(this.db, f.revisionId, page.pageIndex);
-        insert.run(id, ordinal, anchor.id, page.pageIndex, page.label);
-        return { pageIndex: page.pageIndex, label: page.label, anchorId: anchor.id, revisionId: f.revisionId, quote: null };
+      if (f.verified.length > 0) {
+        const item = this.db.prepare('SELECT i.id, i.type FROM conversations c JOIN items i ON i.id = c.item_id WHERE c.id = ?').get(row.conversation_id) as { id: string; type: string };
+        if (this.db.prepare(OWN_REVISION).pluck().get(item.id, f.revisionId) !== 1) throw new LearnError('VALIDATION_FAILED', '이 자료의 판본이 아닙니다.');
+        const kinds = f.verified.some((c) => c.kind === 'time') ? (f.verified.some((c) => c.kind === 'page') ? 'both' : 'time') : 'page';
+        if (kinds === 'both' || (kinds === 'time') !== (item.type === 'video' || item.type === 'audio') || (kinds === 'time' && f.anchorKind !== item.type)) {
+          throw new LearnError('VALIDATION_FAILED', '이 자료에 맞지 않는 출처입니다.');
+        }
+      }
+      const insert = this.db.prepare(`INSERT INTO message_sources (message_id, role, ordinal, anchor_id, page_index, at_ms, label) VALUES (?, 'cited', ?, ?, ?, ?, ?)`);
+      const chips = f.verified.map((cite, ordinal): SourceChip => {
+        if (cite.kind === 'page') {
+          const anchor = pageAnchorIn(this.db, f.revisionId, cite.pageIndex);
+          insert.run(id, ordinal, anchor.id, cite.pageIndex, null, cite.label);
+          return { pageIndex: cite.pageIndex, atMs: null, startMs: null, frame: false, label: cite.label, anchorId: anchor.id, revisionId: f.revisionId, quote: null };
+        }
+        const anchor = timeAnchorIn(this.db, f.anchorKind!, f.revisionId, cite.startMs, cite.endMs);
+        insert.run(id, ordinal, anchor.id, null, cite.atMs, cite.label);
+        return { pageIndex: null, atMs: cite.atMs, startMs: cite.startMs, frame: false, label: cite.label, anchorId: anchor.id, revisionId: f.revisionId, quote: null };
       });
       this.db.prepare(`UPDATE messages SET status = ?, text = ?, stop_reason = ?, error_code = ?, completed_at = ?, agent_version = ?, model = ?, input_tokens = ?, output_tokens = ? WHERE id = ?`)
         .run(f.status, f.text, f.stopReason, f.errorCode, at, f.agentVersion ?? null, f.model ?? null, f.inputTokens ?? null, f.outputTokens ?? null, id);
@@ -247,7 +366,11 @@ export class ConversationsRepository {
       this.sweepAnchors(spans);
       const left = this.db.prepare(`SELECT COUNT(*) FROM messages WHERE conversation_id = ? AND role = 'user'`).pluck().get(user.conversation_id) as number;
       if (left > 0) return { conversationDeleted: false };
+      // The opening anchor of a session made now is the question's own: a time anchor no one else points at would stay for good.
+      const opened = this.db.prepare(`SELECT c.anchor_id FROM conversation_context c JOIN anchors a ON a.id = c.anchor_id WHERE c.conversation_id = ? AND a.precision = 'span'`)
+        .pluck().all(user.conversation_id) as string[];
       this.db.prepare('DELETE FROM conversations WHERE id = ?').run(user.conversation_id);
+      this.sweepAnchors(opened);
       return { conversationDeleted: true };
     })();
   }
@@ -266,28 +389,29 @@ export class ConversationsRepository {
       const row = this.db.prepare(`SELECT conversation_id, seq FROM messages WHERE id = ? AND role = 'tutor'`).get(id) as { conversation_id: string; seq: number } | undefined;
       if (!row) throw new LearnError('NOT_FOUND', '답을 찾을 수 없습니다.');
       const seq = this.db.prepare('SELECT COALESCE(MAX(seq), -1) + 1 FROM tool_reads WHERE message_id = ?').pluck().get(id) as number;
-      this.db.prepare(`INSERT INTO tool_reads (message_id, seq, tool, outcome, revision_id, page_from, page_to, duplicate_pages, chars, error_code, ms, created_at)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(id, seq, r.tool, r.outcome, r.revisionId, r.pageFrom, r.pageTo, r.duplicatePages, r.chars, r.errorCode, r.ms, at);
-      const withSelection = this.db.prepare(`SELECT EXISTS (SELECT 1 FROM messages u JOIN message_sources s ON s.message_id = u.id AND s.role = 'attached'
+      this.db.prepare(`INSERT INTO tool_reads (message_id, seq, tool, outcome, revision_id, page_from, page_to, ms_from, ms_to, cue_from, cue_to, track_sha256, duplicate_pages, chars, error_code, ms, created_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(id, seq, r.tool, r.outcome, r.revisionId, r.pageFrom, r.pageTo, r.msFrom, r.msTo, r.cueFrom, r.cueTo, r.trackSha256, r.duplicatePages, r.chars, r.errorCode, r.ms, at);
+      const withSelection = this.db.prepare(`SELECT EXISTS (SELECT 1 FROM messages u JOIN message_sources s ON s.message_id = u.id AND s.role = 'attached' AND s.at_ms IS NULL
                                                            WHERE u.conversation_id = ? AND u.seq = ? AND u.role = 'user')`).pluck().get(row.conversation_id, row.seq - 1) === 1;
-      return toToolChip({ tool: r.tool, outcome: r.outcome, page_from: r.pageFrom, page_to: r.pageTo }, withSelection);
+      return toToolChip({ tool: r.tool, outcome: r.outcome, page_from: r.pageFrom, page_to: r.pageTo, ms_from: r.msFrom, ms_to: r.msTo, error_code: r.errorCode }, withSelection);
     })();
   }
 
   toolReads(tutorMessageId: string): Array<ToolReadInput & { seq: number }> {
-    return (this.db.prepare(`SELECT message_id, seq, tool, outcome, revision_id, page_from, page_to, duplicate_pages, chars, error_code, ms FROM tool_reads WHERE message_id = ? ORDER BY seq`)
+    return (this.db.prepare(`SELECT message_id, seq, tool, outcome, revision_id, page_from, page_to, ms_from, ms_to, cue_from, cue_to, track_sha256, duplicate_pages, chars, error_code, ms FROM tool_reads WHERE message_id = ? ORDER BY seq`)
       .all(parse(idSchema, tutorMessageId)) as ToolRow[]).map((r) => ({
       seq: r.seq, tool: r.tool, outcome: r.outcome, revisionId: r.revision_id, pageFrom: r.page_from, pageTo: r.page_to,
-      duplicatePages: r.duplicate_pages, chars: r.chars, errorCode: r.error_code, ms: r.ms,
+      msFrom: r.ms_from, msTo: r.ms_to, cueFrom: r.cue_from, cueTo: r.cue_to, trackSha256: r.track_sha256, duplicatePages: r.duplicate_pages, chars: r.chars, errorCode: r.error_code, ms: r.ms,
     }));
   }
 
-  replayTurns(conversationId: string, beforeSeq: number): Array<{ question: string; answer: string }> {
-    return this.db.prepare(`SELECT u.text AS question, t.text AS answer FROM messages u
+  replayTurns(conversationId: string, beforeSeq: number): Array<{ question: string; answer: string; frameLabel: string | null }> {
+    return this.db.prepare(`SELECT u.text AS question, t.text AS answer, f.label AS frameLabel FROM messages u
                             JOIN messages t ON t.conversation_id = u.conversation_id AND t.seq = u.seq + 1 AND t.role = 'tutor' AND t.status IN ('complete', 'stopped')
+                            LEFT JOIN message_sources f ON f.message_id = u.id AND f.role = 'attached' AND f.at_ms IS NOT NULL
                             WHERE u.conversation_id = ? AND u.role = 'user' AND t.seq < ? ORDER BY u.seq`)
-      .all(parse(idSchema, conversationId), parse(z.number().int(), beforeSeq)) as Array<{ question: string; answer: string }>;
+      .all(parse(idSchema, conversationId), parse(z.number().int(), beforeSeq)) as Array<{ question: string; answer: string; frameLabel: string | null }>;
   }
 
   conversation(conversationId: string): { id: string; itemId: string; agent: AgentId; agentSessionId: string | null; deleted: boolean; itemTrashed: boolean } | undefined {
@@ -307,9 +431,9 @@ export class ConversationsRepository {
   }
 
   recent(items = 5, perItem = 3): RecentSessions {
-    const itemRows = this.db.prepare(`SELECT i.id, i.title FROM items i JOIN
+    const itemRows = this.db.prepare(`SELECT i.id, i.title, i.type FROM items i JOIN
         (SELECT c.item_id, MAX(c.updated_at) AS last FROM conversations c WHERE ${VISIBLE} GROUP BY c.item_id) l ON l.item_id = i.id
-      ORDER BY l.last DESC, i.rowid DESC LIMIT ?`).all(items) as Array<{ id: string; title: string }>;
+      ORDER BY l.last DESC, i.rowid DESC LIMIT ?`).all(items) as Array<{ id: string; title: string; type: ItemType }>;
     const sessions = this.db.prepare(`${SUMMARY} WHERE c.item_id = ? AND c.deleted_at IS NULL ORDER BY c.updated_at DESC, c.rowid DESC LIMIT ?`);
     return { groups: itemRows.map((item) => ({ item, sessions: (sessions.all(item.id, perItem) as SummaryRow[]).map(toSummary) })) };
   }
@@ -321,7 +445,7 @@ export class ConversationsRepository {
     const item = this.db.prepare('SELECT id, title FROM items WHERE id = ?').get(summary.item_id) as { id: string; title: string };
     const rows = this.db.prepare(`SELECT id, conversation_id, seq, role, kind, text, status, stop_reason, error_code, agent, sent_json, created_at FROM messages WHERE conversation_id = ? ORDER BY seq`).all(id) as MessageRow[];
     const sources = new Map<string, SourceRow[]>();
-    for (const s of this.db.prepare(`SELECT s.message_id, s.role, s.page_index, s.label, s.quote_snapshot, s.anchor_id, a.revision_id
+    for (const s of this.db.prepare(`SELECT s.message_id, s.role, s.page_index, s.at_ms, json_extract(a.locator_json, '$.startMs') AS start_ms, s.label, s.quote_snapshot, s.anchor_id, a.revision_id
                                      FROM message_sources s JOIN messages m ON m.id = s.message_id LEFT JOIN anchors a ON a.id = s.anchor_id
                                      WHERE m.conversation_id = ? ORDER BY s.message_id, s.role, s.ordinal`).all(id) as SourceRow[]) {
       const list = sources.get(s.message_id);
@@ -329,14 +453,14 @@ export class ConversationsRepository {
       else sources.set(s.message_id, [s]);
     }
     const tools = new Map<string, ToolRow[]>();
-    for (const t of this.db.prepare(`SELECT t.message_id, t.seq, t.tool, t.outcome, t.revision_id, t.page_from, t.page_to, t.duplicate_pages, t.chars, t.error_code, t.ms
+    for (const t of this.db.prepare(`SELECT t.message_id, t.seq, t.tool, t.outcome, t.revision_id, t.page_from, t.page_to, t.ms_from, t.ms_to, t.duplicate_pages, t.chars, t.error_code, t.ms
                                      FROM tool_reads t JOIN messages m ON m.id = t.message_id WHERE m.conversation_id = ? ORDER BY t.message_id, t.seq`).all(id) as ToolRow[]) {
       const list = tools.get(t.message_id);
       if (list) list.push(t);
       else tools.set(t.message_id, [t]);
     }
-    const chip = (s: SourceRow): SourceChip => ({ pageIndex: s.page_index, label: s.label, anchorId: s.anchor_id, revisionId: s.revision_id, quote: s.quote_snapshot });
-    const attachedBySeq = new Map(rows.map((m) => [m.seq, (sources.get(m.id) ?? []).some((s) => s.role === 'attached')] as const));
+    const chip = (s: SourceRow): SourceChip => ({ pageIndex: s.page_index, atMs: s.at_ms, startMs: s.role === 'cited' ? s.start_ms : null, frame: s.role === 'attached' && s.at_ms !== null, label: s.label, anchorId: s.anchor_id, revisionId: s.revision_id, quote: s.quote_snapshot });
+    const attachedBySeq = new Map(rows.map((m) => [m.seq, (sources.get(m.id) ?? []).some((s) => s.role === 'attached' && s.at_ms === null)] as const));
     const messages = rows.map((m): MessageView => {
       const own = sources.get(m.id) ?? [];
       const attached = own.find((s) => s.role === 'attached');

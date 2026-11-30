@@ -76,6 +76,7 @@ export const inspector = {
     /** A date that is a year only reads as one (spec §5.3 "연도만 있으면 연도"). */
     year: '연도',
     publisher: '출판사',
+    duration: '길이',
     language: '언어',
     url: 'URL',
     abstract: '초록',

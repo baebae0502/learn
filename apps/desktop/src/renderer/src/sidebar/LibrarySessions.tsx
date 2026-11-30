@@ -12,7 +12,7 @@ export const useRecentSessions = () => useQuery({ queryKey: keys.sessionsRecent,
 
 /** The section's groups: one an item, its line a label, its sessions under it. */
 export const recentGroups = (recent: RecentSessions | undefined): SessionGroupView[] =>
-  (recent?.groups ?? []).filter((g) => g.sessions.length > 0).map((g) => ({ key: g.item.id, label: g.item.title, item: true, sessions: g.sessions }));
+  (recent?.groups ?? []).filter((g) => g.sessions.length > 0).map((g) => ({ key: g.item.id, label: g.item.title, item: true as const, type: g.item.type, sessions: g.sessions }));
 
 /**
  * The library sidebar's 세션 section (T1a spec 8.9; the approved mockup's place, under the collections): the five items talked about

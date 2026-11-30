@@ -28,3 +28,9 @@ export function composerKey(
 export function afterBusy(status: MessageStatus | null): 'wait' | 'send-now' {
   return status === 'streaming' ? 'wait' : 'send-now';
 }
+
+/** Why 지금 화면 붙이기 is off: the video still opens, or an answer comes, a question is on its way or waits for another session's answer. */
+export function frameOffReason(s: { opening: boolean; streaming: boolean; onTheWay: boolean; held: boolean }): 'opening' | 'receiving' | null {
+  if (s.opening) return 'opening';
+  return s.streaming || s.onTheWay || s.held ? 'receiving' : null;
+}

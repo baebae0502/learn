@@ -1,8 +1,9 @@
 import { memo, useMemo, type ReactNode } from 'react';
+import type { Cite } from '@learn/domain';
 import { parseAnswer, splitStable, streamingText, type AnswerBlock, type Inline } from './markdown';
 
-/** How a cite token is drawn: the chip for that 0-based page; `ordinal` counts the answer's cites from 0, in reading order. */
-export type DrawCite = (pageIndex: number, ordinal: number) => ReactNode;
+/** How a cite token is drawn: the chip for that page (0-based) or time; `ordinal` counts the answer's cites from 0, in reading order. */
+export type DrawCite = (cite: Cite, ordinal: number) => ReactNode;
 
 type CiteNode = Extract<Inline, { kind: 'cite' }>;
 /** The cites of some blocks with their ordinals in the whole answer. */
@@ -85,7 +86,7 @@ function withTails(inline: readonly Inline[]): Piece[] {
 }
 
 function Inlines({ inline, draw, caret }: { inline: readonly Inline[]; draw: Draw; caret?: ReactNode }) {
-  const chip = (c: CiteNode) => draw.cite(c.pageIndex, draw.ordinals.get(c) ?? 0);
+  const chip = (c: CiteNode) => draw.cite(c.cite, draw.ordinals.get(c) ?? 0);
   return (
     <>
       {withTails(inline).map((p, k) => {
@@ -185,7 +186,7 @@ const StableBlocks = memo(function StableBlocks({ blocks, ordinals, cite }: { bl
 /**
  * The answer's text: its small Markdown as React elements only — nothing the model wrote becomes markup, a link or a picture.
  * While it streams, the finished blocks are memoised and only the last one is drawn again on each append, with the caret at its end.
- * `cite` draws a page's chip (CitationChip) by its page and its ordinal in the answer; keep it the same function while the chips'
+ * `cite` draws a chip (CitationChip) by its page or time and its ordinal in the answer; keep it the same function while the chips'
  * states are the same. `end`: what follows the last line of an answer that ended (the "…" of one that was cut off).
  */
 export function AnswerText({ text, streaming, cite, end }: { text: string; streaming: boolean; cite: DrawCite; end?: ReactNode }) {

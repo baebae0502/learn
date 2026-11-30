@@ -1,5 +1,20 @@
 import { findWordOf, type Cue } from '@learn/domain';
+import type { PendingJump } from '../pdf/readerStore';
 import { findInCues, hitAtOrAfter, type CueHit } from './transcriptSearch';
+
+/** The jump a tutor answer's time chip asks for: the sentence's start in the revision the answer cited (through openAt, as a 본문 일치 row goes). */
+export function chipJump(startMs: number, revisionId: string | null): Extract<PendingJump, { kind: 'time' }> {
+  return { kind: 'time', startMs, query: '', track: null, from: { revisionId } };
+}
+
+/**
+ * What a reader does with a chip's jump: wait until it is placed with a player that answers, drop it when it is another revision's
+ * (the chip said that revision is gone), else go.
+ */
+export function chipStep(from: { revisionId: string | null }, itemRevisionId: string | null, ready: boolean): 'wait' | 'drop' | 'go' {
+  if (from.revisionId !== itemRevisionId) return 'drop';
+  return ready ? 'go' : 'wait';
+}
 
 /** The track a time row asks for if the video still has it; otherwise (no track named, or it was removed since) the one shown now. */
 export function jumpTrack(asked: string | null, listed: ReadonlyArray<{ assetId: string }>, current: string | null): string | null {

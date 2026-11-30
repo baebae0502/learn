@@ -163,7 +163,7 @@ describe('command registry', () => {
       'file.restore', 'item.editInfo', 'item.exportCopy', 'item.open', 'item.openExternally', 'item.openInBackground', 'item.relink', 'item.restore', 'item.showInFolder', 'item.trash', 'library.find', 'library.findEverywhere', 'library.sortBy', 'nav.back', 'nav.historyBack', 'nav.historyForward',
       'reader.findNext', 'reader.findPrevious', 'reader.findSelection', 'reader.goToPage', 'reader.imageBackgroundChecker', 'reader.imageBackgroundDark', 'reader.imageBackgroundLight', 'reader.pageColorAuto', 'reader.pageColorDark', 'reader.pageColorOriginal', 'reader.pageColorSepia', 'reader.rotateCcw', 'reader.rotateCw', 'reader.scrollHorizontal', 'reader.scrollPage', 'reader.scrollVertical', 'reader.showOutline', 'reader.showSessions', 'reader.showThumbnails', 'reader.spreadEven', 'reader.spreadNone', 'reader.spreadOdd', 'reader.zoomAuto', 'reader.zoomPageFit', 'reader.zoomPageWidth',
       'session.rename', 'tab.close', 'tab.closeOthers', 'tab.goTo2', 'tab.goTo3', 'tab.goTo4', 'tab.goTo5', 'tab.goTo6', 'tab.goTo7', 'tab.goTo8', 'tab.last', 'tab.moveLeft', 'tab.moveRight', 'tab.next', 'tab.previous', 'tab.reopenClosed', 'tab.revealInLibrary',
-      'tag.clearColor', 'tag.color1', 'tag.color2', 'tag.color3', 'tag.color4', 'tag.color5', 'tag.color6', 'tag.color7', 'tag.color8', 'tag.delete', 'tag.rename', 'tag.setColor', 'tags.clearFilter', 'translation.translateSelection', 'trash.empty', 'tutor.chooseAgent', 'tutor.newSession', 'tutor.stop',
+      'tag.clearColor', 'tag.color1', 'tag.color2', 'tag.color3', 'tag.color4', 'tag.color5', 'tag.color6', 'tag.color7', 'tag.color8', 'tag.delete', 'tag.rename', 'tag.setColor', 'tags.clearFilter', 'translation.translateSelection', 'trash.empty', 'tutor.attachFrame', 'tutor.chooseAgent', 'tutor.newSession', 'tutor.stop',
       'video.addSubtitles', 'video.back10', 'video.back5', 'video.exitFullScreen', 'video.faster', 'video.forward10', 'video.forward5', 'video.frameBack', 'video.frameForward', 'video.playPause', 'video.slower', 'video.toggleCaptions', 'video.toggleFullScreen', 'video.toggleMute',
       'view.inspectorInfo', 'view.inspectorTutor', 'view.nextPane', 'view.previousPane', 'view.textBigger', 'view.textReset', 'view.textSmaller', 'view.toggleInspector', 'view.toggleSidebar',
     ]);
@@ -1059,6 +1059,15 @@ describe('video commands (M8a spec 6.3, 10)', () => {
     }
     expect(isCommandAvailable('video.slower', PLAYING)).toBe(true);
   });
+  it('an audio reader has no frame step and no full screen, and keeps the rest (K14)', () => {
+    const AUDIO: CommandContextState = { ...OPEN, audioOpen: true, videoCaptions: true };
+    const FOUR = ['video.frameBack', 'video.frameForward', 'video.toggleFullScreen', 'video.exitFullScreen'] as const;
+    // Positive control: a video reader still has the four.
+    for (const id of ['video.frameBack', 'video.frameForward', 'video.toggleFullScreen'] as const) expect(isCommandAvailable(id, { ...OPEN, videoCaptions: true }), id).toBe(true);
+    expect(isCommandAvailable('video.exitFullScreen', { ...OPEN, videoStage: true })).toBe(true);
+    for (const id of FOUR) expect(isCommandAvailable(id, { ...AUDIO, videoStage: true }), id).toBe(false);
+    for (const id of ['video.playPause', 'video.toggleCaptions', 'video.back10', 'video.toggleMute'] as const) expect(isCommandAvailable(id, AUDIO), id).toBe(true);
+  });
   it('names a toggle by what it does now', () => {
     const play = commandById('video.playPause');
     const mute = commandById('video.toggleMute');
@@ -1128,5 +1137,88 @@ describe('the subtitle commands (M8a spec 6.5, 10)', () => {
     expect(sameCommandContext({ ...WITH_TRACK, videoCaptionsOn: true }, { ...WITH_TRACK, videoCaptionsOn: true })).toBe(true);
     expect(sameCommandContext({ ...WITH_TRACK, videoCaptionsOn: true }, { ...WITH_TRACK, videoCaptionsOn: false })).toBe(false);
     expect(sameCommandContext(WITH_TRACK, OPEN)).toBe(false);
+  });
+});
+
+describe('the tutor beside a time reader (M8b spec 6.1, 12)', () => {
+  const VIDEO: CommandContextState = { ...VIEWER, videoOpen: true };
+  const AUDIO: CommandContextState = { ...VIDEO, audioOpen: true };
+  const TUTOR_IDS = ['view.toggleInspector', 'view.inspectorInfo', 'view.inspectorTutor', 'reader.showOutline', 'reader.showSessions'] as const;
+
+  it('the panel, its two modes and the sessions list are on for a video and an audio, as for a PDF, and off for a picture and an unopened reader', () => {
+    for (const id of TUTOR_IDS) {
+      expect(isCommandAvailable(id, { ...VIEWER, pdfOpen: true }), `${id} pdf`).toBe(true);
+      expect(isCommandAvailable(id, VIDEO), `${id} video`).toBe(true);
+      expect(isCommandAvailable(id, AUDIO), `${id} audio`).toBe(true);
+      expect(isCommandAvailable(id, { ...VIDEO, blocked: true }), `${id} blocked`).toBe(false);
+      expect(isCommandAvailable(id, { ...VIEWER, imageOpen: true }), `${id} image`).toBe(false);
+      expect(isCommandAvailable(id, VIEWER), `${id} nothing open`).toBe(false);
+      expect(isCommandAvailable(id, { ...LIB, videoOpen: true }), `${id} library`).toBe(false);
+    }
+  });
+  it('the agent chooser needs the consent too; the item pencil needs one target', () => {
+    expect(isCommandAvailable('tutor.chooseAgent', { ...VIDEO, tutorConsented: true })).toBe(true);
+    expect(isCommandAvailable('tutor.chooseAgent', VIDEO)).toBe(false);
+    expect(isCommandAvailable('tutor.chooseAgent', { ...VIEWER, imageOpen: true, tutorConsented: true })).toBe(false);
+    expect(isCommandAvailable('item.editInfo', VIDEO, [{ kind: 'item', storageMode: 'managed', availability: 'available' }])).toBe(true);
+    expect(isCommandAvailable('item.editInfo', { ...VIEWER, imageOpen: true }, [{ kind: 'item', storageMode: 'managed', availability: 'available' }])).toBe(false);
+  });
+  it('지금 화면 붙이기 (⇧⌘A, 편집 묶음 2) is on for a video that plays with the consent given, and off for an audio, the stage, an answer coming, no consent, a PDF and a blocked window', () => {
+    const ready: CommandContextState = { ...VIDEO, tutorConsented: true };
+    expect(commandById('tutor.attachFrame')).toMatchObject({ label: '지금\u00a0화면 붙이기', accelerator: 'Shift+CmdOrCtrl+A', menu: { menu: 'edit', group: 2, order: 1 }, contexts: ['viewer'] });
+    expect(isCommandAvailable('tutor.attachFrame', ready)).toBe(true);
+    expect(isCommandAvailable('tutor.attachFrame', { ...ready, audioOpen: true })).toBe(false);
+    expect(isCommandAvailable('tutor.attachFrame', { ...ready, videoStage: true })).toBe(false);
+    expect(isCommandAvailable('tutor.attachFrame', { ...ready, tutorStreaming: true })).toBe(false);
+    expect(isCommandAvailable('tutor.attachFrame', VIDEO)).toBe(false);
+    expect(isCommandAvailable('tutor.attachFrame', { ...VIEWER, pdfOpen: true, tutorConsented: true })).toBe(false);
+    expect(isCommandAvailable('tutor.attachFrame', { ...ready, blocked: true })).toBe(false);
+    expect(isCommandAvailable('tutor.attachFrame', { ...LIB, videoOpen: true, tutorConsented: true })).toBe(false);
+    expect(COMMANDS.filter((c) => c.accelerator === 'Shift+CmdOrCtrl+A').map((c) => c.id)).toEqual(['tutor.attachFrame']);
+    // After ⌘F's group in the edit menu, never in the same group.
+    expect(availableMenuCommands(ready).filter((id) => commandById(id).menu?.menu === 'edit').slice(-1)).toEqual(['tutor.attachFrame']);
+  });
+  it('the thumbnails stay the PDF’s alone', () => {
+    expect(isCommandAvailable('reader.showThumbnails', VIDEO)).toBe(false);
+    expect(isCommandAvailable('reader.showThumbnails', { ...VIEWER, pdfOpen: true })).toBe(true);
+  });
+  it('⌥⌘3 is named 대본 보기 where a time reader is open and 목차 보기 elsewhere', () => {
+    const outline = commandById('reader.showOutline');
+    expect(outline.stateLabels).toEqual({ reader: { time: '대본 보기' } });
+    for (const platform of ['darwin', 'linux']) {
+      expect(commandLabel(outline, platform, { view: 'viewer', videoOpen: true }), platform).toBe('대본 보기');
+      expect(commandLabel(outline, platform, { view: 'viewer' }), platform).toBe('목차 보기');
+      expect(commandLabel(outline, platform, { view: 'viewer', imageOpen: true }), platform).toBe('목차 보기');
+      expect(paletteLabel(outline, platform, { view: 'viewer', videoOpen: true }), platform).toBe('대본 보기');
+    }
+  });
+  it('⌃⌘1 / ⌃⌘2 are off on the video stage, which hides the panel, and back once it ends; the toggle and the lists keep their rules', () => {
+    for (const id of ['view.inspectorInfo', 'view.inspectorTutor'] as const) {
+      expect(isCommandAvailable(id, { ...VIDEO, videoStage: false }), `${id} off the stage`).toBe(true);
+      expect(isCommandAvailable(id, { ...VIDEO, videoStage: true }), `${id} on the stage`).toBe(false);
+      expect(isCommandAvailable(id, { ...VIEWER, pdfOpen: true }), `${id} pdf`).toBe(true);
+    }
+  });
+  it('every panel and sidebar command is off on the video stage, which hides both, and on again after it (⌃⌘S, ⌥⌘I, ⌃⌘1, ⌃⌘2, ⌥⌘3, ⌥⌘5)', () => {
+    const PANE_IDS = ['view.toggleSidebar', 'view.toggleInspector', 'view.inspectorInfo', 'view.inspectorTutor', 'reader.showOutline', 'reader.showSessions'] as const;
+    for (const id of PANE_IDS) {
+      expect(isCommandAvailable(id, { ...VIDEO, videoStage: false }), `${id} off the stage`).toBe(true);
+      expect(isCommandAvailable(id, { ...VIDEO, videoStage: true }), `${id} on the stage`).toBe(false);
+      expect(isCommandAvailable(id, { ...VIEWER, pdfOpen: true }), `${id} pdf`).toBe(true);
+    }
+    // The library has no stage: its sidebar toggle never reads it.
+    expect(isCommandAvailable('view.toggleSidebar', LIB)).toBe(true);
+  });
+  it('the palette\'s keyless panel and sidebar commands are off on the stage too (에이전트 고르기…, 새 세션, 세션 이름 바꾸기): each would show or choose in what the stage hides', () => {
+    const TALKED: CommandContextState = { ...VIDEO, tutorConsented: true, tutorHasMessages: true, inspectorMode: 'tutor' };
+    for (const id of ['tutor.chooseAgent', 'tutor.newSession', 'session.rename'] as const) {
+      expect(isCommandAvailable(id, { ...TALKED, videoStage: false }), `${id} off the stage`).toBe(true);
+      expect(isCommandAvailable(id, { ...TALKED, videoStage: true }), `${id} on the stage`).toBe(false);
+      expect(isCommandAvailable(id, { ...VIEWER, pdfOpen: true, tutorConsented: true, tutorHasMessages: true, inspectorMode: 'tutor' }), `${id} pdf`).toBe(true);
+    }
+    // A session row's rename: on the stage no row is drawn to name; the library's section has no stage and keeps it.
+    expect(isCommandAvailable('session.rename', { ...VIDEO, videoStage: true, sessionFocused: true }, [SESSION_TARGET])).toBe(false);
+    expect(isCommandAvailable('session.rename', { ...VIDEO, sessionFocused: true }, [SESSION_TARGET])).toBe(true);
+    expect(isCommandAvailable('session.rename', { ...LIB, libraryCount: 3, sessionFocused: true, videoStage: true }, [SESSION_TARGET])).toBe(true);
   });
 });

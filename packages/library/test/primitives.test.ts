@@ -6,6 +6,7 @@ import { LearnError, newId, nowIso } from '@learn/domain';
 import type { AssetRow } from '@learn/db';
 import { ensureLayout, libraryLayout, managedRelativePath, resolveAssetPath, sha256File, sniffFile } from '../src/index';
 import { cleanupTemp, tempDir, writeMp4, writePdf } from './helpers';
+import { box, ftyp } from './iso-bmff';
 
 afterEach(cleanupTemp);
 
@@ -74,15 +75,8 @@ describe('sha256File', () => {
 
 /** An ISO BMFF file whose `ftyp` box carries these brands (four characters each), then an empty `mdat` box. */
 function writeFtyp(dir: string, name: string, major: string, compatible: readonly string[]): string {
-  for (const b of [major, ...compatible]) expect(b, `brand "${b}"`).toHaveLength(4);
-  const box = Buffer.alloc(16 + 4 * compatible.length);
-  box.writeUInt32BE(box.length, 0);
-  box.write('ftyp', 4, 'latin1');
-  box.write(major, 8, 'latin1');
-  box.writeUInt32BE(0x200, 12); // minor version
-  compatible.forEach((b, i) => box.write(b, 16 + 4 * i, 'latin1'));
   const p = path.join(dir, name);
-  fs.writeFileSync(p, Buffer.concat([box, Buffer.from([0, 0, 0, 8]), Buffer.from('mdat', 'latin1')]));
+  fs.writeFileSync(p, Buffer.concat([ftyp(major, compatible), box('mdat')]));
   return p;
 }
 
@@ -91,10 +85,7 @@ describe('sniffFile: an ISO BMFF file is a video only by its brands (spec 10: HE
     ['an iPhone photo (HEIC)', 'IMG_0001.heic', 'heic', ['mif1', 'heic']],
     ['a HEIF image, mif1 first', 'photo.heif', 'mif1', ['heic', 'miaf']],
     ['a HEIF burst', 'burst.heics', 'msf1', ['msf1', 'hevc']],
-    ['iTunes audio that also lists mp42 and isom (m4a)', 'song.m4a', 'M4A ', ['M4A ', 'mp42', 'isom']],
-    ['an audiobook (m4b)', 'book.m4b', 'M4B ', ['M4B ', 'mp42', 'isom']],
     ['protected music (m4p)', 'song.m4p', 'M4P ', ['M4P ', 'mp42', 'isom']],
-    ['Flash audio (f4a)', 'clip.f4a', 'F4A ', ['F4A ', 'mp42']],
     ['a file named .mp4 whose brands are all unknown', 'odd.mp4', 'abcd', ['efgh']],
   ] as const)('%s is not importable', async (_, name, major, compatible) => {
     expect(await sniffFile(writeFtyp(tempDir(), name, major, compatible))).toBeNull();
@@ -111,6 +102,14 @@ describe('sniffFile: an ISO BMFF file is a video only by its brands (spec 10: HE
     ['HEVC in an MP4: a video, not a still image', 'hevc.mp4', 'isom', ['isom', 'iso2', 'mp41'], 'video/mp4'],
   ] as const)('%s is a video', async (_, name, major, compatible, mime) => {
     expect(await sniffFile(writeFtyp(tempDir(), name, major, compatible))).toEqual({ type: 'video', mime });
+  });
+
+  it.each([
+    ['iTunes audio that also lists mp42 and isom (m4a)', 'song.m4a', 'M4A ', ['M4A ', 'mp42', 'isom']],
+    ['an audiobook (m4b)', 'book.m4b', 'M4B ', ['M4B ', 'mp42', 'isom']],
+    ['Flash audio (f4a)', 'clip.f4a', 'F4A ', ['F4A ', 'mp42']],
+  ] as const)('%s is audio', async (_, name, major, compatible) => {
+    expect(await sniffFile(writeFtyp(tempDir(), name, major, compatible))).toEqual({ type: 'audio', mime: 'audio/mp4' });
   });
 
   it.each([

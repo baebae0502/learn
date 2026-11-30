@@ -982,6 +982,34 @@ test('본문 일치 of a video: "문장 2개" and a row per sentence with its st
   }
 });
 
+test('본문 일치 of an audio (M8b): a word only its subtitle has finds the audio, the panel lists the sentence with its time, and a click opens the audio tab there, paused, the transcript search holding the word', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+  try {
+    const [audio] = await importPaths(page, [pdf('lecture-60s.mp3')]);
+    expect(audio!.type).toBe('audio');
+    const r = await page.evaluate((input) => window.learn.subtitles.attach(input), { itemId: audio!.id, paths: [KO] });
+    if (!r.ok) throw new Error(`subtitles.attach failed: ${r.code}`);
+    await chooseScope(page, '정보와 본문');
+    // The index is read a moment after the attach (accepted in M8a): the row is waited for, never the first paint.
+    await panelFor(app, page, '확산', audio!.title);
+    await expect(matches(page).getByTestId('matches-count')).toHaveText('문장 1개');
+    await expect(matchList(page).getByRole('option')).toHaveCount(1);
+    await expect(timeRow(page, '0:11')).toHaveAccessibleName(/^0:11, 확산은 에너지를 쓰지 않습니다/);
+    await expect.poll(() => timeRowTimes(page)).toEqual([11_000]);
+    await timeRow(page, '0:11').click();
+    await expect(readerTab(page, audio!.id)).toBeVisible();
+    await expect(page.getByTestId('audio-stage')).toBeVisible();
+    await expect(transcriptField(page)).toHaveValue('확산');
+    await expect.poll(async () => Math.abs((await videoAt(page))!.timeMs - 11_000)).toBeLessThanOrEqual(80);
+    const state = (await videoAt(page))!;
+    expect(state.paused).toBe(true);
+    expect(state.captionsOn).toBe(true);
+    await expect(page.locator('[data-testid="cue-row"][data-index="3"]')).toHaveAttribute('data-current', 'true');
+  } finally {
+    await app.close();
+  }
+});
+
 test('with two subtitles a row names its track ("0:23 · 한국어" and "0:23 · 영어": two rows, two sentences), and a click shows that track', async ({}, testInfo) => {
   const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
   try {

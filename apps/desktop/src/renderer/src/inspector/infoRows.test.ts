@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { formatDate } from '../format';
 import { hasInfo, infoRows, partialDate, showsInfoHint } from './infoRows';
 
-const times = { createdAt: '2026-10-20T11:40:00.000Z', updatedAt: '2026-10-21T00:30:00.000Z' };
+const times = { createdAt: '2026-10-20T11:40:00.000Z', updatedAt: '2026-10-21T00:30:00.000Z', type: 'pdf' as const };
 const now = new Date(2026, 9, 23, 12, 0);
 
 describe('정보 rows (spec §5.3)', () => {
@@ -42,5 +42,30 @@ describe('the empty-info hint (critique C-3)', () => {
     expect(showsInfoHint({ creators: [] }, false)).toBe(true);
     expect(showsInfoHint({ creators: [] }, true)).toBe(false);
     expect(showsInfoHint({ creators: [{ name: 'A' }] } as never, false)).toBe(false);
+  });
+});
+
+describe('길이 (M8b spec 3.5)', () => {
+  const meta = { creators: [{ name: '윤재하', role: 'lecturer' as const }], date: '2025', language: '한국어' };
+  const read = (ms: number) => ({ ms, settled: true });
+  it('is a read-only row after the date and before the language, for a video and an audio alike', () => {
+    for (const type of ['video', 'audio'] as const) {
+      const rows = infoRows(meta, { ...times, type }, now, read(3_130_000));
+      expect(rows.map((r) => r.field), type).toEqual(['creators', 'date', 'duration', 'language', 'createdAt', 'updatedAt']);
+      expect(rows.find((r) => r.field === 'duration'), type).toMatchObject({ label: '길이', value: '52:10', kind: 'length' });
+    }
+    expect(infoRows({ creators: [] }, { ...times, type: 'audio' }, now, read(3_723_000)).map((r) => [r.field, r.value]).slice(0, 1)).toEqual([['duration', '1:02:03']]);
+  });
+  it('holds its place with an empty value while the file is being read (nothing below moves)', () => {
+    for (const type of ['video', 'audio'] as const) {
+      expect(infoRows(meta, { ...times, type }, now, { ms: undefined, settled: false }).find((r) => r.field === 'duration'), type).toMatchObject({ value: '', kind: 'length' });
+    }
+  });
+  it('is gone once a read that failed or gave no length is over (one move, for a final failure)', () => {
+    for (const type of ['video', 'audio'] as const) expect(infoRows(meta, { ...times, type }, now, { ms: undefined, settled: true }).map((r) => r.field), type).not.toContain('duration');
+  });
+  it('is not there when nothing is read for it (a missing file, a several-item selection), or for a PDF or an image', () => {
+    expect(infoRows(meta, { ...times, type: 'audio' }, now).map((r) => r.field)).not.toContain('duration');
+    for (const type of ['pdf', 'image'] as const) expect(infoRows(meta, { ...times, type }, now, read(60_000)).map((r) => r.field), type).not.toContain('duration');
   });
 });

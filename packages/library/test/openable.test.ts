@@ -27,6 +27,14 @@ describe('a file the OS can open by name (final review I1)', () => {
     expect(openExtension('image/png', 'x.jpg')).toBe('png');
     expect(openExtension('image/jpeg', 'x')).toBe('jpg');
     expect(openExtension('image/avif', 'a.avif')).toBe('avif');
+    expect(openExtension('audio/mp4', 'talk.mp4')).toBe('mp4');
+    expect(openExtension('audio/mp4', 'x')).toBe('m4a');
+    expect(openExtension('audio/ogg', 'x')).toBe('ogg');
+    expect(openExtension('audio/ogg', 'x.opus')).toBe('opus');
+    expect(openExtension('audio/mpeg', 'a.MP3')).toBe('mp3');
+    expect(openExtension('audio/wav', 'x')).toBe('wav');
+    expect(openExtension('audio/flac', 'x')).toBe('flac');
+    expect(openExtension('audio/aac', 'x')).toBe('aac');
     expect(openExtension('text/plain', 'a.txt')).toBeNull();
     expect(extensionAgrees('/Users/me/a.pdf', 'application/pdf')).toBe(true);
     expect(extensionAgrees('/Users/me/a.command', 'application/pdf')).toBe(false);

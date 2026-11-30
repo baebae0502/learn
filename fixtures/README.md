@@ -18,9 +18,20 @@
 | `png-named.jpg` | `static/images/transparent.png`의 사본(확장자만 `.jpg`) | 확장자가 틀려도 머리로 가려냄 |
 | `broken.png` | 생성기가 쓰는 33바이트: PNG 서명 + IHDR(64×48, CRC 맞음)뿐, 그 뒤 몸은 0바이트 | 가져오기는 되지만 그릴 수 없는 이미지(리더의 끝 상태) |
 | `photo-4032.jpg` | ffmpeg `testsrc2=size=4032x3024` 한 프레임, `-q:v 3` | 큰 사진(창에 맞춤 < 100%, 이미지 탭 열기 시간) |
+| `frame-1280x720.jpg` | ffmpeg `testsrc2=size=1280x720:rate=1` 한 프레임, `-q:v 3` | 튜터 실제 시험의 정지 화면 그림 블록(`acp.live.test.ts`) |
 | `sample-h264-aac.mp4` | ffmpeg `testsrc2` + `sine`, 1280×720 30fps 10초, H.264 High/AAC, GOP 60, faststart | 재생·seek 정확도(AC05) |
 | `sample-mpeg4part2.mp4` | ffmpeg `testsrc2`, MPEG-4 Part 2 | Chromium 미지원 코덱 안내 |
 | `sample-hevc.mp4` | ffmpeg `libx265`(있을 때만) | 플랫폼 의존 코덱 기록용(판정 기준 아님) |
+| `lecture-60s.mp3` | ffmpeg `sine` 440 Hz 44.1 kHz 60초, `libmp3lame` 128k, ID3v2.3 | MP3 판별·가져오기, 자막 짝(`lecture-60s.ko.srt`) |
+| `lecture-60s.m4a` | ffmpeg `sine` 440 Hz 48 kHz 60초, AAC 64k, ipod 상자 | M4A 판별(`M4A ` 브랜드) |
+| `tone-5s.wav` | ffmpeg `sine` 440 Hz 48 kHz 5초, `pcm_s16le` | WAV 판별 |
+| `tone-5s-opus.ogg` | ffmpeg `sine` 5초, `libopus` 64k, Ogg | Ogg Opus 판별 |
+| `tone-5s-vorbis.ogg` | ffmpeg `sine` 5초, `libvorbis`, Ogg | Ogg Vorbis 판별 |
+| `tone-5s.flac` | ffmpeg `sine` 5초, FLAC | FLAC 판별 |
+| `tone-5s.aac` | ffmpeg `sine` 5초, AAC 64k, ADTS | ADTS 판별 |
+| `tone-5s-audio-only.mp4` | ffmpeg `sine` 5초, AAC 64k, mp4, faststart | 소리 트랙뿐인 `.mp4`는 오디오로 가져오기(상자의 트랙으로 판별) |
+
+위 오디오 여덟 개는 이 저장소가 ffmpeg `sine`으로 만든 것이다. 제3자 저작물이 아니다.
 
 ## 커밋하는 고정 자료
 

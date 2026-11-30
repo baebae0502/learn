@@ -84,6 +84,7 @@ export function resumeCapable(result: z.output<typeof acpIn.initializeResult>): 
 }
 
 const textBlock = z.object({ type: z.literal('text'), text: z.string() }).strict();
+const imageBlock = z.object({ type: z.literal('image'), mimeType: z.literal('image/jpeg'), data: z.string().min(1) }).strict();
 const systemPrompt = z.object({ mode: z.literal('append'), content: z.array(textBlock).min(1) }).strict();
 const meta = z.record(z.string(), z.unknown());
 /** ACP v1's HTTP MCP server entry: Learn's own loopback server, reached with one ACP session's Bearer token. */
@@ -115,7 +116,7 @@ export const acpOut = {
   newSessionParams: z.object(sessionSetup).strict(),
   resumeParams: z.object({ sessionId, ...sessionSetup }).strict(),
   setModeParams: z.object({ sessionId, modeId: z.literal('default') }).strict(),
-  promptParams: z.object({ sessionId, prompt: z.array(textBlock).min(1) }).strict(),
+  promptParams: z.object({ sessionId, prompt: z.array(z.union([textBlock, imageBlock])).min(1) }).strict(),
   cancelParams: z.object({ sessionId }).strict(),
   permissionResult: z.object({
     outcome: z.discriminatedUnion('outcome', [

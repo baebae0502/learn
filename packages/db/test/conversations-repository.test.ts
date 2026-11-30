@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { newId, type PdfSpanAnchor } from '@learn/domain';
-import { ConversationsRepository, purgeTrash, type BeginTurnInput, type Db, type FinishTurnInput, type ToolReadInput } from '../src/index';
+import { checkCitations, newId, nowIso, type PdfSpanAnchor } from '@learn/domain';
+import { AnchorsRepository, ConversationsRepository, LibraryRepository, SubtitlesRepository, purgeTrash, type AssetRow, type BeginTurnInput, type Db, type FinishTurnInput, type ToolReadInput } from '../src/index';
 import { expectLearnError, freshDb, seedItem } from './fixtures';
 
 const SENT = { selection: 0, replayedTurns: 0, preamble: true } as const;
 const NOW = '2026-11-10T09:31:00.000Z';
 function begin(repo: ConversationsRepository, s: { itemId: string; revisionId: string }, over: Partial<BeginTurnInput> = {}) {
-  return repo.beginTurn({ conversationId: null, itemId: s.itemId, revisionId: s.revisionId, agent: 'fake', openedAtPage: 3,
+  return repo.beginTurn({ conversationId: null, itemId: s.itemId, revisionId: s.revisionId, agent: 'fake', openedAt: { kind: 'page', pageIndex: 3 },
     user: { kind: 'question', text: '어텐션이 뭐야?\n둘째 줄', sent: SENT, attached: null }, now: NOW, ...over });
 }
 const FINISH: Omit<FinishTurnInput, 'revisionId'> = { status: 'complete', text: 'A', stopReason: 'end_turn', errorCode: null, verified: [] };
@@ -15,7 +15,7 @@ const failed = (repo: ConversationsRepository, s: { revisionId: string }, id: st
   repo.finishTurn(id, { status: 'failed', text, stopReason: null, errorCode, revisionId: s.revisionId, verified: [] }, NOW);
 const count = (db: Db, sql: string) => db.prepare(sql).pluck().get() as number;
 const spanAnchor = (revisionId: string): PdfSpanAnchor => ({ kind: 'pdf', revisionId, precision: 'span', pageIndex: 41, quads: [[0, 0, 1, 0, 0, 1, 1, 1]], coordinateSpace: 'pdf-user-space', text: { quote: { exact: 'q', prefix: '', suffix: '' } } });
-const tool = (over: Partial<ToolReadInput> = {}): ToolReadInput => ({ tool: 'read_pdf_pages', outcome: 'ok', revisionId: null, pageFrom: 1, pageTo: 2, duplicatePages: 0, chars: 10, errorCode: null, ms: 5, ...over });
+const tool = (over: Partial<ToolReadInput> = {}): ToolReadInput => ({ tool: 'read_pdf_pages', outcome: 'ok', revisionId: null, pageFrom: 1, pageTo: 2, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0, chars: 10, errorCode: null, ms: 5, ...over });
 const at = (n: number) => `2026-11-10T09:${String(n).padStart(2, '0')}:00.000Z`;
 
 describe('ConversationsRepository', () => {
@@ -33,7 +33,7 @@ describe('ConversationsRepository', () => {
   it('a failure before the answer leaves no row, no empty conversation and no orphan span anchor', () => {
     const db = freshDb(); const s = seedItem(db); const repo = new ConversationsRepository(db);
     const anchor = spanAnchor(s.revisionId);
-    const t = begin(repo, s, { user: { kind: 'question', text: 'q', sent: { ...SENT, selection: 1 }, attached: { anchor, quote: 'q', label: '42쪽' } } });
+    const t = begin(repo, s, { user: { kind: 'question', text: 'q', sent: { ...SENT, selection: 1 }, attached: { kind: 'span', anchor, quote: 'q', label: '42쪽' } } });
     expect(repo.dropBeforeAnswer(t.userMessageId, t.tutorMessageId)).toEqual({ conversationDeleted: true });
     for (const table of ['conversations', 'messages', 'message_sources', 'conversation_context']) expect(db.prepare(`SELECT COUNT(*) FROM ${table}`).pluck().get(), table).toBe(0);
     expect(db.prepare(`SELECT COUNT(*) FROM anchors WHERE precision = 'span'`).pluck().get()).toBe(0);
@@ -43,10 +43,10 @@ describe('ConversationsRepository', () => {
     const db = freshDb(); const s = seedItem(db); const repo = new ConversationsRepository(db);
     const t = begin(repo, s);
     const chips = repo.finishTurn(t.tutorMessageId, { status: 'complete', text: 'A [[p42]] B [[p43]]', stopReason: 'end_turn', errorCode: null, revisionId: s.revisionId,
-      verified: [{ pageIndex: 41, label: '42쪽' }, { pageIndex: 42, label: '43쪽' }] }, NOW);
+      verified: [{ kind: 'page', pageIndex: 41, label: '42쪽' }, { kind: 'page', pageIndex: 42, label: '43쪽' }] }, NOW);
     expect(chips.map((c) => [c.pageIndex, c.label])).toEqual([[41, '42쪽'], [42, '43쪽']]);
     const again = begin(repo, s, { conversationId: t.conversationId });
-    repo.finishTurn(again.tutorMessageId, { status: 'complete', text: '[[p42]]', stopReason: 'end_turn', errorCode: null, revisionId: s.revisionId, verified: [{ pageIndex: 41, label: '42쪽' }] }, NOW);
+    repo.finishTurn(again.tutorMessageId, { status: 'complete', text: '[[p42]]', stopReason: 'end_turn', errorCode: null, revisionId: s.revisionId, verified: [{ kind: 'page', pageIndex: 41, label: '42쪽' }] }, NOW);
     expect(db.prepare(`SELECT COUNT(*) FROM anchors WHERE precision = 'page' AND json_extract(locator_json, '$.pageIndex') = 41`).pluck().get()).toBe(1);
     db.prepare(`DELETE FROM anchors WHERE precision = 'page' AND json_extract(locator_json, '$.pageIndex') = 41`).run();
     expect(repo.thread(t.conversationId).messages[1]!.sources[0]).toMatchObject({ pageIndex: 41, label: '42쪽', anchorId: null, revisionId: null });
@@ -169,7 +169,7 @@ describe('ConversationsRepository', () => {
   it('a drop keeps a span anchor that another message or an annotation still uses', () => {
     const db = freshDb(); const s = seedItem(db); const repo = new ConversationsRepository(db);
     const withPassage = (r: ConversationsRepository, over: Partial<BeginTurnInput> = {}) =>
-      begin(r, s, { user: { kind: 'question', text: 'q', sent: { ...SENT, selection: 1 }, attached: { anchor: spanAnchor(s.revisionId), quote: 'q', label: '42쪽' } }, ...over });
+      begin(r, s, { user: { kind: 'question', text: 'q', sent: { ...SENT, selection: 1 }, attached: { kind: 'span', anchor: spanAnchor(s.revisionId), quote: 'q', label: '42쪽' } }, ...over });
     const a = withPassage(repo);
     const b = withPassage(repo);
     const anchorOf = (m: string) => db.prepare('SELECT anchor_id FROM message_sources WHERE message_id = ?').pluck().get(m) as string;
@@ -205,7 +205,7 @@ describe('ConversationsRepository', () => {
   it('a purge of deleted sessions sweeps the passage anchors only they used', () => {
     const db = freshDb(); const s = seedItem(db); const repo = new ConversationsRepository(db);
     const carry = (quad: number) => begin(repo, s, { user: { kind: 'question', text: 'q', sent: { ...SENT, selection: 1 },
-      attached: { anchor: { ...spanAnchor(s.revisionId), quads: [[quad, 0, 1, 0, 0, 1, 1, 1]] }, quote: 'q', label: '42쪽' } } });
+      attached: { kind: 'span', anchor: { ...spanAnchor(s.revisionId), quads: [[quad, 0, 1, 0, 0, 1, 1, 1]] }, quote: 'q', label: '42쪽' } } });
     const gone = carry(0); const kept = carry(2); const annotated = carry(3);
     const anchorOf = (m: string) => db.prepare('SELECT anchor_id FROM message_sources WHERE message_id = ?').pluck().get(m) as string;
     const [goneA, keptA, annA] = [gone, kept, annotated].map((x) => anchorOf(x.userMessageId)) as [string, string, string];
@@ -223,8 +223,8 @@ describe('ConversationsRepository', () => {
     const chips = [tool(), tool({ outcome: 'duplicate', duplicatePages: 2 }), tool({ tool: 'get_outline', pageFrom: null, pageTo: null })].map((r) => repo.addToolRead(plain.tutorMessageId, r, NOW));
     expect(repo.toolReads(plain.tutorMessageId).map((r) => [r.seq, r.tool, r.outcome])).toEqual([[0, 'read_pdf_pages', 'ok'], [1, 'read_pdf_pages', 'duplicate'], [2, 'get_outline', 'ok']]);
     expect(chips.map((c) => c.withSelection)).toEqual([false, false, false]);
-    expect(chips[0]).toEqual({ tool: 'read_pdf_pages', outcome: 'ok', pageFrom: 1, pageTo: 2, withSelection: false });
-    const picked = begin(repo, s, { conversationId: plain.conversationId, user: { kind: 'question', text: 'q', sent: { ...SENT, selection: 1 }, attached: { anchor: spanAnchor(s.revisionId), quote: 'q', label: '42쪽' } } });
+    expect(chips[0]).toEqual({ tool: 'read_pdf_pages', outcome: 'ok', pageFrom: 1, pageTo: 2, msFrom: null, msTo: null, withSelection: false, errorCode: null });
+    const picked = begin(repo, s, { conversationId: plain.conversationId, user: { kind: 'question', text: 'q', sent: { ...SENT, selection: 1 }, attached: { kind: 'span', anchor: spanAnchor(s.revisionId), quote: 'q', label: '42쪽' } } });
     expect(repo.addToolRead(picked.tutorMessageId, tool(), NOW).withSelection).toBe(true);
     expect(repo.thread(plain.conversationId).messages[3]!.tools).toHaveLength(1);
     expectLearnError(() => repo.addToolRead(plain.tutorMessageId, tool({ pageTo: null }), NOW), 'VALIDATION_FAILED');
@@ -240,8 +240,8 @@ describe('ConversationsRepository', () => {
     const c = begin(repo, s, { conversationId: a.conversationId, user: { kind: 'reground', text: 'G3', sent: SENT, attached: null } });
     repo.finishTurn(c.tutorMessageId, { ...FINISH, status: 'stopped', stopReason: 'cancelled', text: 'A3', revisionId: s.revisionId }, NOW);
     const d = begin(repo, s, { conversationId: a.conversationId, user: { kind: 'question', text: 'Q4', sent: SENT, attached: null } });
-    expect(repo.replayTurns(a.conversationId, repo.message(d.userMessageId)!.seq)).toEqual([{ question: 'Q1', answer: 'A1' }, { question: 'G3', answer: 'A3' }]);
-    expect(repo.replayTurns(a.conversationId, 2)).toEqual([{ question: 'Q1', answer: 'A1' }]);
+    expect(repo.replayTurns(a.conversationId, repo.message(d.userMessageId)!.seq)).toEqual([{ question: 'Q1', answer: 'A1', frameLabel: null }, { question: 'G3', answer: 'A3', frameLabel: null }]);
+    expect(repo.replayTurns(a.conversationId, 2)).toEqual([{ question: 'Q1', answer: 'A1', frameLabel: null }]);
   });
 
   it('renames, goes back to the first line, deletes with undo, and follows its item into the trash', () => {
@@ -263,6 +263,15 @@ describe('ConversationsRepository', () => {
     db.prepare('UPDATE items SET deleted_at = NULL WHERE id = ?').run(s.itemId);
     expect(repo.list(s.itemId)).toHaveLength(1);
     expect(repo.recent().groups).toHaveLength(1);
+  });
+
+  it('recent() names each item\'s kind, so the sidebar draws its glyph with the first answer', () => {
+    const db = freshDb(); const repo = new ConversationsRepository(db);
+    const audio = seedItem(db, { type: 'audio', title: '녹음' });
+    const pdf = seedItem(db, { title: '문서' });
+    begin(repo, pdf, { now: at(10) });
+    begin(repo, audio, { now: at(20), openedAt: { kind: 'time', ms: 0 } });
+    expect(repo.recent().groups.map((g) => [g.item.title, g.item.type])).toEqual([['녹음', 'audio'], ['문서', 'pdf']]);
   });
 
   it('a rename is no talk: the session keeps its last turn\'s time and its place in the lists', () => {
@@ -293,12 +302,12 @@ describe('ConversationsRepository', () => {
   it('keeps what was sent and the passage a question carried, for a resend', () => {
     const db = freshDb(); const s = seedItem(db); const repo = new ConversationsRepository(db);
     const anchor = spanAnchor(s.revisionId);
-    const t = begin(repo, s, { user: { kind: 'question', text: 'q', sent: { ...SENT, selection: 1 }, attached: { anchor, quote: '인용문', label: '42쪽' } } });
+    const t = begin(repo, s, { user: { kind: 'question', text: 'q', sent: { ...SENT, selection: 1 }, attached: { kind: 'span', anchor, quote: '인용문', label: '42쪽' } } });
     repo.setSent(t.userMessageId, { selection: 1, replayedTurns: 2, preamble: false });
     const [user] = repo.thread(t.conversationId).messages;
     expect(user).toMatchObject({ sent: { selection: 1, replayedTurns: 2, preamble: false }, attached: { pageIndex: 41, label: '42쪽', quote: '인용문' } });
     expect(user!.attached!.anchorId).toEqual(expect.any(String));
-    expect(repo.attachedOf(t.userMessageId)).toEqual({ anchor, quote: '인용문', label: '42쪽' });
+    expect(repo.attachedOf(t.userMessageId)).toEqual({ kind: 'span', anchor, quote: '인용문', label: '42쪽' });
     expect(repo.attachedOf(begin(repo, s).userMessageId)).toBeNull();
   });
 
@@ -322,13 +331,16 @@ describe('ConversationsRepository', () => {
     const a = begin(repo, s); const b = begin(repo, s);
     // another item's answer cites a page of the purged item's revision (T1b can do this)
     const o = begin(repo, other);
-    repo.finishTurn(o.tutorMessageId, { ...FINISH, revisionId: s.revisionId, verified: [{ pageIndex: 7, label: '8쪽' }] }, NOW);
+    // finishTurn refuses another item's revision now, so the row is written as T1b's cross-material cite will leave it.
+    const foreign = new AnchorsRepository(db).pageAnchor(s.revisionId, 7);
+    db.prepare(`INSERT INTO message_sources (message_id, role, ordinal, anchor_id, page_index, label) VALUES (?, 'cited', 0, ?, 7, '8쪽')`).run(o.tutorMessageId, foreign.id);
+    repo.finishTurn(o.tutorMessageId, { ...FINISH, revisionId: other.revisionId }, NOW);
     expect(repo.thread(o.conversationId).messages[1]!.sources[0]!.anchorId).toEqual(expect.any(String));
     db.prepare('UPDATE items SET deleted_at = ? WHERE id = ?').run(NOW, s.itemId);
     const result = purgeTrash(db, { itemIds: [s.itemId], collectionIds: [] });
     expect(result.conversationIds.sort()).toEqual([a.conversationId, b.conversationId].sort());
     expect(count(db, `SELECT COUNT(*) FROM conversations WHERE item_id = '${s.itemId}'`)).toBe(0);
-    expect(repo.thread(o.conversationId).messages[1]!.sources[0]).toMatchObject({ pageIndex: 7, label: '8쪽', anchorId: null, revisionId: null });
+    expect(repo.thread(o.conversationId).messages[1]!.sources[0]).toMatchObject({ pageIndex: 7, atMs: null, startMs: null, frame: false, label: '8쪽', anchorId: null, revisionId: null });
   });
 
   it('counts the sessions a purge takes, whatever state their item is in, and leaves out deleted sessions', () => {
@@ -360,6 +372,320 @@ describe('ConversationsRepository', () => {
     expect(groups.map((g) => g.item.id)).toEqual([5, 4, 3, 2, 1].map((i) => items[i]!.itemId));
     expect(groups[0]!.sessions.map((x) => x.id)).toEqual([...ids[5]!].reverse().slice(0, 3));
     expect(groups.every((g) => g.sessions.length === 3)).toBe(true);
-    expect(groups[0]!.item).toEqual({ id: items[5]!.itemId, title: expect.any(String) });
+    expect(groups[0]!.item).toEqual({ id: items[5]!.itemId, title: expect.any(String), type: 'pdf' });
+  });
+});
+
+const SHA = 'c'.repeat(64);
+const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 0xff, 0xd9]);
+const frame = (atMs = 12_000) => ({ kind: 'frame' as const, atMs, decoded: { width: 1920, height: 1080 },
+  image: { width: 1280, height: 720, bytes: new Uint8Array(JPEG), sha256: 'd'.repeat(64) }, label: '0:12' });
+/** read_transcript joins TUTOR_TOOLS with the tool itself (Task 7), so its rows are written as the tool will write them. */
+const transcriptRead = (db: Db, messageId: string, seq: number, outcome: string, from: number | null, to: number | null, sha = SHA) =>
+  db.prepare(`INSERT INTO tool_reads (message_id, seq, tool, outcome, revision_id, page_from, page_to, duplicate_pages, chars, error_code, ms, created_at, ms_from, ms_to, cue_from, cue_to, track_sha256)
+              VALUES (?, ?, 'read_transcript', ?, NULL, NULL, NULL, 0, 0, NULL, 1, ?, ?, ?, ?, ?, ?)`)
+    .run(messageId, seq, outcome, NOW, from === null ? null : 1000, from === null ? null : 2000, from, to, from === null ? null : sha);
+function seedCues(db: Db, itemId: string, spans: Array<[number, number]>, sha = SHA) {
+  const asset: AssetRow = { id: newId(), sha256: sha, storageMode: 'managed', relativePath: `assets/${sha.slice(0, 2)}/${sha}`, externalPath: null, originalName: 'a.srt',
+    mime: 'application/x-subrip', size: 9, availability: 'available', createdAt: nowIso(), checkedAt: nowIso() };
+  new SubtitlesRepository(db).attach({ itemId, asset, assetIsNew: true, revision: { id: newId(), createdAt: nowIso() }, language: 'ko',
+    cues: spans.map(([startMs, endMs], i) => ({ startMs, endMs, text: `큐 ${i}` })), createdAt: nowIso() });
+}
+const openedAnchors = (db: Db, conversationId: string) =>
+  db.prepare(`SELECT a.kind, a.precision, a.locator_json FROM conversation_context c JOIN anchors a ON a.id = c.anchor_id WHERE c.conversation_id = ? AND c.role = 'opened_from'`)
+    .all(conversationId) as Array<{ kind: string; precision: string; locator_json: string }>;
+
+describe('ConversationsRepository: time records', () => {
+  it('writes and reads a transcript read\'s five time fields, and its chip carries the window', () => {
+    const db = freshDb(); const s = seedItem(db, { type: 'video' }); const repo = new ConversationsRepository(db);
+    const t = begin(repo, s, { openedAt: { kind: 'time', ms: 5000 } });
+    const chip = repo.addToolRead(t.tutorMessageId, tool({ pageFrom: null, pageTo: null, msFrom: 1000, msTo: 9000, cueFrom: 2, cueTo: 4, trackSha256: SHA }), NOW);
+    expect(chip).toMatchObject({ pageFrom: null, pageTo: null, msFrom: 1000, msTo: 9000 });
+    expect(repo.toolReads(t.tutorMessageId)[0]).toMatchObject({ msFrom: 1000, msTo: 9000, cueFrom: 2, cueTo: 4, trackSha256: SHA });
+    expect(repo.thread(t.conversationId).messages[1]!.tools[0]).toMatchObject({ msFrom: 1000, msTo: 9000 });
+    // Positive control above; a page read leaves the five null.
+    repo.addToolRead(t.tutorMessageId, tool(), NOW);
+    expect(repo.toolReads(t.tutorMessageId)[1]).toMatchObject({ msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null });
+  });
+
+  it('a tool chip carries its read\'s error code, live and as stored: a malformed call is told apart from a recording without subtitles', () => {
+    const db = freshDb(); const s = seedItem(db, { type: 'video' }); const repo = new ConversationsRepository(db);
+    const t = begin(repo, s, { openedAt: { kind: 'time', ms: 0 } });
+    const failedRead = (errorCode: string) => tool({ tool: 'read_transcript', outcome: 'failed', revisionId: null, pageFrom: null, pageTo: null, chars: 0, errorCode });
+    expect(repo.addToolRead(t.tutorMessageId, failedRead('BAD_ARGS'), NOW)).toMatchObject({ tool: 'read_transcript', outcome: 'failed', errorCode: 'BAD_ARGS' });
+    expect(repo.addToolRead(t.tutorMessageId, failedRead('NO_TRANSCRIPT'), NOW)).toMatchObject({ outcome: 'failed', errorCode: 'NO_TRANSCRIPT' });
+    expect(repo.addToolRead(t.tutorMessageId, tool({ tool: 'read_transcript', pageFrom: null, pageTo: null, msFrom: 0, msTo: 9000, cueFrom: 0, cueTo: 2, trackSha256: SHA }), NOW).errorCode).toBeNull();
+    expect(repo.thread(t.conversationId).messages[1]!.tools.map((c) => c.errorCode)).toEqual(['BAD_ARGS', 'NO_TRANSCRIPT', null]);
+  });
+
+  it('refuses the five wrong shapes of a time read', () => {
+    const db = freshDb(); const s = seedItem(db, { type: 'video' }); const repo = new ConversationsRepository(db);
+    const t = begin(repo, s, { openedAt: { kind: 'time', ms: 5000 } });
+    const ok = tool({ pageFrom: null, pageTo: null, msFrom: 1000, msTo: 9000, cueFrom: 2, cueTo: 4, trackSha256: SHA });
+    expect(() => repo.addToolRead(t.tutorMessageId, ok, NOW)).not.toThrow();
+    const bad: Array<Partial<ToolReadInput>> = [
+      { pageFrom: 1, pageTo: 2 },
+      { msTo: null },
+      { msTo: 1000 },
+      { cueTo: null },
+      { trackSha256: null },
+      { trackSha256: 'ab' },
+      { cueTo: 1 },
+      { msFrom: null, msTo: null },
+    ];
+    for (const over of bad) expectLearnError(() => repo.addToolRead(t.tutorMessageId, { ...ok, ...over }, NOW), 'VALIDATION_FAILED', '세션 요청이 올바르지 않습니다.');
+  });
+
+  it('returnedCues: the cues of the ok, limited and duplicate reads of this answer, in start order — not a refused read, another answer or a deleted track', () => {
+    const db = freshDb(); const s = seedItem(db, { type: 'audio' }); const repo = new ConversationsRepository(db);
+    seedCues(db, s.itemId, [[0, 900], [1000, 1900], [2000, 2900], [3000, 3900], [4000, 4900]]);
+    const t = begin(repo, s, { openedAt: { kind: 'time', ms: 0 } });
+    transcriptRead(db, t.tutorMessageId, 0, 'ok', 0, 1);
+    transcriptRead(db, t.tutorMessageId, 1, 'duplicate', 3, 3);
+    transcriptRead(db, t.tutorMessageId, 2, 'refused', null, null);
+    transcriptRead(db, t.tutorMessageId, 3, 'failed', 4, 4);
+    expect(repo.returnedCues(t.tutorMessageId)).toEqual([{ startMs: 0, endMs: 900 }, { startMs: 1000, endMs: 1900 }, { startMs: 3000, endMs: 3900 }]);
+    const other = begin(repo, s, { conversationId: t.conversationId });
+    expect(repo.returnedCues(other.tutorMessageId)).toEqual([]);
+    db.prepare('DELETE FROM cue_texts WHERE sha256 = ?').run(SHA);
+    expect(repo.returnedCues(t.tutorMessageId)).toEqual([]);
+  });
+
+  it('returnedCues gives each cue once however often a read listed it, and the turn end\'s check stays fast: one window read 1,001 times, 600 cited seconds', () => {
+    const db = freshDb(); const s = seedItem(db, { type: 'video' }); const repo = new ConversationsRepository(db);
+    seedCues(db, s.itemId, Array.from({ length: 400 }, (_, i): [number, number] => [i * 1500, i * 1500 + 1400]));
+    const t = begin(repo, s, { openedAt: { kind: 'time', ms: 0 } });
+    const read = (outcome: 'ok' | 'duplicate'): ToolReadInput => tool({ tool: 'read_transcript', outcome, revisionId: s.revisionId, pageFrom: null, pageTo: null,
+      msFrom: 0, msTo: 399 * 1500 + 1400, cueFrom: 0, cueTo: 399, trackSha256: SHA, duplicatePages: outcome === 'duplicate' ? 400 : 0, chars: 0 });
+    repo.addToolRead(t.tutorMessageId, read('ok'), NOW);
+    // The same window again and again, every cue a duplicate: what a looping agent sends, each call cheap.
+    for (let k = 0; k < 1000; k += 1) repo.addToolRead(t.tutorMessageId, read('duplicate'), NOW);
+    const text = Array.from({ length: 600 }, (_, n) => `[[t${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}]]`).join(' ');
+    const t0 = performance.now();
+    const cues = repo.returnedCues(t.tutorMessageId);
+    const check = checkCitations(text, repo.toolReads(t.tutorMessageId), { kind: 'time', durationMs: 3_600_000, cues });
+    const ms = performance.now() - t0;
+    console.log('[measure] returnedCues + time check, 1,001 reads × 600 cites', ms);
+    expect(cues).toHaveLength(400);
+    expect(new Set(cues.map((c) => c.startMs)).size).toBe(400);
+    expect(cues[0]).toEqual({ startMs: 0, endMs: 1400 });
+    expect(check.verified).toHaveLength(600);
+    expect(ms).toBeLessThan(50);
+  });
+
+  it('opens a session at a time: the anchor is the item\'s own media kind, one instant', () => {
+    const db = freshDb(); const a = seedItem(db, { type: 'audio' }); const v = seedItem(db, { type: 'video' }); const repo = new ConversationsRepository(db);
+    const t = begin(repo, a, { openedAt: { kind: 'time', ms: 18_000 } });
+    const [row] = openedAnchors(db, t.conversationId);
+    expect(row).toMatchObject({ kind: 'audio', precision: 'span' });
+    expect(JSON.parse(row!.locator_json)).toEqual({ kind: 'audio', revisionId: a.revisionId, startMs: 18_000, endMs: 18_000 });
+    expect(openedAnchors(db, begin(repo, v, { openedAt: { kind: 'time', ms: 3000 } }).conversationId)[0]).toMatchObject({ kind: 'video' });
+  });
+
+  it('refuses a time opening of a PDF and a page opening of a recording, writing nothing', () => {
+    const db = freshDb(); const pdf = seedItem(db); const a = seedItem(db, { type: 'audio' }); const repo = new ConversationsRepository(db);
+    expectLearnError(() => begin(repo, pdf, { openedAt: { kind: 'time', ms: 1000 } }), 'VALIDATION_FAILED');
+    expectLearnError(() => begin(repo, a, { openedAt: { kind: 'page', pageIndex: 0 } }), 'VALIDATION_FAILED');
+    for (const table of ['conversations', 'messages', 'anchors']) expect(count(db, `SELECT COUNT(*) FROM ${table}`), table).toBe(0);
+    // Positive control: the right kinds write.
+    begin(repo, pdf); begin(repo, a, { openedAt: { kind: 'time', ms: 1000 } });
+    expect(count(db, 'SELECT COUNT(*) FROM conversations')).toBe(2);
+  });
+
+  it('a frame is no selection: its question\'s tool chips say withSelection false, live and as stored; a span is the positive control for both', () => {
+    const db = freshDb(); const repo = new ConversationsRepository(db);
+    const pdf = seedItem(db); const video = seedItem(db, { type: 'video' });
+    const read = () => tool({ tool: 'get_context', pageFrom: null, pageTo: null });
+    const span = begin(repo, pdf, { user: { kind: 'question', text: 'q', sent: { ...SENT, selection: 1 }, attached: { kind: 'span', anchor: spanAnchor(pdf.revisionId), quote: 'q', label: '42쪽' } } });
+    expect(repo.addToolRead(span.tutorMessageId, read(), NOW).withSelection).toBe(true);
+    expect(repo.thread(span.conversationId).messages[1]!.tools.map((c) => c.withSelection)).toEqual([true]);
+    const framed = begin(repo, video, { openedAt: { kind: 'time', ms: 12_000 }, user: { kind: 'question', text: '이 화면?', sent: SENT, attached: frame() } });
+    expect(repo.addToolRead(framed.tutorMessageId, read(), NOW).withSelection).toBe(false);
+    expect(repo.thread(framed.conversationId).messages[1]!.tools.map((c) => c.withSelection)).toEqual([false]);
+  });
+  it('attaches a frame: a video anchor with the decoded size, a source at its time and the image row, read back by attachedOf and messageImage', () => {
+    const db = freshDb(); const s = seedItem(db, { type: 'video' }); const repo = new ConversationsRepository(db);
+    const t = begin(repo, s, { openedAt: { kind: 'time', ms: 12_000 }, user: { kind: 'question', text: '이 화면?', sent: SENT, attached: frame() } });
+    const anchor = db.prepare(`SELECT a.kind, a.locator_json FROM message_sources s JOIN anchors a ON a.id = s.anchor_id WHERE s.message_id = ? AND s.role = 'attached'`).get(t.userMessageId) as { kind: string; locator_json: string };
+    expect(anchor.kind).toBe('video');
+    expect(JSON.parse(anchor.locator_json)).toEqual({ kind: 'video', revisionId: s.revisionId, startMs: 12_000, endMs: 12_000, frame: { atMs: 12_000, width: 1920, height: 1080 } });
+    expect(db.prepare('SELECT at_ms, page_index, quote_snapshot, label FROM message_sources WHERE message_id = ?').get(t.userMessageId)).toEqual({ at_ms: 12_000, page_index: null, quote_snapshot: null, label: '0:12' });
+    expect(count(db, 'SELECT COUNT(*) FROM message_images')).toBe(1);
+    const stored = { mime: 'image/jpeg', width: 1280, height: 720, bytes: JPEG, sha256: 'd'.repeat(64) };
+    expect(repo.messageImage(t.userMessageId)).toEqual(stored);
+    expect(repo.attachedOf(t.userMessageId)).toEqual({ kind: 'frame', atMs: 12_000, label: '0:12', image: stored });
+    expect(repo.messageImage(t.tutorMessageId)).toBeNull();
+    expect(repo.thread(t.conversationId).messages[0]!.attached).toMatchObject({ pageIndex: null, atMs: 12_000, startMs: null, frame: true, label: '0:12', quote: null });
+  });
+
+  it('visibleMessageImage: the image of a message of a live session of a live item; none of a deleted session, an item in the trash or a message without one', () => {
+    const db = freshDb(); const s = seedItem(db, { type: 'video' }); const repo = new ConversationsRepository(db);
+    const t = begin(repo, s, { openedAt: { kind: 'time', ms: 12_000 }, user: { kind: 'question', text: '이 화면?', sent: SENT, attached: frame() } });
+    expect(repo.visibleMessageImage(t.userMessageId)).toEqual(repo.messageImage(t.userMessageId));
+    expect(repo.visibleMessageImage(t.userMessageId)).not.toBeNull();
+    expect(repo.visibleMessageImage(t.tutorMessageId)).toBeNull();
+    repo.remove(t.conversationId, NOW);
+    expect(repo.visibleMessageImage(t.userMessageId)).toBeNull();
+    repo.restore(t.conversationId);
+    expect(repo.visibleMessageImage(t.userMessageId)).not.toBeNull();
+    new LibraryRepository(db).trash([s.itemId]);
+    expect(repo.visibleMessageImage(t.userMessageId)).toBeNull();
+  });
+
+  it('attachedOf of a span is as it was, and a frame whose image is gone reads as none', () => {
+    const db = freshDb(); const s = seedItem(db, { type: 'video' }); const repo = new ConversationsRepository(db);
+    const p = seedItem(db);
+    const span = begin(repo, p, { user: { kind: 'question', text: 'q', sent: SENT, attached: { kind: 'span', anchor: spanAnchor(p.revisionId), quote: 'q', label: '42쪽' } } });
+    expect(repo.attachedOf(span.userMessageId)).toEqual({ kind: 'span', anchor: spanAnchor(p.revisionId), quote: 'q', label: '42쪽' });
+    const t = begin(repo, s, { openedAt: { kind: 'time', ms: 1 }, user: { kind: 'question', text: 'q', sent: SENT, attached: frame() } });
+    expect(repo.attachedOf(t.userMessageId)).not.toBeNull();
+    db.prepare('DELETE FROM message_images').run();
+    expect(repo.attachedOf(t.userMessageId)).toBeNull();
+  });
+
+  it('refuses a frame on audio, a frame past the image limits and a wrong image sha, writing nothing', () => {
+    const db = freshDb(); const a = seedItem(db, { type: 'audio' }); const v = seedItem(db, { type: 'video' }); const repo = new ConversationsRepository(db);
+    const attach = (attached: BeginTurnInput['user']['attached']) => ({ openedAt: { kind: 'time' as const, ms: 1 }, user: { kind: 'question' as const, text: 'q', sent: SENT, attached } });
+    expectLearnError(() => begin(repo, a, attach(frame())), 'VALIDATION_FAILED');
+    const f = frame();
+    for (const bad of [{ ...f, image: { ...f.image, width: 1281 } }, { ...f, image: { ...f.image, bytes: new Uint8Array(0) } },
+      { ...f, image: { ...f.image, bytes: new Uint8Array(1_048_577) } }, { ...f, image: { ...f.image, sha256: 'D'.repeat(64) } }]) {
+      expectLearnError(() => begin(repo, v, attach(bad)), 'VALIDATION_FAILED');
+    }
+    for (const table of ['conversations', 'messages', 'message_sources', 'message_images']) expect(count(db, `SELECT COUNT(*) FROM ${table}`), table).toBe(0);
+    // Positive control: the same frame on a video is taken.
+    begin(repo, v, attach(f));
+    expect(count(db, 'SELECT COUNT(*) FROM message_images')).toBe(1);
+  });
+
+  it('a time source of the finished answer sits on the cue\'s anchor, comes back from the thread, and a second answer on the same cue shares the anchor', () => {
+    const db = freshDb(); const s = seedItem(db, { type: 'audio' }); const repo = new ConversationsRepository(db);
+    const t = begin(repo, s, { openedAt: { kind: 'time', ms: 0 } });
+    const cited = { kind: 'time' as const, atMs: 1_100_000, startMs: 1_100_400, endMs: 1_104_000, label: '18:20' };
+    const chips = repo.finishTurn(t.tutorMessageId, { ...FINISH, revisionId: s.revisionId, anchorKind: 'audio', verified: [cited] }, NOW);
+    expect(chips).toEqual([{ pageIndex: null, atMs: 1_100_000, startMs: 1_100_400, frame: false, label: '18:20', anchorId: expect.any(String), revisionId: s.revisionId, quote: null }]);
+    expect(repo.thread(t.conversationId).messages[1]!.sources).toEqual(chips);
+    const again = begin(repo, s, { conversationId: t.conversationId });
+    const second = repo.finishTurn(again.tutorMessageId, { ...FINISH, revisionId: s.revisionId, anchorKind: 'audio', verified: [cited] }, NOW);
+    expect(second[0]!.anchorId).toBe(chips[0]!.anchorId);
+    expect(count(db, `SELECT COUNT(*) FROM anchors WHERE kind = 'audio' AND json_extract(locator_json, '$.startMs') = 1100400`)).toBe(1);
+  });
+
+  it('a resend takes the failed answer\'s time anchors with it, and keeps the one an earlier answer still cites and the session\'s opening', () => {
+    const db = freshDb(); const s = seedItem(db, { type: 'audio' }); const repo = new ConversationsRepository(db);
+    const cite = (atMs: number, startMs: number, endMs: number, label: string) => ({ kind: 'time' as const, atMs, startMs, endMs, label });
+    const first = begin(repo, s, { openedAt: { kind: 'time', ms: 0 } });
+    repo.finishTurn(first.tutorMessageId, { ...FINISH, revisionId: s.revisionId, anchorKind: 'audio', verified: [cite(1_000, 1_000, 1_900, '0:01')] }, NOW);
+    const second = begin(repo, s, { conversationId: first.conversationId });
+    // Failed during its answer: the cites it had verified are stored with it (the partial answer shows them).
+    repo.finishTurn(second.tutorMessageId, { status: 'failed', text: '부분 [[t0:01]] [[t0:05]]', stopReason: null, errorCode: 'AGENT_EXITED', revisionId: s.revisionId, anchorKind: 'audio',
+      verified: [cite(1_000, 1_000, 1_900, '0:01'), cite(5_000, 5_000, 5_900, '0:05')] }, NOW);
+    const spans = () => db.prepare(`SELECT json_extract(locator_json, '$.startMs') FROM anchors WHERE kind = 'audio' AND precision = 'span' ORDER BY 1`).pluck().all();
+    // Positive control: the failed answer's own anchor is there before the resend.
+    expect(spans()).toEqual([0, 1_000, 5_000]);
+    const r = repo.retryTurn(second.tutorMessageId, 'fake', NOW);
+    expect(spans()).toEqual([0, 1_000]);
+    expect(repo.thread(first.conversationId).messages[1]!.sources).toMatchObject([{ atMs: 1_000 }]);
+    expect(repo.message(r.tutorMessageId)).toMatchObject({ status: 'streaming' });
+  });
+
+  it('refuses a time source without its media kind, a second cite of one second and a mix of the kinds being written wrong', () => {
+    const db = freshDb(); const s = seedItem(db, { type: 'audio' }); const repo = new ConversationsRepository(db);
+    const t = begin(repo, s, { openedAt: { kind: 'time', ms: 0 } });
+    const cite = { kind: 'time' as const, atMs: 5000, startMs: 4500, endMs: 6000, label: '0:05' };
+    expectLearnError(() => repo.finishTurn(t.tutorMessageId, { ...FINISH, revisionId: s.revisionId, verified: [cite] }, NOW), 'VALIDATION_FAILED');
+    expectLearnError(() => repo.finishTurn(t.tutorMessageId, { ...FINISH, revisionId: s.revisionId, anchorKind: 'audio', verified: [cite, cite] }, NOW), 'VALIDATION_FAILED');
+    expect(repo.message(t.tutorMessageId)).toMatchObject({ status: 'streaming' });
+    expect(repo.finishTurn(t.tutorMessageId, { ...FINISH, revisionId: s.revisionId, anchorKind: 'audio', verified: [cite] }, NOW)).toHaveLength(1);
+  });
+
+  it('dropping a question that carried a frame leaves no image and no frame anchor', () => {
+    const db = freshDb(); const s = seedItem(db, { type: 'video' }); const repo = new ConversationsRepository(db);
+    const t = begin(repo, s, { openedAt: { kind: 'time', ms: 12_000 }, user: { kind: 'question', text: 'q', sent: SENT, attached: frame() } });
+    expect(count(db, 'SELECT COUNT(*) FROM message_images')).toBe(1);
+    expect(repo.dropBeforeAnswer(t.userMessageId, t.tutorMessageId)).toEqual({ conversationDeleted: true });
+    expect(count(db, 'SELECT COUNT(*) FROM message_images')).toBe(0);
+    expect(count(db, `SELECT COUNT(*) FROM anchors WHERE json_extract(locator_json, '$.frame') IS NOT NULL`)).toBe(0);
+  });
+
+  it('dropping a new time session takes its opening anchor, and another session opened at the same time keeps it', () => {
+    const db = freshDb(); const s = seedItem(db, { type: 'audio' }); const repo = new ConversationsRepository(db);
+    const open = { kind: 'time' as const, ms: 7000 };
+    const first = begin(repo, s, { openedAt: open });
+    const second = begin(repo, s, { openedAt: open });
+    expect(repo.dropBeforeAnswer(second.userMessageId, second.tutorMessageId)).toEqual({ conversationDeleted: true });
+    expect(count(db, `SELECT COUNT(*) FROM anchors WHERE kind = 'audio'`)).toBe(1);
+    expect(openedAnchors(db, first.conversationId)).toHaveLength(1);
+    expect(repo.dropBeforeAnswer(first.userMessageId, first.tutorMessageId)).toEqual({ conversationDeleted: true });
+    expect(count(db, `SELECT COUNT(*) FROM anchors WHERE kind = 'audio'`)).toBe(0);
+  });
+
+  it('replayTurns carries the label of the frame a question had, and null for the others', () => {
+    const db = freshDb(); const s = seedItem(db, { type: 'video' }); const repo = new ConversationsRepository(db);
+    const t = begin(repo, s, { openedAt: { kind: 'time', ms: 12_000 }, user: { kind: 'question', text: '화면 질문', sent: SENT, attached: frame() } });
+    repo.finishTurn(t.tutorMessageId, { ...FINISH, text: '답 하나', revisionId: s.revisionId }, NOW);
+    const plain = begin(repo, s, { conversationId: t.conversationId, user: { kind: 'question', text: '그냥 질문', sent: SENT, attached: null } });
+    repo.finishTurn(plain.tutorMessageId, { ...FINISH, text: '답 둘', revisionId: s.revisionId }, NOW);
+    expect(repo.replayTurns(t.conversationId, 99)).toEqual([
+      { question: '화면 질문', answer: '답 하나', frameLabel: '0:12' }, { question: '그냥 질문', answer: '답 둘', frameLabel: null },
+    ]);
+  });
+
+  it('the image goes with its message when the item is deleted for good and when a deleted session is purged at the next start', () => {
+    const db = freshDb(); const repo = new ConversationsRepository(db);
+    const gone = seedItem(db, { type: 'video' });
+    const a = begin(repo, gone, { openedAt: { kind: 'time', ms: 1 }, user: { kind: 'question', text: 'q', sent: SENT, attached: frame() } });
+    const kept = seedItem(db, { type: 'video' });
+    const b = begin(repo, kept, { openedAt: { kind: 'time', ms: 1 }, user: { kind: 'question', text: 'q', sent: SENT, attached: frame() } });
+    expect(count(db, 'SELECT COUNT(*) FROM message_images')).toBe(2);
+    repo.remove(b.conversationId, '2026-11-10T09:00:00.000Z');
+    repo.repairAtStartup(NOW, '2026-11-11T00:00:00.000Z');
+    expect(repo.messageImage(b.userMessageId)).toBeNull();
+    expect(repo.messageImage(a.userMessageId)).not.toBeNull();
+    db.prepare('UPDATE items SET deleted_at = ? WHERE id = ?').run(NOW, gone.itemId);
+    purgeTrash(db, { itemIds: [gone.itemId], collectionIds: [] });
+    expect(count(db, 'SELECT COUNT(*) FROM message_images')).toBe(0);
+  });
+
+  it('a later turn refuses a time source of a PDF conversation and a page source of a recording, and takes the matching kind', () => {
+    const db = freshDb(); const pdf = seedItem(db); const a = seedItem(db, { type: 'audio' }); const repo = new ConversationsRepository(db);
+    const cite = { kind: 'time' as const, atMs: 5000, startMs: 4500, endMs: 6000, label: '0:05' };
+    const page = { kind: 'page' as const, pageIndex: 1, label: '2쪽' };
+    const first = begin(repo, pdf); done(repo, pdf, first.tutorMessageId);
+    const later = begin(repo, pdf, { conversationId: first.conversationId });
+    for (const anchorKind of ['video', 'audio'] as const) {
+      expectLearnError(() => repo.finishTurn(later.tutorMessageId, { ...FINISH, revisionId: pdf.revisionId, anchorKind, verified: [cite] }, NOW), 'VALIDATION_FAILED');
+    }
+    expect(repo.message(later.tutorMessageId)).toMatchObject({ status: 'streaming' });
+    expect(repo.finishTurn(later.tutorMessageId, { ...FINISH, revisionId: pdf.revisionId, verified: [page] }, NOW)).toHaveLength(1);
+    const rec = begin(repo, a, { openedAt: { kind: 'time', ms: 0 } });
+    expectLearnError(() => repo.finishTurn(rec.tutorMessageId, { ...FINISH, revisionId: a.revisionId, verified: [page] }, NOW), 'VALIDATION_FAILED');
+    expectLearnError(() => repo.finishTurn(rec.tutorMessageId, { ...FINISH, revisionId: a.revisionId, anchorKind: 'video', verified: [cite] }, NOW), 'VALIDATION_FAILED');
+    expect(repo.finishTurn(rec.tutorMessageId, { ...FINISH, revisionId: a.revisionId, anchorKind: 'audio', verified: [cite] }, NOW)).toHaveLength(1);
+  });
+
+  it('finishing and beginning on another item\'s revision are refused, the item\'s own revision taken', () => {
+    const db = freshDb(); const v = seedItem(db, { type: 'video' }); const other = seedItem(db, { type: 'video' }); const repo = new ConversationsRepository(db);
+    const t = begin(repo, v, { openedAt: { kind: 'time', ms: 0 } });
+    const cite = { kind: 'time' as const, atMs: 5000, startMs: 4500, endMs: 6000, label: '0:05' };
+    expectLearnError(() => repo.finishTurn(t.tutorMessageId, { ...FINISH, revisionId: other.revisionId, anchorKind: 'video', verified: [cite] }, NOW), 'VALIDATION_FAILED');
+    expect(count(db, 'SELECT COUNT(*) FROM anchors WHERE revision_id = ' + `'${other.revisionId}'`)).toBe(0);
+    const f = begin(repo, v, { conversationId: t.conversationId });
+    expectLearnError(() => repo.beginTurn({ conversationId: t.conversationId, itemId: v.itemId, revisionId: other.revisionId, agent: 'fake', openedAt: { kind: 'time', ms: 0 },
+      user: { kind: 'question', text: 'q', sent: SENT, attached: frame() }, now: NOW }), 'VALIDATION_FAILED');
+    expect(count(db, `SELECT COUNT(*) FROM anchors WHERE revision_id = '${other.revisionId}'`)).toBe(0);
+    expect(count(db, 'SELECT COUNT(*) FROM message_images')).toBe(0);
+    // Positive control: the item's own revision takes the same frame and cite.
+    begin(repo, v, { conversationId: t.conversationId, user: { kind: 'question', text: 'q', sent: SENT, attached: frame() } });
+    expect(count(db, 'SELECT COUNT(*) FROM message_images')).toBe(1);
+    expect(repo.finishTurn(f.tutorMessageId, { ...FINISH, revisionId: v.revisionId, anchorKind: 'video', verified: [cite] }, NOW)).toHaveLength(1);
+  });
+
+  it('refuses a cue range longer than a track can hold', () => {
+    const db = freshDb(); const s = seedItem(db, { type: 'video' }); const repo = new ConversationsRepository(db);
+    const t = begin(repo, s, { openedAt: { kind: 'time', ms: 0 } });
+    const read = (cueTo: number) => tool({ pageFrom: null, pageTo: null, msFrom: 1000, msTo: 9000, cueFrom: 0, cueTo, trackSha256: SHA });
+    expectLearnError(() => repo.addToolRead(t.tutorMessageId, read(20_000), NOW), 'VALIDATION_FAILED');
+    expect(() => repo.addToolRead(t.tutorMessageId, read(19_999), NOW)).not.toThrow();
   });
 });

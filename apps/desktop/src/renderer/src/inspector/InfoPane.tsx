@@ -8,6 +8,7 @@ import { useScopeViewContext } from '../library/ScopeViewContext';
 import { useLibrarySettings } from '../library/useLibrarySettings';
 import { EmptyCollectionPanel } from '../sidebar/EmptyCollectionPanel';
 import { useLibrary } from '../state/library-store';
+import { useTabKind } from '../shell/useTabItem';
 import { useShell } from '../state/shell-store';
 import { t } from '../strings';
 import { TranslationSection } from '../translation/TranslationSection';
@@ -22,6 +23,7 @@ import { BodyMatchesSection } from './BodyMatchesSection';
 import { CollectionsSection } from './CollectionsSection';
 import { FileSection } from './FileSection';
 import { InfoHead } from './InfoHead';
+import { useFileFacts } from './useFileFacts';
 import { InfoSection } from './InfoSection';
 import { ReadingSection } from './ReadingSection';
 import { TagsSection } from './TagsSection';
@@ -42,14 +44,17 @@ export function InfoPane() {
   return view.kind === 'reader' ? <ReaderInfo itemId={view.itemId} /> : <LibraryInfo />;
 }
 
-/** The reader's panel: 번역 first, then the item that is open, with the library's own sections and editing (the 읽기 section is the library's). */
+/** The reader's panel: a PDF's 번역 first, then the item that is open, with the library's own sections and editing (the 읽기 section is the library's). */
 function ReaderInfo({ itemId }: { itemId: string }) {
   // The list's row names the item before its own read has come: a PDF that is opening shows its info at once (R39).
   const listed = useItems().data?.find((i) => i.id === itemId);
   const item = useItem(itemId).data ?? listed;
   // Until the pages are drawn the 번역 section is there but cannot be used (nothing is selected to translate yet).
   const opening = useReader((s) => s.pdf?.ready !== true);
-  const translation = <TranslationSection disabled={opening} />;
+  // A video or an audio has no text to select, so no 번역 section (M8b spec 6.1): the item's info alone.
+  const kind = useTabKind(itemId);
+  const timeReader = kind === 'video' || kind === 'audio';
+  const translation = timeReader ? undefined : <TranslationSection disabled={opening} />;
   if (!item) return <div className="inspector-scroll">{translation}</div>;
   return <ItemInfo key={item.id} item={item} before={translation} inReader />;
 }
@@ -152,6 +157,7 @@ function MultiSelection({ items }: { items: readonly LibraryItem[] }) {
  */
 export function ItemInfo({ item, probe = true, preview = true, matches = true, trashedAt, before, inReader = false }: { item: LibraryItem; probe?: boolean; preview?: boolean; matches?: boolean; trashedAt?: string; before?: ReactNode; inReader?: boolean }) {
   const detail = useItemDetail(item.id);
+  const facts = useFileFacts(item, probe);
   const ids = useMemo(() => [item.id], [item.id]);
   const loading = useShownAfter(detail.isPending, LOADING_DELAY_MS);
   useEffect(() => {
@@ -160,12 +166,12 @@ export function ItemInfo({ item, probe = true, preview = true, matches = true, t
   return (
     <div className="inspector-scroll" data-testid="inspector-item" data-item-id={item.id}>
       {before}
-      <InfoHead item={item} probe={probe} preview={preview} trashedAt={trashedAt} inReader={inReader} />
+      <InfoHead item={item} facts={facts} preview={preview} trashedAt={trashedAt} inReader={inReader} />
       {detail.data ? (
         <>
           {matches && !inReader && trashedAt === undefined && <BodyMatchesSection item={item} text={detail.data.text} />}
           {!inReader && trashedAt === undefined && <ReadingSection itemId={item.id} />}
-          <InfoSection item={item} detail={detail.data} readOnly={trashedAt !== undefined} />
+          <InfoSection item={item} detail={detail.data} length={facts.durationMs !== undefined || (probe && item.availability !== 'missing') ? { ms: facts.durationMs, settled: facts.settled } : undefined} readOnly={trashedAt !== undefined} />
           <TagsSection ids={ids} readOnly={trashedAt !== undefined} />
           <CollectionsSection ids={ids} />
           <FileSection detail={detail.data} trashed={trashedAt !== undefined} missing={item.availability === 'missing'} />

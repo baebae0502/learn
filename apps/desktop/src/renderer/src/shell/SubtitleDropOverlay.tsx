@@ -10,13 +10,13 @@ import { sidebarRight } from './DropOverlay';
 import { acceptsSubtitleDrag } from './subtitleDrop';
 
 /**
- * Finder → a video tab (spec 5.3): the window's second drop gate. While the shown tab is a playable video, a drag whose files could all be
+ * Finder → a video or audio tab (spec 5.3, M8b 5.2): the window's second drop gate. While the shown tab is a playable video, a drag whose files could all be
  * subtitles (by MIME: the names are hidden until the drop) covers the reader, right of the sidebar, with the overlay; any other drag keeps
  * the no-drop cursor main.tsx gives. Subtitles are never linked, so ⌥ means nothing here and the drop is always a copy.
  *
  * `onDrop` gets the dropped files' paths (the drop filters them by extension again) and the count of files with no location on disk.
  */
-export function SubtitleDropOverlay({ enabled, onDrop }: { enabled: boolean; onDrop: (paths: string[], unresolved: number) => void }) {
+export function SubtitleDropOverlay({ enabled, audio = false, onDrop }: { enabled: boolean; audio?: boolean; onDrop: (paths: string[], unresolved: number) => void }) {
   const [shown, setShown] = useState(false);
   const [left, setLeft] = useState(0);
   const onDropRef = useRef(onDrop);
@@ -84,7 +84,7 @@ export function SubtitleDropOverlay({ enabled, onDrop }: { enabled: boolean; onD
           <Icon icon={Captions} size="xl" />
         </div>
         <h2 className="ui-balance">{t.drop.subtitlesTitle}</h2>
-        <div className="files">{t.drop.subtitlesBody}</div>
+        <div className="files">{audio ? t.drop.subtitlesBodyAudio : t.drop.subtitlesBody}</div>
       </div>
     </div>
   );

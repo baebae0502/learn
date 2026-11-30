@@ -4,7 +4,7 @@ import type { ErrorCode } from './errors';
 import type { ItemMetadata } from './metadata';
 import type { TagColorId } from './tag-colors';
 
-export type ItemType = 'pdf' | 'video' | 'image';
+export type ItemType = 'pdf' | 'video' | 'audio' | 'image';
 export type StorageMode = 'managed' | 'linked';
 export type Availability = 'available' | 'missing';
 
@@ -258,6 +258,7 @@ export const assetUrl = (assetId: string): string => `${APP_ORIGIN}/asset/${enco
  */
 export const IMAGE_FORMATS = 'PNG\u00a0·\u00a0JPEG\u00a0·\u00a0WebP\u00a0·\u00a0GIF\u00a0·\u00a0AVIF';
 export const VIDEO_FORMATS = 'MP4\u00a0·\u00a0MOV\u00a0·\u00a0WebM';
+export const AUDIO_FORMATS = 'MP3\u00a0·\u00a0M4A\u00a0·\u00a0AAC\u00a0·\u00a0WAV\u00a0·\u00a0OGG\u00a0·\u00a0FLAC';
 
 /**
  * A copy another app saved beside an item's read-only copy (M6 spec 6): `<제목> (수정본 YYYY-MM-DD HHmm).<확장자>` in

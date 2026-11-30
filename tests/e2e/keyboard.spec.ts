@@ -968,6 +968,22 @@ test('the video reader: axe (Learn draws the subtitles itself, so video-caption 
   }
 });
 
+test('the audio reader: axe and F6 lands on the stage', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+  try {
+    const [item] = await importPaths(page, [path.join(FIXTURES, 'lecture-60s.mp3')]);
+    await openItem(page, item!.title);
+    await videoReady(page);
+    await expect(page.getByTestId('audio-stage')).toBeVisible();
+    await expectNoSeriousA11y(page, 'audio reader');
+    await page.keyboard.press('F6'); // sidebar
+    await page.keyboard.press('F6'); // content: the stage
+    expect(await focusedTestId(page)).toBe('audio-stage');
+  } finally {
+    await app.close();
+  }
+});
+
 const LECTURE_MP4 = path.join(FIXTURES, 'lecture-60s.mp4');
 const LECTURE_KO = path.join(FIXTURES, 'lecture-60s.ko.srt');
 const LECTURE_EN = path.join(FIXTURES, 'lecture-60s.en.vtt');
@@ -997,6 +1013,13 @@ test('the video reader by keyboard: F6 to the stage, Tab through the controls in
 
     // F6: sidebar, then the stage. Tab: the scrubber, the controls in their order (the speed button is the fifth stop), and on past
     // them into the transcript's search field, its switch and the list.
+    // The panes in turn, from the window's start: the right panel (since M8b), the sidebar (its segment first), the stage, the panel again.
+    const panes: Array<string | null> = [];
+    for (let i = 0; i < 4; i++) {
+      await page.keyboard.press('F6');
+      panes.push(await focusedTestId(page));
+    }
+    expect(panes).toEqual(['inspector-mode-info', 'reader-nav-transcript', 'video-stage', 'inspector-mode-info']);
     await page.keyboard.press('F6');
     await page.keyboard.press('F6');
     expect(await focusedTestId(page)).toBe('video-stage');
@@ -1658,3 +1681,94 @@ test('T1a keyboard only: ⌃⌘2 → the composer → a question ↩ → ⇧Tab 
     await app.close();
   }
 });
+
+// M8b Task 15 (spec 9.8, T1a 8.11 plus): the composer's Tab order beside a video — the chip's × → the text area → 지금 화면 붙이기 → the agent
+// button → 보내기. The chip is made by the button's own press, and every stop is reached with Tab and left with Shift+Tab.
+test('the video tutor composer\'s Tab order: the frame chip\'s × → the text area → 지금 화면 붙이기 → 에이전트 → 보내기, and back with Shift+Tab', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+  try {
+    await importPaths(page, [LECTURE_MP4]);
+    await openItem(page, 'lecture-60s');
+    await videoReady(page);
+    await consentAndChoose(page, 'fake');
+    await runMenuAccelerator(app, 'view.inspectorTutor');
+    await expect(page.getByTestId('tutor-empty')).toBeVisible();
+    // No chip yet: the text area first (positive control for the stop the chip adds before it).
+    await page.getByTestId('tutor-input').focus();
+    await page.keyboard.press('Tab');
+    expect(await focusedTestId(page)).toBe('attach-frame');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('frame-chip')).toBeVisible();
+    await expect(page.getByTestId('tutor-input')).toBeFocused();
+    await expectNoSeriousA11y(page, 't15-keyboard: the composer with the frame chip');
+
+    await page.getByTestId('frame-chip-remove').focus();
+    const order: Array<string | null> = [await focusedTestId(page)];
+    for (let i = 0; i < 4; i++) {
+      await page.keyboard.press('Tab');
+      order.push(await focusedTestId(page));
+    }
+    expect(order).toEqual(['frame-chip-remove', 'tutor-input', 'attach-frame', 'tutor-agent', 'tutor-send']);
+    const back: Array<string | null> = [];
+    for (let i = 0; i < 4; i++) {
+      await page.keyboard.press('Shift+Tab');
+      back.push(await focusedTestId(page));
+    }
+    expect(back).toEqual(['tutor-agent', 'attach-frame', 'tutor-input', 'frame-chip-remove']);
+    // Enter on the × takes the chip off, the focus to the text area.
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('frame-chip')).toHaveCount(0);
+    await expect(page.getByTestId('tutor-input')).toBeFocused();
+    await expectNoSeriousA11y(page, 't15-keyboard: the chip taken off by keyboard');
+  } finally {
+    await app.close();
+  }
+});
+
+// M8b Task 16 (spec 17): from the video's stage into the right panel by the keyboard alone — F6 to the stage, F6 to the tutor's text area, Tab to
+// 지금 화면 붙이기, the agent button and 보내기, and Shift+Tab all the way back — with axe at each stop. The audio's panel has no frame button.
+for (const kind of ['video', 'audio'] as const) {
+  test(`the ${kind} reader's keyboard journey: F6 → the stage → F6 → the tutor's text area → Tab through ${kind === 'video' ? '지금 화면 붙이기 · ' : ''}에이전트 · 보내기, and Shift+Tab back`, async ({}, testInfo) => {
+    const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+    try {
+      await importPaths(page, [kind === 'video' ? LECTURE_MP4 : path.join(FIXTURES, 'lecture-60s.mp3')]);
+      await openItem(page, 'lecture-60s');
+      await videoReady(page);
+      await consentAndChoose(page, 'fake');
+      await runMenuAccelerator(app, 'view.inspectorTutor');
+      await expect(page.getByTestId('tutor-empty')).toBeVisible();
+      await expect(page.getByTestId('tutor-input')).toBeEnabled();
+
+      // The content pane first (the sidebar before it), whose landing is the stage; F6 once more is the right panel's text area.
+      await f6To(page, 'content');
+      const stage = page.getByTestId(kind === 'video' ? 'video-stage' : 'audio-stage');
+      await expect(stage).toBeFocused();
+      await expectNoSeriousA11y(page, `m8b-journey: the ${kind}'s stage with the focus`);
+      await page.keyboard.press('F6');
+      expect(await inPane(page)).toBe('inspector');
+      await expect(page.getByTestId('tutor-input')).toBeFocused();
+      await expectNoSeriousA11y(page, `m8b-journey: the tutor's text area with the focus (${kind})`);
+
+      const stops = kind === 'video' ? ['attach-frame', 'tutor-agent', 'tutor-send'] : ['tutor-agent', 'tutor-send'];
+      const forward: Array<string | null> = [];
+      for (let i = 0; i < stops.length; i++) {
+        await page.keyboard.press('Tab');
+        forward.push(await focusedTestId(page));
+        await expectNoSeriousA11y(page, `m8b-journey: ${forward.at(-1)} with the focus (${kind})`);
+      }
+      expect(forward).toEqual(stops);
+      const back: Array<string | null> = [];
+      for (let i = 0; i < stops.length; i++) {
+        await page.keyboard.press('Shift+Tab');
+        back.push(await focusedTestId(page));
+      }
+      expect(back).toEqual([...stops.slice(0, -1)].reverse().concat('tutor-input'));
+      // Shift+F6 goes back from the panel to the stage.
+      await page.keyboard.press('Shift+F6');
+      expect(await inPane(page)).toBe('content');
+      await expect(stage).toBeFocused();
+    } finally {
+      await app.close();
+    }
+  });
+}

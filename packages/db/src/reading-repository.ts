@@ -32,7 +32,7 @@ const itemMissing = () => new LearnError('NOT_FOUND', '항목을 찾을 수 없�
 /** Where a never-read item starts (the same place the viewers open it without a saved position). */
 function startLocator(type: string): ReadingLocator | null {
   if (type === 'pdf') return { kind: 'pdf', pageIndex: 0 };
-  if (type === 'video') return { kind: 'video', timeMs: 0 };
+  if (type === 'video' || type === 'audio') return { kind: 'video', timeMs: 0 };
   if (type === 'image') return { kind: 'image' };
   return null;
 }

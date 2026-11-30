@@ -19,7 +19,7 @@ import { translationFromSchema, translationToSchema, type TranslationResult } fr
 import type { AgentsReport } from './agents';
 import type { AttachResult, Cue, RemovedTrack, SubtitleTrack } from './subtitles';
 import type {
-  RecentSessions, SessionIdInput, SessionsListInput, SessionsRenameInput, SessionSummary, SessionThread, TutorAgentsInput, TutorAskAnswer, TutorAskInput,
+  RecentSessions, SessionIdInput, SessionImage, SessionsImageInput, SessionsListInput, SessionsRenameInput, SessionSummary, SessionThread, TutorAgentsInput, TutorAskAnswer, TutorAskInput,
   TutorChooseAgentInput, TutorConsentInput, TutorRetryInput, TutorStopInput, TutorViewInput, TutorWarmInput,
 } from './tutor';
 
@@ -179,6 +179,8 @@ export const commandContextInput = z
     imageOpen: z.boolean().optional(),
     /** A video that can play is shown: the video commands are on; absent otherwise. */
     videoOpen: z.boolean().optional(),
+    /** The shown time reader plays audio: no frame step, no full screen; absent otherwise. */
+    audioOpen: z.boolean().optional(),
     /** The shown video is playing / muted: the toggles' names and the frame steps follow; absent unless a video is open. */
     videoPlaying: z.boolean().optional(),
     videoMuted: z.boolean().optional(),
@@ -533,6 +535,8 @@ export interface LearnApi {
     /** Marked deleted: purged at a later start unless restored first. */
     delete(input: SessionIdInput): Promise<Result<void>>;
     restore(input: SessionIdInput): Promise<Result<void>>;
+    /** The frame an asked message carried, for the main window's bubble; NOT_FOUND when the message has none or its session is deleted or in the trash. */
+    image(input: SessionsImageInput): Promise<Result<SessionImage>>;
   };
   /** Only callable from an open sheet window. */
   sheet: {

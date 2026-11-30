@@ -32,8 +32,8 @@ describe('the tutor store of one reader tab', () => {
   });
   it('holds nothing but the tab\'s own fields', () => {
     expect(Object.keys(createTutorTabStore().getState()).sort()).toEqual([
-      'alert', 'attached', 'choosing', 'composerFocus', 'conversationId', 'currentCite', 'drafts', 'droppedAnswers', 'focusComposer', 'live', 'logFocus', 'noteDropped', 'notice',
-      'retryRefused', 'say', 'sent', 'setAttached', 'setChoosing', 'setConversation', 'setCurrentCite', 'setDraft', 'setLive', 'setLogFocus', 'setNotice', 'setRetryRefused', 'setSent',
+      'alert', 'attached', 'choosing', 'composerFocus', 'conversationId', 'currentCite', 'drafts', 'droppedAnswers', 'failFrame', 'focusComposer', 'frame', 'frameFailed', 'live', 'logFocus', 'noteDropped', 'notice',
+      'retryRefused', 'say', 'sent', 'setAttached', 'setChoosing', 'setConversation', 'setCurrentCite', 'setDraft', 'setFrame', 'setLive', 'setLogFocus', 'setNotice', 'setRetryRefused', 'setSent',
       'setWaiting', 'waiting',
     ]);
   });
@@ -190,7 +190,7 @@ describe('a failure before the answer, and a resend main refused (spec 8.8)', ()
   });
   it('keeps the turn it sent until its answer begins or ends; another session does not drop it (its text still goes back)', () => {
     const a = createTutorTabStore();
-    const sent = { kind: 'question' as const, tutorMessageId: B, conversationId: A, from: null, text: '질문', attached: null, afterSeq: 0, agent: 'fake' as const };
+    const sent = { kind: 'question' as const, tutorMessageId: B, conversationId: A, from: null, text: '질문', attached: null, frame: null, userMessageId: null, afterSeq: 0, agent: 'fake' as const };
     a.getState().setSent(sent);
     a.getState().setConversation(A);
     a.getState().setConversation(null);

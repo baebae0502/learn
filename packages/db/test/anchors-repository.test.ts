@@ -99,4 +99,26 @@ describe('AnchorsRepository', () => {
     expect(repo.create(page).anchor).toEqual(page);
     expect(() => repo.create({ ...page, quads: [] } as unknown as SourceAnchor)).toThrow(expect.objectContaining({ code: 'VALIDATION_FAILED' }));
   });
+
+  it('finds or makes the time anchor of a span: the same span twice is one row, of the span precision', () => {
+    const db = freshDb();
+    const { revisionId } = seedItem(db, { type: 'audio' });
+    const repo = new AnchorsRepository(db);
+    const a = repo.timeAnchor('audio', revisionId, 1000, 2000);
+    expect(repo.timeAnchor('audio', revisionId, 1000, 2000).id).toBe(a.id);
+    expect(repo.get(a.id)?.anchor).toEqual({ kind: 'audio', revisionId, startMs: 1000, endMs: 2000 });
+    expect(db.prepare('SELECT precision FROM anchors WHERE id = ?').pluck().get(a.id)).toBe('span');
+    expect(repo.timeAnchor('audio', revisionId, 1000, 2001).id).not.toBe(a.id);
+  });
+
+  it('does not take a frame anchor of the same span for a time anchor', () => {
+    const db = freshDb();
+    const { revisionId } = seedItem(db, { type: 'video' });
+    const repo = new AnchorsRepository(db);
+    const framed = repo.create({ kind: 'video', revisionId, startMs: 1000, endMs: 2000, frame: { atMs: 1000, width: 64, height: 36 } });
+    const plain = repo.timeAnchor('video', revisionId, 1000, 2000);
+    expect(plain.id).not.toBe(framed.id);
+    expect(repo.get(plain.id)?.anchor).toEqual({ kind: 'video', revisionId, startMs: 1000, endMs: 2000 });
+    expect(repo.timeAnchor('video', revisionId, 1000, 2000).id).toBe(plain.id);
+  });
 });

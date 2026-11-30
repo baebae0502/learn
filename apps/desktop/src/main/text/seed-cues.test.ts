@@ -33,4 +33,18 @@ describe('seedCues', () => {
     expect(() => seedCues({ db, repo: new LibraryRepository(db), layout: { root: '/none' } }, { videos: 1, cuesEach: 1, lateTracks: 2 })).toThrow();
     db.close();
   });
+
+  it('spaces the cues everyMs apart (3,000 by default), each ending before the next starts', () => {
+    const db = openDatabase(':memory:');
+    migrate(db, { dbFile: null });
+    const deps = { db, repo: new LibraryRepository(db), layout: { root: '/none' } };
+    const spans = (itemId: string) =>
+      db.prepare('SELECT c.start_ms AS s, c.end_ms AS e FROM subtitle_tracks t JOIN assets a ON a.id = t.asset_id JOIN cue_texts c ON c.sha256 = a.sha256 WHERE t.item_id = ? ORDER BY c.cue_index').all(itemId) as { s: number; e: number }[];
+    const [plain] = seedCues(deps, { videos: 1, cuesEach: 3 }).itemIds;
+    expect(spans(plain!)).toEqual([{ s: 0, e: 2500 }, { s: 3000, e: 5500 }, { s: 6000, e: 8500 }]);
+    const [dense] = seedCues(deps, { videos: 1, cuesEach: 3, everyMs: 150 }).itemIds;
+    expect(spans(dense!)).toEqual([{ s: 0, e: 149 }, { s: 150, e: 299 }, { s: 300, e: 449 }]);
+    expect(() => seedCues(deps, { videos: 1, cuesEach: 1, everyMs: 0 })).toThrow();
+    db.close();
+  });
 });

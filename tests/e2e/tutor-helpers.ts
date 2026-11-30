@@ -3,8 +3,8 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { expect, type ElectronApplication, type Page } from '@playwright/test';
 import type { AgentId } from '../../packages/domain/src/agents';
-import type { MessageView, TutorAskAnswer, TutorAskInput } from '../../packages/domain/src/tutor';
-import type { FakeScript } from '../../apps/desktop/src/main/tutor/fake-agent/fake-agent';
+import type { MessageView, TimeSnapshot, TutorAskAnswer, TutorAskInput } from '../../packages/domain/src/tutor';
+import type { FakeLogEntry, FakeScript } from '../../apps/desktop/src/main/tutor/fake-agent/fake-agent';
 import type { LearnPdfProbe } from '../../apps/desktop/src/renderer/src/viewers/pdf/anchorProbe';
 import { ROOT, tutorFakeScript, tutorProcesses } from './helpers';
 
@@ -51,6 +51,14 @@ export function installFakeAgents(dir: string, layout: { cli: string | null; ada
  * The fake's next script, set while nothing is on its way: the focus let go first (a composer with the focus starts a fake ahead, with
  * the script it has then), and the fake that ended its turn closed, so the next question's start runs `name`.
  */
+type PromptEntry = Extract<FakeLogEntry, { t: 'prompt' }>;
+/** The text blocks of a logged prompt, one string each: a picture is logged by size and checksum, it has no text. */
+export const promptTexts = (entry: PromptEntry): string[] => entry.blocks.flatMap((b) => (b.type === 'text' ? [b.text] : []));
+/** The text blocks of a logged prompt, joined by line breaks (P-22). */
+export function promptText(entry: PromptEntry): string {
+  return promptTexts(entry).join('\n');
+}
+
 export async function nextFakeScript(page: Page, app: ElectronApplication, name: FakeScript): Promise<void> {
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await tutorFakeScript(app, name);
@@ -105,6 +113,24 @@ export const READER_100: TutorAskInput['reader'] = {
   outlineComplete: true,
   outlineTotal: 100,
 };
+
+/** A recording's reader as the stage reports it: the time (0 unless given), its length and the track showing. */
+export function timeReader(p: { timeMs?: number; durationMs: number; trackId: string | null }): TimeSnapshot {
+  return { kind: 'time', timeMs: p.timeMs ?? 0, durationMs: p.durationMs, trackId: p.trackId };
+}
+
+/** A minimal JPEG of that size as base64 (SOI, APP0, SOF0, SOS, one byte, EOI): what main checks, not a picture (API-level tests). */
+export function jpegOf(width: number, height: number): string {
+  const u16 = (n: number): number[] => [n >> 8, n & 0xff];
+  return Buffer.from([
+    0xff, 0xd8,
+    0xff, 0xe0, ...u16(4), 0x4a, 0x46,
+    0xff, 0xc0, ...u16(11), 8, ...u16(height), ...u16(width), 1, 1, 0x11, 0,
+    0xff, 0xda, ...u16(3), 0, 0x00,
+    0x7f,
+    0xff, 0xd9,
+  ]).toString('base64');
+}
 
 /** A passage of page 1 attached to the next question; the page's own selection let go (its translation pop-up with it): the chip stays. */
 export async function attachPassage(page: Page): Promise<string> {

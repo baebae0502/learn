@@ -23,7 +23,7 @@ const WRAP_NOTE_MS = 2000;
 const PLACEHOLDER_ROWS = 7;
 
 /**
- * The transcript pane of a video's sidebar (spec 7): the head, the search field, the sentences of the chosen track and the switch that keeps
+ * The transcript pane of a video's sidebar (spec 7; the segment above it is the sidebar's): the search field, the sentences of the chosen track and the switch that keeps
  * the current one in view. Its end states are the opening one (a disabled box), no subtitles (with the button that attaches them) and, in
  * the list's place, a search that found nothing. The state it keeps (the query, the cursor, the switch) is the video's, in `scope.video`.
  */
@@ -38,7 +38,7 @@ export function TranscriptPane() {
   const hit = useVideo((s) => s.transcript.hit);
   const wrapped = useVideo((s) => s.transcript.wrapped);
   const follow = useVideo((s) => s.transcript.follow);
-  const focusSeq = useVideo((s) => s.transcriptFocus);
+  const focusWanted = useVideo((s) => s.transcriptFocus);
   const tracks = useTracks(scope.id);
   const cues = useCues(scope.id, trackId);
   const ix = useMemo(() => (cues ? indexCues(cues) : null), [cues]);
@@ -100,23 +100,24 @@ export function TranscriptPane() {
     return () => clearTimeout(id);
   }, [wrapped, wrapNote, store]);
 
-  // ⌘F: the field takes the focus with its text selected. The sidebar may still be folding open (inert): it is tried for a few frames.
-  const seen = useRef(focusSeq);
+  // ⌘F: the field takes the focus with its text selected. The sidebar may still be folding open (inert), or the pane drawn just now: it is
+  // tried for a few frames, and the request ends with the focus or with the last try.
   useEffect(() => {
-    if (focusSeq === seen.current) return;
-    seen.current = focusSeq;
+    if (!focusWanted) return;
     let tries = 0;
     let id = 0;
     const take = () => {
       const el = input.current;
-      if (el && el.closest('[inert]') === null) {
+      if (el && !el.disabled && el.closest('[inert]') === null) {
         el.focus();
         el.select();
+        store.getState().patch({ transcriptFocus: false });
       } else if (tries++ < 20) id = requestAnimationFrame(take);
+      else store.getState().patch({ transcriptFocus: false });
     };
     take();
     return () => cancelAnimationFrame(id);
-  }, [focusSeq]);
+  }, [focusWanted, store]);
 
   // A cursor row of another track means another sentence: a new track starts without one.
   const lastTrack = useRef(trackId);
@@ -163,24 +164,15 @@ export function TranscriptPane() {
   const opening = status !== 'ready' || tracks === undefined || (tracks.length > 0 && !ix);
   const noSubtitles = !opening && tracks !== undefined && tracks.length === 0;
 
-  const head = (
-    <div className="reader-nav-head">
-      <div className="nav-title">{t.video.transcript}</div>
-    </div>
-  );
   if (noSubtitles) {
     return (
-      <>
-        {head}
-        <PaneEmpty icon={CaptionsOff} title={t.video.noSubtitlesTitle} top testId="transcript-empty" action={<Button testId="transcript-add" onPress={() => run('video.addSubtitles')}>{t.video.addSubtitles}</Button>}>
-          {t.video.noSubtitlesText}
-        </PaneEmpty>
-      </>
+      <PaneEmpty icon={CaptionsOff} title={t.video.noSubtitlesTitle} top testId="transcript-empty" action={<Button testId="transcript-add" onPress={() => run('video.addSubtitles')}>{t.video.addSubtitles}</Button>}>
+        {t.video.noSubtitlesText}
+      </PaneEmpty>
     );
   }
   return (
     <>
-      {head}
       <div className="nav-search">
         <SearchField
           aria-label={t.video.transcriptSearchLabel}

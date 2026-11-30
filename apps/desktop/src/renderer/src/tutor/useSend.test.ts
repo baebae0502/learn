@@ -455,3 +455,155 @@ describe('다시 보내기 and 원문 근거로 다시 묻기', () => {
     warn.mockRestore();
   });
 });
+
+describe('a time reader\'s snapshot (spec 7.1)', () => {
+  const TIME = '7a1d2e3f-4b5c-4d6e-8f70-81920a3b4c5d';
+  const time = readerScopes.get(TIME);
+  const reader = () => (asks.at(-1)!.input as { reader: unknown }).reader;
+  const ask = async (): Promise<void> => {
+    time.tutor.getState().setDraft(draftKey(null, TIME), '이 부분은?');
+    void sendQuestion(time, '이 부분은?', 'fake');
+    await drain();
+  };
+  it('while the video opens nothing is sent: no snapshot', async () => {
+    time.video.getState().patch({ status: 'opening', durationMs: 0 });
+    await ask();
+    expect(asks).toHaveLength(0);
+    time.video.getState().patch({ status: 'ready', durationMs: 0 });
+    await ask();
+    expect(asks).toHaveLength(0);
+  });
+  it('once it plays the question carries the clock, the length and the shown track, the time never past the length', async () => {
+    time.video.getState().patch({ status: 'ready', durationMs: 60_000.4, timeMs: 12_345.6, trackId: '3b8f1c2d-0a4e-4f6b-9c7d-5e1a2b3c4d5e' });
+    await ask();
+    expect(reader()).toEqual({ kind: 'time', timeMs: 12_346, durationMs: 60_000, trackId: '3b8f1c2d-0a4e-4f6b-9c7d-5e1a2b3c4d5e' });
+    asks.at(-1)!.settle(fail('CANCELLED'));
+    await drain();
+    time.video.getState().patch({ timeMs: 99_000, trackId: null });
+    await ask();
+    expect(reader()).toEqual({ kind: 'time', timeMs: 60_000, durationMs: 60_000, trackId: null });
+  });
+});
+
+describe('the frame a question carries (spec 9.1, 9.7, K35)', () => {
+  const TIME = '6c2e3f40-5b6c-4e7f-9a81-92a3b4c5d6e7';
+  const time = readerScopes.get(TIME);
+  const ttab = () => time.tutor.getState();
+  const MADE_F = { conversationId: '1d2e3f40-5a6b-4c7d-8e9f-0a1b2c3d4e5f', userMessageId: 'uf-1', tutorMessageId: 'tf-1' };
+  const shot = (url: string) => ({ atMs: 12_000, width: 1280, height: 720, decodedWidth: 1920, decodedHeight: 1080, data: 'AAAA', url, clock: '0:12' });
+  const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  beforeEach(() => {
+    time.video.getState().patch({ status: 'ready', durationMs: 60_000, timeMs: 12_000, trackId: null });
+    ttab().setConversation(null);
+    ttab().setFrame(null);
+    ttab().setSent(null);
+    ttab().setNotice(null);
+    ttab().setWaiting(null);
+    ttab().setLive(null);
+    ttab().setDraft(draftKey(null, TIME), '');
+    time.tutor.setState({ droppedAnswers: [] });
+    revoke.mockClear();
+  });
+  async function send(text: string, made = MADE_F): Promise<void> {
+    ttab().setDraft(draftKey(null, TIME), text);
+    const going = sendQuestion(time, text, 'fake');
+    await drain();
+    if (ttab().conversationId === null) ttab().setConversation(made.conversationId);
+    asks.at(-1)!.settle(ok(made));
+    await going;
+  }
+
+  it('carries the picture and its sizes without the address and the clock, empties the chip, and the question\'s bubble draws the address while the turn is sent', async () => {
+    const f = shot('blob:one');
+    ttab().setFrame(f);
+    await send('이 화면은?');
+    expect((asks[0]!.input as { frame: unknown }).frame).toEqual({ atMs: 12_000, width: 1280, height: 720, decodedWidth: 1920, decodedHeight: 1080, data: 'AAAA' });
+    expect(ttab().frame).toBeNull();
+    expect(ttab().sent).toMatchObject({ userMessageId: MADE_F.userMessageId, frame: f });
+    expect(revoke).not.toHaveBeenCalled();
+    const { sentFrameUrl } = await import('./tutorStore');
+    expect(sentFrameUrl(ttab(), MADE_F.userMessageId)).toBe('blob:one');
+    expect(sentFrameUrl(ttab(), 'another-question')).toBeNull();
+  });
+  it('once the answer is stored the window lets go of the picture — its address revoked, its bytes held nowhere — and the bubble reads the stored one', async () => {
+    const { sentFrameUrl } = await import('./tutorStore');
+    for (const end of ['done', 'failed during'] as const) {
+      revoke.mockClear();
+      ttab().setSent(null);
+      ttab().setConversation(null);
+      const f = shot(`blob:${end}`);
+      ttab().setFrame(f);
+      await send('이 화면은?');
+      // Positive control: while its answer comes the turn holds the picture and the bubble draws it.
+      expect(sentFrameUrl(ttab(), MADE_F.userMessageId)).toBe(f.url);
+      hearTurn(end === 'done'
+        ? { conversationId: MADE_F.conversationId, messageId: MADE_F.tutorMessageId, kind: 'done', status: 'complete', stopReason: 'end_turn', sources: [] }
+        : { conversationId: MADE_F.conversationId, messageId: MADE_F.tutorMessageId, kind: 'failed', phase: 'during', code: 'AGENT_EXITED' });
+      expect(revoke, end).toHaveBeenCalledWith(f.url);
+      expect(ttab().sent, end).toBeNull();
+      expect(ttab().frame, end).toBeNull();
+      expect(sentFrameUrl(ttab(), MADE_F.userMessageId), end).toBeNull();
+    }
+  });
+  it('a closed tab lets go of its chip\'s address and of the one its sent turn holds', async () => {
+    const id = '7d3e4f50-6c7d-4e8f-9a01-a2b3c4d5e6f7';
+    const closing = readerScopes.get(id);
+    closing.video.getState().patch({ status: 'ready', durationMs: 60_000, timeMs: 12_000, trackId: null });
+    closing.tutor.getState().setFrame(shot('blob:going'));
+    closing.tutor.getState().setDraft(draftKey(null, id), '질문');
+    const going = sendQuestion(closing, '질문', 'fake');
+    await drain();
+    closing.tutor.getState().setConversation(MADE_F.conversationId);
+    asks.at(-1)!.settle(ok({ ...MADE_F, userMessageId: 'uf-closing', tutorMessageId: 'tf-closing' }));
+    await going;
+    closing.tutor.getState().setFrame(shot('blob:chip'));
+    revoke.mockClear();
+    readerScopes.drop(id);
+    expect(revoke.mock.calls.map((c) => c[0]).sort()).toEqual(['blob:chip', 'blob:going']);
+  });
+  it('carries none when no chip is on (the next question goes without)', async () => {
+    await send('그 뒤는요?');
+    expect((asks[0]!.input as { frame: unknown }).frame).toBeNull();
+  });
+  it('a refusal leaves the chip as it was, address kept', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const f = shot('blob:refused');
+    ttab().setFrame(f);
+    ttab().setDraft(draftKey(null, TIME), '질문');
+    const going = sendQuestion(time, '질문', 'fake');
+    await drain();
+    asks[0]!.settle(fail('OFFLINE'));
+    await going;
+    expect(ttab().frame).toBe(f);
+    expect(revoke).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+  it('a failure before the answer gives the picture back to the chip with the text, and it is no bubble\'s any more', async () => {
+    const f = shot('blob:back');
+    ttab().setFrame(f);
+    await send('질문');
+    hearTurn({ conversationId: MADE_F.conversationId, messageId: MADE_F.tutorMessageId, kind: 'failed', phase: 'before', code: 'AGENT_EXITED' });
+    expect(ttab().frame).toBe(f);
+    expect(ttab().drafts).toEqual({ [draftKey(null, TIME)]: '질문' });
+    const { sentFrameUrl } = await import('./tutorStore');
+    expect(sentFrameUrl(ttab(), MADE_F.userMessageId)).toBeNull();
+    expect(revoke).not.toHaveBeenCalled();
+  });
+  it('a screen taken since stays, and the one that went is let go', async () => {
+    const f = shot('blob:old');
+    ttab().setFrame(f);
+    await send('질문');
+    const since = shot('blob:newer');
+    ttab().setFrame(since);
+    hearTurn({ conversationId: MADE_F.conversationId, messageId: MADE_F.tutorMessageId, kind: 'failed', phase: 'before', code: 'AGENT_EXITED' });
+    expect(ttab().frame).toBe(since);
+    expect(revoke).toHaveBeenCalledWith('blob:old');
+  });
+  it('replacing the chip lets go of the old address; clearing it too; sending does not', () => {
+    ttab().setFrame(shot('blob:a'));
+    ttab().setFrame(shot('blob:b'));
+    expect(revoke).toHaveBeenCalledWith('blob:a');
+    ttab().setFrame(null);
+    expect(revoke).toHaveBeenCalledWith('blob:b');
+  });
+});

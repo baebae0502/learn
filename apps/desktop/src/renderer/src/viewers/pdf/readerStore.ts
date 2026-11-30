@@ -73,7 +73,9 @@ export const CITE_FLASH_MS = 1500;
  */
 export type PendingJump =
   | { kind: 'page'; pageIndex: number; query: string }
-  | { kind: 'time'; startMs: number; query: string; track: string | null };
+  // `from`: a tutor answer's time chip — only the seek (the playback state stays, the transcript follows, its search is not touched), and
+  // only into the revision the answer cited; a reader of another revision drops it.
+  | { kind: 'time'; startMs: number; query: string; track: string | null; from?: { revisionId: string | null } };
 
 /**
  * Whether a reader keeps the page a 본문 일치 row left it: not once its document cannot be opened or shown, so a later open of
@@ -84,7 +86,7 @@ export const keepsPendingJump = (open: 'opening' | 'ready' | 'password' | 'faile
 export const INITIAL_PDF: PdfState = { ready: false, sized: false, placed: false, pageNumber: 1, pagesCount: 0, scale: 1, zoom: 'auto', rotation: 0, scroll: 'vertical', spread: 'none' };
 
 /** Why the sidebar has no pages to list: the item is in the trash, asks for a password, has nothing to show, is a picture, or is a video that cannot be shown. */
-export type NoPages = 'trashed' | 'locked' | 'none' | 'image' | 'noVideo';
+export type NoPages = 'trashed' | 'locked' | 'none' | 'image' | 'noVideo' | 'noAudio';
 
 /** The image reader's state: what its toolbar shows and what the commands need (a picture drawn is `shown`). */
 export interface ImageState {

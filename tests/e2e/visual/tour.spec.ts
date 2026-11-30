@@ -15,7 +15,7 @@ import {
   backFromReader, runMenuAccelerator, seedSessions, stageState, tutorFakeScript, tutorKillAgent, tutorNetwork, tutorProcesses,
 } from '../helpers';
 import { READER_100, askViaApi, attachPassage, consentAndChoose, holdAnswerAfter, installFakeAgents, nextFakeScript, turnEnded } from '../tutor-helpers';
-import { THEMES, TOUR_VIDEO_BYTES, bodyIndexDone, closeReaderTabs, fixedSizeCopy, importStarting, launchTour, readEndedImports, setTheme, shoot } from './tour';
+import { THEMES, TOUR_AUDIO_BYTES, TOUR_VIDEO_BYTES, bodyIndexDone, closeReaderTabs, fixedSizeCopy, importStarting, launchTour, readEndedImports, setTheme, shoot } from './tour';
 
 declare global {
   interface Window {
@@ -3008,6 +3008,7 @@ const seekVideo = (page: Page, ms: number) => page.evaluate((m) => void (documen
 const videoAtTime = (page: Page, ms: number) => expect.poll(async () => Math.abs(((await page.evaluate(() => window.__learnVideo!.state()))?.timeMs ?? -1e9) - ms)).toBeLessThan(300);
 const videoNow = (page: Page) => page.evaluate(() => window.__learnVideo!.state());
 
+// The right panel stands beside a video since M8b: its dates move, so the scenes mask them as the PDF reader's do.
 test('M8a video reader: no subtitles, a sentence while it plays, 자막 ▾ and 속도 ▾ open, the transcript search, the keyboard\'s row', async ({}, testInfo) => {
   const home = tourHome(testInfo.outputPath());
   const s = await launchTour(home, { HOME: home });
@@ -3021,10 +3022,10 @@ test('M8a video reader: no subtitles, a sentence while it plays, 자막 ▾ and 
     await expect.poll(async () => (await videoNow(page))?.status).toBe('ready');
     for (const theme of THEMES) {
       await setTheme(page, theme);
-      await shoot(page, `m8a-video-nosubs-${theme}`, { style });
+      await shoot(page, `m8a-video-nosubs-${theme}`, { style, mask: panelMasks(page) });
       await page.getByTestId('subtitles-menu').click();
       await expect(page.getByRole('menu')).toBeVisible();
-      await shoot(page, `m8a-video-menu-none-${theme}`, { style });
+      await shoot(page, `m8a-video-menu-none-${theme}`, { style, mask: panelMasks(page) });
       await page.keyboard.press('Escape');
       await expect(page.getByRole('menu')).toHaveCount(0);
     }
@@ -3040,7 +3041,7 @@ test('M8a video reader: no subtitles, a sentence while it plays, 자막 ▾ and 
       await page.keyboard.press('k');
       await expect.poll(async () => (await videoNow(page))?.paused).toBe(false);
       await expect.poll(async () => (await videoNow(page))?.cueText ?? '').toContain('세포막');
-      await shoot(page, `m8a-video-playing-${theme}`, { style, mask: [page.getByTestId('video-scrubber'), page.getByTestId('video-time')] });
+      await shoot(page, `m8a-video-playing-${theme}`, { style, mask: [page.getByTestId('video-scrubber'), page.getByTestId('video-time'), ...panelMasks(page)] });
       await page.keyboard.press('k');
       await expect.poll(async () => (await videoNow(page))?.paused).toBe(true);
 
@@ -3048,21 +3049,21 @@ test('M8a video reader: no subtitles, a sentence while it plays, 자막 ▾ and 
       await videoAtTime(page, 1000);
       await page.getByTestId('subtitles-menu').click();
       await expect(page.getByRole('menu')).toBeVisible();
-      await shoot(page, `m8a-video-menu-subtitles-${theme}`, { style });
+      await shoot(page, `m8a-video-menu-subtitles-${theme}`, { style, mask: panelMasks(page) });
       await page.keyboard.press('Escape');
       await expect(page.getByRole('menu')).toHaveCount(0);
       await page.getByTestId('video-speed').click();
       await expect(page.getByRole('menu', { name: '재생 속도' })).toBeVisible();
-      await shoot(page, `m8a-video-menu-speed-${theme}`, { style });
+      await shoot(page, `m8a-video-menu-speed-${theme}`, { style, mask: panelMasks(page) });
       await page.keyboard.press('Escape');
       await expect(page.getByRole('menu', { name: '재생 속도' })).toHaveCount(0);
 
       await field.fill('칼슘 펌프');
       await expect(page.getByTestId('transcript-count')).toHaveText('2개');
-      await shoot(page, `m8a-video-transcript-match-${theme}`, { style });
+      await shoot(page, `m8a-video-transcript-match-${theme}`, { style, mask: panelMasks(page) });
       await field.fill('없는말');
       await expect(page.getByTestId('transcript-empty')).toBeVisible();
-      await shoot(page, `m8a-video-transcript-nomatch-${theme}`, { style });
+      await shoot(page, `m8a-video-transcript-nomatch-${theme}`, { style, mask: panelMasks(page) });
       await field.fill('');
       await field.press('Escape');
 
@@ -3074,7 +3075,7 @@ test('M8a video reader: no subtitles, a sentence while it plays, 자막 ▾ and 
       await page.keyboard.press('ArrowDown');
       await page.keyboard.press('ArrowDown');
       await expect(page.locator('[data-testid="cue-row"]:focus')).toHaveCount(1);
-      await shoot(page, `m8a-video-transcript-cursor-${theme}`, { style, keepPointer: true });
+      await shoot(page, `m8a-video-transcript-cursor-${theme}`, { style, keepPointer: true, mask: panelMasks(page) });
       await page.evaluate(() => void (document.activeElement as HTMLElement | null)?.blur());
     }
   } finally {
@@ -3105,7 +3106,7 @@ test('M8a video reader: the stage mode, the 1024 window, and the video that cann
       await page.mouse.move(700, 300);
       await expect.poll(async () => (await videoNow(page))?.cueText ?? '').toContain('인지질');
       // The stage fills the screen the run has; the pointer rests inside it, on the bar.
-      await shoot(page, `m8a-video-stage-${theme}`, { style, keepPointer: true });
+      await shoot(page, `m8a-video-stage-${theme}`, { style, keepPointer: true, mask: panelMasks(page) });
       await page.getByTestId('video-stage').focus();
       await page.keyboard.press('Escape');
       await expect.poll(() => stageState(app)).toMatchObject({ stage: false, fullScreen: false, pending: false });
@@ -3119,7 +3120,7 @@ test('M8a video reader: the stage mode, the 1024 window, and the video that cann
       await setTheme(page, theme);
       await seekVideo(page, 1000);
       await videoAtTime(page, 1000);
-      await shoot(page, `m8a-video-w1024-${theme}`, { style });
+      await shoot(page, `m8a-video-w1024-${theme}`, { style, mask: panelMasks(page) });
     }
     await page.locator('[data-testid="tab"][data-item-id="library"]').click();
     await openItem(page, 'sample-mpeg4part2');
@@ -3185,6 +3186,192 @@ test('M8a library: a video\'s 자막 line and the time rows of its 본문 일치
     }
     await page.keyboard.press('Escape');
     await chooseScope(page, '정보');
+  } finally {
+    await s.app.close();
+  }
+});
+
+
+// ---- M8b (spec 15 ①–⑥): the audio reader, the tutor and the sidebar's sessions beside a time reader, the frame, the library's audio row -------
+// The fake agent only. The video's own picture is encoded by the machine's ffmpeg: the video element, the chip's thumbnail and the bubble's
+// picture are hidden while a picture is taken (their boxes stay compared). The audio's file is stretched to one size (TOUR_AUDIO_BYTES).
+const LECTURE_MP3 = path.join(FIXTURES, 'lecture-60s.mp3');
+/** A video's or an audio's clock set (the audio's element has its own test id). */
+const seekMedia = (page: Page, ms: number) =>
+  page.evaluate((m) => void (document.querySelector<HTMLMediaElement>('[data-testid="video"], [data-testid="audio"]')!.currentTime = m / 1000), ms);
+const FRAME_PICTURES_OFF = `${VIDEO_OFF} .tutor-frame-chip img.thumb, .tutor-bubble-frame img { visibility: hidden !important; }`;
+
+/** A time reader's tab of the tour: `file` imported with its Korean subtitles, opened and ready, the consent given and the fake agent chosen when `tutor`. */
+async function timeTour(testInfo: { outputPath(...p: string[]): string }, kind: 'video' | 'audio', opts: { tutor: boolean }): Promise<Session & { itemId: string; home: string }> {
+  const home = tourHome(testInfo.outputPath());
+  const s = await launchTour(home, { HOME: home, ...(opts.tutor ? TUTOR : {}) });
+  const file = kind === 'video' ? fixedSizeCopy(path.join(FIXTURES, 'lecture-60s.mp4'), home, TOUR_VIDEO_BYTES.h264) : fixedSizeCopy(LECTURE_MP3, home, TOUR_AUDIO_BYTES.mp3);
+  const [item] = await importPaths(s.page, [file]);
+  const attached = await s.page.evaluate((input) => window.learn.subtitles.attach(input), { itemId: item!.id, paths: [LECTURE_KO] });
+  expect(attached.ok).toBe(true);
+  await openItem(s.page, 'lecture-60s');
+  await expect.poll(async () => (await videoNow(s.page))?.status).toBe('ready');
+  await expect(s.page.getByTestId('transcript-search')).toBeEnabled();
+  if (opts.tutor) {
+    await consentAndChoose(s.page, 'fake');
+    await runMenuCommand(s.app, 'view.inspectorTutor');
+    await expect(s.page.getByTestId('tutor-empty')).toBeVisible();
+  }
+  return Object.assign(s, { itemId: item!.id, home });
+}
+
+test('M8b audio reader: playing a one-line sentence beside its item panel, and the narrow window', async ({}, testInfo) => {
+  const s = await timeTour(testInfo, 'audio', { tutor: false });
+  const { page } = s;
+  try {
+    const stage = page.getByTestId('audio-stage');
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await seekMedia(page, 500);
+      await videoAtTime(page, 500);
+      await stage.focus();
+      await page.keyboard.press('k');
+      await expect.poll(async () => (await videoNow(page))?.paused).toBe(false);
+      await expect(page.getByTestId('audio-line')).toContainText('세포막');
+      // The stage's keyboard ring is not the picture's subject: the focus leaves it once the key has been taken.
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await shoot(page, `m8b-audio-playing-${theme}`, { mask: [page.getByTestId('video-scrubber'), page.getByTestId('video-time'), ...panelMasks(page)] });
+      await stage.focus();
+      await page.keyboard.press('k');
+      await expect.poll(async () => (await videoNow(page))?.paused).toBe(true);
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    }
+    await (await mainWindow(s.app)).evaluate((w) => w.setContentSize(960, 900));
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBe(960);
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await seekMedia(page, 1000);
+      await videoAtTime(page, 1000);
+      await shoot(page, `m8b-audio-w960-${theme}`, { mask: [page.getByTestId('video-scrubber'), page.getByTestId('video-time'), ...panelMasks(page)] });
+    }
+  } finally {
+    await s.app.close();
+  }
+});
+
+for (const kind of ['video', 'audio'] as const) {
+  test(`M8b ${kind}: the tutor beside a time reader — an empty session, the panel folded, a conversation with its chips, the cites it did not read, the sessions list`, async ({}, testInfo) => {
+    const s = await timeTour(testInfo, kind, { tutor: true });
+    const { app, page, itemId } = s;
+    const style = FRAME_PICTURES_OFF;
+    const both = async (name: string, opts: Parameters<typeof shoot>[2] = {}) => {
+      for (const theme of THEMES) {
+        await setTheme(page, theme);
+        await fixClock(page);
+        await shoot(page, `${name}-${theme}`, { style, ...opts });
+      }
+    };
+    try {
+      // The tutor mode of a time reader: an empty session beside the sidebar's transcript.
+      await seekMedia(page, 0);
+      await videoAtTime(page, 0);
+      await both(`m8b-${kind}-tutor-empty`);
+
+      // The right panel folded by the reader's toolbar toggle.
+      const toggle = page.getByTestId('video-toolbar').getByTestId('inspector-toggle');
+      await toggle.click();
+      await expect(page.getByTestId('shell')).toHaveAttribute('data-inspector', 'hidden');
+      await noTooltip(page);
+      await both(`m8b-${kind}-panel-folded`);
+      await toggle.click();
+      await expect(page.getByTestId('shell')).toHaveAttribute('data-inspector', 'shown');
+
+      // A question: the answer with its 대본 읽음 chip and time chips.
+      await sendQuestion(page, '세포막은 무엇인가요?');
+      const answer = page.getByTestId('tutor-answer').last();
+      await expect(answer).toHaveAttribute('data-status', 'complete', { timeout: 30_000 });
+      await expect(answer.locator('[data-cite="go"]')).toHaveCount(2);
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await noTooltip(page);
+      await logTo(page);
+      await both(`m8b-${kind}-tutor-answer`);
+
+      // Cites the tutor did not read: 출처 없음, the notice and its question asked again.
+      await nextFakeScript(page, app, 'unverified');
+      await sendQuestion(page, '이 부분을 다시 설명해 주세요.');
+      await expect(page.getByTestId('tutor-answer').last()).toHaveAttribute('data-status', 'complete', { timeout: 30_000 });
+      await expect(page.getByTestId('tutor-answer').last().locator('[data-cite="none"]')).toHaveCount(2);
+      await expect(page.getByTestId('tutor-unverified')).toBeVisible();
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await noTooltip(page);
+      await both(`m8b-${kind}-tutor-unverified`);
+
+      // The sidebar's 세션 list of the recording: sessions of two days.
+      const october = await page.evaluate(() => new Date(2026, 9, 12, 9, 0).toISOString());
+      await seedSessions(app, { itemId, sessions: 2, messagesPerSession: 2, citationsPerAnswer: 0, startedAt: october, questions: ['세포막의 구조를 알려 주세요', '0:30의 설명을 다시 알려 주세요'] });
+      await runMenuAccelerator(app, 'reader.showSessions');
+      await expect(page.getByTestId('reader-nav-sessions')).toBeChecked();
+      await expect(page.getByTestId('reader-sessions').getByTestId('session-group')).toHaveCount(2);
+      await noTooltip(page);
+      await both(`m8b-${kind}-sessions`);
+    } finally {
+      await app.close();
+    }
+  });
+}
+
+test('M8b video: 지금 화면 붙이기 — its chip, the bubble with its picture and time, the sent line with its list', async ({}, testInfo) => {
+  const s = await timeTour(testInfo, 'video', { tutor: true });
+  const { page } = s;
+  const style = FRAME_PICTURES_OFF;
+  const both = async (name: string, opts: Parameters<typeof shoot>[2] = {}) => {
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await fixClock(page);
+      await shoot(page, `${name}-${theme}`, { style, ...opts });
+    }
+  };
+  try {
+    await seekMedia(page, 12_000);
+    await videoAtTime(page, 12_000);
+    await expect.poll(() => page.evaluate(() => { const v = document.querySelector<HTMLVideoElement>('[data-testid="video"]')!; return !v.seeking && v.readyState >= 2; })).toBe(true);
+    await page.getByTestId('attach-frame').click();
+    await expect(page.getByTestId('frame-chip')).toHaveAttribute('data-at-ms', '12000');
+    await tutorInput(page).focus();
+    await page.keyboard.insertText('이 화면의 그림은 무엇인가요?');
+    await noTooltip(page);
+    await both('m8b-frame-chip');
+    await page.keyboard.press('Enter');
+    const answer = page.getByTestId('tutor-answer').last();
+    await expect(answer).toHaveAttribute('data-status', 'complete', { timeout: 30_000 });
+    await expect(page.getByTestId('bubble-frame')).toHaveAttribute('data-loaded', '');
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await noTooltip(page);
+    await logTo(page);
+    await both('m8b-frame-bubble');
+    const scope = page.getByTestId('tutor-question').last().getByTestId('sent-scope');
+    await scope.click();
+    await expect(page.getByTestId('sent-scope-list').last()).toBeVisible();
+    await noTooltip(page);
+    await both('m8b-frame-sent-list');
+  } finally {
+    await s.app.close();
+  }
+});
+
+test('M8b library: an audio row beside a video, its item panel with the length and the subtitles', async ({}, testInfo) => {
+  const home = tourHome(testInfo.outputPath());
+  const s = await launchTour(home, { HOME: home });
+  const page = s.page;
+  const dates = () => [page.locator('[data-testid="item-row"] [data-col="createdAt"]'), ...panelMasks(page)];
+  try {
+    const video = fixedSizeCopy(path.join(FIXTURES, 'lecture-60s.mp4'), home, TOUR_VIDEO_BYTES.h264);
+    const audio = fixedSizeCopy(LECTURE_MP3, home, TOUR_AUDIO_BYTES.mp3);
+    const [, item] = await importPaths(page, [video, audio]);
+    const attached = await page.evaluate((input) => window.learn.subtitles.attach(input), { itemId: item!.id, paths: [LECTURE_KO] });
+    expect(attached.ok).toBe(true);
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await page.locator(`[data-testid="item-row"][data-item-id="${item!.id}"]`).click();
+      await expect(page.getByTestId('inspector-head')).toContainText('오디오');
+      await expect(page.locator('[data-testid="file-row"][data-field="subtitles"]')).toBeVisible();
+      await shoot(page, `m8b-library-audio-${theme}`, { mask: dates() });
+    }
   } finally {
     await s.app.close();
   }

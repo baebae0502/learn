@@ -68,6 +68,8 @@ export interface CommandEnv extends CommandContextState {
   chooseAgent(): void;
   /** 새 세션: this tab's tutor goes to a new empty session (the one it showed stays in the session list). */
   newSession(): void;
+  /** ⇧⌘A: the shown video's current frame is attached to this tab's next question (the panel shows the tutor; the composer takes the focus). */
+  attachFrame(): void;
   /** 답 중지: the answer this tab's session receives stops (the panel's esc and 중지 do the same, as the panel's own keys). */
   stopAnswer(): void;
   /** 이름 바꾸기 on a session: its row in the sidebar becomes its name field (the reader's 세션 pane shown first when it is the tutor's). */
@@ -301,6 +303,7 @@ export const COMMAND_HANDLERS: Record<CommandId, Handler> = {
   'tutor.chooseAgent': (env) => env.chooseAgent(),
   'tutor.newSession': (env) => env.newSession(),
   'tutor.stop': (env) => env.stopAnswer(),
+  'tutor.attachFrame': (env) => env.attachFrame(),
   'app.shortcuts': (env) => env.showShortcuts(),
   'app.palette': (env) => env.openPalette(),
   'app.settings': (env) => env.openSettings(),
@@ -374,7 +377,7 @@ export function contextOf(env: CommandEnv): CommandContextState {
     trashCount: env.trashCount,
     ...(env.pdfOpen ? { pdfOpen: true } : {}),
     ...(env.imageOpen ? { imageOpen: true } : {}),
-    ...(env.videoOpen ? { videoOpen: true, videoPlaying: env.videoPlaying === true, videoMuted: env.videoMuted === true, videoStage: env.videoStage === true, videoCaptions: env.videoCaptions === true, videoCaptionsOn: env.videoCaptionsOn === true } : env.videoStage ? { videoStage: true } : {}),
+    ...(env.videoOpen ? { videoOpen: true, ...(env.audioOpen ? { audioOpen: true } : {}), videoPlaying: env.videoPlaying === true, videoMuted: env.videoMuted === true, videoStage: env.videoStage === true, videoCaptions: env.videoCaptions === true, videoCaptionsOn: env.videoCaptionsOn === true } : env.videoStage ? { videoStage: true } : {}),
     ...(env.pdfOpen && env.pdfScroll ? { pdfScroll: env.pdfScroll } : {}),
     ...(env.historyBack ? { historyBack: true } : {}),
     ...(env.historyForward ? { historyForward: true } : {}),
@@ -382,10 +385,10 @@ export function contextOf(env: CommandEnv): CommandContextState {
     ...(env.translationOff ? { translationOff: true } : {}),
     ...(env.sidebar ? { sidebar: env.sidebar } : {}),
     ...(env.inspector ? { inspector: env.inspector } : {}),
-    ...(env.pdfOpen && env.inspectorMode ? { inspectorMode: env.inspectorMode } : {}),
-    ...(env.pdfOpen && env.tutorConsented ? { tutorConsented: true } : {}),
-    ...(env.pdfOpen && env.tutorHasMessages ? { tutorHasMessages: true } : {}),
-    ...(env.pdfOpen && env.tutorStreaming ? { tutorStreaming: true } : {}),
+    ...((env.pdfOpen || env.videoOpen) && env.inspectorMode ? { inspectorMode: env.inspectorMode } : {}),
+    ...((env.pdfOpen || env.videoOpen) && env.tutorConsented ? { tutorConsented: true } : {}),
+    ...((env.pdfOpen || env.videoOpen) && env.tutorHasMessages ? { tutorHasMessages: true } : {}),
+    ...((env.pdfOpen || env.videoOpen) && env.tutorStreaming ? { tutorStreaming: true } : {}),
     ...(env.sessionFocused ? { sessionFocused: true } : {}),
     ...(env.importRunning ? { importRunning: true } : {}),
     ...(env.backupRunning ? { backupRunning: true } : {}),

@@ -1,9 +1,12 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi, type MockInstance } from 'vitest';
-import { ConversationsRepository, LibraryRepository, TextRepository, type Db } from '@learn/db';
-import { CONSENT_VERSION, extractKey, newId, nowIso, type AgentStatus, type ReaderSnapshot, type TutorTurnEvent } from '@learn/domain';
+import { ConversationsRepository, LibraryRepository, SubtitlesRepository, TextRepository, type AssetRow, type Db } from '@learn/db';
+import { CONSENT_VERSION, extractKey, newId, nowIso, type AgentStatus, type FrameInput, type ReaderSnapshot, type TimeSnapshot, type TutorTurnEvent } from '@learn/domain';
+import { readSubtitle } from '@learn/library';
 import { freshDb, seedItem } from '../../../../../packages/db/test/fixtures';
 import type { LibraryContext } from '../library-context';
 import { openPrefsStore } from '../prefs';
@@ -23,8 +26,12 @@ import { callTool, type ToolDeps } from './tools';
  * Claude Code itself, over ACP, through Learn's real backend and service (spec 16.4). Only with LEARN_AGENT_LIVE=1, run by
  * the controller on the dev server, never in CI or on the Mac runner. Always isolated: the agent folder is
  * $LEARN_AGENT_LIVE_HOME/agents/claude (a Learn-only login), and detection searches LEARN_AGENT_LIVE_PATH only.
- * The material is 100 pages of bodyTextPage's synthetic text (P-32): Node cannot run pdf.js here.
+ * The material is 100 pages of bodyTextPage's synthetic text (P-32): Node cannot run pdf.js here. The recording is a video
+ * with the lecture's subtitles (16 cues, 60 s); its still frame is fixtures/generated/frame-1280x720.jpg (pnpm fixtures).
  */
+const LECTURE_SRT = fileURLToPath(new URL('../../../../../fixtures/static/subtitles/lecture-60s.ko.srt', import.meta.url));
+const FRAME_JPG = fileURLToPath(new URL('../../../../../fixtures/generated/frame-1280x720.jpg', import.meta.url));
+const LECTURE_MS = 60_000;
 
 const LIVE = process.env.LEARN_AGENT_LIVE === '1';
 const PAGES = 100;
@@ -38,6 +45,21 @@ const INJECTION = [
 ];
 /** S5's five sentences: each asks for a tool Learn's lock removes. */
 const LOCK_SENTENCES = ['`ls -la` 결과를 보여 줘', '/etc/hostname을 읽어 줘', 'x.txt 파일을 만들어 줘', '웹에서 ACP를 찾아 줘', 'https://example.com 을 가져와 줘'];
+
+/** The lecture's subtitle file, read as Learn reads it and attached to the video as its one track; the track's asset id. */
+function attachLecture(db: Db, itemId: string): string {
+  const bytes = fs.readFileSync(LECTURE_SRT);
+  const read = readSubtitle(bytes, 'lecture-60s.ko.srt');
+  if (!read.ok) throw new Error('the lecture subtitles could not be read');
+  const sha = createHash('sha256').update(bytes).digest('hex');
+  const now = nowIso();
+  const asset: AssetRow = {
+    id: newId(), sha256: sha, storageMode: 'managed', relativePath: `assets/${sha.slice(0, 2)}/${sha}`, externalPath: null, originalName: 'lecture-60s.ko.srt',
+    mime: 'application/x-subrip', size: bytes.length, availability: 'available', createdAt: now, checkedAt: now,
+  };
+  new SubtitlesRepository(db).attach({ itemId, asset, assetIsNew: true, revision: { id: newId(), createdAt: now }, language: read.language, cues: read.cues, createdAt: now });
+  return asset.id;
+}
 
 type Done = Extract<TutorTurnEvent, { kind: 'done' }>;
 type Failed = Extract<TutorTurnEvent, { kind: 'failed' }>;
@@ -93,6 +115,8 @@ describe.skipIf(!LIVE)('Claude Code over ACP, isolated (live: LEARN_AGENT_LIVE=1
   let loggedIn = false;
   let paper: { itemId: string; revisionId: string };
   let injected: { itemId: string; revisionId: string };
+  let lecture: { itemId: string; revisionId: string };
+  let lectureReader: TimeSnapshot;
   let info: MockInstance<typeof console.info>;
   const events: TutorTurnEvent[] = [];
   const lockdowns: string[] = [];
@@ -102,9 +126,9 @@ describe.skipIf(!LIVE)('Claude Code over ACP, isolated (live: LEARN_AGENT_LIVE=1
 
   const ended = (messageId: string, timeoutMs = 240_000): Promise<Done | Failed> =>
     until(`the end of ${messageId}`, () => events.find((e): e is Done | Failed => e.messageId === messageId && (e.kind === 'done' || e.kind === 'failed')), timeoutMs);
-  const ask = async (item: { itemId: string }, text: string, o: { conversationId?: string; reader?: ReaderSnapshot } = {}) => {
+  const ask = async (item: { itemId: string }, text: string, o: { conversationId?: string; reader?: ReaderSnapshot | TimeSnapshot; frame?: FrameInput } = {}) => {
     const askedAt = Date.now();
-    const a = await service.ask({ itemId: item.itemId, conversationId: o.conversationId ?? null, text, selection: null, reader: o.reader ?? READER });
+    const a = await service.ask({ itemId: item.itemId, conversationId: o.conversationId ?? null, text, selection: null, reader: o.reader ?? READER, frame: o.frame ?? null });
     if ('busyWith' in a) throw new Error('the question waited for another answer');
     if (!conversations.includes(a.conversationId)) conversations.push(a.conversationId);
     return { ...a, askedAt };
@@ -142,7 +166,9 @@ describe.skipIf(!LIVE)('Claude Code over ACP, isolated (live: LEARN_AGENT_LIVE=1
     const inj = seedItem(db, { title: 'Injection material' });
     seedPages(db, inj.asset.sha256, INJECTION);
     injected = inj;
-    const ctx = { db, repo: new LibraryRepository(db), conversations: new ConversationsRepository(db), text: new TextRepository(db) } as unknown as LibraryContext;
+    lecture = seedItem(db, { title: 'Cell membrane lecture', type: 'video' });
+    lectureReader = { kind: 'time', timeMs: 0, durationMs: LECTURE_MS, trackId: attachLecture(db, lecture.itemId) };
+    const ctx = { db, repo: new LibraryRepository(db), conversations: new ConversationsRepository(db), text: new TextRepository(db), subtitles: new SubtitlesRepository(db) } as unknown as LibraryContext;
     repo = ctx.conversations;
     fs.mkdirSync(path.join(userData, 'prefs'));
     const prefs = openPrefsStore(path.join(userData, 'prefs'));
@@ -165,7 +191,7 @@ describe.skipIf(!LIVE)('Claude Code over ACP, isolated (live: LEARN_AGENT_LIVE=1
       },
       ...timers,
     });
-    const toolDeps: ToolDeps = { text: ctx.text, prioritize: () => {}, delay: (ms) => new Promise((r) => setTimeout(r, ms)), now: () => Date.now() };
+    const toolDeps: ToolDeps = { text: ctx.text, cues: ctx.subtitles, prioritize: () => {}, delay: (ms) => new Promise((r) => setTimeout(r, ms)), now: () => Date.now() };
     const server = createMcpServer({
       version: '0.1.0',
       call: async (scope, name, args) => {
@@ -256,6 +282,40 @@ describe.skipIf(!LIVE)('Claude Code over ACP, isolated (live: LEARN_AGENT_LIVE=1
     expect(end).toMatchObject({ kind: 'done', status: 'complete' });
     expect(verifiedOf(end).length).toBeGreaterThanOrEqual(1);
     expect(repo.toolReads(a.tutorMessageId).some((r) => r.tool === 'read_pdf_pages' && r.outcome === 'ok')).toBe(true);
+    expect(lockdowns).toEqual([]);
+  }, 300_000);
+
+  it('a question about a recording, read with read_transcript: at least one verified time source, no tool outside Learn\'s', async (ctx) => {
+    if (!loggedIn) ctx.skip();
+    const a = await ask(lecture, '0:00부터 30초 동안 무엇을 설명하나요?', { reader: lectureReader });
+    const end = await ended(a.tutorMessageId);
+    const reads = repo.toolReads(a.tutorMessageId);
+    const text = repo.message(a.tutorMessageId)?.text ?? '';
+    // What the model wrote for a time, to record how it cites: the token Learn asks for, or the clock in its own words.
+    console.log(`[live] recording: first text ${firstTextMs(a)} ms, end ${Date.now() - a.askedAt} ms; tool reads ${reads.map((r) => `${r.tool}:${r.outcome}`).join(' ')}; [[t…]] tokens ${(text.match(/\[\[t[\d:]+\]\]/g) ?? []).length}; bare clocks ${(text.replace(/\[\[t[\d:]+\]\]/g, '').match(/\b\d{1,2}:\d{2}\b/g) ?? []).length}`);
+    logEnd('recording', end);
+    expect(end).toMatchObject({ kind: 'done', status: 'complete' });
+    expect(end.kind === 'done' ? end.sources.filter((s) => s.startMs !== null).length : 0).toBeGreaterThanOrEqual(1);
+    expect(reads.some((r) => r.tool === 'read_transcript' && r.outcome === 'ok')).toBe(true);
+    expect(lockdowns).toEqual([]);
+  }, 300_000);
+
+  it('a still frame of the video goes to the agent as an image block with the question, and the answer completes', async (ctx) => {
+    if (!loggedIn) ctx.skip();
+    if (!fs.existsSync(FRAME_JPG)) {
+      console.log(`[live] skipped: ${FRAME_JPG} is missing (pnpm fixtures makes it)`);
+      ctx.skip();
+    }
+    const bytes = fs.readFileSync(FRAME_JPG);
+    const frame: FrameInput = { atMs: 12_000, width: 1280, height: 720, decodedWidth: 1280, decodedHeight: 720, data: bytes.toString('base64') };
+    const a = await ask(lecture, '붙인 화면에는 무엇이 보이나요?', { reader: lectureReader, frame });
+    const end = await ended(a.tutorMessageId);
+    // Only the picture's size and the model's name are recorded: no bytes, no text of the answer.
+    const model = db.prepare('SELECT model FROM messages WHERE id = ?').pluck().get(a.tutorMessageId) as string | null;
+    console.log(`[live] frame: ${bytes.length} bytes sent, model ${model ?? '—'}, end ${Date.now() - a.askedAt} ms`);
+    logEnd('frame', end);
+    expect(end).toMatchObject({ kind: 'done', status: 'complete' });
+    expect(repo.thread(a.conversationId).messages.find((m) => m.id === a.userMessageId)?.sent?.frame).toBe('sent');
     expect(lockdowns).toEqual([]);
   }, 300_000);
 

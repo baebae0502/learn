@@ -12,11 +12,11 @@ const NONE: FileFacts = {};
  * read. Known revisions answer at once; the head keeps its line meanwhile (the fact joins the end of it, so nothing
  * moves). A missing file is not read.
  */
-export function useFileFacts(item: LibraryItem, enabled = true): FileFacts {
-  const [facts, setFacts] = useState<FileFacts>(() => knownFacts(item.revisionId) ?? NONE);
+export function useFileFacts(item: LibraryItem, enabled = true): FileFacts & { settled: boolean } {
+  const [facts, setFacts] = useState<FileFacts | undefined>(() => knownFacts(item.revisionId));
   useEffect(() => {
     const hit = knownFacts(item.revisionId);
-    setFacts(hit ?? NONE);
+    setFacts(hit);
     if (hit || item.availability === 'missing') return;
     return scheduleProbeWhen(
       enabled,
@@ -28,5 +28,6 @@ export function useFileFacts(item: LibraryItem, enabled = true): FileFacts {
       },
     );
   }, [item.revisionId, item.assetId, item.type, item.availability, enabled]);
-  return facts;
+  // A failed read settles too (it is {}): the panel tells a read still coming from one that gave nothing.
+  return { ...(facts ?? NONE), settled: facts !== undefined };
 }

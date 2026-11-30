@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactElement, type RefObject } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactElement, type RefObject } from 'react';
 import { Tooltip as AriaTooltip, TooltipTrigger } from 'react-aria-components';
 import { acceleratorLabel } from '@learn/domain';
 import { currentPlatform } from './platform';
@@ -24,6 +24,24 @@ export function TooltipText({ label, accelerator, keys, reason, note }: { label:
   );
 }
 
+/** The wrapping variant's reach: a long reason is as wide as the panel's column (its width minus the 16 gutters, 300 at most). */
+const WRAP_MAX = 300;
+const WRAP_GUTTER = 16;
+/** How far inside the right panel's edges any other tooltip of a control there is kept. */
+const PANEL_GUTTER = 4;
+
+/**
+ * Where a wrapping tooltip stands so it stays inside the right panel's gutters: its width, and how far from centred on `anchor` it must
+ * go. The box is taken at its widest (a long reason fills it); outside a panel there is nothing to keep it in.
+ */
+export function wrapGeometry(anchor: { left: number; width: number }, panel: { left: number; right: number } | null): { width: number; crossOffset: number } {
+  if (panel === null) return { width: WRAP_MAX, crossOffset: 0 };
+  const width = Math.min(WRAP_MAX, panel.right - panel.left - 2 * WRAP_GUTTER);
+  const centred = anchor.left + anchor.width / 2 - width / 2;
+  const left = Math.min(Math.max(centred, panel.left + WRAP_GUTTER), panel.right - WRAP_GUTTER - width);
+  return { width, crossOffset: left - centred };
+}
+
 /**
  * Name + shortcut tooltip for icon-only buttons (design-spec 5: "찾기 ⌘F"), and the reason of a control disabled with
  * one (ui/disabledReason.tsx). Opens after 600 ms of hover, at once on keyboard focus; 6 px below the target.
@@ -39,6 +57,7 @@ export function Tooltip({
   anchorRef,
   isDisabled,
   forceOpen,
+  wrap = false,
   children,
 }: {
   label: string;
@@ -60,6 +79,11 @@ export function Tooltip({
   isDisabled?: boolean;
   /** Open whatever the hover and focus while true: a short confirmation (복사했습니다). Never while tooltips are blocked. */
   forceOpen?: boolean;
+  /**
+   * A long reason that wraps (the 출처 없음 of a citation chip): padding 4·8, balanced lines, as wide as the right panel's column and kept
+   * inside its 16 px gutters. Needs `anchorRef` (the chip) to know where it stands.
+   */
+  wrap?: boolean;
   children: ReactElement;
 }) {
   const [open, setOpen] = useState(false);
@@ -72,6 +96,34 @@ export function Tooltip({
     if (next && tooltipsBlocked()) return;
     setOpen(next);
   };
+  // A plain tooltip of a control in the right panel is kept 4 px inside the panel's edges (design-spec 6): measured once it stands, and moved
+  // by what it is over (the panel's left-most control, the attach button, centres a tooltip wider than its own half of the panel).
+  const box = useRef<HTMLDivElement>(null);
+  const [shift, setShift] = useState(0);
+  useEffect(() => {
+    if (!shown) {
+      setShift(0);
+      return;
+    }
+    if (wrap) return;
+    const id = requestAnimationFrame(() => {
+      const tip = box.current?.getBoundingClientRect();
+      const panel = document.querySelector('[data-pane="inspector"]')?.getBoundingClientRect();
+      if (!tip || !panel || tip.width === 0) return;
+      const centre = tip.left + tip.width / 2;
+      if (centre < panel.left || centre > panel.right) return;
+      const need = Math.max(panel.left + PANEL_GUTTER - tip.left, 0) || Math.min(panel.right - PANEL_GUTTER - tip.right, 0);
+      if (Math.abs(need) >= 1) setShift((v) => v + need);
+    });
+    return () => cancelAnimationFrame(id);
+  }, [shown, wrap, shift]);
+  let geometry: { width: number; crossOffset: number } | null = null;
+  const anchor = anchorRef?.current ?? null;
+  if (wrap && shown && anchor !== null) {
+    const a = anchor.getBoundingClientRect();
+    const panel = anchor.closest('[data-pane="inspector"]')?.getBoundingClientRect() ?? null;
+    geometry = wrapGeometry(a, panel);
+  }
   return (
     // Blocked: RAC's trigger is off too, so a focus or hover meanwhile starts nothing in it. A veto alone (below) left
     // its state half-run: a later blur then drew the old tooltip again, for good (Linux evidence, after a quiet focus).
@@ -81,7 +133,14 @@ export function Tooltip({
           hold a closed tooltip in the page. On the Mac runner one stayed, unseen but counted (t14-diag5: two tooltips
           at m3-10, one of them the sidebar toggle's from an earlier step). */}
       {shown && (
-        <AriaTooltip className={note === undefined ? 'tooltip' : 'tooltip has-note'} placement={placement} offset={6} {...(anchorRef ? { triggerRef: anchorRef } : {})}>
+        <AriaTooltip
+          className={wrap ? 'tooltip is-wrap' : note === undefined ? 'tooltip' : 'tooltip has-note'}
+          placement={placement}
+          offset={6}
+          ref={box}
+          {...(geometry ? { crossOffset: geometry.crossOffset, containerPadding: 0, style: { '--tip-max': `${geometry.width}px` } as CSSProperties } : shift !== 0 ? { crossOffset: shift } : {})}
+          {...(anchorRef ? { triggerRef: anchorRef } : {})}
+        >
           <TooltipText label={label} accelerator={accelerator} keys={keys} reason={reason} note={note} />
         </AriaTooltip>
       )}

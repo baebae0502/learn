@@ -2,7 +2,7 @@ import type { PDFDocumentLoadingTask } from 'pdfjs-dist';
 import { assetUrl, type LibraryItem } from '@learn/domain';
 import { pdfSource, pdfjs } from '../viewers/pdfjs';
 
-/** What the panel's head can tell from the file itself (spec §5.3): a PDF's page count, a video's length. */
+/** What the panel's head can tell from the file itself (spec §5.3): a PDF's page count, a video's or an audio's length. */
 export interface FileFacts {
   pages?: number;
   durationMs?: number;
@@ -42,8 +42,8 @@ export function probePdf(assetId: string): Probe {
 }
 
 /** The duration from the metadata alone (preload="metadata"); a file the engine cannot read gives {}. */
-export function probeVideo(assetId: string): Probe {
-  const video = document.createElement('video');
+export function probeMedia(assetId: string, tag: 'video' | 'audio'): Probe {
+  const video = document.createElement(tag);
   video.preload = 'metadata';
   video.muted = true;
   const release = () => {
@@ -58,10 +58,13 @@ export function probeVideo(assetId: string): Probe {
   return { done, cancel: release };
 }
 
+export const probeVideo = (assetId: string): Probe => probeMedia(assetId, 'video');
+export const probeAudio = (assetId: string): Probe => probeMedia(assetId, 'audio');
+
 declare global {
   interface Window {
     /** E2E only: a test creates this array to count the files the panel opens; nothing is kept where it does not exist. */
-    __learnProbes?: Array<{ kind: 'pdf' | 'video'; assetId: string }>;
+    __learnProbes?: Array<{ kind: 'pdf' | 'video' | 'audio'; assetId: string }>;
   }
 }
 
@@ -69,7 +72,7 @@ declare global {
 export function startProbe(item: Pick<LibraryItem, 'type' | 'assetId'>): Probe {
   // An image has no page count or length to read: opening it as a video would only fail.
   if (item.type === 'image') return { done: Promise.resolve({}), cancel: () => {} };
-  const kind = item.type === 'pdf' ? 'pdf' : 'video';
+  const kind = item.type === 'pdf' ? 'pdf' : item.type === 'audio' ? 'audio' : 'video';
   window.__learnProbes?.push({ kind, assetId: item.assetId });
-  return kind === 'pdf' ? probePdf(item.assetId) : probeVideo(item.assetId);
+  return kind === 'pdf' ? probePdf(item.assetId) : kind === 'audio' ? probeAudio(item.assetId) : probeVideo(item.assetId);
 }

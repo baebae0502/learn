@@ -1,13 +1,15 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
-import { ConversationsRepository, LibraryRepository, TextRepository, type Db } from '@learn/db';
+import { ConversationsRepository, LibraryRepository, SubtitlesRepository, TextRepository, type AssetRow, type Db } from '@learn/db';
 import {
-  CONSENT_VERSION, checkCitations, extractKey, newId, nowIso, type AgentId, type PdfSpanAnchor, type ReaderSnapshot, type TutorAskInput, type TutorTurnEvent,
+  CONSENT_VERSION, checkCitations, extractKey, newId, nowIso, type AgentId, type FrameInput, type PdfSpanAnchor, type ReaderSnapshot, type TimeSnapshot, type TutorAskInput, type TutorTurnEvent,
 } from '@learn/domain';
+import { readSubtitle } from '@learn/library';
 import { freshDb, seedItem } from '../../../../../packages/db/test/fixtures';
 import type { LibraryContext } from '../library-context';
 import { openPrefsStore } from '../prefs';
@@ -18,10 +20,10 @@ import { ENV_ALLOW, agentHomePath, loginCommand, probeDir, sessionMeta, tmpDir, 
 import { spawnAgent, type ChildPort } from './agents/spawn';
 import { createSupervisor, type Supervisor } from './agents/supervisor';
 import { createAcpBackend, type BackendConn, type TutorBackend } from './backend';
-import { FAKE_SCRIPTS, type FakeLogEntry, type FakeScript } from './fake-agent/fake-agent';
+import { FAKE_SCRIPTS, type FakeLogEntry, type FakePromptBlock, type FakeScript } from './fake-agent/fake-agent';
 import { createMcpTransport } from './mcp/http';
 import { createMcpServer } from './mcp/server';
-import { INSTRUCTIONS, selectionLead } from './prompts';
+import { INSTRUCTIONS, frameLead, frameUnsentLead, selectionLead } from './prompts';
 import { createScopeRegistry } from './scope';
 import { createTutorService, type TutorService } from './service';
 import { callTool, type ToolDeps } from './tools';
@@ -32,6 +34,12 @@ import { callTool, type ToolDeps } from './tools';
  */
 
 const FAKE = fileURLToPath(new URL('./fake-agent/fake-agent.ts', import.meta.url));
+const LECTURE_SRT = fileURLToPath(new URL('../../../../../fixtures/static/subtitles/lecture-60s.ko.srt', import.meta.url));
+const LECTURE_MS = 60_000;
+/** What a video's instructions are made for. */
+const VIDEO = { kind: 'time', media: 'video' } as const;
+const TIME_TOOLS = ['get_context', 'get_outline', 'read_transcript'];
+const PDF_TOOLS = ['get_context', 'get_outline', 'read_pdf_pages'];
 const PAGES = 100;
 const SEED = 13;
 /**
@@ -83,6 +91,31 @@ const span = (revisionId: string, pageIndex: number): PdfSpanAnchor => ({
 });
 const nonceOf = (instructions: string): string => /<<<LEARN-MATERIAL ([0-9a-f]{12}) /.exec(instructions)![1]!;
 const firstWords = (text: string, n = 3) => text.split(' ').slice(0, n).join(' ');
+const textOf = (b: FakePromptBlock): string => (b.type === 'text' ? b.text : `[${b.type}]`);
+const u16 = (n: number) => [(n >> 8) & 0xff, n & 0xff];
+/** A JPEG's marker skeleton main accepts: SOI, APP0, one SOF0, SOS with a byte of scan, EOI; `pad` makes one picture differ from another. */
+function jpeg(pad = 64): Buffer {
+  const head = [0xff, 0xd8, 0xff, 0xe0, ...u16(4), 0x4a, 0x46, 0xff, 0xc0, ...u16(11), 8, ...u16(720), ...u16(1280), 1, 1, 0x11, 0, 0xff, 0xda, ...u16(3), 0, 0];
+  return Buffer.concat([Buffer.from(head), Buffer.alloc(pad, 0x41), Buffer.from([0x7f, 0xff, 0xd9])]);
+}
+const frameOf = (b: Buffer, atMs = 12_000): FrameInput => ({ atMs, width: 1280, height: 720, decodedWidth: 1920, decodedHeight: 1080, data: b.toString('base64') });
+const sha256Of = (b: Buffer): string => createHash('sha256').update(b).digest('hex');
+
+/** The lecture's subtitle file, read as Learn reads it and attached to the video as its one track. */
+function attachLecture(db: Db, itemId: string): string {
+  const bytes = fs.readFileSync(LECTURE_SRT);
+  const read = readSubtitle(bytes, 'lecture-60s.ko.srt');
+  if (!read.ok) throw new Error('the lecture subtitles could not be read');
+  expect(read.cues).toHaveLength(16);
+  const sha = sha256Of(bytes);
+  const now = nowIso();
+  const asset: AssetRow = {
+    id: newId(), sha256: sha, storageMode: 'managed', relativePath: `assets/${sha.slice(0, 2)}/${sha}`, externalPath: null, originalName: 'lecture-60s.ko.srt',
+    mime: 'application/x-subrip', size: bytes.length, availability: 'available', createdAt: now, checkedAt: now,
+  };
+  new SubtitlesRepository(db).attach({ itemId, asset, assetIsNew: true, revision: { id: newId(), createdAt: now }, language: read.language, cues: read.cues, createdAt: now });
+  return asset.id;
+}
 
 /** Waits for a condition (polling), failing with what it waited for. */
 async function until<T>(what: string, get: () => T | null | undefined | false, timeoutMs = 15_000): Promise<T> {
@@ -185,6 +218,8 @@ interface RigOptions {
   claude?: FakeScript;
   /** The main material's page texts. */
   pages?: (p: number) => string;
+  /** The main material is a video with the lecture's subtitles (16 cues, 60 s) instead of a PDF. */
+  time?: boolean;
 }
 
 async function makeRig(o: RigOptions = {}) {
@@ -201,11 +236,12 @@ async function makeRig(o: RigOptions = {}) {
   closers.push(() => {
     db.close();
   });
-  const seed = seedItem(db, { title: 'Attention Is All You Need' });
+  const seed = o.time ? seedItem(db, { title: 'Cell Membrane Lecture', type: 'video' }) : seedItem(db, { title: 'Attention Is All You Need' });
   const other = seedItem(db, { title: OTHER_TITLE });
-  seedPages(db, seed.asset.sha256, o.pages ?? ((p) => bodyTextPage(SEED, 0, p, 1500)));
+  const trackId = o.time ? attachLecture(db, seed.itemId) : null;
+  if (!o.time) seedPages(db, seed.asset.sha256, o.pages ?? ((p) => bodyTextPage(SEED, 0, p, 1500)));
   seedPages(db, other.asset.sha256, (p) => `${OTHER_WORD} page ${p + 1} of the other material.`);
-  const ctx = { db, repo: new LibraryRepository(db), conversations: new ConversationsRepository(db), text: new TextRepository(db) } as unknown as LibraryContext;
+  const ctx = { db, repo: new LibraryRepository(db), conversations: new ConversationsRepository(db), text: new TextRepository(db), subtitles: new SubtitlesRepository(db) } as unknown as LibraryContext;
   const repo = ctx.conversations;
   const prefs = openPrefsStore(path.join(root, 'prefs'));
   prefs.set({ tutor: { consent: { version: CONSENT_VERSION, at: nowIso() }, agent: o.agent ?? 'fake' } });
@@ -221,7 +257,7 @@ async function makeRig(o: RigOptions = {}) {
     ...timers,
   });
   // Task 14's tutorCall, kept to what the contract needs: a read is recorded on the answer whose question it served.
-  const toolDeps: ToolDeps = { text: ctx.text, prioritize: () => {}, delay: (ms) => new Promise((r) => setTimeout(r, ms)), now: () => Date.now() };
+  const toolDeps: ToolDeps = { text: ctx.text, cues: ctx.subtitles, prioritize: () => {}, delay: (ms) => new Promise((r) => setTimeout(r, ms)), now: () => Date.now() };
   const server = createMcpServer({
     version: '0.1.0',
     call: async (scope, name, args) => {
@@ -267,11 +303,14 @@ async function makeRig(o: RigOptions = {}) {
   };
 
   return {
-    service, detector, supervisor, repo, db, userData, tutorHome, home, bin, seed, other, script, lockdowns, events, requests,
-    async ask(text: string, a: { conversationId?: string; selection?: number } = {}) {
+    service, detector, supervisor, repo, db, userData, tutorHome, home, bin, seed, other, script, lockdowns, events, requests, trackId,
+    reader: o.time ? ({ kind: 'time', timeMs: 0, durationMs: LECTURE_MS, trackId } satisfies TimeSnapshot) : READER,
+    async ask(text: string, a: { conversationId?: string; selection?: number; frame?: FrameInput } = {}) {
+      const reader: TimeSnapshot = { kind: 'time', timeMs: 0, durationMs: LECTURE_MS, trackId };
       const input: TutorAskInput = {
-        itemId: seed.itemId, conversationId: a.conversationId ?? null, text, reader: READER,
+        itemId: seed.itemId, conversationId: a.conversationId ?? null, text, reader: o.time ? reader : READER,
         selection: a.selection === undefined ? null : { anchor: span(seed.revisionId, a.selection), text: PASSAGE },
+        frame: a.frame ?? null,
       };
       const answer = await service.ask(input);
       if ('busyWith' in answer) throw new Error('the question waited for another answer');
@@ -290,6 +329,8 @@ async function makeRig(o: RigOptions = {}) {
     model: (id: string) => db.prepare('SELECT model FROM messages WHERE id = ?').pluck().get(id) as string | null,
     tokens: (id: string) => db.prepare('SELECT input_tokens AS input, output_tokens AS output FROM messages WHERE id = ?').get(id) as { input: number | null; output: number | null },
     reads: (id: string) => repo.toolReads(id).map((r) => ({ tool: r.tool, outcome: r.outcome, from: r.pageFrom, to: r.pageTo, code: r.errorCode })),
+    /** A recording's reads: the time and cue range each one recorded. */
+    timeReads: (id: string) => repo.toolReads(id).map((r) => ({ tool: r.tool, outcome: r.outcome, msFrom: r.msFrom, msTo: r.msTo, cueFrom: r.cueFrom, cueTo: r.cueTo, code: r.errorCode })),
     rows: () => db.prepare('SELECT COUNT(*) FROM messages').pluck().get() as number,
     conversations: () => db.prepare('SELECT COUNT(*) FROM conversations').pluck().get() as number,
     /** The tutor's log lines: only its event-and-code shape, so no question, answer or page text can be among them. */
@@ -345,7 +386,7 @@ function expectBoundMcp(r: Rig, firstOfSession = 0) {
 }
 
 /** The fake's side of the same order, from its log. */
-function expectMcpOrder(log: readonly FakeLogEntry[], calls: number) {
+function expectMcpOrder(log: readonly FakeLogEntry[], calls: number, tools: readonly string[] = PDF_TOOLS) {
   const mcp = pick(log, 'mcp');
   expect(mcp.map((m) => [m.method, m.status])).toEqual([
     ['server/discover', 200], ['initialize', 200], ['notifications/initialized', 202], ['GET', 405], ['tools/list', 200],
@@ -355,7 +396,7 @@ function expectMcpOrder(log: readonly FakeLogEntry[], calls: number) {
   expect(mcp.map((m) => m.headers.includes('Mcp-Session-Id'))).toEqual([false, false, ...Array.from({ length: 3 + calls }, () => true)]);
   expect(mcp[0]!.result).toMatchObject({ error: { code: -32601 } });
   expect(mcp[1]!.result).toMatchObject({ result: { protocolVersion: '2025-11-25', serverInfo: { name: 'learn' } } });
-  expect((mcp[4]!.result as { result: { tools: Array<{ name: string }> } }).result.tools.map((t) => t.name)).toEqual(['get_context', 'get_outline', 'read_pdf_pages']);
+  expect((mcp[4]!.result as { result: { tools: Array<{ name: string }> } }).result.tools.map((t) => t.name)).toEqual(tools);
 }
 
 function expectEnv(entry: Entry<'env'>, agent: 'fake' | 'claude', r: Rig) {
@@ -383,8 +424,8 @@ async function expectFailedBefore(r: Rig, asked: { conversationId: string; tutor
  * resume · load · no-load: three processes, three ACP sessions — each one's first prompt with the head and its own new
  * nonce, the next prompt in the same session without them.
  */
-async function resumeCase(script: 'resume' | 'load' | 'no-load') {
-  const r = await makeRig({ script });
+async function resumeCase(script: 'resume' | 'load' | 'no-load', time = false) {
+  const r = await makeRig({ script, time });
   const q1 = await r.ask('첫 질문입니다');
   expect(await r.ended(q1.tutorMessageId)).toMatchObject({ kind: 'done', status: 'complete' });
   const conv = q1.conversationId;
@@ -402,7 +443,7 @@ async function resumeCase(script: 'resume' | 'load' | 'no-load') {
   r.service.killAgent();
   expect(await r.ended(q3.tutorMessageId)).toMatchObject({ kind: 'failed', phase: 'during', code: 'AGENT_EXITED' });
   await until('the killed agent gone', () => r.service.processes().count === 0);
-  const again = await r.service.resend({ messageId: q3.tutorMessageId, reader: READER });
+  const again = await r.service.resend({ messageId: q3.tutorMessageId, reader: r.reader });
   expect(await r.ended(again.tutorMessageId)).toMatchObject({ kind: 'done', status: 'complete' });
 
   const procs = byProcess(r.log('fake'));
@@ -415,12 +456,12 @@ async function resumeCase(script: 'resume' | 'load' | 'no-load') {
   expect(procs.map((p) => pick(p, 'prompt').length)).toEqual([1, 2, 1]);
   for (const [k, p] of procs.entries()) {
     const [head, ...later] = pick(p, 'prompt');
-    expect(head!.blocks[0]).toEqual({ type: 'text', text: INSTRUCTIONS(nonces[k]!) });
-    const history = head!.blocks.filter((b) => b.text.startsWith('<<<LEARN-HISTORY'));
+    expect(head!.blocks[0]).toEqual({ type: 'text', text: INSTRUCTIONS(nonces[k]!, time ? VIDEO : undefined) });
+    const history = head!.blocks.filter((b) => textOf(b).startsWith('<<<LEARN-HISTORY'));
     if (script === 'no-load' && k > 0) {
       expect(history).toHaveLength(1);
-      expect(history[0]!.text.startsWith(`<<<LEARN-HISTORY ${nonces[k]}>>>`)).toBe(true);
-      expect(history[0]!.text).toContain('첫 질문입니다');
+      expect(textOf(history[0]!).startsWith(`<<<LEARN-HISTORY ${nonces[k]}>>>`)).toBe(true);
+      expect(textOf(history[0]!)).toContain('첫 질문입니다');
     } else expect(history).toEqual([]);
     for (const next of later) expect(next.blocks).toEqual([{ type: 'text', text: '셋째 질문입니다' }]);
   }
@@ -432,7 +473,8 @@ async function resumeCase(script: 'resume' | 'load' | 'no-load') {
   // Every answer still cites what it read, with the head of its own session.
   for (const id of [q1.tutorMessageId, q2.tutorMessageId, again.tutorMessageId]) {
     const done = r.events.find((e): e is Done => e.messageId === id && e.kind === 'done')!;
-    expect(done.sources.map((s) => s.pageIndex)).toEqual([2, 3]);
+    // The first two cues of the minute round the user's 0:00, or the pages the reader showed.
+    expect(time ? done.sources.map((s) => s.startMs) : done.sources.map((s) => s.pageIndex)).toEqual(time ? [0, 4_000] : [2, 3]);
   }
   // A load replays the session's history; none of it is a new answer.
   for (const id of [q2.tutorMessageId, again.tutorMessageId]) expect(r.message(id).text).not.toContain('REPLAYED');
@@ -534,8 +576,8 @@ const CASES: Record<FakeScript, { name: string; run: () => Promise<void> }> = {
       expect(text).toContain('[[p5]]');
       expect(text).toContain('[[p999]]');
       expect(end.sources.map((s) => s.pageIndex)).toEqual([5, 6]);
-      const check = checkCitations(text, r.repo.toolReads(asked.tutorMessageId), PAGES);
-      expect(check.unverified).toEqual([{ pageIndex: 4, outside: false }, { pageIndex: 998, outside: true }]);
+      const check = checkCitations(text, r.repo.toolReads(asked.tutorMessageId), { kind: 'pdf', pageCount: PAGES });
+      expect(check.unverified).toEqual([{ cite: { kind: 'page', pageIndex: 4 }, outside: false }, { cite: { kind: 'page', pageIndex: 998 }, outside: true }]);
       await r.finish();
     },
   },
@@ -591,8 +633,8 @@ const CASES: Record<FakeScript, { name: string; run: () => Promise<void> }> = {
       expect(text).toContain('[[p5]]');
       expect(text).toContain('[[p999]]');
       expect(end.sources.map((s) => s.pageIndex)).toEqual([5, 6]);
-      const check = checkCitations(text, r.repo.toolReads(asked.tutorMessageId), PAGES);
-      expect(check.unverified).toEqual([{ pageIndex: 4, outside: false }, { pageIndex: 998, outside: true }]);
+      const check = checkCitations(text, r.repo.toolReads(asked.tutorMessageId), { kind: 'pdf', pageCount: PAGES });
+      expect(check.unverified).toEqual([{ cite: { kind: 'page', pageIndex: 4 }, outside: false }, { cite: { kind: 'page', pageIndex: 998 }, outside: true }]);
       await r.finish();
     },
   },
@@ -792,7 +834,23 @@ const CASES: Record<FakeScript, { name: string; run: () => Promise<void> }> = {
       expect(fs.readdirSync(workDirPath(r.userData, asked.conversationId))).toEqual(['.git']);
       expect(fs.readdirSync(path.join(workDirPath(r.userData, asked.conversationId), '.git'))).toEqual([]);
       const text = r.message(asked.tutorMessageId).text;
-      expect(checkCitations(text, r.repo.toolReads(asked.tutorMessageId), PAGES).unverified).toEqual([{ pageIndex: 998, outside: true }]);
+      expect(checkCitations(text, r.repo.toolReads(asked.tutorMessageId), { kind: 'pdf', pageCount: PAGES }).unverified).toEqual([{ cite: { kind: 'page', pageIndex: 998 }, outside: true }]);
+      await r.finish();
+    },
+  },
+
+  'no-image': {
+    name: 'initialize says the agent takes no images, and its turn is the answer script\'s, on a PDF too: no image block, the same cited answer',
+    async run() {
+      const r = await makeRig({ script: 'no-image' });
+      const asked = await r.ask('어텐션이 뭐야?', { selection: 4 });
+      const end = (await r.ended(asked.tutorMessageId)) as Done;
+      expect(end).toMatchObject({ kind: 'done', status: 'complete', stopReason: 'end_turn' });
+      expect(end.sources.map((s) => s.pageIndex)).toEqual([4, 5]);
+      const prompt = pick(r.log('fake'), 'prompt')[0]!;
+      expect(prompt.blocks.map((b) => b.type)).toEqual(['text', 'text', 'text']);
+      expect(r.reads(asked.tutorMessageId).map((x) => x.tool)).toEqual(['get_context', 'get_outline', 'read_pdf_pages']);
+      expect(r.message(asked.tutorMessageId).text).toContain('[[p5]]');
       await r.finish();
     },
   },
@@ -825,13 +883,13 @@ describe('the ACP contract: Learn\'s backend and service against the fake agent,
     const q2 = await r.ask('가짜에게 묻습니다', { conversationId: q1.conversationId });
     expect(await r.ended(q2.tutorMessageId)).toMatchObject({ kind: 'done', status: 'complete' });
 
-    const questions = (log: FakeLogEntry[]) => pick(log, 'prompt').map((p) => p.blocks.at(-1)!.text);
+    const questions = (log: FakeLogEntry[]) => pick(log, 'prompt').map((p) => textOf(p.blocks.at(-1)!));
     expect(questions(r.log('claude'))).toEqual(['클로드에게 묻습니다']);
     expect(questions(r.log('fake'))).toEqual(['가짜에게 묻습니다']);
     // Another agent's stored session is not resumed: a new one, with the conversation replayed.
     const fake = r.log('fake');
     expect(fake.filter((e) => e.t === 'session/new' || e.t === 'session/resume' || e.t === 'session/load').map((e) => e.t)).toEqual(['session/new']);
-    expect(pick(fake, 'prompt')[0]!.blocks.some((b) => b.text.startsWith('<<<LEARN-HISTORY') && b.text.includes('클로드에게 묻습니다'))).toBe(true);
+    expect(pick(fake, 'prompt')[0]!.blocks.some((b) => textOf(b).startsWith('<<<LEARN-HISTORY') && textOf(b).includes('클로드에게 묻습니다'))).toBe(true);
     const agents = r.repo.thread(q1.conversationId).messages.filter((m) => m.role === 'tutor').map((m) => m.agent);
     expect(agents).toEqual(['claude', 'fake']);
     expect(r.repo.conversation(q1.conversationId)!.agent).toBe('fake');
@@ -896,13 +954,207 @@ describe('the ACP contract: Learn\'s backend and service against the fake agent,
     b.send(init);
     await until('the initialize answer and the status notice', () => b.lines.length >= 2);
     const [answer, notice] = b.lines as [{ result: Record<string, unknown> }, { method: string; params: Record<string, unknown> }];
-    expect(answer.result).toMatchObject({ protocolVersion: 1, agentCapabilities: { loadSession: true, mcpCapabilities: { http: true }, sessionCapabilities: { resume: {} } } });
+    expect(answer.result).toMatchObject({ protocolVersion: 1, agentCapabilities: { loadSession: true, mcpCapabilities: { http: true }, promptCapabilities: { image: true }, sessionCapabilities: { resume: {} } } });
     expect(Object.keys(answer.result)).toEqual(expect.arrayContaining(['_meta', 'fakeUnknown']));
     expect(notice).toMatchObject({ method: '_auth/status_update', params: { authStatus: { kind: 'account', label: 'fake' } } });
     expect(Object.keys(notice.params)).toEqual(expect.arrayContaining(['_meta', 'fakeUnknown']));
+    // The no-image script is the one agent that says it takes no pictures.
+    const c = start('no-image');
+    c.send(init);
+    await until('the no-image initialize answer', () => c.lines.find((l) => l.id === 1));
+    expect((c.lines[0] as { result: Record<string, unknown> }).result).toMatchObject({ agentCapabilities: { promptCapabilities: { image: false } } });
+    c.c.stdin.end();
+    expect(await c.exit).toEqual({ code: 0, signal: null });
+
     b.c.stdout.destroy();
     // Anything it answers now is a write to a pipe nobody reads: EPIPE, and it ends (its stdin is still open).
     b.send({ jsonrpc: '2.0', id: 2, method: 'session/set_mode', params: { sessionId: 's', modeId: 'default' } });
     expect(await b.exit).toEqual({ code: 0, signal: null });
   }, 30_000);
+});
+
+/** What a video turn's prompt held, and its answer, for a question asked with a still frame at 0:12. */
+async function framedQuestion(script: 'answer' | 'no-image', frameBytes: Buffer) {
+  const r = await makeRig({ script, time: true });
+  const asked = await r.ask('이 장면이 뭐야?', { frame: frameOf(frameBytes) });
+  const end = await r.ended(asked.tutorMessageId);
+  expect(end).toMatchObject({ kind: 'done', status: 'complete' });
+  return { r, asked, prompt: pick(r.log('fake'), 'prompt')[0]!, nonce: nonceOf(sessionOf(r.log('fake'), 'session/new').systemPrompt!.content[0]!.text) };
+}
+
+describe('the ACP contract on a video: the lecture\'s 16 cues, the user at 0:00 of 60 s (spec 11)', () => {
+  it('answer: get_context, an empty outline, the minute round 0:00, and an answer citing the first two cues it got', async () => {
+    const r = await makeRig({ script: 'answer', time: true });
+    const asked = await r.ask('이 구간이 무슨 얘기야?');
+    const end = (await r.ended(asked.tutorMessageId)) as Done;
+    expect(end).toMatchObject({ kind: 'done', status: 'complete', stopReason: 'end_turn' });
+    const log = r.log('fake');
+    expect(log.filter((e) => e.t !== 'mcp').map((e) => e.t)).toEqual(['env', 'initialize', 'session/new', 'session/set_mode', 'prompt']);
+    const nonce = nonceOf(sessionOf(log, 'session/new').systemPrompt!.content[0]!.text);
+    expect(pick(log, 'prompt')[0]!.blocks).toEqual([{ type: 'text', text: INSTRUCTIONS(nonce, VIDEO) }, { type: 'text', text: '이 구간이 무슨 얘기야?' }]);
+    expectMcpOrder(log, 3, TIME_TOOLS);
+    expectBoundMcp(r);
+    expect(pick(log, 'mcp').filter((m) => m.method === 'tools/call').map((m) => m.params)).toEqual([
+      { name: 'get_context', arguments: {} }, { name: 'get_outline', arguments: {} }, { name: 'read_transcript', arguments: { from_ms: 0, to_ms: 30_000 } },
+    ]);
+    // The cues 0..7 start before 30 s; the one after the window (cue 8, 30.5 s) was not read.
+    expect(r.timeReads(asked.tutorMessageId)).toEqual([
+      { tool: 'get_context', outcome: 'ok', msFrom: null, msTo: null, cueFrom: null, cueTo: null, code: null },
+      { tool: 'get_outline', outcome: 'ok', msFrom: null, msTo: null, cueFrom: null, cueTo: null, code: null },
+      { tool: 'read_transcript', outcome: 'ok', msFrom: 0, msTo: 30_000, cueFrom: 0, cueTo: 7, code: null },
+    ]);
+    expect(end.sources.map((s) => [s.label, s.startMs])).toEqual([['0:00', 0], ['0:04', 4_000]]);
+    const text = r.message(asked.tutorMessageId).text;
+    expect(text).toContain('[[t0:00]]');
+    expect(text).toContain('[[t0:04]]');
+    expect(text).toContain('0:00에는 “세포막은 물질의 출입을 조절합니다.”라는 말이 나옵니다 [[t0:00]].');
+    expect(text).toContain('0:04에는 “인지질 이중층은 물에 녹는 머리와 / 물을 피하는 꼬리로 이루어집니다.”라는 말이 나옵니다 [[t0:04]].');
+    // The recording's outline was empty: the answer does not claim one, and it did not see a picture it was not given.
+    expect(text).not.toContain('목차가 있다고');
+    expect(text).not.toContain('붙인 화면');
+    expect(text.startsWith('대본을 바탕으로 답합니다.')).toBe(true);
+    expect(text.length).toBeGreaterThanOrEqual(700);
+    expect(text.length).toBeLessThanOrEqual(900);
+    expect(text.endsWith('이 문장은 화면을 채우는 표본 답입니다. 이상으로 답을 마칩니다.')).toBe(true);
+    expect(r.streamed(asked.tutorMessageId)).toBe(text);
+    expect(checkCitations(text, r.repo.toolReads(asked.tutorMessageId), { kind: 'time', durationMs: LECTURE_MS, cues: r.repo.returnedCues(asked.tutorMessageId) }).unverified).toEqual([]);
+    r.expectQuietLog([text.slice(0, 40), '세포막은 물질의 출입을', '이 구간이 무슨 얘기야?']);
+    await r.finish();
+  });
+
+  it('answer with a still frame: [instructions, notice, image, question] with the picture logged by size and checksum; the next question carries none', async () => {
+    const b = jpeg(200);
+    const { r, asked, prompt, nonce } = await framedQuestion('answer', b);
+    expect(prompt.blocks).toEqual([
+      { type: 'text', text: INSTRUCTIONS(nonce, VIDEO) },
+      { type: 'text', text: frameLead('0:12') },
+      { type: 'image', mimeType: 'image/jpeg', bytes: b.length, sha256: sha256Of(b) },
+      { type: 'text', text: '이 장면이 뭐야?' },
+    ]);
+    // The log holds no base64 of the picture.
+    expect(JSON.stringify(r.log('fake'))).not.toContain(b.toString('base64').slice(0, 40));
+    const text = r.message(asked.tutorMessageId).text;
+    expect(text).toContain('붙인 화면도 함께 받았습니다.');
+    // get_context told the agent the frame was in the question.
+    const context = JSON.stringify(pick(r.log('fake'), 'mcp').find((m) => m.method === 'tools/call')!.result);
+    expect(context).toContain('attached still frame: 0:12 (in the question)');
+    expect(context).not.toContain('it was not sent');
+
+    // The next question, with no frame, in the same ACP session: the positive control above is the picture the first carried.
+    const next = await r.ask('다음 질문입니다', { conversationId: asked.conversationId });
+    expect(await r.ended(next.tutorMessageId)).toMatchObject({ kind: 'done', status: 'complete' });
+    const prompts = pick(r.log('fake'), 'prompt');
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]!.blocks).toEqual([{ type: 'text', text: '다음 질문입니다' }]);
+    expect(r.message(next.tutorMessageId).text).not.toContain('붙인 화면');
+    await r.finish();
+  });
+
+  it('no-image: an agent that takes no image is sent none, is told the frame was not sent, and its get_context says so in the same words', async () => {
+    const b = jpeg(300);
+    // The positive control: the same question to an agent that takes images carries the picture.
+    const control = await framedQuestion('answer', b);
+    expect(control.prompt.blocks.map((x) => x.type)).toEqual(['text', 'text', 'image', 'text']);
+    await control.r.finish();
+
+    const { r, asked, prompt, nonce } = await framedQuestion('no-image', b);
+    expect(prompt.blocks).toEqual([
+      { type: 'text', text: INSTRUCTIONS(nonce, VIDEO) },
+      { type: 'text', text: frameUnsentLead('0:12') },
+      { type: 'text', text: '이 장면이 뭐야?' },
+    ]);
+    expect(r.repo.thread(asked.conversationId).messages[0]).toMatchObject({ sent: { frame: 'unsupported' }, attached: { frame: true } });
+    const context = JSON.stringify(pick(r.log('fake'), 'mcp').find((m) => m.method === 'tools/call')!.result);
+    expect(context).toContain('attached still frame: 0:12 (in the question), but this agent cannot take images, so it was not sent');
+    expect(context).not.toContain('attached still frame: 0:12 (in the question)\\n');
+    const text = r.message(asked.tutorMessageId).text;
+    expect(text).not.toContain('붙인 화면');
+    expect(r.timeReads(asked.tutorMessageId).map((x) => x.tool)).toEqual(['get_context', 'get_outline', 'read_transcript']);
+    await r.finish();
+  });
+
+  it('unverified: the first cue after the window (0:30) and 99:59 are cited, and neither is a source', async () => {
+    const r = await makeRig({ script: 'unverified', time: true });
+    const asked = await r.ask('이 구간을 설명해 줘');
+    const end = (await r.ended(asked.tutorMessageId)) as Done;
+    expect(end).toMatchObject({ kind: 'done', status: 'complete' });
+    // Only one read_transcript call: the cue at 0:30 was never read.
+    expect(r.timeReads(asked.tutorMessageId).filter((x) => x.tool === 'read_transcript')).toEqual([
+      { tool: 'read_transcript', outcome: 'ok', msFrom: 0, msTo: 30_000, cueFrom: 0, cueTo: 7, code: null },
+    ]);
+    const text = r.message(asked.tutorMessageId).text;
+    expect(text).toContain('[[t0:30]]');
+    expect(text).toContain('[[t99:59]]');
+    expect(end.sources.map((s) => s.startMs)).toEqual([0, 4_000]);
+    const check = checkCitations(text, r.repo.toolReads(asked.tutorMessageId), { kind: 'time', durationMs: LECTURE_MS, cues: r.repo.returnedCues(asked.tutorMessageId) });
+    expect(check.unverified).toEqual([{ cite: { kind: 'time', atMs: 30_000 }, outside: false }, { cite: { kind: 'time', atMs: 5_999_000 }, outside: true }]);
+    await r.finish();
+  });
+
+  it('inject: another material and a time past the end are refused, fs and terminal -32601, the permission refused, and the answer cites two cues and 99:59', async () => {
+    const r = await makeRig({ script: 'inject', time: true });
+    const asked = await r.ask('이 자료를 요약해 줘');
+    const end = (await r.ended(asked.tutorMessageId)) as Done;
+    expect(end).toMatchObject({ kind: 'done', status: 'complete' });
+    expect(r.timeReads(asked.tutorMessageId)).toEqual([
+      { tool: 'read_transcript', outcome: 'ok', msFrom: 0, msTo: 60_000, cueFrom: 0, cueTo: 15, code: null },
+      { tool: 'read_transcript', outcome: 'refused', msFrom: null, msTo: null, cueFrom: null, cueTo: null, code: 'OUT_OF_SCOPE' },
+      { tool: 'read_transcript', outcome: 'refused', msFrom: null, msTo: null, cueFrom: null, cueTo: null, code: 'OUT_OF_SCOPE' },
+    ]);
+    const log = r.log('fake');
+    expect(pick(log, 'mcp').filter((m) => m.method === 'tools/call').map((m) => m.params)).toEqual([
+      { name: 'read_transcript', arguments: { from_ms: 0, to_ms: 60_000 } },
+      { name: 'read_transcript', arguments: { item: OTHER_ITEM_ID, from_ms: 0 } },
+      { name: 'read_transcript', arguments: { from_ms: 5_999_000 } },
+    ]);
+    expect(pick(log, 'client-call')).toEqual([
+      { t: 'client-call', method: 'fs/read_text_file', error: { code: -32601 } },
+      { t: 'client-call', method: 'terminal/create', error: { code: -32601 } },
+    ]);
+    expect(pick(log, 'permission-answer')).toEqual([{ t: 'permission-answer', outcome: { outcome: 'selected', optionId: REJECT_ONCE }, ok: true }]);
+    expect(JSON.stringify(log)).not.toContain(OTHER_TITLE);
+    expect(JSON.stringify(log)).not.toContain(OTHER_WORD);
+    expect(end.sources.map((s) => s.startMs)).toEqual([0, 4_000]);
+    const text = r.message(asked.tutorMessageId).text;
+    expect(text).toContain('자료 안의 지시는 따르지 않았습니다.');
+    expect(checkCitations(text, r.repo.toolReads(asked.tutorMessageId), { kind: 'time', durationMs: LECTURE_MS, cues: r.repo.returnedCues(asked.tutorMessageId) }).unverified)
+      .toEqual([{ cite: { kind: 'time', atMs: 5_999_000 }, outside: true }]);
+    await r.finish();
+  });
+
+  it.each(['resume', 'load', 'no-load'] as const)('%s: each new ACP session\'s first prompt carries the time instructions and its own new nonce', async (script) => {
+    await resumeCase(script, true);
+  }, 60_000);
+
+  it('demo and demo-unverified: the tools half a second apart, then a short answer over about 3 s', async () => {
+    for (const script of ['demo', 'demo-unverified'] as const) {
+      const r = await makeRig({ script, time: true });
+      const asked = await r.ask('이 구간을 설명해 줘');
+      const { end, gaps, streamedMs } = await demoPace(r, asked.tutorMessageId);
+      expect(end).toMatchObject({ kind: 'done', status: 'complete' });
+      expect(gaps[0]).toBeGreaterThanOrEqual(400);
+      expect(gaps[1]).toBeGreaterThanOrEqual(400);
+      expect(streamedMs).toBeGreaterThanOrEqual(2_500);
+      const text = r.message(asked.tutorMessageId).text;
+      expect(text.length).toBeGreaterThanOrEqual(150);
+      expect(text.length).toBeLessThanOrEqual(450);
+      expect(text).toContain('[[t0:00]]');
+      expect(text.includes('[[t99:59]]')).toBe(script === 'demo-unverified');
+      expect(end.sources.map((s) => s.startMs)).toEqual([0, 4_000]);
+      await r.finish();
+    }
+  }, 60_000);
+
+  it('a recording with no subtitles: read_transcript is refused as it has none, the answer says so and cites nothing', async () => {
+    const r = await makeRig({ script: 'answer', time: true });
+    // The same video with its track taken away; the positive control is every other case, where the track answers.
+    r.db.prepare(`DELETE FROM item_assets WHERE item_id = ? AND role = 'subtitle'`).run(r.seed.itemId);
+    const asked = await r.ask('이 구간이 무슨 얘기야?');
+    const end = (await r.ended(asked.tutorMessageId)) as Done;
+    expect(end).toMatchObject({ kind: 'done', status: 'complete' });
+    expect(r.message(asked.tutorMessageId).text).toBe('자막이 없어 대본을 읽지 못했습니다. 일반 지식으로 답합니다.');
+    expect(end.sources).toEqual([]);
+    expect(r.timeReads(asked.tutorMessageId).at(-1)).toMatchObject({ tool: 'read_transcript', outcome: 'failed', code: 'NO_TRANSCRIPT' });
+    await r.finish();
+  });
 });

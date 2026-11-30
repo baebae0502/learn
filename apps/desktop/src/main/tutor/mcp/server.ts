@@ -1,8 +1,8 @@
 import { LearnError, TUTOR_TOOLS, tutorEnvelope, type TutorTool } from '@learn/domain';
 import { z } from 'zod';
 import { tutorLog } from '../log';
-import type { AcpScope } from '../scope';
-import { TOOL_ANNOTATIONS, TOOL_DESCRIPTIONS, isTutorTool, toolInputSchemas, type ToolCallResult } from '../tools';
+import { TOOLS_OF, type AcpScope, type Material } from '../scope';
+import { TOOL_ANNOTATIONS, isTutorTool, toolDescription, toolInputSchemas, type ToolCallResult } from '../tools';
 
 /** Newest first: an unknown version asked for gets the first. */
 export const MCP_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'] as const;
@@ -66,7 +66,8 @@ const out = {
     capabilities: z.object({ tools: z.object({}).strict() }).strict(),
     serverInfo: z.object({ name: z.literal('learn'), version: z.string().min(1).max(64) }).strict(),
   }).strict(),
-  toolsList: z.object({ tools: z.array(toolDefinition).length(TUTOR_TOOLS.length) }).strict(),
+  // One kind of material is read with three of the four tools.
+  toolsList: z.object({ tools: z.array(toolDefinition).length(3) }).strict(),
   toolsCall: z.object({
     content: z.tuple([z.object({ type: z.literal('text'), text: z.string() }).strict()]),
     isError: z.boolean(),
@@ -84,13 +85,13 @@ export function rpcError(id: RpcId | null, code: number, text: string): Record<s
   return out.error.parse({ jsonrpc: '2.0', id, error: { code, message: text } });
 }
 
-/** The three tools as tools/list tells them: their strict zod shapes as JSON Schema, and the read-only hints. */
-export function toolDefinitions(): Array<{ name: TutorTool; description: string; inputSchema: Record<string, unknown>; annotations: typeof TOOL_ANNOTATIONS }> {
-  return TUTOR_TOOLS.map((name) => {
+/** The tools of one kind of material as tools/list tells them: their strict zod shapes as JSON Schema, and the read-only hints. */
+export function toolDefinitions(kind: Material['kind']): Array<{ name: TutorTool; description: string; inputSchema: Record<string, unknown>; annotations: typeof TOOL_ANNOTATIONS }> {
+  return TOOLS_OF[kind].map((name) => {
     const inputSchema: Record<string, unknown> = { ...z.toJSONSchema(toolInputSchemas[name], { io: 'input' }) };
     // MCP's default dialect is the one zod writes; naming it would only confuse a client of an older version.
     delete inputSchema.$schema;
-    return { name, description: TOOL_DESCRIPTIONS[name], inputSchema, annotations: TOOL_ANNOTATIONS };
+    return { name, description: toolDescription(name, kind), inputSchema, annotations: TOOL_ANNOTATIONS };
   });
 }
 
@@ -118,7 +119,7 @@ export function createMcpServer(d: {
       case 'ping':
         return reply(id, out.empty.parse({}));
       case 'tools/list':
-        return reply(id, out.toolsList.parse({ tools: toolDefinitions() }));
+        return reply(id, out.toolsList.parse({ tools: toolDefinitions(scope.material.kind) }));
       case 'tools/call': {
         const p = callParams.safeParse(params);
         if (!p.success) return rpcError(id, -32602, 'Invalid params');

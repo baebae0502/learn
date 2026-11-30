@@ -1,6 +1,6 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { StoreApi } from 'zustand/vanilla';
-import { TUTOR_LIMITS, type TutorAskInput } from '@learn/domain';
+import { TUTOR_LIMITS, type ReaderSnapshot } from '@learn/domain';
 import { flattenOutline, outlinePages, outlineRows, type OutlineRow } from './outline';
 import type { ReaderStore } from './readerStore';
 
@@ -102,7 +102,7 @@ function cut(text: string, n: number): string {
  * (past the document's `pageCount` pages too), or not resolved yet; whether those entries are all resolved, and how many entries the
  * document's outline has. No cache yet: nothing, not complete.
  */
-export function outlineSnapshot(c: OutlineCache | null, pageCount = Infinity): { outline: TutorAskInput['reader']['outline']; outlineComplete: boolean; outlineTotal: number } {
+export function outlineSnapshot(c: OutlineCache | null, pageCount = Infinity): { outline: ReaderSnapshot['outline']; outlineComplete: boolean; outlineTotal: number } {
   if (c === null) return { outline: [], outlineComplete: false, outlineTotal: 0 };
   const first = c.flat.slice(0, TUTOR_LIMITS.outlineEntries);
   return {

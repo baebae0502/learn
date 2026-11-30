@@ -3,7 +3,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RESTORE_COPY, newId, nowIso } from '@learn/domain';
-import { CollectionsRepository, LATEST_SCHEMA_VERSION, LibraryRepository, SubtitlesRepository, migrate, openDatabase, type Db } from '@learn/db';
+import { CollectionsRepository, ConversationsRepository, LATEST_SCHEMA_VERSION, LibraryRepository, SubtitlesRepository, migrate, openDatabase, type Db } from '@learn/db';
 import { Importer, createBackup, datedFolderName, ensureLayout, libraryLayout, managedRelativePath, resolveAssetPath, readBackupManifest, restoreBackup, sha256File, type BackupProgress, type RestoreProgress } from '../src/index';
 import { cleanupTemp, tempDir, writeMp4, writePdf } from './helpers';
 
@@ -73,6 +73,29 @@ describe('backup and restore (AC15 — files part)', () => {
     expect(result.countsMatch).toBe(true);
   });
 
+  it('counts the images of attached frames in the manifest and the restored database; a manifest without the field still matches', async () => {
+    const { layout, db, repo } = await populated();
+    const video = db.prepare(`SELECT i.id AS itemId, r.id AS revisionId FROM items i JOIN item_assets ia ON ia.item_id = i.id AND ia.role = 'original' JOIN source_revisions r ON r.asset_id = ia.asset_id WHERE i.type = 'video'`).get() as { itemId: string; revisionId: string };
+    new ConversationsRepository(db).beginTurn({
+      conversationId: null, itemId: video.itemId, revisionId: video.revisionId, agent: 'fake', openedAt: { kind: 'time', ms: 1000 },
+      user: { kind: 'question', text: 'q', sent: { selection: 0, replayedTurns: 0, preamble: true },
+        attached: { kind: 'frame', atMs: 1000, decoded: { width: 640, height: 360 }, image: { width: 640, height: 360, bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), sha256: 'e'.repeat(64) }, label: '0:01' } },
+      now: nowIso(),
+    });
+    const dest = path.join(tempDir('bk'), 'backup-img');
+    const { manifest } = await createBackup({ layout, db, repo, destDir: dest, includeAssets: false });
+    expect(manifest.counts.messageImages).toBe(1);
+    const result = await restoreBackup({ backupDir: dest, targetRoot: path.join(tempDir('restore'), 'Library') });
+    expect(result.counts.messageImages).toBe(1);
+    expect(result.countsMatch).toBe(true);
+    // The old manifest has no field to compare: a positive control above shows the count is there to be compared.
+    const file = path.join(dest, 'manifest.json');
+    const old = JSON.parse(fs.readFileSync(file, 'utf8')) as { counts: Record<string, number> };
+    delete old.counts.messageImages;
+    fs.writeFileSync(file, JSON.stringify(old, null, 2));
+    expect((await restoreBackup({ backupDir: dest, targetRoot: path.join(tempDir('restore'), 'Library') })).countsMatch).toBe(true);
+  });
+
   it('restores into an empty profile with matching hashes and counts', async () => {
     const { layout, db, repo } = await populated();
     const dest = path.join(tempDir('bk'), 'backup-1');
@@ -82,7 +105,7 @@ describe('backup and restore (AC15 — files part)', () => {
 
     const target = path.join(tempDir('restore'), 'Library');
     const result = await restoreBackup({ backupDir: dest, targetRoot: target });
-    expect(result).toEqual({ verifiedAssets: 2, missingAssets: [], hashMismatches: [], recordMismatches: [], counts: { items: 3, assets: 3, revisions: 3, collections: 0, collectionItems: 0, tags: 0, itemTags: 0, readingPositions: 0, trashedItems: 0, trashedCollections: 0, conversations: 0, messages: 0, messageSources: 0, subtitleTracks: 0 }, countsMatch: true, backupCreatedAt: manifest.createdAt, managedFiles: 2, problemItems: [] });
+    expect(result).toEqual({ verifiedAssets: 2, missingAssets: [], hashMismatches: [], recordMismatches: [], counts: { items: 3, assets: 3, revisions: 3, collections: 0, collectionItems: 0, tags: 0, itemTags: 0, readingPositions: 0, trashedItems: 0, trashedCollections: 0, conversations: 0, messages: 0, messageSources: 0, messageImages: 0, subtitleTracks: 0 }, countsMatch: true, backupCreatedAt: manifest.createdAt, managedFiles: 2, problemItems: [] });
 
     const rdb = openDatabase(libraryLayout(target).dbFile);
     dbs.push(rdb);

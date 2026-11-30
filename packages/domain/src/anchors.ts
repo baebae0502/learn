@@ -60,6 +60,15 @@ export const videoAnchor = z
   .refine((a) => a.endMs >= a.startMs, { message: 'endMs must be >= startMs' })
   .refine((a) => !a.rect || (a.rect[0] + a.rect[2] <= 1 && a.rect[1] + a.rect[3] <= 1), { message: 'rect must stay inside the frame' });
 
+export type VideoAnchor = z.infer<typeof videoAnchor>;
+
+/** A span of a recording: no frame or region, because a recording has no picture. ANCHOR_SCHEMA_VERSION stays 2. */
+export const audioAnchor = z
+  .object({ kind: z.literal('audio'), revisionId: z.uuid(), startMs: z.number().int().min(0), endMs: z.number().int().min(0) })
+  .strict()
+  .refine((a) => a.endMs >= a.startMs, { message: 'endMs must be >= startMs' });
+export type AudioAnchor = z.infer<typeof audioAnchor>;
+
 export const epubAnchor = z.object({
   kind: z.literal('epub'),
   revisionId: z.uuid(),
@@ -94,5 +103,5 @@ export const imageAnchor = z
   .refine((a) => a.rect[2] > 0 && a.rect[3] > 0, { message: 'rect has an area' })
   .refine((a) => a.rect[0] + a.rect[2] <= 1 + 1e-9 && a.rect[1] + a.rect[3] <= 1 + 1e-9, { message: 'rect must stay inside the image' });
 
-export const sourceAnchor = z.union([pdfAnchor, pdfPageAnchor, videoAnchor, epubAnchor, webAnchor, slideAnchor, imageAnchor]);
+export const sourceAnchor = z.union([pdfAnchor, pdfPageAnchor, videoAnchor, audioAnchor, epubAnchor, webAnchor, slideAnchor, imageAnchor]);
 export type SourceAnchor = z.infer<typeof sourceAnchor>;

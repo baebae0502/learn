@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock, type MockInstance } from 'vitest';
 import { newId, tutorEnvelope, type TutorEnvelope, type TutorTool } from '@learn/domain';
 import { createScopeRegistry, type AcpScope, type OutlineSnapshot } from '../scope';
-import { TOOL_ANNOTATIONS, TOOL_DESCRIPTIONS, callTool, type ToolCallResult, type ToolDeps } from '../tools';
+import { TOOL_ANNOTATIONS, TOOL_DESCRIPTIONS, callTool, toolDescription, type ToolCallResult, type ToolDeps } from '../tools';
 import { MCP_VERSIONS, createMcpServer, toolDefinitions, type McpConnection } from './server';
 
 const ITEM = newId();
@@ -11,9 +11,22 @@ const OUTLINE: OutlineSnapshot = { entries: [{ title: 'Introduction', depth: 0, 
 function scopeOf(turn = true): AcpScope {
   const s = createScopeRegistry().open({
     conversationId: newId(), itemId: ITEM, revisionId: REVISION, sha256: 'a'.repeat(64), title: 'Paper',
-    pageCount: 12, outline: OUTLINE, readerPage: 0, bindMcpSession: true,
+    material: { kind: 'pdf', pageCount: 12, outline: OUTLINE, readerPage: 0 }, bindMcpSession: true,
   });
-  if (turn) s.activeTurn = { tutorMessageId: newId(), selection: null, pagesReturned: 0 };
+  if (turn) s.activeTurn = { tutorMessageId: newId(), selection: null, pagesReturned: 0, cuesReturned: 0, frame: null };
+  return s;
+}
+const TRACK_SHA = 'b'.repeat(64);
+const CUES = [
+  { index: 0, startMs: 1_080_000, endMs: 1_082_000, text: 'first line' },
+  { index: 1, startMs: 1_082_000, endMs: 1_084_000, text: 'second line' },
+];
+function timeScopeOf(): AcpScope {
+  const s = createScopeRegistry().open({
+    conversationId: newId(), itemId: ITEM, revisionId: REVISION, sha256: 'a'.repeat(64), title: 'Lecture',
+    material: { kind: 'time', media: 'audio', durationMs: 3_130_000, readerMs: 1_080_000, track: { assetId: newId(), sha256: TRACK_SHA, language: 'ko', cues: 2 } }, bindMcpSession: true,
+  });
+  s.activeTurn = { tutorMessageId: newId(), selection: null, pagesReturned: 0, cuesReturned: 0, frame: null };
   return s;
 }
 
@@ -22,6 +35,10 @@ const deps: ToolDeps = {
   text: {
     pages: () => { throw new Error('no page text in these tests'); },
     stateOf: () => { throw new Error('no page text in these tests'); },
+  },
+  cues: {
+    cueRun: (sha, from, end) => (sha === TRACK_SHA ? CUES.filter((c) => c.endMs > from && c.startMs < end) : []),
+    cuesAt: () => [],
   },
   prioritize: () => {},
   delay: async () => {},
@@ -92,8 +109,37 @@ describe('createMcpServer', () => {
     expect(r.result.tools).toMatchSnapshot();
   });
 
+  it('lists the three tools of a recording, one of them read_transcript, its own snapshot (the PDF\'s is untouched)', async () => {
+    const time = timeScopeOf();
+    const r = (await server.handle(time, await opened('2025-11-25'), { jsonrpc: '2.0', id: 6, method: 'tools/list' })) as { result: { tools: Array<{ name: string; description: string; inputSchema: { additionalProperties?: boolean }; annotations: Record<string, boolean> }> } };
+    expect(r.result.tools.map((t) => t.name)).toEqual(['get_context', 'get_outline', 'read_transcript']);
+    expect(r.result.tools.map((t) => t.description)).toEqual([TOOL_DESCRIPTIONS.get_context, 'A recording has no table of contents: this returns an empty list.', toolDescription('read_transcript', 'time')]);
+    expect(r.result.tools.every((t) => t.inputSchema.additionalProperties === false && t.annotations.readOnlyHint === true)).toBe(true);
+    expect(r.result.tools).toMatchSnapshot();
+    // Nothing of the other material's tool is told to the agent.
+    expect(JSON.stringify(r.result.tools)).not.toContain('read_pdf_pages');
+  });
+
+  it('takes all four tools by name on tools/call, and leaves the kind of material to the scope\'s guard', async () => {
+    const time = timeScopeOf();
+    const c = await opened('2025-11-25');
+    const ok = (await server.handle(time, c, { jsonrpc: '2.0', id: 20, method: 'tools/call', params: { name: 'read_transcript', arguments: { from_ms: 1_080_000, to_ms: 1_090_000 } } })) as CallReply;
+    expect(ok.result.isError).toBe(false);
+    const envelope = tutorEnvelope.parse(ok.result.structuredContent);
+    expect(envelope).toMatchObject({ tool: 'read_transcript', returned: 2, total: 2, provenance: { sha256: TRACK_SHA, parser: 'subtitle-1' } });
+    expect(envelope.transcript!.text).toContain('first line');
+    expect(envelope.transcript!.text).toContain('second line');
+    expect(envelope.transcript!.cues.map((x) => x.cite)).toEqual(['[[t18:00]]', '[[t18:02]]']);
+    expect(ok.result.content[0]!.text).toMatch(/^read_transcript · /);
+    // The PDF's tool on a recording's scope is the guard's refusal, not an unknown tool.
+    const wrong = (await server.handle(time, c, { jsonrpc: '2.0', id: 21, method: 'tools/call', params: { name: 'read_pdf_pages', arguments: { from: 1 } } })) as CallReply;
+    expect(wrong.result).toEqual({ content: [{ type: 'text', text: 'This material is outside this conversation.' }], isError: true });
+  });
+
   it('builds the tool definitions from the strict zod shapes, with spec 5.1\'s descriptions and all four hints', () => {
-    const defs = toolDefinitions();
+    const defs = toolDefinitions('pdf');
+    expect(toolDefinitions('time').map((t) => t.name)).toEqual(['get_context', 'get_outline', 'read_transcript']);
+    expect(defs.map((t) => t.name)).toEqual(['get_context', 'get_outline', 'read_pdf_pages']);
     expect(defs.map((t) => t.description)).toEqual([TOOL_DESCRIPTIONS.get_context, TOOL_DESCRIPTIONS.get_outline, TOOL_DESCRIPTIONS.read_pdf_pages]);
     for (const t of defs) {
       expect(t.annotations).toEqual(TOOL_ANNOTATIONS);

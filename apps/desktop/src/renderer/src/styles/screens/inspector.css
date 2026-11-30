@@ -287,6 +287,10 @@
     align-items: baseline;
     margin: 0;
   }
+  /* A length not known yet (or never): its place is kept, nothing of it is seen (M4 spec 5.3). */
+  .inspector .kv-row.reserved {
+    visibility: hidden;
+  }
   .inspector .kv-row {
     display: contents;
   }

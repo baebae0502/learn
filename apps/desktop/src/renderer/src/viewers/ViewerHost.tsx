@@ -97,9 +97,11 @@ function Viewer({ itemId }: { itemId: string }) {
       ? 'image'
       : trashed !== 'no'
         ? 'trashed'
-        : kind === 'video'
+        : kind === 'video' || kind === 'audio'
           ? item.isFetchedAfterMount && (readerLost(item) || !item.data || item.data.availability === 'missing')
-            ? 'noVideo'
+            ? kind === 'audio'
+              ? 'noAudio'
+              : 'noVideo'
             : null
           : !item.isFetchedAfterMount
             ? null
@@ -146,6 +148,7 @@ function Viewer({ itemId }: { itemId: string }) {
     case 'image':
       return <ImageReader key={item.data.id} item={item.data} />;
     case 'video':
+    case 'audio':
       return <VideoReader key={item.data.id} item={item.data} />;
   }
 }
@@ -160,6 +163,15 @@ function ReaderFrame({ type }: { type: LibraryItem['type'] | undefined }) {
       <div className="reader video-reader" aria-hidden="true">
         <div className="reader-toolbar" />
         <div className="video-stage" />
+        <div className="video-controls is-disabled" />
+      </div>
+    );
+  }
+  if (type === 'audio') {
+    return (
+      <div className="reader video-reader" aria-hidden="true">
+        <div className="reader-toolbar" />
+        <div className="audio-stage" />
         <div className="video-controls is-disabled" />
       </div>
     );

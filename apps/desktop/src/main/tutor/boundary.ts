@@ -31,7 +31,7 @@ export function scrubMaterial(text: string, nonce: string): string {
 }
 
 /** `page` is the 1-based page number the agent reads it under. */
-export function wrapMaterial(text: string, nonce: string, attr: { page: number } | 'title' | 'outline' | 'selection'): string {
+export function wrapMaterial(text: string, nonce: string, attr: { page: number } | 'title' | 'outline' | 'selection' | 'transcript' | 'subtitle'): string {
   const n = checkedNonce(nonce);
   const label = typeof attr === 'string' ? attr : `page=${attr.page}`;
   return `<<<LEARN-MATERIAL ${n} ${label}>>>\n${scrubMaterial(text, n)}\n<<<END LEARN-MATERIAL ${n}>>>`;

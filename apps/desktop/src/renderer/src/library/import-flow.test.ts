@@ -59,11 +59,11 @@ describe('failureLines with subtitle failures', () => {
   it('puts a subtitle failure in as a name + reason row, after the files', () => {
     expect(failureLines([{ name: 'a.txt', message: '지원하지 않는 형식입니다.' }], 3, [sub('notes.ko.srt', 'unpaired')]).lines).toEqual([
       { name: 'a.txt', cause: '지원하지 않는 형식입니다.' },
-      { name: 'notes.ko.srt', cause: '자막\u00a0파일은 동영상에 붙입니다' },
+      { name: 'notes.ko.srt', cause: '자막\u00a0파일은 동영상이나 오디오에 붙입니다' },
     ]);
   });
   it('gives the common hint once for unpaired files only', () => {
-    const hint = '동영상 탭에 끌어\u00a0놓거나 자막 메뉴의 ‘자막\u00a0파일\u00a0추가…’\u2060로 붙이세요.';
+    const hint = '동영상이나 오디오 탭에 끌어\u00a0놓거나 자막 메뉴의 ‘자막\u00a0파일\u00a0추가…’\u2060로 붙이세요.';
     expect(failureLines([], 3, [sub('a.srt', 'unpaired'), sub('b.srt', 'unpaired')]).hints).toEqual([hint]);
     expect(failureLines([], 3, [sub('c.pdf', 'not-subtitle')]).hints).toEqual([]);
     expect(failureLines([], 3, [sub('a.srt', 'no-cues')]).hints).toEqual(['SRT\u00a0· VTT 형식인지 확인하세요.']);

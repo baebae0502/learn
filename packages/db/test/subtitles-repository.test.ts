@@ -79,6 +79,25 @@ describe('attach and list', () => {
   });
 });
 
+describe('audio items take subtitles like videos', () => {
+  it('attaches, lists, reads cues, removes and restores a track on an audio item, and refuses a trashed one', () => {
+    const { db, subs, repo } = setup();
+    const audio = seedItem(db, { type: 'audio' });
+    const { track } = attachNew(subs, audio.itemId, { language: 'ko' });
+    expect(track).not.toBe('already');
+    expect(subs.list(audio.itemId)).toHaveLength(1);
+    const assetId = (track as { assetId: string }).assetId;
+    expect(subs.cues(audio.itemId, assetId)).toHaveLength(3);
+    const removed = subs.remove(audio.itemId, assetId);
+    expect(subs.list(audio.itemId)).toHaveLength(0);
+    subs.restore(audio.itemId, assetId, removed, nowIso());
+    expect(subs.list(audio.itemId)).toHaveLength(1);
+    const trashed = seedItem(db, { type: 'audio' });
+    repo.trash([trashed.itemId]);
+    expectLearnError(() => attachNew(subs, trashed.itemId), 'NOT_FOUND');
+  });
+});
+
 describe('attach refusals', () => {
   it('refuses a trashed video, a PDF, and a missing item with NOT_FOUND, writing nothing', () => {
     const { db, subs, repo } = setup();
@@ -220,5 +239,60 @@ describe('itemIdsForAsset by role', () => {
     expect(repo.itemIdsForAsset(a.asset.id, 'subtitle')).toEqual([v.itemId]);
     expect(repo.itemIdsForAsset(a.asset.id, 'original')).toEqual([]);
     expect(repo.itemIdsForAsset(v.asset.id, 'original')).toEqual([v.itemId]);
+  });
+});
+
+describe('cue reads for the tutor', () => {
+  const spans = (db: Db, itemId: string, subs: SubtitlesRepository, list: Array<[number, number]>) => {
+    const { asset } = attachNew(subs, itemId, { cues: list.map(([startMs, endMs], i) => ({ startMs, endMs, text: `큐 ${i}` })) });
+    return asset.sha256;
+  };
+
+  it('trackRefs: each track\'s asset, sha, language and cue count, in the list\'s order', () => {
+    const { db, subs } = setup();
+    const { itemId } = seedItem(db, { type: 'audio' });
+    const a = attachNew(subs, itemId, { language: 'ko' });
+    const b = attachNew(subs, itemId, { language: null, cues: cues(2) });
+    expect(subs.trackRefs(itemId)).toEqual([
+      { assetId: a.asset.id, sha256: a.asset.sha256, language: 'ko', cueCount: 3 },
+      { assetId: b.asset.id, sha256: b.asset.sha256, language: null, cueCount: 2 },
+    ]);
+    expect(subs.trackRefs(seedItem(db, { type: 'video' }).itemId)).toEqual([]);
+  });
+
+  it('cueRun: from the first cue that ends after the window start, every cue that starts before its end — a short cue after a long one comes along', () => {
+    const { db, subs } = setup();
+    const sha = spans(db, seedItem(db, { type: 'audio' }).itemId, subs, [[0, 60_000], [1000, 2000], [70_000, 71_000]]);
+    expect(subs.cueRun(sha, 30_000, 65_000).map((c) => c.index)).toEqual([0, 1]);
+    expect(subs.cueRun(sha, 30_000, 65_000)[1]).toEqual({ index: 1, startMs: 1000, endMs: 2000, text: '큐 1' });
+    expect(subs.cueRun(sha, 65_000, 80_000).map((c) => c.index)).toEqual([2]);
+  });
+
+  it('cueRun: a cue that began more than ten minutes before the window does not start the run, however long it lasts', () => {
+    const { db, subs } = setup();
+    const sha = spans(db, seedItem(db, { type: 'audio' }).itemId, subs, [[0, 6_000_000], [4_000_000, 4_002_000], [4_800_000, 4_802_000]]);
+    expect(subs.cueRun(sha, 4_800_000, 5_000_000).map((c) => c.index)).toEqual([2]);
+    // Within ten minutes of its start the long cue is still the window's.
+    expect(subs.cueRun(sha, 500_000, 600_000).map((c) => c.index)).toEqual([0]);
+    expect(subs.cueRun(sha, 599_999, 600_000).map((c) => c.index)).toEqual([0]);
+  });
+
+  it('cueRun: no cue in the window, or the window after the last cue, is an empty run', () => {
+    const { db, subs } = setup();
+    const sha = spans(db, seedItem(db, { type: 'audio' }).itemId, subs, [[0, 1000], [5000, 6000]]);
+    expect(subs.cueRun(sha, 0, 1000).map((c) => c.index)).toEqual([0]);
+    expect(subs.cueRun(sha, 2000, 4000)).toEqual([]);
+    expect(subs.cueRun(sha, 6000, 9000)).toEqual([]);
+    expect(subs.cueRun('0'.repeat(64), 0, 9000)).toEqual([]);
+  });
+
+  it('cuesAt: the last three cues that hold the time, in index order, and none that started ten minutes before', () => {
+    const { db, subs } = setup();
+    const sha = spans(db, seedItem(db, { type: 'audio' }).itemId, subs, [[0, 900_000], [700_000, 900_000], [750_000, 900_000], [780_000, 900_000], [790_000, 900_000], [800_000, 810_000]]);
+    expect(subs.cuesAt(sha, 795_000).map((c) => c.index)).toEqual([2, 3, 4]);
+    expect(subs.cuesAt(sha, 795_000, 1).map((c) => c.index)).toEqual([4]);
+    // Cue 0 holds 795 s but began 13 minutes earlier; cue 1 began 95 s before.
+    expect(subs.cuesAt(sha, 795_000, 10).map((c) => c.index)).toEqual([1, 2, 3, 4]);
+    expect(subs.cuesAt(sha, 100)).toEqual([{ index: 0, startMs: 0, endMs: 900_000, text: '큐 0' }]);
   });
 });

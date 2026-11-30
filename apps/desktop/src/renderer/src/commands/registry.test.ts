@@ -48,6 +48,7 @@ const env = (over: Partial<CommandEnv> = {}): CommandEnv => ({
   chooseAgent: vi.fn(),
   newSession: vi.fn(),
   stopAnswer: vi.fn(),
+  attachFrame: vi.fn(),
   showShortcuts: vi.fn(),
   openPalette: vi.fn(),
   showInFolder: vi.fn(),
@@ -431,20 +432,43 @@ describe('renderer command registry', () => {
     expect(reportedContext(env({ view: 'viewer', pdfOpen: true }))).not.toHaveProperty('tutorConsented');
     expect(reportedContext(env({ view: 'viewer', tutorConsented: true }))).not.toHaveProperty('tutorConsented');
   });
-  it('새 세션 runs only while the tutor shows a session with a question, and the context reports that only with a PDF open', () => {
-    const e = env({ view: 'viewer', pdfOpen: true, inspectorMode: 'tutor', tutorHasMessages: true });
-    expect(runCommand('tutor.newSession', e)).toBe(true);
-    expect(e.newSession).toHaveBeenCalledTimes(1);
+  it('지금 화면 붙이기 runs only with a video that plays, the consent recorded and no answer coming; the context reports both then, and for a PDF it is off', () => {
+    const e = env({ view: 'viewer', videoOpen: true, tutorConsented: true });
+    expect(runCommand('tutor.attachFrame', e)).toBe(true);
+    expect(e.attachFrame).toHaveBeenCalledTimes(1);
+    for (const off of [
+      env({ view: 'viewer', videoOpen: true }),
+      env({ view: 'viewer', videoOpen: true, audioOpen: true, tutorConsented: true }),
+      env({ view: 'viewer', videoOpen: true, videoStage: true, tutorConsented: true }),
+      env({ view: 'viewer', videoOpen: true, tutorConsented: true, tutorStreaming: true }),
+      env({ view: 'viewer', pdfOpen: true, tutorConsented: true }),
+      env({ view: 'viewer', videoOpen: true, tutorConsented: true, blocked: true }),
+    ]) {
+      expect(runCommand('tutor.attachFrame', off)).toBe(false);
+      expect(off.attachFrame).not.toHaveBeenCalled();
+    }
+    expect(reportedContext(e)).toMatchObject({ videoOpen: true, tutorConsented: true });
+    expect(reportedContext(env({ view: 'viewer', videoOpen: true, tutorConsented: true, tutorStreaming: true }))).toMatchObject({ tutorStreaming: true });
+  });
+  it('새 세션 runs only while the tutor shows a session with a question, beside a PDF, a video or an audio, and the context reports that only with one of them open', () => {
+    for (const open of [{ pdfOpen: true }, { videoOpen: true }, { videoOpen: true, audioOpen: true }]) {
+      const e = env({ view: 'viewer', ...open, inspectorMode: 'tutor', tutorHasMessages: true });
+      expect(runCommand('tutor.newSession', e)).toBe(true);
+      expect(e.newSession).toHaveBeenCalledTimes(1);
+      expect(reportedContext(e)).toMatchObject({ inspectorMode: 'tutor', tutorHasMessages: true });
+    }
     for (const off of [
       env({ view: 'viewer', pdfOpen: true, inspectorMode: 'tutor' }), // an empty session
+      env({ view: 'viewer', videoOpen: true, inspectorMode: 'tutor' }),
       env({ view: 'viewer', pdfOpen: true, inspectorMode: 'info', tutorHasMessages: true }), // 정보 is shown
-      env({ view: 'viewer', inspectorMode: 'tutor', tutorHasMessages: true }), // no PDF open
+      env({ view: 'viewer', videoOpen: true, inspectorMode: 'info', tutorHasMessages: true }),
+      env({ view: 'viewer', inspectorMode: 'tutor', tutorHasMessages: true }), // no reader that has a tutor open
       env({ view: 'viewer', pdfOpen: true, inspectorMode: 'tutor', tutorHasMessages: true, blocked: true }),
+      env({ view: 'viewer', videoOpen: true, inspectorMode: 'tutor', tutorHasMessages: true, blocked: true }),
     ]) {
       expect(runCommand('tutor.newSession', off)).toBe(false);
       expect(off.newSession).not.toHaveBeenCalled();
     }
-    expect(reportedContext(e)).toMatchObject({ tutorHasMessages: true });
     expect(reportedContext(env({ view: 'viewer', pdfOpen: true, inspectorMode: 'tutor' }))).not.toHaveProperty('tutorHasMessages');
     expect(reportedContext(env({ view: 'viewer', tutorHasMessages: true }))).not.toHaveProperty('tutorHasMessages');
   });

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type SyntheticEvent } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type MediaHTMLAttributes, type RefObject, type SyntheticEvent } from 'react';
 import { PLAYBACK_RATES, RATE_STEP, assetUrl, isPlaybackRate, type LibraryItem, type PlaybackRate, type ReadingLocator } from '@learn/domain';
 import { t } from '../../strings';
 import { Spinner } from '../../ui/Spinner';
@@ -8,11 +8,13 @@ import { useReaderScope, useReaderShown } from '../readerScope';
 import { keepsPendingJump, useReader } from '../pdf/readerStore';
 import { usePosition } from '../usePosition';
 import { useVideoStage } from '../../shell/videoStage';
+import { AudioStage } from './AudioStage';
 import { SubtitleOverlay } from './SubtitleOverlay';
-import { jumpSearch, jumpTrack } from './timeJump';
-import { useCues, useTracks } from './useSubtitles';
+import { chipStep, jumpSearch, jumpTrack } from './timeJump';
+import { useCues, useTracksRead } from './useSubtitles';
 import { useStageToasts } from './useStageToasts';
 import { useSubtitleState } from './useSubtitleState';
+import { captureFrame } from './captureFrame';
 import { frameDurationMs } from './frameStep';
 import { useIdleControls } from './useIdleControls';
 import { useVideoSettings } from './useVideoSettings';
@@ -29,13 +31,19 @@ const FRAME_SAMPLES = 12;
 const clamp = (n: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, n));
 
 /**
- * The video reader (spec 6): the 44 px strip, the stage with the picture, and our own controls under it. The <video> has no controls
+ * The video reader (spec 6): the 44 px strip, the stage with the picture, and our own controls under it. An audio (M8b spec 5) is the same
+ * reader on a hidden <audio>: its stage is the tile, the title and the line on screen, and it has no picture to step or to enlarge. The <video> has no controls
  * of its own; the stage takes the focus (F6 reaches it), a press on it plays or pauses, and the keys are the registry's. The controls
  * and the strip are drawn disabled until the first frame; a file the engine cannot play is a final state: the notice alone.
  */
 export function VideoReader({ item }: { item: LibraryItem }) {
   const scope = useReaderScope();
   const store = scope.video;
+  const audio = item.type === 'audio';
+  // Before the first paint, so the controls and the rules never see the other kind of reader.
+  useLayoutEffect(() => {
+    store.getState().patch({ media: audio ? 'audio' : 'video' });
+  }, [store, audio]);
   const status = useVideo((s) => s.status);
   const settings = useVideoSettings();
   const settingsRef = useRef(settings);
@@ -49,7 +57,7 @@ export function VideoReader({ item }: { item: LibraryItem }) {
   const [frame, setFrame] = useState(false);
   const [slow, setSlow] = useState(false);
   const metadataAt = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const videoRef = useRef<HTMLVideoElement | null>(null); // kept after unmount so the final time can still be read
+  const videoRef = useRef<HTMLMediaElement | null>(null); // kept after unmount so the final time can still be read
   const restored = useRef(false);
   const [placed, setPlaced] = useState(false);
   const hintId = useId();
@@ -63,7 +71,7 @@ export function VideoReader({ item }: { item: LibraryItem }) {
 
   // The saved place carries the subtitle choice (spec 4.4): the track and whether it shows, once the video has tracks.
   const captionsRef = useRef<() => { assetId: string; on: boolean } | undefined>(() => undefined);
-  const locatorAt = (v: HTMLVideoElement): ReadingLocator => {
+  const locatorAt = (v: HTMLMediaElement): ReadingLocator => {
     const captions = captionsRef.current();
     return { kind: 'video', timeMs: Math.round(v.currentTime * 1000), ...(captions ? { captions } : {}) };
   };
@@ -73,7 +81,7 @@ export function VideoReader({ item }: { item: LibraryItem }) {
     return { locator: locatorAt(v), progress: ratio(v.currentTime, v.duration) };
   });
 
-  const record = (v: HTMLVideoElement, immediate: boolean) => {
+  const record = (v: HTMLMediaElement, immediate: boolean) => {
     if (!restored.current) return;
     pos.update(locatorAt(v), ratio(v.currentTime, v.duration));
     if (immediate) pos.flush();
@@ -87,7 +95,7 @@ export function VideoReader({ item }: { item: LibraryItem }) {
   const trackId = useVideo((s) => s.trackId);
   const cues = useCues(item.id, trackId);
 
-  const tryRestore = (v: HTMLVideoElement) => {
+  const tryRestore = (v: HTMLMediaElement) => {
     if (restored.current || !pos.loaded || v.readyState < 1) return;
     // A 본문 일치 time row opened this reader: it is placed at that sentence, never first at the saved place.
     const pending = scope.reader.getState().pendingJump;
@@ -104,12 +112,23 @@ export function VideoReader({ item }: { item: LibraryItem }) {
   // the sentence's start (paused: the row never starts playback), and the transcript search holds the query with that sentence marked,
   // following on. A reader that cannot show its file drops the row, as the PDF reader does.
   const jump = useReader((s) => (s.pendingJump?.kind === 'time' ? s.pendingJump : null));
-  const listed = useTracks(item.id);
+  const { tracks: listed, failed: listFailed } = useTracksRead(item.id);
   const shownTracks = useVideo((s) => s.tracks);
+  const handle = useVideo((s) => s.handle);
   useEffect(() => {
     if (!jump) return;
     const reader = scope.reader.getState();
     if (!keepsPendingJump(error ? 'failed' : 'ready', false)) {
+      reader.setPendingJump(null);
+      return;
+    }
+    if (jump.from !== undefined) {
+      const step = chipStep(jump.from, item.revisionId, placed && handle !== null);
+      if (step === 'wait') return;
+      if (step === 'go') {
+        handle!.seekTo(jump.startMs);
+        patchTranscript(store, { follow: true });
+      }
       reader.setPendingJump(null);
       return;
     }
@@ -129,7 +148,7 @@ export function VideoReader({ item }: { item: LibraryItem }) {
     const found = want !== null && cues ? jumpSearch(cues, jump.query, jump.startMs) : { query: jump.query, hits: [], hit: -1 };
     patchTranscript(store, { query: found.query, hits: found.hits, hit: found.hit, arrived: false, wrapped: false, follow: true, cursor: -1 });
     reader.setPendingJump(null);
-  }, [jump, placed, listed, shownTracks, trackId, cues, error, scope, store]);
+  }, [jump, placed, handle, item.revisionId, listed, shownTracks, trackId, cues, error, scope, store]);
 
   // Metadata can arrive before the saved position does (or the other way round).
   useEffect(() => {
@@ -150,7 +169,7 @@ export function VideoReader({ item }: { item: LibraryItem }) {
   const volumeDraft = useVideo((s) => s.volumeDraft);
   useEffect(apply, [apply, settings.loaded, settings.rate, settings.volume, settings.muted, volumeDraft]);
 
-  const syncTime = (v: HTMLVideoElement) => store.getState().patch({ timeMs: Math.round(v.currentTime * 1000) });
+  const syncTime = (v: HTMLMediaElement) => store.getState().patch({ timeMs: Math.round(v.currentTime * 1000) });
 
   // One handle for the commands and the controls; it reads the element and the settings as they are when it is called.
   useEffect(() => {
@@ -174,7 +193,7 @@ export function VideoReader({ item }: { item: LibraryItem }) {
       },
       frame: (dir) => {
         const v = el();
-        if (!v || !v.paused || !Number.isFinite(v.duration)) return;
+        if (!v || audio || !v.paused || !Number.isFinite(v.duration)) return;
         v.currentTime = clamp(v.currentTime + (dir * store.getState().frameMs) / 1000, 0, v.duration);
         syncTime(v);
       },
@@ -192,11 +211,17 @@ export function VideoReader({ item }: { item: LibraryItem }) {
       addSubtitles: () => subtitleHandle.current.addSubtitles(),
       attachPaths: (paths) => subtitleHandle.current.attachPaths(paths),
       removeTrack: (name) => subtitleHandle.current.removeTrack(name),
+      captureFrame: async () => {
+        const v = el();
+        if (audio || !(v instanceof HTMLVideoElement)) throw new Error('only a video has a frame');
+        return captureFrame(v, store.getState().durationMs);
+      },
     };
     store.getState().setHandle(handle);
     scope.videoProbe.current = () => {
       const v = el();
       return {
+        media: store.getState().media,
         status: store.getState().status,
         timeMs: v ? Math.round(v.currentTime * 1000) : 0,
         paused: v ? v.paused : true,
@@ -235,7 +260,7 @@ export function VideoReader({ item }: { item: LibraryItem }) {
   const idle = useIdleControls(readerRef, stage && playing && shown && status === 'ready');
   useEffect(() => {
     const v = videoRef.current;
-    if (!playing || !v || typeof v.requestVideoFrameCallback !== 'function') return;
+    if (audio || !playing || !(v instanceof HTMLVideoElement) || typeof v.requestVideoFrameCallback !== 'function') return;
     let id = 0;
     const on = (_now: number, meta: VideoFrameCallbackMetadata) => {
       const times = frames.current;
@@ -248,9 +273,23 @@ export function VideoReader({ item }: { item: LibraryItem }) {
     };
     id = v.requestVideoFrameCallback(on);
     return () => v.cancelVideoFrameCallback(id);
-  }, [playing, store]);
+  }, [playing, store, audio]);
 
-  const onError = (e: SyntheticEvent<HTMLVideoElement>) => {
+  // An audio has no shown frames to follow: while it plays on the shown tab the clock is read every drawn frame, so a sentence changes in one.
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!audio || !playing || !shown || !v) return;
+    let id = 0;
+    const tick = () => {
+      const ms = Math.round(v.currentTime * 1000);
+      if (ms !== store.getState().timeMs) store.getState().patch({ timeMs: ms });
+      id = requestAnimationFrame(tick);
+    };
+    id = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(id);
+  }, [audio, playing, shown, store]);
+
+  const onError = (e: SyntheticEvent<HTMLMediaElement>) => {
     const err = e.currentTarget.error;
     // MediaError.message is engine text (English, technical): the code goes to the log, the user gets our notice.
     console.warn(`[video] playback error code ${err?.code ?? 0}`);
@@ -268,84 +307,89 @@ export function VideoReader({ item }: { item: LibraryItem }) {
   // The sidebar says there is no transcript for a file that cannot be shown (spec 6.7).
   useEffect(() => {
     if (!final) return;
-    scope.reader.getState().setNoPages('reader', 'noVideo');
+    scope.reader.getState().setNoPages('reader', audio ? 'noAudio' : 'noVideo');
     return () => scope.reader.getState().setNoPages('reader', null);
-  }, [final, scope]);
+  }, [final, audio, scope]);
 
-  const buffered = (v: HTMLVideoElement): number => {
+  const buffered = (v: HTMLMediaElement): number => {
     const r = v.buffered;
     for (let i = 0; i < r.length; i++) if (v.currentTime >= r.start(i) && v.currentTime <= r.end(i)) return Math.round(r.end(i) * 1000);
     return 0;
   };
 
-  // The <video> keeps its place (hidden, not unmounted) so the evidence harness can still read video.error; the notice
+  // The element keeps its place (hidden, not unmounted) so the evidence harness can still read its error; the notice
   // takes the same stage, which never moves (no row is inserted when the error arrives).
+  const mediaProps: MediaHTMLAttributes<HTMLMediaElement> = {
+    src: assetUrl(item.assetId),
+    preload: 'metadata',
+    onError,
+    onLoadedMetadata: (e) => {
+      const v = e.currentTarget;
+      apply();
+      tryRestore(v);
+      store.getState().patch({ durationMs: Math.round(v.duration * 1000) });
+      metadataAt.current ??= setTimeout(showFrame, 1000);
+    },
+    onLoadedData: showFrame,
+    onDurationChange: (e) => store.getState().patch({ durationMs: Number.isFinite(e.currentTarget.duration) ? Math.round(e.currentTarget.duration * 1000) : 0 }),
+    onProgress: (e) => store.getState().patch({ bufferedMs: buffered(e.currentTarget) }),
+    onPlay: () => store.getState().patch({ playing: true }),
+    onPlaying: () => store.getState().patch({ playing: true }),
+    onTimeUpdate: (e) => {
+      syncTime(e.currentTarget);
+      store.getState().patch({ bufferedMs: buffered(e.currentTarget) });
+      record(e.currentTarget, false);
+    },
+    onPause: (e) => {
+      store.getState().patch({ playing: false });
+      syncTime(e.currentTarget);
+      record(e.currentTarget, true);
+    },
+    onEnded: () => store.getState().patch({ playing: false }),
+    onSeeked: (e) => {
+      syncTime(e.currentTarget);
+      record(e.currentTarget, true);
+    },
+  };
+  const setRef = (el: HTMLMediaElement | null) => {
+    if (el) videoRef.current = el;
+  };
+  const press = () => {
+    if (status === 'ready') store.getState().handle?.togglePlay();
+  };
+  const notice = final ? <CodecNotice item={item} unsupported={error.unsupported} /> : null;
   return (
     <div ref={readerRef} className="reader video-reader" data-idle={idle ? '' : undefined}>
       {!final && <VideoToolbar disabled={status !== 'ready'} />}
-      <div
-        ref={stageRef}
-        className="video-stage"
-        data-testid="video-stage"
-        // F6 lands on the stage, not on the subtitle menu that stands before it in the strip.
-        {...(final ? {} : { role: 'region', tabIndex: 0, 'aria-label': item.title, 'aria-describedby': hintId, 'data-pane-landing': '' })}
-        aria-busy={status === 'opening' || undefined}
-        onClick={() => {
-          if (status === 'ready') store.getState().handle?.togglePlay();
-        }}
-      >
-        <video
-          ref={(el) => { if (el) videoRef.current = el; }}
-          data-testid="video"
-          src={assetUrl(item.assetId)}
-          preload="metadata"
-          hidden={final}
-          onError={onError}
-          data-frame={frame || undefined}
-          onLoadedMetadata={(e) => {
-            const v = e.currentTarget;
-            apply();
-            tryRestore(v);
-            store.getState().patch({ durationMs: Math.round(v.duration * 1000) });
-            metadataAt.current ??= setTimeout(showFrame, 1000);
-          }}
-          onLoadedData={showFrame}
-          onDurationChange={(e) => store.getState().patch({ durationMs: Number.isFinite(e.currentTarget.duration) ? Math.round(e.currentTarget.duration * 1000) : 0 })}
-          onProgress={(e) => store.getState().patch({ bufferedMs: buffered(e.currentTarget) })}
-          onPlay={() => store.getState().patch({ playing: true })}
-          onPlaying={() => store.getState().patch({ playing: true })}
-          onTimeUpdate={(e) => {
-            syncTime(e.currentTarget);
-            store.getState().patch({ bufferedMs: buffered(e.currentTarget) });
-            record(e.currentTarget, false);
-          }}
-          onPause={(e) => {
-            store.getState().patch({ playing: false });
-            syncTime(e.currentTarget);
-            record(e.currentTarget, true);
-          }}
-          onEnded={() => store.getState().patch({ playing: false })}
-          onSeeked={(e) => {
-            syncTime(e.currentTarget);
-            record(e.currentTarget, true);
-          }}
-        />
-        {!final && <SubtitleOverlay stage={stageRef} video={videoRef} cues={cues} />}
-        {!final && <span id={hintId} className="visually-hidden">{t.video.stageHint}</span>}
-        {!final && status === 'opening' && slow && (
-          <div className="stage-center">
-            <div className="loading on-stage" role="status">
-              <Spinner />
-              {t.video.opening}
+      {audio ? (
+        <>
+          <audio ref={setRef} data-testid="audio" crossOrigin="anonymous" {...mediaProps} />
+          <AudioStage item={item} tracks={listed ?? (listFailed ? [] : undefined)} stageRef={stageRef} hintId={hintId} cues={cues} final={final} onPress={press} notice={notice} />
+        </>
+      ) : (
+        <div
+          ref={stageRef}
+          className="video-stage"
+          data-testid="video-stage"
+          // F6 lands on the stage, not on the subtitle menu that stands before it in the strip.
+          {...(final ? {} : { role: 'region', tabIndex: 0, 'aria-label': item.title, 'aria-describedby': hintId, 'data-pane-landing': '' })}
+          aria-busy={status === 'opening' || undefined}
+          onClick={press}
+        >
+          <video ref={setRef} data-testid="video" crossOrigin="anonymous" hidden={final} data-frame={frame || undefined} {...mediaProps} />
+          {!final && <SubtitleOverlay stage={stageRef} video={videoRef as RefObject<HTMLVideoElement | null>} cues={cues} />}
+          {!final && <span id={hintId} className="visually-hidden">{t.video.stageHint}</span>}
+          {!final && status === 'opening' && slow && (
+            <div className="stage-center">
+              <div className="loading on-stage" role="status">
+                <Spinner />
+                {t.video.opening}
+              </div>
             </div>
-          </div>
-        )}
-        {final && (
-          <div className="stage-center">
-            <CodecNotice item={item} unsupported={error.unsupported} />
-          </div>
-        )}
-      </div>
+          )}
+          {final && <div className="stage-center">{notice}</div>}
+        </div>
+      )}
       {!final && <VideoControls />}
     </div>
   );

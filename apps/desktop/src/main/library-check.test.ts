@@ -245,7 +245,7 @@ describe('the tutor repair at startup (P-8)', () => {
     const ctx = await library();
     const item = await add(ctx, pdf(temp('src'), 'a.pdf', 'a'));
     const revisionId = ctx.db.prepare('SELECT id FROM source_revisions LIMIT 1').pluck().get() as string;
-    const t = ctx.conversations.beginTurn({ conversationId: null, itemId: item.id, revisionId, agent: 'fake', openedAtPage: 0,
+    const t = ctx.conversations.beginTurn({ conversationId: null, itemId: item.id, revisionId, agent: 'fake', openedAt: { kind: 'page', pageIndex: 0 },
       user: { kind: 'question', text: 'q', sent: { selection: 0, replayedTurns: 0, preamble: true }, attached: null }, now: '2026-11-10T09:00:00.000Z' });
     await runCheck(ctx, () => {}, { startup: true, tutor: { runStartedAt: NOW_RUN, purged: () => {} } });
     expect(ctx.conversations.message(t.tutorMessageId)).toMatchObject({ status: 'failed' });

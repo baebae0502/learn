@@ -631,7 +631,7 @@ test('the composer with five materials, a full basket row and its four buttons d
     await expect(page.getByTestId('material-option').last()).toHaveAttribute('aria-selected', 'true');
     await shot(page, 'picker-short-window-last');
     await page.keyboard.press('Escape');
-    await page.keyboard.press('Control+a');
+    await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.press('Delete');
     await (await mainWindow(app)).evaluate((w, h) => w.setContentSize(1000, h), keep);
     // 960: folded, no composer is drawn; shown on demand the tutor is 380 (spec 2.5 — the mockup's 320 for 960 is not the spec's), whole.

@@ -306,7 +306,7 @@ test('a passage\'s question: the chip body opens its panel, ↩ saves, esc puts 
     // Opened again it holds the question; edited, esc puts the old one back.
     await body2.click();
     await expect(page.getByTestId('passage-question-input')).toHaveValue('이 가정은 왜 필요한가요?');
-    await page.keyboard.press('Control+a');
+    await page.keyboard.press('ControlOrMeta+a');
     await typeInto(page, '바뀐 질문');
     await page.keyboard.press('Escape');
     await expect(panel).toHaveCount(0);
@@ -314,13 +314,13 @@ test('a passage\'s question: the chip body opens its panel, ↩ saves, esc puts 
     expect(nb(await body2.innerText())).toContain('이 가정은 왜 필요한가요?');
     // Edited and left by a press outside it: saved. Emptied: the question is gone.
     await body2.click();
-    await page.keyboard.press('Control+a');
+    await page.keyboard.press('ControlOrMeta+a');
     await typeInto(page, '밖을 눌러 저장');
     await composer(page).click();
     await expect(panel).toHaveCount(0);
     expect(nb(await body2.innerText())).toContain('밖을 눌러 저장');
     await body2.click();
-    await page.keyboard.press('Control+a');
+    await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.press('Delete');
     await page.keyboard.press('Enter');
     await expect(chip2.locator('.q-ic')).toHaveCount(0);

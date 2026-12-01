@@ -113,7 +113,7 @@ export async function hoverTip(page: Page, target: Locator): Promise<void> {
 /** Whatever is in the text area taken out, the focus left there. */
 export async function clearComposer(page: Page): Promise<void> {
   await composer(page).focus();
-  await page.keyboard.press('Control+a');
+  await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.press('Delete');
   await expect(composer(page)).toHaveValue('');
 }

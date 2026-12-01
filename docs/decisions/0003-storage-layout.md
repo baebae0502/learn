@@ -95,7 +95,7 @@ SQLite는 CHECK를 고칠 수 없어 `items`와 `anchors`를 다시 만든다. `
 - `message_images(message_id, ordinal)`(M8b)는 그대로다 — `ordinal`이 붙인 것의 번호다. `messages.sent_json`과 읽기 위치 locator의 `durationMs`는 JSON이라 마이그레이션이 없다. 시간 자료의 길이는 이제 그 JSON이 말해 준다.
 - 백업은 `VACUUM INTO`라 새 표가 코드 없이 들어가고, 매니페스트 `counts`에 선택 필드 `conversationMaterials` · `paragraphs`가 더해졌다(복원의 `countsMatch`는 있는 필드만 본다 — 옛 백업과 맞는다). v7 백업을 복원하면 008이 돈다. 점검(M6)은 새 줄이 없다 — 문단은 쪽 글의 외래 키에, 세션 자료는 대화 · 자료의 외래 키에 묶여 고아 행이 생길 수 없다.
 
-검증: `migrate.test.ts` "migration v8" — v7 실데이터 모양의 라이브러리에서 모든 행과 rowid가 같고 `foreign_key_check`가 비며 대화마다 `A` 행이 하나 생기고 `.pre-v8.bak`이 v7인 것, 실패하는 008이 v7을 남기는 것, 대화 1만 · 출처 4만 · 도구 기록 4만이 2초 안(단위 상한)이다. 008의 측정값은 [`next-session.md`](../next-session.md) "T1b 결과"에 있다. 이전 마이그레이션의 시험은 `version <= 7`로 고정했다.
+검증: `migrate.test.ts` "migration v8 (tutor-materials)" — v7 실데이터 모양의 라이브러리에서 모든 행과 rowid가 같고 `foreign_key_check`가 비며 대화마다 `A` 행이 하나 생기고 `.pre-v8.bak`이 v7인 것, 새 CHECK · 고유 색인, 실패하는 008이 v7을 남기는 것. 시간은 `migrate.perf.test.ts`(`pnpm test`의 둘째 실행)가 대화 1만 · 출처 4만 · 도구 기록 4만을 2초 안(단위 상한)으로 지키고, 이 서버(`taskset -c 0-3`)에서 세 번 재어 491 · 492 · 524 ms다(007은 169 ms) — [`next-session.md`](../next-session.md) "T1b 결과". 이전 마이그레이션의 시험은 `version <= 7`로 고정했다.
 
 ## 마이그레이션 번호 (M8b 계획의 사전 점검, 2026-11-27)
 병합 순서 M8a → M8b → T1b → M9대로 번호를 정해 두었다: M8a `006`(`subtitles`), M8b `007`(`audio-time`), T1b `008`(`tutor-materials`, T1b 명세 10.1), M9 `009`(`annotations`, M9 명세 14.1). 이름이 저마다 다르고 스냅숏도 `.pre-v7.bak` · `.pre-v8.bak` · `.pre-v9.bak`로 따로다. 한 마이그레이션의 시험은 `version <=` 그 번호로 고정해 다음 번호가 들어와도 그대로 돈다(M8b 계획 P-10 · T1b 계획 P-5).

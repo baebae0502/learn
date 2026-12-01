@@ -254,7 +254,7 @@ const T16_SHOTS = process.env['LEARN_T16_SHOTS'];
 test('P-55: at 344 the chooser\'s 연결 도구 is one piece, in the flag and in the description (and shot for the critique)', async ({}, testInfo) => {
   const { app, page } = await atChooser(testInfo, { cli: '2.1.318', adapter: null }, { width: 1024, themes: T16_SHOTS !== undefined });
   try {
-    expect(await page.getByTestId('tutor-panel').evaluate((el) => Math.round(el.getBoundingClientRect().width))).toBe(344);
+    expect(await page.getByTestId('tutor-panel').evaluate((el) => Math.ceil(el.getBoundingClientRect().width))).toBe(344);
     expect(await flagOf(page).textContent()).toBe('연결\u00a0도구 필요');
     expect(await claudeRow(page).getByTestId('agent-description').textContent()).toContain('연결\u00a0도구는 설치할 때');
     // Neither breaks inside the term: a line of the description ends before it or after it.

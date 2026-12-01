@@ -70,6 +70,8 @@ export function useMaterialPicker({ input, draft, readOnly, session, items }: { 
     setFocused(true);
     setDismissed(false);
     setFailure(null);
+    // A new query starts the cursor over (on the first row that can be taken), not on the row a pick of the last one left it on.
+    setActiveId(null);
   };
   const onSelect = (e: SyntheticEvent<HTMLTextAreaElement>) => {
     const to = e.currentTarget.selectionEnd;
@@ -95,6 +97,7 @@ export function useMaterialPicker({ input, draft, readOnly, session, items }: { 
     caretAfter.current = where;
     setDraft(key, cur.slice(0, where) + cur.slice(where + span.length));
     setFailure(null);
+    setActiveId(null);
   };
   const pick = (row: PickerRow | undefined) => {
     if (row === undefined || row.state !== 'ok' || at === null || adding.current) return;

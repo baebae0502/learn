@@ -41,11 +41,11 @@ describe('the edit store: a list that goes takes its open edit with it', () => {
 describe('the edit store: a session of several materials has a row in each group', () => {
   it('a rename begins in the row last noted for that session and hands the focus back to it; asked of a session no row was noted for, it begins in none (the first copy)', () => {
     const edit = useSessionEdit.getState();
-    edit.noteRow('t', 'b\u0000t');
+    edit.noteRow('t', 'b|t');
     edit.begin('t');
-    expect(useSessionEdit.getState()).toMatchObject({ renaming: 't', renamingRow: 'b\u0000t' });
+    expect(useSessionEdit.getState()).toMatchObject({ renaming: 't', renamingRow: 'b|t' });
     useSessionEdit.getState().end(true);
-    expect(useSessionEdit.getState()).toMatchObject({ renaming: null, renamingRow: null, focusRow: 't', focusKey: 'b\u0000t' });
+    expect(useSessionEdit.getState()).toMatchObject({ renaming: null, renamingRow: null, focusRow: 't', focusKey: 'b|t' });
     useSessionEdit.getState().begin('other');
     expect(useSessionEdit.getState().renamingRow).toBeNull();
     useSessionEdit.getState().end(false);

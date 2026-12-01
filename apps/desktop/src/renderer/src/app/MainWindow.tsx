@@ -66,6 +66,7 @@ import { useAnswerComing } from '../tutor/useSessionThread';
 import { useTutorView } from '../tutor/useTutorView';
 import { chooseTutorMode, deleteSession, openSessionWith, startRename } from '../tutor/sessions/sessionActions';
 import { focusedSessionRow, neighborRow } from '../tutor/sessions/SessionRow';
+import { useSessionEdit } from '../tutor/sessions/sessionEdit';
 import { useSessionRowFocused } from '../tutor/sessions/useSessionFocus';
 import { useTabsPersistence } from './useTabsPersistence';
 import { usePanePersistence, useSidebarHidden, useToggleSidebar } from '../shell/useSidebar';
@@ -660,7 +661,11 @@ export function MainWindow(_props: { info: AppInfo }) {
       startRename(conversationId);
     },
     // At once, with 실행 취소; the focus goes on to the next row when it was on this one (and is still there once it is done).
-    deleteSession: (conversationId) => void deleteSession(conversationId, focusedSessionRow() === conversationId ? neighborRow(conversationId) : null),
+    deleteSession: (conversationId) => {
+      // From the row last pressed, focused or given a menu, which need not be the focused one.
+      const acting = useSessionEdit.getState().lastRow;
+      void deleteSession(conversationId, acting?.id === conversationId ? neighborRow(conversationId, acting.rowKey) : null);
+    },
     openSession: openSessionWith({
       afterEditing,
       scope: (itemId) => readerScopes.get(itemId),

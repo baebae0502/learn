@@ -16,7 +16,7 @@ import { showActionFailed } from '../../ui/toasts';
 import { TooltipText } from '../../ui/Tooltip';
 import { useTooltipsBlocked } from '../../ui/tooltipGate';
 import { useNow } from '../../useNow';
-import { sessionIcon } from './sessionGroups';
+import { neighborOf, sessionIcon } from './sessionGroups';
 import { cancelRename, finishRename, startRename, type NextRow } from './sessionActions';
 import { titleTooLong, useSessionEdit } from './sessionEdit';
 
@@ -77,22 +77,19 @@ export interface SessionGroupView {
 
 /**
  * The row after the session's own in the tree that holds it (the one before it when it is the last): where the focus goes once the
- * session is deleted — while the focus is still on that tree, or was dropped to nowhere with the row.
+ * session is deleted — while the focus is still on that tree, or was dropped to nowhere with the row. `rowKey` is the row the delete
+ * acts from (the one last pressed, focused or given a menu), not the focused one: a menu on a row that is not focused still finds its neighbour.
  */
-export function neighborRow(conversationId: string): NextRow | null {
-  // The row the person is on (a session of several materials has one in each group), and the row after it that is not a copy of the session itself.
-  const active = document.activeElement;
-  const row = active instanceof HTMLElement ? active.closest<HTMLElement>('[data-session-row]') : null;
-  const tree = row?.closest('[role="tree"]') ?? null;
-  const rows = [...(tree?.querySelectorAll<HTMLElement>('[data-session-row]') ?? [])];
-  const at = row ? rows.indexOf(row) : -1;
-  if (at < 0 || tree === null) return null;
-  const others = (list: HTMLElement[]) => list.filter((r) => r.dataset['conversationId'] !== conversationId);
-  const next = others(rows.slice(at + 1))[0] ?? others(rows.slice(0, at)).at(-1);
-  if (next === undefined) return null;
+export function neighborRow(conversationId: string, rowKey: string): NextRow | null {
+  const own = [...document.querySelectorAll<HTMLElement>('[data-session-row]')].find((r) => r.dataset['rowKey'] === rowKey && r.dataset['conversationId'] === conversationId);
+  const tree = own?.closest('[role="tree"]') ?? null;
+  if (own === undefined || tree === null) return null;
+  const rows = [...tree.querySelectorAll<HTMLElement>('[data-session-row]')].map((r) => ({ conversationId: r.dataset['conversationId']!, rowKey: r.dataset['rowKey']! }));
+  const next = neighborOf(rows, conversationId, rowKey);
+  if (next === null) return null;
   return {
-    id: next.dataset['conversationId']!,
-    rowKey: next.dataset['rowKey']!,
+    id: next.conversationId,
+    rowKey: next.rowKey,
     stillHere: () => {
       const now = document.activeElement;
       return now === null || now === document.body || tree.contains(now);
@@ -264,7 +261,7 @@ export function SessionTree(props: {
   const { env } = useCommands();
   const now = useNow();
   // A session of several materials has a row under each material's group, so a row is told apart by its group too.
-  const rows = groups.flatMap((g) => g.sessions.map((s) => ({ groupKey: g.key, s, rowKey: g.item ? `${g.key}\u0000${s.id}` : s.id, itemId: g.itemId ?? s.itemId })));
+  const rows = groups.flatMap((g) => g.sessions.map((s) => ({ groupKey: g.key, s, rowKey: g.item ? `${g.key}|${s.id}` : s.id, itemId: g.itemId ?? s.itemId })));
   const when = (s: SessionSummary) => words.when(formatDayAndTime(s.updatedAt, now), s.agent === 'fake', s.materials);
   const indent = (g: SessionGroupView) => (g.item ? 1 : 0);
   const renaming = useSessionEdit((s) => s.renaming);

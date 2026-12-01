@@ -25,3 +25,14 @@ export function sessionGroups(sessions: readonly SessionSummary[], now: Date): A
 export function sessionIcon(s: Pick<SessionSummary, 'agent' | 'materials'>): 'messages-square' | 'message-square' | 'flask-conical' {
   return s.agent === 'fake' ? 'flask-conical' : s.materials >= 2 ? 'messages-square' : 'message-square';
 }
+
+/**
+ * The row a delete hands the focus to: the first row after the one acted from that is not a copy of the session itself (a session of
+ * several materials has a row under each), else the last such row before it. Null when the acting row is not listed or nothing else is.
+ */
+export function neighborOf<R extends { conversationId: string; rowKey: string }>(rows: readonly R[], conversationId: string, rowKey: string): R | null {
+  const at = rows.findIndex((r) => r.rowKey === rowKey && r.conversationId === conversationId);
+  if (at < 0) return null;
+  const others = (list: readonly R[]) => list.filter((r) => r.conversationId !== conversationId);
+  return others(rows.slice(at + 1))[0] ?? others(rows.slice(0, at)).at(-1) ?? null;
+}

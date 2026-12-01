@@ -57,10 +57,10 @@ describe('the session actions\' late ends act on their own edit and focus only',
     expect(useSessionEdit.getState()).toMatchObject({ renaming: null, focusRow: 'a' });
   });
   it('a delete hands the focus to the next row only while the focus is still where the delete left it', async () => {
-    await deleteSession('a', { id: 'n', rowKey: 'g\u0000n', stillHere: () => false });
+    await deleteSession('a', { id: 'n', rowKey: 'g|n', stillHere: () => false });
     expect(useSessionEdit.getState().focusRow).toBeNull();
-    await deleteSession('b', { id: 'n', rowKey: 'g\u0000n', stillHere: () => true });
-    expect(useSessionEdit.getState()).toMatchObject({ focusRow: 'n', focusKey: 'g\u0000n' });
+    await deleteSession('b', { id: 'n', rowKey: 'g|n', stillHere: () => true });
+    expect(useSessionEdit.getState()).toMatchObject({ focusRow: 'n', focusKey: 'g|n' });
     expect(calls.deleted).toEqual(['a', 'b']);
   });
 });

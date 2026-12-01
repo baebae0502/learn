@@ -47,10 +47,6 @@ export function installFakeAgents(dir: string, layout: { cli: string | null; ada
   return bin;
 }
 
-/**
- * The fake's next script, set while nothing is on its way: the focus let go first (a composer with the focus starts a fake ahead, with
- * the script it has then), and the fake that ended its turn closed, so the next question's start runs `name`.
- */
 type PromptEntry = Extract<FakeLogEntry, { t: 'prompt' }>;
 /** The text blocks of a logged prompt, one string each: a picture is logged by size and checksum, it has no text. */
 export const promptTexts = (entry: PromptEntry): string[] => entry.blocks.flatMap((b) => (b.type === 'text' ? [b.text] : []));
@@ -59,10 +55,21 @@ export function promptText(entry: PromptEntry): string {
   return promptTexts(entry).join('\n');
 }
 
+/**
+ * The fake's next script, set while nothing is on its way: the focus let go first (a composer with the focus starts a fake ahead, with
+ * the script it has then), and the fake that ended its turn closed, so the next question's start runs `name`. The hook closes only a fake
+ * that is ready: one still starting (spawned, its initialize not answered — the focus's warm a moment ago, slow on the Mac runner) is left
+ * and would idle on with the old script. So the script is set again at each look until no fake is left: the look after that fake is
+ * ready closes it. A start not spawned yet either reads the new script or waits behind a process that is still counted.
+ */
 export async function nextFakeScript(page: Page, app: ElectronApplication, name: FakeScript): Promise<void> {
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  await tutorFakeScript(app, name);
-  await expect.poll(async () => (await tutorProcesses(app)).count, { message: `no fake left before "${name}"` }).toBe(0);
+  await expect
+    .poll(async () => {
+      await tutorFakeScript(app, name);
+      return (await tutorProcesses(app)).count;
+    }, { message: `no fake left before "${name}"` })
+    .toBe(0);
 }
 
 /** 동의, then the agent chosen — through window.learn.tutor, as the screens will call it; the agent must be ready. */

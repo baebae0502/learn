@@ -755,7 +755,7 @@ describe('ConversationsRepository: session materials', () => {
 
   it('the five counts active and trashed materials; a purged or removed one is free (one rule with the picker)', () => {
     const db = freshDb(); const repo = new ConversationsRepository(db); const lib = new LibraryRepository(db);
-    const [a, b, c, d, e] = [seedItem(db), seedItem(db), seedItem(db), seedItem(db), seedItem(db)] as [Seeded, Seeded, Seeded, Seeded, Seeded];
+    const [a, b, d, e] = [seedItem(db), seedItem(db), seedItem(db), seedItem(db)] as [Seeded, Seeded, Seeded, Seeded]; const c = seedItem(db);
     const t = go(repo, a, { materials: pending(b, c, d, e) });
     const f = seedItem(db); const g = seedItem(db);
     lib.trash([e.itemId]);

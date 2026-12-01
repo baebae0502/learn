@@ -141,9 +141,10 @@
     flex: none;
     white-space: pre;
   }
-  /* A session row: its home's name gives way (wider than a row of an item), " · when" never does. */
-  .palette .p-item .p-session-where {
-    max-width: 340px; /* local: the name keeps most of the 624 px row */
+  /* A session row: its home's name gives way (wider than an item row's), " · when" never does. The cap is on the name, not on the whole tail,
+     so a long home leaves the session's own name about 320 px as mockup ⑦ draws it (a tail of 340 left it 240 with the when and 외 N개 beside). */
+  .palette .p-item .p-session-where > .ellipsis {
+    max-width: 168px; /* local: the home's name in a session row of the 624 px palette */
   }
   /* The fake agent's mark after a session's name: it stays whole while the name gives way. */
   .palette .p-item .p-fake {

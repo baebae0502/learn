@@ -453,7 +453,7 @@ export function seedSessions(deps: SessionSeedDeps, input: SeedSessionsInput): {
           conversationId, itemId: item.id, revisionId: item.revisionId, agent: input.agent ?? 'fake', openedAt: timed ? { kind: 'time', ms: 0 } : { kind: 'page', pageIndex: 0 },
           materials: k === 0 ? materials : [],
           user: { kind: 'question', text: [(k === 0 ? input.questions?.[s] : undefined) ?? `Seeded question ${k + 1} of session ${s + 1}`, ...(k === 0 && input.searchable?.[s] !== undefined ? [input.searchable[s]!] : [])].join('\n'),
-            sent: { selection: 0, replayedTurns: 0, preamble: k === 0 }, passages: [] },
+            sent: { selection: 0, replayedTurns: 0, preamble: k === 0, materials: 1 + materials.length }, passages: [] },
           now: at(),
         });
         conversationId = b.conversationId;

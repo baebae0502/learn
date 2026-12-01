@@ -1994,3 +1994,61 @@ test('the @ picker\'s keys and the composer\'s whole Tab order: materials row �
     await app.close();
   }
 });
+
+// T1b Task 20 (spec 3.7): the journey as a person takes it — F6 to the reader, F6 on to the right panel, where the focus is in the composer — and then
+// the whole Tab order from there and back with Shift+Tab, with the `@` picked by keys alone.
+test('F6 → the reader → F6 → the composer, then Tab through the materials row, the basket chip, the text, 자료 더하기, 영역 붙이기, the agent and 보내기, and Shift+Tab back', async ({}, testInfo) => {
+  const { app, page } = await atMaterials(testInfo);
+  try {
+    await attachPassage(page);
+    await expect(page.getByTestId('passage-chip')).toHaveCount(1);
+    // The `@` opened and picked with keys alone: ↩ takes the first row, Tab takes a second and leaves the focus in the text.
+    await typeInComposer(page, '@세포 신호 전달');
+    await expect(picker(page)).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(picker(page)).toHaveCount(0);
+    await expect(chipOf(page, 'B')).toBeVisible();
+    await typeInComposer(page, '@강의 04');
+    await expect(picker(page)).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(chipOf(page, 'C')).toBeVisible();
+    await expect(composer(page)).toHaveValue('');
+
+    // F6 from the composer (the right panel) to the toasts and round to the sidebar, then the content: the reader's own controls.
+    await f6To(page, 'content');
+    expect(await page.evaluate(() => document.activeElement?.closest('[data-testid="pdf-viewer"], [data-testid="pdf-toolbar"], [data-testid="pdf-page-field"]') !== null)).toBe(true);
+    await page.keyboard.press('F6');
+    expect(await inPane(page), 'F6 from the reader reaches the right panel').toBe('inspector');
+    // The panel's first stop is the composer, the one control the session's own text goes in.
+    await expect(composer(page)).toBeFocused();
+
+    const stop = () =>
+      page.evaluate(() => {
+        const el = document.activeElement;
+        const id = el?.closest('[data-testid]')?.getAttribute('data-testid') ?? null;
+        const key = el?.closest('[data-testid="material-chip"]')?.getAttribute('data-key');
+        return key === null || key === undefined ? id : `${id}:${key}`;
+      });
+    // Backwards first, from the composer to the head of the row, and forwards again over every stop: the order is the same both ways.
+    const toward = async (key: string, count: number) => {
+      const seen: Array<string | null> = [];
+      for (let i = 0; i < count; i++) {
+        await page.keyboard.press(key);
+        seen.push(await stop());
+      }
+      return seen;
+    };
+    const back = await toward('Shift+Tab', 7);
+    expect(back).toEqual(['passage-remove', 'passage-chip-body', 'material-remove:C', 'material-chip-body:C', 'material-remove:B', 'material-chip-body:B', 'material-chip-body:A']);
+    const forward = await toward('Tab', 11);
+    expect(forward).toEqual([
+      'material-chip-body:B', 'material-remove:B', 'material-chip-body:C', 'material-remove:C', 'passage-chip-body', 'passage-remove', 'tutor-input', 'add-material', 'attach-region', 'tutor-agent', 'tutor-send',
+    ]);
+    // Shift+Tab from the last stop to the first one the same way, and the composer holds the focus's own place after the walk.
+    const home = await toward('Shift+Tab', 10);
+    expect(home).toEqual(['tutor-agent', 'attach-region', 'add-material', 'tutor-input', 'passage-remove', 'passage-chip-body', 'material-remove:C', 'material-chip-body:C', 'material-remove:B', 'material-chip-body:B']);
+    await expectNoSeriousA11y(page, 't20-keyboard: the materials row and the basket chip with the focus after F6 F6');
+  } finally {
+    await app.close();
+  }
+});

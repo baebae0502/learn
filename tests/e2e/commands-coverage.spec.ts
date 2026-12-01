@@ -825,6 +825,11 @@ test('every registry command runs without a page error (library and reader menus
       await runMenuCommand(app, 'view.inspectorInfo');
       await expect(page.getByTestId('inspector')).toHaveAttribute('data-mode', 'info');
       await expect(page.getByTestId('region-bar')).toHaveCount(0);
+      // 붙이기's third state (spec 12): on a PDF tab it has no target — the selection joins the basket by itself — so the item is off and keeps its own
+      // name, while 영역 붙이기 beside it is on under the same consent (the positive control for the off).
+      await expect.poll(() => menuItemEnabled(app, 'tutor.attachRegion')).toBe(true);
+      await expect.poll(() => menuItemEnabled(app, 'tutor.attach')).toBe(false);
+      expect(await attachName(app), 'a PDF has no state of 붙이기').toBe('붙이기');
       await runMenuCommand(app, 'tutor.attachRegion');
       await expect(page.getByTestId('region-bar')).toBeVisible();
       await expect(page.getByTestId('inspector')).toHaveAttribute('data-mode', 'tutor');

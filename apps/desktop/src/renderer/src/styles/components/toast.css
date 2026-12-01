@@ -86,19 +86,30 @@
     color: var(--text-secondary);
     font: var(--type-footnote);
   }
-  /* A long file name gives way first (down to 3em); the cause keeps its width and is cut only past what is left. */
+  /* The name has its own line and the cause the one under it (the approved render, R-D45): a cause of 216 px in Apple SD Gothic Neo left the name
+     3em beside it on one line ("notes.ko…"). The name is cut only past the toast's width; the colon stays for a reader of the text, unseen. */
   .toast .t-line {
     display: flex;
+    flex-wrap: wrap;
+    position: relative;
     white-space: nowrap;
     min-width: 0;
   }
   .toast .t-name {
-    flex: 0 1 auto;
-    min-width: 3em;
+    flex: 1 0 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .toast .t-sep {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
   .toast .t-cause {
-    flex: 0 0 auto;
-    max-width: calc(100% - 3em);
+    flex: 0 1 auto;
+    max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
   }

@@ -208,6 +208,9 @@ test('narrow: a session row keeps its day whole at 1024 px; a query nothing hold
     expect(nb(await when.textContent() ?? '')).toMatch(new RegExp(`^ 외 2개 · ${TIME}$`));
     const home = row.locator('.p-sub .ellipsis');
     expect(await home.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true); // the home's name is what was cut
+    // The cap is on the home's name, not on the whole tail (N1): the name is about 168 px and the session's own name keeps about 320 of the row.
+    expect((await home.boundingBox())!.width).toBeLessThanOrEqual(168.5);
+    expect((await row.locator('.p-title').boundingBox())!.width).toBeGreaterThanOrEqual(300);
     const box = (await row.boundingBox())!;
     const wb = (await when.boundingBox())!;
     expect(wb.x + wb.width).toBeLessThanOrEqual(box.x + box.width);

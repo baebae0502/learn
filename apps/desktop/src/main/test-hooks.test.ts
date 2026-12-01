@@ -851,6 +851,8 @@ describe('seedSessions (spec 15: the sessions fixture)', () => {
       assetIsNew: true, revision: { id: newId(), createdAt: now }, job: null });
     const { conversationIds } = seedSessions(deps, { itemId, sessions: 2, messagesPerSession: 2, citationsPerAnswer: 0, materials: [second], searchable: ['쿼카꼬리'] });
     expect(conversationIds.map((id) => deps.conversations.materials(id).map((x) => x.key))).toEqual([['A', 'B'], ['A', 'B']]);
+    // The sent line of a seeded session says how many materials it holds (it reads 자료 1 where the record has none).
+    for (const id of conversationIds) expect(deps.conversations.thread(id).messages.find((m) => m.role === 'user')!.sent).toMatchObject({ materials: 2 });
     expect(deps.conversations.search('쿼카꼬리').map((h) => [h.session.id, h.session.title, h.others])).toEqual([[conversationIds[0], 'Seeded question 1 of session 1', 1]]);
     expect(() => seedSessions(deps, { itemId, sessions: 1, messagesPerSession: 2, citationsPerAnswer: 0, materials: ['nope'] })).toThrow(/material/);
   });

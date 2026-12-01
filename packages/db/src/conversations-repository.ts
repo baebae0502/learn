@@ -633,7 +633,7 @@ export class ConversationsRepository {
       }
     }
     const rows = this.db.prepare(`SELECT c.id, c.title, fm.text AS first_text,
-        CASE WHEN c.title IS NULL AND trim(fm.text, char(9, 10, 11, 12, 13, 32)) = '' THEN
+        CASE WHEN c.title IS NULL THEN
           (SELECT s.question FROM message_sources s WHERE s.message_id = fm.id AND s.role = 'attached' AND s.question IS NOT NULL ORDER BY s.ordinal LIMIT 1) END AS first_question
       FROM conversations c INDEXED BY conversations_recent JOIN messages fm ON fm.id = (SELECT m.id FROM messages m WHERE m.conversation_id = c.id AND m.role = 'user' ORDER BY m.seq LIMIT 1)
       WHERE ${VISIBLE} AND ${few === null ? '1' : 'c.id IN (SELECT value FROM json_each(@few))'} AND ${holds} ORDER BY c.updated_at DESC, c.rowid DESC`);

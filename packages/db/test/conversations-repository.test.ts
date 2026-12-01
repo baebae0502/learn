@@ -1161,6 +1161,15 @@ describe('ConversationsRepository: lists and search of several materials', () =>
     expect(repo.search(`${words} w1 w1`)).toHaveLength(1);
   });
 
+  it('search trims a name the way the shown name is trimmed: a first text of only NBSP or U+3000 is named by the passage question (final review M4)', () => {
+    const db = freshDb(); const a = seedItem(db); const repo = new ConversationsRepository(db);
+    const odd = go(repo, a, { now: at(1) }, { text: '\u00a0\u3000', passages: [textP(a, { question: '알파 베타 질문' })] });
+    const late = go(repo, a, { now: at(2) }, { text: '머리말\n알파 베타는 둘째 줄' });
+    expect(repo.list(a.itemId).find((x) => x.id === odd.conversationId)!.title).toBe('알파 베타 질문');
+    // The odd session is named by the first word, so it ranks before the newer one that holds it past the first line.
+    expect(repo.search('알파 베타').map((h) => h.session.id)).toEqual([odd.conversationId, late.conversationId]);
+  });
+
   it('sessionsOfItems: the live sessions that hold any of these items as an active material row', () => {
     const db = freshDb(); const [a, b, c] = [seedItem(db), seedItem(db), seedItem(db)] as [Seeded, Seeded, Seeded]; const repo = new ConversationsRepository(db);
     const x = go(repo, a, { materials: pending(b) }); const y = go(repo, c);

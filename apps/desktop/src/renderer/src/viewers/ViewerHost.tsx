@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { commandById, type LibraryItem } from '@learn/domain';
 import { FileX } from 'lucide-react';
-import { ApiError, api, unwrap } from '../api';
+import { api, unwrap } from '../api';
 import { useCommands } from '../commands/CommandProvider';
 import { keys, useItem } from '../data/queries';
 import { useLearnEvent } from '../events';
@@ -11,7 +11,7 @@ import { t } from '../strings';
 import { Button } from '../ui/Button';
 import { Notice } from '../ui/Notice';
 import { MissingNotice } from './ReaderNotices';
-import { readerLost, trashedAfter, type TrashedState } from './readerState';
+import { openingRead, readerLost, trashedAfter, type TrashedState } from './readerState';
 import { TrashedNotice } from './TrashedNotice';
 import { PdfReader } from './pdf/PdfReader';
 import { type NoPages } from './pdf/readerStore';
@@ -62,10 +62,11 @@ function Viewer({ itemId }: { itemId: string }) {
       mounted.current = false;
     };
   }, []);
+  const opening = openingRead(item);
   useEffect(() => {
-    if (firstReadSeen.current || !item.isFetchedAfterMount) return;
+    if (firstReadSeen.current || opening === 'wait') return;
     firstReadSeen.current = true;
-    if (!(item.isError && item.error instanceof ApiError && item.error.code === 'NOT_FOUND')) return;
+    if (opening !== 'notFound') return;
     api().library.detail({ itemId }).then(
       (r) => {
         if (!mounted.current) return;
@@ -74,7 +75,7 @@ function Viewer({ itemId }: { itemId: string }) {
       },
       () => {},
     );
-  }, [item.isFetchedAfterMount, item.isError, item.error, itemId, removeTab]);
+  }, [opening, itemId, removeTab]);
   const readAgain = trashed === 'back' && item.isSuccess && !item.isFetching;
   useEffect(() => {
     if (readAgain) setTrashed('no');

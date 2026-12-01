@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { IMAGE_LIMITS } from '@learn/domain';
-import { captureFrame, frameSize, type CanvasLike } from './captureFrame';
+import { SEEK_WAIT_MS, captureFrame, frameSize, type CanvasLike } from './captureFrame';
 
 describe('frameSize (spec 9.2: the long side cut to 1280, never enlarged, the ratio kept)', () => {
   it.each([
@@ -84,5 +84,64 @@ describe('captureFrame (spec 9.2)', () => {
   it('reads an hour-long recording\'s clock in its own form', async () => {
     const f = fakeCanvas({ 0.85: 10 });
     expect((await captureFrame(video({ currentTime: 3725 }), 7_200_000, () => f.canvas)).clock).toBe('1:02:05');
+  });
+});
+
+/** A video element in the middle of a seek, as Chromium has it: `seeking`, its picture dropped to HAVE_METADATA (1) until the seek lands. */
+function seekingVideo(currentTime: number) {
+  const el = Object.assign(new EventTarget(), { currentTime, videoWidth: 1920, videoHeight: 1080, readyState: 1, seeking: true });
+  return {
+    el: el as unknown as HTMLVideoElement,
+    /** The seek lands at `at` seconds: the frame there is decoded, then `seeked`. */
+    land(at = el.currentTime) {
+      Object.assign(el, { currentTime: at, readyState: 4, seeking: false });
+      el.dispatchEvent(new Event('seeked'));
+    },
+    /** Another seek starts before the first lands (only the last one's `seeked` comes). */
+    again(at: number) {
+      el.currentTime = at;
+    },
+  };
+}
+const flush = () => new Promise<void>((r) => setTimeout(r, 0));
+
+describe('captureFrame with a seek on its way (⇧⌘A right after →, ., a transcript row or the bar)', () => {
+  it('waits for the seek to land and draws the frame at its end, not before', async () => {
+    const v = seekingVideo(12);
+    const f = fakeCanvas({ 0.85: 10 });
+    const shot = captureFrame(v.el, 60_000, () => f.canvas);
+    await flush();
+    expect(f.draws).toHaveLength(0);
+    v.land();
+    expect(await shot).toMatchObject({ atMs: 12_000, clock: '0:12' });
+    expect(f.draws).toHaveLength(1);
+  });
+  it('waits for a second seek started before the first landed, and takes the last one\'s time', async () => {
+    const v = seekingVideo(12);
+    const f = fakeCanvas({ 0.85: 10 });
+    const shot = captureFrame(v.el, 60_000, () => f.canvas);
+    await flush();
+    v.again(20);
+    await flush();
+    expect(f.draws).toHaveLength(0);
+    v.land();
+    expect(await shot).toMatchObject({ atMs: 20_000 });
+  });
+  it(`fails as a video with no picture when the seek has not landed in ${SEEK_WAIT_MS} ms, and draws nothing`, async () => {
+    vi.useFakeTimers();
+    try {
+      const v = seekingVideo(12);
+      const f = fakeCanvas({ 0.85: 10 });
+      const shot = captureFrame(v.el, 60_000, () => f.canvas);
+      let over = false;
+      const failed = expect(shot.finally(() => (over = true))).rejects.toThrow('the video has no picture yet');
+      await vi.advanceTimersByTimeAsync(SEEK_WAIT_MS - 1);
+      expect(over, 'still waiting').toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await failed;
+      expect(f.draws).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

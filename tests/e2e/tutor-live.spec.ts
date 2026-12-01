@@ -113,7 +113,8 @@ test('the video\'s frame with Claude Code: 12 s, ⇧⌘A, "이 화면에 무엇�
       (document.querySelector('[data-testid="tab-panel"][data-active="true"] [data-testid="video"]') as HTMLVideoElement).currentTime = 12;
     });
     await expect.poll(async () => (await videoState(page))!.timeMs).toBe(12_000);
-    // A real agent takes seconds to start; the command is off until the tutor reports it ready (main's menu state).
+    // ⇧⌘A does not wait for the agent (its rule is the consent, no answer coming and no stage), and it runs while the seek to 12 s is still on its
+    // way: the capture waits for the seek to land (captureFrame's SEEK_WAIT_MS) — what M8b's first run and T1b's run failed on.
     await expect.poll(() => menuItemEnabled(app, 'tutor.attach'), { timeout: 60_000 }).toBe(true);
     await runMenuCommand(app, 'tutor.attach');
     await expect(page.locator('[data-testid="passage-chip"][data-kind="frame"]')).toBeVisible();

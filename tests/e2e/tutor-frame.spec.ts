@@ -8,7 +8,7 @@ import {
   FIXTURES, closeReaderTab, expectDisabledReason, expectTooltipText, hoverLikeUser, importPaths, launch, mainWindow, menuItemEnabled, messageImage, openItem, readerTab, runMenuAccelerator,
   runMenuCommand, tutorFakeLog, tutorFakeScript, tutorProcesses, videoReady, videoState, type Session,
 } from './helpers';
-import { consentAndChoose } from './tutor-helpers';
+import { consentAndChoose, installFakeAgents } from './tutor-helpers';
 
 const LECTURE = path.join(FIXTURES, 'lecture-60s.mp4');
 const LECTURE_MP3 = path.join(FIXTURES, 'lecture-60s.mp3');
@@ -619,6 +619,55 @@ test('a capture that fails (a tainted canvas) says so in one line for 3 s and le
     // It stands for 3 s and then goes by itself.
     await expect(line).toHaveCount(0, { timeout: 8_000 });
     await noAgentLeft(app, page);
+  } finally {
+    await app.close();
+  }
+});
+
+// The live case's own steps with the fake as Claude Code (tutor-live.spec.ts: the frame): a video with no subtitles, the consent and the chooser by
+// the screen, 시작, the video set to 12 s, and ⇧⌘A from the menu at once — before any question, with no wait for the seek to land.
+test('⇧⌘A right after a seek on a video with no subtitles, before any question, takes the frame at that time (the live case\'s steps)', async ({}, testInfo) => {
+  const bins = installFakeAgents(testInfo.outputPath('npm'), { cli: '2.1.318', adapter: '0.103.0' });
+  const { app, page } = await launch(...dirs(testInfo), { env: { LEARN_E2E_SETTINGS: '', LEARN_AGENT_SEARCH_PATH: bins } });
+  try {
+    await (await mainWindow(app)).evaluate((w) => w.setContentSize(1440, 900));
+    await importPaths(page, [LECTURE]);
+    await openItem(page, 'lecture-60s');
+    await videoReady(page);
+    await page.getByTestId('tutor-consent-agree').click();
+    await expect(page.getByTestId('tutor-chooser')).toBeVisible();
+    const claude = page.getByTestId('agent-row').and(page.locator('[data-agent="claude"]'));
+    await expect(claude).toBeVisible();
+    await expect(page.getByTestId('agent-searching')).toHaveCount(0);
+    await expect(claude.getByTestId('agent-flag')).toHaveText('준비됨');
+    await claude.click();
+    await page.getByTestId('agent-start').click();
+    await expect(page.getByTestId('tutor-empty')).toBeVisible();
+
+    await page.evaluate(() => {
+      (document.querySelector('[data-testid="tab-panel"][data-active="true"] [data-testid="video"]') as HTMLVideoElement).currentTime = 12;
+    });
+    await expect.poll(async () => (await videoState(page))!.timeMs).toBe(12_000);
+    await expect.poll(() => menuItemEnabled(app, 'tutor.attach')).toBe(true);
+    await runMenuCommand(app, 'tutor.attach');
+    await expect(chip(page)).toBeVisible();
+    await expect(chip(page)).toHaveAttribute('data-at-ms', '12000');
+    await expect(page.getByTestId('frame-failed')).toHaveCount(0);
+    await expect(input(page)).toBeFocused();
+
+    // The press in the very task that starts a seek (→, ., a transcript row, the bar — each sets the element's time): the seek is surely on its
+    // way, and the picture is the one at its end.
+    const seekingAtPress = await page.evaluate(() => {
+      const v = document.querySelector('[data-testid="tab-panel"][data-active="true"] [data-testid="video"]') as HTMLVideoElement;
+      v.currentTime = 20;
+      const seeking = v.seeking && v.readyState < 2;
+      (document.querySelector('[data-testid="attach-frame"]') as HTMLElement).click();
+      return seeking;
+    });
+    expect(seekingAtPress, 'the seek was on its way at the press').toBe(true);
+    await expect(chip(page)).toHaveCount(2);
+    await expect(chip(page).nth(1)).toHaveAttribute('data-at-ms', '20000');
+    await expect(page.getByTestId('frame-failed')).toHaveCount(0);
   } finally {
     await app.close();
   }

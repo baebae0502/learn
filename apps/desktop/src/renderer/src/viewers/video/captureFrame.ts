@@ -51,12 +51,39 @@ export function base64(bytes: Uint8Array): string {
   return btoa(out);
 }
 
+/** How long a capture waits for a seek on its way to land; past it, the capture fails as one with no picture. */
+export const SEEK_WAIT_MS = 3_000;
+
+/**
+ * Resolves once the element is not seeking — a seek started meanwhile is waited for too — or after `ms` whatever it is doing. Every seek
+ * (→, ., a transcript row, the bar, a time chip) sets the element's time, and Chromium drops a seeking element to HAVE_METADATA (1) until the
+ * frame there is decoded: a press right after one is for the time the controls already show, not a video with no picture.
+ */
+async function seekLanded(video: HTMLVideoElement, ms: number): Promise<void> {
+  const end = Date.now() + ms;
+  while (video.seeking) {
+    const left = end - Date.now();
+    if (left <= 0) return;
+    await new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        video.removeEventListener('seeked', done);
+        resolve();
+      };
+      const timer = setTimeout(done, left);
+      video.addEventListener('seeked', done);
+    });
+  }
+}
+
 /**
  * Draws the video's current frame (no pause) at the cut size and encodes it as JPEG 0.85, once more at 0.70 when it is over 1 MiB;
- * throws when the canvas is tainted, the video has no picture yet, or the picture is still too large. Only the element's own decoded
- * frame is drawn: Learn's overlay and controls are not in it.
+ * throws when the canvas is tainted, the video has no picture yet, or the picture is still too large. A seek on its way is waited for
+ * first (up to SEEK_WAIT_MS), and the frame is the one at its end. Only the element's own decoded frame is drawn: Learn's overlay and
+ * controls are not in it.
  */
 export async function captureFrame(video: HTMLVideoElement, durationMs: number, makeCanvas: () => CanvasLike = () => document.createElement('canvas')): Promise<CapturedFrame> {
+  await seekLanded(video, SEEK_WAIT_MS);
   const decodedWidth = video.videoWidth;
   const decodedHeight = video.videoHeight;
   // The size is known from the metadata on; only HAVE_CURRENT_DATA (2) means a decoded frame is there to draw.

@@ -241,3 +241,33 @@ export function citationCopyText(
 export function regroundTargets(check: { unverified: readonly UnverifiedCite[] }): Cite[] {
   return check.unverified.filter((u) => u.outside === false).map((u) => u.cite);
 }
+
+/** What a reground asks to read of one material: its pages and paragraphs (0-based, as cited) or its times. */
+export interface RegroundGroup {
+  key: MaterialKey;
+  places: Array<{ pageIndex: number; para: number | null }>;
+  times: number[];
+}
+
+/**
+ * The places a reground asks to read, by material in the order the answer first cited each, and inside one pages, then paragraphs, then times, each once in the order cited.
+ * Reading a page returns every paragraph of it (spec 7.6), so a paragraph of a page that is itself asked is left out. The bubble and the
+ * agent's instruction are both written from this list.
+ */
+export function regroundGroups(targets: readonly Cite[]): RegroundGroup[] {
+  const groups = new Map<MaterialKey, RegroundGroup>();
+  for (const c of targets) {
+    const g = groups.get(c.key) ?? { key: c.key, places: [], times: [] };
+    groups.set(c.key, g);
+    if (c.kind === 'time') {
+      if (!g.times.includes(c.atMs)) g.times.push(c.atMs);
+    } else if (!g.places.some((p) => p.pageIndex === c.pageIndex && p.para === c.para)) g.places.push({ pageIndex: c.pageIndex, para: c.para });
+  }
+  for (const g of groups.values()) {
+    const whole = new Set(g.places.flatMap((p) => (p.para === null ? [p.pageIndex] : [])));
+    // Pages first, then paragraphs, each in the order cited (spec 6.10: 쪽 · 문단 · 시간, in that order).
+    const kept = g.places.filter((p) => p.para === null || !whole.has(p.pageIndex));
+    g.places = [...kept.filter((p) => p.para === null), ...kept.filter((p) => p.para !== null)];
+  }
+  return [...groups.values()];
+}

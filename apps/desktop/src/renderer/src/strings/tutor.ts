@@ -443,6 +443,12 @@ export const tutor = {
     placePage: (page: number) => `${page}쪽`,
     placePara: (page: number, para: number) => `${page}쪽\u00a0문단\u00a0${para}`,
     placeTimes: (first: string, ...more: string[]) => `${[first, ...more].join(', ')} 대본`,
+    /** The pages and paragraphs of one material as T1a lists pages: "57쪽", "57쪽과 61쪽 문단 3", "2쪽, 3쪽과 9쪽". */
+    joined: (places: readonly string[]): string => {
+      if (places.length < 2) return places[0] ?? '';
+      const before = places.slice(0, -1).join(', ');
+      return `${before}${waGwa(before)} ${places.at(-1)!}`;
+    },
     placeKeyed: (key: string, place: string) => `${key}\u00a0${place}`,
   },
   /**

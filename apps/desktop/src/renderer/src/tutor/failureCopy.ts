@@ -1,4 +1,4 @@
-import { formatClock, regroundTargets, storedCiteKey, type AgentId, type BodyTextState, type Cite, type CitationCheck, type ErrorCode, type MaterialKey, type MessageStatus, type MessageView, type SessionMaterialState, type UnverifiedCite } from '@learn/domain';
+import { formatClock, regroundGroups, regroundTargets, storedCiteKey, type AgentId, type BodyTextState, type Cite, type CitationCheck, type ErrorCode, type MaterialKey, type MessageStatus, type MessageView, type SessionMaterialState, type UnverifiedCite } from '@learn/domain';
 import { t } from '../strings';
 import { unreadParagraphTip } from './passageText';
 
@@ -116,38 +116,28 @@ export function canReground(status: MessageStatus, check: Unverified): boolean {
 
 /**
  * The reground turn's bubble (spec 6.10, 14): the places its answer is to read first, as the answer before it left them unverified inside
- * its materials; null for none. Pages alone and times alone keep T1a's and M8b's words; paragraphs, or pages and times together, are
- * listed pages, then paragraphs, then each recording's times, joined by ", " — a letter stands before each place when the answer cited more
- * than A. A clock takes no particle: how a clock reads decides it (spec 14). `durations`: a recording's length by its material (a number is
- * A's); without it the times are not named (a document session). A recording of unknown length writes its time by its own size.
+ * its materials; null for none. The places are grouped by material (the letter stands once for a group, and only when the answer cited more
+ * than A) and a group is joined as T1a and M8b join theirs: pages and paragraphs "57쪽과 61쪽 문단 3", a recording's times "18:20, 21:05 대본";
+ * a paragraph of a page that is itself asked is not listed again. Groups are joined by commas; a clock takes no particle (how a clock reads
+ * decides it, spec 14). `durations`: a recording's length by its material (a number is A's); without it the times are not named (a document
+ * session). A recording of unknown length writes its time by its own size.
  */
 export function regroundBubble(check: Unverified, durations?: number | ReadonlyMap<MaterialKey, number>): string | null {
   const lengths = durations === undefined ? null : typeof durations === 'number' ? new Map<MaterialKey, number>([['A', durations]]) : durations;
   const targets = regroundTargets(check).filter((c) => c.kind === 'page' || lengths !== null);
   if (targets.length === 0) return null;
-  const pages = targets.flatMap((c) => (c.kind === 'page' && c.para === null ? [c] : []));
-  const paras = targets.flatMap((c) => (c.kind === 'page' && c.para !== null ? [{ ...c, para: c.para }] : []));
-  const times = targets.flatMap((c) => (c.kind === 'time' ? [c] : []));
   const keys = new Set(targets.map((c) => c.key));
   const keyed = keys.size >= 2 || !keys.has('A');
-  if (!keyed && paras.length === 0 && (times.length === 0 || pages.length === 0)) {
-    const [first, ...more] = pages.map((c) => c.pageIndex + 1);
-    if (first !== undefined) return t.tutor.unverified.ask(first, ...more);
-    const [firstTime, ...moreTimes] = times.map((c) => formatClock(c.atMs, lengths?.get(c.key) ?? c.atMs));
-    return firstTime === undefined ? null : t.tutor.unverified.askTimes(firstTime, ...moreTimes);
-  }
   const words = t.tutor.unverified;
-  const named = (key: MaterialKey, place: string): string => (keyed ? words.placeKeyed(key, place) : place);
-  const clocks = [...new Set(times.map((c) => c.key))].map((key) => {
-    const [first, ...more] = times.filter((c) => c.key === key).map((c) => formatClock(c.atMs, lengths?.get(key) ?? c.atMs));
-    return named(key, words.placeTimes(first!, ...more));
+  const groups = regroundGroups(targets).map((g) => {
+    const places = g.places.map((p) => (p.para === null ? words.placePage(p.pageIndex + 1) : words.placePara(p.pageIndex + 1, p.para + 1)));
+    const times = g.times.map((ms) => formatClock(ms, lengths?.get(g.key) ?? ms));
+    const [first, ...more] = times;
+    const text = [...(places.length === 0 ? [] : [words.joined(places)]), ...(first === undefined ? [] : [words.placeTimes(first, ...more)])].join(', ');
+    return keyed ? words.placeKeyed(g.key, text) : text;
   });
-  const [first, ...more] = [
-    ...pages.map((c) => named(c.key, words.placePage(c.pageIndex + 1))),
-    ...paras.map((c) => named(c.key, words.placePara(c.pageIndex + 1, c.para + 1))),
-    ...clocks,
-  ];
-  return words.askPlaces(first!, ...more);
+  const [first, ...more] = groups;
+  return first === undefined ? null : words.askPlaces(first, ...more);
 }
 
 /**

@@ -134,8 +134,11 @@ describe('the earlier conversation', () => {
 
 describe('regroundCitesInstruction', () => {
   const m = (keyed: boolean) => ({ keyed, clock: (ms: number) => clock(ms) });
-  const page = (key: 'A' | 'B', pageIndex: number, para: number | null = null) => ({ key, kind: 'page' as const, pageIndex, para });
-  const time = (key: 'A' | 'B', atMs: number) => ({ key, kind: 'time' as const, atMs });
+  const page = (key: 'A' | 'B' | 'C', pageIndex: number, para: number | null = null) => ({ key, kind: 'page' as const, pageIndex, para });
+  const time = (key: 'A' | 'B' | 'C', atMs: number) => ({ key, kind: 'time' as const, atMs });
+  it('names the places by material, each once, a paragraph of a page that is asked whole left out (the bubble\'s list)', () => {
+    expect(regroundCitesInstruction([page('B', 0), page('A', 56, 2), page('B', 0, 3), time('C', 50_000), page('A', 60)], m(true))).toBe('Your previous answer cited page 1 of material B, page 61 of material A, page 57 ¶3 of material A, 0:50 of material C without reading them in that answer. Read those places with Learn\'s tools first, then answer the previous question again, citing only what you read. Answer in the language of the previous question.');
+  });
   it('pages only: the sentence of the one-document session', () => {
     expect(regroundCitesInstruction([page('A', 56), page('A', 60)], m(false))).toBe('Your previous answer cited page(s) 57, 61 without reading them in that answer. Read those pages with read_pdf_pages first, then answer the previous question again, citing only pages you read. Answer in the language of the previous question.');
   });

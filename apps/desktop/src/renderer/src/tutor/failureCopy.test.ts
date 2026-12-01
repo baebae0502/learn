@@ -303,7 +303,7 @@ describe('the reground bubble across materials (spec 6.10, 14)', () => {
   });
   it('pages, paragraphs and times together: in that order, joined by commas, the particle after the last', () => {
     expect(regroundBubble(check(miss(time('A', 1_100_000)), miss(page('A', 56, 2)), miss(page('A', 60))), new Map([['A', 3_000_000]])))
-      .toBe('61쪽, 57쪽\u00a0문단\u00a03, 18:20 대본을 먼저 읽고 다시 답해 주세요.');
+      .toBe('61쪽과 57쪽\u00a0문단\u00a03, 18:20 대본을 먼저 읽고 다시 답해 주세요.');
   });
   it('more than one material: each place after its letter, a recording\'s times together', () => {
     expect(regroundBubble(check(miss(page('A', 56, 2)), miss(time('B', 1_100_000)), miss(time('B', 1_265_000))), new Map([['B', 3_000_000]])))
@@ -348,5 +348,27 @@ describe('the notice of unverified cites across materials (spec 14)', () => {
     expect(unverifiedBody(list(miss(time('A', 5_999_000), 'length', 60_000)), 'outside')).toBe(t.tutor.unverified.outsideTime('1:00'));
     expect(unverifiedBody(list(miss(time('A', 5_999_000), 'length', 60_000), miss(time('A', 5_000_000), 'length', 60_000)), 'outside')).toBe(t.tutor.unverified.outsideTime('1:00'));
     expect(unverifiedBody(list(miss(time('A', 5_999_000), 'length', 60_000), miss(time('B', 5_000_000), 'length', 90_000)), 'outside')).toBe(t.tutor.unverified.outsideAll);
+  });
+});
+
+describe('the reground bubble grouped by material (critique: the letter once, T1a and M8b joins, no page twice)', () => {
+  const miss = (cite: Cite): UnverifiedCite => ({ cite, outside: false, detail: null });
+  const page = (key: 'A' | 'B' | 'C', p0: number, para: number | null = null): Cite => ({ key, kind: 'page', pageIndex: p0, para });
+  const time = (key: 'A' | 'B' | 'C', atMs: number): Cite => ({ key, kind: 'time', atMs });
+  const check = (...c: Cite[]) => ({ unverified: c.map(miss) });
+  const lengths = new Map<'A' | 'B' | 'C', number>([['B', 3_000_000], ['C', 3_000_000]]);
+  it('a paragraph of a page that is asked whole is not listed again, and the letter stands once', () => {
+    expect(regroundBubble(check(page('B', 0), page('B', 0, 3), time('C', 50_000)), lengths)).toBe('B 1쪽, C 0:50 대본을 먼저 읽고 다시 답해 주세요.'.replace(/(B|C) /g, '$1\u00a0'));
+  });
+  it('pages join as T1a joins them, a paragraph after them, a recording\'s times as M8b joins them', () => {
+    expect(regroundBubble(check(page('B', 0), page('B', 2, 1), time('C', 50_000)), lengths)).toBe('B\u00a01쪽과 3쪽\u00a0문단\u00a02, C\u00a00:50 대본을 먼저 읽고 다시 답해 주세요.');
+    expect(regroundBubble(check(time('C', 50_000), time('C', 70_000), page('B', 0)), lengths)).toBe('C\u00a00:50, 1:10 대본, B\u00a01쪽을 먼저 읽고 다시 답해 주세요.');
+  });
+  it('two documents do not interleave, and §14\'s own example is unchanged', () => {
+    expect(regroundBubble(check(page('A', 2), page('B', 0, 3), page('A', 4, 1), page('B', 5)), lengths)).toBe('A\u00a03쪽과 5쪽\u00a0문단\u00a02, B\u00a06쪽과 1쪽\u00a0문단\u00a04를 먼저 읽고 다시 답해 주세요.');
+    expect(regroundBubble(check(page('A', 56, 2), time('B', 1_100_000)), lengths)).toBe('A\u00a057쪽\u00a0문단\u00a03, B\u00a018:20 대본을 먼저 읽고 다시 답해 주세요.');
+  });
+  it('one material, A: T1a\'s join with a paragraph left out of a page that is asked whole', () => {
+    expect(regroundBubble(check(page('A', 56), page('A', 60), page('A', 56, 2)))).toBe('57쪽과 61쪽을 먼저 읽고 다시 답해 주세요.');
   });
 });

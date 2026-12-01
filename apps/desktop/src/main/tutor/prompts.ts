@@ -1,4 +1,4 @@
-import { TUTOR_LIMITS, type Cite, type MaterialKey, type PassageKind, type SentScope, type TimeMedia } from '@learn/domain';
+import { TUTOR_LIMITS, regroundGroups, type Cite, type MaterialKey, type PassageKind, type SentScope, type TimeMedia } from '@learn/domain';
 import type { PromptBlock } from './acp/client';
 import { wrapHistory } from './boundary';
 import type { AcpScope } from './scope';
@@ -99,10 +99,14 @@ export function regroundCitesInstruction(targets: readonly Cite[], m: { keyed: b
   if (!m.keyed && targets.every((c) => c.kind === 'time')) {
     return `Your previous answer cited time(s) ${targets.map((c) => m.clock((c as Extract<Cite, { kind: 'time' }>).atMs, c.key)).join(', ')} without reading them in that answer. Read the transcript around those times with read_transcript first, then answer the previous question again, citing only cues you read. ${tail}`;
   }
-  const list = targets.map((c) => {
-    const place = c.kind === 'page' ? `page ${c.pageIndex + 1}${c.para === null ? '' : ` ¶${c.para + 1}`}` : m.clock(c.atMs, c.key);
-    return m.keyed ? `${place} of material ${c.key}` : place;
-  }).join(', ');
+  // The same list as the bubble says: by material, each place once, a paragraph of a page that is itself asked left out.
+  const list = regroundGroups(targets).flatMap((g) => [
+    ...g.places.map((p) => {
+      const place = `page ${p.pageIndex + 1}${p.para === null ? '' : ` ¶${p.para + 1}`}`;
+      return m.keyed ? `${place} of material ${g.key}` : place;
+    }),
+    ...g.times.map((ms) => (m.keyed ? `${m.clock(ms, g.key)} of material ${g.key}` : m.clock(ms, g.key))),
+  ]).join(', ');
   return `Your previous answer cited ${list} without reading them in that answer. Read those places with Learn's tools first, then answer the previous question again, citing only what you read. ${tail}`;
 }
 

@@ -4,6 +4,7 @@
 import path from 'node:path';
 import { expect, test, type ElectronApplication } from '@playwright/test';
 import { expectNoSeriousA11y } from './a11y';
+import { holdReplies } from './dnd-helpers';
 import type { FakeLogEntry } from '../../apps/desktop/src/main/tutor/fake-agent/fake-agent';
 import { expectDisabledReason, expectTooltipText, importPaths, launch, mainWindow, openItem, readerTab, runMenuCommand, sessionMaterials, textExtraction, textIdle, trashItems, tutorFakeLog, tutorFakeScript, tutorProcesses } from './helpers';
 import { READER_100, askViaApi, consentAndChoose, importRecording, nextFakeScript, settled, turnEnded } from './tutor-helpers';
@@ -473,6 +474,43 @@ test('screen: an add main refuses leaves its line under the picker, the @query i
     await clearComposer(page);
     expect(await page.evaluate(() => window.learn.tutor.view({ view: null }))).toMatchObject({ ok: true });
   } finally {
+    await app.close();
+  }
+});
+
+test('screen: what is typed while an @ add is in flight stays and only the @query goes; the caret the person moved is kept, taken back by the span when it stood after it', async ({}, testInfo) => {
+  const { app, page, ids } = await atMaterials(testInfo);
+  try {
+    await sessionWithLecture(page, ids);
+    await holdReplies(app, ['sessions:addMaterial'], 2500);
+    // The caret moved ahead of the span while the add is out: it stays at 0 (it is not carried back to where the span stood).
+    await typeInComposer(page, '앞 @신호 증폭');
+    await cursorTo(page, ids.model);
+    await page.keyboard.press('Enter');
+    await page.keyboard.insertText(' 뒤');
+    await page.keyboard.press('Home');
+    await expect(composer(page), 'nothing is taken out before main has answered').toHaveValue('앞 @신호 증폭 뒤');
+    expect(await chipStates(page), 'the add is still out').toEqual([['A', 'active'], ['B', 'active']]);
+    await expect.poll(() => chipStates(page), { message: 'the add returned' }).toEqual([['A', 'active'], ['B', 'active'], ['C', 'active']]);
+    await expect(composer(page), 'the typed characters stay and the span is the only thing gone').toHaveValue('앞  뒤');
+    expect(await composer(page).evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd])).toEqual([0, 0]);
+    await expect(picker(page)).toHaveCount(0);
+
+    // The caret after the span (where typing left it): it comes back by the length of the span, so it is still at the end of what was typed.
+    await clearComposer(page);
+    await typeInComposer(page, '앞 @세포 신호 전달');
+    await cursorTo(page, ids.review);
+    await page.keyboard.press('Enter');
+    await page.keyboard.insertText(' 뒤');
+    await expect(composer(page)).toHaveValue('앞 @세포 신호 전달 뒤');
+    await expect.poll(() => chipStates(page), { message: 'the second add returned' }).toEqual([['A', 'active'], ['B', 'active'], ['C', 'active'], ['D', 'active']]);
+    await expect(composer(page)).toHaveValue('앞  뒤');
+    expect(await composer(page).evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd])).toEqual([4, 4]);
+    // The text area is still the focus: the next character lands after the last typed one.
+    await page.keyboard.insertText('!');
+    await expect(composer(page)).toHaveValue('앞  뒤!');
+  } finally {
+    await holdReplies(app, ['sessions:addMaterial'], 0).catch(() => undefined);
     await app.close();
   }
 });

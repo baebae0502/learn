@@ -1402,7 +1402,7 @@
     align-items: center;
     gap: var(--space-6);
     min-width: 0;
-    padding: 0;
+    padding: 0 var(--space-2); /* the focus ring clears the title's last glyph */
     border: 0;
     background: transparent;
     color: inherit;
@@ -1537,7 +1537,8 @@
   .at-row.is-active {
     background: var(--fill-selected);
   }
-  .at-row.is-disabled {
+  /* Its contents are dimmed, not the row: the cursor's highlight on a row that cannot be taken stays at full strength. */
+  .at-row.is-disabled > * {
     opacity: 0.45; /* local: a disabled row's 45 % */
   }
   .at-note,

@@ -21,9 +21,10 @@ describe('pickerKey: what a key does while the @ picker is open (spec 5.1)', () 
     expect(pickerKey(key('Enter'), { canPick: false })).toBe('swallow');
     expect(pickerKey(key('Tab'), { canPick: false })).toBeNull();
   });
-  it('on a row that cannot be taken ↩ and Tab are the picker\'s and do nothing (the cursor stands there to say why); ⇧Tab still leaves', () => {
+  it('on a row that cannot be taken ↩ is the picker\'s and does nothing (the cursor stands there to say why); Tab takes nothing and leaves, as ⇧Tab does', () => {
+    expect(pickerKey(key('Tab'), { canPick: true, onRow: true })).toBe('pick'); // positive control: the same key on a row that can be taken
     expect(pickerKey(key('Enter'), { canPick: false, onRow: true })).toBe('swallow');
-    expect(pickerKey(key('Tab'), { canPick: false, onRow: true })).toBe('swallow');
+    expect(pickerKey(key('Tab'), { canPick: false, onRow: true })).toBe('leave');
     expect(pickerKey(key('Tab', { shiftKey: true }), { canPick: false, onRow: true })).toBeNull();
   });
   it('⇧Tab leaves backwards and ⇧↩ breaks the line: neither is the picker\'s', () => {

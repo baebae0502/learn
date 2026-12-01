@@ -106,10 +106,16 @@ export function MaterialPicker({ listId, optionId, rows, note, failure, current,
     observer.observe(panel);
     return () => observer.disconnect();
   }, []);
-  // The cursor row is kept in view where the rows scroll.
-  useEffect(() => {
-    list.current?.querySelectorAll('[role="option"]')[current]?.scrollIntoView({ block: 'nearest' });
-  }, [current]);
+  // The cursor row is kept in view where the rows scroll: the list's own scroll, moved after the height cap has applied (`room`), so a row the
+  // cap pushed out of the list when it opened is brought in too. Not scrollIntoView: that scrolls the panel around the picker as well.
+  useLayoutEffect(() => {
+    const el = list.current;
+    const row = el?.querySelectorAll('[role="option"]')[current];
+    if (!el || !row) return;
+    const [r, b] = [row.getBoundingClientRect(), el.getBoundingClientRect()];
+    if (r.top < b.top) el.scrollTop += r.top - b.top;
+    else if (r.bottom > b.bottom) el.scrollTop += r.bottom - b.bottom;
+  }, [current, room, rows.length]);
   return (
     <div ref={box} className="at-picker" style={room === null ? undefined : { maxHeight: room }} data-testid="material-picker" data-note={note ?? undefined}>
       <div ref={list} id={listId} role="listbox" aria-label={words.list} className="at-list">

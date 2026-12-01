@@ -614,7 +614,22 @@ test('the composer with five materials, a full basket row and its four buttons d
     const panelTop = (await page.getByTestId('inspector-panel').boundingBox())!.y;
     await expect.poll(async () => (await page.getByTestId('material-picker').boundingBox())!.y, { message: 'the picker starts at or below the panel\'s top' }).toBeGreaterThanOrEqual(panelTop - 0.5);
     await expect(page.getByTestId('material-option').first()).toBeVisible();
+    // The cursor row is in the list's view when it opens (the tab's own material heads the list and cannot be taken, so the cursor stands
+    // below the first row) and wherever ↓ takes it, the last row included — the rows scroll under the cap and the cursor is kept in view.
+    const cursorInView = async () => {
+      const row = (await page.locator('[data-testid="material-option"][aria-selected="true"]').boundingBox())!;
+      const list = (await page.getByRole('listbox', { name: '자료 더하기' }).boundingBox())!;
+      return row.y >= list.y - 0.5 && row.y + row.height <= list.y + list.height + 0.5;
+    };
+    await expect.poll(cursorInView, { message: 'the cursor row is in view when the picker opens' }).toBe(true);
+    expect(await page.getByRole('listbox', { name: '자료 더하기' }).evaluate((el) => el.scrollHeight > el.clientHeight), 'the rows scroll here (the control of the check)').toBe(true);
     await shot(page, 'picker-short-window');
+    for (let i = 0; i < 8; i++) {
+      await page.keyboard.press('ArrowDown');
+      await expect.poll(cursorInView, { message: `the cursor row is in view after ↓ ${i + 1}` }).toBe(true);
+    }
+    await expect(page.getByTestId('material-option').last()).toHaveAttribute('aria-selected', 'true');
+    await shot(page, 'picker-short-window-last');
     await page.keyboard.press('Escape');
     await page.keyboard.press('Control+a');
     await page.keyboard.press('Delete');

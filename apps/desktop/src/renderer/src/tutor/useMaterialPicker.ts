@@ -96,7 +96,10 @@ export function useMaterialPicker({ input, draft, readOnly, session, items }: { 
     const cur = scope.tutor.getState().drafts[key] ?? '';
     const where = cur.startsWith(span, from) ? from : cur.indexOf(span);
     if (where < 0) return;
-    caretAfter.current = where;
+    // The caret is where the person has it now: a span taken out ahead of it moves it back by the span, one it stood in leaves it at the gap,
+    // and one after it leaves it be. (A pick that returns at once has the caret just after the span, and so lands at the gap.)
+    const now = input.current?.selectionEnd ?? where + span.length;
+    caretAfter.current = now <= where ? now : now >= where + span.length ? now - span.length : where;
     setDraft(key, cur.slice(0, where) + cur.slice(where + span.length));
     setFailure(null);
     setActiveId(null);
@@ -130,6 +133,8 @@ export function useMaterialPicker({ input, draft, readOnly, session, items }: { 
     if (!open) return false;
     const k = pickerKey({ key: e.key, shiftKey: e.shiftKey, isComposing: e.nativeEvent.isComposing, keyCode: e.keyCode }, { canPick: current >= 0 && list.rows[current]!.state === 'ok', onRow: current >= 0 });
     if (k === null) return false;
+    // Tab on a row that cannot be taken is the focus's own: it moves on, and the blur closes the picker.
+    if (k === 'leave') return false;
     e.preventDefault();
     if (k === 'close') {
       e.stopPropagation();

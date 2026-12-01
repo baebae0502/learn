@@ -12,7 +12,7 @@ import {
   selectInPage, textExtraction, textIdle, imageState, quiet, videoReady, menuSnapshot, videoState,
 } from './helpers';
 import { attachPassage, consentAndChoose } from './tutor-helpers';
-import { atMaterials, chipOf, clearComposer, composer, options, optionOf, picker, typeInComposer } from './tutor-scene';
+import { atMaterials, chipOf, clearComposer, composer, options, optionOf, picker, shot, typeInComposer } from './tutor-scene';
 
 const PDF = path.join(FIXTURES, 'sample.pdf');
 const MP4 = path.join(FIXTURES, 'sample-h264-aac.mp4');
@@ -1892,17 +1892,34 @@ test('the @ picker\'s keys and the composer\'s whole Tab order: materials row �
     const first = await stands();
     expect(first, 'the cursor stands on a row').not.toBeNull();
     await expect(page.locator(`[data-testid="material-option"][aria-selected="true"]`)).toHaveCount(1);
-    // ↑ goes on to the row above, which cannot be taken (no original): the cursor stands there, its reason is shown, and ↩ and Tab take nothing.
+    // ↑ goes on to the row above, which cannot be taken (no original): the cursor stands there and its reason is shown.
     await page.keyboard.press('ArrowUp');
     expect(await stands(), 'the cursor stands on a row that cannot be taken').toBe(await idOf(ids.gone));
     await expect(page.getByRole('tooltip')).toHaveText('원본 파일이 없습니다');
     await expect(composer(page)).toHaveAccessibleDescription(/원본\s파일이 없습니다/);
+    // The row's contents are dimmed and the cursor's highlight on it is not: the row itself is whole, and its fill is the highlight's.
+    const goneRow = optionOf(page, ids.gone);
+    await expect(goneRow).toHaveCSS('opacity', '1');
+    await expect(goneRow.locator('.t')).toHaveCSS('opacity', '0.45');
+    const highlight = await goneRow.evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(highlight, 'the cursor row has a fill').not.toBe('rgba(0, 0, 0, 0)');
+    expect(await page.locator('[data-testid="material-option"][aria-selected="false"]').first().evaluate((el) => getComputedStyle(el).backgroundColor), 'a row with no cursor has none').toBe('rgba(0, 0, 0, 0)');
+    await shot(page, 'picker-cursor-disabled');
+    // ↩ takes nothing there and does not send the question; Tab takes nothing either and leaves, as it always does: the focus goes on to the
+    // next control, the picker closes with the blur and the text is as it was.
     await page.keyboard.press('Enter');
-    await page.keyboard.press('Tab');
     await expect(picker(page)).toBeVisible();
     await expect(composer(page)).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(picker(page)).toHaveCount(0);
+    await expect(composer(page)).not.toBeFocused();
+    expect(await focusedTestId(page)).toBe('add-material');
     await expect(composer(page)).toHaveValue('@세포');
     await expect(page.getByTestId('material-chip')).toHaveCount(0);
+    // The focus back in the text area brings the picker back, the cursor where it stood.
+    await composer(page).focus();
+    await expect(picker(page)).toBeVisible();
+    expect(await stands(), 'the cursor stood on the row it left').toBe(await idOf(ids.gone));
     await page.keyboard.press('ArrowUp');
     expect(await stands(), 'the first row is the end: ↑ stays').toBe(await idOf(ids.gone));
     await page.keyboard.press('ArrowDown');

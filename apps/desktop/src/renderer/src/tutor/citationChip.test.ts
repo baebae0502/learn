@@ -70,7 +70,9 @@ describe('the paragraph chip and the material mark (spec 6.9, 7.7)', () => {
     expect(out).toContain('data-para="3"');
     expect(out).not.toContain('material-badge');
     const keyed = withMaterial(para, { kind: 'go', onPress: () => {} }, { title: '세포막 강의' });
-    expect(keyed).toContain('aria-label="B 42쪽\u00a0¶3"');
+    // Named by its content: the letter, a word space of its own and the words ("B 42쪽 ¶3"), which is what is seen.
+    expect(keyed).not.toContain('aria-label');
+    expect(keyed).toContain('<span class="badge-gap"> </span><span class="num">42쪽\u00a0¶3</span>');
     expect(keyed).toContain('data-testid="material-badge"');
     expect(keyed).toContain('data-tip="B · 세포막 강의 · 42쪽\u00a0문단\u00a03으로 이동"');
   });

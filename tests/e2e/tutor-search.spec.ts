@@ -97,6 +97,12 @@ test('screen: a search says what it found in its chip and its tooltip, the place
     const cites = answer.getByTestId('cite-chip');
     await expect.poll(async () => (await cites.evaluateAll((els) => els.map((e) => e.getAttribute('data-cite')))).filter((c) => c === 'none').length).toBeGreaterThan(0);
     await expect.poll(async () => (await cites.evaluateAll((els) => els.map((e) => e.getAttribute('data-cite')))).filter((c) => c === 'go').length).toBeGreaterThan(0);
+    // The lead cited by its paragraph without being read: the tooltip names the paragraph that was not read.
+    const lead = answer.locator('[data-testid="cite-chip"][data-cite="none"][data-para]').first();
+    await hoverTip(page, lead);
+    await expect.poll(async () => nb(await page.getByRole('tooltip').innerText())).toMatch(/^확인되지 않은 인용 · 튜터가 가리킨 \d+쪽 문단 \d+[을를] 이번 답에서 읽지 않았습니다$/);
+    await shot(page, 'multi-tip-unread-para');
+    await page.mouse.move(2, 2);
     await expectNoSeriousA11y(page, 'the search chips');
 
     // The sent list: each material by its letter and title, what was read of each, and what was found.

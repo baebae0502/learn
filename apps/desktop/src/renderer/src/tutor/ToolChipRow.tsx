@@ -63,7 +63,7 @@ function Chip({ view, durationMs, lengths, multi }: { view: ChipView; durationMs
     <span className="tool" role="img" aria-label={key === null ? d.label : `${key} ${d.label}`} tabIndex={0} data-tone={d.tone} data-testid="tool-chip" data-kind={view.kind} data-key={key ?? undefined}>
       {d.icon === null ? <Spinner /> : <Icon icon={d.icon} size="sm" />}
       {key !== null && <MaterialBadge k={key} />}
-      {d.label}
+      <span className="tool-label">{d.label}</span>
     </span>
   );
   if (d.tip === null) return chip;

@@ -689,12 +689,15 @@
   }
   /* The material's letter inside a chip (spec 6.9 L25): 4 before the label, on the label's line. */
   .cite .material-badge {
-    vertical-align: -3px; /* local: the 14 px mark centred on the 18 px chip's label */
+    vertical-align: top;
+    margin-top: 2px; /* local: the 14 px mark centred in the chip's 18 px line */
   }
   /* The word space after the mark, as a box of 4 px (spec 6.9: gap 4) that the name still counts as a space. */
   .badge-gap {
     display: inline-block;
     width: var(--space-4);
+    height: 0;
+    line-height: 0; /* a box with no height, so the space adds nothing to the chip's line */
     white-space: pre;
     overflow: hidden;
     font-size: 0; /* local: the space is only the name's word break */
@@ -726,6 +729,14 @@
     font: var(--type-footnote);
     white-space: nowrap;
     outline: none;
+    /* A search's query is the tutor's own words and can be long: the chip stays inside the bubble's width and cuts its label. */
+    max-width: 100%;
+    min-width: 0;
+  }
+  .tool .tool-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .tool .icon {
     color: var(--text-tertiary);

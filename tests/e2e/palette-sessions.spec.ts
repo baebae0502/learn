@@ -3,7 +3,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { expectNoSeriousA11y } from './a11y';
 import { holdReplies } from './dnd-helpers';
-import { ipcCalls, libraryTab, mainWindow, readerTab, runMenuCommand, seedMetadata, seedSessions, trashItems } from './helpers';
+import { createCollection, ipcCalls, libraryTab, mainWindow, readerTab, runMenuCommand, seedMetadata, seedSessions, trashItems } from './helpers';
 import { TITLES, atMaterials, nb, shot, shownConversation } from './tutor-scene';
 
 const sessionRows = (page: Page) => page.getByTestId('palette-session');
@@ -194,6 +194,8 @@ test('a late answer moves nothing above it: the cursor stays on its command row,
 test('narrow: a session row keeps its day whole at 1024 px; a query nothing holds still says so, with no session row', async ({}, testInfo) => {
   const { app, page, ids: item } = await atMaterials(testInfo, { width: 1024 });
   try {
+    await (await mainWindow(app)).evaluate((w) => w.setContentSize(1024, 768));
+    await expect.poll(() => page.evaluate(() => innerHeight)).toBe(768); // the window the check below is about
     // A home title longer than the row: it gives way, "외 2개" and the day do not.
     const LONG = '분자생물학 6장 · 신호 전달과 세포 안의 증폭 경로를 다루는 아주 긴 제목의 장 개요와 연습 문제 모음';
     await seedMetadata(page, item.home, {}, LONG);
@@ -206,13 +208,24 @@ test('narrow: a session row keeps its day whole at 1024 px; a query nothing hold
     expect(nb(await when.textContent() ?? '')).toMatch(new RegExp(`^ 외 2개 · ${TIME}$`));
     const home = row.locator('.p-sub .ellipsis');
     expect(await home.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true); // the home's name is what was cut
-    const modal = (await page.getByTestId('palette').boundingBox())!;
-    expect(modal.y + modal.height).toBeLessThanOrEqual(768 - 8); // the palette never runs past a 1024 x 768 window
     const box = (await row.boundingBox())!;
     const wb = (await when.boundingBox())!;
     expect(wb.x + wb.width).toBeLessThanOrEqual(box.x + box.width);
     expect(await row.locator('.p-title').evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true); // the long name gave way, the day did not
     await shot(page, 'palette-sessions-1024');
+    await closeAndWait(page);
+
+    // A full list in a 1024 x 768 window: it is taller than the room (the list scrolls — the positive control for the bound), and the palette still ends 24 px above the window's edge.
+    const base = { sessions: 1, messagesPerSession: 2, citationsPerAnswer: 0, agent: 'claude' } as const;
+    for (const q of ['세포 하나', '세포 둘', '세포 셋', '세포 넷']) await seedSessions(app, { ...base, itemId: item.home, questions: [q] });
+    await createCollection(page, '세포 모음');
+    await openWith(page, app, '세포');
+    await expect(sessionRows(page)).toHaveCount(5);
+    await expect(page.getByTestId('palette-collection')).toHaveCount(1);
+    await expect(page.getByTestId('palette-search-library')).toBeVisible();
+    expect(await page.locator('.p-options').evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+    const modal = (await page.getByTestId('palette').boundingBox())!;
+    expect(modal.y + modal.height).toBeLessThanOrEqual(768 - 24);
     await expectNoSeriousA11y(page, 'the palette with a long session row at 1024');
     await closeAndWait(page);
 

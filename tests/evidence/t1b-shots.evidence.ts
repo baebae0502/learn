@@ -574,13 +574,14 @@ test('T1b ②: the region tool — the button, its tooltip, the bar, a drag, the
     const [w, h] = [quad[2]! - quad[0]!, quad[1]! - quad[5]!];
     const stored = await messageImage(app, thread.id, 0);
     const expected = regionSizeFor(w, h);
-    expect(stored, 'main stored the picture').toMatchObject(expected);
     const dpr = await page.evaluate(() => devicePixelRatio);
     writeJson('t1b-region-size.json', {
       platform: `${process.platform}-${process.arch}`, devicePixelRatio: dpr,
       rectanglePt: { w: Math.round(w * 100) / 100, h: Math.round(h * 100) / 100 }, expected, stored: { width: stored!.width, height: stored!.height, bytes: stored!.bytes },
       rule: 'spec 4.3: scale min(4, 1280 / longer side); the picture is drawn by pdf.js at that size whatever the display\'s scale is',
     }, 'T1b: the region picture\'s size as main stored it, against spec 4.3, beside the display\'s scale (Retina or not it is the same)');
+    // The record is written first: a Mac whose picture differs from spec 4.3 still leaves its numbers.
+    expect(stored, 'main stored the picture').toMatchObject(expected);
     await page.getByTestId('tutor-log').evaluate((el) => void (el.scrollTop = 0));
     await blur(page);
     await shootBoth(s, { name: 'region-bubble', what: '② the user bubble with the region\'s picture in its own box and the sent line', subjects: [['the picture', page.getByTestId('bubble-region')]] });

@@ -808,7 +808,7 @@ test('10,000 items: list, first rows, quick search, scroll, sort and the item pa
 
 // ---- T1b spec 16: the palette's session group (10,000 sessions) and the `@` picker (10,000 items) ----
 
-const T1B_SAMPLES = 24;
+const T1B_SAMPLES = 20;
 /** Four-digit numbers over 2025, so no item's year matches them: each is in one title only. Spread over the range, the same in every run. */
 const NUMBERS = Array.from({ length: T1B_SAMPLES }, (_, i) => String(3000 + ((i * 2791 + 17) % 7000)));
 

@@ -248,7 +248,13 @@ async function scrollTrackShot(s: Session, theme: Theme, kind: string): Promise<
       }
       return { track: at(g.right - g.gutter / 2, y), material: at(materialAt ?? g.left - 5, y), materialAt, scale, marginX };
     }, probe);
-    if (sampled.materialAt !== null) expect(sampled.material, 'the material beside the list is sampled where the page shot shows it (not [0, 0, 0])').not.toEqual([0, 0, 0]);
+    // The positive control fails with its reason when it has nothing to look at: a window shot with no page shot beside it, or a page shot with no
+    // transparent point in the strip left of the list, is no control (Task 20 part A's review; it was skipped silently).
+    expect(
+      sampled.materialAt,
+      probe.pageRel === null ? 'the control needs a page shot beside the window shot, and none was taken' : 'the control found no transparent point (the material) in the strip left of the list in the page shot',
+    ).not.toBeNull();
+    expect(sampled.material, 'the material beside the list is sampled where the page shot shows it (not [0, 0, 0])').not.toEqual([0, 0, 0]);
     const distance = Math.max(...sampled.track.map((v: number, i: number) => Math.abs(v - sampled.material[i]!)));
     // Recorded, not asserted: in dark the material (#383838) and an opaque classic track (#2B2B2B) differ by only 13 a
     // channel, so no fixed threshold tells them apart before a Mac run has been read; the controller judges the shot and

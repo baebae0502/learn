@@ -83,8 +83,8 @@ jobs:
   mac:
     needs: fixtures
     runs-on: ${{ inputs.runner }}
-    # Setup ≤ 5 (69 s in M3's last run, the display spike capped at 3) + evidence ≤ 85 + functional E2E ≤ 106 + 5 = 201 min.
-    timeout-minutes: 201
+    # Setup ≤ 5 (69 s in M3's last run, the display spike capped at 3) + evidence ≤ 85 + functional E2E ≤ 107 + 5 = 202 min.
+    timeout-minutes: 202
     env:
       SUITE: ${{ inputs.suite }}
       PACKAGED: ${{ inputs.packaged }}
@@ -247,13 +247,13 @@ jobs:
         # the global timeout 95 min (5700 s), the step a minute over it.
         # T1b (midpoint, after Task 17): 952 tests (the local full run at e9acfc5: 935 passed, 6 skipped, 11 failed on baselines and one
         # expectation): 952 × 5.27 s = 83.6 min, + 25 % = 104.5 → the global timeout 104 min (6240 s), the step a minute over it.
-        # T1b (Task 20): 963 tests (playwright test --list; 11 more than at the midpoint): 963 × 5.27 s = 84.6 min, + 25 % = 105.7 (rounded down to 105, 0.7 min of the
-        # margin) → the global timeout 105 min (6300 s), the step a minute over it. The Linux full runs differ by 6 % a test (1.4 h for 963 tests at 4 cores,
-        # M8b's 1.2 h for 872), inside the 25 %.
-        timeout-minutes: 106
+        # T1b (Task 20): 963 tests (playwright test --list; 11 more than at the midpoint): 963 × 5.27 s = 5075 s = 84.6 min, + 25 % = 6344 s = 105.7 min. The global timeout is
+        # 6360 s (106 min, the first whole minute at or over the 6344 s: 105 min = 6300 s was 44 s short of the margin), the step a minute over it (107). The Linux full runs
+        # differ by 6 % a test (1.4 h for 963 tests at 4 cores, M8b's 1.2 h for 872), inside the 25 %.
+        timeout-minutes: 107
         env:
           PLAYWRIGHT_JSON_OUTPUT_NAME: evidence-results/e2e-report.json
-        run: pnpm exec playwright test --reporter=list,json --global-timeout 6300000
+        run: pnpm exec playwright test --reporter=list,json --global-timeout 6360000
 
       - name: Upload evidence
         if: always()

@@ -195,7 +195,7 @@ test('narrow: a session row keeps its day whole at 1024 px; a query nothing hold
   const { app, page, ids: item } = await atMaterials(testInfo, { width: 1024 });
   try {
     await (await mainWindow(app)).evaluate((w) => w.setContentSize(1024, 768));
-    await expect.poll(() => page.evaluate(() => innerHeight)).toBe(768); // the window the check below is about
+    await expect.poll(() => page.evaluate(() => innerHeight)).toBeLessThanOrEqual(768); // the window the check below is about (a screen of 768 gives a pixel less)
     // A home title longer than the row: it gives way, "외 2개" and the day do not.
     const LONG = '분자생물학 6장 · 신호 전달과 세포 안의 증폭 경로를 다루는 아주 긴 제목의 장 개요와 연습 문제 모음';
     await seedMetadata(page, item.home, {}, LONG);
@@ -225,7 +225,7 @@ test('narrow: a session row keeps its day whole at 1024 px; a query nothing hold
     await expect(page.getByTestId('palette-search-library')).toBeVisible();
     expect(await page.locator('.p-options').evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
     const modal = (await page.getByTestId('palette').boundingBox())!;
-    expect(modal.y + modal.height).toBeLessThanOrEqual(768 - 24);
+    expect(modal.y + modal.height).toBeLessThanOrEqual((await page.evaluate(() => innerHeight)) - 24);
     await expectNoSeriousA11y(page, 'the palette with a long session row at 1024');
     await closeAndWait(page);
 

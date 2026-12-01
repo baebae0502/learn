@@ -734,7 +734,8 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
       const facts = () => (check ??= citeMaterialsOf(factsDeps(), thread.materials));
       // A recording's length for the clocks that name another material's time (the tab's reader knows only its own), read only when something
       // in the thread writes such a clock: a time cite in an answer, or a sentence or screen a question carried.
-      const writesClock = thread.messages.some((m) => (m.role === 'tutor' ? citeMarks(m.text).some((x) => x.cite.kind === 'time') : m.passages.some((p) => p.kind === 'cues' || p.kind === 'frame')));
+      // A transcript read a tool chip or the sent list writes (a recording's range) needs its length too, though the answer cites no time.
+      const writesClock = thread.messages.some((m) => (m.role === 'tutor' ? citeMarks(m.text).some((x) => x.cite.kind === 'time') || m.tools.some((c) => c.tool === 'read_transcript' && c.msFrom !== null) : m.passages.some((p) => p.kind === 'cues' || p.kind === 'frame')));
       if (writesClock && thread.materials.length > 1 && thread.materials.some((m) => m.type === 'video' || m.type === 'audio')) {
         for (const m of thread.materials) {
           const held = facts().get(m.key);

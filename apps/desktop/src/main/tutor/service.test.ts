@@ -24,6 +24,12 @@ import { tutorLog } from './log';
 import { lastMs } from '../perf';
 
 // The log line is watched; its code helpers stay real.
+// The facts read of a thread is counted, to hold that a thread reads them once.
+import { citeMaterialsOf } from './facts';
+vi.mock('./facts', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./facts')>();
+  return { ...real, citeMaterialsOf: vi.fn(real.citeMaterialsOf) };
+});
 vi.mock('./log', async (importOriginal) => ({ ...(await importOriginal<typeof import('./log')>()), tutorLog: vi.fn() }));
 
 const NOW = '2026-11-10T09:31:00.000Z';
@@ -1713,6 +1719,39 @@ describe('the tutor service with several materials', () => {
       });
       r.repo.finishTurn(t.tutorMessageId, { status: 'complete', text: '[[B:t18:20]]', stopReason: 'end_turn', errorCode: null, verified: [] }, NOW);
       expect(r.service.thread(first.conversationId).materials.map((m) => [m.key, m.durationMs ?? null])).toEqual([['A', null], ['B', 4_000_000]]);
+    });
+
+    it('a recording read only through a tool (no time cite, no sentence attached) still gets its length: an hour-long one is written as h:mm:ss in the chip and the sent list', async () => {
+      const r = rig();
+      const first = askIds(await r.ask());
+      await r.ended();
+      const video = seedTimed('video', 3_900_000);
+      r.service.addMaterial({ conversationId: first.conversationId, itemId: video.itemId });
+      const t = r.repo.beginTurn({
+        conversationId: first.conversationId, itemId: r.seed.itemId, revisionId: r.seed.revisionId, agent: 'claude', openedAt: { kind: 'page', pageIndex: 0 },
+        materials: [], user: { kind: 'question', text: '질문', sent: SENT, passages: [] }, now: NOW,
+      });
+      r.repo.addToolRead(t.tutorMessageId, { tool: 'read_transcript', outcome: 'ok', revisionId: video.revisionId, materialKey: 'B', chunker: null, query: null, places: null, pageFrom: null, pageTo: null, msFrom: 1_000, msTo: 4_000, cueFrom: 0, cueTo: 0, trackSha256: video.trackSha, duplicatePages: 0, chars: 5, errorCode: null, ms: 1 }, NOW);
+      r.repo.finishTurn(t.tutorMessageId, { status: 'complete', text: '읽었습니다.', stopReason: 'end_turn', errorCode: null, verified: [] }, NOW);
+      expect(r.service.thread(first.conversationId).materials.map((m) => [m.key, m.durationMs ?? null])).toEqual([['A', null], ['B', 3_900_000]]);
+    });
+
+    it('the facts are read once for a thread whose answers need them both for cites and for clocks', async () => {
+      const r = rig();
+      const first = askIds(await r.ask());
+      await r.ended();
+      const video = seedTimed('video', 3_900_000);
+      r.service.addMaterial({ conversationId: first.conversationId, itemId: video.itemId });
+      const t = r.repo.beginTurn({
+        conversationId: first.conversationId, itemId: r.seed.itemId, revisionId: r.seed.revisionId, agent: 'claude', openedAt: { kind: 'page', pageIndex: 0 },
+        materials: [], user: { kind: 'question', text: '질문', sent: SENT, passages: [] }, now: NOW,
+      });
+      r.repo.finishTurn(t.tutorMessageId, { status: 'complete', text: '[[B:t18:20]] [[A:p1]]', stopReason: 'end_turn', errorCode: null, verified: [] }, NOW);
+      vi.mocked(citeMaterialsOf).mockClear();
+      const thread = r.service.thread(first.conversationId);
+      expect(thread.materials.find((m) => m.key === 'B')!.durationMs).toBe(3_900_000);
+      expect(thread.messages.at(-1)!.unverified).not.toBeNull();
+      expect(vi.mocked(citeMaterialsOf)).toHaveBeenCalledTimes(1);
     });
 
     it('while the session\'s answer streams, adding and taking out are AGENT_BUSY; a trash meanwhile takes the material out of the live scope and closes the process once the answer ends', async () => {

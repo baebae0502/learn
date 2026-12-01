@@ -10,7 +10,12 @@ export const palette = {
   placeholder: '검색 및 명령',
   /** The listbox; its groups are named by their headers. */
   listLabel: '검색 결과',
-  groups: { items: '자료', collections: '컬렉션', commands: '명령' },
+  groups: { items: '자료', collections: '컬렉션', commands: '명령', sessions: '세션' },
+  /** A session row's secondary text (spec 9.2): the home, "외 2개" when other materials are in the session, then " · when". */
+  sessionHome: (home: string, others: number) => (others > 0 ? `${home} 외 ${others}개` : home),
+  sessionWhen: (when: string) => ` · ${when}`,
+  /** After a fake agent's session's name. */
+  sessionFake: '· 가짜 에이전트',
   /** 와/과 by the query's last syllable, as the quick search's no-results title (josa.ts). */
   emptyTitle: (query: string) => `‘${query}’\u2060${waGwa(query)} 일치하는 자료·컬렉션·명령이 없습니다`,
   /** `example`: 초성 → word from the library's titles, or ㅅㅈ → 설정 (palette/items.ts initialsExample). */
@@ -36,8 +41,8 @@ export const palette = {
   /** Read out (polite) with that header: the hold, then how many commands are listed. */
   busyStatus: (n: number) => `진행 중인 작업이 있습니다. 실행할 수 있는 명령 ${n}개`,
   /** Read out (polite) when the results change. */
-  resultCount: (items: number, collections: number, commands: number) =>
-    [items > 0 ? `자료 ${items}개` : '', collections > 0 ? `컬렉션 ${collections}개` : '', commands > 0 ? `명령 ${commands}개` : ''].filter((part) => part !== '').join(', '),
+  resultCount: (items: number, collections: number, commands: number, sessions = 0) =>
+    [items > 0 ? `자료 ${items}개` : '', collections > 0 ? `컬렉션 ${collections}개` : '', commands > 0 ? `명령 ${commands}개` : '', sessions > 0 ? `세션 ${sessions}개` : ''].filter((part) => part !== '').join(', '),
   footMove: '이동',
   /** ↩ on a command row (and the demo overlay's pill). */
   footRun: '실행',

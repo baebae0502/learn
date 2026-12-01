@@ -139,6 +139,24 @@
     flex: none;
     white-space: pre;
   }
+  /* A session row: its home's name gives way (wider than a row of an item), " · when" never does. */
+  .palette .p-item .p-session-where {
+    max-width: 300px; /* local: the name keeps most of the 624 px row */
+  }
+  /* The fake agent's mark after a session's name: it stays whole while the name gives way. */
+  .palette .p-item .p-fake {
+    flex: none;
+    margin-left: calc(-1 * var(--space-8));
+    color: var(--text-secondary);
+    font: var(--type-footnote);
+    white-space: nowrap;
+  }
+  /* The search row after the sessions with no header: a divider takes the header's place. */
+  .palette .p-tail {
+    margin-top: var(--space-8);
+    padding-top: var(--space-8);
+    border-top: 1px solid var(--separator-on-surface);
+  }
   .palette .p-item mark {
     background: none;
     color: var(--accent-text);
@@ -150,7 +168,7 @@
     background: var(--accent);
     color: var(--text-on-accent);
   }
-  :root:not([data-window-inactive]) .palette .p-item[data-focused] :is(.icon, .p-meta, mark) {
+  :root:not([data-window-inactive]) .palette .p-item[data-focused] :is(.icon, .p-meta, .p-fake, mark) {
     color: var(--text-on-accent);
   }
   :root:not([data-window-inactive]) .palette .p-item[data-focused] .kbd {

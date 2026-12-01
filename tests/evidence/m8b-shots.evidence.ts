@@ -770,7 +770,7 @@ test('M8b ④: 지금 화면 붙이기 — the button and its tooltips, the chip
     await videoReady(page);
     await expect(page.getByTestId('tutor-empty')).toBeVisible();
 
-    // Sent: the bubble's picture and its time chip, the sent line "화면 1 · 자료 1" and its open list.
+    // Sent: the bubble's picture and its time chip, the sent line "그림 1 · 자료 1" and its open list.
     await seek(page, 18_000);
     await atTime(page, 18_000);
     await expect.poll(() => page.evaluate(() => { const v = document.querySelector<HTMLVideoElement>('[data-testid="tab-panel"][data-active="true"] [data-testid="video"]')!; return !v.seeking && v.readyState >= 2; })).toBe(true);
@@ -781,8 +781,8 @@ test('M8b ④: 지금 화면 붙이기 — the button and its tooltips, the chip
     await shootBoth(s, { name: 'frame-bubble', what: '4 the question\'s bubble with its picture and the time chip under it, then the answer', subjects: [['the picture', page.getByTestId('bubble-frame')], ['the time chip', page.getByTestId('bubble-frame-time')]] });
     await shootHoverBoth(s, { name: 'frame-bubble-time-tip', what: '4 the bubble\'s time chip with its tooltip above it', subjects: [['the chip', page.getByTestId('bubble-frame-time')]] }, () => page.getByTestId('bubble-frame-time'));
     const scope = page.getByTestId('tutor-question').last().getByTestId('sent-scope');
-    await expect(scope).toContainText('화면');
-    await shootBoth(s, { name: 'frame-sent-line', what: '4 the sent line "화면 1 · 자료 1" under the question', subjects: [['the line', scope]] });
+    await expect(scope).toContainText('그림');
+    await shootBoth(s, { name: 'frame-sent-line', what: '4 the sent line "그림 1 · 자료 1" under the question', subjects: [['the line', scope]] });
     await scope.click();
     await expect(page.getByTestId('sent-scope-list').last()).toBeVisible();
     await shootBoth(s, { name: 'frame-sent-list', what: '4 the open list: the screen that went, the material, the pages read as transcript', subjects: [['the list', page.getByTestId('sent-scope-list').last()]] });

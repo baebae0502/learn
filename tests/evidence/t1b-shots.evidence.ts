@@ -1477,6 +1477,20 @@ async function markParagraphs(page: Page, list: ReadonlyArray<{ index: number; f
   return page.evaluate(async (paras) => {
     const probe = window.__learnPdf!;
     const text = await probe.pageText(0);
+    // The layer's text keeps its line ends and hyphens where the stored text turned them into spaces and joins: both are compared with their white
+    // space collapsed, and a place of the collapsed text is mapped back to the layer's.
+    const collapse = (raw: string): { norm: string; map: number[] } => {
+      let norm = '';
+      const map: number[] = [];
+      for (let i = 0; i < raw.length; i++) {
+        const space = /\s/u.test(raw[i]!);
+        if (space && (norm === '' || norm.endsWith(' '))) continue;
+        norm += space ? ' ' : raw[i]!;
+        map.push(i);
+      }
+      return { norm, map };
+    };
+    const layerText = collapse(text);
     const pageEl = document.querySelector<HTMLElement>('.pdfViewer .page[data-page-number="1"]')!;
     pageEl.style.position = 'relative';
     const layer = document.createElement('div');
@@ -1484,20 +1498,33 @@ async function markParagraphs(page: Page, list: ReadonlyArray<{ index: number; f
     layer.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:50';
     let drawn = 0;
     const found: Array<{ index: number; at: number; rects: number }> = [];
-    let cursor = 0;
     for (const p of paras) {
-      // The stored range is of the cleaned page text (hyphens joined, line ends turned into spaces); the probe's text is the layer's own,
-      // a few characters longer where it was cleaned. The paragraph is found by its head and its tail, in reading order.
-      const head = p.text.slice(0, 40);
-      const tail = p.text.slice(-24);
-      const at = text.indexOf(head, cursor);
-      const tailAt = at < 0 ? -1 : text.indexOf(tail, at);
-      const end = tailAt < 0 ? at + p.text.length : tailAt + tail.length;
-      if (at < 0) {
-        found.push({ index: p.index, at, rects: 0 });
+      // The stored range is of the cleaned page text; the paragraph is found in the layer's by its head and its tail, near the stored place first.
+      const stored = collapse(p.text).norm.trim();
+      const find = (needle: string, from: number): number => {
+        const near = layerText.norm.indexOf(needle, Math.max(0, from));
+        return near >= 0 ? near : layerText.norm.indexOf(needle);
+      };
+      let start = -1;
+      for (const n of [40, 20, 12]) {
+        start = find(stored.slice(0, n), p.from - 300);
+        if (start >= 0) break;
+      }
+      let endNorm = -1;
+      for (const n of [24, 12]) {
+        const tail = stored.slice(-n);
+        const at = start < 0 ? -1 : layerText.norm.indexOf(tail, start);
+        if (at >= 0) {
+          endNorm = at + tail.length;
+          break;
+        }
+      }
+      if (start < 0) {
+        found.push({ index: p.index, at: -1, rects: 0, stored: JSON.stringify(p.text.slice(0, 60)) } as never);
         continue;
       }
-      cursor = end;
+      const at = layerText.map[start]!;
+      const end = endNorm < 0 ? at + p.text.length : layerText.map[endNorm - 1]! + 1;
       await probe.selectText(0, at, end);
       const sel = window.getSelection();
       const rects = sel && sel.rangeCount > 0 ? [...sel.getRangeAt(0).getClientRects()] : [];
@@ -1551,7 +1578,13 @@ test('T1b P-23: the paragraphs of the first page of the six generated PDFs (and 
       await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
       await page.waitForFunction(() => window.__learnPdf !== undefined);
       await expect(page.locator('.pdfViewer .page[data-page-number="1"] canvas')).toBeVisible();
+      // The page whole in the window (a page taller than its scroll box would be photographed cut): 65 %.
+      await page.getByTestId('pdf-zoom-field').fill('65');
+      await page.getByTestId('pdf-zoom-field').press('Enter');
+      await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-zoom', '0.65');
+      await goToPage(page, 1);
       await expect(page.locator('.pdfViewer .page[data-page-number="1"] .textLayer span').first()).toBeVisible();
+      await settle(page);
       const drawing = stored.length === 0 ? { drawn: 0, found: [] } : await markParagraphs(page, stored);
       const marked = drawing.drawn;
       const pinned = PARAGRAPH_COUNT[name as keyof typeof PARAGRAPH_COUNT];
@@ -1567,7 +1600,7 @@ test('T1b P-23: the paragraphs of the first page of the six generated PDFs (and 
       await settle(page);
       await page.locator('.pdfViewer .page[data-page-number="1"]').screenshot({ path: abs });
       record({ file: rel, kind: 'page', description: `T1b P-23 ${name}: page 1 with its ${stored.length} paragraphs marked (${marked} found their lines)` });
-      counts[name] = { paragraphs: stored.length, marked, photo: rel };
+      counts[name] = { paragraphs: stored.length, marked, photo: rel, ...(marked < stored.length ? { notFound: drawing.found.filter((f) => f.rects === 0) } : {}) } as never;
       await page.locator('[data-testid="evidence-paragraph-marks"]').evaluate((el) => el.remove());
       await runMenuCommand(app, 'tab.close').catch(() => {});
     }

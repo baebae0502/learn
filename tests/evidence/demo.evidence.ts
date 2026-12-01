@@ -2,7 +2,7 @@
 // Korean subtitle file dropped on the library together; the audio opened (its stage, the line on it, the transcript following); the
 // right panel turned to the tutor with ⌃⌘2, a question answered from the transcript (the chip "대본 읽음"), a time chip pressed and the
 // reader at that sentence; the video opened and its frame pressed into the next question with ⇧⌘A (the chip, the picture and its time in the
-// question's bubble, the sent line "화면 1"); an answer that cites a time it did not read (출처 없음) and the question asked again from the
+// question's bubble, the sent line "그림 1"); an answer that cites a time it did not read (출처 없음) and the question asked again from the
 // transcript; and the library finding a word only the subtitles have in the audio row, its time row opening the audio at that sentence —
 // with a chapter list (m8b-demo.chapters.raw.txt / .json; the trimmed video's own list comes from finish-demo.sh), a caption per chapter
 // on screen (합니다체), and the chapters embedded in the video afterwards (scripts/finish-demo.sh on the server, scripts/record-demo-linux.sh
@@ -866,13 +866,13 @@ async function demoAttempt(plan: DemoPlan, history: readonly string[]): Promise<
     await park(page, 'main');
     await afterKey(attached, 2200);
 
-    // 6. The question with its picture: the bubble holds the picture and its time, the sent line counts "화면 1".
-    await chapter('질문과 함께 보낸 화면은 말풍선에 그 시각과 함께 남고, 보낸 범위 줄에 ‘화면 1’로 세어집니다. 답의 시간 칩은 이번에도 읽은 대본만 가리킵니다.', page, 7000);
+    // 6. The question with its picture: the bubble holds the picture and its time, the sent line counts "그림 1".
+    await chapter('질문과 함께 보낸 화면은 말풍선에 그 시각과 함께 남고, 보낸 범위 줄에 ‘그림 1’로 세어집니다. 답의 시간 칩은 이번에도 읽은 대본만 가리킵니다.', page, 7000);
     await pause(4500); // the caption's reading time
     const framed = await ask(QUESTIONS.frame);
     await expect(frameChip).toHaveCount(0);
     await expect(page.getByTestId('bubble-frame').last()).toBeVisible();
-    await expect(page.getByTestId('sent-scope').last()).toContainText(/화면\s1/);
+    await expect(page.getByTestId('sent-scope').last()).toContainText(/그림\s1/);
     await page.getByTestId('bubble-frame').last().scrollIntoViewIfNeeded();
     await park(page, 'main');
     await pause(6000);

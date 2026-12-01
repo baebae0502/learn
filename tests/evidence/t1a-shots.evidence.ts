@@ -307,7 +307,7 @@ test('T1a 4–6: a passage attached, an answer coming, the answer with a cite ch
     await hold.release();
     await expect(answer).toHaveAttribute('data-status', 'complete');
     const chips = answer.getByTestId('cite-chip');
-    await expect(chips).toHaveText(['1쪽', '2쪽']);
+    await expect(chips).toHaveText(['1쪽 ¶1', '2쪽']);
 
     // The answer with its verified chips, the column at its top; 2쪽 pressed: the reader on page 2, that chip the current one.
     await blur(page);
@@ -345,13 +345,13 @@ test('T1a 7–8: cites it did not read, the notice and 원문 근거로 다시 �
     const answer = page.getByTestId('tutor-answer');
     await expect(answer).toHaveAttribute('data-status', 'complete');
     const chips = answer.getByTestId('cite-chip');
-    await expect(chips).toHaveText(['2쪽', '3쪽', '출처 없음', '출처 없음']);
+    await expect(chips).toHaveText(['2쪽 ¶1', '3쪽', '출처 없음', '출처 없음', '출처 없음']);
     await expect(page.getByTestId('tutor-reground')).toBeVisible();
     await blur(page);
     await logTo(page);
     await shootBoth(s, {
       name: 'unverified',
-      what: '7 cites it did not read: two verified chips and two 출처 없음, the column at its top',
+      what: '7 cites it did not read: two verified chips and three 출처 없음, the column at its top',
       subjects: [['the cite chips', chips]],
     });
     await logTo(page, page.getByTestId('tutor-reground'));
@@ -467,7 +467,7 @@ test('T1a 12: the narrow windows within the display — the tutor narrowed, then
     const asked = await askViaApi(page, { itemId, conversationId: null, text: '이 장은 무엇을 다루나요?', reader: { ...READER_100, pageIndex: 40 } });
     if ('busyWith' in asked) throw new Error('the question waited for another answer');
     await turnEnded(page, asked.conversationId, asked.tutorMessageId);
-    await expect(page.getByTestId('tutor-answer').getByTestId('cite-chip')).toHaveText(['41쪽', '42쪽']);
+    await expect(page.getByTestId('tutor-answer').getByTestId('cite-chip')).toHaveText(['41쪽 ¶1', '42쪽']);
 
     // Only widths the display holds (macOS fits a window's height to the display, and its width only at a restart); the height is
     // the one the display gave the window.

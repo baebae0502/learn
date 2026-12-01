@@ -133,7 +133,7 @@ export function regroundBubble(check: Unverified, durations?: number | ReadonlyM
     const places = g.places.map((p) => (p.para === null ? words.placePage(p.pageIndex + 1) : words.placePara(p.pageIndex + 1, p.para + 1)));
     const times = g.times.map((ms) => formatClock(ms, lengths?.get(g.key) ?? ms));
     const [first, ...more] = times;
-    const text = [...(places.length === 0 ? [] : [words.joined(places)]), ...(first === undefined ? [] : [words.placeTimes(first, ...more)])].join(', ');
+    const text = [...(places[0] === undefined ? [] : [words.joined(places[0], ...places.slice(1))]), ...(first === undefined ? [] : [words.placeTimes(first, ...more)])].join(', ');
     return keyed ? words.placeKeyed(g.key, text) : text;
   });
   const [first, ...more] = groups;

@@ -8,11 +8,11 @@ import { Icon } from '../../ui/Icon';
 import { pdfViewerModule, pdfjs } from '../pdfjs';
 import { readWindowParams } from '../../ui/platform';
 import { watchDevicePixelRatio } from './displayChange';
-import { CITE_FLASH_MS, INITIAL_PDF, useReader, type PdfPlace, type PdfViewHandle, type ZoomValue } from './readerStore';
+import { CITE_FLASH_MS, INITIAL_PDF, useReader, type ParagraphMark, type PdfPlace, type PdfViewHandle, type ZoomValue } from './readerStore';
 import { drawAttached, type MarkViewport } from './attachedMark';
 import { drawRegionRing, drawRegions } from './regionMark';
-import { drawParagraph, mapParagraph } from './paragraphMark';
-import { layerModel, pageTextOf, rangeOf, type PageView } from './selectionAnchor';
+import { drawParagraph, mapParagraph, paragraphScroll } from './paragraphMark';
+import { layerModel, pageTextOf, rangeOf, textRects, type PageView } from './selectionAnchor';
 import { dropOutline } from './outlineCache';
 import { goBack, goForward, recordJump } from './history';
 import { linkHistory } from './historyAdapter';
@@ -374,39 +374,40 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
          * Spec 7.7 L35: the stored paragraph on this page's text layer — the page's items as the worker read them (normalized) against the
          * ones the layer was made from; false where they do not match (the caller outlines the page instead).
          */
-        const markParagraph = async (pageIndex: number, paragraph: { from: number; to: number; head: string }): Promise<boolean> => {
+        const markParagraph = async (pageIndex: number, paragraph: { from: number; to: number; head: string }): Promise<ParagraphMark> => {
           unpara();
           const turn = ++markTurn;
           const stale = () => cancelled || turn !== markTurn;
           try {
             const [loaded, page] = await Promise.all([pageTextOf(doc, pageIndex), doc.getPage(pageIndex + 1)]);
             const content = await page.getTextContent({ includeMarkedContent: true });
-            if (stale()) return false;
+            if (stale()) return 'superseded';
             const normalized = content.items.flatMap((i) => ('str' in i ? [{ str: i.str, hasEOL: i.hasEOL === true }] : []));
             const range = mapParagraph({ normalized, layer: loaded.runs, from: paragraph.from, to: paragraph.to, head: paragraph.head });
-            if (range === null) return false;
+            if (range === null) return 'unmapped';
             // The page is drawn and its text layer laid out: a jump to a page far away takes a few frames.
             const deadline = performance.now() + 5000;
             for (;;) {
               const view = viewer.getPageView(pageIndex) as PageView | undefined;
               const layer = view?.textLayer?.div;
               if (view && layer && view.renderingState === 3 && layer.querySelector('.endOfContent')) break;
-              if (performance.now() > deadline || stale()) return false;
+              if (stale()) return 'superseded';
+              if (performance.now() > deadline) return 'unmapped';
               await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
             }
             await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-            if (stale()) return false;
+            if (stale()) return 'superseded';
             const view = viewer.getPageView(pageIndex) as PageView;
             const model = layerModel(view, loaded);
-            // The paragraph's first line a third of the way down the stage.
-            const first = rangeOf(model, range.start, range.start + 1).getBoundingClientRect();
-            const stage = container.getBoundingClientRect();
-            container.scrollTop += first.top - (stage.top + stage.height / 3);
-            if (stale()) return false;
+            // The paragraph whole in view when it fits (a paragraph that goes on at the top of the next column has both halves shown), else
+            // its first line a third of the way down the stage.
+            const lines = textRects(view.textLayer!.div, rangeOf(model, range.start, range.end));
+            container.scrollTop += paragraphScroll(lines, container.getBoundingClientRect());
+            if (stale()) return 'superseded';
             paragraphMark = drawParagraph(view, model, range);
-            return true;
+            return 'drawn';
           } catch {
-            return false;
+            return 'unmapped';
           }
         };
         const handle: PdfViewHandle = {
@@ -425,6 +426,8 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
           flashPage: (pageIndex) => {
             unflash();
             unpara();
+            // A paragraph press still on its way is over: the page outline is the last word.
+            markTurn += 1;
             const div = viewer.getPageView(pageIndex)?.div;
             if (!div) return;
             div.classList.add('cite-page');

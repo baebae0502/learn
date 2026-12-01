@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildPageText, cleanPageTextMap } from '@learn/domain';
-import { blocksOf, mapParagraph, type Box, type ItemRun } from './paragraphMark';
+import { blocksOf, paragraphScroll, mapParagraph, type Box, type ItemRun } from './paragraphMark';
 
 const run = (str: string, hasEOL = false): ItemRun => ({ str, hasEOL });
 /** The stored form a paragraph is kept in: the cleaned page text of the normalized items. */
@@ -91,5 +91,22 @@ describe('the blocks a paragraph\'s lines form (spec 7.7 "덩이마다")', () =>
   it('a gap of more than a line (a figure) opens another block, and a box with no size is dropped', () => {
     expect(blocksOf([box(10, 10, 100), box(10, 60, 100)])).toHaveLength(2);
     expect(blocksOf([box(10, 10, 10)])).toEqual([]);
+  });
+});
+
+describe('where the stage scrolls for a paragraph (spec 7.7)', () => {
+  const stage = { top: 100, height: 800 };
+  it('a paragraph that fits is shown whole, a third of the stage less half its height from the top, and no nearer than 24 px', () => {
+    // Two blocks of a paragraph that crosses columns: the right one is above the left one.
+    const lines = [{ top: 500, bottom: 512 }, { top: 620, bottom: 632 }, { top: 40, bottom: 52 }, { top: 100, bottom: 112 }];
+    expect(paragraphScroll(lines, stage)).toBe(40 - (100 + Math.max(24, 800 / 3 - (632 - 40) / 2)));
+    // A short one stands at 1/3 − half its height; one nearly as tall as the stage is held 24 px from the top.
+    expect(paragraphScroll([{ top: 500, bottom: 560 }], stage)).toBe(500 - (100 + (800 / 3 - 30)));
+    expect(paragraphScroll([{ top: 500, bottom: 500 + 740 }], stage)).toBe(500 - (100 + 24));
+  });
+  it('one that does not fit keeps its first line a third of the way down', () => {
+    const lines = [{ top: 500, bottom: 512 }, { top: 2_000, bottom: 2_012 }];
+    expect(paragraphScroll(lines, stage)).toBe(500 - (100 + 800 / 3));
+    expect(paragraphScroll([], stage)).toBe(0);
   });
 });

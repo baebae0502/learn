@@ -765,6 +765,17 @@ test('screen: an answer across materials — the out-of-scope read is refused; B
     await expect(keyless).toHaveAttribute('data-cite', 'go');
     await expect(keyless).toHaveAccessibleName(/^A\s+1쪽$/);
     await expect(chip('B').getByTestId('material-badge')).toHaveText('B');
+    // The letter lies inside its chip, four pixels before the label (a badge hanging out of its chip was the critique's major finding).
+    for (const k of ['A', 'B', 'C']) {
+      for (const one of await chip(k).all()) {
+        const [outer, badge, label] = await Promise.all([one.boundingBox(), one.getByTestId('material-badge').boundingBox(), one.locator('.num, .cite-label').first().boundingBox()]);
+        expect(badge!.x, `${k}: the badge starts inside the chip`).toBeGreaterThanOrEqual(outer!.x);
+        expect(badge!.y).toBeGreaterThanOrEqual(outer!.y);
+        expect(badge!.y + badge!.height).toBeLessThanOrEqual(outer!.y + outer!.height + 0.5);
+        expect(badge!.x + badge!.width).toBeLessThanOrEqual(outer!.x + outer!.width);
+        if (label !== null) expect(label.x - (badge!.x + badge!.width)).toBeGreaterThanOrEqual(3);
+      }
+    }
     // Its read chips say which material each was of.
     await expect(answer.locator('[data-testid="tool-chip"][data-kind="read"][data-key="B"]')).toHaveAccessibleName('B 1–2쪽 읽음');
     await expect(answer.locator('[data-testid="tool-chip"][data-kind="transcript"][data-key="C"]')).toBeVisible();
@@ -795,10 +806,13 @@ test('screen: an answer across materials — the out-of-scope read is refused; B
     await expect(readerTab(page, ids.review)).toHaveAttribute('aria-selected', 'true');
     await expect.poll(() => shownConversation(page), { message: 'B\'s tutor shows the session of the PDF' }).toBe(conversationId);
     await expect(page.getByTestId('cite-para').first(), 'the stored paragraph maps onto the text layer').toBeVisible();
+    // The chip that sent the reader here is ringed in this tab (it is the current one there) and in no chip of the tab that pressed it.
+    await expect(page.locator('[data-testid="tutor-answer"]:visible [data-testid="cite-chip"][data-key="B"][data-current]')).toHaveCount(1);
     await shot(page, 'multi-open-b');
     // A's own tab, and a press on A's cite stays in it.
     await readerTab(page, ids.home).click();
     await expect.poll(() => shownConversation(page)).toBe(conversationId);
+    await expect(page.locator('[data-testid="tutor-answer"]:visible [data-testid="cite-chip"][data-current]'), 'the tab that pressed it rings nothing').toHaveCount(0);
     await keyless.click();
     await expect(readerTab(page, ids.home)).toHaveAttribute('aria-selected', 'true');
 

@@ -15,7 +15,7 @@ const { cite } = t.tutor;
  * goes there; `checking` — the answer is still coming and no tool of this turn has returned the page yet; `none` — the turn ended and
  * the page was not read (or is past the last page: `outside`); `lost` — verified, but the anchor or its revision is not this document's.
  */
-export type CiteState = { kind: 'go'; onPress(): void } | { kind: 'checking' } | { kind: 'none'; outside: boolean; tip?: string } | { kind: 'lost' };
+export type CiteState = { kind: 'go'; onPress(): void } | { kind: 'checking' } | { kind: 'none'; outside: boolean; tip?: string } | { kind: 'lost'; tip?: string };
 
 /**
  * A citation as a chip: a page's "42쪽" or a time's "18:20" (`.num` digits, the same shape, layer and states). A link that says "42쪽으로
@@ -65,7 +65,7 @@ export function CitationChip({ cite: c, state, current = false, durationMs = 0, 
     );
   }
   const none = state.kind === 'none' && state.tip !== undefined ? state.tip : time ? (state.kind === 'none' && state.outside && durationMs > 0 ? cite.timeOutsideTip(formatClock(durationMs, durationMs)) : cite.timeNoneTip(clock)) : state.kind === 'none' && state.outside ? cite.outsideTip(n) : c.kind === 'page' && c.para !== null ? unreadParagraphTip(n, c.para + 1) : cite.noneTip(n);
-  const tip = state.kind === 'checking' ? cite.checkingTip : state.kind === 'lost' ? (time ? cite.timeLostTip : cite.lostTip) : none;
+  const tip = state.kind === 'checking' ? cite.checkingTip : state.kind === 'lost' ? (state.tip ?? (time ? cite.timeLostTip : cite.lostTip)) : none;
   return (
     <Tooltip label={tip} wrap={state.kind !== 'checking'} anchorRef={chipRef} {...(placement ? { placement } : {})}>
       <Focusable>

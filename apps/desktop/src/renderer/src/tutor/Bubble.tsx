@@ -149,10 +149,16 @@ export const TutorBubble = memo(function TutorBubble({ message, live, mixed, tar
         const outside = citeOutside(c, target);
         return u === undefined ? { kind: 'none', outside } : { kind: 'none', outside, tip: unverifiedTip(u, { ...(target.material?.(c.key) ? { state: target.material(c.key)!.state } : {}), durationMs: lengthOf }) };
       };
+      // A verified cite of a material that has left the session since (removed, in the trash, deleted) is not pressable and says why, as an
+      // unverified one does; any other lost chip keeps the revision's words.
+      const kept = (state: CiteState): CiteState => {
+        const m = state.kind === 'lost' && !own ? target.material?.(c.key) : undefined;
+        return m === undefined || m.state === 'active' ? state : { kind: 'lost', tip: unverifiedTip({ cite: c, outside: 'removed', detail: null }, { state: m.state }) };
+      };
       if (c.kind === 'time') {
         // While the answer comes no cue is known to have been returned (K29): "확인 중" until it ends, then the stored sources decide.
         const source = streaming ? undefined : sources.find((s) => sourceCiteKey(s) === storedCiteKey(c));
-        const state: CiteState = streaming ? { kind: 'checking' } : source ? timeSourceState(source, target) : none();
+        const state: CiteState = streaming ? { kind: 'checking' } : source ? kept(timeSourceState(source, target)) : none();
         return <CitationChip cite={c} state={state} durationMs={lengthOf} material={material} />;
       }
       const p = c.pageIndex;
@@ -162,7 +168,7 @@ export const TutorBubble = memo(function TutorBubble({ message, live, mixed, tar
       // so does a page of another material (its stored source decides).
       if (streaming) return <CitationChip cite={c} state={own && c.para === null && readsPage(reads, c.key, p) ? { kind: 'go', onPress: () => target.go(p, key, target.revisionId) } : { kind: 'checking' }} current={current} material={material} />;
       const source = sources.find((s) => sourceCiteKey(s) === storedCiteKey(c));
-      return <CitationChip cite={c} state={source ? sourceState(source, target, key) : none()} current={current} material={material} />;
+      return <CitationChip cite={c} state={source ? kept(sourceState(source, target, key)) : none()} current={current} material={material} />;
     },
     [message.id, message.unverified, streaming, reads, sources, target],
   );

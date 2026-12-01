@@ -118,7 +118,7 @@ test('screen: a search says what it found in its chip and its tooltip, the place
     // The places that were found and cited without being read are what the button asks to read first: their bubble names each with its letter.
     await page.getByTestId('tutor-unverified').last().getByTestId('tutor-reground').click();
     const ask = page.getByTestId('tutor-question').last();
-    await expect.poll(async () => nb(await ask.innerText())).toMatch(/^B \d+쪽, B \d+쪽 문단 \d+, C \d+:\d{2} 대본을 먼저 읽고 다시 답해 주세요\./);
+    await expect.poll(async () => nb(await ask.innerText())).toMatch(/^B \d+쪽, C \d+:\d{2} 대본을 먼저 읽고 다시 답해 주세요\./);
     await expect(page.getByTestId('tutor-answering')).toHaveCount(0);
     await shot(page, 'multi-reground-mixed');
 

@@ -155,8 +155,8 @@
   }
   .pdfViewer .cite-para-bar {
     width: 2px; /* local: spec 7.7 — the 2 px bar */
-    margin-left: -8px; /* local: the bar stands in the margin, as the attach bar does */
+    margin-left: -16px; /* local: the bar stands about 14 px out of the text, in the margin, as the mockup draws it */
     border-radius: 1px;
-    background: var(--accent);
+    background: var(--page-attach-bar); /* the page's own token, as the attached passage's bar: 3:1 on every page colour */
   }
 }

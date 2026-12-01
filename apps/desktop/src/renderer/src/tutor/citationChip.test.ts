@@ -82,3 +82,13 @@ describe('the paragraph chip and the material mark (spec 6.9, 7.7)', () => {
     expect(out).not.toContain('material-badge');
   });
 });
+
+describe('a verified cite whose material has left the session', () => {
+  it('is not pressable and its tooltip names the material\'s state; a lost chip with no reason keeps the revision words', () => {
+    const cite: Cite = { key: 'B', kind: 'page', pageIndex: 1, para: null };
+    const out = renderToStaticMarkup(createElement(CitationChip, { cite, state: { kind: 'lost', tip: '확인되지 않은 인용 · B 자료는 휴지통에 있습니다' } }));
+    expect(out).toContain('data-cite="lost"');
+    expect(out).toContain('data-tip="확인되지 않은 인용 · B 자료는 휴지통에 있습니다"');
+    expect(renderToStaticMarkup(createElement(CitationChip, { cite, state: { kind: 'lost' } }))).toContain('찾을 수 없습니다');
+  });
+});

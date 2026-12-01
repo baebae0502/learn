@@ -702,9 +702,9 @@
     overflow: hidden;
     font-size: 0; /* local: the space is only the name's word break */
   }
-  .tool .material-badge,
-  .passage-chip .material-badge {
-    margin-right: var(--space-4);
+  /* The chip's gap is 6 and the letter belongs to the words: 6 − 2 = spec 6.9's 4. A basket chip's gap is already 4. */
+  .tool .material-badge {
+    margin-right: -2px; /* local: gap 6 − 2 = 4 */
   }
   /* The word before a chip and what follows it stay on its line. */
   .cite-tail {
@@ -737,6 +737,19 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  /* A search chip: the query shrinks and takes the ellipsis; the outcome after it keeps its whole words. */
+  .tool .tool-label.is-search {
+    display: flex;
+    overflow: visible;
+  }
+  .tool .tool-q {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .tool .tool-tail {
+    flex: none;
   }
   .tool .icon {
     color: var(--text-tertiary);

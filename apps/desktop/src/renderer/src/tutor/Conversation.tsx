@@ -131,7 +131,7 @@ export function Conversation({ conversationId, visible }: { conversationId: stri
         const handle = scope.reader.getState().handle;
         handle?.jumpToPage(pageIndex + 1);
         // A paragraph is marked where its stored range maps onto the text layer; where it does not, the page's outline stands (no false mark).
-        if (paragraph) void handle?.markParagraph(pageIndex, paragraph).then((drawn) => (drawn ? undefined : handle.flashPage(pageIndex)));
+        if (paragraph) void handle?.markParagraph(pageIndex, paragraph).then((mark) => (mark === 'unmapped' ? handle.flashPage(pageIndex) : undefined));
         else handle?.flashPage(pageIndex);
       },
       // The page, as a cite goes there, and instead of the page's own outline the region's.

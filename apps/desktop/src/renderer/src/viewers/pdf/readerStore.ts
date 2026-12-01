@@ -41,9 +41,9 @@ export interface PdfViewHandle {
   flashPage(pageIndex: number): void;
   /**
    * A pressed paragraph chip (spec 7.7): the page's stored paragraph marked on its text layer for 3 s and the page scrolled so its first line is
-   * a third down the stage. Resolves false, drawing nothing, where the stored range does not map onto the layer (the caller outlines the page).
+   * a third down the stage. 'unmapped' where the stored range does not map onto the layer (the caller outlines the page).
    */
-  markParagraph(pageIndex: number, paragraph: { from: number; to: number; head: string }): Promise<boolean>;
+  markParagraph(pageIndex: number, paragraph: { from: number; to: number; head: string }): Promise<ParagraphMark>;
   /** A pressed region picture (spec 3.11): its rectangle on its page outlined for CITE_FLASH_MS (.cite-region), the page going nowhere else. */
   flashRegion(pageIndex: number, quad: Quad): void;
   historyBack(): void;
@@ -68,6 +68,12 @@ export interface PdfViewHandle {
   eventBus(): EventBus | null;
   linkService(): PDFLinkService | null;
 }
+
+/**
+ * What a paragraph press came to: 'drawn' the paragraph, 'unmapped' none (the page's outline is the fallback), 'superseded' a later press took over
+ * (it draws its own mark, and nothing here must disturb it).
+ */
+export type ParagraphMark = 'drawn' | 'unmapped' | 'superseded';
 
 /** How long flashPage outlines its page. */
 export const CITE_FLASH_MS = 1500;

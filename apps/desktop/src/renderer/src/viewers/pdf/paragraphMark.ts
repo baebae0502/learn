@@ -138,3 +138,19 @@ export function drawParagraph(view: PageView, model: PageModel, range: { start: 
     host.remove();
   };
 }
+
+/**
+ * How far the stage scrolls to show a paragraph (spec 7.7): a paragraph whose lines all fit the stage (less 24 px above and below) is shown
+ * whole, its top where a third of the stage's height less half its own would put it (never nearer the edge than 24 px) — a paragraph that
+ * ends one column and goes on at the top of the next has its two halves in view; one that does not fit has its first line a third of the way
+ * down. Rectangles and stage in client pixels; the result is added to the stage's scrollTop.
+ */
+export function paragraphScroll(lines: ReadonlyArray<{ top: number; bottom: number }>, stage: { top: number; height: number }): number {
+  const first = lines[0];
+  if (first === undefined) return 0;
+  const top = Math.min(...lines.map((l) => l.top));
+  const bottom = Math.max(...lines.map((l) => l.bottom));
+  const room = 24;
+  if (bottom - top <= stage.height - 2 * room) return top - (stage.top + Math.max(room, stage.height / 3 - (bottom - top) / 2));
+  return first.top - (stage.top + stage.height / 3);
+}

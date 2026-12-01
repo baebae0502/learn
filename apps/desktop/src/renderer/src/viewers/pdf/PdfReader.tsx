@@ -187,7 +187,7 @@ export function PdfReader({ item }: { item: LibraryItem }) {
     if (j.query === '') {
       const ring = currentCiteOfJump(j);
       if (ring !== null) scope.tutor.getState().setCurrentCite(ring);
-      if (j.paragraph) void handle?.markParagraph(j.pageIndex, j.paragraph).then((drawn) => (drawn ? undefined : handle.flashPage(j.pageIndex)));
+      if (j.paragraph) void handle?.markParagraph(j.pageIndex, j.paragraph).then((mark) => (mark === 'unmapped' ? handle.flashPage(j.pageIndex) : undefined));
       else handle?.flashPage(j.pageIndex);
       return;
     }

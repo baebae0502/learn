@@ -1,4 +1,5 @@
-import { BookOpenText, CircleAlert, ListTree, MapPin, Search, ShieldX, TextSelect, type LucideIcon } from 'lucide-react';
+import { BookOpenText, CircleAlert, ListTree, MapPin, Search, SearchX, ShieldX, TextSelect, type LucideIcon } from 'lucide-react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Focusable } from 'react-aria-components';
 import { formatClock, type MaterialKey, type ToolChip } from '@learn/domain';
 import { t } from '../strings';
@@ -49,26 +50,54 @@ function describe(v: ChipView, durationMs: number | null, lengths: ReadonlyMap<M
     case 'searching':
       return { label: tools.searching(v.query), tip: null, icon: null };
     case 'searchNone':
-      return { label: tools.searchNone(v.query), tip: null, icon: Search };
+      return { label: tools.searchNone(v.query), tip: null, icon: SearchX };
     case 'searchLimit':
       return { label: tools.searchLimit, tip: tools.searchLimitTip, icon: Search };
   }
+}
+
+/**
+ * A search's query is the tutor's own words and can be long: only the query is cut (with an ellipsis), the outcome after it — "찾음 · 12곳",
+ * "찾은 곳 없음", "찾는 중" — never is. `cut` tells the chip that its query was cut, so its tooltip can give the whole.
+ */
+function SearchLabel({ query, label, onCut }: { query: string; label: string; onCut(cut: boolean): void }) {
+  const head = `‘${query}’`;
+  const quoted = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const el = quoted.current;
+    if (el === null) return;
+    const measure = () => onCut(el.scrollWidth > el.clientWidth + 1);
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [onCut, label]);
+  return (
+    <span className="tool-label is-search">
+      <span ref={quoted} className="tool-q">{head}</span>
+      <span className="tool-tail">{label.slice(head.length)}</span>
+    </span>
+  );
 }
 
 /** One chip: a status, not a button — in the Tab order for its tooltip, named by its words (and its material's letter, as it shows it). */
 function Chip({ view, durationMs, lengths, multi }: { view: ChipView; durationMs: number | null; lengths: ReadonlyMap<MaterialKey, number>; multi: boolean }) {
   const d = describe(view, durationMs, lengths);
   const key = multi ? keyOf(view) : null;
+  const [cut, setCut] = useState(false);
+  const searched = view.kind === 'search' || view.kind === 'searching' || view.kind === 'searchNone';
   const chip = (
-    <span className="tool" role="img" aria-label={key === null ? d.label : `${key} ${d.label}`} tabIndex={0} data-tone={d.tone} data-testid="tool-chip" data-kind={view.kind} data-key={key ?? undefined}>
+    <span className="tool" role="img" aria-label={key === null ? d.label : `${key} ${d.label}`} tabIndex={0} data-tone={d.tone} data-testid="tool-chip" data-kind={view.kind} data-key={key ?? undefined} data-cut={searched && cut ? '' : undefined}>
       {d.icon === null ? <Spinner /> : <Icon icon={d.icon} size="sm" />}
       {key !== null && <MaterialBadge k={key} />}
-      <span className="tool-label">{d.label}</span>
+      {searched && 'query' in view ? <SearchLabel query={view.query} label={d.label} onCut={setCut} /> : <span className="tool-label">{d.label}</span>}
     </span>
   );
-  if (d.tip === null) return chip;
+  // A chip with no tooltip of its own gives its whole label once its query is cut.
+  const tip = d.tip ?? (searched && cut ? d.label : null);
+  if (tip === null) return chip;
   return (
-    <Tooltip label={d.tip}>
+    <Tooltip label={tip}>
       <Focusable>{chip}</Focusable>
     </Tooltip>
   );

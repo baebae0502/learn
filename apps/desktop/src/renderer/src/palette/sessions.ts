@@ -33,20 +33,34 @@ export function startSessionSearch(
   };
 }
 
-/** Spec 9.2: the sessions whose name or first question hold every word of `query`; none while the window is held or before the answer to this very query. */
-export function useSessionHits(query: string, blocked: boolean): SessionHit[] {
-  const [answer, setAnswer] = useState<{ query: string; hits: SessionHit[] } | null>(null);
-  useEffect(
-    () => startSessionSearch(query, blocked, (q) => unwrap(api().sessions.search({ query: q })), (q, hits) => setAnswer({ query: q, hits })),
-    [query, blocked],
-  );
-  // An answer is the rows of its own query only: another query's rows would be marked for words they were not found by.
-  return !blocked && answer !== null && answer.query === query ? answer.hits : NO_HITS;
+/**
+ * What an edit of the field does to the rows: an empty query or a held window clears them at once; any other query keeps the last answer's
+ * rows until its own answer replaces them, so the list holds still while typing (no notice, no jump of the cursor). Returns what ends the ask.
+ */
+export function syncSessionHits(
+  query: string,
+  blocked: boolean,
+  ask: (query: string) => Promise<SessionHit[]>,
+  setHits: (hits: SessionHit[]) => void,
+): () => void {
+  if (blocked || query === '') {
+    setHits(NO_HITS);
+    return () => {};
+  }
+  return startSessionSearch(query, blocked, ask, (_q, hits) => setHits(hits));
 }
 
-/** The two parts of a row's secondary text: the home (with "외 N개" for the other materials), and "· when" that is never shortened. */
+/** Spec 9.2: the sessions whose name or first question hold every word of `query` — the last answer's, until the next one comes; none while the window is held or the field is empty. */
+export function useSessionHits(query: string, blocked: boolean): SessionHit[] {
+  const [hits, setHits] = useState<SessionHit[]>(NO_HITS);
+  useEffect(() => syncSessionHits(query, blocked, (q) => unwrap(api().sessions.search({ query: q })), setHits), [query, blocked]);
+  // The effect clears after the render that empties the field: this frame already shows none.
+  return blocked || query === '' ? NO_HITS : hits;
+}
+
+/** The two parts of a row's secondary text: the home's name, which gives way, and " 외 N개 · when" (the count only with other materials), which never does. */
 export function sessionRowTailParts(hit: SessionHit, now: Date): [string, string] {
-  return [t.palette.sessionHome(hit.home.title, hit.others), t.palette.sessionWhen(formatDate(hit.session.updatedAt, now))];
+  return [hit.home.title, t.palette.sessionRest(hit.others, formatDate(hit.session.updatedAt, now))];
 }
 
 /** "<집 제목> · 오늘 오전 9:31" · "<집 제목> 외 2개 · 2026. 10. 12.". */

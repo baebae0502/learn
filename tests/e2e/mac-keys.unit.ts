@@ -9,13 +9,13 @@ import { describe, expect, it } from 'vitest';
  * instead of the text. ControlOrMeta is the chord that means the same on both.
  *
  * Any string literal that is exactly such a chord counts, not only the argument of press(): a chord kept in a constant or a table reaches press() later.
- * A line that picks the chord by platform (`IS_MAC ? 'Meta+V' : 'Control+V'`) is the safe form and passes. A template that builds one (`Control+${letter}`) cannot be read statically, so it is reported too.
+ * A chord picked by platform (`IS_MAC ? 'Meta+V' : 'Control+V'`) is the safe form and passes; the rest of its line is still read. A template that builds one (`Control+${letter}`) cannot be read statically, so it is reported too.
  */
 const DIR = path.dirname(new URL(import.meta.url).pathname);
 export const CONTROL_LETTER = /(['"`])Control\+(?:Shift\+)?[A-Za-z]\1|`Control\+(?:Shift\+)?\$\{/;
 
-/** A chord chosen by platform: Control+<letter> is what Linux and Windows get, the Meta one is the Mac's. */
-const BY_PLATFORM = /IS_MAC\s*\?\s*['"`]Meta\+/;
+/** A chord chosen by platform, the chord itself: Control+<letter> is what Linux and Windows get, the Meta one is the Mac's. Only this text is exempt, not its line. */
+const BY_PLATFORM = /IS_MAC\s*\?\s*(['"`])Meta\+[A-Za-z]\1\s*:\s*(['"`])Control\+[A-Za-z]\2/g;
 
 /** Every .ts file under `dir` (visual/ and any other folder included) except the guards' own tests. */
 export function specFiles(dir: string): string[] {
@@ -27,7 +27,7 @@ export function specFiles(dir: string): string[] {
 }
 
 export function chordsIn(source: string): string[] {
-  return source.split('\n').flatMap((line, i) => (CONTROL_LETTER.test(line) && !BY_PLATFORM.test(line) ? [`${i + 1}: ${line.trim()}`] : []));
+  return source.split('\n').flatMap((line, i) => (CONTROL_LETTER.test(line.replace(BY_PLATFORM, '')) ? [`${i + 1}: ${line.trim()}`] : []));
 }
 
 describe('the specs press no Control+<letter> chord (a Cocoa editing command on the Mac runner)', () => {
@@ -37,6 +37,7 @@ describe('the specs press no Control+<letter> chord (a Cocoa editing command on 
     expect(chordsIn("const SELECT_ALL = 'Control+a';")).toHaveLength(1);
     expect(chordsIn('press(`Control+${letter}`)')).toHaveLength(1);
     expect(chordsIn("const V = IS_MAC ? 'Meta+V' : 'Control+V';")).toEqual([]);
+    expect(chordsIn("const V = IS_MAC ? 'Meta+V' : 'Control+V'; press('Control+b');")).toHaveLength(1);
     expect(chordsIn("press('ControlOrMeta+a'); press('Control+ArrowLeft'); press('Control')")).toEqual([]);
   });
 

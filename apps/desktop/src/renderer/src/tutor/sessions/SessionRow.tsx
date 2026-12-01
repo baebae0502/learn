@@ -21,7 +21,7 @@ import { cancelRename, finishRename, startRename, type NextRow } from './session
 import { titleTooLong, useSessionEdit } from './sessionEdit';
 
 const words = t.tutor.sessions;
-const GLYPHS = { 'messages-square': MessagesSquare, 'message-square': MessageSquare, 'flask-conical': FlaskConical } as const;
+export const SESSION_GLYPHS = { 'messages-square': MessagesSquare, 'message-square': MessageSquare, 'flask-conical': FlaskConical } as const;
 /** The hover before a row's tooltip, as every tooltip of the app waits (ui/Tooltip.tsx). */
 const TIP_DELAY_MS = 600;
 /** The tooltip's distance from the sidebar's edge, and the room it keeps from the window's edges (ui/Tooltip.tsx's offset). */
@@ -229,7 +229,7 @@ export function SessionRow({ session, rowKey, when, indent, selected, tabStop, r
         data-icon={glyph}
         data-testid="session-row"
       >
-        <Icon icon={GLYPHS[glyph]} />
+        <Icon icon={SESSION_GLYPHS[glyph]} />
         {renaming ? <SessionNameField session={session} /> : <span className="label ellipsis">{session.title}</span>}
       </div>
       {/* Beside the row, not in it: the row's text is its name alone. */}

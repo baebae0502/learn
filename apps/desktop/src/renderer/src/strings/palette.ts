@@ -11,11 +11,10 @@ export const palette = {
   /** The listbox; its groups are named by their headers. */
   listLabel: '검색 결과',
   groups: { items: '자료', collections: '컬렉션', commands: '명령', sessions: '세션' },
-  /** A session row's secondary text (spec 9.2): the home, "외 2개" when other materials are in the session, then " · when". */
-  sessionHome: (home: string, others: number) => (others > 0 ? `${home} 외 ${others}개` : home),
-  sessionWhen: (when: string) => ` · ${when}`,
+  /** A session row's secondary text after the home's name (spec 9.2): " 외 2개 · when" when other materials are in the session, else " · when" — one piece, so the count never wraps from its number. */
+  sessionRest: (others: number, when: string) => `${others > 0 ? ` 외\u00a0${others}개` : ''} · ${when}`,
   /** After a fake agent's session's name. */
-  sessionFake: '· 가짜 에이전트',
+  sessionFake: '\u00a0· 가짜 에이전트',
   /** 와/과 by the query's last syllable, as the quick search's no-results title (josa.ts). */
   emptyTitle: (query: string) => `‘${query}’\u2060${waGwa(query)} 일치하는 자료·컬렉션·명령이 없습니다`,
   /** `example`: 초성 → word from the library's titles, or ㅅㅈ → 설정 (palette/items.ts initialsExample). */

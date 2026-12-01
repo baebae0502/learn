@@ -3,7 +3,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { expectNoSeriousA11y } from './a11y';
 import { holdReplies } from './dnd-helpers';
-import { ipcCalls, libraryTab, readerTab, runMenuCommand, seedMetadata, seedSessions, trashItems } from './helpers';
+import { ipcCalls, libraryTab, mainWindow, readerTab, runMenuCommand, seedMetadata, seedSessions, trashItems } from './helpers';
 import { TITLES, atMaterials, nb, shot, shownConversation } from './tutor-scene';
 
 const sessionRows = (page: Page) => page.getByTestId('palette-session');
@@ -24,6 +24,7 @@ async function closeAndWait(page: Page): Promise<void> {
 test('screen: ⌘K lists the sessions of a query after the commands — the name marked by the first word, a question-only match unmarked, the home and the day, 외 N개, 가짜 에이전트; ↩ and a click open the home tab on that session', async ({}, testInfo) => {
   const { app, page, ids: item } = await atMaterials(testInfo);
   try {
+    await (await mainWindow(app)).evaluate((w) => w.setContentSize(1440, 900));
     const one = async (o: Parameters<typeof seedSessions>[1]) => (await seedSessions(app, o)).conversationIds[0]!;
     const base = { sessions: 1, messagesPerSession: 2, citationsPerAnswer: 0 } as const;
     const a = await one({ ...base, itemId: item.home, agent: 'claude', questions: ['세포 신호를 세 줄로 정리해 주세요'] });
@@ -73,10 +74,23 @@ test('screen: ⌘K lists the sessions of a query after the commands — the name
     // An older day is the date alone.
     expect(await tailOf(rowOf(page, k))).toBe(`${TITLES.home} · 2026. 10. 12.`);
     await expect(page.getByTestId('palette-status')).toHaveText('자료 5개, 세션 5개');
-    await rowOf(page, c).scrollIntoViewIfNeeded();
+    // The list has grown with the window: every group, all five sessions and the search row are in view with nothing to scroll (1440 x 900).
+    const options = page.locator('.p-options');
+    const room = await options.evaluate((el) => ({ scrolls: el.scrollHeight > el.clientHeight, bottom: el.getBoundingClientRect().bottom }));
+    expect(room.scrolls).toBe(false);
+    for (const row of [...(await sessionRows(page).all()), page.getByTestId('palette-search-library')]) {
+      const box = (await row.boundingBox())!;
+      expect(box.y + box.height).toBeLessThanOrEqual(room.bottom);
+    }
+    // Three states of the one list for the eye: the first row, the several-material row, the fake agent's.
     await shot(page, 'palette-sessions-fake');
-    await rowOf(page, e).scrollIntoViewIfNeeded();
+    await page.keyboard.press('ArrowDown'); // second material: the cursor off the first row without leaving the materials
+    for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown');
+    await expect(rowOf(page, e)).toHaveAttribute('data-focused', 'true');
     await shot(page, 'palette-sessions-multi');
+    await page.keyboard.press('ArrowUp');
+    for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('ArrowUp');
     await expectNoSeriousA11y(page, 'the palette with items, sessions and the search row');
 
     // The keyboard: ↓ to the fake session of the lecture; the cursor row carries ↩ and 열기.
@@ -180,13 +194,20 @@ test('a late answer moves nothing above it: the cursor stays on its command row,
 test('narrow: a session row keeps its day whole at 1024 px; a query nothing holds still says so, with no session row', async ({}, testInfo) => {
   const { app, page, ids: item } = await atMaterials(testInfo, { width: 1024 });
   try {
+    // A home title longer than the row: it gives way, "외 2개" and the day do not.
+    const LONG = '분자생물학 6장 · 신호 전달과 세포 안의 증폭 경로를 다루는 아주 긴 제목의 장 개요와 연습 문제 모음';
+    await seedMetadata(page, item.home, {}, LONG);
     const { conversationIds: [s] } = await seedSessions(app, { itemId: item.home, sessions: 1, messagesPerSession: 2, citationsPerAnswer: 0, agent: 'claude', materials: [item.review, item.lecture], questions: ['세포막 강의와 교재가 신호 증폭을 어떻게 설명하는지 비교해 주세요'] });
     await libraryTab(page).click();
     await openWith(page, app, '세포막');
     await expect(rowOf(page, s!)).toBeVisible();
     const row = rowOf(page, s!);
     const when = row.locator('.p-count');
-    expect(nb(await when.innerText())).toMatch(new RegExp(`^ · ${TIME}$`));
+    expect(nb(await when.textContent() ?? '')).toMatch(new RegExp(`^ 외 2개 · ${TIME}$`));
+    const home = row.locator('.p-sub .ellipsis');
+    expect(await home.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true); // the home's name is what was cut
+    const modal = (await page.getByTestId('palette').boundingBox())!;
+    expect(modal.y + modal.height).toBeLessThanOrEqual(768 - 8); // the palette never runs past a 1024 x 768 window
     const box = (await row.boundingBox())!;
     const wb = (await when.boundingBox())!;
     expect(wb.x + wb.width).toBeLessThanOrEqual(box.x + box.width);
@@ -215,7 +236,7 @@ test('typing a session-only query a character at a time keeps the last answer\'s
     const s = (await seedSessions(app, { itemId: item.home, sessions: 1, messagesPerSession: 2, citationsPerAnswer: 0, agent: 'claude', questions: ['증폭 배율은 어떻게 정해집니까'] })).conversationIds[0]!;
     await libraryTab(page).click();
     await holdReplies(app, ['sessions:search'], 400);
-    await openWith(page, app, '배');
+    await openWith(page, app, '어');
     await expect(rowOf(page, s)).toBeVisible({ timeout: 10_000 }); // positive: the first answer came, and the notice was the honest one before it
     // From here on every frame is recorded: the notice, the session rows, and what the cursor is on.
     await page.evaluate(() => {
@@ -231,14 +252,14 @@ test('typing a session-only query a character at a time keeps the last answer\'s
       look();
     });
     const input = page.getByTestId('palette-input');
-    for (const next of ['배율', '배율은']) {
+    for (const next of ['어떻', '어떻게']) {
       await input.fill(next);
       expect(await sessionRows(page).count(), `the rows of the last answer are kept while ${next} waits for its own`).toBe(1);
       expect(await page.getByTestId('palette-empty').count()).toBe(0);
       await page.waitForTimeout(150); // a pause shorter than the hold: the next character arrives before this answer
     }
     // The held answer of the last query lands: the row is replaced by the answer's own, marked by the field's word.
-    await expect(rowOf(page, s).locator('mark')).toHaveText('배율은', { timeout: 10_000 });
+    await expect(rowOf(page, s).locator('mark')).toHaveText('어떻게', { timeout: 10_000 });
     const seen = await page.evaluate(() => {
       const w = (window as unknown as { __seen: { empty: boolean; fewest: number; cursor: Set<string> } }).__seen;
       return { empty: w.empty, fewest: w.fewest, cursor: [...w.cursor] };

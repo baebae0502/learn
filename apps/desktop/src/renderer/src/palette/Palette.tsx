@@ -1,10 +1,9 @@
 import { useId, useLayoutEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { Folder, ListFilter, MessageSquare, MessagesSquare, FlaskConical, Search } from 'lucide-react';
+import { Folder, ListFilter, Search } from 'lucide-react';
 import { Dialog, Modal, ModalOverlay } from 'react-aria-components';
-import { COMMANDS, commandById, commandMention, inPalette, paletteLabel, paletteListed, type CommandId, type CommandSpec, type LibraryItem } from '@learn/domain';
+import { COMMANDS, commandById, commandMention, inPalette, paletteLabel, paletteListed, type CommandId, type CommandSpec, type LibraryItem, type SessionHit } from '@learn/domain';
 import { useCommands } from '../commands/CommandProvider';
-import type { SessionHit } from '@learn/domain';
 import type { CommandTarget } from '../commands/registry';
 import { COMMAND_ICONS } from '../commands/icons';
 import { useItems } from '../data/queries';
@@ -22,6 +21,7 @@ import { Kbd } from '../ui/Kbd';
 import { currentPlatform } from '../ui/platform';
 import { setTooltipBlock } from '../ui/tooltipGate';
 import { rankCollections, type RankedCollection } from './collections';
+import { SESSION_GLYPHS } from '../tutor/sessions/SessionRow';
 import { sessionIcon } from '../tutor/sessions/sessionGroups';
 import { useNow } from '../useNow';
 import { firstWordMatch, highlight } from './highlight';
@@ -32,7 +32,6 @@ import { usePaletteRecent } from './recent';
 import { searchLibrary, showCollection } from './searchRow';
 import { sessionRowTailParts, useSessionHits } from './sessions';
 
-const SESSION_GLYPHS = { 'messages-square': MessagesSquare, 'message-square': MessageSquare, 'flask-conical': FlaskConical } as const;
 
 const NO_ITEMS: readonly LibraryItem[] = [];
 

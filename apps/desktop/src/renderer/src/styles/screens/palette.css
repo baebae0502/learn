@@ -81,7 +81,9 @@
     gap: var(--space-4);
   }
   .palette .p-list {
-    max-height: 360px; /* local: 9 rows + header */
+    /* local: grows with the window up to mockup 7's scene (3 headers + 11 rows + the list's 16 px inset): below the palette's 112 px top, the input row,
+       the footer (36) and a 24 px margin; never less than the 360 px of 9 rows + header at the smallest window. */
+    max-height: max(360px, min(496px, calc(100vh - 112px - var(--toolbar-height) - 36px - 24px)));
     display: flex;
     flex-direction: column;
     padding: var(--space-8);
@@ -141,15 +143,14 @@
   }
   /* A session row: its home's name gives way (wider than a row of an item), " · when" never does. */
   .palette .p-item .p-session-where {
-    max-width: 300px; /* local: the name keeps most of the 624 px row */
+    max-width: 340px; /* local: the name keeps most of the 624 px row */
   }
   /* The fake agent's mark after a session's name: it stays whole while the name gives way. */
   .palette .p-item .p-fake {
     flex: none;
-    margin-left: calc(-1 * var(--space-8));
+    margin-left: calc(-1 * var(--space-12)); /* the row's gap is taken back: the text's own no-break space is the one word space */
     color: var(--text-secondary);
-    font: var(--type-footnote);
-    white-space: nowrap;
+    white-space: pre;
   }
   /* The search row after the sessions with no header: a divider takes the header's place. */
   .palette .p-tail {

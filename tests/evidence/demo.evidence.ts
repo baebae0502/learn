@@ -49,8 +49,9 @@ import { consentAndChoose, nextFakeScript } from '../e2e/tutor-helpers';
 import { IS_MAC, outFile, record, startRecording, startScreencast, startX11Recording, type Recording, type StoppableRecording } from './capture';
 import { savedDisplayModes, switchDisplayForDemo, type DisplaySwitch } from './display-mac';
 import { captionBottom, parkSpot as parkAt } from './demo-geometry';
+import { pressAndDrag } from './demo-drag';
 import { pressKey } from './demo-keys';
-import { OSASCRIPT_MS, glideCursor, hideDock, neutralDesktop, renamedElectron } from './demo-mac';
+import { OSASCRIPT_MS, glideCursor, hideDock, neutralDesktop, renamedElectron, warpTo } from './demo-mac';
 import { PDF_FOOTER, READ_TITLE, writeDemoMedia } from './demo-media';
 import { RecordingLost, exitedEarly, lossOf, recordingLoss, type RecordingEnd } from './demo-loss';
 import { mergeEnv } from './env';
@@ -74,7 +75,7 @@ const LECTURE_FILES = { video: 'lecture-60s.mp4', ko: 'lecture-60s.ko.srt' } as 
 const PACE = IS_MAC || process.env['LEARN_DEMO_PACE'] === '1' ? 1 : 0.1;
 /**
  * The macOS recording's fixed length (screencapture -V): longer than any plausible demo (Linux at full pace 187 s with
- * the M5 chapters; macOS adds System Events, about 197 s, and 1.5 times that is kept), then trimmed on the server
+ * the M5 chapters, 223 s with the T1b ones; macOS adds System Events, about 197 s, and 1.5 times that is kept), then trimmed on the server
  * to the demo plus 3 s (scripts/finish-demo.sh, from chapters.json `demoSeconds` and `offset`). A demo that still
  * outran it fails at the end, after its files are written.
  */
@@ -728,7 +729,7 @@ async function demoAttempt(plan: DemoPlan, history: readonly string[]): Promise<
     started = Date.now();
 
     notes.push(
-      'the paper is the demo\'s own PDF (printed before the recording) and the lecture its 60-second video with the Korean subtitle file, both imported before the recording; the consent to the tutor and the fake agent\'s choice are given before it, and two earlier sessions of the paper (one of it alone, one of it and the lecture) are written before it through the test hook that seeds sessions; the fake agent answers throughout (Claude Code is not installed for the recording: the panel\'s band says it is a fake) and a test hook sets the fake\'s script before each question (its captions say what each answer is); the stretches of text and the region are dragged with Playwright\'s mouse (on macOS the system cursor glides to where a drag starts and stays: a drag is not a posted event), ⌃⌘2 and ⌘K are keys (the menu items on Linux), ⌥⌘5 is the menu item\'s own click on Linux; the questions are typed and the rest is clicked by the pointer; the app stays open throughout',
+      'the paper is the demo\'s own PDF (printed before the recording) and the lecture its 60-second video with the Korean subtitle file, both imported before the recording; the consent to the tutor and the fake agent\'s choice are given before it, and two earlier sessions of the paper (one of it alone, one of it and the lecture) are written before it through the test hook that seeds sessions; the fake agent answers throughout (Claude Code is not installed for the recording: the panel\'s band says it is a fake) and a test hook sets the fake\'s script before each question (its captions say what each answer is); the stretches of text and the region are dragged with Playwright\'s mouse (on macOS the system cursor is warped along each drag, not posted: a posted event would end it), ⌃⌘2 and ⌘K are keys (the menu items on Linux), ⌥⌘5 is the menu item\'s own click on Linux; the questions are typed and the rest is clicked by the pointer; the app stays open throughout',
     );
     const shownTab = () => page.locator('[data-testid="tab"][aria-selected="true"]').getAttribute('data-item-id');
     const mode = () => page.getByTestId('inspector').getAttribute('data-mode');
@@ -759,23 +760,40 @@ async function demoAttempt(plan: DemoPlan, history: readonly string[]): Promise<
       await expect(answer).toHaveAttribute('data-status', 'complete', { timeout: 30_000 });
       return answer;
     };
-    /** The pointer's drag from one point of the window to another, as a hand makes it: the button down where it starts, held on the way, up at the end. */
+    /**
+     * Moves the pointer along an eased path from (x0, y0) to (x1, y1) while Playwright's button is down: one clock. For each step the
+     * system cursor is warped to the point (no event: a native mouse-moved event carries no button and would end the drag) and Playwright's
+     * mouse is moved to the same point, both awaited before the next step (T1a's, critique m7b-mac M3). Synthetic input (Linux): the drawn
+     * cursor follows Playwright's mouse, which is the one clock.
+     */
+    const dragAlong = async (x0: number, y0: number, x1: number, y1: number) => {
+      const o = cursor === 'synthetic' ? null : await originOf('main');
+      const steps = 24;
+      let failed = false;
+      for (let i = 1; i <= steps; i++) {
+        const x = x0 + (x1 - x0) * ease(i / steps);
+        const y = y0 + (y1 - y0) * ease(i / steps);
+        const warped = o
+          ? warpTo({ x: o.x + x, y: o.y + y }).then(
+              (r) => r.warped,
+              () => false,
+            )
+          : Promise.resolve(true);
+        const [ok] = await Promise.all([warped, page.mouse.move(x, y)]);
+        if (!ok) failed = true;
+        if (!o) await pause(30);
+      }
+      if (failed) notes.push('a held drag: the system cursor could not be warped at some step, the drawn cursor only');
+      mouseAt.set(page, { x: x1, y: y1 });
+    };
+    /** A drag from one point of the window to another: the pointer glides to the start, the button goes down there, is held along the path and let go (pressAndDrag). */
     const dragBetween = async (from: { x: number; y: number }, to: { x: number; y: number }) => {
       await glide(page, 'main', from.x, from.y);
       await pause(350);
-      await page.mouse.move(from.x, from.y);
-      await page.mouse.down();
-      if (cursor === 'synthetic') await glide(page, 'main', to.x, to.y);
-      else {
-        for (let i = 1; i <= 20; i++) {
-          const t = ease(i / 20);
-          await page.mouse.move(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t);
-          await pause(21);
-        }
-        mouseAt.set(page, to);
-      }
-      await pause(250);
-      await page.mouse.up();
+      await pressAndDrag(page.mouse, from, async () => {
+        await dragAlong(from.x, from.y, to.x, to.y);
+        await pause(250);
+      });
       await releasePointer(page, 'main');
     };
     /**

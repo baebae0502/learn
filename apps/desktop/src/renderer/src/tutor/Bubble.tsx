@@ -1,6 +1,6 @@
 import { memo, useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { Check, Copy } from 'lucide-react';
-import { pageReadsOf, readsPage, sourceCiteKey, storedCiteKey, type AgentId, type Cite, type ErrorCode, type ItemType, type MaterialKey, type MessageView, type Quad } from '@learn/domain';
+import { pageReadsOf, readsPage, sourceCiteKey, storedCiteKey, type AgentId, type Cite, type ErrorCode, type ItemType, type MaterialKey, type MessageView, type Quad, type SessionMaterial } from '@learn/domain';
 import { t } from '../strings';
 import { IconButton } from '../ui/Button';
 import { cx } from '../ui/cx';
@@ -12,8 +12,8 @@ import { AnswerText } from './AnswerText';
 import { answerCopyText, citeOutside } from './answerCopy';
 import { BubblePassages } from './BubblePassages';
 import { CitationChip, type CiteState } from './CitationChip';
-import { pageSourceState as sourceState, timeSourceState } from './citeState';
-import { answerCheck, unverifiedForm } from './failureCopy';
+import { pageSourceState as sourceState, timeSourceState, type SourceTarget } from './citeState';
+import { answerCheck, unverifiedForm, unverifiedOf, unverifiedTip } from './failureCopy';
 import { SentScope } from './SentScope';
 import { ToolChipRow } from './ToolChipRow';
 import { TurnFailure } from './TurnFailure';
@@ -29,17 +29,22 @@ const { answer: words } = t.tutor;
  * sending the reader into `revisionId`) the current one, the jump to a time (the cue's start; the playback state stays, the transcript
  * follows — K28, no ring), and which chip is ringed as current.
  */
-export interface CiteTarget {
+export interface CiteTarget extends Omit<SourceTarget, 'go'> {
   kind: ItemType;
   revisionId: string | null;
+  /** The session has had two or more materials: chips carry their material's letter (spec 6.9). */
+  multi: boolean;
+  /** Each recording's length by its material, for its clocks (this tab's own from its reader). */
+  lengths: ReadonlyMap<MaterialKey, number>;
   pageCount: number;
   durationMs: number;
   /** This tab's material's key in the session (null while the thread is not read): a cite is "outside" only for this material. */
   key: MaterialKey | null;
   /** The session's materials by key, for the copied answer's legend. */
   titles: ReadonlyMap<MaterialKey, string>;
-  go(pageIndex: number, key: string, revisionId: string | null): void;
-  goTime(startMs: number, revisionId: string | null): void;
+  /** The session's materials in key order: the sent list names each ("A 제목") and a read's key. */
+  materials: readonly SessionMaterial[];
+  go(pageIndex: number, key: string, revisionId: string | null, paragraph?: { from: number; to: number; head: string } | null): void;
   /** A region picture's press (spec 3.11): the page, and the region's rectangle outlined there for a moment. */
   goRegion(pageIndex: number, key: string, revisionId: string | null, quad: Quad | null): void;
   current: string | null;
@@ -70,17 +75,17 @@ export const UserBubble = memo(function UserBubble({ message, answer, itemTitle,
         {message.passages.length > 0 && <BubblePassages message={message} target={target} />}
         {text !== '' && <p data-testid="tutor-question-text">{text}</p>}
       </div>
-      <SentScope question={message} answer={answer} itemTitle={itemTitle} agent={agent} kind={target.kind} durationMs={target.durationMs} />
+      <SentScope question={message} answer={answer} itemTitle={itemTitle} agent={agent} kind={target.kind} durationMs={target.durationMs} lengths={target.lengths} materials={target.materials} />
     </div>
   );
 });
 
 /** Copies the answer with its cites as "(42쪽)", "(18:20)" and "(출처 없음)" (spec 8.3); the tooltip says 복사했습니다 for 1.5 s. */
-function CopyAnswer({ message, durationMs, titles }: { message: MessageView; durationMs: number; titles: ReadonlyMap<MaterialKey, string> }) {
+function CopyAnswer({ message, durationMs, titles, lengths }: { message: MessageView; durationMs: number; titles: ReadonlyMap<MaterialKey, string>; lengths: ReadonlyMap<MaterialKey, number> }) {
   const { copied, copy } = useCopyFeedback('tutor');
   return (
     <>
-      <IconButton icon={copied ? Check : Copy} size="small" label={copied ? words.copied : words.copy} tooltipOpen={copied} onPress={() => copy(answerCopyText(message, durationMs, titles))} testId="tutor-copy" />
+      <IconButton icon={copied ? Check : Copy} size="small" label={copied ? words.copied : words.copy} tooltipOpen={copied} onPress={() => copy(answerCopyText(message, durationMs, titles, lengths))} testId="tutor-copy" />
       <span className="visually-hidden" role="status">
         {copied ? words.copied : ''}
       </span>
@@ -135,21 +140,31 @@ export const TutorBubble = memo(function TutorBubble({ message, live, mixed, tar
   const cite = useCallback(
     (c: Cite, ordinal: number) => {
       const key = `${message.id}:${ordinal}`;
+      const own = c.key === (target.key ?? 'A');
+      const material = target.multi ? { title: target.titles.get(c.key) ?? '' } : null;
+      const lengthOf = target.lengths.get(c.key) ?? 0;
+      // An unverified cite is told by main's reason when it has told, else by what this tab's reader can say of its own material.
+      const none = (): CiteState => {
+        const u = unverifiedOf(message.unverified, c);
+        const outside = citeOutside(c, target);
+        return u === undefined ? { kind: 'none', outside } : { kind: 'none', outside, tip: unverifiedTip(u, { ...(target.material?.(c.key) ? { state: target.material(c.key)!.state } : {}), durationMs: lengthOf }) };
+      };
       if (c.kind === 'time') {
         // While the answer comes no cue is known to have been returned (K29): "확인 중" until it ends, then the stored sources decide.
         const source = streaming ? undefined : sources.find((s) => sourceCiteKey(s) === storedCiteKey(c));
-        const state: CiteState = streaming ? { kind: 'checking' } : source ? timeSourceState(source, target) : { kind: 'none', outside: citeOutside(c, target) };
-        return <CitationChip cite={c} state={state} durationMs={target.durationMs} />;
+        const state: CiteState = streaming ? { kind: 'checking' } : source ? timeSourceState(source, target) : none();
+        return <CitationChip cite={c} state={state} durationMs={lengthOf} material={material} />;
       }
       const p = c.pageIndex;
       const current = target.current === key;
-      if (target.kind !== 'pdf' && citeOutside(c, target)) return <CitationChip cite={c} state={streaming ? { kind: 'checking' } : { kind: 'none', outside: true }} current={current} />;
-      // A paragraph is verified by a read that carried its marks, which the tool chips do not say: it stays "checking" until the answer ends.
-      if (streaming) return <CitationChip cite={c} state={c.para === null && readsPage(reads, c.key, p) ? { kind: 'go', onPress: () => target.go(p, key, target.revisionId) } : { kind: 'checking' }} current={current} />;
+      if (own && target.kind !== 'pdf' && citeOutside(c, target)) return <CitationChip cite={c} state={streaming ? { kind: 'checking' } : none()} current={current} material={material} />;
+      // A paragraph is verified by a read that carried its marks, which the tool chips do not say: it stays "checking" until the answer ends;
+      // so does a page of another material (its stored source decides).
+      if (streaming) return <CitationChip cite={c} state={own && c.para === null && readsPage(reads, c.key, p) ? { kind: 'go', onPress: () => target.go(p, key, target.revisionId) } : { kind: 'checking' }} current={current} material={material} />;
       const source = sources.find((s) => sourceCiteKey(s) === storedCiteKey(c));
-      return <CitationChip cite={c} state={source ? sourceState(source, target, key) : { kind: 'none', outside: citeOutside(c, target) }} current={current} />;
+      return <CitationChip cite={c} state={source ? sourceState(source, target, key) : none()} current={current} material={material} />;
     },
-    [message.id, streaming, reads, sources, target],
+    [message.id, message.unverified, streaming, reads, sources, target],
   );
   const end = endLine(message);
   const by = mixed && message.agent !== null ? t.tutor.agentName(message.agent) : null;
@@ -160,7 +175,7 @@ export const TutorBubble = memo(function TutorBubble({ message, live, mixed, tar
   const failure = failed ? (refused ?? (message.stopReason === 'interrupted' ? 'INTERRUPTED' : (message.errorCode ?? 'INTERNAL'))) : null;
   return (
     <div className={cx('tutor-msg tutor', streaming && 'is-streaming')} data-testid="tutor-answer" data-status={streaming ? 'streaming' : message.status}>
-      <ToolChipRow tools={live?.tools ?? message.tools} running={live?.running ?? null} durationMs={timed ? target.durationMs : null} />
+      <ToolChipRow tools={live?.tools ?? message.tools} running={live?.running ?? null} durationMs={timed ? target.durationMs : null} lengths={target.lengths} multi={target.multi} />
       {text !== '' && (
         <div className="body" data-testid="tutor-answer-text">
           <AnswerText text={text} streaming={streaming} cite={cite} end={failed ? <span className="tutor-cut" aria-hidden="true">{words.cutMark}</span> : undefined} />
@@ -172,7 +187,7 @@ export const TutorBubble = memo(function TutorBubble({ message, live, mixed, tar
         !streaming &&
         (text !== '' || end !== null || by !== null) && (
           <div className="tutor-foot-row">
-            {text !== '' && <CopyAnswer message={message} durationMs={target.durationMs} titles={target.titles} />}
+            {text !== '' && <CopyAnswer message={message} durationMs={target.durationMs} titles={target.titles} lengths={target.lengths} />}
             {end !== null && (
               <span className="t-footnote c-secondary tutor-ended" data-testid="tutor-ended">
                 {end}
@@ -183,7 +198,7 @@ export const TutorBubble = memo(function TutorBubble({ message, live, mixed, tar
         )
       )}
       {unverified !== 'none' && check !== null && (
-        <UnverifiedNotice count={check.unverified.length} form={unverified} durationMs={timed ? target.durationMs : null} onReground={() => void regroundAnswer(scope, message.id)} />
+        <UnverifiedNotice check={check} form={unverified} onReground={() => void regroundAnswer(scope, message.id)} />
       )}
     </div>
   );

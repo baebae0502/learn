@@ -28,3 +28,38 @@ describe('a time source\'s chip', () => {
     expect(pageSourceState(source({ pageIndex: 41, anchorId: null }), t, 'k')).toEqual({ kind: 'lost' });
   });
 });
+
+describe('a chip of another material of the session (spec 6.9 L26)', () => {
+  const other = (over: Partial<{ itemId: string | null; revisionId: string | null; state: 'active' | 'removed' | 'trashed' | 'purged' }> = {}) => ({ itemId: 'itemB' as string | null, revisionId: 'r1' as string | null, state: 'active' as const, ...over });
+  const targetOf = (m = other()) => ({ ...target(), key: 'A' as const, material: () => m, goMaterial: vi.fn() });
+  it('opens that material\'s tab at its page and paragraph, with no query', () => {
+    const t = targetOf();
+    const paragraph = { from: 4, to: 40, head: 'abc' };
+    const state = pageSourceState(source({ key: 'B', pageIndex: 1, para: 0, paragraph }), t, 'k');
+    expect(state.kind).toBe('go');
+    if (state.kind === 'go') state.onPress();
+    expect(t.goMaterial).toHaveBeenCalledWith('B', { kind: 'page', pageIndex: 1, query: '', paragraph });
+    expect(t.go).not.toHaveBeenCalled();
+  });
+  it('opens a recording\'s tab at the sentence', () => {
+    const t = targetOf();
+    const state = timeSourceState(source({ key: 'C', startMs: 12_000 }), t);
+    if (state.kind === 'go') state.onPress();
+    expect(t.goMaterial).toHaveBeenCalledWith('C', { kind: 'time', startMs: 12_000, query: '', track: null, from: { revisionId: 'r1' } });
+  });
+  it('is not pressable when that material left, was deleted, or the source is of another revision than it was added at', () => {
+    for (const m of [other({ state: 'trashed' }), other({ state: 'removed' }), other({ itemId: null, state: 'purged' }), other({ revisionId: 'r0' })]) {
+      const t = targetOf(m);
+      expect(pageSourceState(source({ key: 'B', pageIndex: 1 }), t, 'k'), JSON.stringify(m)).toEqual({ kind: 'lost' });
+    }
+    expect(pageSourceState(source({ key: 'B', pageIndex: 1, anchorId: null }), targetOf(), 'k')).toEqual({ kind: 'lost' });
+  });
+  it('the tab\'s own material goes here with its paragraph', () => {
+    const t = targetOf();
+    const paragraph = { from: 1, to: 9, head: 'h' };
+    const state = pageSourceState(source({ key: 'A', pageIndex: 3, para: 1, paragraph }), t, 'k');
+    if (state.kind === 'go') state.onPress();
+    expect(t.go).toHaveBeenCalledWith(3, 'k', 'r1', paragraph);
+    expect(t.goMaterial).not.toHaveBeenCalled();
+  });
+});

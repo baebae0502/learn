@@ -1,12 +1,14 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Captions, MessageCircleQuestion, TextQuote, X } from 'lucide-react';
 import { Button as AriaButton } from 'react-aria-components';
+import type { MaterialKey } from '@learn/domain';
 import { t } from '../strings';
 import { cx } from '../ui/cx';
 import { Icon } from '../ui/Icon';
 import { Tooltip } from '../ui/Tooltip';
 import { basketStore, type BasketKey, type BasketPassage } from './basketStore';
 import { chipLabel, chipTipParts } from './passageText';
+import { MaterialBadge } from './MaterialBadge';
 import { PassageQuestion } from './PassageQuestion';
 
 const words = t.tutor.passage;
@@ -44,10 +46,12 @@ function useScrollState(chips: React.RefObject<HTMLDivElement | null>, deps: unk
 }
 
 /** One chip of the row (spec 3.7): number mark (when there are several), kind mark, question mark, label, × — the body is a button that opens the question panel. */
-function PassageChip({ passage, n, numbered, durationMs, held, noPanel, open, onToggle, onRemove, bodyRef }: {
+function PassageChip({ passage, n, numbered, badge, durationMs, held, noPanel, open, onToggle, onRemove, bodyRef }: {
   passage: BasketPassage;
   n: number;
   numbered: boolean;
+  /** The letter of the passage's material, in a session that has had several. */
+  badge: MaterialKey | null;
   durationMs: number;
   held: boolean;
   noPanel: boolean;
@@ -104,6 +108,7 @@ function PassageChip({ passage, n, numbered, durationMs, held, noPanel, open, on
             <Icon icon={passage.kind === 'cues' ? Captions : TextQuote} size="sm" />
           )}
           {passage.question !== null && <Icon icon={MessageCircleQuestion} size="xs" className="q-ic" />}
+          {badge !== null && <MaterialBadge k={badge} />}
           <span className="lbl">{label}</span>
         </AriaButton>
       </Tooltip>
@@ -128,7 +133,7 @@ function PassageChip({ passage, n, numbered, durationMs, held, noPanel, open, on
  * body opens that passage's question panel above it; × takes the passage off. `held`: the question waits for another answer or is on its
  * way (or an answer comes) — the chips are part of it, read only, and no panel opens (spec 8.4).
  */
-export function PassageChips({ basketKey, passages, durationMs, held, receiving, onRemoved }: { basketKey: BasketKey; passages: readonly BasketPassage[]; durationMs: number; held: boolean; receiving: boolean; onRemoved(): void }) {
+export function PassageChips({ basketKey, passages, durationMs, materials, held, receiving, onRemoved }: { basketKey: BasketKey; passages: readonly BasketPassage[]; durationMs: number; materials?: { multi: boolean; keyOf(itemId: string): MaterialKey | null; lengthOf(itemId: string): number }; held: boolean; receiving: boolean; onRemoved(): void }) {
   const chips = useRef<HTMLDivElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const bodies = useRef(new Map<string, HTMLElement>());
@@ -194,7 +199,8 @@ export function PassageChips({ basketKey, passages, durationMs, held, receiving,
             passage={p}
             n={i + 1}
             numbered={numbered}
-            durationMs={durationMs}
+            badge={materials?.multi ? materials.keyOf(p.itemId) : null}
+            durationMs={materials?.multi ? materials.lengthOf(p.itemId) : durationMs}
             held={held}
             noPanel={held || receiving}
             open={p.id === openId}
@@ -215,7 +221,7 @@ export function PassageChips({ basketKey, passages, durationMs, held, receiving,
           key={open.id}
           n={numbered ? passages.indexOf(open) + 1 : null}
           passage={open}
-          durationMs={durationMs}
+          durationMs={materials?.multi ? materials.lengthOf(open.itemId) : durationMs}
           style={{ bottom: place.bottom, left: place.left, width: place.width }}
           saveRef={saveRef}
           onSave={(question) => basketStore.getState().setQuestion(basketKey, open.id, question)}

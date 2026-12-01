@@ -133,4 +133,30 @@
     pointer-events: none;
     box-shadow: 0 0 0 1.5px var(--accent); /* local: spec 4.5 — the 1.5 px region ring */
   }
+
+  /* The paragraph a pressed chip marks (spec 7.7, mockup .cite-para): a wash over each line of its range and a 2 px bar left of each block of
+     lines, for three seconds and then a 300 ms fade (PARAGRAPH_FADE_MS); the layer takes no pointer, so the text under it stays selectable. */
+  .pdfViewer .cite-para-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 1;
+    transition: opacity 300ms var(--ease-standard); /* local: PARAGRAPH_FADE_MS in paragraphMark.ts; an opacity change, kept under reduced motion */
+  }
+  .pdfViewer .cite-para-layer.is-fading {
+    opacity: 0;
+  }
+  .pdfViewer .cite-para-layer > * {
+    position: absolute;
+  }
+  .pdfViewer .cite-para {
+    border-radius: 2px; /* local: the mockup's .attached */
+    background: var(--accent-soft);
+  }
+  .pdfViewer .cite-para-bar {
+    width: 2px; /* local: spec 7.7 — the 2 px bar */
+    margin-left: -8px; /* local: the bar stands in the margin, as the attach bar does */
+    border-radius: 1px;
+    background: var(--accent);
+  }
 }

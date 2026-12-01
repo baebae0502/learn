@@ -687,6 +687,15 @@
     background-color: var(--warning-soft);
     color: var(--warning-text);
   }
+  /* The material's letter inside a chip (spec 6.9 L25): 4 before the label, on the label's line. */
+  .cite .material-badge {
+    margin-right: var(--space-4);
+    vertical-align: -3px; /* local: the 14 px mark centred on the 18 px chip's label */
+  }
+  .tool .material-badge,
+  .passage-chip .material-badge {
+    margin-right: var(--space-4);
+  }
   /* The word before a chip and what follows it stay on its line. */
   .cite-tail {
     white-space: nowrap;

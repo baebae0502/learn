@@ -11,6 +11,8 @@ import { watchDevicePixelRatio } from './displayChange';
 import { CITE_FLASH_MS, INITIAL_PDF, useReader, type PdfPlace, type PdfViewHandle, type ZoomValue } from './readerStore';
 import { drawAttached, type MarkViewport } from './attachedMark';
 import { drawRegionRing, drawRegions } from './regionMark';
+import { drawParagraph, mapParagraph } from './paragraphMark';
+import { layerModel, pageTextOf, rangeOf, type PageView } from './selectionAnchor';
 import { dropOutline } from './outlineCache';
 import { goBack, goForward, recordJump } from './history';
 import { linkHistory } from './historyAdapter';
@@ -361,7 +363,54 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
           ringed.off();
           ringed = null;
         };
+        /** The paragraph a pressed chip marks for a moment, and what takes its mark off. */
+        let paragraphMark: (() => void) | null = null;
+        const unpara = () => {
+          paragraphMark?.();
+          paragraphMark = null;
+        };
+        let markTurn = 0;
+        /**
+         * Spec 7.7 L35: the stored paragraph on this page's text layer — the page's items as the worker read them (normalized) against the
+         * ones the layer was made from; false where they do not match (the caller outlines the page instead).
+         */
+        const markParagraph = async (pageIndex: number, paragraph: { from: number; to: number; head: string }): Promise<boolean> => {
+          unpara();
+          const turn = ++markTurn;
+          const stale = () => cancelled || turn !== markTurn;
+          try {
+            const [loaded, page] = await Promise.all([pageTextOf(doc, pageIndex), doc.getPage(pageIndex + 1)]);
+            const content = await page.getTextContent({ includeMarkedContent: true });
+            if (stale()) return false;
+            const normalized = content.items.flatMap((i) => ('str' in i ? [{ str: i.str, hasEOL: i.hasEOL === true }] : []));
+            const range = mapParagraph({ normalized, layer: loaded.runs, from: paragraph.from, to: paragraph.to, head: paragraph.head });
+            if (range === null) return false;
+            // The page is drawn and its text layer laid out: a jump to a page far away takes a few frames.
+            const deadline = performance.now() + 5000;
+            for (;;) {
+              const view = viewer.getPageView(pageIndex) as PageView | undefined;
+              const layer = view?.textLayer?.div;
+              if (view && layer && view.renderingState === 3 && layer.querySelector('.endOfContent')) break;
+              if (performance.now() > deadline || stale()) return false;
+              await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+            }
+            await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+            if (stale()) return false;
+            const view = viewer.getPageView(pageIndex) as PageView;
+            const model = layerModel(view, loaded);
+            // The paragraph's first line a third of the way down the stage.
+            const first = rangeOf(model, range.start, range.start + 1).getBoundingClientRect();
+            const stage = container.getBoundingClientRect();
+            container.scrollTop += first.top - (stage.top + stage.height / 3);
+            if (stale()) return false;
+            paragraphMark = drawParagraph(view, model, range);
+            return true;
+          } catch {
+            return false;
+          }
+        };
         const handle: PdfViewHandle = {
+          markParagraph,
           place,
           goToPage: (n) => place({ pageNumber: n }),
           jumpToPage: (n) => {
@@ -375,6 +424,7 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
           },
           flashPage: (pageIndex) => {
             unflash();
+            unpara();
             const div = viewer.getPageView(pageIndex)?.div;
             if (!div) return;
             div.classList.add('cite-page');

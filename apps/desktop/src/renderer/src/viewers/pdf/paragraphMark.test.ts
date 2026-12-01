@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildPageText, cleanPageTextMap } from '@learn/domain';
-import { mapParagraph, type ItemRun } from './paragraphMark';
+import { blocksOf, mapParagraph, type Box, type ItemRun } from './paragraphMark';
 
 const run = (str: string, hasEOL = false): ItemRun => ({ str, hasEOL });
 /** The stored form a paragraph is kept in: the cleaned page text of the normalized items. */
@@ -72,5 +72,24 @@ describe('moving a stored paragraph onto the text layer (spec 7.7 L35)', () => {
   it('an empty paragraph range is no range', () => {
     const from = text.indexOf('A second');
     expect(mapParagraph({ normalized: items, layer: items, from, to: from, head: headOf(text, from) })).toBeNull();
+  });
+});
+
+describe('the blocks a paragraph\'s lines form (spec 7.7 "덩이마다")', () => {
+  const box = (left: number, top: number, right: number, h = 12): Box => ({ left, top, right, bottom: top + h });
+  it('the lines of one column are one block, the spans of one line one box', () => {
+    const blocks = blocksOf([box(10, 10, 60), box(62, 10, 120), box(10, 24, 120), box(10, 38, 80)]);
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]).toEqual([box(10, 10, 120), box(10, 24, 120), box(10, 38, 80)]);
+  });
+  it('a paragraph that runs on into the next column is two blocks, each with its own bar', () => {
+    const blocks = blocksOf([box(10, 300, 100), box(10, 314, 100), box(140, 20, 230), box(140, 34, 200)]);
+    expect(blocks.map((b) => b.length)).toEqual([2, 2]);
+    // Positive control: the same lines in one column stay one block.
+    expect(blocksOf([box(10, 300, 100), box(10, 314, 100), box(10, 328, 230), box(10, 342, 200)])).toHaveLength(1);
+  });
+  it('a gap of more than a line (a figure) opens another block, and a box with no size is dropped', () => {
+    expect(blocksOf([box(10, 10, 100), box(10, 60, 100)])).toHaveLength(2);
+    expect(blocksOf([box(10, 10, 10)])).toEqual([]);
   });
 });

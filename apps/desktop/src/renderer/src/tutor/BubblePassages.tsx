@@ -22,8 +22,7 @@ const sourceOf = (p: PassageView): SourceChip => ({
 });
 
 /** A stored screen's chip: it seeks to its time where its revision is the one open here, else it says that revision is gone. */
-const frameState = (s: SourceChip, target: CiteTarget): CiteState =>
-  s.anchorId !== null && s.atMs !== null && s.revisionId === target.revisionId ? { kind: 'go', onPress: () => target.goTime(s.atMs!, s.revisionId) } : { kind: 'lost' };
+const frameState = (s: SourceChip, target: CiteTarget): CiteState => (s.atMs === null ? { kind: 'lost' } : timeSourceState({ ...s, startMs: s.atMs }, target));
 
 /** A region's box inside 160 × 120: the picture's own shape (the stored size, swapped by nothing — it is the drawn picture's), so the rounding lands on the picture and no bars show. */
 export function regionBox(image: { width: number; height: number } | null): { width: number; height: number } {
@@ -48,6 +47,7 @@ function PassagePicture({ messageId, p, name, onPress }: { messageId: string; p:
 /** One passage of a user's turn: its number, its words or its picture, the chip that goes to its place, and its own question. */
 function BubblePassage({ messageId, p, numbered, target }: { messageId: string; p: PassageView; numbered: boolean; target: CiteTarget }) {
   const source = sourceOf(p);
+  const material = target.multi ? { title: target.titles.get(p.key) ?? '' } : null;
   const n = p.ordinal + 1;
   const ringKey = `${messageId}:passage${n}`;
   const text = p.kind === 'text';
@@ -57,10 +57,12 @@ function BubblePassage({ messageId, p, numbered, target }: { messageId: string; 
     p.kind === 'region' && pageState.kind === 'go' && p.pageIndex !== null
       ? { ...pageState, onPress: () => target.goRegion(p.pageIndex!, p.key, p.revisionId, (p.quad as Quad | null | undefined) ?? null) }
       : pageState;
+  // A clock is written by its own material's length: another material's recording is not cut to this tab's.
+  const length = target.multi ? (target.lengths.get(p.key) ?? 0) : target.durationMs;
   const atMs = p.kind === 'cues' ? (p.startMs ?? p.atMs ?? 0) : (p.atMs ?? 0);
-  const clock = formatClock(atMs, target.durationMs);
+  const clock = formatClock(atMs, length);
   return (
-    <div className="bubble-passage" role="group" aria-label={chipLabel(p, target.durationMs)} data-testid="bubble-passage" data-kind={p.kind} data-n={n}>
+    <div className="bubble-passage" role="group" aria-label={chipLabel(p, length)} data-testid="bubble-passage" data-kind={p.kind} data-n={n}>
       {numbered && (
         <span className="bp-marks">
           <span className="passage-num" aria-hidden="true" data-testid="bubble-passage-num">
@@ -83,9 +85,9 @@ function BubblePassage({ messageId, p, numbered, target }: { messageId: string; 
           />
         )}
         {p.kind === 'text' || p.kind === 'region' ? (
-          p.pageIndex !== null && <CitationChip cite={{ key: p.key, kind: 'page', pageIndex: p.pageIndex, para: null }} state={state} current={target.current === ringKey} placement="top" />
+          p.pageIndex !== null && <CitationChip cite={{ key: p.key, kind: 'page', pageIndex: p.pageIndex, para: null }} state={state} current={target.current === ringKey} placement="top" material={material} />
         ) : (
-          <CitationChip cite={{ key: p.key, kind: 'time', atMs }} {...(p.kind === 'cues' ? { range: passageWhere(p, target.durationMs) } : {})} state={state} durationMs={target.durationMs} testId={p.kind === 'frame' ? 'bubble-frame-time' : 'cite-chip'} placement="top" />
+          <CitationChip cite={{ key: p.key, kind: 'time', atMs }} {...(p.kind === 'cues' ? { range: passageWhere(p, length) } : {})} state={state} durationMs={length} testId={p.kind === 'frame' ? 'bubble-frame-time' : 'cite-chip'} placement="top" material={material} />
         )}
         {p.question !== null && (
           <p className="bp-q" data-testid="bubble-passage-question">

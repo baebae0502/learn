@@ -39,6 +39,11 @@ export interface PdfViewHandle {
   jumpToPage(pageNumber: number): void;
   /** The page a pressed citation points to (0-based), outlined for CITE_FLASH_MS (.cite-page): the page only, never a passage (spec 7). */
   flashPage(pageIndex: number): void;
+  /**
+   * A pressed paragraph chip (spec 7.7): the page's stored paragraph marked on its text layer for 3 s and the page scrolled so its first line is
+   * a third down the stage. Resolves false, drawing nothing, where the stored range does not map onto the layer (the caller outlines the page).
+   */
+  markParagraph(pageIndex: number, paragraph: { from: number; to: number; head: string }): Promise<boolean>;
   /** A pressed region picture (spec 3.11): its rectangle on its page outlined for CITE_FLASH_MS (.cite-region), the page going nowhere else. */
   flashRegion(pageIndex: number, quad: Quad): void;
   historyBack(): void;

@@ -4,7 +4,7 @@ import type { MaterialKey, ToolChip, ToolOutcome } from '@learn/domain';
  * One chip over an answer that the tool chip row draws today (spec 8.3): what Learn's tools did in this turn. `from` and `to` are 0-based
  * page indexes. A read's `key` is the material it was of (null where the record has none).
  */
-export type ChipView =
+export type ReadChipView =
   | { kind: 'selection' | 'position' | 'outline' | 'refused' | 'unread' | 'noTranscript' | 'transcriptUnread' }
   | { kind: 'read' | 'reading'; from: number; to: number; key: MaterialKey | null }
   // A time material's reads (K36): the milliseconds a read_transcript returned, 0-based like the cues'.
@@ -20,8 +20,8 @@ export type SearchChipView =
   | { kind: 'searching' | 'searchNone'; query: string }
   | { kind: 'searchLimit' };
 
-/** Every chip a turn can have; `ChipView` is the part the tool chip row draws until it takes the search chips. */
-export type AnyChipView = ChipView | SearchChipView;
+/** Every chip a turn can have. */
+export type ChipView = ReadChipView | SearchChipView;
 
 /** The outcomes that returned what was asked: pages read (a duplicate too — spec 5.2), the context, the outline. */
 const DONE: ReadonlySet<ToolOutcome> = new Set<ToolOutcome>(['ok', 'limited', 'duplicate']);
@@ -45,8 +45,8 @@ function runs(spans: ReadonlyArray<readonly [number, number]>, gap = 1): Array<[
  * the budget's neutral chip, and an out-of-scope one is the refusal. `running` (a call not yet recorded) adds "N쪽 읽는 중" or "찾는 중";
  * a context or outline call is too quick to show.
  */
-export function mergeChips(chips: readonly ToolChip[], running: ToolChip | null = null): AnyChipView[] {
-  const order: Array<AnyChipView | { group: 'reads' | 'heard'; key: MaterialKey | null }> = [];
+export function mergeChips(chips: readonly ToolChip[], running: ToolChip | null = null): ChipView[] {
+  const order: Array<ChipView | { group: 'reads' | 'heard'; key: MaterialKey | null }> = [];
   const seen = new Set<string>();
   const once = (id: string, view: (typeof order)[number]) => {
     if (seen.has(id)) return;
@@ -81,7 +81,7 @@ export function mergeChips(chips: readonly ToolChip[], running: ToolChip | null 
       else once('context', { kind: c.withSelection ? 'selection' : 'position' });
     }
   }
-  const views = order.flatMap((v): AnyChipView[] => {
+  const views = order.flatMap((v): ChipView[] => {
     if (!('group' in v)) return [v];
     // Time ranges that touch (the one's end is the other's start) are one read: the cues of both were read in one stretch.
     return v.group === 'reads'
@@ -92,13 +92,4 @@ export function mergeChips(chips: readonly ToolChip[], running: ToolChip | null 
   if (running?.tool === 'read_transcript' && running.msFrom !== null) views.push({ kind: 'transcriptReading', fromMs: running.msFrom, key: running.key });
   if (running?.tool === 'read_pdf_pages' && running.pageFrom !== null) views.push({ kind: 'reading', from: running.pageFrom, to: running.pageTo ?? running.pageFrom, key: running.key });
   return views;
-}
-
-/**
- * `mergeChips` as the tool chip row reads it until the row draws search chips: a search stays out of it, running or done, and its refusal
- * is no reading refused. The row moves to `mergeChips` with the search chips; this goes then.
- */
-export function mergeToolChips(chips: readonly ToolChip[], running: ToolChip | null = null): ChipView[] {
-  const reads = (c: ToolChip): boolean => c.tool !== 'search_materials';
-  return mergeChips(chips.filter(reads), running !== null && reads(running) ? running : null) as ChipView[];
 }

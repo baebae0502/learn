@@ -182,6 +182,12 @@ export function PdfReader({ item }: { item: LibraryItem }) {
    */
   const showMatch = (j: PageJump) => {
     scope.reader.getState().setPendingJump(null);
+    // A tutor chip of another material (no query): no find bar; the paragraph is marked, else the page is outlined as a chip here does.
+    if (j.query === '') {
+      if (j.paragraph) void handle?.markParagraph(j.pageIndex, j.paragraph).then((drawn) => (drawn ? undefined : handle.flashPage(j.pageIndex)));
+      else handle?.flashPage(j.pageIndex);
+      return;
+    }
     scope.find.getState().openBar(j.query);
     const bus = handle?.eventBus();
     if (bus) dispatchFind(bus, j.query, '');

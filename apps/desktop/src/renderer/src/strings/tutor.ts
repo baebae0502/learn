@@ -122,6 +122,11 @@ export const tutor = {
   cite: {
     page: (n: number) => `${n}쪽`,
     go: (n: number) => `${n}쪽으로 이동`,
+    /** A paragraph chip (spec 7.7, 14): the page and its paragraph are one unit, so no line breaks between them. */
+    para: (n: number, para: number) => `${n}쪽\u00a0¶${para}`,
+    paraGo: (n: number, para: number) => `${n}쪽\u00a0문단\u00a0${para}${euroRo(para)} 이동`,
+    /** In a session of several materials the tooltip names the material: "B · <제목> · 42쪽 문단 3으로 이동". */
+    inMaterial: (key: string, title: string, go: string) => `${key} · ${title} · ${go}`,
     checking: '확인 중',
     checkingTip: '인용을 확인하는 중입니다',
     none: '출처 없음',
@@ -191,6 +196,12 @@ export const tutor = {
     sent: '보낸 것',
     open: '읽게 열어 둔 것',
     read: '읽은 쪽',
+    /** The list's 찾은 것 (spec 14): a search's query and how many places it found. */
+    found: '찾은 것',
+    foundValue: (query: string, places: number) => `‘${query}’ · ${places}곳`,
+    /** Several materials: each is "A 제목" and what was read of it "B · 41–42쪽" (key and title are one unit). */
+    material: (key: string, title: string) => `${key}\u00a0${title}`,
+    keyed: (key: string, what: string) => `${key} · ${what}`,
     agent: '에이전트',
     question: '질문',
     replayed: (n: number) => `앞선 대화 ${n}개`,

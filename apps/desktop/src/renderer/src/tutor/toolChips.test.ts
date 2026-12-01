@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ToolChip } from '@learn/domain';
-import { mergeChips as mergeToolChips, mergeToolChips as rowChips } from './toolChips';
+import { mergeChips as mergeToolChips } from './toolChips';
 
 const c = (tool: ToolChip['tool'], outcome: ToolChip['outcome'], from: number | null = null, to: number | null = from, withSelection = false): ToolChip => ({ tool, outcome, pageFrom: from, pageTo: to, msFrom: null, msTo: null, withSelection, errorCode: null, key: null, query: null, places: null });
 const tr = (outcome: ToolChip['outcome'], msFrom: number | null, msTo: number | null = msFrom, errorCode: string | null = outcome === 'failed' ? 'NO_TRANSCRIPT' : null): ToolChip =>
@@ -93,12 +93,5 @@ describe('the tool chips over an answer', () => {
   });
   it('the refusal and the unread chips are the same whatever material they were of', () => {
     expect(mergeToolChips([{ ...c('read_pdf_pages', 'failed'), key: 'B' }, { ...c('read_pdf_pages', 'refused'), key: 'B' }, { ...c('read_pdf_pages', 'refused'), key: 'A' }])).toEqual([{ kind: 'unread' }, { kind: 'refused' }]);
-  });
-  it('the row that draws no search chips yet reads the same merge without them (a search, its refusal and its run are no chips there)', () => {
-    const budget = search('refused', { errorCode: 'SEARCH_BUDGET' });
-    const scope = search('refused', { errorCode: 'OUT_OF_SCOPE' });
-    expect(rowChips([read('A', 40), search('ok', { places: 4 }), budget, scope], search('pending'))).toEqual([{ kind: 'read', from: 40, to: 40, key: 'A' }]);
-    expect(mergeToolChips([read('A', 40), search('ok', { places: 4 }), budget, scope], search('pending'))).toHaveLength(5); // positive control: the full merge has them
-    expect(rowChips([read('A', 40)], read('B', 1, 2, 'pending'))).toEqual([{ kind: 'read', from: 40, to: 40, key: 'A' }, { kind: 'reading', from: 1, to: 2, key: 'B' }]);
   });
 });

@@ -53,9 +53,30 @@ describe('the time chip', () => {
 describe('the 출처 없음 tooltip of a page chip', () => {
   const page = (para: number | null): Cite => ({ key: 'A', kind: 'page', pageIndex: 41, para });
   it('a paragraph that was never read names the paragraph, not the page', () => {
-    expect(html(page(3), { kind: 'none', outside: false })).toContain('data-tip="확인되지 않은 인용 · 튜터가 가리킨 42쪽 문단 3을 이번 답에서 읽지 않았습니다"');
+    expect(html(page(2), { kind: 'none', outside: false })).toContain('data-tip="확인되지 않은 인용 · 튜터가 가리킨 42쪽 문단 3을 이번 답에서 읽지 않았습니다"');
     // The positive control: a page cite without a paragraph still says the page was not read, and a page past the end still says so.
     expect(html(page(null), { kind: 'none', outside: false })).toContain('튜터가 42쪽을 가리켰지만 이번 답에서 그 쪽을 읽지 않았습니다');
     expect(html(page(3), { kind: 'none', outside: true })).toContain('data-tip="확인되지 않은 인용 · 42쪽은');
+  });
+});
+
+describe('the paragraph chip and the material mark (spec 6.9, 7.7)', () => {
+  const para: Cite = { key: 'B', kind: 'page', pageIndex: 41, para: 2 };
+  const withMaterial = (cite: Cite, state: CiteState, material: { title: string } | null) => renderToStaticMarkup(createElement(CitationChip, { cite, state, material }));
+  it('says "42쪽 ¶3", goes to "42쪽 문단 3으로 이동", and is named by its letter and its words', () => {
+    const out = withMaterial(para, { kind: 'go', onPress: () => {} }, null);
+    expect(out).toContain('<span class="num">42쪽\u00a0¶3</span>');
+    expect(out).toContain('data-tip="42쪽\u00a0문단\u00a03으로 이동"');
+    expect(out).toContain('data-para="3"');
+    expect(out).not.toContain('material-badge');
+    const keyed = withMaterial(para, { kind: 'go', onPress: () => {} }, { title: '세포막 강의' });
+    expect(keyed).toContain('aria-label="B 42쪽\u00a0¶3"');
+    expect(keyed).toContain('data-testid="material-badge"');
+    expect(keyed).toContain('data-tip="B · 세포막 강의 · 42쪽\u00a0문단\u00a03으로 이동"');
+  });
+  it('the unverified chip takes main\'s reason as its tooltip and carries no letter', () => {
+    const out = withMaterial(para, { kind: 'none', outside: true, tip: '확인되지 않은 인용 · B 자료는 이\u00a0세션에서 뺐습니다' }, { title: 'x' });
+    expect(out).toContain('data-tip="확인되지 않은 인용 · B 자료는');
+    expect(out).not.toContain('material-badge');
   });
 });

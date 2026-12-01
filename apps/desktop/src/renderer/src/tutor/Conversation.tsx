@@ -13,6 +13,7 @@ import { useReaderScope } from '../viewers/readerScope';
 import { TutorBubble, UserBubble, type CiteTarget } from './Bubble';
 import { answerCheck, knownPageCount, regroundBubble } from './failureCopy';
 import { useDurationMs, useItemKind } from './material';
+import { clockLengths } from './sessionMaterials';
 import { FOLLOW_SLACK, nearBottom, nextFollow } from './follow';
 import { createLogFocus } from './logFocus';
 import { HOLD_FOLLOW } from './SentScope';
@@ -32,7 +33,8 @@ const answerTo = (messages: readonly MessageView[], k: number): MessageView | nu
  */
 function regroundWords(before: MessageView | undefined, target: CiteTarget): string {
   const check = before?.role === 'tutor' ? answerCheck(before) : null;
-  return (check === null ? null : regroundBubble(check, target.kind === 'pdf' ? undefined : target.durationMs)) ?? t.tutor.scope.reground;
+  // Each recording's times are named by its own length; a document session has no times to name.
+  return (check === null ? null : regroundBubble(check, target.kind === 'pdf' && !target.multi ? undefined : target.lengths)) ?? t.tutor.scope.reground;
 }
 
 /** Where a failure before the answer stands: after the last message at or before its place (-1: before them all). */
@@ -101,6 +103,9 @@ export function Conversation({ conversationId, visible }: { conversationId: stri
   const materials = thread?.materials;
   const ownKey = useMemo(() => materials?.find((m) => m.itemId === scope.id)?.key ?? null, [materials, scope.id]);
   const titles = useMemo(() => new Map((materials ?? []).map((m) => [m.key, m.title] as const)), [materials]);
+  const byKey = useMemo(() => new Map((materials ?? []).map((m) => [m.key, m] as const)), [materials]);
+  const lengths = useMemo(() => clockLengths(materials ?? [], { key: ownKey, durationMs }), [materials, ownKey, durationMs]);
+  const multi = (materials?.length ?? 0) >= 2;
   const target = useMemo<CiteTarget>(
     () => ({
       kind,
@@ -109,14 +114,25 @@ export function Conversation({ conversationId, visible }: { conversationId: stri
       durationMs,
       key: ownKey,
       titles,
+      materials: materials ?? [],
+      multi,
+      lengths,
+      material: (key) => byKey.get(key),
+      // Another material's tab opens on this session and its reader goes to the place (spec 6.9 ③).
+      goMaterial: (key, jump) => {
+        const m = byKey.get(key);
+        if (m?.itemId != null) openAt(m.itemId, jump, { conversationId });
+      },
       // The sentence's start (K28), the way a 본문 일치 row goes (openAt): a chip pressed before the player is ready waits for it, the tab
       // of the item is shown, and a reader of another revision drops it. The playback state stays; the transcript follows again.
       goTime: (startMs, revision) => openAt(scope.id, chipJump(startMs, revision)),
-      go: (pageIndex, key, revision) => {
+      go: (pageIndex, key, revision, paragraph) => {
         setCurrentCite({ key, pageIndex, revisionId: revision, shown: false });
         const handle = scope.reader.getState().handle;
         handle?.jumpToPage(pageIndex + 1);
-        handle?.flashPage(pageIndex);
+        // A paragraph is marked where its stored range maps onto the text layer; where it does not, the page's outline stands (no false mark).
+        if (paragraph) void handle?.markParagraph(pageIndex, paragraph).then((drawn) => (drawn ? undefined : handle.flashPage(pageIndex)));
+        else handle?.flashPage(pageIndex);
       },
       // The page, as a cite goes there, and instead of the page's own outline the region's.
       goRegion: (pageIndex, key, revision, quad) => {
@@ -128,7 +144,7 @@ export function Conversation({ conversationId, visible }: { conversationId: stri
       },
       current: ringed,
     }),
-    [kind, revisionId, pageCount, durationMs, ownKey, titles, scope, setCurrentCite, ringed, openAt],
+    [kind, revisionId, pageCount, durationMs, ownKey, titles, materials, multi, lengths, byKey, conversationId, scope, setCurrentCite, ringed, openAt],
   );
   const streaming = live !== null || (thread?.messages.some((m) => m.role === 'tutor' && m.status === 'streaming') ?? false);
 

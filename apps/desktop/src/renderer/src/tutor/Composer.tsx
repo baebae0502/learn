@@ -298,7 +298,7 @@ export function Composer({ visible }: { visible: boolean }) {
           />
         )}
         {mats.row && <MaterialsRow chips={mats.chips} ownItemId={mats.ownItemId} receiving={streaming || onTheWay} onOpen={rowActions.open} onRemove={rowActions.remove} />}
-        {passages.length > 0 && <PassageChips basketKey={basketKey} passages={passages} durationMs={durationMs} held={held || onTheWay} receiving={streaming} onRemoved={focusText} />}
+        {passages.length > 0 && <PassageChips basketKey={basketKey} passages={passages} durationMs={durationMs} materials={mats} held={held || onTheWay} receiving={streaming} onRemoved={focusText} />}
         <textarea
           ref={input}
           className="tutor-input"

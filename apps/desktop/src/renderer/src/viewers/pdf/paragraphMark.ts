@@ -1,4 +1,5 @@
 import { buildPageText, cleanPageTextMap } from '@learn/domain';
+import { rangeOf, textRects, type PageModel, type PageView } from './selectionAnchor';
 
 /** One text item as the page's text is built from it. */
 export interface ItemRun { str: string; hasEOL: boolean }
@@ -39,4 +40,101 @@ export function mapParagraph(o: { normalized: readonly ItemRun[]; layer: readonl
   const start = at(from);
   const end = at(to);
   return end > start ? { start, end } : null;
+}
+
+/** A box in pixels of the page it is on. */
+export interface Box {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/**
+ * The lines of a paragraph's rectangles and the blocks those lines form: the rectangles come in reading order, one for each span, and the
+ * ones of one line (the same height, touching along it) are one box; a line goes on with the block above it when it is below that line, near
+ * it and over the same stretch of the page, else it opens a block of its own — the first line of the next column, a figure's gap. Each block
+ * gets its bar (spec 7.7: "덩이마다").
+ */
+export function blocksOf(rects: readonly Box[]): Box[][] {
+  const lines: Box[] = [];
+  for (const r of rects) {
+    if (r.right - r.left < 1 || r.bottom - r.top < 1) continue;
+    const last = lines.at(-1);
+    const h = last ? last.bottom - last.top : 0;
+    const sameLine = last !== undefined && Math.abs((r.top + r.bottom) / 2 - (last.top + last.bottom) / 2) < h / 2 && r.left <= last.right + h && r.right >= last.left - h;
+    if (last && sameLine) {
+      last.left = Math.min(last.left, r.left);
+      last.right = Math.max(last.right, r.right);
+      last.top = Math.min(last.top, r.top);
+      last.bottom = Math.max(last.bottom, r.bottom);
+    } else lines.push({ ...r });
+  }
+  const blocks: Box[][] = [];
+  for (const line of lines) {
+    const block = blocks.at(-1);
+    const prev = block?.at(-1);
+    const h = prev ? prev.bottom - prev.top : 0;
+    const goesOn = prev !== undefined && line.top > prev.top && line.top - prev.bottom < h && line.left < prev.right && prev.left < line.right;
+    if (block && goesOn) block.push(line);
+    else blocks.push([line]);
+  }
+  return blocks;
+}
+
+/** How long the mark stands, and how long it takes to fade (spec 7.7). */
+export const PARAGRAPH_MARK_MS = 3000;
+export const PARAGRAPH_FADE_MS = 300;
+
+const percent = (x: number): string => `${(x * 100).toFixed(4)}%`;
+
+/**
+ * Draws `.cite-para` over the range's lines for 3 s, then fades it for 300 ms (at once when the person asked for less motion); returns an
+ * undo that takes it off. One box for each line, and a 2 px bar left of each block of lines — its own, since a paragraph that runs on into
+ * a second column is two blocks. The layer is the page's own, as shares of it, so a zoom keeps it in place; it takes no pointer.
+ */
+export function drawParagraph(view: PageView, model: PageModel, range: { start: number; end: number }): () => void {
+  const layer = view.textLayer?.div;
+  const pageBox = view.div.getBoundingClientRect();
+  if (!layer || pageBox.width === 0 || pageBox.height === 0) return () => undefined;
+  const rects = textRects(layer, rangeOf(model, range.start, range.end)).map((r) => ({ left: r.left - pageBox.left, top: r.top - pageBox.top, right: r.right - pageBox.left, bottom: r.bottom - pageBox.top }));
+  const blocks = blocksOf(rects);
+  const host = document.createElement('div');
+  host.className = 'cite-para-layer';
+  host.setAttribute('aria-hidden', 'true');
+  const place = (el: HTMLElement, b: Box): HTMLElement => {
+    el.style.left = percent(b.left / pageBox.width);
+    el.style.top = percent(b.top / pageBox.height);
+    el.style.width = percent((b.right - b.left) / pageBox.width);
+    el.style.height = percent((b.bottom - b.top) / pageBox.height);
+    return el;
+  };
+  for (const block of blocks) {
+    for (const line of block) {
+      const el = document.createElement('div');
+      el.className = 'cite-para';
+      el.dataset['testid'] = 'cite-para';
+      host.append(place(el, line));
+    }
+    const bar = document.createElement('div');
+    bar.className = 'cite-para-bar';
+    place(bar, { left: Math.min(...block.map((l) => l.left)), top: Math.min(...block.map((l) => l.top)), right: Math.min(...block.map((l) => l.left)), bottom: Math.max(...block.map((l) => l.bottom)) });
+    bar.style.width = '';
+    host.append(bar);
+  }
+  if (blocks.length === 0) return () => undefined;
+  const drawn = view.div.querySelector(':scope > .canvasWrapper');
+  if (drawn) drawn.after(host);
+  else view.div.prepend(host);
+  let gone: ReturnType<typeof setTimeout> | null = null;
+  const stand = setTimeout(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return host.remove();
+    host.classList.add('is-fading');
+    gone = setTimeout(() => host.remove(), PARAGRAPH_FADE_MS);
+  }, PARAGRAPH_MARK_MS);
+  return () => {
+    clearTimeout(stand);
+    if (gone !== null) clearTimeout(gone);
+    host.remove();
+  };
 }

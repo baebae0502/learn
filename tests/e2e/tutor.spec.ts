@@ -1922,6 +1922,21 @@ async function selectInPage(page: Page, pageIndex: number, start: number, end: n
     await window.__learnPdf!.selectText(i!, s!, e!);
   }, [pageIndex, start, end] as const);
 }
+/**
+ * Page `pageIndex` scrolled to and settled (drawn at the viewer's zoom, its text layer laid out) with nothing left selected, so nothing of
+ * it goes into the basket. It waits for the reader to apply its saved place first: until then the stage is only hidden, and the restore
+ * takes a scroll made before it back to page 1. The probe settles a page through a selection, let go here in the same task: no timer runs
+ * in between. One left standing can be taken and marked even when the next selection comes within 300 ms: the scroll sets the toolbar's
+ * page and zoom fields, their selectionchange arms the reader's 300 ms timer, and that timer reads a selection made just before it fires,
+ * ahead of the selection's own selectionchange.
+ */
+async function pageInPlace(page: Page, pageIndex: number): Promise<void> {
+  await expect(page.locator('[data-testid="pdf-scroll"][data-restored]')).toBeAttached();
+  await page.evaluate(async (i) => {
+    await window.__learnPdf!.selectText(i, 0, 1);
+    window.getSelection()!.removeAllRanges();
+  }, pageIndex);
+}
 type Box = { left: number; top: number; right: number; bottom: number };
 /** The union of the boxes of `selector` (client px), and of the live selection's text in the page (client px). */
 const boxesOf = (page: Page, selector: string): Promise<Box | null> =>
@@ -2095,7 +2110,7 @@ test('a selection across two pages attaches the first page\'s text only, and one
     const [text1, text2] = await page.evaluate(async () => [await window.__learnPdf!.pageText(0), await window.__learnPdf!.pageText(1)]);
     const from = text1.indexOf('We propose a new simple network architecture.');
     // From page 1's passage to a few characters into page 2: page 2's text layer drawn first, then the selection made across both.
-    await selectInPage(page, 1, 0, 10);
+    await pageInPlace(page, 1);
     await selectInPage(page, 0, from, from + 5);
     await page.evaluate(() => {
       const sel = window.getSelection()!;
@@ -2235,7 +2250,7 @@ test('the page mark stands a bar beside each run of attached lines: one left of 
     await page.waitForFunction(() => window.__learnPdf !== undefined);
     // Page 2 (drawn ahead with page 1; a page further on, drawn only once the probe scrolls to it, can stay paused in pdf.js's render
     // queue on a loaded machine): from the middle of column 1's third line from its foot into column 2's second line.
-    await selectInPage(page, 1, 0, 5);
+    await pageInPlace(page, 1);
     const spans = await spansOf(page, 2);
     const mid = (Math.min(...spans.map((x) => x.left)) + Math.max(...spans.map((x) => x.right))) / 2;
     const body = spans.slice(1).filter((x) => !x.words.includes('Footnote'));
@@ -2264,7 +2279,7 @@ test('the page mark stands a bar beside each run of attached lines: one left of 
     // Page 1, from "We propose…" on to page 2: the title is read after it (above it), then the columns. No bar runs beside the two
     // sentences before the passage; every washed line has a bar beside it.
     const text1 = await page.evaluate(() => window.__learnPdf!.pageText(0));
-    await selectInPage(page, 1, 0, 10);
+    await pageInPlace(page, 1);
     await selectInPage(page, 0, text1.indexOf('We propose'), text1.indexOf('We propose') + 5);
     await page.evaluate(() => {
       const sel = window.getSelection()!;

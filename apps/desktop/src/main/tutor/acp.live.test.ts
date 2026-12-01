@@ -91,19 +91,18 @@ function seedPages(db: Db, sha256: string, texts: readonly string[]): void {
  * the paragraphs' rows are written and its job is done, so a page is read as one block for each paragraph (P-32: Node cannot run pdf.js here).
  */
 function seedParagraphPages(db: Db, sha256: string): void {
-  const texts: string[] = [];
-  const insert = db.prepare('INSERT INTO extracted_chunks (sha256, page_index, chunk_index, char_from, char_to, chunker) VALUES (?, ?, ?, ?, ?, ?)');
   const paragraphsOf = (page: number): string[] => [0, 1, 2, 3].map((k) => bodyTextPage(SEED, 1, page * 4 + k, 500));
-  for (let page = 0; page < PAGES; page += 1) {
-    const paragraphs = paragraphsOf(page);
-    texts.push(paragraphs.join(' '));
+  const pages = Array.from({ length: PAGES }, (_, page) => paragraphsOf(page));
+  // A paragraph row refers to its page's text row, so the pages go in first.
+  seedPages(db, sha256, pages.map((paragraphs) => paragraphs.join(' ')));
+  const insert = db.prepare('INSERT INTO extracted_chunks (sha256, page_index, chunk_index, char_from, char_to, chunker) VALUES (?, ?, ?, ?, ?, ?)');
+  pages.forEach((paragraphs, page) => {
     let at = 0;
     paragraphs.forEach((text, k) => {
       insert.run(sha256, page, k, at, at + text.length, PDF_CHUNKER);
       at += text.length + 1;
     });
-  }
-  seedPages(db, sha256, texts);
+  });
 }
 
 /** The resident memory of every process in the agent's group (Linux /proc), in MB; null elsewhere. */

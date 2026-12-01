@@ -729,11 +729,13 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
 
     thread(conversationId) {
       const thread = repo().thread(conversationId);
-      // The facts are read once, and only when an answer has a cite to judge.
+      // The facts are read once for the whole thread: for the cites to judge, and the same read gives the recordings' lengths.
       let check: CiteMaterials | null = null;
       const facts = () => (check ??= citeMaterialsOf(factsDeps(), thread.materials));
-      // A recording's length for the clocks that name another material's time: the tab's reader knows only its own (one material needs no other).
-      if (thread.materials.length > 1 && thread.materials.some((m) => m.type === 'video' || m.type === 'audio')) {
+      // A recording's length for the clocks that name another material's time (the tab's reader knows only its own), read only when something
+      // in the thread writes such a clock: a time cite in an answer, or a sentence or screen a question carried.
+      const writesClock = thread.messages.some((m) => (m.role === 'tutor' ? citeMarks(m.text).some((x) => x.cite.kind === 'time') : m.passages.some((p) => p.kind === 'cues' || p.kind === 'frame')));
+      if (writesClock && thread.materials.length > 1 && thread.materials.some((m) => m.type === 'video' || m.type === 'audio')) {
         for (const m of thread.materials) {
           const held = facts().get(m.key);
           if (held !== undefined && held !== 'removed' && held !== 'inactive' && held.kind === 'time') m.durationMs = held.durationMs;

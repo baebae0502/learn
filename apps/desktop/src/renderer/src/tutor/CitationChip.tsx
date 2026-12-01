@@ -38,7 +38,7 @@ export function CitationChip({ cite: c, state, current = false, durationMs = 0, 
   const own = time ? cite.timeGo(clock) : para === null ? cite.go(n) : cite.paraGo(n, para);
   // In a session of several materials the chip carries its material's letter and its tooltip names the material (spec 6.9 L25).
   const go = material ? cite.inMaterial(c.key, material.title, own) : own;
-  const badge = material ? <MaterialBadge k={c.key} /> : null;
+  const badge = material ? <MaterialBadge k={c.key} inline /> : null;
   const body = time || para !== null ? <span className="num">{label}</span> : label;
   if (state.kind === 'go') {
     return (
@@ -47,7 +47,6 @@ export function CitationChip({ cite: c, state, current = false, durationMs = 0, 
           <Link
             className={current ? 'cite is-current' : 'cite'}
             aria-describedby={described}
-            aria-label={material ? `${c.key} ${label}` : undefined}
             onPress={state.onPress}
             data-testid={testId}
             data-cite="go"

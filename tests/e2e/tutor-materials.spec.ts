@@ -720,3 +720,116 @@ test('screen: the letters being composed are the query and their rows are drawn 
     await app.close();
   }
 });
+
+/** The chips of the last answer in the column, by the cite they are. */
+const lastAnswer = (page: import('@playwright/test').Page) => page.locator('[data-testid="tutor-answer"]:visible').last();
+
+test('screen: an answer across materials — the out-of-scope read is refused; B\'s paragraph and C\'s time go, keyed, and a press on B opens B\'s tab on the same session with the paragraph marked; the keyless cite is A\'s; once B is out its cite is "출처 없음" with that reason', async ({}, testInfo) => {
+  const { app, page, ids } = await atMaterials(testInfo);
+  try {
+    // A is the home PDF; @ brings a PDF (B) and a recording (C).
+    await typeInComposer(page, '@신호 전달 리뷰');
+    await cursorTo(page, ids.review);
+    await page.keyboard.press('Enter');
+    await clearComposer(page);
+    await typeInComposer(page, '@세포막 강의');
+    await cursorTo(page, ids.lecture);
+    await page.keyboard.press('Enter');
+    await clearComposer(page);
+    expect(await chipStates(page)).toEqual([['A', 'active'], ['B', 'pending'], ['C', 'pending']]);
+
+    // A read of a material the session does not hold is refused, and says so in its chip (the positive control for the reads below).
+    await tutorFakeScript(app, 'inject');
+    const conversationId = await askInComposer(page, '자료를 읽어 주세요.');
+    expect(await chipStates(page)).toEqual([['A', 'active'], ['B', 'active'], ['C', 'active']]);
+    const refused = lastAnswer(page).getByTestId('tool-chip').and(page.locator('[data-kind="refused"]'));
+    await expect(refused).toHaveCount(1);
+    await expect(refused).toHaveAccessibleName('범위 밖 요청을 거절함');
+    await shot(page, 'multi-refused');
+
+    await tutorFakeScript(app, 'materials');
+    await askInComposer(page, '자료를 하나씩 읽어 주세요.');
+    const answer = lastAnswer(page);
+    const chip = (key: string) => answer.locator(`[data-testid="cite-chip"][data-key="${key}"]`);
+    // B's paragraph, C's cue and the keyless cite of A: each is a chip that goes, with its material's letter in its name.
+    await expect(chip('B')).toHaveAttribute('data-cite', 'go');
+    await expect(chip('B')).toHaveAttribute('data-page', '2');
+    await expect(chip('B')).toHaveAttribute('data-para', '1');
+    await expect(chip('B')).toHaveAccessibleName(/^B\s+2쪽\s¶1$/);
+    await expect(chip('C')).toHaveAttribute('data-cite', 'go');
+    await expect(chip('C')).toHaveAttribute('data-time', '0:11');
+    await expect(chip('C')).toHaveAccessibleName(/^C\s+0:11$/);
+    // A has two: its own page by paragraph, and the one the tutor wrote without a key, which is A's page 1.
+    const keyless = answer.locator('[data-testid="cite-chip"][data-key="A"][data-page="1"]');
+    await expect(chip('A')).toHaveCount(2);
+    await expect(keyless).toHaveAttribute('data-cite', 'go');
+    await expect(keyless).toHaveAccessibleName(/^A\s+1쪽$/);
+    await expect(chip('B').getByTestId('material-badge')).toHaveText('B');
+    // Its read chips say which material each was of.
+    await expect(answer.locator('[data-testid="tool-chip"][data-kind="read"][data-key="B"]')).toHaveAccessibleName('B 1–2쪽 읽음');
+    await expect(answer.locator('[data-testid="tool-chip"][data-kind="transcript"][data-key="C"]')).toBeVisible();
+    await hoverTip(page, chip('B'));
+    await expect.poll(async () => nb(await page.getByRole('tooltip').innerText())).toBe(`B · ${TITLES.review} · 2쪽 문단 1로 이동`);
+    await shot(page, 'multi-answer');
+    await page.mouse.move(2, 2);
+    await expectNoSeriousA11y(page, 'an answer across three materials');
+
+    // The press on C's cue brings C's tab forward on the same session.
+    await chip('C').click();
+    await expect(readerTab(page, ids.lecture)).toHaveAttribute('aria-selected', 'true');
+    await expect.poll(() => shownConversation(page), { message: 'the recording\'s tutor shows the session' }).toBe(conversationId);
+    await readerTab(page, ids.home).click();
+    await expect.poll(() => shownConversation(page)).toBe(conversationId);
+
+    // The press on B opens B's tab on the same session, its paragraph marked there and the chip ringed in that tab.
+    await chip('B').click();
+    await expect(readerTab(page, ids.review)).toHaveAttribute('aria-selected', 'true');
+    await expect.poll(() => shownConversation(page), { message: 'B\'s tutor shows the session of the PDF' }).toBe(conversationId);
+    await expect(page.getByTestId('cite-para').first(), 'the stored paragraph maps onto the text layer').toBeVisible();
+    await shot(page, 'multi-open-b');
+    // A's own tab, and a press on A's cite stays in it.
+    await readerTab(page, ids.home).click();
+    await expect.poll(() => shownConversation(page)).toBe(conversationId);
+    await keyless.click();
+    await expect(readerTab(page, ids.home)).toHaveAttribute('aria-selected', 'true');
+
+    // B leaves the session; the next answer's cite of it is "출처 없음" with the reason, and the older chips of B are not pressable.
+    await chipOf(page, 'B').getByTestId('material-remove').click();
+    await expect.poll(async () => (await sessionMaterials(app, conversationId)).map((m) => [m.key, m.state])).toEqual([['A', 'active'], ['B', 'removed'], ['C', 'active']]);
+    await tutorFakeScript(app, 'unverified');
+    await askInComposer(page, '다시 읽어 주세요.');
+    const doubt = lastAnswer(page);
+    const gone = doubt.locator('[data-testid="cite-chip"][data-key="B"]');
+    await expect(gone).toHaveAttribute('data-cite', 'none');
+    await expect(gone).toHaveText('출처 없음');
+    await hoverTip(page, gone);
+    await expect(page.getByRole('tooltip')).toHaveText('확인되지 않은 인용 · B 자료는 이 세션에서 뺐습니다');
+    await shot(page, 'multi-tip-removed');
+    const none = doubt.locator('[data-testid="cite-chip"][data-key="F"]');
+    await hoverTip(page, none);
+    await expect(page.getByRole('tooltip')).toHaveText('확인되지 않은 인용 · 이 세션에 F 자료가 없습니다');
+    await shot(page, 'multi-tip-no-key');
+    await page.mouse.move(2, 2);
+    // A paragraph past the page's count says how many it has; the notice is told by main's reasons (some of its cites are inside a material, so the button stays).
+    const past = doubt.locator('[data-testid="cite-chip"][data-para="99"]').first();
+    await expect(past).toHaveAttribute('data-cite', 'none');
+    await hoverTip(page, past);
+    await expect.poll(async () => nb(await page.getByRole('tooltip').innerText())).toMatch(/^확인되지 않은 인용 · \d+쪽에는 문단 \d+개가 있습니다$/);
+    await shot(page, 'multi-tip-outside-para');
+    await page.mouse.move(2, 2);
+    const notice = page.getByTestId('tutor-unverified').last();
+    await expect(notice).toBeVisible();
+    await shot(page, 'multi-unverified');
+    await expectNoSeriousA11y(page, 'the unverified notice of several materials');
+    // The button asks again from the source. Only A's page is left inside the session, so its bubble keeps T1a's words with no letter (the
+    // mixed form, with a letter before each place, is the search spec's).
+    await notice.getByTestId('tutor-reground').click();
+    const ask = page.getByTestId('tutor-question').last();
+    await expect.poll(async () => nb(await ask.innerText())).toMatch(/^\d+쪽을 먼저 읽고 다시 답해 주세요\./);
+    await expect(page.getByTestId('tutor-answering')).toHaveCount(0);
+    await shot(page, 'multi-reground');
+    expect(await page.evaluate(() => window.learn.tutor.view({ view: null }))).toMatchObject({ ok: true });
+  } finally {
+    await app.close();
+  }
+});

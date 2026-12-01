@@ -2,9 +2,11 @@
 // stored row; a paragraph past the page's last, and any cite of a page not read, is not; a library as v1 left it answers with page cites
 // only until the file's v2 job is done. The fake agent only.
 import path from 'node:path';
-import { expect, test } from '@playwright/test';
-import { FIXTURES, extractedDoc, importPaths, launch, paragraphs, textAsV1, textExtraction, textIdle, tutorFakeLog, tutorProcesses, toolReads } from './helpers';
+import { expect, test, type Page } from '@playwright/test';
+import { expectNoSeriousA11y } from './a11y';
+import { FIXTURES, extractedDoc, importPaths, launch, mainWindow, openItem, paragraphs, replacePageText, textAsV1, textExtraction, textIdle, tutorFakeLog, tutorFakeScript, tutorProcesses, toolReads } from './helpers';
 import { askViaApi, consentAndChoose, nextFakeScript, settled, shaOf } from './tutor-helpers';
+import { UNSET, askInComposer, hoverTip, nb, shot } from './tutor-scene';
 
 const PARAGRAPHS = path.join(FIXTURES, 'paragraphs.pdf');
 const READER = { pageIndex: 0, pageCount: 4, outline: [], outlineComplete: true, outlineTotal: 0 };
@@ -71,6 +73,91 @@ test('paragraph cites at the API: marks in what the tool returns, the cite check
 
     await page.evaluate(() => window.learn.tutor.view({ view: null }));
     await expect.poll(async () => (await tutorProcesses(app)).count).toBe(0);
+  } finally {
+    await app.close();
+  }
+});
+
+// ---- T1b Task 17 part B (spec 7.7, 14; mockup reader-pdf--t1b-para-*): the paragraph chip on screen and the mark it draws ----
+
+/** The cleaned page text's offset of the second paragraph of page 1 (its lines end "infor-" / "mation"): selecting it attaches that paragraph. */
+const SECOND = 'Because each step can amplify the one before it';
+
+async function atParagraphs(where: { outputPath(...p: string[]): string }, o: { width?: number } = {}) {
+  const s = await launch(where.outputPath('library'), where.outputPath('userdata'), { env: UNSET, colorScheme: null });
+  await tutorFakeScript(s.app, 'passages');
+  await (await mainWindow(s.app)).evaluate((w, size) => w.setContentSize(size.width, size.height), { width: o.width ?? 1440, height: process.env['LEARN_T16_SHOTS'] !== undefined ? 900 : 1100 });
+  const [doc] = await importPaths(s.page, [PARAGRAPHS]);
+  await textExtraction(s.app, 'now');
+  await textIdle(s.app);
+  await openItem(s.page, 'paragraphs');
+  await consentAndChoose(s.page, 'fake');
+  await expect(s.page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
+  await expect(s.page.getByTestId('tutor-empty')).toBeVisible();
+  await s.page.waitForFunction(() => window.__learnPdf !== undefined);
+  return { ...s, itemId: doc!.id, sha: await shaOf(s.page, doc!.id) };
+}
+
+/** Selects the words from `from` to the end of `to` on page 1 and waits for the passage chip. */
+async function attach(page: Page, from: string, to: string, count: number): Promise<void> {
+  const text = await page.evaluate(() => window.__learnPdf!.pageText(0));
+  const start = text.indexOf(from);
+  const end = text.indexOf(to) + to.length;
+  expect(start, `"${from}" is on page 1`).toBeGreaterThanOrEqual(0);
+  await page.evaluate(async ([a, b]) => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    await window.__learnPdf!.selectText(0, a!, b!);
+  }, [start, end] as const);
+  await expect(page.getByTestId('passage-chip')).toHaveCount(count);
+}
+
+const paraChip = (page: Page, para: number) => page.locator(`[data-testid="tutor-answer"]:visible [data-testid="cite-chip"][data-page="1"][data-para="${para}"]`).last();
+
+test('screen: the chip "1쪽 ¶2" of a paragraph that holds a hyphen join goes; a press marks that paragraph\'s lines (three of them, across the join) for three seconds and the page is not outlined; the mark is gone after; a stored paragraph that no longer matches falls back to the page outline', async ({}, testInfo) => {
+  const { app, page, sha } = await atParagraphs(testInfo);
+  try {
+    await attach(page, SECOND, 'that began it.', 1);
+    await askInComposer(page, '이 문단을 설명해 주세요.');
+    // The cite of the second paragraph, as the fake wrote it from what it read: a chip that goes (P-29), told by its paragraph.
+    const chip = paraChip(page, 2);
+    await expect(chip).toHaveAttribute('data-cite', 'go');
+    await expect(chip).toHaveText('1쪽 ¶2');
+    await expect(chip).toHaveAccessibleName(/^1쪽\s¶2$/);
+    await expect(chip.getByTestId('material-badge'), 'one material: no letter').toHaveCount(0);
+    await hoverTip(page, chip);
+    await expect.poll(async () => nb(await page.getByRole('tooltip').innerText())).toBe('1쪽 문단 2로 이동');
+    await shot(page, 'para-chip-normal');
+    await page.mouse.move(2, 2);
+    await expectNoSeriousA11y(page, 'a paragraph chip');
+    await expect(page.getByTestId('cite-para'), 'nothing marked before the press').toHaveCount(0);
+
+    await chip.click();
+    // A line of the paragraph is a box each: three lines, one bar (they stand in one column), crossing "infor-" / "mation" (the second line).
+    await expect(page.getByTestId('cite-para')).toHaveCount(3);
+    await expect(page.locator('.pdfViewer .cite-para-bar')).toHaveCount(1);
+    await expect(page.locator('.pdfViewer .page.cite-page'), 'the page is not outlined where the paragraph is marked').toHaveCount(0);
+    const boxes = await page.getByTestId('cite-para').evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => ({ top: r.top, left: r.left, right: r.right, bottom: r.bottom })));
+    expect(boxes.every((b, k) => k === 0 || b.top > boxes[k - 1]!.top), 'in reading order, one below the other').toBe(true);
+    await shot(page, 'para-one-column');
+    // The fade is 300 ms long, too short to be waited for: its middle is shown by holding the layer at half strength for the screen, and the end is awaited by absence.
+    await page.locator('.pdfViewer .cite-para-layer').evaluate((el) => {
+      el.style.transition = 'none';
+      el.style.opacity = '0.5';
+    });
+    await shot(page, 'para-fading');
+    await expect(page.getByTestId('cite-para')).toHaveCount(0, { timeout: 8_000 });
+
+    // The stored text of the page written again: the paragraph's head no longer matches what the reader reads, so no paragraph is drawn
+    // — the page's outline stands instead. The press above is the positive control.
+    await replacePageText(app, { sha256: sha, pageIndex: 0, text: 'Z'.repeat(2_000) });
+    // The next answer's end reads the session again, and the first answer's chip is told by the page as it is stored now.
+    await askInComposer(page, '다시 한 번 설명해 주세요.');
+    const again = page.locator('[data-testid="tutor-answer"]:visible [data-testid="cite-chip"][data-page="1"][data-para="2"]').first();
+    await again.click();
+    await expect(page.locator('.pdfViewer .page.cite-page')).toHaveCount(1);
+    await expect(page.getByTestId('cite-para'), 'no false mark').toHaveCount(0);
+    await shot(page, 'para-fallback');
+    expect(await page.evaluate(() => window.learn.tutor.view({ view: null }))).toMatchObject({ ok: true });
   } finally {
     await app.close();
   }

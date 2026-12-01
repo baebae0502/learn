@@ -336,7 +336,9 @@ test('menu: 편집 carries the native edit roles with Korean labels', async ({},
       [null, '이전 찾기'],
       [null, '선택한 글로 찾기'],
       ['-', ''],
-      [null, '지금\u00a0화면 붙이기'],
+      // No attach target in a library window: the neutral 붙이기 (spec 12, tutor.attach) and the region's.
+      [null, '붙이기'],
+      [null, '영역\u00a0붙이기'],
     ]);
   } finally {
     await app.close();

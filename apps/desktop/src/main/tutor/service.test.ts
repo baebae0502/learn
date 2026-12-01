@@ -1696,7 +1696,7 @@ describe('the tutor service with several materials', () => {
       expect(r.repo.materials(first.conversationId).find((x) => x.key === 'B')!.state).toBe('removed');
     });
 
-    it('the thread tells a recording\'s length once the session holds several materials, so a clock of another material is written by that material\'s own length', async () => {
+    it('the thread tells a recording\'s length once the session holds several materials and something in it writes a clock, so a clock of another material is written by that material\'s own length', async () => {
       const r = rig();
       const first = askIds(await r.ask());
       await r.ended();
@@ -1704,6 +1704,14 @@ describe('the tutor service with several materials', () => {
       expect(r.service.thread(first.conversationId).materials.map((m) => m.durationMs)).toEqual([undefined]);
       const video = seedTimed('video', 4_000_000);
       r.service.addMaterial({ conversationId: first.conversationId, itemId: video.itemId });
+      // Nothing in the thread writes a clock yet: no read of the recording's facts is made for it.
+      expect(r.service.thread(first.conversationId).materials.map((m) => m.durationMs)).toEqual([undefined, undefined]);
+      // An answer that cites a time of B is one that does.
+      const t = r.repo.beginTurn({
+        conversationId: first.conversationId, itemId: r.seed.itemId, revisionId: r.seed.revisionId, agent: 'claude', openedAt: { kind: 'page', pageIndex: 0 },
+        materials: [], user: { kind: 'question', text: '질문', sent: SENT, passages: [] }, now: NOW,
+      });
+      r.repo.finishTurn(t.tutorMessageId, { status: 'complete', text: '[[B:t18:20]]', stopReason: 'end_turn', errorCode: null, verified: [] }, NOW);
       expect(r.service.thread(first.conversationId).materials.map((m) => [m.key, m.durationMs ?? null])).toEqual([['A', null], ['B', 4_000_000]]);
     });
 

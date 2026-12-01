@@ -107,7 +107,9 @@ export function useMaterialPicker({ input, draft, readOnly, session, items }: { 
   const pick = (row: PickerRow | undefined) => {
     if (row === undefined || row.state !== 'ok' || at === null || adding.current) return;
     const from = at.at;
-    const span = draft.slice(from, Math.max(caret, from + 1));
+    // The text and the caret of the same moment: the store's draft and the field's own caret, not the render's two (one may be a key behind).
+    const now = scope.tutor.getState().drafts[key] ?? draft;
+    const span = now.slice(from, Math.max(input.current?.selectionEnd ?? caret, from + 1));
     if (conversationId === null) {
       // Synchronous; a second pick of the same row before the next render is the store's to refuse (an item is in the list once).
       const tab = scope.tutor.getState();

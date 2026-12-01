@@ -2,8 +2,10 @@
 // turn then reads is verified; a query with no words fails; a turn may search ten times. The fake agent only.
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
-import { FIXTURES, importPaths, launch, textExtraction, textIdle, toolReads, tutorProcesses } from './helpers';
+import { expectNoSeriousA11y } from './a11y';
+import { FIXTURES, importPaths, launch, textExtraction, textIdle, toolReads, tutorFakeScript, tutorProcesses } from './helpers';
 import { askViaApi, consentAndChoose, importRecording, nextFakeScript, settled } from './tutor-helpers';
+import { TITLES, askInComposer, atMaterials, clearComposer, cursorTo, hoverTip, nb, shot, typeInComposer } from './tutor-scene';
 
 const PARAGRAPHS = path.join(FIXTURES, 'paragraphs.pdf');
 const LECTURE = path.join(FIXTURES, 'lecture-60s.mp4');
@@ -61,6 +63,68 @@ test('search is a lead, not a read: the places it found are unverified until rea
 
     await page.evaluate(() => window.learn.tutor.view({ view: null }));
     await expect.poll(async () => (await tutorProcesses(app)).count).toBe(0);
+  } finally {
+    await app.close();
+  }
+});
+
+// ---- T1b Task 17 part B (spec 8.6, 14; mockup tutor--t1b-search-*): the search chips, the places a search found and the sent list, on screen ----
+test('screen: a search says what it found in its chip and its tooltip, the places it found are "출처 없음" until read and "go" once read, the sent list names the materials, what was read of each and what was found; a search that finds nothing says so and lists nothing', async ({}, testInfo) => {
+  const { app, page, ids } = await atMaterials(testInfo);
+  try {
+    await typeInComposer(page, '@신호 전달 리뷰');
+    await cursorTo(page, ids.review);
+    await page.keyboard.press('Enter');
+    await clearComposer(page);
+    await typeInComposer(page, '@세포막 강의');
+    await cursorTo(page, ids.lecture);
+    await page.keyboard.press('Enter');
+    await clearComposer(page);
+    await tutorFakeScript(app, 'search');
+    await askInComposer(page, '세포 신호');
+    const answer = page.locator('[data-testid="tutor-answer"]:visible').last();
+    const found = answer.locator('[data-testid="tool-chip"][data-kind="search"]');
+    await expect(found).toHaveCount(1);
+    const places = Number(/·\s(\d+)곳$/.exec(nb(await found.innerText()))![1]);
+    expect(places).toBeGreaterThan(0);
+    await expect(found).toHaveAccessibleName(`‘세포 신호’ 찾음 · ${places}곳`);
+    await hoverTip(page, found);
+    await expect.poll(async () => nb(await page.getByRole('tooltip').innerText())).toBe(`세션의 자료에서 ‘세포 신호’를 찾아 ${places}곳을 보았습니다`);
+    await shot(page, 'search-tip');
+    await page.mouse.move(2, 2);
+    await shot(page, 'search-done');
+    // A place found is a lead: cited without being read it is "출처 없음"; the one read before it was cited goes (the positive control is the second).
+    const cites = answer.getByTestId('cite-chip');
+    await expect.poll(async () => (await cites.evaluateAll((els) => els.map((e) => e.getAttribute('data-cite')))).filter((c) => c === 'none').length).toBeGreaterThan(0);
+    await expect.poll(async () => (await cites.evaluateAll((els) => els.map((e) => e.getAttribute('data-cite')))).filter((c) => c === 'go').length).toBeGreaterThan(0);
+    await expectNoSeriousA11y(page, 'the search chips');
+
+    // The sent list: each material by its letter and title, what was read of each, and what was found.
+    await page.getByTestId('sent-scope').last().click();
+    const list = page.getByTestId('sent-scope-list').last();
+    await expect(list.getByTestId('sent-scope-material')).toHaveCount(3);
+    expect((await list.getByTestId('sent-scope-material').allInnerTexts()).map(nb)).toEqual([`A ${TITLES.home}`, `B ${TITLES.review}`, `C ${TITLES.lecture}`]);
+    await expect(list.getByTestId('sent-scope-found')).toHaveText(`‘세포 신호’ · ${places}곳`);
+    await expect(list.getByTestId('sent-scope-read')).toContainText(/B · \d/);
+    await shot(page, 'search-sent-list');
+    await page.getByTestId('sent-scope').last().click();
+
+    // The places that were found and cited without being read are what the button asks to read first: their bubble names each with its letter.
+    await page.getByTestId('tutor-unverified').last().getByTestId('tutor-reground').click();
+    const ask = page.getByTestId('tutor-question').last();
+    await expect.poll(async () => nb(await ask.innerText())).toMatch(/^B \d+쪽, B \d+쪽 문단 \d+, C \d+:\d{2} 대본을 먼저 읽고 다시 답해 주세요\./);
+    await expect(page.getByTestId('tutor-answering')).toHaveCount(0);
+    await shot(page, 'multi-reground-mixed');
+
+    // Nothing found: its own chip, and the list has no 찾은 것 (after the positive control above).
+    await askInComposer(page, '존재하지않는검색어');
+    const last = page.locator('[data-testid="tutor-answer"]:visible').last();
+    const none = last.locator('[data-testid="tool-chip"][data-kind="searchNone"]');
+    await expect(none).toHaveAccessibleName('‘존재하지않는검색어’ 찾은 곳 없음');
+    await shot(page, 'search-none');
+    await page.getByTestId('sent-scope').last().click();
+    await expect(page.getByTestId('sent-scope-list').last().getByTestId('sent-scope-found')).toHaveCount(0);
+    expect(await page.evaluate(() => window.learn.tutor.view({ view: null }))).toMatchObject({ ok: true });
   } finally {
     await app.close();
   }

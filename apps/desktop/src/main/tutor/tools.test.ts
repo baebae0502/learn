@@ -328,6 +328,24 @@ describe('read_pdf_pages', () => {
     expect(returned(s).size).toBe(0);
   });
 
+  it('a material trashed while its text is waited for is refused as out of scope: no page is returned or marked (final review I2)', async () => {
+    const s = mixedScope();
+    const d = rig((n) => {
+      if (n === 3) { addRows([pageText(1), pageText(2), pageText(3)]); s.materials.delete('A'); } // the text lands as the user trashes A
+    });
+    const r = await call(s, 'read_pdf_pages', { material: 'A', from: 3 }, d);
+    expect(r).toMatchObject({ isError: true, text: 'This material is outside this conversation.', envelope: null });
+    expect(r.read).toMatchObject({ tool: 'read_pdf_pages', outcome: 'refused', errorCode: 'OUT_OF_SCOPE' });
+    expect(r.text).not.toContain(word(3));
+    expect(s.activeTurn!.pagesReturned).toBe(0);
+    // Positive control: A stays in scope and the page comes back.
+    const kept = mixedScope();
+    const d2 = rig((n) => { if (n === 3) addRows([pageText(1), pageText(2), pageText(3)]); });
+    const ok = await call(kept, 'read_pdf_pages', { material: 'A', from: 3 }, d2);
+    expect(ok.isError).toBe(false);
+    expect(ok.text).toContain(word(3));
+  });
+
   it('pending text whose page comes in while it waits: the page is returned', async () => {
     const s = scopeOf();
     const d = rig((n) => {
@@ -1585,6 +1603,21 @@ describe('get_outline of a material that is not on screen', () => {
     expect(r.read).toMatchObject({ outcome: 'ok', materialKey: 'C', ms: 10_000 });
     const c = s.materials.get('C')!.material;
     expect(c.kind === 'pdf' && c.outline).toBeNull();
+  });
+
+  it('a material trashed while its outline is waited for is refused as out of scope, and nothing is kept (final review I2)', async () => {
+    const s = mixedScope();
+    const d = rig((n) => {
+      if (n === 2) s.materials.delete('C'); // the user trashes C during the wait
+    });
+    const r = await call(s, 'get_outline', { material: 'C' }, d);
+    expect(r).toMatchObject({ isError: true, text: 'This material is outside this conversation.', envelope: null });
+    expect(r.read).toMatchObject({ tool: 'get_outline', outcome: 'refused', errorCode: 'OUT_OF_SCOPE' });
+    // Positive control: C stays and the same wait ends with the outline answer.
+    const kept = mixedScope();
+    const ok = await call(kept, 'get_outline', { material: 'C' }, rig((n) => void n));
+    expect(ok.isError).toBe(false);
+    expect(ok.read).toMatchObject({ outcome: 'ok', materialKey: 'C' });
   });
 
   it('a question that ends while the outline is waited for keeps nothing', async () => {

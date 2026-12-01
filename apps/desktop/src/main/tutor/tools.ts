@@ -640,7 +640,10 @@ export async function callTool(
   if (tool === 'get_outline') {
     if (material.kind === 'time') return finish(getTimeOutline(scope, sm, deps));
     if (material.outline === null) await awaitOutline(sm, material, deps, current);
-    return current() ? finish(getOutline(scope, sm, material, deps)) : ended();
+    if (!current()) return ended();
+    // The material may have been trashed during the wait: it left the scope, so the tool refuses as the guard does.
+    if (scope.materials.get(sm.key) !== sm) return outside();
+    return finish(getOutline(scope, sm, material, deps));
   }
   if (tool === 'read_transcript') {
     // The guard let only a recording through; this keeps the narrowing honest.
@@ -657,6 +660,7 @@ export async function callTool(
   const state = await awaitText(sm.sha256, read.from - 1, deps, current);
   const still = scope.activeTurn;
   if (still === null || !current()) return ended();
+  if (scope.materials.get(sm.key) !== sm) return outside(); // trashed during the wait: it left the scope, so no page of it is returned or marked
   if (state.state === 'empty' || state.state === 'failed') {
     const why = NO_TEXT[state.state === 'empty' ? 'empty' : state.reason];
     return finish(failed(SAY.noText(why.why), row('failed', sm, why.code)));

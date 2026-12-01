@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { checkStored, sourceCiteKey, type CitationCheck, type MessageStatus, type SourceChip } from '@learn/domain';
-import { answerCheck, canReground, failureCopy, failureTone, knownPageCount, regroundBubble, unverifiedForm } from './failureCopy';
+import { checkStored, sourceCiteKey, type Cite, type CitationCheck, type MessageStatus, type SourceChip, type UnverifiedCite } from '@learn/domain';
+import { answerCheck, canReground, failureCopy, failureTone, knownPageCount, regroundBubble, unverifiedBody, unverifiedForm, unverifiedOf, unverifiedTip } from './failureCopy';
 import { t } from '../strings';
 
 const CLAUDE = 'Claude Code';
@@ -253,5 +253,100 @@ describe('answerCheck (P-12)', () => {
     expect(answerCheck({ unverified: null })).toBeNull();
     expect(answerCheck({ unverified: [] })).toEqual({ unverified: [] });
     expect(answerCheck({ unverified: [cite] })).toEqual({ unverified: [cite] });
+  });
+});
+
+const page = (key: Cite['key'], pageIndex: number, para: number | null = null): Cite => ({ key, kind: 'page', pageIndex, para });
+const time = (key: Cite['key'], atMs: number): Cite => ({ key, kind: 'time', atMs });
+const miss = (cite: Cite, outside: UnverifiedCite['outside'] = false, detail: number | null = null): UnverifiedCite => ({ cite, outside, detail });
+const PREFIX = '확인되지 않은 인용 · ';
+
+describe('why an unverified cite is unverified (spec 14, the seven new reasons and the old ones)', () => {
+  it('a paragraph the answer did not read says the paragraph, a paragraph past the page\'s count says how many there are', () => {
+    expect(unverifiedTip(miss(page('A', 41, 2)), {})).toBe(`${PREFIX}튜터가 가리킨 42쪽\u00a0문단\u00a03을 이번 답에서 읽지 않았습니다`);
+    expect(unverifiedTip(miss(page('A', 41, 8), 'para', 9), {})).toBe(`${PREFIX}42쪽에는 문단 9개가 있습니다`);
+  });
+  it('a page with no paragraph marks says it is not divided into paragraphs yet', () => {
+    expect(unverifiedTip(miss(page('A', 41, 8), 'para', null), {})).toBe(`${PREFIX}42쪽은 아직 문단으로 나뉘지 않았습니다`);
+  });
+  it('a key the session has not says which material, as its letter', () => {
+    expect(unverifiedTip(miss(page('F', 41), 'key'), {})).toBe(`${PREFIX}이\u00a0세션에 F 자료가 없습니다`);
+  });
+  it('a material taken out, in the trash or deleted says which of the three', () => {
+    const u = miss(page('B', 41, 2), 'removed');
+    expect(unverifiedTip(u, { state: 'removed' })).toBe(`${PREFIX}B 자료는 이\u00a0세션에서 뺐습니다`);
+    expect(unverifiedTip(u, { state: 'trashed' })).toBe(`${PREFIX}B 자료는 휴지통에 있습니다`);
+    expect(unverifiedTip(u, { state: 'purged' })).toBe(`${PREFIX}B 자료는 삭제되었습니다`);
+    // Main folds the trash and a purge into 'removed' and an inactive one too: with no state to tell by, it is the one that is said of every material taken out.
+    expect(unverifiedTip(u, {})).toBe(`${PREFIX}B 자료는 이\u00a0세션에서 뺐습니다`);
+  });
+  it('the page and time reasons of T1a and M8b are unchanged: unread, past the last page, unread time, past the end', () => {
+    expect(unverifiedTip(miss(page('A', 41)), {})).toBe(t.tutor.cite.noneTip(42));
+    expect(unverifiedTip(miss(page('A', 998), 'length', 100), {})).toBe(t.tutor.cite.outsideTip(999));
+    expect(unverifiedTip(miss(time('A', 90_000)), { durationMs: 600_000 })).toBe(t.tutor.cite.timeNoneTip('1:30'));
+    expect(unverifiedTip(miss(time('B', 5_999_000), 'length', 60_000), {})).toBe(t.tutor.cite.timeOutsideTip('1:00'));
+  });
+  it('finds the reason of a chip among the answer\'s unverified cites by what it cites, and none for a verified one', () => {
+    const list = [miss(page('A', 41, 2)), miss(page('B', 41), 'removed'), miss(time('B', 30_000))];
+    expect(unverifiedOf(list, page('B', 41))).toBe(list[1]);
+    expect(unverifiedOf(list, page('A', 41, 2))).toBe(list[0]);
+    expect(unverifiedOf(list, page('A', 41))).toBeUndefined(); // the page without its paragraph is another cite
+    expect(unverifiedOf(list, time('B', 30_000))).toBe(list[2]);
+    expect(unverifiedOf(null, page('A', 41))).toBeUndefined();
+  });
+});
+
+describe('the reground bubble across materials (spec 6.10, 14)', () => {
+  const check = (...unverified: UnverifiedCite[]): Pick<CitationCheck, 'unverified'> => ({ unverified });
+  it('a paragraph, alone: the page and the paragraph are one place', () => {
+    expect(regroundBubble(check(miss(page('A', 56, 2))))).toBe('57쪽\u00a0문단\u00a03을 먼저 읽고 다시 답해 주세요.');
+  });
+  it('pages, paragraphs and times together: in that order, joined by commas, the particle after the last', () => {
+    expect(regroundBubble(check(miss(time('A', 1_100_000)), miss(page('A', 56, 2)), miss(page('A', 60))), new Map([['A', 3_000_000]])))
+      .toBe('61쪽, 57쪽\u00a0문단\u00a03, 18:20 대본을 먼저 읽고 다시 답해 주세요.');
+  });
+  it('more than one material: each place after its letter, a recording\'s times together', () => {
+    expect(regroundBubble(check(miss(page('A', 56, 2)), miss(time('B', 1_100_000)), miss(time('B', 1_265_000))), new Map([['B', 3_000_000]])))
+      .toBe('A\u00a057쪽\u00a0문단\u00a03, B\u00a018:20, 21:05 대본을 먼저 읽고 다시 답해 주세요.');
+    expect(regroundBubble(check(miss(page('A', 56)), miss(page('B', 11))))).toBe('A\u00a057쪽, B\u00a012쪽을 먼저 읽고 다시 답해 주세요.');
+  });
+  it('one material that is not A is still named; A alone is not (T1a and M8b read as they did)', () => {
+    expect(regroundBubble(check(miss(page('B', 56))))).toBe('B\u00a057쪽을 먼저 읽고 다시 답해 주세요.');
+    expect(regroundBubble(check(miss(page('A', 56)), miss(page('A', 60))))).toBe('57쪽과 61쪽을 먼저 읽고 다시 답해 주세요.');
+    expect(regroundBubble(check(miss(time('A', 1_100_000)), miss(time('A', 1_265_000))), 3_000_000)).toBe('18:20, 21:05 대본을 먼저 읽고 다시 답해 주세요.');
+  });
+  it('what lies outside is left out, and nothing to read is none; a time with no length known is written by its own clock', () => {
+    expect(regroundBubble(check(miss(page('A', 56, 2), 'para', 2), miss(page('F', 3), 'key'), miss(page('B', 1), 'removed')))).toBeNull();
+    expect(regroundBubble(check(miss(page('A', 56, 2)), miss(page('F', 3), 'key'), miss(time('B', 3_900_000)))))
+      .toBe('57쪽\u00a0문단\u00a03을 먼저 읽고 다시 답해 주세요.'); // positive control: without a length the legacy call drops the time
+    expect(regroundBubble(check(miss(time('B', 3_900_000))), new Map())).toBe('B\u00a01:05:00 대본을 먼저 읽고 다시 답해 주세요.');
+  });
+});
+
+describe('the notice of unverified cites across materials (spec 14)', () => {
+  const list = (...unverified: UnverifiedCite[]): CitationCheck => ({ verified: [], unverified });
+  const inside = miss(page('A', 41, 2));
+  it('the button is gone when every cite lies outside the session\'s materials: the cause line stands for it', () => {
+    expect(unverifiedForm('complete', list(inside, miss(page('F', 3), 'key')), true)).toBe('full'); // positive control: one cite inside keeps the button
+    expect(unverifiedForm('complete', list(miss(page('F', 3), 'key')), true)).toBe('outside');
+    expect(unverifiedForm('complete', list(miss(page('B', 3), 'removed'), miss(page('A', 3, 8), 'para', 9)), true)).toBe('outside');
+    expect(unverifiedForm('complete', list(miss(page('F', 3), 'key')), false)).toBe('title');
+    expect(unverifiedForm('failed', list(miss(page('F', 3), 'key')), true)).toBe('none');
+  });
+  it('a page past the last one alone still gets the title only, as T1a drew it', () => {
+    expect(unverifiedForm('complete', list(miss(page('A', 998), 'length', 100)), true)).toBe('title');
+  });
+  it('the body of each form: pages alone and times alone as T1a and M8b wrote them, anything else the general one, all outside the cause', () => {
+    expect(unverifiedBody(list(miss(page('A', 41))), 'full')).toBe(t.tutor.unverified.body);
+    expect(unverifiedBody(list(miss(time('A', 30_000))), 'full')).toBe(t.tutor.unverified.bodyTime);
+    expect(unverifiedBody(list(miss(page('A', 41, 2))), 'full')).toBe(t.tutor.unverified.bodyMixed);
+    expect(unverifiedBody(list(miss(page('A', 41)), miss(time('B', 30_000))), 'full')).toBe(t.tutor.unverified.bodyMixed);
+    expect(unverifiedBody(list(miss(page('F', 3), 'key')), 'outside')).toBe('튜터가 이\u00a0세션에 없는 자료나 문단을 가리켰습니다.');
+    expect(unverifiedBody(list(miss(page('A', 3, 8), 'para', 9), miss(time('B', 99_000_000), 'length', 60_000)), 'outside')).toBe(t.tutor.unverified.outsideAll);
+  });
+  it('a recording\'s cites all past its end keep M8b\'s cause with its length', () => {
+    expect(unverifiedBody(list(miss(time('A', 5_999_000), 'length', 60_000)), 'outside')).toBe(t.tutor.unverified.outsideTime('1:00'));
+    expect(unverifiedBody(list(miss(time('A', 5_999_000), 'length', 60_000), miss(time('A', 5_000_000), 'length', 60_000)), 'outside')).toBe(t.tutor.unverified.outsideTime('1:00'));
+    expect(unverifiedBody(list(miss(time('A', 5_999_000), 'length', 60_000), miss(time('B', 5_000_000), 'length', 90_000)), 'outside')).toBe(t.tutor.unverified.outsideAll);
   });
 });

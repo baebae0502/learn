@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ToolChip } from '@learn/domain';
-import { mergeToolChips } from './toolChips';
+import { mergeChips as mergeToolChips, mergeToolChips as rowChips } from './toolChips';
 
 const c = (tool: ToolChip['tool'], outcome: ToolChip['outcome'], from: number | null = null, to: number | null = from, withSelection = false): ToolChip => ({ tool, outcome, pageFrom: from, pageTo: to, msFrom: null, msTo: null, withSelection, errorCode: null, key: null, query: null, places: null });
 const tr = (outcome: ToolChip['outcome'], msFrom: number | null, msTo: number | null = msFrom, errorCode: string | null = outcome === 'failed' ? 'NO_TRANSCRIPT' : null): ToolChip =>
@@ -9,23 +9,23 @@ const tr = (outcome: ToolChip['outcome'], msFrom: number | null, msTo: number | 
 describe('the tool chips over an answer', () => {
   it('merges the pages read into runs and names get_context by the selection', () => {
     expect(mergeToolChips([c('get_context', 'ok', null, null, true), c('get_outline', 'ok'), c('read_pdf_pages', 'ok', 40), c('read_pdf_pages', 'duplicate', 41), c('read_pdf_pages', 'ok', 44, 45), c('read_pdf_pages', 'refused'), c('read_pdf_pages', 'pending', 46)]))
-      .toEqual([{ kind: 'selection' }, { kind: 'outline' }, { kind: 'read', from: 40, to: 41 }, { kind: 'read', from: 44, to: 45 }, { kind: 'refused' }, { kind: 'unread' }]);
-    expect(mergeToolChips([c('get_context', 'ok')], c('read_pdf_pages', 'ok', 41))).toEqual([{ kind: 'position' }, { kind: 'reading', from: 41, to: 41 }]);
+      .toEqual([{ kind: 'selection' }, { kind: 'outline' }, { kind: 'read', from: 40, to: 41, key: null }, { kind: 'read', from: 44, to: 45, key: null }, { kind: 'refused' }, { kind: 'unread' }]);
+    expect(mergeToolChips([c('get_context', 'ok')], c('read_pdf_pages', 'ok', 41))).toEqual([{ kind: 'position' }, { kind: 'reading', from: 41, to: 41, key: null }]);
   });
   it('says each kind once, puts overlapping reads in one run, and draws no chip for a call still running that is not a read', () => {
     expect(mergeToolChips([c('read_pdf_pages', 'ok', 44, 46), c('get_outline', 'ok'), c('read_pdf_pages', 'limited', 40, 45), c('get_outline', 'ok'), c('read_pdf_pages', 'failed'), c('read_pdf_pages', 'refused'), c('read_pdf_pages', 'refused')], c('get_context', 'ok')))
-      .toEqual([{ kind: 'read', from: 40, to: 46 }, { kind: 'outline' }, { kind: 'unread' }, { kind: 'refused' }]);
+      .toEqual([{ kind: 'read', from: 40, to: 46, key: null }, { kind: 'outline' }, { kind: 'unread' }, { kind: 'refused' }]);
     expect(mergeToolChips([])).toEqual([]);
   });
   it('joins the transcript ranges that overlap or touch into one chip, and keeps the ones apart (a time range touches at its end, not a page later)', () => {
-    expect(mergeToolChips([tr('ok', 0, 30_000), tr('limited', 30_000, 60_000)])).toEqual([{ kind: 'transcript', fromMs: 0, toMs: 60_000 }]);
-    expect(mergeToolChips([tr('ok', 0, 30_000), tr('duplicate', 10_000, 20_000)])).toEqual([{ kind: 'transcript', fromMs: 0, toMs: 30_000 }]);
-    expect(mergeToolChips([tr('ok', 70_000, 100_000), tr('ok', 0, 30_000)])).toEqual([{ kind: 'transcript', fromMs: 0, toMs: 30_000 }, { kind: 'transcript', fromMs: 70_000, toMs: 100_000 }]);
+    expect(mergeToolChips([tr('ok', 0, 30_000), tr('limited', 30_000, 60_000)])).toEqual([{ kind: 'transcript', fromMs: 0, toMs: 60_000, key: null }]);
+    expect(mergeToolChips([tr('ok', 0, 30_000), tr('duplicate', 10_000, 20_000)])).toEqual([{ kind: 'transcript', fromMs: 0, toMs: 30_000, key: null }]);
+    expect(mergeToolChips([tr('ok', 70_000, 100_000), tr('ok', 0, 30_000)])).toEqual([{ kind: 'transcript', fromMs: 0, toMs: 30_000, key: null }, { kind: 'transcript', fromMs: 70_000, toMs: 100_000, key: null }]);
     expect(mergeToolChips([tr('ok', 0, 30_000), tr('ok', 30_001, 60_000)])).toHaveLength(2);
   });
   it('a transcript read still running is "0:00부터"; a failed one is no transcript, once; a refusal stays the refusal', () => {
-    expect(mergeToolChips([], tr('pending', 0, null))).toEqual([{ kind: 'transcriptReading', fromMs: 0 }]);
-    expect(mergeToolChips([tr('ok', 0, 30_000)], tr('pending', 30_000, null))).toEqual([{ kind: 'transcript', fromMs: 0, toMs: 30_000 }, { kind: 'transcriptReading', fromMs: 30_000 }]);
+    expect(mergeToolChips([], tr('pending', 0, null))).toEqual([{ kind: 'transcriptReading', fromMs: 0, key: null }]);
+    expect(mergeToolChips([tr('ok', 0, 30_000)], tr('pending', 30_000, null))).toEqual([{ kind: 'transcript', fromMs: 0, toMs: 30_000, key: null }, { kind: 'transcriptReading', fromMs: 30_000, key: null }]);
     expect(mergeToolChips([tr('failed', null), tr('failed', null)])).toEqual([{ kind: 'noTranscript' }]);
     expect(mergeToolChips([tr('refused', 0, 30_000)])).toEqual([{ kind: 'refused' }]);
   });
@@ -33,19 +33,72 @@ describe('the tool chips over an answer', () => {
     expect(mergeToolChips([tr('failed', null, null, 'NO_TRANSCRIPT')])).toEqual([{ kind: 'noTranscript' }]);
     expect(mergeToolChips([tr('failed', null, null, 'BAD_ARGS')])).toEqual([{ kind: 'transcriptUnread' }]);
     expect(mergeToolChips([tr('failed', null, null, 'BAD_ARGS'), tr('ok', 0, 30_000), tr('failed', null, null, 'BAD_ARGS')]))
-      .toEqual([{ kind: 'transcriptUnread' }, { kind: 'transcript', fromMs: 0, toMs: 30_000 }]);
+      .toEqual([{ kind: 'transcriptUnread' }, { kind: 'transcript', fromMs: 0, toMs: 30_000, key: null }]);
     expect(mergeToolChips([tr('failed', null, null, null)])).toEqual([{ kind: 'transcriptUnread' }]);
   });
   it('the context and the outline are the same chips for a time material, in the order they came', () => {
-    expect(mergeToolChips([c('get_context', 'ok'), tr('ok', 0, 30_000), c('get_outline', 'ok')])).toEqual([{ kind: 'position' }, { kind: 'transcript', fromMs: 0, toMs: 30_000 }, { kind: 'outline' }]);
+    expect(mergeToolChips([c('get_context', 'ok'), tr('ok', 0, 30_000), c('get_outline', 'ok')])).toEqual([{ kind: 'position' }, { kind: 'transcript', fromMs: 0, toMs: 30_000, key: null }, { kind: 'outline' }]);
   });
-  it('a search draws no chip here, whatever came of it, running or done; the reads beside it keep theirs', () => {
-    const search = (outcome: ToolChip['outcome'], errorCode: string | null = null): ToolChip =>
-      ({ tool: 'search_materials', outcome, pageFrom: null, pageTo: null, msFrom: null, msTo: null, withSelection: false, errorCode, key: null, query: '세포 신호', places: outcome === 'ok' ? 3 : null });
-    expect(mergeToolChips([c('read_pdf_pages', 'ok', 40)])).toEqual([{ kind: 'read', from: 40, to: 40 }]); // positive control: the read has its chip
-    expect(mergeToolChips([search('ok'), search('limited'), search('failed', 'NO_WORDS'), search('refused', 'SEARCH_BUDGET'), search('refused', 'OUT_OF_SCOPE')])).toEqual([]);
-    expect(mergeToolChips([], search('pending'))).toEqual([]);
-    expect(mergeToolChips([search('ok'), c('read_pdf_pages', 'ok', 40), search('refused', 'SEARCH_BUDGET'), tr('ok', 0, 30_000)])).toEqual([{ kind: 'read', from: 40, to: 40 }, { kind: 'transcript', fromMs: 0, toMs: 30_000 }]);
-    expect(mergeToolChips([search('ok'), c('get_context', 'ok')])).toEqual([{ kind: 'position' }]);
+  const search = (outcome: ToolChip['outcome'], o: { errorCode?: string | null; query?: string | null; places?: number | null; key?: ToolChip['key'] } = {}): ToolChip =>
+    ({ tool: 'search_materials', outcome, pageFrom: null, pageTo: null, msFrom: null, msTo: null, withSelection: false, errorCode: o.errorCode ?? null, key: o.key ?? null, query: o.query === undefined ? '세포 신호' : o.query, places: o.places === undefined ? null : o.places });
+  const read = (key: ToolChip['key'], from: number, to = from, outcome: ToolChip['outcome'] = 'ok'): ToolChip => ({ ...c('read_pdf_pages', outcome, from, to), key });
+  const heard = (key: ToolChip['key'], msFrom: number, msTo: number): ToolChip => ({ ...tr('ok', msFrom, msTo), key });
+
+  it('a search is a chip of its query and the places it found, "찾는 중" while it runs, "찾은 곳 없음" with none (spec 8.6)', () => {
+    expect(mergeToolChips([search('ok', { places: 12 })])).toEqual([{ kind: 'search', query: '세포 신호', places: 12, key: null }]);
+    expect(mergeToolChips([search('limited', { places: 20 })])).toEqual([{ kind: 'search', query: '세포 신호', places: 20, key: null }]);
+    expect(mergeToolChips([search('ok', { places: 0 })])).toEqual([{ kind: 'searchNone', query: '세포 신호' }]);
+    expect(mergeToolChips([], search('pending'))).toEqual([{ kind: 'searching', query: '세포 신호' }]);
+    expect(mergeToolChips([search('ok', { places: 3 })], search('pending', { query: '수용체' }))).toEqual([{ kind: 'search', query: '세포 신호', places: 3, key: null }, { kind: 'searching', query: '수용체' }]);
+  });
+  it('a search that named one material carries its key; the same search twice is one chip, different queries are two', () => {
+    expect(mergeToolChips([search('ok', { places: 2, key: 'B' })])).toEqual([{ kind: 'search', query: '세포 신호', places: 2, key: 'B' }]);
+    expect(mergeToolChips([search('ok', { places: 2 }), search('ok', { places: 2 })])).toHaveLength(1);
+    expect(mergeToolChips([search('ok', { places: 2 }), search('ok', { places: 2, key: 'B' }), search('ok', { places: 1, query: '수용체' })])).toHaveLength(3);
+  });
+  it('a search with no query on record draws nothing (there is nothing to name)', () => {
+    expect(mergeToolChips([search('ok', { places: 2, query: '수용체' })])).toHaveLength(1); // positive control
+    expect(mergeToolChips([search('ok', { places: 2, query: null })])).toEqual([]);
+    expect(mergeToolChips([], search('pending', { query: null }))).toEqual([]);
+  });
+  it('the budget is its own neutral chip, once; an out-of-scope search is the refusal chip, once; a failed search draws none', () => {
+    expect(mergeToolChips([search('refused', { errorCode: 'SEARCH_BUDGET' }), search('refused', { errorCode: 'SEARCH_BUDGET' })])).toEqual([{ kind: 'searchLimit' }]);
+    expect(mergeToolChips([search('refused', { errorCode: 'OUT_OF_SCOPE' }), search('refused', { errorCode: 'OUT_OF_SCOPE' }), c('read_pdf_pages', 'refused')])).toEqual([{ kind: 'refused' }]);
+    expect(mergeToolChips([search('failed', { errorCode: 'NO_WORDS' }), search('failed', { errorCode: 'BAD_ARGS', query: null })])).toEqual([]);
+    expect(mergeToolChips([search('refused', { errorCode: 'SEARCH_BUDGET' }), search('refused', { errorCode: 'OUT_OF_SCOPE' })])).toEqual([{ kind: 'searchLimit' }, { kind: 'refused' }]);
+  });
+  it('searches and reads come in the order they were made', () => {
+    expect(mergeToolChips([search('ok', { places: 4 }), read('A', 40), search('ok', { places: 0, query: '수용체' }), heard('B', 0, 30_000), search('refused', { errorCode: 'SEARCH_BUDGET' })], search('pending', { query: '마지막' }))).toEqual([
+      { kind: 'search', query: '세포 신호', places: 4, key: null },
+      { kind: 'read', from: 40, to: 40, key: 'A' },
+      { kind: 'searchNone', query: '수용체' },
+      { kind: 'transcript', fromMs: 0, toMs: 30_000, key: 'B' },
+      { kind: 'searchLimit' },
+      { kind: 'searching', query: '마지막' },
+    ]);
+  });
+  it('reads of several materials are one chip per material, each with its own runs (A 1-2 and B 1-2 are two chips, not one)', () => {
+    expect(mergeToolChips([read('A', 0), read('B', 0), read('A', 1), read('B', 1)])).toEqual([{ kind: 'read', from: 0, to: 1, key: 'A' }, { kind: 'read', from: 0, to: 1, key: 'B' }]);
+    // The positive control: the same pages of one material are one run, and a gap in one material stays a gap.
+    expect(mergeToolChips([read('A', 0), read('A', 1)])).toEqual([{ kind: 'read', from: 0, to: 1, key: 'A' }]);
+    expect(mergeToolChips([read('A', 0), read('B', 1), read('A', 5)])).toEqual([{ kind: 'read', from: 0, to: 0, key: 'A' }, { kind: 'read', from: 5, to: 5, key: 'A' }, { kind: 'read', from: 1, to: 1, key: 'B' }]);
+  });
+  it('a read of a material that the record has no key for keeps to its own group', () => {
+    expect(mergeToolChips([read(null, 0), read('B', 0)])).toEqual([{ kind: 'read', from: 0, to: 0, key: null }, { kind: 'read', from: 0, to: 0, key: 'B' }]);
+  });
+  it('a read still running names its material; transcripts of two recordings are two chips', () => {
+    expect(mergeToolChips([read('A', 0)], read('B', 4, 5, 'pending'))).toEqual([{ kind: 'read', from: 0, to: 0, key: 'A' }, { kind: 'reading', from: 4, to: 5, key: 'B' }]);
+    expect(mergeToolChips([heard('B', 0, 30_000), heard('C', 30_000, 60_000)])).toEqual([{ kind: 'transcript', fromMs: 0, toMs: 30_000, key: 'B' }, { kind: 'transcript', fromMs: 30_000, toMs: 60_000, key: 'C' }]);
+    expect(mergeToolChips([], { ...tr('pending', 5_000, null), key: 'C' })).toEqual([{ kind: 'transcriptReading', fromMs: 5_000, key: 'C' }]);
+  });
+  it('the refusal and the unread chips are the same whatever material they were of', () => {
+    expect(mergeToolChips([{ ...c('read_pdf_pages', 'failed'), key: 'B' }, { ...c('read_pdf_pages', 'refused'), key: 'B' }, { ...c('read_pdf_pages', 'refused'), key: 'A' }])).toEqual([{ kind: 'unread' }, { kind: 'refused' }]);
+  });
+  it('the row that draws no search chips yet reads the same merge without them (a search, its refusal and its run are no chips there)', () => {
+    const budget = search('refused', { errorCode: 'SEARCH_BUDGET' });
+    const scope = search('refused', { errorCode: 'OUT_OF_SCOPE' });
+    expect(rowChips([read('A', 40), search('ok', { places: 4 }), budget, scope], search('pending'))).toEqual([{ kind: 'read', from: 40, to: 40, key: 'A' }]);
+    expect(mergeToolChips([read('A', 40), search('ok', { places: 4 }), budget, scope], search('pending'))).toHaveLength(5); // positive control: the full merge has them
+    expect(rowChips([read('A', 40)], read('B', 1, 2, 'pending'))).toEqual([{ kind: 'read', from: 40, to: 40, key: 'A' }, { kind: 'reading', from: 1, to: 2, key: 'B' }]);
   });
 });

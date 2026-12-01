@@ -1,12 +1,27 @@
-import type { ToolChip, ToolOutcome } from '@learn/domain';
+import type { MaterialKey, ToolChip, ToolOutcome } from '@learn/domain';
 
-/** One chip over an answer: what Learn's tools did in this turn (spec 8.3). `from` and `to` are 0-based page indexes. */
+/**
+ * One chip over an answer that the tool chip row draws today (spec 8.3): what Learn's tools did in this turn. `from` and `to` are 0-based
+ * page indexes. A read's `key` is the material it was of (null where the record has none).
+ */
 export type ChipView =
   | { kind: 'selection' | 'position' | 'outline' | 'refused' | 'unread' | 'noTranscript' | 'transcriptUnread' }
-  | { kind: 'read' | 'reading'; from: number; to: number }
+  | { kind: 'read' | 'reading'; from: number; to: number; key: MaterialKey | null }
   // A time material's reads (K36): the milliseconds a read_transcript returned, 0-based like the cues'.
-  | { kind: 'transcript'; fromMs: number; toMs: number }
-  | { kind: 'transcriptReading'; fromMs: number };
+  | { kind: 'transcript'; fromMs: number; toMs: number; key: MaterialKey | null }
+  | { kind: 'transcriptReading'; fromMs: number; key: MaterialKey | null };
+
+/**
+ * The chips of a search (spec 8.6): its query and the places it found (`key`: the one material it named, null for all of the session's),
+ * running, with none, and the neutral chip of the budget that was used up.
+ */
+export type SearchChipView =
+  | { kind: 'search'; query: string; places: number; key: MaterialKey | null }
+  | { kind: 'searching' | 'searchNone'; query: string }
+  | { kind: 'searchLimit' };
+
+/** Every chip a turn can have; `ChipView` is the part the tool chip row draws until it takes the search chips. */
+export type AnyChipView = ChipView | SearchChipView;
 
 /** The outcomes that returned what was asked: pages read (a duplicate too — spec 5.2), the context, the outline. */
 const DONE: ReadonlySet<ToolOutcome> = new Set<ToolOutcome>(['ok', 'limited', 'duplicate']);
@@ -24,47 +39,66 @@ function runs(spans: ReadonlyArray<readonly [number, number]>, gap = 1): Array<[
 
 /**
  * The chips of a turn's tool records, in the order each kind first came: get_context by whether the question carried a
- * selection, the outline, every page read joined into runs where the first read was, a refusal, a read that returned no pages (a transcript's:
- * no subtitles when that was why, else not read — a malformed call on a recording that has subtitles must not say it has none). Each kind
- * once. `running` (a call not yet recorded) adds "N쪽 읽는 중" when it is a read; a context or outline call is too quick to show.
+ * selection, the outline, every page read joined into runs where the first read of its material was (a run never crosses materials), a
+ * refusal, a read that returned no pages (a transcript's: no subtitles when that was why, else not read — a malformed call on a recording
+ * that has subtitles must not say it has none). Each kind once; a search once per query and material (spec 8.6): its places, none, or
+ * the budget's neutral chip, and an out-of-scope one is the refusal. `running` (a call not yet recorded) adds "N쪽 읽는 중" or "찾는 중";
+ * a context or outline call is too quick to show.
  */
-export function mergeToolChips(chips: readonly ToolChip[], running: ToolChip | null = null): ChipView[] {
-  const order: Array<ChipView | 'reads' | 'heard'> = [];
+export function mergeChips(chips: readonly ToolChip[], running: ToolChip | null = null): AnyChipView[] {
+  const order: Array<AnyChipView | { group: 'reads' | 'heard'; key: MaterialKey | null }> = [];
   const seen = new Set<string>();
-  const once = (key: string, view: ChipView | 'reads' | 'heard') => {
-    if (seen.has(key)) return;
-    seen.add(key);
+  const once = (id: string, view: (typeof order)[number]) => {
+    if (seen.has(id)) return;
+    seen.add(id);
     order.push(view);
   };
-  const read: Array<[number, number]> = [];
-  const heard: Array<[number, number]> = [];
+  const read = new Map<MaterialKey | null, Array<[number, number]>>();
+  const heard = new Map<MaterialKey | null, Array<[number, number]>>();
+  const add = (into: typeof read, key: MaterialKey | null, span: [number, number]) => into.set(key, [...(into.get(key) ?? []), span]);
   for (const c of chips) {
-    // A search is drawn by the searches' own chip, not by these (the refusal of one is no reading refused).
-    if (c.tool === 'search_materials') continue;
-    if (c.outcome === 'refused') once('refused', { kind: 'refused' });
+    if (c.tool === 'search_materials') {
+      if (c.outcome === 'refused') {
+        if (c.errorCode === 'SEARCH_BUDGET') once('searchLimit', { kind: 'searchLimit' });
+        else once('refused', { kind: 'refused' });
+      } else if (DONE.has(c.outcome) && c.query !== null) {
+        once(`search:${c.key ?? ''}:${c.query}`, (c.places ?? 0) > 0 ? { kind: 'search', query: c.query, places: c.places!, key: c.key } : { kind: 'searchNone', query: c.query });
+      }
+    } else if (c.outcome === 'refused') once('refused', { kind: 'refused' });
     else if (c.tool === 'read_transcript') {
       if (DONE.has(c.outcome) && c.msFrom !== null) {
-        once('heard', 'heard');
-        heard.push([c.msFrom, c.msTo ?? c.msFrom]);
+        once(`heard:${c.key ?? ''}`, { group: 'heard', key: c.key });
+        add(heard, c.key, [c.msFrom, c.msTo ?? c.msFrom]);
       } else if (c.errorCode === 'NO_TRANSCRIPT') once('noTranscript', { kind: 'noTranscript' });
       else once('transcriptUnread', { kind: 'transcriptUnread' });
     } else if (c.tool === 'read_pdf_pages') {
       if (DONE.has(c.outcome) && c.pageFrom !== null) {
-        once('reads', 'reads');
-        read.push([c.pageFrom, c.pageTo ?? c.pageFrom]);
+        once(`reads:${c.key ?? ''}`, { group: 'reads', key: c.key });
+        add(read, c.key, [c.pageFrom, c.pageTo ?? c.pageFrom]);
       } else once('unread', { kind: 'unread' });
     } else if (DONE.has(c.outcome)) {
       if (c.tool === 'get_outline') once('outline', { kind: 'outline' });
       else once('context', { kind: c.withSelection ? 'selection' : 'position' });
     }
   }
-  const joined = runs(read);
-  // Time ranges that touch (the one's end is the other's start) are one read: the cues of both were read in one stretch.
-  const joinedTime = runs(heard, 0);
-  const views = order.flatMap((v): ChipView[] =>
-    v === 'reads' ? joined.map(([from, to]) => ({ kind: 'read', from, to })) : v === 'heard' ? joinedTime.map(([fromMs, toMs]) => ({ kind: 'transcript', fromMs, toMs })) : [v],
-  );
-  if (running?.tool === 'read_transcript' && running.msFrom !== null) views.push({ kind: 'transcriptReading', fromMs: running.msFrom });
-  if (running?.tool === 'read_pdf_pages' && running.pageFrom !== null) views.push({ kind: 'reading', from: running.pageFrom, to: running.pageTo ?? running.pageFrom });
+  const views = order.flatMap((v): AnyChipView[] => {
+    if (!('group' in v)) return [v];
+    // Time ranges that touch (the one's end is the other's start) are one read: the cues of both were read in one stretch.
+    return v.group === 'reads'
+      ? runs(read.get(v.key) ?? []).map(([from, to]) => ({ kind: 'read', from, to, key: v.key }))
+      : runs(heard.get(v.key) ?? [], 0).map(([fromMs, toMs]) => ({ kind: 'transcript', fromMs, toMs, key: v.key }));
+  });
+  if (running?.tool === 'search_materials' && running.query !== null) views.push({ kind: 'searching', query: running.query });
+  if (running?.tool === 'read_transcript' && running.msFrom !== null) views.push({ kind: 'transcriptReading', fromMs: running.msFrom, key: running.key });
+  if (running?.tool === 'read_pdf_pages' && running.pageFrom !== null) views.push({ kind: 'reading', from: running.pageFrom, to: running.pageTo ?? running.pageFrom, key: running.key });
   return views;
+}
+
+/**
+ * `mergeChips` as the tool chip row reads it until the row draws search chips: a search stays out of it, running or done, and its refusal
+ * is no reading refused. The row moves to `mergeChips` with the search chips; this goes then.
+ */
+export function mergeToolChips(chips: readonly ToolChip[], running: ToolChip | null = null): ChipView[] {
+  const reads = (c: ToolChip): boolean => c.tool !== 'search_materials';
+  return mergeChips(chips.filter(reads), running !== null && reads(running) ? running : null) as ChipView[];
 }

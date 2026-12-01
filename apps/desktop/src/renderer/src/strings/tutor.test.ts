@@ -57,4 +57,25 @@ describe('the tutor copy (approved mockup, 2026-11-12)', () => {
     expect(tutor.material.buttonName + ' @').toBe(tutor.material.button);
     expect(tutor.material.refused).toBe('이\u00a0자료를 더하지 못했습니다');
   });
+  it('the search chips and the unverified reasons say what spec 14 says, with the particle by how the query reads', () => {
+    expect(tutor.tools.search('세포 신호', 12)).toBe('‘세포 신호’ 찾음 · 12곳');
+    expect(tutor.tools.searchTip('세포 신호', 12)).toBe('세션의 자료에서 ‘세포 신호’\u2060를 찾아 12곳을 보았습니다');
+    expect(tutor.tools.searchTip('전사', 3)).toBe('세션의 자료에서 ‘전사’\u2060를 찾아 3곳을 보았습니다');
+    expect(tutor.tools.searchTip('인산화', 3)).toBe('세션의 자료에서 ‘인산화’\u2060를 찾아 3곳을 보았습니다');
+    expect(tutor.tools.searchTip('효소 억제제', 3)).toBe('세션의 자료에서 ‘효소 억제제’\u2060를 찾아 3곳을 보았습니다');
+    expect(tutor.tools.searchTip('막', 3)).toBe('세션의 자료에서 ‘막’\u2060을 찾아 3곳을 보았습니다');
+    expect(tutor.tools.searching('세포 신호')).toBe('‘세포 신호’ 찾는 중');
+    expect(tutor.tools.searchNone('세포 신호')).toBe('‘세포 신호’ 찾은 곳 없음');
+    expect([tutor.tools.searchLimit, tutor.tools.searchLimitTip]).toEqual(['찾기 한도에 닿음', '이번 질문에서 찾기는 10번까지입니다']);
+    expect(tutor.cite.paraOutsideTip(42, 9)).toBe('확인되지 않은 인용 · 42쪽에는 문단 9개가 있습니다');
+    expect(tutor.cite.paraNoMarksTip(42)).toBe('확인되지 않은 인용 · 42쪽은 아직 문단으로 나뉘지 않았습니다');
+    expect(tutor.cite.keyMissingTip('F')).toBe('확인되지 않은 인용 · 이\u00a0세션에 F 자료가 없습니다');
+    expect(tutor.cite.keyRemovedTip('B')).toBe('확인되지 않은 인용 · B 자료는 이\u00a0세션에서 뺐습니다');
+    expect(tutor.cite.keyTrashedTip('B')).toBe('확인되지 않은 인용 · B 자료는 휴지통에 있습니다');
+    expect(tutor.cite.keyPurgedTip('B')).toBe('확인되지 않은 인용 · B 자료는 삭제되었습니다');
+    expect(tutor.unverified.outsideAll).toBe('튜터가 이\u00a0세션에 없는 자료나 문단을 가리켰습니다.');
+    expect(tutor.unverified.bodyMixed).toContain('원문\u00a0근거로');
+    expect(tutor.unverified.askPlaces('A\u00a057쪽\u00a0문단\u00a03', 'B\u00a018:20 대본')).toBe('A\u00a057쪽\u00a0문단\u00a03, B\u00a018:20 대본을 먼저 읽고 다시 답해 주세요.');
+    expect(tutor.unverified.askPlaces('57쪽\u00a0문단\u00a02')).toBe('57쪽\u00a0문단\u00a02를 먼저 읽고 다시 답해 주세요.');
+  });
 });

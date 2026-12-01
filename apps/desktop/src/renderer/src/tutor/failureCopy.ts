@@ -1,5 +1,6 @@
-import { formatClock, regroundTargets, type AgentId, type BodyTextState, type CitationCheck, type ErrorCode, type MessageStatus, type MessageView } from '@learn/domain';
+import { formatClock, regroundTargets, storedCiteKey, type AgentId, type BodyTextState, type Cite, type CitationCheck, type ErrorCode, type MaterialKey, type MessageStatus, type MessageView, type SessionMaterialState, type UnverifiedCite } from '@learn/domain';
 import { t } from '../strings';
+import { unreadParagraphTip } from './passageText';
 
 const { failure: words } = t.tutor;
 
@@ -78,8 +79,35 @@ export function failureTone(code: FailureCode): 'warning' | 'danger' {
 
 type Unverified = Pick<CitationCheck, 'unverified'>;
 
-const regroundPages = (check: Unverified): number[] => regroundTargets(check).flatMap((c) => (c.kind === 'page' ? [c.pageIndex] : []));
-const regroundTimes = (check: Unverified): number[] => regroundTargets(check).flatMap((c) => (c.kind === 'time' ? [c.atMs] : []));
+/** The unverified entry of a cite an answer made (the chip's reason), by what it cites; undefined for a verified cite or while main has not told. */
+export const unverifiedOf = (list: readonly UnverifiedCite[] | null, cite: Cite): UnverifiedCite | undefined => {
+  const key = storedCiteKey(cite);
+  return list?.find((u) => storedCiteKey(u.cite) === key);
+};
+
+/**
+ * The tooltip of a chip that is "출처 없음" (spec 14), by why main judged it so: the paragraph (or page, or time) not read in the answer, a
+ * paragraph past the page's count or on a page not divided yet, a letter the session has not, a material taken out of it, in the trash or
+ * deleted (`state` of that material — main folds the three into 'removed', the thread's materials tell which). `durationMs`: the cited
+ * recording's length, which sets how its clock is written.
+ */
+export function unverifiedTip(u: Pick<UnverifiedCite, 'cite' | 'outside' | 'detail'>, o: { state?: SessionMaterialState; durationMs?: number }): string {
+  const c = u.cite;
+  const words = t.tutor.cite;
+  switch (u.outside) {
+    case 'key':
+      return words.keyMissingTip(c.key);
+    case 'removed':
+      return o.state === 'trashed' ? words.keyTrashedTip(c.key) : o.state === 'purged' ? words.keyPurgedTip(c.key) : words.keyRemovedTip(c.key);
+    case 'para':
+      return c.kind === 'page' ? (u.detail === null ? words.paraNoMarksTip(c.pageIndex + 1) : words.paraOutsideTip(c.pageIndex + 1, u.detail)) : words.timeNoneTip(formatClock(c.atMs, o.durationMs ?? 0));
+    case 'length':
+      if (c.kind === 'page') return words.outsideTip(c.pageIndex + 1);
+      return u.detail === null ? words.timeNoneTip(formatClock(c.atMs, o.durationMs ?? 0)) : words.timeOutsideTip(formatClock(u.detail, u.detail));
+    case false:
+      return c.kind === 'time' ? words.timeNoneTip(formatClock(c.atMs, o.durationMs ?? 0)) : c.para === null ? words.noneTip(c.pageIndex + 1) : unreadParagraphTip(c.pageIndex + 1, c.para + 1);
+  }
+}
 
 /** The reground button: a finished answer with unverified pages or times inside the material. */
 export function canReground(status: MessageStatus, check: Unverified): boolean {
@@ -87,16 +115,39 @@ export function canReground(status: MessageStatus, check: Unverified): boolean {
 }
 
 /**
- * The reground turn's bubble: the pages (or, for a time material with its length, the times) its answer is to read first, as the answer
- * before it left them unverified; null for none. Times are joined with ", " and take no particle: how a clock reads decides the
- * particle (spec 14).
+ * The reground turn's bubble (spec 6.10, 14): the places its answer is to read first, as the answer before it left them unverified inside
+ * its materials; null for none. Pages alone and times alone keep T1a's and M8b's words; paragraphs, or pages and times together, are
+ * listed pages, then paragraphs, then each recording's times, joined by ", " — a letter stands before each place when the answer cited more
+ * than A. A clock takes no particle: how a clock reads decides it (spec 14). `durations`: a recording's length by its material (a number is
+ * A's); without it the times are not named (a document session). A recording of unknown length writes its time by its own size.
  */
-export function regroundBubble(check: Unverified, durationMs?: number): string | null {
-  const times = regroundTimes(check);
-  const [firstTime, ...moreTimes] = times.map((ms) => formatClock(ms, durationMs ?? 0));
-  if (durationMs !== undefined && firstTime !== undefined) return t.tutor.unverified.askTimes(firstTime, ...moreTimes);
-  const [first, ...more] = regroundPages(check).map((p) => p + 1);
-  return first === undefined ? null : t.tutor.unverified.ask(first, ...more);
+export function regroundBubble(check: Unverified, durations?: number | ReadonlyMap<MaterialKey, number>): string | null {
+  const lengths = durations === undefined ? null : typeof durations === 'number' ? new Map<MaterialKey, number>([['A', durations]]) : durations;
+  const targets = regroundTargets(check).filter((c) => c.kind === 'page' || lengths !== null);
+  if (targets.length === 0) return null;
+  const pages = targets.flatMap((c) => (c.kind === 'page' && c.para === null ? [c] : []));
+  const paras = targets.flatMap((c) => (c.kind === 'page' && c.para !== null ? [{ ...c, para: c.para }] : []));
+  const times = targets.flatMap((c) => (c.kind === 'time' ? [c] : []));
+  const keys = new Set(targets.map((c) => c.key));
+  const keyed = keys.size >= 2 || !keys.has('A');
+  if (!keyed && paras.length === 0 && (times.length === 0 || pages.length === 0)) {
+    const [first, ...more] = pages.map((c) => c.pageIndex + 1);
+    if (first !== undefined) return t.tutor.unverified.ask(first, ...more);
+    const [firstTime, ...moreTimes] = times.map((c) => formatClock(c.atMs, lengths?.get(c.key) ?? c.atMs));
+    return firstTime === undefined ? null : t.tutor.unverified.askTimes(firstTime, ...moreTimes);
+  }
+  const words = t.tutor.unverified;
+  const named = (key: MaterialKey, place: string): string => (keyed ? words.placeKeyed(key, place) : place);
+  const clocks = [...new Set(times.map((c) => c.key))].map((key) => {
+    const [first, ...more] = times.filter((c) => c.key === key).map((c) => formatClock(c.atMs, lengths?.get(key) ?? c.atMs));
+    return named(key, words.placeTimes(first!, ...more));
+  });
+  const [first, ...more] = [
+    ...pages.map((c) => named(c.key, words.placePage(c.pageIndex + 1))),
+    ...paras.map((c) => named(c.key, words.placePara(c.pageIndex + 1, c.para + 1))),
+    ...clocks,
+  ];
+  return words.askPlaces(first!, ...more);
 }
 
 /**
@@ -119,14 +170,38 @@ export function answerCheck(answer: Pick<MessageView, 'unverified'>): Unverified
 
 /**
  * How a finished answer's unverified notice is drawn: in full with 원문 근거로 다시 묻기 when the button can go (the thread's last answer —
- * the asked-again turn goes at the end — with a page inside the document not read); its title alone otherwise; none when every cite was
+ * the asked-again turn goes at the end — with a place inside a material not read); its title alone otherwise; none when every cite was
  * read, while the page count is not known, while the answer comes, and under a failed answer (its failure stands alone, its 출처 없음
- * chips mark the pages). A time material's last answer whose cites are all past its end: the title and that cause, no button ('outside').
+ * chips mark the pages). The thread's last answer whose cites are all outside — a material the session does not hold or took out, a
+ * paragraph the page has not, or, for a time material, times past its end — has the title and that cause, no button ('outside').
  */
 export function unverifiedForm(status: MessageStatus, check: Unverified | null, last: boolean, time = false): 'none' | 'title' | 'full' | 'outside' {
   if (status === 'streaming' || status === 'failed' || check === null || check.unverified.length === 0) return 'none';
   if (!last) return 'title';
   if (canReground(status, check)) return 'full';
-  // A time material says why in a line when the button cannot go: every time cited lies past its end (spec 14).
-  return time ? 'outside' : 'title';
+  const ofSession = check.unverified.some((u) => u.outside === 'key' || u.outside === 'removed' || u.outside === 'para');
+  return time || ofSession ? 'outside' : 'title';
 }
+
+/**
+ * The words under the notice's title (spec 14): with every cite outside, the cause — M8b's with the recording's length when all of them
+ * are past the end of one recording, else that nothing the tutor pointed at is in this session; otherwise what the button does, in
+ * T1a's words for pages alone, M8b's for times alone, and the general ones for the rest.
+ */
+export function unverifiedBody(check: Unverified, form: 'title' | 'full' | 'outside'): string {
+  const words = t.tutor.unverified;
+  const all = check.unverified;
+  if (form === 'outside') {
+    const ends = new Set(all.flatMap((u) => (u.cite.kind === 'time' && u.outside === 'length' && u.detail !== null ? [`${u.cite.key}:${u.detail}`] : [])));
+    const [only, ...others] = ends;
+    return all.every((u) => u.cite.kind === 'time' && u.outside === 'length') && only !== undefined && others.length === 0
+      ? words.outsideTime(formatClock(Number(only.split(':')[1]), Number(only.split(':')[1])))
+      : words.outsideAll;
+  }
+  const inside = regroundTargets(check);
+  const places = inside.length > 0 ? inside : all.map((u) => u.cite);
+  if (places.every((c) => c.kind === 'page' && c.para === null)) return words.body;
+  if (places.every((c) => c.kind === 'time')) return words.bodyTime;
+  return words.bodyMixed;
+}
+

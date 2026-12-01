@@ -4,7 +4,7 @@
 // conversation (Task 17: the empty session, the chips, the sent-scope line and list, the lines under an answer, 최신으로), the
 // composer with its agent button and menu (Task 18), the passage attached to a question, what a failed turn, an answer with
 // unverified cites and a PDF without readable text say, and the session list.
-import { SPIKE_FACTS, type AgentId } from '@learn/domain';
+import { SPIKE_FACTS, TUTOR_LIMITS, type AgentId } from '@learn/domain';
 import { eulReul, euroRo, iGa, waGwa } from './josa';
 
 /** A run of pages as the chips write it: "42" or "41–42" (1-based). */
@@ -129,6 +129,14 @@ export const tutor = {
     outsideTip: (n: number) => `확인되지 않은 인용 · ${n}쪽은 이\u00a0자료에 없습니다`,
     /** A ¶ chip whose paragraph the answer never read (spec 14): the paragraph is what was not read, not the page; the page and the paragraph are one unit. */
     noneParaTip: (page: number, para: number) => `확인되지 않은 인용 · 튜터가 가리킨 ${page}쪽\u00a0문단\u00a0${para}${eulReul(para)} 이번 답에서 읽지 않았습니다`,
+    /** A ¶ past the page's paragraphs, and a page not divided into paragraphs yet (spec 14). */
+    paraOutsideTip: (page: number, count: number) => `확인되지 않은 인용 · ${page}쪽에는 문단 ${count}개가 있습니다`,
+    paraNoMarksTip: (page: number) => `확인되지 않은 인용 · ${page}쪽은 아직 문단으로 나뉘지 않았습니다`,
+    /** A cite of a material that is not the session's, or that left it (spec 14): by its letter, which the materials row explains. */
+    keyMissingTip: (key: string) => `확인되지 않은 인용 · 이\u00a0세션에 ${key} 자료가 없습니다`,
+    keyRemovedTip: (key: string) => `확인되지 않은 인용 · ${key} 자료는 이\u00a0세션에서 뺐습니다`,
+    keyTrashedTip: (key: string) => `확인되지 않은 인용 · ${key} 자료는 휴지통에 있습니다`,
+    keyPurgedTip: (key: string) => `확인되지 않은 인용 · ${key} 자료는 삭제되었습니다`,
     lostTip: '이\u00a0쪽이 있던 판본을 찾을 수 없습니다',
     /** A time chip (M8b spec 8.4, 14): the clock is formatted by the caller (formatClock); no particle follows it but 까지. */
     timeGo: (clock: string) => `${clock} 지점으로 이동`,
@@ -161,6 +169,13 @@ export const tutor = {
     transcriptUnreadTip: '요청을 처리하지 못해 대본을 돌려주지 못했습니다',
     positionTimeTip: '사용자가 보거나 듣던 시간과 자료를 확인했습니다',
     outlineTimeTip: '이\u00a0자료에는 목차가 없습니다',
+    /** search_materials (spec 8.6, 14): the query as the tutor wrote it, in single quotes. */
+    search: (query: string, places: number) => `‘${query}’ 찾음 · ${places}곳`,
+    searchTip: (query: string, places: number) => `세션의 자료에서 ‘${query}’\u2060${eulReul(query)} 찾아 ${places}곳을 보았습니다`,
+    searching: (query: string) => `‘${query}’ 찾는 중`,
+    searchNone: (query: string) => `‘${query}’ 찾은 곳 없음`,
+    searchLimit: '찾기 한도에 닿음',
+    searchLimitTip: `이번 질문에서 찾기는 ${TUTOR_LIMITS.searchesPerTurn}번까지입니다`,
   },
   /** The sent-scope line under a question and its list (spec 8.5): what went out, what the agent was let read, the pages it read. */
   scope: {
@@ -399,6 +414,10 @@ export const tutor = {
     bodyTime: '튜터가 이번 답에서 읽지 않은 대본의 시간을 가리켰습니다. 원문\u00a0근거로 다시 물으면 튜터가 먼저 그\u00a0시간의 대본을 읽고 답하게 합니다. 이번에도 읽지 않은 시간을 가리키면 다시 표시합니다.',
     /** Only times past the material's end: why, with no button (the end is the caller's clock). */
     outsideTime: (end: string) => `튜터가 이\u00a0자료의 길이(${end}) 밖의 시간을 가리켰습니다.`,
+    /** The body when the places are pages and times together, or paragraphs (a page-only or time-only answer keeps `body` and `bodyTime`). */
+    bodyMixed: '튜터가 이번 답에서 읽지 않은 곳을 가리켰습니다. 원문\u00a0근거로 다시 물으면 튜터가 먼저 그곳을 읽고 답하게 합니다. 이번에도 읽지 않은 곳을 가리키면 다시 표시합니다.',
+    /** Every cite lies outside the session's materials: the cause, with no button. */
+    outsideAll: '튜터가 이\u00a0세션에 없는 자료나 문단을 가리켰습니다.',
     reground: '원문 근거로 다시 묻기',
     /** "18:20, 21:05 대본을 먼저 읽고 다시 답해 주세요." — the clocks as the reader writes them; a clock takes no particle. */
     askTimes: (first: string, ...more: string[]) => `${[first, ...more].join(', ')} 대본을 먼저 읽고 다시 답해 주세요.`,
@@ -407,6 +426,13 @@ export const tutor = {
       const list = pageList([first, ...more]);
       return `${list}${eulReul(list)} 먼저 읽고 다시 답해 주세요.`;
     },
+    /** "A 57쪽 문단 3, B 18:20 대본을 먼저 읽고 다시 답해 주세요." — the places as asked() names them, in order, joined by commas. */
+    askPlaces: (first: string, ...more: string[]) => `${[first, ...more].join(', ')}${eulReul(more.at(-1) ?? first)} 먼저 읽고 다시 답해 주세요.`,
+    /** One place of that list: a page, a paragraph of a page, and a recording's times; `key` stands first when the answer cited more than A. */
+    placePage: (page: number) => `${page}쪽`,
+    placePara: (page: number, para: number) => `${page}쪽\u00a0문단\u00a0${para}`,
+    placeTimes: (first: string, ...more: string[]) => `${[first, ...more].join(', ')} 대본`,
+    placeKeyed: (key: string, place: string) => `${key}\u00a0${place}`,
   },
   /**
    * The session list (spec 8.9, 13; the approved mockup's reader segment, its empty state, the library's section): a row's tooltip

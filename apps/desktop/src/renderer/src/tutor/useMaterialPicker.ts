@@ -42,6 +42,8 @@ export function useMaterialPicker({ input, draft, readOnly, session, items }: { 
   const current = cursor >= 0 ? cursor : list.rows.findIndex((r) => r.state === 'ok');
   const optionId = (itemId: string) => `${listId}-${itemId}`;
   const activeOption = open && current >= 0 ? optionId(list.rows[current]!.item.id) : undefined;
+  // The cursor on a row that cannot be taken: its reason is the text area's description, so it is read where the focus is.
+  const activeWhy = open && current >= 0 && list.rows[current]!.state !== 'ok' ? `${optionId(list.rows[current]!.item.id)}-why` : undefined;
 
   // The palette's and the button's way in (addMaterial) asks once: the @ is in the text, and the caret is after it.
   useEffect(() => {
@@ -159,6 +161,7 @@ export function useMaterialPicker({ input, draft, readOnly, session, items }: { 
       'aria-expanded': open,
       'aria-controls': open ? listId : undefined,
       'aria-activedescendant': activeOption,
+      'aria-describedby': activeWhy,
       onChange,
       onSelect,
       onFocus,

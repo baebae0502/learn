@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
-import { FIXTURES, importPaths, launch, mainWindow, openItem, seedMetadata, textExtraction, textIdle, tutorFakeScript } from './helpers';
+import { FIXTURES, importPaths, launch, mainWindow, openItem, seedMetadata, textExtraction, textIdle, tutorFakeScript, type Session } from './helpers';
 import { consentAndChoose, importRecording } from './tutor-helpers';
 
 export const PAPER = path.join(FIXTURES, 'paper-100.pdf');
@@ -55,10 +55,11 @@ export type Scene = { app: ElectronApplication; page: Page; ids: Record<keyof ty
  * A library of eight materials with Korean titles (the approved mockup ③'s): the PDF `home` open on a new empty session with the fake agent
  * chosen; `copy` is the same file as `lecture` (one revision) and `gone` a linked PDF whose original was taken away. Every title is found by `@세포`.
  */
-export async function atMaterials(where: { outputPath(...p: string[]): string }, o: { width?: number } = {}): Promise<Scene> {
-  const { app, page } = await launch(where.outputPath('library'), where.outputPath('userdata'), { env: UNSET, colorScheme: null });
+export async function atMaterials(where: { outputPath(...p: string[]): string }, o: { width?: number; session?: Pick<Session, 'app' | 'page'> } = {}): Promise<Scene> {
+  // `session`: a window the caller launched and sized (the tour's 1440 × 900, deterministic), left as it is.
+  const { app, page } = o.session ?? (await launch(where.outputPath('library'), where.outputPath('userdata'), { env: UNSET, colorScheme: null }));
   await tutorFakeScript(app, 'answer');
-  await (await mainWindow(app)).evaluate((w, size) => w.setContentSize(size.width, size.height), { width: o.width ?? 1440, height: SHOTS !== undefined ? 900 : 1100 });
+  if (o.session === undefined) await (await mainWindow(app)).evaluate((w, size) => w.setContentSize(size.width, size.height), { width: o.width ?? 1440, height: SHOTS !== undefined ? 900 : 1100 });
   const src = where.outputPath('src');
   fs.mkdirSync(src, { recursive: true });
   const linked = path.join(src, 'korean-gone.pdf');

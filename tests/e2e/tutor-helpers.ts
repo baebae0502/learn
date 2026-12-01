@@ -265,6 +265,52 @@ export async function holdAnswerAfter(app: ElectronApplication, texts: number): 
 }
 
 /**
+ * The answer is shown up to the end of the first `marker` in its text, and no further, until the release: main's tutor and session events wait from
+ * there. Where `holdAnswerAfter` counts the events (main batches the agent's pieces, so how many make a given text varies from run to run), this holds
+ * on the text itself — the event that holds the marker is cut at its end, and the rest of it waits with the events behind it.
+ */
+export async function holdAnswerAtText(app: ElectronApplication, marker: string): Promise<{ held(): Promise<boolean>; release(): Promise<void> }> {
+  await app.evaluate(({ BrowserWindow }, marker) => {
+    const contents = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('window=main'))!.webContents;
+    const send = contents.send;
+    const queue: Array<[string, unknown[]]> = [];
+    let text = '';
+    let holding = false;
+    contents.send = (channel: string, ...args: unknown[]) => {
+      if (holding && (channel === 'evt:tutor-turn' || channel === 'evt:sessions-changed')) return void queue.push([channel, args]);
+      const e = args[0] as { kind?: string; append?: string } | undefined;
+      if (channel === 'evt:tutor-turn' && e?.kind === 'text' && typeof e.append === 'string') {
+        const before = text.length;
+        text += e.append;
+        const at = text.indexOf(marker);
+        if (at >= 0) {
+          const end = at + marker.length;
+          holding = true;
+          const head = e.append.slice(0, end - before);
+          const rest = e.append.slice(end - before);
+          if (head !== '') send.call(contents, channel, { ...e, append: head }, ...args.slice(1));
+          if (rest !== '') queue.push([channel, [{ ...e, append: rest }, ...args.slice(1)]]);
+          return;
+        }
+      }
+      send.call(contents, channel, ...args);
+    };
+    (globalThis as { __textHold?: unknown }).__textHold = {
+      held: () => holding,
+      release: () => {
+        contents.send = send;
+        for (const [channel, args] of queue.splice(0)) send.call(contents, channel, ...args);
+      },
+    };
+  }, marker);
+  type Hold = { held(): boolean; release(): void };
+  return {
+    held: () => app.evaluate(() => (globalThis as unknown as { __textHold: Hold }).__textHold.held()),
+    release: () => app.evaluate(() => (globalThis as unknown as { __textHold: Hold }).__textHold.release()),
+  };
+}
+
+/**
  * The window shows a turn where a tool call of `tool` is running: from the notice that the call began (`running`) on, main's tutor and session
  * events wait until the returned release sends them in order, so the chip of the call that is on its way can be seen and shot.
  */

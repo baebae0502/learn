@@ -23,7 +23,7 @@ export async function shot(page: Page, name: string): Promise<void> {
     await page.evaluate((t) => window.learn.prefs.set({ theme: t }), theme);
     await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(theme === 'dark');
     // A shot of a tooltip keeps the pointer on its control.
-    if (!/tooltip|tip-/.test(name)) await page.mouse.move(...(await page.evaluate(() => [innerWidth - 1, innerHeight - 1] as [number, number])));
+    if (!/tooltip|tip-|focus/.test(name)) await page.mouse.move(...(await page.evaluate(() => [innerWidth - 1, innerHeight - 1] as [number, number])));
     await page.evaluate(async () => {
       await document.fonts.ready;
       await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));

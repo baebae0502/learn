@@ -288,7 +288,20 @@ test('screen: the chip of B opens B\'s tab on the same session; B\'s own × is o
     await expect(chipOf(page, 'B').getByTestId('material-chip-body')).toHaveAccessibleName(/^B\s+세포막 강의$/);
     await hoverTip(page, chipOf(page, 'B').getByTestId('material-chip-body'));
     await expect(page.getByRole('tooltip')).toHaveText('B · 세포막 강의 · 동영상');
-    await shot(page, 'materials-chips-tip');
+    await shot(page, 'materials-chip-tooltip');
+    // The home's own tooltip, and the keyboard's ring on a chip body and on its ×: from the text area, Shift+Tab walks back over them.
+    await hoverTip(page, chipOf(page, 'A').getByTestId('material-chip-body'));
+    await expect(page.getByRole('tooltip')).toHaveText('A · 분자생물학 6장 · 신호 전달 · PDF · 세션을 연 자료');
+    await shot(page, 'materials-home-tooltip');
+    await page.mouse.move(2, 2);
+    await composer(page).focus();
+    await page.keyboard.press('Shift+Tab');
+    await expect(chipOf(page, 'B').getByTestId('material-remove')).toBeFocused();
+    await shot(page, 'materials-focus-remove');
+    await page.keyboard.press('Shift+Tab');
+    await expect(chipOf(page, 'B').getByTestId('material-chip-body')).toBeFocused();
+    await shot(page, 'materials-focus-body');
+    await composer(page).focus();
     await expectNoSeriousA11y(page, 'the materials row with two materials');
 
     // The press: B's tab opens (the video) and its tutor shows the same session — the conversation, not a new one.
@@ -440,10 +453,15 @@ test('screen: an add main refuses leaves its line under the picker, the @query i
     const slow = await askViaApi(page, { itemId: ids.home, conversationId, text: '천천히 답해 주세요.', reader: READER_100 });
     if ('busyWith' in slow) throw new Error('the question waited for another answer');
     await expect.poll(async () => (await page.evaluate((id) => window.learn.sessions.get({ conversationId: id }), conversationId)) as { ok: boolean; data?: { messages: Array<{ status: string }> } }).toMatchObject({ ok: true, data: { messages: expect.arrayContaining([expect.objectContaining({ status: 'streaming' })]) } });
+    // At the tutor's narrowest (320) the longest line the picker can say still stands on one line.
+    await (await mainWindow(app)).evaluate((w) => w.setContentSize(1000, w.getContentSize()[1]!));
+    await expect.poll(async () => Math.round((await page.getByTestId('inspector-panel').boundingBox())!.width)).toBe(320);
     await typeInComposer(page, '@세포 신호 전달');
     await cursorTo(page, ids.review);
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('material-failure')).toHaveText('답을 받는 중에는 자료를 더할 수 없습니다');
+    expect((await page.getByTestId('material-failure').boundingBox())!.height, 'the line stands on one line at 320').toBeLessThanOrEqual(34);
+    await shot(page, 'picker-busy-w320');
     // The × the window still shows on is refused by main for the same reason, and says so (it is not swallowed); the chip stays.
     await chipOf(page, 'B').getByTestId('material-remove').click();
     await expect(page.getByTestId('material-remove-failed')).toHaveText('답을 받는 중에는 자료를 뺄 수 없습니다');
@@ -479,6 +497,8 @@ test('screen: while an answer comes the × of every material is off with its rea
     await hoverTip(page, x);
     await expect(page.getByRole('tooltip')).toContainText('답을 받는 중입니다');
     await expectNoSeriousA11y(page, 'the materials row while an answer comes');
+    await shot(page, 'materials-receiving-tooltip');
+    await page.mouse.move(2, 2);
     await shot(page, 'materials-receiving');
     await page.getByTestId('tutor-stop').click();
     await expect(page.getByTestId('tutor-answering')).toHaveCount(0);
@@ -612,6 +632,52 @@ test('screen: the first question of a new session with a pending material says �
     await expect(page.getByTestId('tutor-answering')).toHaveCount(0);
     await expect(sent, 'and once it ended').toHaveText(nb('자료 2'));
     expect(await page.evaluate(() => window.learn.tutor.view({ view: null }))).toMatchObject({ ok: true });
+  } finally {
+    await app.close();
+  }
+});
+
+test('screen: with all 26 keys used the picker says so (a removed material still comes back under its key); the letters being composed show their rows', async ({}, testInfo) => {
+  const { app, page, ids } = await atMaterials(testInfo);
+  try {
+    const copies = Array.from({ length: 24 }, () => SAMPLE);
+    const extra = await importPaths(page, copies, { allowDuplicate: true });
+    const conversationId = await sessionWithLecture(page, ids);
+    // Every extra material takes the next key and is taken out again: B is the lecture, C to Z are these 24: Y is the 25th key and Z the 26th.
+    for (const item of extra.slice(0, 23)) {
+      expect(await page.evaluate((a) => window.learn.sessions.addMaterial(a), { conversationId, itemId: item.id })).toMatchObject({ ok: true });
+      const keys = await sessionMaterials(app, conversationId);
+      expect(await page.evaluate((a) => window.learn.sessions.removeMaterial(a), { conversationId, key: keys.at(-1)!.key })).toMatchObject({ ok: true });
+    }
+    expect((await sessionMaterials(app, conversationId)).map((m) => m.key).at(-1)).toBe('Y');
+    // Not yet: one key is left (the positive control for the line below), so a new material is offered.
+    await typeInComposer(page, '@세포 신호 전달');
+    await expect(optionOf(page, ids.review)).toHaveAttribute('data-state', 'ok');
+    await clearComposer(page);
+    expect(await page.evaluate((a) => window.learn.sessions.addMaterial(a), { conversationId, itemId: extra[23]!.id })).toMatchObject({ ok: true, data: { key: 'Z' } });
+    expect(await page.evaluate((a) => window.learn.sessions.removeMaterial(a), { conversationId, key: 'Z' as const })).toMatchObject({ ok: true });
+    await typeInComposer(page, '@세포 신호 전달');
+    await expect(page.getByTestId('material-note')).toHaveText('이 세션에는 자료를 더 더할 수 없습니다');
+    await expect(options(page)).toHaveCount(0);
+    await expectNoSeriousA11y(page, 'the picker with every key used');
+    await shot(page, 'picker-keys-used');
+    await clearComposer(page);
+    expect(await page.evaluate(() => window.learn.tutor.view({ view: null }))).toMatchObject({ ok: true });
+  } finally {
+    await app.close();
+  }
+});
+
+test('screen: the letters being composed are the query and their rows are drawn (the mockup\'s composition)', async ({}, testInfo) => {
+  const { app, page } = await atMaterials(testInfo);
+  try {
+    await typeInComposer(page, '@');
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.imeSetComposition', { text: '세ㅍ', selectionStart: 2, selectionEnd: 2 });
+    await expect(composer(page)).toHaveValue('@세ㅍ');
+    await expect(options(page)).toHaveCount(6);
+    await shot(page, 'picker-composing');
+    await cdp.send('Input.insertText', { text: '세ㅍ' });
   } finally {
     await app.close();
   }

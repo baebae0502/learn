@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CircleAlert } from 'lucide-react';
 import { itemIcon } from '../library/itemIcon';
 import { highlight } from '../palette/highlight';
@@ -89,9 +89,30 @@ export function MaterialPicker({ listId, optionId, rows, note, failure, current,
   onTake(row: PickerRow): void;
   onHover(itemId: string): void;
 }) {
+  const box = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState<number | null>(null);
+  // Eight rows need 264 above the composer; in a short window with a full composer there is less between the composer and the panel's top
+  // (under its head): the picker takes what there is, and its rows scroll then. It follows a resize of the composer.
+  useLayoutEffect(() => {
+    const el = box.current;
+    const composer = el?.parentElement;
+    const panel = composer?.closest('.tutor-panel');
+    if (!el || !composer || !panel) return;
+    const measure = () => setRoom(Math.max(64, Math.floor(composer.getBoundingClientRect().top - panel.getBoundingClientRect().top - 4 - 8))); // local: the gap above the composer, and 8 of air under the panel's top
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(composer);
+    observer.observe(panel);
+    return () => observer.disconnect();
+  }, []);
+  // The cursor row is kept in view where the rows scroll.
+  useEffect(() => {
+    list.current?.querySelectorAll('[role="option"]')[current]?.scrollIntoView({ block: 'nearest' });
+  }, [current]);
   return (
-    <div className="at-picker" data-testid="material-picker" data-note={note ?? undefined}>
-      <div id={listId} role="listbox" aria-label={words.list} className="at-list">
+    <div ref={box} className="at-picker" style={room === null ? undefined : { maxHeight: room }} data-testid="material-picker" data-note={note ?? undefined}>
+      <div ref={list} id={listId} role="listbox" aria-label={words.list} className="at-list">
         {rows.map((row, i) => (
           <Option key={row.item.id} row={row} id={optionId(row.item.id)} active={i === current} onTake={() => onTake(row)} onHover={() => onHover(row.item.id)} />
         ))}

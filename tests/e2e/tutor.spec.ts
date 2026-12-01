@@ -208,10 +208,10 @@ const INSTALL_CMD = 'npm install -g @anthropic-ai/claude-code @agentclientprotoc
 const nb = (s: string) => s.replace(/ /g, ' ');
 
 /** A reader with the consent given, the chooser on screen, and Claude Code installed as `layout` says (null: nothing — an empty search folder). */
-async function atChooser(testInfo: { outputPath(...p: string[]): string }, layout: Layout | null, opts: { width?: number; failFirst?: boolean } = {}): Promise<Session & { reinstall(l: Layout): void }> {
+async function atChooser(testInfo: { outputPath(...p: string[]): string }, layout: Layout | null, opts: { width?: number; failFirst?: boolean; themes?: boolean } = {}): Promise<Session & { reinstall(l: Layout): void }> {
   const dir = testInfo.outputPath('npm');
   const env: Record<string, string> = layout === null ? {} : { LEARN_AGENT_SEARCH_PATH: installFakeAgents(dir, layout) };
-  const s = await launch(...dirs(testInfo), { env: { LEARN_E2E_SETTINGS: '', ...env } });
+  const s = await launch(...dirs(testInfo), { env: { LEARN_E2E_SETTINGS: '', ...env }, ...(opts.themes ? { colorScheme: null } : {}) });
   await (await mainWindow(s.app)).evaluate((w, width) => w.setContentSize(width, w.getContentSize()[1]!), opts.width ?? 1440);
   await openPaper(s.page);
   if (opts.failFirst) await tutorFailAgents(s.app, 1);
@@ -247,6 +247,30 @@ async function recordGlyphs(page: Page, selector: string): Promise<() => Promise
   }, [selector, key] as const);
   return () => page.evaluate((key) => (window as unknown as Record<string, string[]>)[key]!, key);
 }
+
+/** Screens for the design critique, written only when LEARN_T16_SHOTS names a folder; never a check. */
+const T16_SHOTS = process.env['LEARN_T16_SHOTS'];
+
+test('P-55: at 344 the chooser\'s 연결 도구 is one piece, in the flag and in the description (and shot for the critique)', async ({}, testInfo) => {
+  const { app, page } = await atChooser(testInfo, { cli: '2.1.318', adapter: null }, { width: 1024, themes: T16_SHOTS !== undefined });
+  try {
+    expect(await page.getByTestId('tutor-panel').evaluate((el) => Math.round(el.getBoundingClientRect().width))).toBe(344);
+    expect(await flagOf(page).textContent()).toBe('연결\u00a0도구 필요');
+    expect(await claudeRow(page).getByTestId('agent-description').textContent()).toContain('연결\u00a0도구는 설치할 때');
+    // Neither breaks inside the term: a line of the description ends before it or after it.
+    expect(await flagOf(page).evaluate((el) => el.getClientRects().length)).toBe(1);
+    if (T16_SHOTS !== undefined) {
+      for (const theme of ['light', 'dark'] as const) {
+        await page.evaluate((t) => window.learn.prefs.set({ theme: t }), theme);
+        await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(theme === 'dark');
+        await page.mouse.move(2, 2);
+        await page.screenshot({ path: path.join(T16_SHOTS, `chooser-w344-${theme}.png`) });
+      }
+    }
+  } finally {
+    await app.close();
+  }
+});
 
 test('Claude Code\'s row in its five states: what to run in a terminal, copied as shown, and 다시 확인 and 다시 찾기 to see the change', async ({}, testInfo) => {
   const s = await atChooser(testInfo, { cli: '2.1.318', adapter: null });

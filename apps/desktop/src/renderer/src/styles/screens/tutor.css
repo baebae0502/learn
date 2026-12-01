@@ -1493,6 +1493,11 @@
   .at-list:empty {
     display: none;
   }
+  /* Where the room is short the rows scroll inside the picker (the scrollbar is the platform's). */
+  .at-list {
+    min-height: 0;
+    overflow-y: auto;
+  }
   .at-row {
     display: flex;
     align-items: center;

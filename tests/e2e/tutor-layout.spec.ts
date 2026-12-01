@@ -551,6 +551,8 @@ test('the composer with five materials, a full basket row and its four buttons d
   try {
     const paper = await importPaths(page, [PAPER]);
     const others = await importPaths(page, [SAMPLE, path.join(FIXTURES, 'paragraphs.pdf'), path.join(FIXTURES, 'figure.pdf'), path.join(FIXTURES, 'korean.pdf')]);
+    // Four more, so that an empty @ has its eight rows.
+    await importPaths(page, [SAMPLE, SAMPLE, SAMPLE, SAMPLE], { allowDuplicate: true });
     await seedMetadata(page, paper[0]!.id, { creators: [] }, '분자생물학 6장 · 신호 전달');
     for (const [i, item] of others.entries()) await seedMetadata(page, item.id, { creators: [] }, LONG_TITLES[i]!);
     await textExtraction(app, 'now');
@@ -582,6 +584,9 @@ test('the composer with five materials, a full basket row and its four buttons d
       await expect(page.getByTestId('passage-chip')).toHaveCount(i + 1);
     }
 
+    // The selections leave a translation pop-up and a live selection over the page: let go of before the screens.
+    await page.evaluate(() => window.getSelection()?.removeAllRanges());
+    await expect(page.getByTestId('selection-popup')).toHaveCount(0);
     const widths: Array<[string, number, number]> = [['380', 1440, 380], ['344', 1024, 344], ['320', 1000, 320]];
     for (const [label, window_, slot] of widths) {
       await contentWidth(app, window_);
@@ -595,6 +600,25 @@ test('the composer with five materials, a full basket row and its four buttons d
       if (slot === 320) await expectNoSeriousA11y(page, 'the full composer at 320');
       await shot(page, `narrow-w${slot}`);
     }
+    // A short window: the eight-row picker over this full composer stays inside the panel (it is clipped above the panel's top otherwise).
+    const keep = await (await mainWindow(app)).evaluate((w) => w.getContentSize()[1]!);
+    await (await mainWindow(app)).evaluate((w) => w.setContentSize(1000, 600));
+    await expect.poll(() => page.evaluate(() => innerHeight)).toBe(600);
+    // Five materials make the picker a one-line note: one comes off, and the picker lists its eight rows (the case that needs the room).
+    await page.getByTestId('material-remove').last().click();
+    await expect(page.getByTestId('material-chip')).toHaveCount(4);
+    await input.focus();
+    await page.keyboard.insertText('@');
+    await expect(page.getByTestId('material-picker')).toBeVisible();
+    await expect(page.getByTestId('material-option')).toHaveCount(8);
+    const panelTop = (await page.getByTestId('inspector-panel').boundingBox())!.y;
+    await expect.poll(async () => (await page.getByTestId('material-picker').boundingBox())!.y, { message: 'the picker starts at or below the panel\'s top' }).toBeGreaterThanOrEqual(panelTop - 0.5);
+    await expect(page.getByTestId('material-option').first()).toBeVisible();
+    await shot(page, 'picker-short-window');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Delete');
+    await (await mainWindow(app)).evaluate((w, h) => w.setContentSize(1000, h), keep);
     // 960: folded, no composer is drawn; shown on demand the tutor is 380 (spec 2.5 — the mockup's 320 for 960 is not the spec's), whole.
     await contentWidth(app, 960);
     await expect.poll(() => shell(page, 'data-inspector')).toBe('hidden');

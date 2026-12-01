@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { COMMAND_IDS, IMAGE_BACKGROUNDS, PAGE_COLORS, READER_NAVS } from './commands';
+import { COMMAND_IDS, IMAGE_BACKGROUNDS, PAGE_COLORS, READER_NAVS, VIDEO_NAVS } from './commands';
 import { LearnError } from './errors';
 import { COLUMN_WIDTH_MAX, STORED_COLUMN_IDS_MAX, LIBRARY_SORT_COLUMNS } from './library-columns';
 import { libraryScopeSchema } from './organize';
@@ -25,7 +25,7 @@ export const SIDEBAR_EXPANDED_MAX = 2000;
 
 /** What a saved reader tab last showed of its item (R38): the strip names the tab from the first frame, before the library list has come. */
 export const SAVED_TAB_TITLE_MAX = 300;
-export const savedTabItemSchema = z.object({ title: z.string().max(SAVED_TAB_TITLE_MAX), type: z.enum(['pdf', 'video', 'image']) }).strict();
+export const savedTabItemSchema = z.object({ title: z.string().max(SAVED_TAB_TITLE_MAX), type: z.enum(['pdf', 'video', 'audio', 'image']) }).strict();
 export type SavedTabItem = z.infer<typeof savedTabItemSchema>;
 
 /** What the quick search reads (spec 5.8): the metadata only, or the metadata and the PDFs' body text. */
@@ -51,6 +51,11 @@ export const SETTINGS = {
   'layout.panes': z.record(z.string(), z.number().int().min(0).max(4000)),
   'ui.lastOpenItemId': z.uuid().nullable(),
   /**
+   * The main window's full screen is the video stage's (main writes it as the stage comes and the full screen goes): the window comes
+   * back in its display mode after a quit, without the stage, and leaves that full screen once.
+   */
+  'ui.stageFullScreen': z.boolean(),
+  /**
    * The reader tabs open at quit, in order, and the one that was shown (null = the library): the window reopens them. `known` is
    * each tab's last known title and kind (R38), a cache the live item replaces; an older value without it still reads.
    */
@@ -65,6 +70,8 @@ export const SETTINGS = {
   'reader.inspectorMode': z.enum(['info', 'tutor']),
   /** What the reader's sidebar lists (spec 4.7): unset reads as the thumbnails. */
   'reader.nav': z.enum(READER_NAVS),
+  /** What a video's or an audio's sidebar lists (M8b 6.2), apart from the PDF's so a PDF's thumbnails do not spread: unset reads as the transcript. */
+  'video.nav': z.enum(VIDEO_NAVS),
   /** The fingerprint of the library check's list the user was last shown (spec 7.1): the same list never opens the sheet by itself again. */
   'recovery.lastShown': z.string().regex(/^[0-9a-f]{64}$/),
   /**
@@ -84,9 +91,9 @@ export type SettingKey = keyof typeof SETTINGS;
 export const isSettingKey = (key: string): key is SettingKey => Object.hasOwn(SETTINGS, key);
 /**
  * Keys main writes itself (Q-8e): settings.set refuses them from a page. backup.last also names a folder main shows in
- * Finder: a page must not be able to point it anywhere (R4).
+ * Finder: a page must not be able to point it anywhere (R4). ui.stageFullScreen set by a page would end the user's own full screen.
  */
-export const MAIN_WRITTEN_SETTINGS: ReadonlySet<SettingKey> = new Set<SettingKey>(['recovery.lastShown', 'backup.last']);
+export const MAIN_WRITTEN_SETTINGS: ReadonlySet<SettingKey> = new Set<SettingKey>(['recovery.lastShown', 'backup.last', 'ui.stageFullScreen']);
 
 /**
  * What a write may carry beyond what a read accepts. A record has no length of its own: column ids stay open (a later

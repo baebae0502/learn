@@ -328,6 +328,178 @@ async function makeInjection(file) {
   fs.writeFileSync(file, await doc.save());
 }
 
+// ---- paragraphs.pdf and figure.pdf: the extractor's paragraph rules (spec 7.2, 17.3) -----------------------------------
+
+const PRETENDARD = path.join(here, '../apps/desktop/src/renderer/src/design/fonts/PretendardVariable.woff2');
+
+/**
+ * Lines of at most `width` points, greedy, from words that may be Korean: a line is a list of `{ text, font }` segments to
+ * draw one after the other, the space belonging to the word that follows it. `first` is the indent of the first line.
+ */
+function wrapRich(text, fonts, size, width, first = 0) {
+  const lines = [];
+  let line = [];
+  let used = first;
+  const measure = (w, f) => f.widthOfTextAtSize(w, size);
+  for (const word of text.split(' ')) {
+    const f = /[가-힣]/u.test(word) ? fonts.korean : fonts.latin;
+    const piece = line.length === 0 ? word : ` ${word}`;
+    if (line.length > 0 && used + measure(piece, f) > width) {
+      lines.push(line);
+      line = [];
+      used = 0;
+      line.push({ text: word, font: f });
+      used = measure(word, f);
+      continue;
+    }
+    const last = line[line.length - 1];
+    if (last && last.font === f) last.text += piece;
+    else line.push({ text: piece, font: f });
+    used += measure(piece, f);
+  }
+  if (line.length > 0) lines.push(line);
+  return lines;
+}
+
+function drawSegments(page, segments, x, y, size) {
+  let at = x;
+  for (const { text, font } of segments) {
+    page.drawText(text, { x: at, y, size, font });
+    at += font.widthOfTextAtSize(text, size);
+  }
+}
+
+async function makeParagraphs(file) {
+  const doc = await PDFDocument.create();
+  doc.registerFontkit(fontkit);
+  const latin = await doc.embedFont(StandardFonts.Helvetica);
+  const korean = await doc.embedFont(fs.readFileSync(PRETENDARD), { subset: false });
+  const fonts = { latin, korean };
+  doc.setTitle('Learn fixture: paragraphs');
+  const SIZE = 10;
+  const LEAD = 12;
+  const LEFT = 56;
+  const WIDTH = 483;
+  const plain = (text) => [[{ text, font: latin }]];
+
+  // Page 1: one column; four paragraphs a blank line apart, a hyphen join in the second, an 18 pt heading before the third.
+  const one = doc.addPage([595, 842]);
+  let y = 780;
+  const block = (page, lines, x = LEFT, size = SIZE, lead = LEAD) => {
+    for (const line of lines) {
+      drawSegments(page, line, x, y, size);
+      y -= lead;
+    }
+  };
+  block(one, wrapRich('Cells sense their surroundings through receptors on the membrane. A bound ligand changes the shape of the receptor, and that change is the first step of a message that crosses the cell. Each step hands the message on to the next, often with a gain.', fonts, SIZE, WIDTH));
+  y -= LEAD;
+  block(one, [
+    'A pathway carries news from the cell surface to the nucleus, and every protein on the way adds to the infor-',
+    'mation that arrives. Because each step can amplify the one before it, a few molecules at the membrane can',
+    'start a response that is thousands of times larger than the signal that began it.',
+  ].flatMap(plain));
+  y -= LEAD;
+  block(one, plain('Second messengers'), LEFT, 18, 22);
+  block(one, wrapRich('Small molecules such as calcium spread through the cell much faster than a protein can, which is why 세포 신호 can reach a distant part of the cell within a second. The cell then returns them to rest at once.', fonts, SIZE, WIDTH));
+  y -= LEAD;
+  block(one, wrapRich('A signal that never stops is as harmful as one that never starts. Phosphatases remove what kinases add, and receptors are taken in from the surface, so that the cell can answer the next message as it answered the first.', fonts, SIZE, WIDTH));
+
+  // Page 2: no space between paragraphs, the first line of each indented by 18 pt.
+  const two = doc.addPage([595, 842]);
+  y = 780;
+  for (const text of [
+    'The first paragraph of this page starts with an indented line and runs on without a gap after it. Every line after the first begins at the left margin, as in a printed book.',
+    'The second paragraph begins just below the first, and only its indented first line shows where the first one ended. A reader finds the boundary without any blank space.',
+    'The third paragraph is the same again: an indented line, a few lines of text, and then a short last line at the end of it.',
+  ]) {
+    const lines = wrapRich(text, fonts, SIZE, WIDTH - 18, 0);
+    // The first line is wrapped at the narrower width and drawn at the indent; the rest are wrapped again at the full width.
+    const first = lines[0];
+    const rest = text.slice(first.map((s) => s.text).join('').length).trim();
+    drawSegments(two, first, LEFT + 18, y, SIZE);
+    y -= LEAD;
+    block(two, wrapRich(rest, fonts, SIZE, WIDTH));
+  }
+
+  // Page 3: two columns; the first paragraph runs from the foot of the left one into the right one, then a gap and a new one.
+  const three = doc.addPage([595, 842]);
+  const COLUMN = 235;
+  const first = wrapRich('Signal transduction is the conversion of one kind of signal into another inside the cell. A receptor on the surface binds a ligand, an enzyme inside is switched on, and a small molecule carries the news to a place where it can change what the cell does. The same few parts are used again and again, in different orders.', fonts, SIZE, COLUMN);
+  const inLeft = 7;
+  y = 780;
+  block(three, first.slice(0, inLeft), LEFT);
+  y = 780;
+  block(three, first.slice(inLeft), 304);
+  y -= LEAD;
+  block(three, wrapRich('A second paragraph starts in the right column after a blank line. It speaks of 세포 신호 once more and ends here.', fonts, SIZE, COLUMN), 304);
+
+  // Page 4: one paragraph of about 5,000 characters, every sentence ended with a full stop.
+  const four = doc.addPage([595, 842]);
+  let long = '';
+  for (let i = 1; long.length < 5000; i++) long += `Step number ${i} of the chain passes the message to the next protein in the line. `;
+  y = 790;
+  block(four, wrapRich(long.trim(), fonts, SIZE, WIDTH));
+
+  writeOutline(doc, [
+    { title: 'Part one', page: 1, children: [] },
+    { title: 'Two columns', page: 3, children: [] },
+  ]);
+  fs.writeFileSync(file, await doc.save());
+}
+
+/**
+ * columns.pdf: one page in two columns whose first paragraph runs from the foot of the left column into the head of the right one (nine
+ * lines of it fill the left column's ten, the rest go on at the top of the right), and a second paragraph after a blank line.
+ */
+async function makeColumns(file) {
+  const doc = await PDFDocument.create();
+  doc.registerFontkit(fontkit);
+  const latin = await doc.embedFont(StandardFonts.Helvetica);
+  doc.setTitle('Learn fixture: columns');
+  const page = doc.addPage([595, 842]);
+  const COLUMN = 235;
+  const text = Array.from({ length: 14 }, (_, k) => `Step ${k + 1} of the chain hands the message on to the next protein in the line, and each step may add to it.`).join(' ');
+  const lines = wrapRich(text, { latin, korean: latin }, 10, COLUMN);
+  let y = 300;
+  for (const line of lines.slice(0, 9)) {
+    drawSegments(page, line, 56, y, 10);
+    y -= 12;
+  }
+  y = 780;
+  for (const line of lines.slice(9)) {
+    drawSegments(page, line, 304, y, 10);
+    y -= 12;
+  }
+  y -= 12;
+  for (const line of wrapRich('A second paragraph starts in the right column after a blank line and ends here.', { latin, korean: latin }, 10, COLUMN)) {
+    drawSegments(page, line, 304, y, 10);
+    y -= 12;
+  }
+  fs.writeFileSync(file, await doc.save());
+}
+
+/** A figure with its caption in the left column and body text in the right one; page 2 holds a figure and no text. */
+async function makeFigure(file) {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  doc.setTitle('Learn fixture: figure');
+  const one = doc.addPage([595, 842]);
+  one.drawRectangle({ x: 56, y: 500, width: 220, height: 160, color: rgb(0.18, 0.5, 0.48) });
+  one.drawText('Figure 1. Calcium pump', { x: 56, y: 484, size: 9, font });
+  const body = [
+    'The pump moves calcium out of the cell',
+    'against its gradient, using the energy of',
+    'one molecule of ATP for every two ions.',
+    'Because the cell keeps its calcium low,',
+    'a small opening of a channel is a loud',
+    'signal to every protein that listens.',
+  ];
+  body.forEach((line, i) => one.drawText(line, { x: 304, y: 660 - i * 12, size: 10, font }));
+  const two = doc.addPage([595, 842]);
+  two.drawRectangle({ x: 120, y: 420, width: 300, height: 200, color: rgb(0.8, 0.45, 0.2) });
+  fs.writeFileSync(file, await doc.save());
+}
+
 // ffmpeg is only touched when a video fixture (or the large photo) is actually missing, so a warm fixture dir needs no ffmpeg.
 const runFfmpeg = (args, opts) => {
   try {
@@ -353,6 +525,9 @@ if (need('korean-cmap.pdf')) await makeKoreanCmap(path.join(out, 'korean-cmap.pd
 if (need('no-text.pdf')) await makeNoText(path.join(out, 'no-text.pdf'));
 if (need('search-30.pdf')) await makeSearch30(path.join(out, 'search-30.pdf'));
 if (need('injection.pdf')) await makeInjection(path.join(out, 'injection.pdf'));
+if (need('paragraphs.pdf')) await makeParagraphs(path.join(out, 'paragraphs.pdf'));
+if (need('figure.pdf')) await makeFigure(path.join(out, 'figure.pdf'));
+if (need('columns.pdf')) await makeColumns(path.join(out, 'columns.pdf'));
 // Encrypted PDFs cannot be made with pdf-lib: the committed file is made once with mutool (fixtures/static/README.md).
 if (need('locked.pdf')) fs.copyFileSync(path.join(here, 'static', 'locked.pdf'), path.join(out, 'locked.pdf'));
 
@@ -397,6 +572,10 @@ if (need('sample-h264-aac.mp4')) {
 if (need('photo-4032.jpg')) {
   ffmpeg(['-f', 'lavfi', '-i', 'testsrc2=size=4032x3024', '-frames:v', '1', '-q:v', '3', path.join(out, 'photo-4032.jpg')]);
 }
+// A still frame of the size the player draws at the app's default window (1280 × 720): the live test's image block for the tutor.
+if (need('frame-1280x720.jpg')) {
+  ffmpeg(['-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=1', '-frames:v', '1', '-q:v', '3', path.join(out, 'frame-1280x720.jpg')]);
+}
 if (need('sample-mpeg4part2.mp4')) {
   ffmpeg(['-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30', '-t', '3', '-c:v', 'mpeg4', path.join(out, 'sample-mpeg4part2.mp4')]);
 }
@@ -415,7 +594,22 @@ if (need('lecture-60s.mp4')) {
     path.join(out, 'lecture-60s.mp4'),
   ]);
 }
-for (const name of ['lecture-60s.ko.srt', 'lecture-60s.en.vtt', 'broken.srt', 'notes.ko.srt', 'cp949.srt']) {
+// ---- audio: a sine tone per format; a missing encoder stops the run, so no format goes untested by a skipped file ----
+const SINE = (rate, seconds) => ['-f', 'lavfi', '-i', `sine=frequency=440:sample_rate=${rate}`, '-t', String(seconds)];
+const audio = (file, encoder, rate, seconds, rest) => {
+  if (!need(file)) return;
+  if (!has(encoder)) throw new Error(`${encoder} encoder not available — needed for ${file}`);
+  ffmpeg([...SINE(rate, seconds), '-c:a', encoder, ...rest, path.join(out, file)]);
+};
+audio('lecture-60s.mp3', 'libmp3lame', 44100, 60, ['-b:a', '128k', '-id3v2_version', '3', '-metadata', 'title=Lecture-60s']);
+audio('lecture-60s.m4a', 'aac', 48000, 60, ['-b:a', '64k', '-f', 'ipod']);
+audio('tone-5s.wav', 'pcm_s16le', 48000, 5, []);
+audio('tone-5s-opus.ogg', 'libopus', 48000, 5, ['-b:a', '64k', '-f', 'ogg']);
+audio('tone-5s-vorbis.ogg', 'libvorbis', 48000, 5, ['-f', 'ogg']);
+audio('tone-5s.flac', 'flac', 48000, 5, []);
+audio('tone-5s.aac', 'aac', 48000, 5, ['-b:a', '64k', '-f', 'adts']);
+audio('tone-5s-audio-only.mp4', 'aac', 48000, 5, ['-b:a', '64k', '-f', 'mp4', '-movflags', '+faststart']);
+for (const name of ['lecture-60s.ko.srt', 'lecture-60s.en.vtt', 'broken.srt', 'notes.ko.srt', 'cp949.srt', 'injection.srt', 'search.ko.srt']) {
   if (need(name)) fs.copyFileSync(path.join(here, 'static', 'subtitles', name), path.join(out, name));
 }
 const koSrt = () => fs.readFileSync(path.join(here, 'static', 'subtitles', 'lecture-60s.ko.srt'));

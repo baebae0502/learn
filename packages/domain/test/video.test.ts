@@ -3,7 +3,7 @@ import { LearnError } from '../src/errors';
 import { newId } from '../src/ids';
 import { readingLocatorSchema } from '../src/reading';
 import { SETTINGS, parseSetting } from '../src/settings';
-import { PLAYBACK_RATES, RATE_STEP, VIDEO_TIMING, isPlaybackRate } from '../src/video';
+import { PLAYBACK_RATES, RATE_STEP, VIDEO_TIMING, cueWordsOf, formatClock, isPlaybackRate, joinCueLines } from '../src/video';
 
 const code = (fn: () => unknown): string | undefined => {
   try {
@@ -65,5 +65,49 @@ describe("the video locator's captions", () => {
     expect(readingLocatorSchema.safeParse({ kind: 'video', timeMs: 0, captions: { assetId: newId() } }).success).toBe(false);
     expect(readingLocatorSchema.safeParse({ kind: 'video', timeMs: 0, captions: { on: true } }).success).toBe(false);
     expect(readingLocatorSchema.safeParse({ kind: 'video', timeMs: 0, captions: { assetId: newId(), on: 'yes' } }).success).toBe(false);
+  });
+});
+
+describe('formatClock', () => {
+  it('is m:ss under an hour, and h:mm:ss for the whole recording once it lasts an hour', () => {
+    expect(formatClock(1_100_000, 3_130_000)).toBe('18:20');
+    expect(formatClock(18_900, 60_000)).toBe('0:18');
+    expect(formatClock(3_723_000, 4_000_000)).toBe('1:02:03');
+    expect(formatClock(5_000, 4_000_000)).toBe('0:00:05');
+    expect(formatClock(3_720_000, 3_599_000)).toBe('62:00');
+  });
+});
+
+describe('the cue lines of a passage and their words (joinCueLines / cueWordsOf, P-13)', () => {
+  const LIMIT = 4000;
+  const cue = (startMs: number, text: string) => ({ startMs, text });
+  it('one cue is one bracketed line, and its words are the text', () => {
+    const { text, used } = joinCueLines([cue(0, '세포막은 물질의 출입을 조절합니다.')], 60_000, LIMIT);
+    expect(text).toBe('[0:00] 세포막은 물질의 출입을 조절합니다.');
+    expect(used).toBe(1);
+    expect(cueWordsOf(text)).toBe('세포막은 물질의 출입을 조절합니다.');
+  });
+  it('three cues are three lines, a line break inside a cue is " / ", and the words run on in one line', () => {
+    const { text, used } = joinCueLines([cue(0, '첫째.'), cue(4000, '둘째는 머리와\n꼬리.'), cue(7000, '셋째.')], 60_000, LIMIT);
+    expect(text).toBe('[0:00] 첫째.\n[0:04] 둘째는 머리와 / 꼬리.\n[0:07] 셋째.');
+    expect(used).toBe(3);
+    expect(cueWordsOf(text)).toBe('첫째. 둘째는 머리와 꼬리. 셋째.');
+    expect(cueWordsOf(text)).not.toContain('[0:');
+  });
+  it('a recording of an hour or more heads every line [h:mm:ss], and the words drop those heads too', () => {
+    const { text } = joinCueLines([cue(61_000, '가'), cue(3_725_000, '나')], 4_000_000, LIMIT);
+    expect(text).toBe('[0:01:01] 가\n[1:02:05] 나');
+    expect(cueWordsOf(text)).toBe('가 나');
+  });
+  it('a cue whose own text has " / " reads as the form reads it: the slash is a joiner (the positive control is the line break above)', () => {
+    const { text } = joinCueLines([cue(0, '앞 / 뒤'), cue(2000, '끝')], 60_000, LIMIT);
+    expect(text).toBe('[0:00] 앞 / 뒤\n[0:02] 끝');
+    expect(cueWordsOf(text)).toBe('앞 뒤 끝');
+  });
+  it('whole cues up to the limit, and a first cue longer than it is cut apart from a surrogate pair', () => {
+    expect(joinCueLines([cue(0, 'a'.repeat(10)), cue(1000, 'b'.repeat(10))], 60_000, 24)).toEqual({ text: `[0:00] ${'a'.repeat(10)}`, used: 1 });
+    const cut = joinCueLines([cue(0, `${'a'.repeat(5)}😀😀`)], 60_000, 12);
+    expect(cut.used).toBe(1);
+    expect(cut.text).toBe('[0:00] aaaaa');
   });
 });

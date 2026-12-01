@@ -19,7 +19,7 @@ import { translationFromSchema, translationToSchema, type TranslationResult } fr
 import type { AgentsReport } from './agents';
 import type { AttachResult, Cue, RemovedTrack, SubtitleTrack } from './subtitles';
 import type {
-  RecentSessions, SessionIdInput, SessionsListInput, SessionsRenameInput, SessionSummary, SessionThread, TutorAgentsInput, TutorAskAnswer, TutorAskInput,
+  RecentSessions, SessionHit, SessionIdInput, SessionImage, SessionMaterial, SessionsAddMaterialInput, SessionsImageInput, SessionsListInput, SessionsRemoveMaterialInput, SessionsRenameInput, SessionsSearchInput, SessionSummary, SessionThread, TutorAgentsInput, TutorAskAnswer, TutorAskInput,
   TutorChooseAgentInput, TutorConsentInput, TutorRetryInput, TutorStopInput, TutorViewInput, TutorWarmInput,
 } from './tutor';
 
@@ -154,6 +154,10 @@ export const commandContextInput = z
     tutorStreaming: z.boolean().optional(),
     /** A tutor session row of the sidebar has the focus: ⌘⌫ is 세션 삭제; absent otherwise. */
     sessionFocused: z.boolean().optional(),
+    /** What the next attach goes to while the tutor waits for a selection; absent otherwise. */
+    attachTarget: z.enum(['cues', 'frame', 'cueNow']).optional(),
+    /** The reader is in region mode, where keys mean the region's; absent otherwise. */
+    regionMode: z.boolean().optional(),
     textSize: z.union([z.literal(12), z.literal(13), z.literal(14), z.literal(15)]),
     libraryCount: contextCount,
     selectionCount: contextCount,
@@ -179,9 +183,16 @@ export const commandContextInput = z
     imageOpen: z.boolean().optional(),
     /** A video that can play is shown: the video commands are on; absent otherwise. */
     videoOpen: z.boolean().optional(),
+    /** The shown time reader plays audio: no frame step, no full screen; absent otherwise. */
+    audioOpen: z.boolean().optional(),
     /** The shown video is playing / muted: the toggles' names and the frame steps follow; absent unless a video is open. */
     videoPlaying: z.boolean().optional(),
     videoMuted: z.boolean().optional(),
+    /** The window is on the video stage: esc leaves it; absent otherwise. */
+    videoStage: z.boolean().optional(),
+    /** The shown video has a subtitle track / shows it: C and its name follow; absent unless a video is open. */
+    videoCaptions: z.boolean().optional(),
+    videoCaptionsOn: z.boolean().optional(),
     /** How the open PDF scrolls: the spread commands are off while horizontal; absent otherwise. */
     pdfScroll: z.enum(SCROLL_MODES).optional(),
     /** The open PDF can go back / forward in its history (⌘[ ⌘]); absent otherwise. */
@@ -233,7 +244,7 @@ export type SheetResultInput = z.input<typeof sheetResultInput>;
 /** An open sheet's own action (P-17): the library check's, by row; 다시 연결… names the item, never a path. */
 export const sheetActionSchema = z.union([
   z.object({ kind: z.literal('libraryCheck'), act: z.enum(CHECK_ACTS) }).strict(),
-  z.object({ kind: z.literal('libraryCheck'), act: z.literal('relink'), itemId: z.uuid() }).strict(),
+  z.object({ kind: z.literal('libraryCheck'), act: z.literal('relink'), itemId: z.uuid(), assetId: z.uuid().optional() }).strict(),
   z.object({ kind: z.literal('libraryCheck'), act: z.literal('cleanUnreferenced'), keys: z.array(z.string().min(1).max(512)).max(100_000) }).strict(),
   z.object({ kind: z.literal('backupDone'), act: z.literal('reveal') }).strict(),
   z.object({ kind: z.literal('restoreDone'), act: z.literal('reveal') }).strict(),
@@ -528,6 +539,13 @@ export interface LearnApi {
     /** Marked deleted: purged at a later start unless restored first. */
     delete(input: SessionIdInput): Promise<Result<void>>;
     restore(input: SessionIdInput): Promise<Result<void>>;
+    /** The picture an asked message carried at that passage number, for the main window's bubble; NOT_FOUND when the message has none or its session is deleted or in the trash. */
+    image(input: SessionsImageInput): Promise<Result<SessionImage>>;
+    /** The user's material for a session (spec 5.2): its key, a removed one revived under its own; AGENT_BUSY while the session's answer is coming. */
+    addMaterial(input: SessionsAddMaterialInput): Promise<Result<SessionMaterial>>;
+    removeMaterial(input: SessionsRemoveMaterialInput): Promise<Result<void>>;
+    /** Sessions whose name or first question holds the words, newest first (spec 12). */
+    search(input: SessionsSearchInput): Promise<Result<SessionHit[]>>;
   };
   /** Only callable from an open sheet window. */
   sheet: {

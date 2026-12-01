@@ -30,6 +30,8 @@ export interface ItemGeom {
 /** A page's text as its text layer was made from it: the text, which items are empty (no span), and where each item sits. */
 export interface LoadedText {
   page: PageText;
+  /** The items' strings as the layer was made from them (not normalized), for moving a stored paragraph onto them. */
+  runs: Array<{ str: string; hasEOL: boolean }>;
   empty: boolean[];
   items: ItemGeom[];
 }
@@ -72,6 +74,7 @@ export function pageTextOf(doc: PDFDocumentProxy, pageIndex: number): Promise<Lo
         const items = c.items.flatMap((i) => ('str' in i ? [i as TextItem] : []));
         return {
           page: buildPageText(items.map((i) => ({ str: i.str, hasEOL: i.hasEOL === true }))),
+          runs: items.map((i) => ({ str: i.str, hasEOL: i.hasEOL === true })),
           empty: items.map((i) => i.str === ''),
           items: items.map((i) => ({ hasEOL: i.hasEOL === true, at: geomOf(i) })),
         };

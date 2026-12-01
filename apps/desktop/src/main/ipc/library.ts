@@ -16,13 +16,19 @@ import type { Handle, IpcDeps } from './register';
 
 /** The open panels' type filters (import, relink, the library check's 다시 연결…). */
 export const IMPORT_FILTERS: OpenDialogOptions['filters'] = [
-  { name: mainStrings.importFilters.media, extensions: ['pdf', 'mp4', 'm4v', 'mov', 'webm', 'mkv', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'avif'] },
+  { name: mainStrings.importFilters.media, extensions: ['pdf', 'mp4', 'm4v', 'mov', 'webm', 'mkv', 'mp3', 'm4a', 'm4b', 'aac', 'wav', 'ogg', 'oga', 'opus', 'flac', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'avif'] },
+  { name: mainStrings.importFilters.all, extensions: ['*'] },
+];
+
+/** A video's subtitle files (자막 파일 추가…, the library check's 다시 연결… of a lost subtitle copy). */
+export const SUBTITLE_FILTERS: OpenDialogOptions['filters'] = [
+  { name: mainStrings.importFilters.subtitles, extensions: ['srt', 'vtt'] },
   { name: mainStrings.importFilters.all, extensions: ['*'] },
 ];
 
 /** 파일 가져오기…'s filters: the media, and the subtitle files that come in with their videos. */
 export const IMPORT_PICK_FILTERS: OpenDialogOptions['filters'] = [
-  { name: mainStrings.importFilters.media, extensions: ['pdf', 'mp4', 'm4v', 'mov', 'webm', 'mkv', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'srt', 'vtt'] },
+  { name: mainStrings.importFilters.media, extensions: ['pdf', 'mp4', 'm4v', 'mov', 'webm', 'mkv', 'mp3', 'm4a', 'm4b', 'aac', 'wav', 'ogg', 'oga', 'opus', 'flac', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'srt', 'vtt'] },
   { name: mainStrings.importFilters.all, extensions: ['*'] },
 ];
 
@@ -113,14 +119,23 @@ export function registerLibraryIpc(handle: Handle, deps: IpcDeps): void {
 
   // Only the items that actually moved are announced (already-trashed, live and unknown ids are skipped).
   handle(Channels.library.trash, itemIdsInput, ({ itemIds }) => {
-    const changed = deps.getContext().repo.trashChanged(itemIds);
-    if (changed.length > 0) broadcast('libraryChanged', { reason: 'trash', itemIds: changed });
+    const ctx = deps.getContext();
+    const changed = ctx.repo.trashChanged(itemIds);
+    if (changed.length > 0) {
+      broadcast('libraryChanged', { reason: 'trash', itemIds: changed });
+      // A session that holds a trashed item loses it from its live scope.
+      deps.tutor?.materialsChanged(ctx.conversations.sessionsOfItems(changed));
+    }
     return changed.length;
   });
 
   handle(Channels.library.restore, itemIdsInput, ({ itemIds }) => {
-    const changed = deps.getContext().repo.restoreChanged(itemIds);
-    if (changed.length > 0) broadcast('libraryChanged', { reason: 'restore', itemIds: changed });
+    const ctx = deps.getContext();
+    const changed = ctx.repo.restoreChanged(itemIds);
+    if (changed.length > 0) {
+      broadcast('libraryChanged', { reason: 'restore', itemIds: changed });
+      deps.tutor?.materialsChanged(ctx.conversations.sessionsOfItems(changed));
+    }
     return changed.length;
   });
 

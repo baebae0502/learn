@@ -79,4 +79,46 @@ describe('sessions:changed (spec 12)', () => {
       }
     }
   });
+
+  it('reads a list\'s FIRST read once more when a notice lands while it is on its way (P-54: the query has no data yet, so TanStack would reuse it)', async () => {
+    for (const key of [keys.sessionsList('item-a'), keys.sessionsRecent]) {
+      const client = new QueryClient();
+      let reads = 0;
+      const first = gate<string>();
+      const observer = new QueryObserver(client, {
+        queryKey: key,
+        queryFn: () => {
+          reads += 1;
+          return reads === 1 ? first.p : Promise.resolve('with the new session');
+        },
+      });
+      const stop = observer.subscribe(() => {});
+      try {
+        expect(reads, 'the first read is on its way').toBe(1);
+        invalidateSessions(client, { reason: 'created', itemIds: ['item-a'], conversationIds: ['c2'] });
+        expect(reads, 'the notice does not start a second read beside it').toBe(1);
+        first.resolve('without it');
+        await expect.poll(() => client.getQueryData(key), { message: JSON.stringify(key) }).toBe('with the new session');
+        expect(reads).toBe(2);
+      } finally {
+        stop();
+      }
+    }
+  });
+
+  it('a first read with no notice is read once (positive control for the above)', async () => {
+    const client = new QueryClient();
+    let reads = 0;
+    const first = gate<string>();
+    const observer = new QueryObserver(client, { queryKey: keys.sessionsRecent, queryFn: () => (reads++, first.p) });
+    const stop = observer.subscribe(() => {});
+    try {
+      first.resolve('only');
+      await expect.poll(() => client.getQueryData(keys.sessionsRecent)).toBe('only');
+      await new Promise((r) => setTimeout(r, 30));
+      expect(reads).toBe(1);
+    } finally {
+      stop();
+    }
+  });
 });

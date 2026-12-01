@@ -7,6 +7,7 @@ import { useSearchScopeSetting } from '../library/useBodySearch';
 import { useImageBackgroundSetting } from '../viewers/image/useImageBackground';
 import { usePageColorSetting } from '../viewers/pdf/usePageColor';
 import { useReaderNavSetting } from '../viewers/pdf/useReaderNav';
+import { useVideoNavSetting } from '../viewers/video/useVideoNav';
 import { parsePanes } from '../shell/layout';
 import { useInspectorModeSetting } from '../shell/inspectorMode';
 import { useShell } from '../state/shell-store';
@@ -44,12 +45,13 @@ function PanesGate({ info }: { info: AppInfo }) {
   const imageBackground = useImageBackgroundSetting();
   // And the sidebar's list (thumbnails or outline): the segment is drawn with its saved choice from the first frame.
   const readerNav = useReaderNavSetting();
+  const videoNav = useVideoNavSetting();
   // And the right panel's mode: a reader restored at launch has the panel at its mode's width in the first frame.
   const inspectorMode = useInspectorModeSetting();
   // And the quick search's scope: the field's placeholder is the stored scope's from the first frame.
   const searchScope = useSearchScopeSetting();
   const seeded = useRef(false);
-  if (panes.isPending || savedTabs.isPending || pageColor.isPending || imageBackground.isPending || readerNav.isPending || inspectorMode.isPending || searchScope.isPending) return null;
+  if (panes.isPending || savedTabs.isPending || pageColor.isPending || imageBackground.isPending || readerNav.isPending || videoNav.isPending || inspectorMode.isPending || searchScope.isPending) return null;
   if (!seeded.current) {
     seeded.current = true; // a failed read falls back to the defaults
     // Both panes before the first paint: the item panel has its width in its first frame too.

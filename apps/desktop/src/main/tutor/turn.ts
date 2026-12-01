@@ -1,14 +1,30 @@
-import { LearnError, TUTOR_LIMITS, checkCitations, type ErrorCode, type StopReason, type TutorTurnEvent } from '@learn/domain';
-import type { ConversationsRepository } from '@learn/db';
+import { LearnError, TUTOR_LIMITS, checkCitations, formatClock, type CiteMaterials, type ErrorCode, type MaterialKey, type SourceChip, type StopReason, type TimeMedia, type TutorTurnEvent, type UnverifiedCite } from '@learn/domain';
+import type { ConversationsRepository, FinishTurnInput } from '@learn/db';
 import { mainStrings } from '../strings';
-import type { PromptOutcome, SessionUpdate } from './acp/client';
+import { timeLast } from '../perf';
+import type { PromptBlock, PromptOutcome, SessionUpdate } from './acp/client';
 import { RpcError } from './acp/jsonrpc';
 import { isLoginRequired } from './agents/isolation';
 import { tutorLog } from './log';
 
+/**
+ * What a finished answer's cites are checked against, and what each verified one is stamped with: `check` is the session's materials as
+ * the check takes them, `of` the revision (and for a recording its media and length) of the material a key names now; null when it is gone.
+ */
+export interface TurnMaterials {
+  check: CiteMaterials;
+  of(key: MaterialKey): { revisionId: string; kind: 'pdf' } | { revisionId: string; kind: 'time'; media: TimeMedia; durationMs: number | null } | null;
+}
+
 export interface TurnInput {
-  conversationId: string; tutorMessageId: string; userMessageId: string; revisionId: string; pageCount: number;
-  blocks: Array<{ type: 'text'; text: string }>;
+  conversationId: string; tutorMessageId: string; userMessageId: string;
+  /** Read when the answer is in, not before: a material trashed meanwhile is judged as it is then. */
+  materials(): TurnMaterials;
+  /** The stored paragraph a verified paragraph cite names (null: no row). */
+  chunkOf(key: MaterialKey, pageIndex: number, para: number): number | null;
+  /** The cites of a stored answer that main cannot vouch for, by the thread's own rule. */
+  judge(text: string, sources: readonly SourceChip[]): UnverifiedCite[];
+  blocks: PromptBlock[];
   /** What a failure before the answer does: a question or a reground drops its pair; a resend keeps the question and leaves a failed answer. */
   beforeAnswer: 'drop-pair' | 'keep-failed';
 }
@@ -18,7 +34,7 @@ export interface TurnDeps {
   prompt(blocks: TurnInput['blocks'], on: (u: SessionUpdate) => void): Promise<PromptOutcome>;
   /** Cancel and kill: 'always' after a lockdown, 'if-not-ended' after a stop, a timeout or the length limit. */
   interrupt(kill: 'always' | 'if-not-ended'): void;
-  repo: Pick<ConversationsRepository, 'saveText' | 'finishTurn' | 'dropBeforeAnswer' | 'toolReads'>;
+  repo: Pick<ConversationsRepository, 'saveText' | 'finishTurn' | 'dropBeforeAnswer' | 'readUnits'>;
   emit(e: TutorTurnEvent): void;
   timers: { setTimer(fn: () => void, ms: number): unknown; clearTimer(id: unknown): void };
   now(): string;
@@ -51,6 +67,30 @@ export function stripErrorTail(text: string, message: string): string {
     if (m.trimEnd().length > 0 && trimmed.endsWith(m.trimEnd())) return trimmed.slice(0, trimmed.length - m.trimEnd().length).trimEnd();
   }
   return text;
+}
+
+/**
+ * The sources a finished answer stores: its verified cites, each stamped with the revision of its own material and labelled (a page by
+ * mainStrings, a paragraph with its page, a time by formatClock), and the cites left unverified for the renderer to judge.
+ */
+export function verifiedSources(text: string, repo: TurnDeps['repo'], tutorMessageId: string, m: TurnMaterials, chunkOf: TurnInput['chunkOf']):
+  FinishTurnInput['verified'] {
+  const check = timeLast('tutorCheck', () => checkCitations(text, repo.readUnits(tutorMessageId), m.check));
+  const verified = check.verified.flatMap((v): FinishTurnInput['verified'] => {
+    const material = m.of(v.key);
+    if (material === null) return [];
+    if (v.kind === 'page') {
+      if (material.kind !== 'pdf') return [];
+      return [{
+        kind: 'page', key: v.key, revisionId: material.revisionId, pageIndex: v.pageIndex, para: v.para,
+        chunkId: v.para === null ? null : chunkOf(v.key, v.pageIndex, v.para),
+        label: v.para === null ? mainStrings.tutor.pageLabel(v.pageIndex + 1) : mainStrings.tutor.paragraphLabel(v.pageIndex + 1, v.para + 1),
+      }];
+    }
+    if (material.kind !== 'time') return [];
+    return [{ kind: 'time', key: v.key, revisionId: material.revisionId, media: material.media, atMs: v.atMs, startMs: v.cue.startMs, endMs: v.cue.endMs, label: formatClock(v.atMs, material.durationMs ?? v.atMs) }];
+  });
+  return verified;
 }
 
 /** What separates text that ends here from a new paragraph: nothing when it already ends one, the rest of the blank line otherwise. */
@@ -185,24 +225,31 @@ export async function runTurn(d: TurnDeps, t: TurnInput): Promise<TurnEnd> {
         emit({ kind: 'failed', phase: 'before', code: failedCode! });
         return { phase: 'before', code: failedCode!, answered: false };
       }
-      d.repo.finishTurn(t.tutorMessageId, { status: 'failed', text: '', stopReason: null, errorCode: failedCode, revisionId: t.revisionId, verified: [],
+      d.repo.finishTurn(t.tutorMessageId, { status: 'failed', text: '', stopReason: null, errorCode: failedCode, verified: [],
         model: outcome?.model ?? null, inputTokens: outcome?.inputTokens ?? null, outputTokens: outcome?.outputTokens ?? null }, d.now());
       emit({ kind: 'failed', phase: 'during', code: failedCode! });
       return { phase: 'during', status: 'failed', code: failedCode, answered: false };
     }
 
     flush();
-    const check = checkCitations(text, d.repo.toolReads(t.tutorMessageId), t.pageCount);
-    const verified = check.verified.map((pageIndex) => ({ pageIndex, label: mainStrings.tutor.pageLabel(pageIndex + 1) }));
+    const verified = verifiedSources(text, d.repo, t.tutorMessageId, t.materials(), t.chunkOf);
     const sources = d.repo.finishTurn(t.tutorMessageId, {
-      status, text, stopReason, errorCode: failedCode, revisionId: t.revisionId, verified,
+      status, text, stopReason, errorCode: failedCode, verified,
       model: outcome?.model ?? null, inputTokens: outcome?.inputTokens ?? null, outputTokens: outcome?.outputTokens ?? null,
     }, d.now());
     if (status === 'failed') {
       emit({ kind: 'failed', phase: 'during', code: failedCode! });
       return { phase: 'during', status: 'failed', code: failedCode, answered: true };
     }
-    emit({ kind: 'done', status, stopReason, sources });
+    // Judged as the thread judges it, from what the stored sources say and what main knows of each material (spec 6.7), so a restart changes nothing.
+    // The answer is stored: a judge that cannot read its facts must not turn it into a failure that has no end, so the answer ends with no cite doubted.
+    let unverified: UnverifiedCite[] = [];
+    try {
+      unverified = t.judge(text, sources);
+    } catch {
+      tutorLog('judge-failed', { code: 'INTERNAL' });
+    }
+    emit({ kind: 'done', status, stopReason, sources, unverified });
     return { phase: 'end', status, code: null, answered };
   } finally {
     ended = true;

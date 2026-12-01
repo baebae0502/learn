@@ -15,6 +15,8 @@ export interface ToolCallInfo { toolCallId: string; title: string | null; kind: 
 export type SessionUpdate = { kind: 'text'; text: string } | { kind: 'tool'; call: ToolCallInfo; learn: boolean } | { kind: 'activity' };
 /** model: the _meta.quota.model_usage entry with the largest token_count.totalTokens; tokens: the result's top-level usage. */
 export interface PromptOutcome { stopReason: StopReason | null; lockdown: boolean; model: string | null; inputTokens: number | null; outputTokens: number | null }
+/** What Learn sends in a prompt: text, and a still frame as a JPEG image block. */
+export type PromptBlock = { type: 'text'; text: string } | { type: 'image'; mimeType: 'image/jpeg'; data: string };
 export interface AcpSessionParams { cwd: string; mcpServers: AcpMcpServer[]; meta?: Record<string, unknown>; systemPrompt?: { mode: 'append'; content: Array<{ type: 'text'; text: string }> } }
 export interface AcpClient {
   initialize(): Promise<InitializeInfo>;
@@ -23,7 +25,7 @@ export interface AcpClient {
   newSession(p: AcpSessionParams): Promise<{ sessionId: string }>;
   resumeSession(how: 'resume' | 'load', p: AcpSessionParams & { sessionId: string }): Promise<void>;
   setMode(sessionId: string, modeId: 'default'): Promise<void>;
-  prompt(sessionId: string, blocks: Array<{ type: 'text'; text: string }>, onUpdate: (u: SessionUpdate) => void): Promise<PromptOutcome>;
+  prompt(sessionId: string, blocks: PromptBlock[], onUpdate: (u: SessionUpdate) => void): Promise<PromptOutcome>;
   cancel(sessionId: string): void;
   readonly lockedDown: boolean;
 }

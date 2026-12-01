@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
+import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
+import { shouldGuardMissing } from './snapshot-guard';
 import { ROOT, importQueueState, launch, mainWindow, textExtraction, textIdle, type Session } from '../helpers';
 
 /** @2x captures for the design critic (same size as docs/design/renders, 2880×1800). Not committed. */
@@ -81,6 +82,9 @@ export function fixedSizeCopy(src: string, dir: string, bytes: number): string {
 /** The tour's video sizes: 4.2 MB and 300 KB wherever they are shown. */
 export const TOUR_VIDEO_BYTES = { h264: 4_200_000, mpeg4: 300_000 } as const;
 
+/** The tour's audio size: 1 MB wherever it is shown (the encoder's output differs between Debian and Ubuntu; the file's header and its length hold). */
+export const TOUR_AUDIO_BYTES = { mp3: 1_000_000 } as const;
+
 export async function setTheme(page: Page, theme: TourTheme): Promise<void> {
   await page.evaluate((t) => window.learn.prefs.set({ theme: t }), theme);
   await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(theme === 'dark');
@@ -113,7 +117,15 @@ export async function shoot(page: Page, name: string, opts: { mask?: Locator[]; 
   // a surface that floats above it).
   const sheet = opts.style === undefined ? null : await page.addStyleTag({ content: opts.style });
   try {
-    await expect(page).toHaveScreenshot(`${name}.png`, { animations: 'disabled', caret: 'hide', mask: opts.mask, maxDiffPixels: 300, threshold: 0.2 });
+    // A picture with no baseline file fails here without writing one (Playwright's own 'missing' mode would write it): a baseline is made
+    // on purpose, by a run that updates snapshots ('all' or 'changed': then the guard stands aside and toHaveScreenshot writes). Both outcomes are soft, so the rest of the scene's assertions still run and a failing
+    // run names every picture that differs or has no baseline, with the state assertions between them held to account.
+    // testInfo.snapshotPath is Playwright's own expected path (the only one it exposes), not a rebuilt one.
+    if (shouldGuardMissing(test.info().config.updateSnapshots) && !fs.existsSync(test.info().snapshotPath(`${name}.png`))) {
+      expect.soft(false, `${name}: no baseline file`).toBe(true);
+    } else {
+      await expect.soft(page).toHaveScreenshot(`${name}.png`, { animations: 'disabled', caret: 'hide', mask: opts.mask, maxDiffPixels: 300, threshold: 0.2 });
+    }
   } finally {
     await sheet?.evaluate((el) => (el as Element).remove());
   }

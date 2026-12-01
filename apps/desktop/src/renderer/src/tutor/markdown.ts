@@ -1,10 +1,12 @@
+import { CITE_MAX, CITE_RE, citeOfMatch, type Cite } from '@learn/domain';
+
 /**
  * The answer's small Markdown (spec 8.3): paragraphs and their line breaks, bulleted and numbered lists two levels deep, bold,
  * italic, inline code, code blocks and quotes. A heading is a bold paragraph; tables, HTML, links and images stay the text they are,
- * so a model's output never makes something to follow or to load. `[[pN]]` outside code is a citation (spec 7). The result is data
+ * so a model's output never makes something to follow or to load. `[[pN]]` outside code (with a key or a paragraph, or a time) is a citation (spec 7). The result is data
  * that AnswerText draws as React elements only.
  */
-export type Inline = { kind: 'text'; text: string } | { kind: 'strong' | 'em'; children: Inline[] } | { kind: 'code'; text: string } | { kind: 'cite'; pageIndex: number } | { kind: 'break' };
+export type Inline = { kind: 'text'; text: string } | { kind: 'strong' | 'em'; children: Inline[] } | { kind: 'code'; text: string } | { kind: 'cite'; cite: Cite } | { kind: 'break' };
 export type AnswerBlock =
   | { kind: 'p'; inline: Inline[] }
   // Two levels. `start`: a numbered list's first number when it is not 1 (a list a paragraph interrupted goes on at its number).
@@ -20,7 +22,9 @@ const QUOTE = /^ {0,3}> ?(.*)$/;
 /** A list item: its indent, its marker (and the number of a numbered one), the spaces after it, and its text. */
 const ITEM = /^( *)([-*+]|(\d{1,9})[.)])([ \t]+)(.*)$/;
 const indentOf = (line: string): number => /^ */.exec(line)![0].length;
-const CITE_AT = /^\[\[p([1-9][0-9]{0,5})\]\]/;
+/** A cite token at the start of the text: the one grammar of D/citations (a key, a page with a paragraph, or a time). */
+const CITE_AT = new RegExp(`^${CITE_RE.source}`);
+
 const WORD = /[\p{L}\p{N}]/u;
 
 /** A list item line that may cut a paragraph short: a bullet, or a numbered item that starts at 1 (so "2026. 10. 12." inside a paragraph stays text). */
@@ -71,10 +75,11 @@ function parseInline(s: string): Inline[] {
         continue;
       }
     } else if (ch === '[') {
-      const m = CITE_AT.exec(s.slice(i, i + 12));
-      if (m) {
+      const m = CITE_AT.exec(s.slice(i, i + CITE_MAX));
+      const cite = m === null ? null : citeOfMatch(m);
+      if (m && cite) {
         flush();
-        out.push({ kind: 'cite', pageIndex: Number(m[1]) - 1 });
+        out.push({ kind: 'cite', cite });
         i += m[0].length;
         continue;
       }
@@ -210,8 +215,8 @@ export function parseAnswer(text: string): AnswerBlock[] {
   return parseLines(text.replace(/\r\n?/g, '\n').split('\n'));
 }
 
-/** A cite token not closed yet at the text's end: "[[", "[[p", "[[p2", "[[p2]", or the "[" it starts with. */
-const OPEN_CITE = /\[(?:\[(?:p\d{0,6}\]?)?)?$/;
+/** A cite token not closed yet at the text's end: "[[", "[[p", "[[p2", "[[p2]", "[[t1:0", or the "[" it starts with. */
+const OPEN_CITE = /\[(?:\[(?:[A-Z]:?)?(?:(?:p\d{0,6}(?: ?(?:¶ ?\d{0,3})?)?|t[0-9:]{0,8})\]?)?)?$/;
 /**
  * A streaming answer as it is drawn: a chunk may end inside a cite token, which is held back until it closes, so its "[[" never shows
  * as text for a moment. An answer that ended is drawn whole, an unclosed remainder as text.

@@ -40,6 +40,10 @@ function fakeService() {
     killAgent: vi.fn(() => {}),
     failNextAgents: vi.fn(() => {}),
     shutdown: vi.fn(async () => {}),
+    addMaterial: vi.fn(() => ({}) as never),
+    removeMaterial: vi.fn(() => {}),
+    materialsChanged: vi.fn(() => {}),
+    thread: vi.fn(() => ({}) as never),
   } satisfies TutorService;
 }
 
@@ -59,12 +63,12 @@ const VALID: Record<string, { input: unknown; called: (s: ReturnType<typeof fake
   'tutor:view': { input: { view: { itemId: ITEM, conversationId: null } }, called: (s) => s.view.mock.calls, args: [{ itemId: ITEM, conversationId: null }] },
   'tutor:warm': { input: { itemId: ITEM, conversationId: CONV }, called: (s) => s.warm.mock.calls, args: [{ itemId: ITEM, conversationId: CONV }] },
   'tutor:ask': {
-    input: { itemId: ITEM, conversationId: null, text: '어텐션이 뭐야?', selection: null, reader: READER },
-    called: (s) => s.ask.mock.calls, args: [{ itemId: ITEM, conversationId: null, text: '어텐션이 뭐야?', selection: null, reader: READER }],
+    input: { itemId: ITEM, conversationId: null, text: '어텐션이 뭐야?', reader: READER },
+    called: (s) => s.ask.mock.calls, args: [{ itemId: ITEM, conversationId: null, text: '어텐션이 뭐야?', passages: [], materials: [], reader: READER }],
   },
   'tutor:stop': { input: { messageId: MSG }, called: (s) => s.stop.mock.calls, args: [MSG] },
-  'tutor:resend': { input: { messageId: MSG, reader: READER }, called: (s) => s.resend.mock.calls, args: [{ messageId: MSG, reader: READER }] },
-  'tutor:reground': { input: { messageId: MSG, reader: READER }, called: (s) => s.reground.mock.calls, args: [{ messageId: MSG, reader: READER }] },
+  'tutor:resend': { input: { messageId: MSG, itemId: MSG, reader: READER }, called: (s) => s.resend.mock.calls, args: [{ messageId: MSG, itemId: MSG, reader: READER }] },
+  'tutor:reground': { input: { messageId: MSG, itemId: MSG, reader: READER }, called: (s) => s.reground.mock.calls, args: [{ messageId: MSG, itemId: MSG, reader: READER }] },
 };
 const CHANNELS = Object.keys(VALID);
 
@@ -105,6 +109,14 @@ describe('tutor:* (spec 12)', () => {
     expect(await call('tutor:ask', { ...ask, text: 'a'.repeat(8000) })).toMatchObject({ ok: true });
     expect(await call('tutor:ask', { ...ask, text: 'a'.repeat(8001) })).toMatchObject({ ok: false, code: 'VALIDATION_FAILED' });
     expect(service.ask).toHaveBeenCalledTimes(1);
+  });
+
+  it('tutor:ask refuses the old selection and frame fields, and a question that is empty with no passage question', async () => {
+    const ask = VALID['tutor:ask']!.input as Record<string, unknown>;
+    expect(await call('tutor:ask', { ...ask, selection: null })).toMatchObject({ ok: false, code: 'VALIDATION_FAILED' });
+    expect(await call('tutor:ask', { ...ask, frame: null })).toMatchObject({ ok: false, code: 'VALIDATION_FAILED' });
+    expect(await call('tutor:ask', { ...ask, text: '' })).toMatchObject({ ok: false, code: 'VALIDATION_FAILED' });
+    expect(service.ask).not.toHaveBeenCalled();
   });
 
   it('tutor:view takes { view } — { view: null } is the panel showing no session — and refuses a bare key', async () => {

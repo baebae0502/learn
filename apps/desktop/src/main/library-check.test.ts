@@ -4,7 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CheckAction, ImportReport, LibraryCheck, LibraryCheckPayload, SheetPayload } from '@learn/domain';
-import { attachSubtitleFiles, managedRelativePath, resolveAssetPath } from '@learn/library';
+import type { PurgedAsset } from '@learn/db';
+import { attachSubtitleFiles, managedRelativePath, removePurgedFiles, resolveAssetPath } from '@learn/library';
 import type { ImportBatch } from './jobs/import-queue';
 import { AUTO_POLL_MS, LAST_SHOWN, autoShowDue, checkPayload, clearToShow, createCheckSheets, importAndWait, runCheck, startLibraryCheck, type AutoGate, type CheckSheetsDeps } from './library-check';
 import { openLibraryContext, type LibraryContext } from './library-context';
@@ -117,7 +118,7 @@ const rowOf = (p: LibraryCheckPayload, kind: string) => p.rows.find((r) => r.kin
 
 describe('the automatic sheet\'s rules (spec 7.1)', () => {
   const check = (over: Partial<LibraryCheck>): LibraryCheck => ({
-    checkedAt: '2026-10-31T00:00:00.000Z', items: 1, staging: { count: 0, bytes: 0 }, unreferenced: { keys: [], bytes: 0 }, missingManaged: { itemIds: [] },
+    checkedAt: '2026-10-31T00:00:00.000Z', items: 1, staging: { count: 0, bytes: 0 }, unreferenced: { keys: [], bytes: 0 }, missingManaged: { itemIds: [], copies: [] },
     missingLinked: { itemIds: [] }, corrupt: { count: 0, bytes: 0, files: [] }, orphanEdits: { count: 0, bytes: 0, copies: [] }, fingerprint: 'f'.repeat(64), actionable: false, ...over,
   });
   it('is due for something to act on whose list was not the last one shown', () => {
@@ -244,8 +245,8 @@ describe('the tutor repair at startup (P-8)', () => {
     const ctx = await library();
     const item = await add(ctx, pdf(temp('src'), 'a.pdf', 'a'));
     const revisionId = ctx.db.prepare('SELECT id FROM source_revisions LIMIT 1').pluck().get() as string;
-    const t = ctx.conversations.beginTurn({ conversationId: null, itemId: item.id, revisionId, agent: 'fake', openedAtPage: 0,
-      user: { kind: 'question', text: 'q', sent: { selection: 0, replayedTurns: 0, preamble: true }, attached: null }, now: '2026-11-10T09:00:00.000Z' });
+    const t = ctx.conversations.beginTurn({ conversationId: null, itemId: item.id, revisionId, agent: 'fake', openedAt: { kind: 'page', pageIndex: 0 },
+      user: { kind: 'question', text: 'q', sent: { selection: 0, replayedTurns: 0, preamble: true }, passages: [] }, now: '2026-11-10T09:00:00.000Z' });
     await runCheck(ctx, () => {}, { startup: true, tutor: { runStartedAt: NOW_RUN, purged: () => {} } });
     expect(ctx.conversations.message(t.tutorMessageId)).toMatchObject({ status: 'failed' });
   });
@@ -279,6 +280,20 @@ describe('the sweep of unlinked subtitle copies at startup (P-8)', () => {
     expect(ctx.repo.getAsset(asset.id)).toBeUndefined();
     expect(ctx.subtitles.cueTextCount({ sha256: asset.sha256 })).toBe(0);
     linked.mockRestore();
+  });
+
+  it('reads the folder once the swept copies are gone: none of them is reported as 쓰이지 않는 사본, though another stray copy is', async () => {
+    const ctx = await library();
+    const { asset } = await orphaned(ctx);
+    const file = resolveAssetPath(ctx.layout, asset);
+    expect(fs.existsSync(file)).toBe(true);
+    const stray = put(path.join(ctx.layout.assetsDir, 'ab', 'stray'), 4);
+    // A slow disk: each copy goes a while after the sweep's commit, behind the purges before it.
+    const removeFiles = (assets: PurgedAsset[]) =>
+      new Promise<void>((resolve) => setTimeout(resolve, 50)).then(() => removePurgedFiles(ctx.layout, assets, { inUse: (key) => ctx.repo.managedPathInUse(key) })).then(() => {});
+    const check = await runCheck(ctx, () => {}, { startup: true, removeFiles });
+    expect(check.unreferenced.keys).toEqual([path.relative(ctx.layout.root, stray).split(path.sep).join('/')]);
+    expect(fs.existsSync(file)).toBe(false);
   });
 
   it('leaves a linked subtitle alone, and records only the code when the sweep throws', async () => {
@@ -436,6 +451,40 @@ describe('the check sheet (spec 7.1–7.2, P-17, P-26)', () => {
     p = await relink(linked.id);
     expect(rowOf(p, 'missingLinked')).toMatchObject({ state: 'done', fix: 'relinked' });
     expect(ctx.repo.getAsset(linked.assetId)).toMatchObject({ externalPath: moved, availability: 'available' });
+  });
+  it('다시 연결… of a video\'s lost subtitle copy: its line names the subtitle\'s asset, the panel takes SRT and VTT, the same bytes only, and that copy is back', async () => {
+    const ctx = await library();
+    const video = await add(ctx, mp4(temp('src'), 'v.mp4', 'v'));
+    const other = await add(ctx, mp4(temp('src'), 'w.mp4', 'w'));
+    const dir = temp('sub');
+    const srt = path.join(dir, 'v.ko.srt');
+    fs.writeFileSync(srt, '1\n00:00:01,000 --> 00:00:02,000\n안녕\n');
+    const wrong = path.join(dir, 'w.ko.srt');
+    fs.writeFileSync(wrong, '1\n00:00:01,000 --> 00:00:02,000\n다른 문장\n');
+    const track = (await attachSubtitleFiles(ctx, video.id, [srt])).added[0]!;
+    const sub = ctx.repo.getAsset(track.assetId)!;
+    fs.rmSync(resolveAssetPath(ctx.layout, sub));
+    let answer: string | null = wrong;
+    const accepts: string[] = [];
+    const h = sheets(ctx, { pickFile: async (_owner, _words, accept) => { accepts.push(accept); return answer; } });
+    let p = await shown(h);
+    // Reported with the video's title (spec 4.3); the line carries the copy its button restores.
+    expect(rowOf(p, 'missingManaged')).toMatchObject({ state: 'todo', count: 1, entries: [{ itemId: video.id, label: video.title, path: null, assetId: sub.id }] });
+    const relink = (itemId: string) => act(h, p, { kind: 'libraryCheck', act: 'relink', itemId, assetId: sub.id });
+    await expect(relink(video.id)).rejects.toMatchObject({ code: 'HASH_MISMATCH' });
+    await expect(relink(other.id)).rejects.toMatchObject({ code: 'NOT_FOUND' }); // not that video's subtitle
+    answer = srt;
+    p = await relink(video.id);
+    expect(accepts).toEqual(['subtitles', 'subtitles']);
+    expect(fs.readFileSync(resolveAssetPath(ctx.layout, sub)).equals(fs.readFileSync(srt))).toBe(true);
+    expect(ctx.repo.getAsset(sub.id)).toMatchObject({ availability: 'available' });
+    expect(ctx.repo.getAsset(video.assetId)).toMatchObject({ availability: 'available' });
+    expect(rowOf(p, 'missingManaged')).toMatchObject({ state: 'done', fix: 'relinked' });
+    expect(h.relinked).toEqual([[video.id]]);
+    // The next check has nothing left to say about it.
+    const next = await runCheck(ctx, () => {});
+    expect(next.missingManaged.itemIds).toEqual([]);
+    expect(next.actionable).toBe(false);
   });
   it('Finder에서 보기 shows the first corrupt copy and the first orphan edited copy, and changes nothing', async () => {
     const ctx = await library();

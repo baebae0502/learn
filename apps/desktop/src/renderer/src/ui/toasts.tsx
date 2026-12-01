@@ -71,7 +71,8 @@ export function ToastLines({ data }: { data: Pick<ToastData, 'lines' | 'body'> }
         ) : (
           <span key={i} className="t-line" title={`${line.name}: ${line.cause}`}>
             <span className="t-name ellipsis">{line.name}</span>
-            <span className="t-cause">: {line.cause}</span>
+            <span className="t-sep">: </span>
+            <span className="t-cause">{line.cause}</span>
           </span>
         ),
       )}

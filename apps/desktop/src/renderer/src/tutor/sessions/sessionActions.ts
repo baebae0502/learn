@@ -124,6 +124,7 @@ export function cancelRename(): void {
 /** The row the focus goes to after a delete, while the focus is still where the delete left it (`stillHere`). */
 export interface NextRow {
   id: string;
+  rowKey: string;
   stillHere(): boolean;
 }
 
@@ -142,7 +143,7 @@ export async function deleteSession(conversationId: string, next: NextRow | null
     return;
   }
   for (const scope of showed) scope.tutor.getState().setConversation(null);
-  if (next !== null && next.stillHere()) useSessionEdit.getState().focus(next.id);
+  if (next !== null && next.stillHere()) useSessionEdit.getState().focus(next.id, next.rowKey);
   showUndoToast(
     words.deleted,
     async () => {

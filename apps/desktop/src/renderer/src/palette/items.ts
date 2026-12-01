@@ -34,7 +34,7 @@ interface Scored extends RankedItem {
 }
 
 /** Among equal scores: the last opened, then the newest added, then the id (stable). Negative when `a` comes first. */
-const tieBreak = (a: LibraryItem, b: LibraryItem): number => larger(openedAt(a), openedAt(b)) || larger(a.createdAt, b.createdAt) || -larger(a.id, b.id);
+export const tieBreak = (a: LibraryItem, b: LibraryItem): number => larger(openedAt(a), openedAt(b)) || larger(a.createdAt, b.createdAt) || -larger(a.id, b.id);
 
 /**
  * The 자료 group: the quick search's matches (search.ts, the same rules) ranked by `matchScore`, the best `max` kept. Each

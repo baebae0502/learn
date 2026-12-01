@@ -2,16 +2,21 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { flushSync } from 'react-dom';
 import { ArrowDown, CircleAlert } from 'lucide-react';
 import type { MessageView } from '@learn/domain';
+import { useCommands } from '../commands/CommandProvider';
 import { useItem, useItemDetail } from '../data/queries';
 import { useLearnEvent } from '../events';
 import { t } from '../strings';
 import { Button } from '../ui/Button';
 import { useReader } from '../viewers/pdf/readerStore';
+import { chipJump } from '../viewers/video/timeJump';
 import { useReaderScope } from '../viewers/readerScope';
 import { TutorBubble, UserBubble, type CiteTarget } from './Bubble';
 import { answerCheck, knownPageCount, regroundBubble } from './failureCopy';
-import { nearBottom, nextFollow } from './follow';
+import { useDurationMs, useItemKind } from './material';
+import { clockLengths } from './sessionMaterials';
+import { FOLLOW_SLACK, nearBottom, nextFollow } from './follow';
 import { createLogFocus } from './logFocus';
+import { HOLD_FOLLOW } from './SentScope';
 import { SessionHead, StickyName } from './SessionHead';
 import { ringedChip, useTutorTab, type TurnNotice } from './tutorStore';
 import { TurnFailure, TutorNotice } from './TurnFailure';
@@ -23,12 +28,13 @@ const { conversation: words } = t.tutor;
 const answerTo = (messages: readonly MessageView[], k: number): MessageView | null => (messages[k + 1]?.role === 'tutor' ? messages[k + 1]! : null);
 
 /**
- * What a 원문 근거 요청's bubble says: the pages the answer before it cited without reading them, inside the document; while the page
- * count is not known (no page can be told past the last one), and where no page can be named, what the request is.
+ * What a 원문 근거 요청's bubble says: the pages (or times) the answer before it cited without reading them, inside the material; while its
+ * size is not known (no cite can be told past the end), and where none can be named, what the request is.
  */
-function regroundWords(before: MessageView | undefined, pageCount: number): string {
-  const check = before?.role === 'tutor' ? answerCheck(before, pageCount) : null;
-  return (check === null ? null : regroundBubble(check)) ?? t.tutor.scope.reground;
+function regroundWords(before: MessageView | undefined, target: CiteTarget): string {
+  const check = before?.role === 'tutor' ? answerCheck(before) : null;
+  // Each recording's times are named by its own length; a document session has no times to name.
+  return (check === null ? null : regroundBubble(check, target.kind === 'pdf' && !target.multi ? undefined : target.lengths)) ?? t.tutor.scope.reground;
 }
 
 /** Where a failure before the answer stands: after the last message at or before its place (-1: before them all). */
@@ -88,21 +94,57 @@ export function Conversation({ conversationId, visible }: { conversationId: stri
   // Until pdf.js has the document, the body index's page count (a whole index read every page); 0 while neither is known.
   const pageCount = knownPageCount(useReader((s) => s.pdf?.pagesCount ?? 0), useItemDetail(scope.id).data?.text);
   // The ringed chip's key alone: the chip's other changes (its page shown) and the reader's page do not draw the column again.
+  // The callback alone (it keeps its identity): the whole env changes with every playback or streaming state, and the bubbles would draw again.
+  const { openAt } = useCommands().env;
+  const kind = useItemKind();
+  const durationMs = useDurationMs();
   const ringed = useTutorTab((s) => ringedChip(s.currentCite, revisionId));
   const setCurrentCite = useTutorTab((s) => s.setCurrentCite);
+  const materials = thread?.materials;
+  const ownKey = useMemo(() => materials?.find((m) => m.itemId === scope.id)?.key ?? null, [materials, scope.id]);
+  const titles = useMemo(() => new Map((materials ?? []).map((m) => [m.key, m.title] as const)), [materials]);
+  const byKey = useMemo(() => new Map((materials ?? []).map((m) => [m.key, m] as const)), [materials]);
+  const lengths = useMemo(() => clockLengths(materials ?? [], { key: ownKey, durationMs }), [materials, ownKey, durationMs]);
+  const multi = (materials?.length ?? 0) >= 2;
   const target = useMemo<CiteTarget>(
     () => ({
+      kind,
       revisionId,
       pageCount,
-      go: (pageIndex, key, revision) => {
+      durationMs,
+      key: ownKey,
+      titles,
+      materials: materials ?? [],
+      multi,
+      lengths,
+      material: (key) => byKey.get(key),
+      // Another material's tab opens on this session and its reader goes to the place (spec 6.9 ③).
+      goMaterial: (key, jump) => {
+        const m = byKey.get(key);
+        if (m?.itemId != null) openAt(m.itemId, jump, { conversationId });
+      },
+      // The sentence's start (K28), the way a 본문 일치 row goes (openAt): a chip pressed before the player is ready waits for it, the tab
+      // of the item is shown, and a reader of another revision drops it. The playback state stays; the transcript follows again.
+      goTime: (startMs, revision) => openAt(scope.id, chipJump(startMs, revision)),
+      go: (pageIndex, key, revision, paragraph) => {
         setCurrentCite({ key, pageIndex, revisionId: revision, shown: false });
         const handle = scope.reader.getState().handle;
         handle?.jumpToPage(pageIndex + 1);
-        handle?.flashPage(pageIndex);
+        // A paragraph is marked where its stored range maps onto the text layer; where it does not, the page's outline stands (no false mark).
+        if (paragraph) void handle?.markParagraph(pageIndex, paragraph).then((mark) => (mark === 'unmapped' ? handle.flashPage(pageIndex) : undefined));
+        else handle?.flashPage(pageIndex);
+      },
+      // The page, as a cite goes there, and instead of the page's own outline the region's.
+      goRegion: (pageIndex, key, revision, quad) => {
+        setCurrentCite({ key, pageIndex, revisionId: revision, shown: false });
+        const handle = scope.reader.getState().handle;
+        handle?.jumpToPage(pageIndex + 1);
+        if (quad === null) handle?.flashPage(pageIndex);
+        else handle?.flashRegion(pageIndex, quad);
       },
       current: ringed,
     }),
-    [revisionId, pageCount, scope, setCurrentCite, ringed],
+    [kind, revisionId, pageCount, durationMs, ownKey, titles, materials, multi, lengths, byKey, conversationId, scope, setCurrentCite, ringed, openAt],
   );
   const streaming = live !== null || (thread?.messages.some((m) => m.role === 'tutor' && m.status === 'streaming') ?? false);
 
@@ -113,8 +155,26 @@ export function Conversation({ conversationId, visible }: { conversationId: stri
   const unread = useRef(false);
   const lastTop = useRef(0);
   const lastHeight = useRef(0);
+  // The log's geometry as the last callback or scroll saw it: a resize is judged by where the log stood before it, not by the follow latch.
+  // A list the user opened holds the bottom off until the next question or answer: the sticky name row it brings in resizes the log too.
+  const listHeld = useRef(false);
+  const geometry = useRef({ client: 0, height: 0, top: 0 });
   const streamingRef = useRef(streaming);
   streamingRef.current = streaming;
+  // The answer ended: what its end adds (the foot, a notice, the sources) is part of it, so the bottom is kept for the two frames it takes.
+  const noticeRef = useRef(false);
+  noticeRef.current = notice !== null;
+  const endSettling = useRef(false);
+  // The end-settle window closes two frames after the column last changed size: each change while it is open starts the count again.
+  const settleFrame = useRef(0);
+  const armSettle = useCallback(() => {
+    cancelAnimationFrame(settleFrame.current);
+    settleFrame.current = requestAnimationFrame(() => {
+      settleFrame.current = requestAnimationFrame(() => void (endSettling.current = false));
+    });
+  }, []);
+  useEffect(() => () => cancelAnimationFrame(settleFrame.current), []);
+  const wasStreaming = useRef(streaming);
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
   const [latest, setLatest] = useState(false);
@@ -150,20 +210,37 @@ export function Conversation({ conversationId, visible }: { conversationId: stri
     stuckRef.current = next;
     setLatest(!following.current && !nearBottom(el) && (streamingRef.current || unread.current));
   }, []);
+  useEffect(() => {
+    const el = logRef.current;
+    if (!el) return;
+    const hold = () => {
+      following.current = nextFollow(following.current, 'scrolled-up');
+      listHeld.current = true;
+    };
+    el.addEventListener(HOLD_FOLLOW, hold);
+    return () => el.removeEventListener(HOLD_FOLLOW, hold);
+  }, [thread !== null]);
   const toBottom = useCallback(() => {
     const el = logRef.current;
     if (!el) return;
     el.scrollTop = el.scrollHeight;
     lastTop.current = el.scrollTop;
+    geometry.current = { client: el.clientHeight, height: el.scrollHeight, top: el.scrollTop };
   }, []);
   const onScroll = () => {
     const el = logRef.current;
     if (!el) return;
     if (nearBottom(el)) {
       following.current = nextFollow(following.current, 'reached-bottom');
+      // Back at the bottom by hand: the next resize pins again.
+      listHeld.current = false;
       unread.current = false;
     } else if (el.scrollTop < lastTop.current) following.current = nextFollow(following.current, 'scrolled-up');
     lastTop.current = el.scrollTop;
+    // Against the box the resize callback last judged: a scroll event dispatched after the box changed again but before that change is
+    // observed (the pin's own scroll, a frame into a live resize) would otherwise record the new box with the old place, and the resize
+    // would look as if the log had already left its bottom.
+    geometry.current = { client: geometry.current.client, height: el.scrollHeight, top: el.scrollTop };
     settle(true);
   };
 
@@ -173,12 +250,21 @@ export function Conversation({ conversationId, visible }: { conversationId: stri
     const el = logRef.current;
     const content = contentRef.current;
     if (!el || !content) return;
-    const watch = new ResizeObserver(() => {
+    const watch = new ResizeObserver((entries) => {
       if (!visibleRef.current) return;
+      if (endSettling.current) armSettle();
+      // The log's own box changed (a panel or window width or height change) while it stood at its bottom (judged by the geometry before the
+      // resize: a stale scroll event may have cleared the follow latch): it stays there, a stream or not.
+      const before = geometry.current;
+      const resized = entries.some((entry) => entry.target === el) && !listHeld.current && before.height - before.top - before.client <= FOLLOW_SLACK;
+      geometry.current = { client: el.clientHeight, height: el.scrollHeight, top: el.scrollTop };
       const grew = el.scrollHeight > lastHeight.current;
       lastHeight.current = el.scrollHeight;
       following.current = nextFollow(following.current, 'append');
-      if (following.current) toBottom();
+      // While an answer arrives (for the frames its end settles in, and while a failure's notice stands at the end: its command
+      // arrives after it), and when the log itself was resized: a list the user opens grows the column's content only, and keeping the
+      // bottom then would push the list and its toggle out of view (it holds the follow as it opens).
+      if (resized || (following.current && (streamingRef.current || endSettling.current || noticeRef.current))) toBottom();
       // What the answer wrote below, not a list opened above, is unread.
       else if (grew && streamingRef.current) unread.current = true;
       // Not flushed: the observer runs after layout and before paint, and a commit forced inside it resizes what it watches (the
@@ -189,12 +275,13 @@ export function Conversation({ conversationId, visible }: { conversationId: stri
     watch.observe(el);
     watch.observe(content);
     return () => watch.disconnect();
-  }, [loaded, toBottom, settle]);
+  }, [loaded, toBottom, settle, armSettle]);
 
   // Another session, or a new question asked: the column starts at its bottom, following.
   const questions = thread?.messages.filter((m) => m.role === 'user').length ?? 0;
   useLayoutEffect(() => {
     following.current = true;
+    listHeld.current = false;
     unread.current = false;
     if (visibleRef.current) toBottom();
     settle();
@@ -214,7 +301,18 @@ export function Conversation({ conversationId, visible }: { conversationId: stri
     if (following.current) toBottom();
     settle();
   }, [visible, toBottom, settle]);
-  useEffect(settle, [streaming, settle]);
+  useEffect(() => {
+    if (streaming) listHeld.current = false;
+    settle();
+  }, [streaming, settle]);
+  useLayoutEffect(() => {
+    if (wasStreaming.current && !streaming) {
+      endSettling.current = true;
+      if (following.current && visibleRef.current) toBottom();
+      armSettle();
+    }
+    wasStreaming.current = streaming;
+  }, [streaming, toBottom, armSettle]);
   // The name's row takes its height from the top of the log: the log scrolls by that much too, so the text in view stays where it was.
   useLayoutEffect(() => {
     const el = logRef.current;
@@ -274,7 +372,7 @@ export function Conversation({ conversationId, visible }: { conversationId: stri
                   itemTitle={item.title}
                   agent={session.agent}
                   target={target}
-                  shown={m.kind === 'reground' ? regroundWords(messages[k - 1], pageCount) : undefined}
+                  shown={m.kind === 'reground' ? regroundWords(messages[k - 1], target) : undefined}
                 />
               ) : (
                 <TutorBubble

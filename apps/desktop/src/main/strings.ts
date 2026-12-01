@@ -24,7 +24,7 @@ export const mainStrings = {
     updateBackupMissing: '업데이트 전 백업 파일을 찾을 수 없습니다. 옮기거나 지웠는지 확인하세요.',
   },
   /** The open panels of 파일 가져오기…, 다시 연결… and 자막 파일 추가… (the filter names; middots bound as VIDEO_FORMATS, T14-n1). */
-  importFilters: { media: 'PDF\u00a0·\u00a0동영상\u00a0·\u00a0이미지', subtitles: '자막(SRT\u00a0·\u00a0VTT)', all: '모든\u00a0파일' },
+  importFilters: { media: 'PDF\u00a0·\u00a0동영상\u00a0·\u00a0오디오\u00a0·\u00a0이미지', subtitles: '자막(SRT\u00a0·\u00a0VTT)', all: '모든\u00a0파일' },
   /**
    * The open panels' titles: 파일 가져오기… and 다시 연결… (ipc/library.ts). macOS shows no title on a sheet, so each
    * panel also has a one-line message (shown on top) and its own button name: ⌘O, ⌥⌘O and 다시 연결 do not look alike.
@@ -66,7 +66,7 @@ export const mainStrings = {
   },
   /** 사본 내보내기… (ipc/library.ts exportCopy): the save panel's type filter and what the copy can fail with. */
   exportCopy: {
-    filterName: { pdf: 'PDF', video: '동영상', image: '이미지' },
+    filterName: { pdf: 'PDF', video: '동영상', audio: '오디오', image: '이미지' },
     notWritable: '이\u00a0폴더에는 쓸 수 없습니다. 다른\u00a0폴더를 고르세요.',
     diskFull: '디스크\u00a0공간이 부족합니다. 공간을 확보하거나 다른\u00a0폴더를 고르세요.',
     inLibrary: '라이브러리 폴더 안에는 저장할 수 없습니다. 다른\u00a0폴더를 고르세요.',
@@ -176,6 +176,8 @@ export const mainStrings = {
   },
   /** An IPC call from a window that may not make it (the settings window's channels, main-window-only channels). */
   callerRefused: '허용되지 않은 호출자입니다.',
+  /** sessions:image for a message that has no picture, or whose session is gone. */
+  imageMissing: '그림을 찾을 수 없습니다.',
   /** The fake translation engine E2E runs on (translation/fake.ts): a table of the recorded sentences, and a mark for any other. */
   fakeTranslation: {
     pairs: [
@@ -189,5 +191,10 @@ export const mainStrings = {
   /** The tutor: a page as its tool envelope and its saved sources label it (n is the 1-based page number). */
   tutor: {
     pageLabel: (n: number) => `${n}쪽`,
+    /** A paragraph's cite and a passage's label: page and paragraph are one unit (U+00A0), as is the video's own screen. */
+    paragraphLabel: (page1: number, para1: number) => `${page1}쪽\u00a0¶${para1}`,
+    regionLabel: (page1: number) => `${page1}쪽 영역`,
+    frameLabel: (clock: string) => `지금\u00a0화면 · ${clock}`,
+    cuesLabel: (a: string, b: string) => (a === b ? a : `${a}–${b}`),
   },
 } as const;

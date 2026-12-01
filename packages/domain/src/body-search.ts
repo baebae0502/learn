@@ -1,5 +1,10 @@
-export const PDF_TEXT_EXTRACTOR = 'pdf-text-1';
-export const extractKey = (sha256: string): string => `extract:${sha256}:${PDF_TEXT_EXTRACTOR}`;
+export const PDF_TEXT_EXTRACTOR = 'pdf-text-2';
+export const PDF_TEXT_EXTRACTOR_V1 = 'pdf-text-1';
+/** The paragraph rules a v2 extraction cut its pages by. */
+export const PDF_CHUNKER = 'pdf-para-1';
+/** The longest paragraph and the most paragraphs on one page. */
+export const PARAGRAPH_LIMITS = { chars: 3_000, perPage: 400 } as const;
+export const extractKey = (sha256: string, extractor: string = PDF_TEXT_EXTRACTOR): string => `extract:${sha256}:${extractor}`;
 
 export const TEXT_LIMITS = {
   maxFileBytes: 512 * 1024 * 1024, maxPages: 5000, maxPageChars: 100_000, maxDocChars: 10_000_000,
@@ -14,7 +19,7 @@ export type BodyTextState =
   | { state: 'empty'; pages: number }
   | { state: 'failed'; reason: BodyTextFailure };
 
-export interface ExtractPayload { sha256: string; type: 'pdf'; nextPage: number; pages: number | null; chars: number; truncated: boolean }
+export interface ExtractPayload { sha256: string; type: 'pdf'; nextPage: number; pages: number | null; numPages: number | null; chars: number; truncated: boolean }
 
 /** Private-use marks around a match in a snippet; the screen turns them into highlights. */
 export const MARK_START = '';
@@ -89,14 +94,30 @@ function matchRanges(text: string, words: readonly string[]): Array<[number, num
   return merged;
 }
 
+/** SQLite's LIKE folds ASCII letters only; this folds the same ones and keeps every other character, so a place in the folded text is a place in the text. */
+const foldAscii = (s: string): string => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+
+/** The first place (UTF-16) any of the two-letter words lies in `text`, the way LIKE reads it; -1 when none does. */
+export function firstLikeAt(text: string, words: readonly string[]): number {
+  const folded = foldAscii(text);
+  let at = -1;
+  for (const w of words) {
+    const i = folded.indexOf(foldAscii(w));
+    if (i >= 0 && (at < 0 || i < at)) at = i;
+  }
+  return at;
+}
+
 const isSpace = (c: string | undefined): boolean => c === undefined || /\s/u.test(c);
 
-export function likeSnippet(text: string, words: readonly string[]): string {
+/** `whole`: a text of up to this many characters is kept whole (a cue is a sentence: its row's own clamp cuts it). */
+export function likeSnippet(text: string, words: readonly string[], whole = 0): string {
   const all = matchRanges(text, words);
   const first = all[0];
-  if (!first) return text.slice(0, SNIPPET_BEFORE + SNIPPET_AFTER);
-  let start = Math.max(0, first[0] - SNIPPET_BEFORE);
-  let end = Math.min(text.length, first[1] + SNIPPET_AFTER);
+  if (!first) return text.slice(0, Math.max(SNIPPET_BEFORE + SNIPPET_AFTER, whole));
+  const keep = text.length <= whole;
+  let start = keep ? 0 : Math.max(0, first[0] - SNIPPET_BEFORE);
+  let end = keep ? text.length : Math.min(text.length, first[1] + SNIPPET_AFTER);
   // Cuts fall between words, never inside the first match.
   if (start > 0) {
     while (start < first[0] && !isSpace(text[start - 1])) start++;

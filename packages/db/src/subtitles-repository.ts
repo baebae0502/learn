@@ -1,4 +1,4 @@
-import { LearnError, SUBTITLE_MIMES, type Cue, type RemovedTrack, type SubtitleTrack } from '@learn/domain';
+import { LearnError, SUBTITLE_LIMITS, SUBTITLE_MIMES, type Cue, type RemovedTrack, type SubtitleTrack } from '@learn/domain';
 import type { Db } from './connection';
 import type { AssetRow } from './library-repository';
 import { removeUnusedAssets, type PurgedAsset } from './trash';
@@ -12,6 +12,14 @@ export interface NewSubtitle {
   cues: readonly Cue[];
   createdAt: string;
 }
+
+export interface TrackRef { assetId: string; sha256: string; language: string | null; cueCount: number }
+export interface CueRow { index: number; startMs: number; endMs: number; text: string }
+const CUE_COLUMNS = 'SELECT cue_index, start_ms, end_ms, text FROM cue_texts';
+const toCueRow = (r: { cue_index: number; start_ms: number; end_ms: number; text: string }): CueRow => ({ index: r.cue_index, startMs: r.start_ms, endMs: r.end_ms, text: r.text });
+/** A line that began longer ago is not "now" for a listener, however long it runs. */
+const NOW_LINE_WINDOW_MS = 600_000;
+const NOW_LINES = 3;
 
 const SUBTITLE_MIME_VALUES: readonly string[] = Object.values(SUBTITLE_MIMES);
 
@@ -32,8 +40,8 @@ export class SubtitlesRepository {
     if (rec.assetIsNew && !rec.revision) throw new Error('a new asset requires an initial revision');
     const a = rec.asset;
     return this.db.transaction((): SubtitleTrack | 'already' => {
-      const live = this.db.prepare(`SELECT 1 FROM items WHERE id = ? AND type = 'video' AND deleted_at IS NULL`).get(rec.itemId);
-      if (!live) throw new LearnError('NOT_FOUND', '동영상을 찾지 못했습니다.');
+      const live = this.db.prepare(`SELECT 1 FROM items WHERE id = ? AND type IN ('video','audio') AND deleted_at IS NULL`).get(rec.itemId);
+      if (!live) throw new LearnError('NOT_FOUND', '자료를 찾지 못했습니다.');
       if (this.isLinked(rec.itemId, a.sha256)) return 'already';
       if (rec.assetIsNew) {
         this.db
@@ -41,7 +49,8 @@ export class SubtitlesRepository {
                     VALUES (@id, @sha256, @storageMode, @relativePath, @externalPath, @originalName, @mime, @size, @availability, @createdAt, @checkedAt, @width, @height)`)
           .run({ ...a, width: a.width ?? null, height: a.height ?? null });
       }
-      this.db.prepare(`INSERT INTO item_assets (item_id, asset_id, role) VALUES (?, ?, 'subtitle')`).run(rec.itemId, a.id);
+      // A link with no track (one no v6 code writes) is already there: the track below makes it a subtitle again.
+      this.db.prepare(`INSERT INTO item_assets (item_id, asset_id, role) VALUES (?, ?, 'subtitle') ON CONFLICT DO NOTHING`).run(rec.itemId, a.id);
       if (rec.revision) {
         this.db
           .prepare(`INSERT INTO source_revisions (id, asset_id, hash, parent_revision_id, renderer_version, created_at) VALUES (?, ?, ?, NULL, NULL, ?)`)
@@ -63,6 +72,45 @@ export class SubtitlesRepository {
   list(itemId: string): SubtitleTrack[] {
     const rows = this.db.prepare(`${TRACK_SELECT} WHERE t.item_id = ? ORDER BY t.position, t.created_at, t.rowid`).all(itemId) as TrackRow[];
     return rows.map(toTrack);
+  }
+
+  /** The tutor's view of the tracks: sha and cue count in the one order the list shows. */
+  trackRefs(itemId: string): TrackRef[] {
+    const rows = this.db
+      .prepare(`SELECT t.asset_id, a.sha256, t.language, (SELECT COUNT(*) FROM cue_texts c WHERE c.sha256 = a.sha256) AS cue_count
+                FROM subtitle_tracks t JOIN assets a ON a.id = t.asset_id WHERE t.item_id = ? ORDER BY t.position, t.created_at, t.rowid`)
+      .all(itemId) as Array<{ asset_id: string; sha256: string; language: string | null; cue_count: number }>;
+    return rows.map((r) => ({ assetId: r.asset_id, sha256: r.sha256, language: r.language, cueCount: r.cue_count }));
+  }
+
+  /** Where a track's last cue ends, the length a recording is taken to have when nothing else says; null for a sha with no cue. */
+  lastCueEndMs(sha256: string): number | null {
+    return (this.db.prepare('SELECT MAX(end_ms) FROM cue_texts WHERE sha256 = ?').pluck().get(sha256) as number | null) ?? null;
+  }
+
+  /** Cues fromCue..toCue of a track by number (at most sixty: TUTOR_LIMITS.cuesPerPassage), in order. */
+  cueSpan(sha256: string, fromCue: number, toCue: number): CueRow[] {
+    return (this.db.prepare(`${CUE_COLUMNS} WHERE sha256 = ? AND cue_index BETWEEN ? AND ? ORDER BY cue_index LIMIT 60`).all(sha256, fromCue, toCue) as Parameters<typeof toCueRow>[0][]).map(toCueRow);
+  }
+
+  /**
+   * From the first cue that ends after fromMs and began less than ten minutes before it, every cue that starts before endMs, in index
+   * order: one contiguous run, so a short cue after a long one stays in it even when it lies before the window. The look-back is the
+   * one cuesAt keeps: a cue that spans the whole recording must not pull every window back to the start.
+   */
+  cueRun(sha256: string, fromMs: number, endMs: number): CueRow[] {
+    const first = this.db.prepare('SELECT MIN(cue_index) FROM cue_texts WHERE sha256 = ? AND end_ms > ? AND start_ms > ?').pluck().get(sha256, fromMs, fromMs - NOW_LINE_WINDOW_MS) as number | null;
+    if (first === null) return [];
+    return (this.db.prepare(`${CUE_COLUMNS} WHERE sha256 = ? AND cue_index >= ? AND start_ms < ? ORDER BY cue_index LIMIT ?`)
+      .all(sha256, first, endMs, SUBTITLE_LIMITS.cues) as Parameters<typeof toCueRow>[0][]).map(toCueRow);
+  }
+
+  /** The last `max` cues (index order) that hold atMs and began less than ten minutes before it. */
+  cuesAt(sha256: string, atMs: number, max = NOW_LINES): CueRow[] {
+    const rows = this.db
+      .prepare(`${CUE_COLUMNS} WHERE sha256 = ? AND start_ms <= ? AND start_ms > ? AND end_ms > ? ORDER BY cue_index DESC LIMIT ?`)
+      .all(sha256, atMs, atMs - NOW_LINE_WINDOW_MS, atMs, max) as Parameters<typeof toCueRow>[0][];
+    return rows.reverse().map(toCueRow);
   }
 
   cues(itemId: string, assetId: string): Cue[] {
@@ -91,7 +139,7 @@ export class SubtitlesRepository {
       const existing = this.trackOf(itemId, assetId);
       if (existing) return existing;
       const asset = this.db.prepare('SELECT sha256 FROM assets WHERE id = ?').get(assetId) as { sha256: string } | undefined;
-      const item = this.db.prepare(`SELECT 1 FROM items WHERE id = ? AND type = 'video'`).get(itemId);
+      const item = this.db.prepare(`SELECT 1 FROM items WHERE id = ? AND type IN ('video','audio')`).get(itemId);
       if (!asset || !item || !this.hasCues(asset.sha256)) throw new LearnError('NOT_FOUND', '되돌릴 자막이 없습니다.');
       this.db.prepare(`INSERT INTO item_assets (item_id, asset_id, role) VALUES (?, ?, 'subtitle')`).run(itemId, assetId);
       this.db
@@ -101,12 +149,9 @@ export class SubtitlesRepository {
     })();
   }
 
+  /** The video has this file as a track. A link with no track counts as none: nothing lists or removes it, so it must not refuse the file. */
   isLinked(itemId: string, sha256: string): boolean {
-    return (
-      this.db
-        .prepare(`SELECT 1 FROM item_assets ia JOIN assets a ON a.id = ia.asset_id WHERE ia.item_id = ? AND ia.role = 'subtitle' AND a.sha256 = ? LIMIT 1`)
-        .get(itemId, sha256) !== undefined
-    );
+    return this.db.prepare(`SELECT 1 FROM subtitle_tracks t JOIN assets a ON a.id = t.asset_id WHERE t.item_id = ? AND a.sha256 = ? LIMIT 1`).get(itemId, sha256) !== undefined;
   }
 
   hasCues(sha256: string): boolean {

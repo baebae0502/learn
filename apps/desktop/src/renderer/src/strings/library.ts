@@ -1,4 +1,4 @@
-import { IMAGE_FORMATS, VIDEO_FORMATS } from '@learn/domain';
+import { AUDIO_FORMATS, IMAGE_FORMATS, VIDEO_FORMATS } from '@learn/domain';
 import { waGwa } from './josa';
 
 /**
@@ -13,7 +13,7 @@ export const library = {
   progressDone: '완료',
   progressDoneLabel: '끝까지 읽음',
   listFailed: '자료 목록을 불러오지 못했습니다',
-  type: { pdf: 'PDF', video: '동영상', image: '이미지' },
+  type: { pdf: 'PDF', video: '동영상', audio: '오디오', image: '이미지' },
   /** 보관 column (spec §3.1): the user's words, never the internal "managed" (design-spec 9). */
   storage: { managed: '사본', linked: '외부 연결' },
   linked: '외부 파일 연결',
@@ -22,11 +22,12 @@ export const library = {
   importButton: '가져오기',
   emptyTitle: '아직 자료가 없습니다',
   // "이 창": determiner + noun bound with U+00A0 (design-spec 9), as in library-empty.html.
-  emptyBody1: 'PDF\u2060·동영상\u2060·이미지를 이\u00a0창에 끌어다 놓거나 가져올 파일을 선택하세요.',
+  emptyBody1: 'PDF\u2060·동영상\u2060·오디오\u2060·이미지를 이\u00a0창에 끌어다 놓거나 가져올 파일을 선택하세요.',
   emptyBody2: '원본은 그대로 두고 라이브러리에 사본을 만듭니다.',
   /** The empty library while a drop's files are being brought in (critique T13R2-m1). */
   importingTitle: (n: number) => `자료 ${n}개를 가져오는 중…`,
-  formats: `PDF, ${VIDEO_FORMATS} 동영상, ${IMAGE_FORMATS} 이미지를 지원합니다.`,
+  /** Each list is bound to its kind's name (U+00A0), so the line breaks only between the kinds, as the mockup's two lines do. */
+  formats: `PDF, ${VIDEO_FORMATS}\u00a0동영상, ${AUDIO_FORMATS}\u00a0오디오, ${IMAGE_FORMATS}\u00a0이미지를 지원합니다.`,
   /** The table body while the first list read takes longer than 300 ms (design-spec 6; the header stays). */
   loading: '불러오는 중…',
   /** A column edge's accessible name (its separator, which VoiceOver reads with the width). */
@@ -44,7 +45,7 @@ export const library = {
     metadata: '정보',
     metadataDescription: SEARCHED_FIELDS,
     fulltext: '정보와 본문',
-    fulltextDescription: 'PDF 본문 포함',
+    fulltextDescription: 'PDF 본문·자막 포함',
     progress: (done: number, total: number) => `본문 색인 ${done}\u00a0/\u00a0${total}`,
   },
   /** Read out politely as the results change; with none, the no-results state speaks instead. */
@@ -57,7 +58,7 @@ export const library = {
    * narrowed the result (spec 3.6).
    */
   searchEmptyBody: (view: string | null, tagCount: number, body: boolean) =>
-    `${view === null ? '' : `‘${view}’\u2060의 `}${SEARCHED_FIELDS}${body ? '\u2060·PDF\u00a0본문' : ''}에서 찾았습니다.${tagCount > 0 ? ` 고른 태그\u00a0${tagCount}개로 거른 결과입니다.` : ''}`,
+    `${view === null ? '' : `‘${view}’\u2060의 `}${SEARCHED_FIELDS}${body ? '\u2060·PDF\u00a0본문\u2060·자막' : ''}에서 찾았습니다.${tagCount > 0 ? ` 고른 태그\u00a0${tagCount}개로 거른 결과입니다.` : ''}`,
   /** In 정보와 본문, a query of one-letter words only: the body was not searched, and why. */
   searchEmptyOneLetter: '본문은 두\u00a0글자 이상인 낱말로 찾습니다.',
   /** In 정보와 본문 while PDFs are still being indexed: the body search may find more later. */

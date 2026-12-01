@@ -38,6 +38,8 @@ const cancel = vi.fn();
 let libraryOpen = true;
 /** The library the organize/getItems handlers read. */
 const getItems = vi.fn((ids: string[]) => ids.slice(0, 1).map((id) => ({ id })));
+/** The tutor's side of a trash and a restore: which sessions heard of the items. */
+const materialsChanged = vi.fn();
 const db = openDatabase(':memory:');
 migrate(db, { dbFile: null });
 
@@ -48,8 +50,9 @@ registerLibraryIpc(
   stubDeps({
     getContext: () => {
       if (!libraryOpen) throw new LearnError('LIBRARY_UNAVAILABLE', '라이브러리를 열 수 없습니다.');
-      return { repo: { searchTexts: () => [{ id: 'i1', abstract: '초록', extra: null }], getItems, getItem: (id: string) => ({ id, assetId: '00000000-0000-4000-8000-000000000001', storageMode: 'linked', availability: 'missing' }) }, db } as never;
+      return { conversations: { sessionsOfItems: (ids: string[]) => ids.map((id) => `session-of-${id}`) }, repo: { trashChanged: (ids: string[]) => ids.filter((id) => id !== 'gone'), restoreChanged: (ids: string[]) => ids.filter((id) => id !== 'gone'), searchTexts: () => [{ id: 'i1', abstract: '초록', extra: null }], getItems, getItem: (id: string) => ({ id, assetId: '00000000-0000-4000-8000-000000000001', storageMode: 'linked', availability: 'missing' }) }, db } as never;
     },
+    tutor: { materialsChanged } as never,
     imports: { enqueue, cancel, state: () => ({ ...IDLE_IMPORT_STATE }), onProgress: () => () => {}, onFinished: () => () => {} },
     windows: {
       openSettings: () => {},
@@ -195,5 +198,21 @@ describe('the import channels put files into main\'s queue and answer at once (s
     expect(await invoke('library:import', { paths: ['/in/a.pdf'], mode: 'managed' })).toMatchObject({ ok: false, code: 'LIBRARY_UNAVAILABLE' });
     expect(panels).toEqual([]);
     expect(enqueue).not.toHaveBeenCalled();
+  });
+});
+
+describe('library:trash and library:restore tell the tutor which sessions hold the items that moved', () => {
+  const ID_A = '00000000-0000-4000-8000-0000000000a1';
+  const ID_B = '00000000-0000-4000-8000-0000000000b2';
+  beforeEach(() => {
+    libraryOpen = true;
+    materialsChanged.mockClear();
+  });
+  it('a trash and a restore call materialsChanged with the sessions of the items that really moved', async () => {
+    const r = await invoke('library:trash', { itemIds: [ID_A, ID_B] });
+    expect(r, JSON.stringify(r)).toMatchObject({ ok: true, data: 2 });
+    expect(materialsChanged.mock.calls).toEqual([[[`session-of-${ID_A}`, `session-of-${ID_B}`]]]);
+    expect(await invoke('library:restore', { itemIds: [ID_B] })).toMatchObject({ ok: true, data: 1 });
+    expect(materialsChanged.mock.calls.at(-1)).toEqual([[`session-of-${ID_B}`]]);
   });
 });

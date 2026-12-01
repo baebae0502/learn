@@ -1,8 +1,9 @@
-import { useEffect, useRef, type KeyboardEvent } from 'react';
-import { ArrowUp, CircleStop } from 'lucide-react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { ArrowUp, AtSign, CircleAlert, CircleStop, ImagePlus, Scan } from 'lucide-react';
 import { Button as AriaButton } from 'react-aria-components';
 import { TUTOR_LIMITS } from '@learn/domain';
 import { api } from '../api';
+import { useCommands } from '../commands/CommandProvider';
 import { t } from '../strings';
 import { Button, SoftDisabled } from '../ui/Button';
 import { cx } from '../ui/cx';
@@ -11,16 +12,24 @@ import { Icon } from '../ui/Icon';
 import { isComposingKey } from '../ui/ime';
 import { Spinner } from '../ui/Spinner';
 import { Tooltip } from '../ui/Tooltip';
+import { useReader } from '../viewers/pdf/readerStore';
 import { useReaderScope } from '../viewers/readerScope';
 import { AgentMenu } from './AgentMenu';
-import { AttachedChip, useAttachSelection } from './AttachedChip';
-import { composerKey } from './composerKeys';
+import { MaterialPicker } from './MaterialPicker';
+import { MaterialsRow } from './MaterialsRow';
+import { composerKey, frameOffReason } from './composerKeys';
+import { useBasket } from './basketStore';
+import { useDurationMs, useItemKind } from './material';
+import { PassageChips } from './PassageChips';
 import { draftKey, useTutorTab } from './tutorStore';
+import { useMaterialPicker, useMaterialRowActions } from './useMaterialPicker';
+import { useSessionMaterials } from './useSessionMaterials';
 import { useAgents } from './useAgents';
 import { useQuestionOnTheWay, useSend } from './useSend';
 import { useAnswerComing } from './useSessionThread';
+import { useAttachSelection } from './watchSelections';
 
-const { composer: words, agents } = t.tutor;
+const { composer: words, agents, frame: frameWords, passage: passageWords, region: regionWords, material: materialWords } = t.tutor;
 
 /**
  * 보내기 and 중지 are one button, one stop of the Tab order (spec 8.11): it changes its face and its press when an answer starts or ends,
@@ -52,9 +61,93 @@ function SendStopButton({ streaming, onSend, onStop, reason }: { streaming: bool
 }
 
 /**
- * The composer under the conversation (spec 8.4, 8.11; approved mockup .tu-composer): the passage attached by the reader's last
- * selection, as a chip over the text area (× takes it off); the text area — two lines high at rest, growing to eight, then scrolling —
- * and its foot: the agent button, the status of the moment ("답하는 중…" while an answer comes, "에이전트를 찾는
+ * 자료 더하기 @, the first button of the foot (spec 5.1; approved mockup ③ .add-material): `at-sign`, named 자료 더하기 @. It runs the registry's
+ * command, which puts an @ at the caret and opens the picker, so the button, the palette and typing @ are one path. Off while the item opens
+ * or an answer comes, with its reason after the name (still focusable).
+ */
+function AddMaterialButton({ reason }: { reason: string | null }) {
+  const { run } = useCommands();
+  const off = reason !== null;
+  const disabled = useDisabledReason(off, off ? reason : undefined);
+  return (
+    <>
+      <Tooltip label={materialWords.buttonName} keys="@" reason={off ? reason : undefined} placement="top">
+        <AriaButton
+          {...withoutPresses({ onPress: () => run('tutor.addMaterial') }, disabled.soft)}
+          {...disabled.controlProps}
+          aria-label={materialWords.button}
+          className="icon-btn"
+          data-testid="add-material"
+        >
+          <Icon icon={AtSign} size="md" />
+        </AriaButton>
+      </Tooltip>
+      {disabled.description}
+    </>
+  );
+}
+
+/**
+ * 지금 화면 붙이기, the first button of the foot (spec 9.1; approved mockup .attach-frame): an icon button named 지금 화면 붙이기 whose tooltip
+ * adds ⇧⌘A. While the video opens or an answer comes it is off with its reason after the name (still focusable), which its description
+ * reads in full. It runs the registry's command, so the button and the menu are one path.
+ */
+function AttachFrameButton({ reason }: { reason: string | null }) {
+  const { run } = useCommands();
+  const off = reason !== null;
+  const disabled = useDisabledReason(off, off ? frameWords.off(reason) : undefined);
+  return (
+    <>
+      <Tooltip label={frameWords.button} accelerator="Shift+CmdOrCtrl+A" reason={off ? reason : undefined} placement="top">
+        <AriaButton
+          {...withoutPresses({ onPress: () => run('tutor.attach', { args: { attach: 'frame' } }) }, disabled.soft)}
+          {...disabled.controlProps}
+          aria-label={frameWords.button}
+          className="icon-btn"
+          data-testid="attach-frame"
+        >
+          <Icon icon={ImagePlus} size="md" />
+        </AriaButton>
+      </Tooltip>
+      {disabled.description}
+    </>
+  );
+}
+
+/**
+ * 영역 붙이기, the button after 지금 화면 붙이기's place in the foot (spec 4.1; approved mockup .attach-region): `scan`, named 영역 붙이기, its tooltip adds ⌥⌘A,
+ * pressed (`aria-pressed`) while the region mode is on. Off with its reason after the name (still focusable): the PDF opens, an answer comes, or
+ * the basket holds four pictures. It runs the registry's command, so the button and the menu are one path.
+ */
+function AttachRegionButton({ reason }: { reason: string | null }) {
+  const { run } = useCommands();
+  const on = useReader((s) => s.regionMode);
+  const off = reason !== null;
+  const disabled = useDisabledReason(off, off ? regionWords.off(reason) : undefined);
+  return (
+    <>
+      <Tooltip label={regionWords.button} accelerator="Alt+CmdOrCtrl+A" reason={off ? reason : undefined} placement="top">
+        <AriaButton
+          {...withoutPresses({ onPress: () => run('tutor.attachRegion') }, disabled.soft)}
+          {...disabled.controlProps}
+          aria-label={regionWords.button}
+          aria-pressed={on}
+          className={cx('icon-btn', on && 'is-pressed')}
+          data-testid="attach-region"
+        >
+          <Icon icon={Scan} size="md" />
+        </AriaButton>
+      </Tooltip>
+      {disabled.description}
+    </>
+  );
+}
+
+/**
+ * The composer under the conversation (spec 8.4, 8.11; approved mockup .tu-composer): the session's materials as a row of chips when it has
+ * several (spec 5.4), the passage attached by the reader's last selection, as a chip over the text area (× takes it off); the text area is
+ * the combobox of the `@` picker, which opens over the composer (spec 5.1); the text area — two lines high at rest, growing to eight, then scrolling —
+ * and its foot: 자료 더하기 @, the attach buttons of the item's kind, the agent button, the status of the moment ("답하는 중…" while an answer comes, "에이전트를 찾는
  * 중…" while a send waits for the agent's check past 300 ms, as the chooser says it) and 보내기 / 중지. ↩ sends and ⇧↩ breaks the line,
  * never during a Korean composition. While an answer comes, or a send is on its way, the text area is read only; while the item opens
  * it is off. A question waiting for another session's answer stays in it, read only, under the line that says so with 보내지 않기. The
@@ -67,7 +160,6 @@ export function Composer({ visible }: { visible: boolean }) {
   const conversationId = useTutorTab((s) => s.conversationId);
   const key = draftKey(conversationId, scope.id);
   const draft = useTutorTab((s) => s.drafts[key] ?? '');
-  const setDraft = useTutorTab((s) => s.setDraft);
   const waiting = useTutorTab((s) => s.waiting);
   const streaming = useAnswerComing(conversationId) !== null;
   const onTheWay = useQuestionOnTheWay();
@@ -77,8 +169,36 @@ export function Composer({ visible }: { visible: boolean }) {
   const { send, stop, cancelWaiting, disabledReason } = useSend();
   const input = useRef<HTMLTextAreaElement>(null);
   useAttachSelection(visible);
-  const attached = useTutorTab((s) => s.attached);
-  const setAttached = useTutorTab((s) => s.setAttached);
+  const mats = useSessionMaterials();
+  const rowActions = useMaterialRowActions();
+  const { key: basketKey, passages } = useBasket();
+  const durationMs = useDurationMs();
+  const video = useItemKind() === 'video';
+  const frameFailed = useTutorTab((s) => s.frameFailed);
+  const regionFailed = useTutorTab((s) => s.regionFailed);
+  const failedSeen = useRef({ frameFailed, regionFailed });
+  const [failedLine, setFailedLine] = useState<string | null>(null);
+  // A capture that failed says so for 3 s, a newer failure starting the time again.
+  useEffect(() => {
+    const seen = failedSeen.current;
+    if (seen.frameFailed === frameFailed && seen.regionFailed === regionFailed) return;
+    const line = seen.regionFailed !== regionFailed ? regionWords.failed : frameWords.failed;
+    failedSeen.current = { frameFailed, regionFailed };
+    setFailedLine(line);
+    const id = setTimeout(() => setFailedLine(null), 3000);
+    return () => clearTimeout(id);
+  }, [frameFailed, regionFailed]);
+  // A passage the basket would not take says why for 3 s, a newer refusal starting the time again.
+  const refused = useTutorTab((s) => s.refused);
+  const refusedSeen = useRef(refused?.at ?? 0);
+  const [refusedLine, setRefusedLine] = useState<string | null>(null);
+  useEffect(() => {
+    if (refused === null || refusedSeen.current === refused.at) return;
+    refusedSeen.current = refused.at;
+    setRefusedLine(passageWords.refused[refused.why]);
+    const id = setTimeout(() => setRefusedLine(null), 3000);
+    return () => clearTimeout(id);
+  }, [refused]);
   // A question given back (its answer failed before it began): the focus comes to it, the caret at its end, where ↩ sends it again.
   const focusAsked = useTutorTab((s) => s.composerFocus);
   const focusSeen = useRef(focusAsked);
@@ -95,9 +215,20 @@ export function Composer({ visible }: { visible: boolean }) {
   const held = waiting !== null;
   const readOnly = streaming || held || onTheWay;
   const reason = opening ? words.sendOpening : held ? words.sendWaiting : checking ? agents.searchingTip : disabledReason === 'empty' ? words.sendEmpty : null;
-  const placeholder = streaming ? words.receiving : opening ? words.opening : words.placeholder;
+  // 지금 화면 붙이기 waits for the video, and for any answer, question on its way or question waiting for another session (the chip is part of that question).
+  const frameOff = frameOffReason({ opening, streaming, onTheWay, held });
+  const frameReason = frameOff === 'opening' ? frameWords.opening : frameOff === 'receiving' ? frameWords.receiving : null;
+  // 영역 붙이기 is for a PDF's tutor: it waits for the PDF and for any answer, and takes no fifth picture.
+  const pdf = useItemKind() === 'pdf';
+  const pictures = passages.filter((p) => p.kind === 'frame' || p.kind === 'region').length;
+  const regionReason = frameOff === 'opening' ? regionWords.opening : frameOff === 'receiving' ? regionWords.receiving : pictures >= TUTOR_LIMITS.imagesPerQuestion ? regionWords.images : null;
+  const asking = passages.some((p) => p.question !== null);
+  const addReason = opening ? words.sendOpening : streaming || onTheWay || held ? words.receiving : null;
+  const picker = useMaterialPicker({ input, draft, readOnly, session: mats.session, items: mats.items });
+  const placeholder = streaming ? words.receiving : opening ? words.opening : asking ? passageWords.overall : words.placeholder;
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (picker.onKeyDown(e)) return;
     const k = composerKey(
       { key: e.key, shiftKey: e.shiftKey, isComposing: e.nativeEvent.isComposing, keyCode: e.keyCode },
       { hasText: disabledReason !== 'empty', streaming, canSend: reason === null && !onTheWay },
@@ -115,11 +246,8 @@ export function Composer({ visible }: { visible: boolean }) {
       el.setSelectionRange(el.value.length, el.value.length);
     }
   };
-  const detach = () => {
-    setAttached(null);
-    // The × goes with its chip: the focus goes to the text, where the question is written.
-    input.current?.focus();
-  };
+  // The × goes with its chip: the focus goes to the text, where the question is written.
+  const focusText = () => input.current?.focus();
   const warm = () => {
     // A guess at the next question: main starts the agent when it can, and never answers with an error that matters here.
     api().tutor.warm({ itemId: scope.id, conversationId }).catch(() => {});
@@ -138,15 +266,49 @@ export function Composer({ visible }: { visible: boolean }) {
           </Button>
         </div>
       )}
+      {failedLine !== null && (
+        <div className="tutor-frame-fail" role="status" data-testid="frame-failed">
+          <Icon icon={CircleAlert} size="sm" />
+          <span>{failedLine}</span>
+        </div>
+      )}
+      {rowActions.failure !== null && (
+        <div className="tutor-frame-fail" role="status" data-testid="material-remove-failed">
+          <Icon icon={CircleAlert} size="sm" />
+          <span>{rowActions.failure}</span>
+        </div>
+      )}
+      {refusedLine !== null && (
+        <div className="tutor-frame-fail" role="status" data-testid="basket-refused">
+          <Icon icon={CircleAlert} size="sm" />
+          <span>{refusedLine}</span>
+        </div>
+      )}
       <div className={cx('tutor-composer', opening && 'is-disabled', held && 'is-readonly')} data-testid="tutor-composer">
-        {attached !== null && <AttachedChip attached={attached} held={held || onTheWay} onRemove={detach} />}
+        {picker.open && (
+          <MaterialPicker
+            listId={picker.listId}
+            optionId={picker.optionId}
+            rows={picker.rows}
+            note={picker.note}
+            failure={picker.failure}
+            current={picker.current}
+            onTake={picker.pick}
+            onHover={picker.setActive}
+          />
+        )}
+        {mats.row && <MaterialsRow chips={mats.chips} ownItemId={mats.ownItemId} receiving={streaming || onTheWay} onOpen={rowActions.open} onRemove={rowActions.remove} />}
+        {passages.length > 0 && <PassageChips basketKey={basketKey} passages={passages} durationMs={durationMs} materials={mats} held={held || onTheWay} receiving={streaming} onRemoved={focusText} />}
         <textarea
           ref={input}
           className="tutor-input"
           value={draft}
-          onChange={(e) => setDraft(key, e.target.value)}
+          {...picker.textProps}
+          onFocus={(e) => {
+            picker.textProps.onFocus(e);
+            warm();
+          }}
           onKeyDown={onKeyDown}
-          onFocus={warm}
           aria-label={words.placeholder}
           placeholder={placeholder}
           readOnly={readOnly}
@@ -157,6 +319,9 @@ export function Composer({ visible }: { visible: boolean }) {
           data-testid="tutor-input"
         />
         <div className="foot">
+          <AddMaterialButton reason={addReason} />
+          {video && <AttachFrameButton reason={frameReason} />}
+          {pdf && <AttachRegionButton reason={regionReason} />}
           <AgentMenu visible={visible} disabled={opening} />
           <span className="spacer" />
           {streaming ? (

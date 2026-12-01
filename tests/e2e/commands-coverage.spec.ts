@@ -10,7 +10,7 @@ import { askViaApi, consentAndChoose, turnEnded } from './tutor-helpers';
 import {
   FIXTURES, assignTag, clickToCloseSheet, closeSheet, confirmCalls, createCollection, enabledMenuCommands, expectWindow, importPause, importPaths, isCloseNoise, importResume, importWaiting, imageState, launch, makeTags,
   libraryTab, menuItemEnabled, menuSnapshot, openDialogCalls, openItem, organizeSnapshot, readerTab, recordedPopups, rowByTitle, runMenuCommand, runPalette, saveDialogCalls, sheetReleased, shellCalls, specialRow, stubConfirm,
-  stubContextMenu, stubFolderPicker, stubFolderPicks, stubOpenDialog, stubSaveDialog, stubShell, tagChip, trashItems, treeRow, tutorFakeScript, videoState, waitImportIdle,
+  closeReaderTab, stageState, stubContextMenu, stubFolderPicker, stubFolderPicks, stubOpenDialog, stubSaveDialog, stubShell, tagChip, trashItems, treeRow, tutorFakeScript, videoReady, videoState, waitImportIdle,
   type MenuNode,
 } from './helpers';
 
@@ -120,10 +120,11 @@ const M7C_COMMANDS: readonly CommandId[] = ['reader.imageBackgroundLight', 'read
 
 /**
  * The video reader's keys (M8a spec 10): no menu item (a bare letter is never a menu accelerator), so the menu loop never reaches them. A block
- * of their own opens a video and runs each one from the palette, which lists them with their keys; Task 11 and 12 add theirs.
+ * of their own opens a video and runs each one from the palette, which lists them with their keys (esc, 전체 화면 끝내기, is not in the palette: it runs from its key on the stage).
  */
 const M8A_COMMANDS: readonly CommandId[] = [
   'video.playPause', 'video.back10', 'video.forward10', 'video.back5', 'video.forward5', 'video.frameBack', 'video.frameForward', 'video.slower', 'video.faster', 'video.toggleMute',
+  'video.toggleFullScreen', 'video.exitFullScreen', 'video.toggleCaptions', 'video.addSubtitles',
 ] as CommandId[];
 
 /**
@@ -133,6 +134,18 @@ const M8A_COMMANDS: readonly CommandId[] = [
  * menu too. The ledger's assertions below read this list.
  */
 const T1A_COMMANDS: readonly CommandId[] = ['view.inspectorInfo', 'view.inspectorTutor', 'reader.showSessions', 'tutor.newSession', 'tutor.chooseAgent', 'tutor.stop', 'session.rename'];
+
+/**
+ * M8b's command (the video's frame for the next question, spec 9.1): it has a menu item (편집), so the video block below runs it from the menu bar
+ * with the consent given, and the ledger reads this list. Its audio rules (off for an audio, the stage, an answer coming) are tutor-frame.spec's.
+ */
+const M8B_COMMANDS: readonly CommandId[] = ['tutor.attach'];
+
+/**
+ * T1b's commands: 영역 붙이기 (spec 4.1) is a PDF tab's menu item, which turns the region mode on and off with the consent given; 자료 더하기… (spec 5.1)
+ * is the palette's alone, off while 정보 is shown and on with the tutor, and puts an @ in the composer.
+ */
+const T1B_COMMANDS: readonly CommandId[] = ['tutor.attachRegion', 'tutor.addMaterial'];
 
 /**
  * Enabled in the library with one row selected, but running them here would trash the one sample the rest of the loop
@@ -789,7 +802,7 @@ test('every registry command runs without a page error (library and reader menus
         const r = await window.learn.library.list();
         return r.ok ? r.data.find((i) => i.title === 'sample')!.id : '';
       });
-      const asked = await askViaApi(page, { itemId, conversationId: null, text: '이 자료는 무엇을 다루나요?', selection: null, reader: { pageIndex: 0, pageCount: pages, outline: [], outlineComplete: true, outlineTotal: 0 } });
+      const asked = await askViaApi(page, { itemId, conversationId: null, text: '이 자료는 무엇을 다루나요?', reader: { pageIndex: 0, pageCount: pages, outline: [], outlineComplete: true, outlineTotal: 0 } });
       if ('busyWith' in asked) throw new Error('the question waited for another answer');
       // The session its question made is on screen: 새 세션 runs while the answer still comes (its pages wait for the body text, which this
       // test does not extract — a main-side hook that reads the database here can land inside a running query).
@@ -798,6 +811,56 @@ test('every registry command runs without a page error (library and reader menus
       await expect(page.getByTestId('tutor-empty')).toBeVisible();
       ran.add('tutor.newSession');
       await turnEnded(page, asked.conversationId, asked.tutorMessageId);
+      await runMenuCommand(app, 'view.inspectorInfo');
+      await runMenuCommand(app, 'tab.close');
+      await expect(page.getByTestId('pdf-viewer')).toHaveCount(0);
+    }
+
+    // 영역 붙이기 (T1b spec 4.1): on a PDF tab with the consent given the 편집 item turns the region mode on (the guide bar over the stage, the tutor shown, the
+    // item checked) and the same item turns it off; off in the library, where no PDF is shown.
+    {
+      await expect.poll(() => menuItemEnabled(app, 'tutor.attachRegion')).toBe(false);
+      await openItem(page, 'sample');
+      await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
+      await runMenuCommand(app, 'view.inspectorInfo');
+      await expect(page.getByTestId('inspector')).toHaveAttribute('data-mode', 'info');
+      await expect(page.getByTestId('region-bar')).toHaveCount(0);
+      // 붙이기's third state (spec 12): on a PDF tab it has no target — the selection joins the basket by itself — so the item is off and keeps its own
+      // name, while 영역 붙이기 beside it is on under the same consent (the positive control for the off).
+      await expect.poll(() => menuItemEnabled(app, 'tutor.attachRegion')).toBe(true);
+      await expect.poll(() => menuItemEnabled(app, 'tutor.attach')).toBe(false);
+      expect(await attachName(app), 'a PDF has no state of 붙이기').toBe('붙이기');
+      await runMenuCommand(app, 'tutor.attachRegion');
+      await expect(page.getByTestId('region-bar')).toBeVisible();
+      await expect(page.getByTestId('inspector')).toHaveAttribute('data-mode', 'tutor');
+      await expect.poll(() => app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('tutor.attachRegion')?.checked)).toBe(true);
+      await runMenuCommand(app, 'tutor.attachRegion');
+      await expect(page.getByTestId('region-bar')).toHaveCount(0);
+      await expect.poll(() => app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('tutor.attachRegion')?.checked)).toBe(false);
+      ran.add('tutor.attachRegion');
+      await runMenuCommand(app, 'view.inspectorInfo');
+      await runMenuCommand(app, 'tab.close');
+      await expect(page.getByTestId('pdf-viewer')).toHaveCount(0);
+    }
+
+    // 자료 더하기… (T1b spec 5.1, 12): the palette's own. With 정보 shown it is not listed (the positive control is 튜터 보기 on the same query); with the tutor shown it
+    // focuses the composer and puts the @ in.
+    {
+      await openItem(page, 'sample');
+      await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
+      await runMenuCommand(app, 'view.inspectorInfo');
+      await runMenuCommand(app, 'app.palette');
+      await page.getByTestId('palette-input').fill('튜터');
+      await expect(page.locator('[data-testid="palette-item"][data-command-id="view.inspectorTutor"]')).toBeVisible();
+      await expect(page.locator('[data-testid="palette-item"][data-command-id="tutor.addMaterial"]')).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('palette-input')).toHaveCount(0);
+      await runMenuCommand(app, 'view.inspectorTutor');
+      await expect(page.getByTestId('tutor-empty')).toBeVisible();
+      await runPalette(page, app, '자료 더하기', 'tutor.addMaterial');
+      await expect(page.getByTestId('tutor-input')).toHaveValue('@');
+      await expect(page.getByTestId('tutor-input')).toBeFocused();
+      ran.add('tutor.addMaterial');
       await runMenuCommand(app, 'view.inspectorInfo');
       await runMenuCommand(app, 'tab.close');
       await expect(page.getByTestId('pdf-viewer')).toHaveCount(0);
@@ -822,7 +885,7 @@ test('every registry command runs without a page error (library and reader menus
         const r = await window.learn.library.list();
         return r.ok ? r.data.find((i) => i.title === 'sample')!.id : '';
       });
-      const asked = await askViaApi(page, { itemId, conversationId: null, text: '천천히 답해 주세요.', selection: null, reader: { pageIndex: 0, pageCount: pages, outline: [], outlineComplete: true, outlineTotal: 0 } });
+      const asked = await askViaApi(page, { itemId, conversationId: null, text: '천천히 답해 주세요.', reader: { pageIndex: 0, pageCount: pages, outline: [], outlineComplete: true, outlineTotal: 0 } });
       if ('busyWith' in asked) throw new Error('the question waited for another answer');
       await expect(page.getByTestId('tutor-answering')).toBeVisible();
       await runPalette(page, app, '답 중지', 'tutor.stop');
@@ -929,6 +992,35 @@ test('every registry command runs without a page error (library and reader menus
       await expect.poll(async () => (await state()).muted).toBe(true);
       await run('음소거 해제', 'video.toggleMute');
       await expect.poll(async () => (await state()).muted).toBe(false);
+      // Subtitles: with no track C is no command (the palette does not list it); the picker attaches one, which then shows, and C turns it off and on
+      // (named by what it does now). The picker's panel is stubbed to a subtitle file.
+      await runMenuCommand(app, 'app.palette');
+      await page.getByTestId('palette-input').fill('자막');
+      await expect(page.locator('[data-testid="palette-item"][data-command-id="video.addSubtitles"]')).toHaveCount(1);
+      await expect(page.locator('[data-testid="palette-item"][data-command-id="video.toggleCaptions"]'), 'no track, no 자막 켜기/끄기').toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await stubOpenDialog(app, [path.join(FIXTURES, 'lecture-60s.ko.srt')]);
+      await run('자막', 'video.addSubtitles');
+      await expect(page.getByTestId('subtitle-attached')).toBeVisible();
+      await expect.poll(async () => (await state()).captionsOn).toBe(true);
+      await run('자막 끄기', 'video.toggleCaptions');
+      await expect.poll(async () => (await state()).captionsOn).toBe(false);
+      await run('자막 켜기', 'video.toggleCaptions');
+      await expect.poll(async () => (await state()).captionsOn).toBe(true);
+      // The stage: the palette's 전체 화면으로 보기 puts the window on it (named by what it does now), esc, a key and no palette row, leaves it.
+      await run('전체 화면으로 보기', 'video.toggleFullScreen');
+      await expect.poll(async () => (await stageState(app)).stage).toBe(true);
+      await runMenuCommand(app, 'app.palette');
+      await page.getByTestId('palette-input').fill('전체 화면');
+      await expect(page.locator('[data-testid="palette-item"][data-command-id="video.exitFullScreen"]'), 'esc is not a palette row').toHaveCount(0);
+      await expect(page.locator('[data-testid="palette-item"][data-command-id="video.toggleFullScreen"]')).toHaveCount(1);
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('palette')).toHaveCount(0);
+      expect((await stageState(app)).stage, 'esc closed the palette only').toBe(true);
+      await page.getByTestId('video-stage').focus();
+      await page.keyboard.press('Escape');
+      await expect.poll(async () => (await stageState(app)).stage).toBe(false);
+      ran.add('video.exitFullScreen');
       // Playing, a frame step is off: the palette does not list it.
       await runMenuCommand(app, 'app.palette');
       await page.getByTestId('palette-input').fill('한 프레임');
@@ -940,6 +1032,18 @@ test('every registry command runs without a page error (library and reader menus
       await page.getByTestId('palette-input').fill('한 프레임');
       await expect(page.locator('[data-testid="palette-item"][data-command-id="video.frameForward"]')).toHaveCount(0);
       await page.keyboard.press('Escape');
+      // 지금 화면 붙이기 (M8b): the consent is given above, so the video's 편집 item is on, and running it puts the frame on the composer as a chip.
+      await expect.poll(() => menuItemEnabled(app, 'tutor.attach')).toBe(true);
+      await expect(page.locator('[data-testid="passage-chip"][data-kind="frame"]')).toHaveCount(0);
+      await runMenuCommand(app, 'tutor.attach');
+      await expect(page.locator('[data-testid="passage-chip"][data-kind="frame"]')).toBeVisible();
+      ran.add('tutor.attach');
+      // 붙이기's second state (T1b spec 3.6): with the transcript's list focused the same item is 문장 붙이기 and puts the sentence of the cursor row in the basket.
+      expect(await attachName(app), 'the video outside the list attaches its screen').toBe('지금 화면 붙이기');
+      await page.locator('[data-testid="cue-row"]').first().focus();
+      await expect.poll(() => attachName(app)).toBe('문장 붙이기');
+      await runMenuCommand(app, 'tutor.attach');
+      await expect(page.locator('[data-testid="passage-chip"][data-kind="cues"]')).toHaveCount(1);
       await runMenuCommand(app, 'tab.close');
       // The library view has no video: the keys are not commands there.
       await runMenuCommand(app, 'app.palette');
@@ -977,6 +1081,14 @@ test('every registry command runs without a page error (library and reader menus
     expect(T1A_COMMANDS.filter((id) => !all.includes(id)), 'T1a commands gone from the registry').toEqual([]);
     expect(T1A_COMMANDS.filter((id) => !ran.has(id)), 'T1a commands this test did not run itself').toEqual([]);
     expect(Object.keys(COVERED_ELSEWHERE).filter((id) => T1A_COMMANDS.includes(id as CommandId)), 'T1a commands left to another test').toEqual([]);
+    // The M8b command (the frame): ran in the video block, none is left to another test, and it is in the registry.
+    expect(M8B_COMMANDS.filter((id) => !all.includes(id)), 'M8b commands gone from the registry').toEqual([]);
+    expect(M8B_COMMANDS.filter((id) => !ran.has(id)), 'M8b commands this test did not run itself').toEqual([]);
+    expect(Object.keys(COVERED_ELSEWHERE).filter((id) => M8B_COMMANDS.includes(id as CommandId)), 'M8b commands left to another test').toEqual([]);
+    expect(T1B_COMMANDS.filter((id) => !all.includes(id)), 'T1b commands gone from the registry').toEqual([]);
+    expect(T1B_COMMANDS.filter((id) => !ran.has(id)), 'T1b commands this test did not run itself').toEqual([]);
+    expect(Object.keys(COVERED_ELSEWHERE).filter((id) => T1B_COMMANDS.includes(id as CommandId)), 'T1b commands left to another test').toEqual([]);
+    expect(all.filter((id) => id.startsWith('tutor.attach')).sort(), 'the attach commands in the registry').toEqual([...M8B_COMMANDS, ...T1B_COMMANDS.filter((id) => id.startsWith('tutor.attach'))].sort());
     expect(sessionWay, 'item.trash ran its session way (세션 삭제) from a session row\'s menu').toBe(true);
     // The M7a commands: each ran here or is named in COVERED_ELSEWHERE with the test that runs it. The reader's and the translation's commands
     // are exactly the two lists' (M7a's and M7b's), compared by id: a new one is added to the list of the milestone that made it.
@@ -996,6 +1108,128 @@ test('every registry command runs without a page error (library and reader menus
       expect(fs.readFileSync(path.join(import.meta.dirname, file), 'utf8'), `${id}: ${where}`).toContain(`test('${title}'`);
     }
     expect(errors).toEqual([]);
+  } finally {
+    await app.close();
+  }
+});
+
+/**
+ * The audio reader's rule ledger (M8b K14): the video commands are the time reader's, and four of them need a picture — the two frame steps and
+ * the full screen (esc is no palette row). A paused video lists them, a paused audio does not, and what an audio shares stays.
+ */
+const NEEDS_A_PICTURE = ['video.frameBack', 'video.frameForward', 'video.toggleFullScreen'] as const;
+const SHARED = ['video.playPause', 'video.back10', 'video.forward10', 'video.back5', 'video.forward5', 'video.slower', 'video.faster', 'video.toggleMute', 'video.addSubtitles'] as const;
+
+test('the commands an audio reader does not have: no frame step and no full screen in the palette or the key map; the rest of the video commands stay', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+  try {
+    const items = await importPaths(page, [path.join(FIXTURES, 'lecture-60s.mp4'), path.join(FIXTURES, 'lecture-60s.mp3')]);
+    const listed = async (): Promise<string[]> => {
+      await runMenuCommand(app, 'app.palette');
+      await page.getByTestId('palette-input').fill('');
+      const rows = page.locator('[data-testid="palette-item"]');
+      await expect(rows.first()).toBeVisible();
+      const ids = await rows.evaluateAll((els) => els.map((e) => e.getAttribute('data-command-id') ?? ''));
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('palette-input')).toHaveCount(0);
+      return ids;
+    };
+    await page.locator(`[data-testid="item-row"][data-item-id="${items.find((i) => i.type === 'video')!.id}"]`).dblclick();
+    await videoReady(page);
+    const onVideo = await listed();
+    for (const id of [...NEEDS_A_PICTURE, ...SHARED]) expect(onVideo, `video: ${id}`).toContain(id);
+    await closeReaderTab(page);
+
+    await page.locator(`[data-testid="item-row"][data-item-id="${items.find((i) => i.type === 'audio')!.id}"]`).dblclick();
+    await videoReady(page);
+    const onAudio = await listed();
+    for (const id of SHARED) expect(onAudio, `audio: ${id}`).toContain(id);
+    for (const id of NEEDS_A_PICTURE) expect(onAudio, `audio: ${id}`).not.toContain(id);
+  } finally {
+    await app.close();
+  }
+});
+
+/** What the 편집 menu calls 붙이기 now (it follows what the context attaches). */
+async function attachName(app: ElectronApplication): Promise<string> {
+  const flat = (nodes: Awaited<ReturnType<typeof menuSnapshot>>): Awaited<ReturnType<typeof menuSnapshot>> => nodes.flatMap((n) => [n, ...flat(n.submenu ?? [])]);
+  return (flat(await menuSnapshot(app)).find((n) => n.id === 'tutor.attach')?.label ?? '').replace(/\u00a0/g, ' ');
+}
+
+test('붙이기 on an audio is 지금 문장 붙이기 (T1b spec 3.6): on while a sentence is on, off between two sentences, and it puts that sentence in the basket from the menu', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+  try {
+    const [audio] = await importPaths(page, [path.join(FIXTURES, 'lecture-60s.mp3')]);
+    expect(await page.evaluate((input) => window.learn.subtitles.attach(input), { itemId: audio!.id, paths: [path.join(FIXTURES, 'lecture-60s.ko.srt')] })).toMatchObject({ ok: true });
+    await openItem(page, 'lecture-60s');
+    await videoReady(page);
+    await consentAndChoose(page, 'fake');
+    const seek = (seconds: number) => page.evaluate((x) => void ((document.querySelector('[data-testid="tab-panel"][data-active="true"] [data-testid="audio"]') as HTMLMediaElement).currentTime = x), seconds);
+    // Between two sentences (3.5–4 s) none is on: off (the negative before the positive).
+    await seek(3.75);
+    await expect.poll(async () => (await videoState(page))!.cueText).toBeNull();
+    await expect.poll(() => menuItemEnabled(app, 'tutor.attach')).toBe(false);
+    await seek(1);
+    await expect.poll(async () => (await videoState(page))!.cueText).not.toBeNull();
+    await expect.poll(() => menuItemEnabled(app, 'tutor.attach')).toBe(true);
+    expect(await attachName(app)).toBe('지금 문장 붙이기');
+    await runMenuCommand(app, 'tutor.attach');
+    await expect(page.locator('[data-testid="passage-chip"][data-kind="cues"]')).toHaveCount(1);
+    // The sentence now follows the playhead, not the captions: with them off nothing is drawn and the item is still on, naming the sentence at 5 s.
+    await runPalette(page, app, '자막 끄기', 'video.toggleCaptions');
+    await expect.poll(async () => (await videoState(page))!.captionsOn).toBe(false);
+    await seek(5);
+    await expect.poll(async () => (await videoState(page))!.timeMs).toBeGreaterThanOrEqual(5000);
+    expect((await videoState(page))!.cueText, 'no line is drawn with the captions off').toBeNull();
+    await expect.poll(() => menuItemEnabled(app, 'tutor.attach')).toBe(true);
+    expect(await attachName(app)).toBe('지금 문장 붙이기');
+    await runMenuCommand(app, 'tutor.attach');
+    await expect(page.locator('[data-testid="passage-chip"][data-kind="cues"]')).toHaveCount(2);
+    // Between two sentences it is off again, captions on or not.
+    await seek(3.75);
+    await expect.poll(() => menuItemEnabled(app, 'tutor.attach')).toBe(false);
+  } finally {
+    await app.close();
+  }
+});
+
+/**
+ * The tutor beside a time reader's rule ledger (M8b spec 12): the panel, its two modes and the sidebar's lists are the reader's with a PDF, a
+ * video or an audio shown, and nothing else — the thumbnails stay the PDF's, a picture and the library have none of them.
+ */
+const TUTOR_BESIDE = ['view.toggleInspector', 'view.inspectorInfo', 'view.inspectorTutor', 'reader.showOutline', 'reader.showSessions'] as const;
+
+test('the panel and the sidebar commands are on for a video, an audio and a PDF, and off for a picture; the thumbnails are the PDF\'s alone', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+  try {
+    const items = await importPaths(page, [path.join(FIXTURES, 'lecture-60s.mp4'), path.join(FIXTURES, 'lecture-60s.mp3'), PDF, PHOTO]);
+    const open = async (type: string) => {
+      // A window with no reader tab has no strip: the library is already shown.
+      if ((await libraryTab(page).count()) > 0) await libraryTab(page).click();
+      await page.locator(`[data-testid="item-row"][data-item-id="${items.find((i) => i.type === type)!.id}"]`).dblclick();
+    };
+    const enabled = async () => new Set(await enabledMenuCommands(app));
+
+    await open('pdf');
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
+    await expect.poll(async () => (await enabled()).has('reader.showThumbnails')).toBe(true);
+    for (const id of TUTOR_BESIDE) expect(await enabled(), `pdf: ${id}`).toContain(id);
+
+    await open('video');
+    await videoReady(page);
+    await expect.poll(async () => (await enabled()).has('reader.showSessions')).toBe(true);
+    for (const id of TUTOR_BESIDE) expect(await enabled(), `video: ${id}`).toContain(id);
+    expect(await enabled(), 'video: thumbnails').not.toContain('reader.showThumbnails');
+
+    await open('audio');
+    await videoReady(page);
+    await expect.poll(async () => (await enabled()).has('reader.showSessions')).toBe(true);
+    for (const id of TUTOR_BESIDE) expect(await enabled(), `audio: ${id}`).toContain(id);
+    expect(await enabled(), 'audio: thumbnails').not.toContain('reader.showThumbnails');
+
+    await open('image');
+    await expect.poll(async () => (await imageState(page))?.status).toBe('shown');
+    for (const id of [...TUTOR_BESIDE, 'reader.showThumbnails']) expect(await enabled(), `image: ${id}`).not.toContain(id);
   } finally {
     await app.close();
   }

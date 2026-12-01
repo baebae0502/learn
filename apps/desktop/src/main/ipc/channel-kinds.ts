@@ -109,6 +109,10 @@ export const CHANNEL_KINDS: Readonly<Record<Channel, readonly WindowKind[]>> = {
   'sessions:rename': MAIN,
   'sessions:delete': MAIN,
   'sessions:restore': MAIN,
+  'sessions:image': MAIN,
+  'sessions:addMaterial': MAIN,
+  'sessions:removeMaterial': MAIN,
+  'sessions:search': MAIN,
 
   'subtitles:list': MAIN,
   'subtitles:cues': MAIN,

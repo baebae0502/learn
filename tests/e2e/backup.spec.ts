@@ -5,10 +5,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import {
-  addToCollection, assignTag, backupPause, backupResume, backupWaiting, clickToCloseSheet, closeSheet, confirmCalls, createCollection, createTag, distinctPdfs,
-  documentsDir, enabledMenuCommands, expectWindow, folderPicks, importFiles, importPause, importPaths, importResume, launch, runMenuCommand, runPalette,
-  shellCalls, stubConfirm, stubFolderPicker, stubShell, trashItems, waitBackupIdle, waitImportIdle,
+  FIXTURES, addToCollection, assignTag, backupPause, backupResume, backupWaiting, clickToCloseSheet, closeSheet, confirmCalls, createCollection, createTag, distinctPdfs,
+  documentsDir, enabledMenuCommands, expectWindow, folderPicks, importFiles, importPause, importPaths, importResume, launch, messageImage, paragraphs, runMenuCommand, runPalette,
+  sessionMaterials, shellCalls, stubConfirm, stubFolderPicker, stubFolderPicks, stubShell, textExtraction, textIdle, trashItems, waitBackupIdle, waitImportIdle,
 } from './helpers';
+import { askViaApi, consentAndChoose, jpegOf, settled, shaOf, timeReader, turnEnded } from './tutor-helpers';
 
 /** manifest.json as the backup writes it (packages/library/src/backup.ts BackupManifest). */
 interface Manifest {
@@ -296,5 +297,97 @@ test('quitting during a backup asks with its own words; 취소 keeps it going, �
     expect(fs.readdirSync(parent)).toEqual([]);
   } finally {
     if (!quit) await s.app.close().catch(() => {});
+  }
+});
+
+test('a question with its frame: the backup counts the picture, and the restored library holds it (spec 13, AC15)', async ({}, testInfo) => {
+  const lib = testInfo.outputPath('library');
+  const parent = folderFor(testInfo.outputPath('backups'));
+  const s = await launch(lib, testInfo.outputPath('userdata'));
+  let userMessageId = '';
+  let restored = '';
+  try {
+    const [video] = await importPaths(s.page, [path.join(FIXTURES, 'lecture-60s.mp4')]);
+    const attached = await s.page.evaluate((input) => window.learn.subtitles.attach(input), { itemId: video!.id, paths: [path.join(FIXTURES, 'lecture-60s.ko.srt')] });
+    if (!attached.ok) throw new Error(attached.code);
+    await consentAndChoose(s.page, 'fake');
+    const asked = await askViaApi(s.page, {
+      itemId: video!.id, conversationId: null, text: '이 화면은 무엇인가요?', 
+      reader: timeReader({ timeMs: 12_000, durationMs: 60_000, trackId: attached.data.added[0]!.assetId }),
+      passages: [{ kind: 'frame', itemId: video!.id, atMs: 12_000, decodedWidth: 1280, decodedHeight: 720, image: { width: 1280, height: 720, data: jpegOf(1280, 720) } }],
+    });
+    if ('busyWith' in asked) throw new Error('the question waited for another answer');
+    expect(await turnEnded(s.page, asked.conversationId, asked.tutorMessageId)).toMatchObject({ status: 'complete' });
+    userMessageId = asked.userMessageId;
+    expect(await messageImage(s.app, userMessageId)).toMatchObject({ width: 1280, height: 720 });
+
+    await stubFolderPicker(s.app, parent);
+    await closeSheet(await expectWindow(s.app, 'sheet', () => runMenuCommand(s.app, 'file.backup')), 'Enter');
+    const [name] = fs.readdirSync(parent).filter((n) => n.startsWith('Learn 백업'));
+    const backup = path.join(parent, name!);
+    expect(readManifest(backup).counts).toMatchObject({ conversations: 1, messageImages: 1 });
+
+    await expect.poll(() => enabledMenuCommands(s.app)).toContain('file.restore');
+    await stubShell(s.app);
+    await stubFolderPicks(s.app, [backup, path.dirname(lib)]);
+    const sheet = await expectWindow(s.app, 'sheet', () => runMenuCommand(s.app, 'file.restore'));
+    await expect(sheet.getByTestId('restore-title')).toHaveText('백업을 복원했습니다');
+    restored = path.join(path.dirname(lib), fs.readdirSync(path.dirname(lib)).find((n) => n.startsWith('Learn 복원'))!);
+    await closeSheet(sheet, 'Escape');
+  } finally {
+    await s.app.close();
+  }
+  const second = await launch(restored, testInfo.outputPath('userdata-2'));
+  try {
+    expect(await messageImage(second.app, userMessageId)).toMatchObject({ width: 1280, height: 720 });
+  } finally {
+    await second.app.close();
+  }
+});
+
+test('a session of three materials and a document with its paragraphs: the backup counts the material rows and the paragraphs, and the restored library holds both (spec 13, AC15)', async ({}, testInfo) => {
+  const lib = testInfo.outputPath('library');
+  const parent = folderFor(testInfo.outputPath('backups'));
+  const s = await launch(lib, testInfo.outputPath('userdata'));
+  let conversationId = '';
+  let sha = '';
+  let restored = '';
+  try {
+    // The one document is the only file with paragraphs: its four pages hold 5 + 3 + 2 + 2 of them.
+    const [doc, video, audio] = await importPaths(s.page, [path.join(FIXTURES, 'paragraphs.pdf'), path.join(FIXTURES, 'lecture-60s.mp4'), path.join(FIXTURES, 'lecture-60s.mp3')]);
+    await textExtraction(s.app, 'now');
+    await textIdle(s.app);
+    sha = await shaOf(s.page, doc!.id);
+    expect(await Promise.all([0, 1, 2, 3].map(async (n) => (await paragraphs(s.app, sha, n)).length))).toEqual([5, 3, 2, 2]);
+    await consentAndChoose(s.page, 'fake');
+    const asked = await settled(s.page, await askViaApi(s.page, {
+      itemId: doc!.id, conversationId: null, text: '세 자료를 함께 볼게요.', materials: [video!.id, audio!.id],
+      reader: { pageIndex: 0, pageCount: 4, outline: [], outlineComplete: true, outlineTotal: 0 },
+    }));
+    conversationId = asked.conversationId;
+    expect((await sessionMaterials(s.app, conversationId)).map((m) => [m.key, m.state])).toEqual([['A', 'active'], ['B', 'active'], ['C', 'active']]);
+
+    await stubFolderPicker(s.app, parent);
+    await closeSheet(await expectWindow(s.app, 'sheet', () => runMenuCommand(s.app, 'file.backup')), 'Enter');
+    const [name] = fs.readdirSync(parent).filter((n) => n.startsWith('Learn 백업'));
+    const backup = path.join(parent, name!);
+    expect(readManifest(backup).counts).toMatchObject({ conversations: 1, conversationMaterials: 3, paragraphs: 12 });
+
+    await expect.poll(() => enabledMenuCommands(s.app)).toContain('file.restore');
+    await stubShell(s.app);
+    await stubFolderPicks(s.app, [backup, path.dirname(lib)]);
+    const sheet = await expectWindow(s.app, 'sheet', () => runMenuCommand(s.app, 'file.restore'));
+    await expect(sheet.getByTestId('restore-title')).toHaveText('백업을 복원했습니다');
+    restored = path.join(path.dirname(lib), fs.readdirSync(path.dirname(lib)).find((n) => n.startsWith('Learn 복원'))!);
+    await closeSheet(sheet, 'Escape');
+  } finally {
+    await s.app.close();
+  }
+  const second = await launch(restored, testInfo.outputPath('userdata-2'));
+  try {
+    expect((await sessionMaterials(second.app, conversationId)).map((m) => [m.key, m.state])).toEqual([['A', 'active'], ['B', 'active'], ['C', 'active']]);
+    expect((await paragraphs(second.app, sha, 0)).length).toBe(5);
+  } finally {
+    await second.app.close();
   }
 });

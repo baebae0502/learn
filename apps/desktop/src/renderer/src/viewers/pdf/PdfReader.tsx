@@ -23,6 +23,7 @@ import { dispatchFind } from './findControl';
 import { useFind } from './findStore';
 import { furthestPageSeen, type PageSpan } from './furthestPage';
 import { PdfDocumentView } from './PdfDocumentView';
+import { RegionTool } from './RegionTool';
 import { keepsPendingJump, useReader, type PendingJump } from './readerStore';
 import { canGoBack, canGoForward } from './history';
 import { useReaderScope, useReaderShown } from '../readerScope';
@@ -33,6 +34,9 @@ import { SepiaFilter } from './SepiaFilter';
 import { ViewMenu } from './ViewMenu';
 import { ZoomField } from './ZoomField';
 import { clampZoom } from './zoom';
+import { currentCiteOfJump } from '../../tutor/tutorStore';
+
+type PageJump = Extract<PendingJump, { kind: 'page' }>;
 
 const PAGE_SAVE = { kind: 'debounce', ms: 300 } as const;
 
@@ -55,7 +59,8 @@ export function PdfReader({ item }: { item: LibraryItem }) {
   const ready = pdf?.ready === true && handle !== null;
   const findOpen = useFind((s) => s.open);
   const history = useReader((s) => s.history);
-  const pendingJump = useReader((s) => s.pendingJump);
+  // A time jump is a video's: this reader takes only the page ones.
+  const pendingJump = useReader((s) => (s.pendingJump?.kind === 'page' ? s.pendingJump : null));
   const { run } = useCommands();
   const locked = open.status === 'password';
   const broken = open.status === 'failed' || viewFailed;
@@ -176,8 +181,16 @@ export function PdfReader({ item }: { item: LibraryItem }) {
    * A 본문 일치 row's page is shown: the find bar opens on its query and searches, and pdf.js starts at the current page, so its
    * first match is on this one. Taken once.
    */
-  const showMatch = (j: PendingJump) => {
+  const showMatch = (j: PageJump) => {
     scope.reader.getState().setPendingJump(null);
+    // A tutor chip of another material (no query): no find bar; the paragraph is marked, else the page is outlined as a chip here does.
+    if (j.query === '') {
+      const ring = currentCiteOfJump(j);
+      if (ring !== null) scope.tutor.getState().setCurrentCite(ring);
+      if (j.paragraph) void handle?.markParagraph(j.pageIndex, j.paragraph).then((mark) => (mark === 'unmapped' ? handle.flashPage(j.pageIndex) : undefined));
+      else handle?.flashPage(j.pageIndex);
+      return;
+    }
     scope.find.getState().openBar(j.query);
     const bus = handle?.eventBus();
     if (bus) dispatchFind(bus, j.query, '');
@@ -192,7 +205,8 @@ export function PdfReader({ item }: { item: LibraryItem }) {
     if (!shown || !ready || !pdf?.sized || !stageSettled || !pos.loaded || restored || !handle) return;
     const saved = pos.saved?.locator.kind === 'pdf' ? pos.saved.locator : undefined;
     // A 본문 일치 row opened this reader: it is placed at that page (in the saved zoom, rotation and modes), never first at the saved place.
-    const jump = scope.reader.getState().pendingJump;
+    const pending = scope.reader.getState().pendingJump;
+    const jump = pending?.kind === 'page' ? pending : null;
     const index = jump ? restorePageIndex({ kind: 'pdf', pageIndex: jump.pageIndex }, pdf.pagesCount) : restorePageIndex(pos.saved?.locator, pdf.pagesCount);
     place.current = null;
     // restore() ends in viewer.update(), which dispatches updateviewarea at once (pdf.js 6.4.299), so `place` is the real place here.
@@ -335,6 +349,7 @@ export function PdfReader({ item }: { item: LibraryItem }) {
       <div ref={stageRef} className="pdf-stage" role="region" tabIndex={0} aria-label={t.reader.pdfStage} data-testid="pdf-stage" onKeyDown={onStageKey} onMouseDown={onStageMouseDown} onMouseUp={onStageMouseUp}>
         {findOpen && ready && <FindBar onClose={closeFind} />}
         {ready && <SelectionPopup stageRef={stageRef} />}
+        {ready && <RegionTool revisionId={item.revisionId} stage={stageRef.current} />}
         {open.status === 'ready' && <PdfDocumentView doc={open.doc} revisionId={item.revisionId} restored={restored} onFailed={() => setViewFailed(true)} onScroller={setScroll} />}
       </div>
     </div>

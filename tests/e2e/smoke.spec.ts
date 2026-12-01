@@ -30,7 +30,7 @@ test('the tutor starts nothing before consent: no agent process, and its report 
     expect(await tutorProcesses(app)).toEqual({ count: 0, max: 0, conversationIds: [] });
     expect(await page.evaluate(() => window.learn.tutor.agents({ mode: 'cached' }))).toMatchObject({ ok: false, code: 'TUTOR_CONSENT_REQUIRED' });
     expect(await page.evaluate(() => window.learn.tutor.ask({
-      itemId: '3f2b8c1e-5d4a-4b6f-8a9e-1c2d3e4f5a6b', conversationId: null, text: '안녕하세요', selection: null,
+      itemId: '3f2b8c1e-5d4a-4b6f-8a9e-1c2d3e4f5a6b', conversationId: null, text: '안녕하세요', 
       reader: { pageIndex: 0, pageCount: 1, outline: [], outlineComplete: true, outlineTotal: 0 },
     }))).toMatchObject({ ok: false, code: 'TUTOR_CONSENT_REQUIRED' });
     expect(await tutorProcesses(app)).toEqual({ count: 0, max: 0, conversationIds: [] });

@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionSummary } from '@learn/domain';
-import { sessionGroups } from './sessionGroups';
+import { neighborOf, sessionGroups, sessionIcon } from './sessionGroups';
 
 /** A session last talked in at this local time. */
 const at = (id: string, y: number, m: number, d: number, h: number, min = 0): SessionSummary => {
   const iso = new Date(y, m - 1, d, h, min).toISOString();
-  return { id, itemId: 'item', title: id, renamed: false, agent: 'fake', mixedAgents: false, createdAt: iso, updatedAt: iso };
+  return { id, itemId: 'item', title: id, renamed: false, agent: 'fake', mixedAgents: false, createdAt: iso, updatedAt: iso, materials: 1, materialTitles: [] };
 };
 const shape = (groups: ReturnType<typeof sessionGroups>) => groups.map((g) => [g.label, g.sessions.map((s) => s.id)]);
 
@@ -39,5 +39,33 @@ describe('sessionGroups (T1a spec 8.9): a day group each, newest first', () => {
   it('sessions of the same moment keep the order they came in (the list\'s own)', () => {
     const same = [at('first', 2026, 11, 10, 9), at('second', 2026, 11, 10, 9)];
     expect(shape(sessionGroups(same, now))).toEqual([['오늘', ['first', 'second']]]);
+  });
+});
+
+describe('sessionIcon (spec 6.11 L29): the row\'s glyph says several materials and the fake agent', () => {
+  const one = at('one', 2026, 11, 10, 9);
+  it('message-square for one material, messages-square for two or more, flask-conical for the fake agent whatever the count', () => {
+    expect(sessionIcon({ ...one, agent: 'claude', materials: 1 })).toBe('message-square');
+    expect(sessionIcon({ ...one, agent: 'claude', materials: 3 })).toBe('messages-square');
+    expect(sessionIcon({ ...one, agent: 'fake', materials: 3 })).toBe('flask-conical');
+    expect(sessionIcon({ ...one, agent: 'fake', materials: 1 })).toBe('flask-conical');
+  });
+});
+
+describe('neighborOf: where the focus goes after a delete, from the row the delete acts from', () => {
+  const row = (conversationId: string, group: string) => ({ conversationId, rowKey: `${group}|${conversationId}` });
+  const rows = [row('a', 'g1'), row('b', 'g1'), row('b', 'g2'), row('c', 'g2')];
+  it('the next row, and the previous one when the acting row is last', () => {
+    expect(neighborOf(rows, 'a', 'g1|a')).toEqual(row('b', 'g1'));
+    expect(neighborOf(rows, 'c', 'g2|c')).toEqual(row('b', 'g2'));
+  });
+  it('a copy of the session itself is no neighbour, and the acting row is the one asked, not the first copy', () => {
+    expect(neighborOf(rows, 'b', 'g1|b')).toEqual(row('c', 'g2'));
+    expect(neighborOf(rows, 'b', 'g2|b')).toEqual(row('c', 'g2'));
+    expect(neighborOf([row('a', 'g1'), row('b', 'g1'), row('a', 'g2')], 'a', 'g2|a')).toEqual(row('b', 'g1'));
+  });
+  it('null when the acting row is not listed, or nothing else is', () => {
+    expect(neighborOf(rows, 'a', 'g2|a')).toBeNull();
+    expect(neighborOf([row('a', 'g1'), row('a', 'g2')], 'a', 'g1|a')).toBeNull();
   });
 });

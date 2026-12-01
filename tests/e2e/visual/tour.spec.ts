@@ -7,15 +7,17 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { LearnPdfProbe } from '../../../apps/desktop/src/renderer/src/viewers/pdf/anchorProbe';
 import {
-  FIXTURES, addToCollection, assignTag, backupPause, backupResume, backupWaiting, clickToCloseSheet, closeSheet, createCollection, createTag, distinctPdfs, drag, dropSource, expectWindow, holdCopies, holdJob, imageState, importFiles as importFilesNow, importPause, importPaths as importNow, importResume, importWaiting, mainWindow, menuItemEnabled, openItem, releaseCopies, releaseJob, requestLibraryCheck, rowAt, recordedPopups, restorePause, restoreResume, restoreWaiting, rowByTitle, runMenuCommand, seedLibrary, selectInPage, translationFake, seedMetadata, selectRows,
+  FIXTURES, addToCollection, assignTag, displayRoom, backupPause, backupResume, backupWaiting, clickToCloseSheet, closeSheet, createCollection, createTag, distinctPdfs, drag, dropSource, expectWindow, holdCopies, holdJob, imageState, importFiles as importFilesNow, importPause, importPaths as importNow, importResume, importWaiting, mainWindow, menuItemEnabled, openItem, releaseCopies, releaseJob, requestLibraryCheck, rowAt, recordedPopups, restorePause, restoreResume, restoreWaiting, rowByTitle, runMenuCommand, seedLibrary, selectInPage, translationFake, seedMetadata, selectRows,
   makeTags, setTagColor, specialRow, stubContextMenu, stubFolderPicker, stubFolderPicks, stubSaveDialog, tagChip, textExtraction, trashItems, treeRow, waitForSheet, waitImportIdle, type Session,
-  backFromReader, runMenuAccelerator, seedSessions, tutorFakeScript, tutorKillAgent, tutorNetwork, tutorProcesses,
+  backFromReader, runMenuAccelerator, seedSessions, stageState, tutorFakeScript, tutorKillAgent, tutorNetwork, tutorProcesses, libraryTab, readerTab, replacePageText, videoReady,
 } from '../helpers';
-import { READER_100, askViaApi, attachPassage, consentAndChoose, holdAnswerAfter, installFakeAgents, nextFakeScript, turnEnded } from '../tutor-helpers';
-import { THEMES, TOUR_VIDEO_BYTES, bodyIndexDone, closeReaderTabs, fixedSizeCopy, importStarting, launchTour, readEndedImports, setTheme, shoot } from './tour';
+import { expectNoSeriousA11y } from '../a11y';
+import { READER_100, askViaApi, attachPassage, consentAndChoose, holdAnswerAtText, holdAtTool, installFakeAgents, nextFakeScript, shaOf, turnEnded } from '../tutor-helpers';
+import { atMaterials, askInComposer, chipOf, clearComposer, composer, cursorTo, hoverTip, mchips, optionOf, options, picker, sessionWithLecture, typeInComposer } from '../tutor-scene';
+import { THEMES, TOUR_AUDIO_BYTES, TOUR_VIDEO_BYTES, bodyIndexDone, closeReaderTabs, fixedSizeCopy, importStarting, launchTour, readEndedImports, setTheme, shoot } from './tour';
 
 declare global {
   interface Window {
@@ -2510,10 +2512,10 @@ async function logTo(page: Page, target?: ReturnType<Page['locator']>): Promise<
 }
 
 /** A tour window with paper-100 imported (its body read) and open, the panel on 튜터; `consent`: the fake agent chosen, an empty session. */
-async function tutorTour(dir: string, opts: { env?: Record<string, string>; consent?: boolean } = {}): Promise<Session & { itemId: string }> {
+async function tutorTour(dir: string, opts: { env?: Record<string, string>; consent?: boolean; file?: string; title?: string } = {}): Promise<Session & { itemId: string }> {
   const s = await launchTour(dir, { ...TUTOR, ...opts.env });
-  const [paper] = await importPaths(s.page, [PAPER]);
-  await openItem(s.page, 'paper-100');
+  const [paper] = await importPaths(s.page, [opts.file ?? PAPER]);
+  await openItem(s.page, opts.title ?? 'paper-100');
   await expect(s.page.getByTestId('pdf-viewer')).toHaveAttribute('data-rendered', /^[1-9]/);
   if (opts.consent !== false) {
     await consentAndChoose(s.page, 'fake');
@@ -2627,18 +2629,22 @@ test('T1a tutor: an empty session, a passage attached, an answer coming, the ans
     await page.keyboard.insertText('이 문장은 어떤 구조를 말하나요?');
     await shootBoth(page, 'tutor-attached');
 
-    // ↩: the question goes with its passage; the answer coming, held at its twelfth piece (tutor--5-conversation).
-    const hold = await holdAnswerAfter(app, 12);
+    // ↩: the question goes with its passage; the answer coming, held at the end of its first cite (tutor--5-conversation). The hold is on the
+    // text, not on a count of main's batched pieces (which varies from run to run: the picture moved by 552 px once).
+    const hold = await holdAnswerAtText(app, ']]');
     await page.keyboard.press('Enter');
     await expect.poll(() => hold.held(), { timeout: 30_000 }).toBe(true);
     const answer = page.getByTestId('tutor-answer');
     await expect(answer).toHaveAttribute('data-status', 'streaming');
-    await expect(answer.getByTestId('tool-chip')).toHaveText(['선택한 구간 확인', '목차 확인', '1–2쪽 읽음']);
+    await expect(answer.getByTestId('tool-chip')).toHaveText(['붙인 것 확인', '목차 확인', '1–2쪽 읽음']);
+    // The first cite is drawn while the answer comes: it is checked only when the turn ends (확인 중), and no later cite is there yet.
+    await expect(answer.getByTestId('cite-chip')).toHaveCount(1);
+    await expect(answer.getByTestId('cite-chip')).toContainText('확인 중');
     await expect(page.getByTestId('tutor-stop')).toBeVisible();
     await shootBoth(page, 'tutor-streaming');
     await hold.release();
     await expect(answer).toHaveAttribute('data-status', 'complete');
-    await expect(answer.getByTestId('cite-chip')).toHaveText(['1쪽', '2쪽']);
+    await expect(answer.getByTestId('cite-chip')).toHaveText(['1쪽 ¶1', '2쪽']); // the fake's first cite names a paragraph (spec 7.6)
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 
     // The answer with its cites, the passage in the question's bubble (tutor--6-citation): the column at its top.
@@ -2705,7 +2711,7 @@ test('T1a tutor: cites it did not read with the notice, the reground turn, an an
     await sendQuestion(page, '이 문장은 무슨 뜻인가요?');
     const answer = page.getByTestId('tutor-answer');
     await expect(answer).toHaveAttribute('data-status', 'complete');
-    await expect(answer.getByTestId('cite-chip')).toHaveText(['2쪽', '3쪽', '출처 없음', '출처 없음']);
+    await expect(answer.getByTestId('cite-chip')).toHaveText(['2쪽 ¶1', '3쪽', '출처 없음', '출처 없음', '출처 없음']); // the fake's 'unverified' cites a paragraph of the read page and one past the page's last (T1b Task 12)
     await expect(page.getByTestId('tutor-reground')).toBeVisible();
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     // The answer's first lines with its chips, then its end with the notice.
@@ -2720,7 +2726,7 @@ test('T1a tutor: cites it did not read with the notice, the reground turn, an an
     await expect(answer).toHaveCount(2);
     await expect(page.getByTestId('tutor-question').last().locator('.bubble p')).toHaveText('1쪽을 먼저 읽고 다시 답해 주세요.');
     await expect(answer.last()).toHaveAttribute('data-status', 'complete');
-    await expect(answer.last().getByTestId('cite-chip')).toHaveText(['1쪽', '2쪽']);
+    await expect(answer.last().getByTestId('cite-chip')).toHaveText(['1쪽 ¶1', '2쪽']);
     await expect(page.getByTestId('tutor-reground')).toHaveCount(0);
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await noTooltip(page);
@@ -2905,7 +2911,7 @@ test('T1a sessions: the reader\'s 세션 pane empty, then by day with the tab\'s
     });
     await seedSessions(app, { itemId, sessions: 2, messagesPerSession: 2, citationsPerAnswer: 1, startedAt: october!, questions: ['그림 6-2는 어떻게 읽나요?', '연습 문제 3번 풀이가 맞는지 봐 주세요'] });
     const [older] = (await seedSessions(app, { itemId, sessions: 1, messagesPerSession: 2, citationsPerAnswer: 1, startedAt: yesterday!, questions: ['6.3절을 다섯 줄로 요약해 주세요'] })).conversationIds;
-    const asked = await askViaApi(page, { itemId, conversationId: null, text: '‘각 단계 배율의 곱’이 무슨 뜻인가요?', selection: null, reader: { ...READER_100, pageIndex: 40 } });
+    const asked = await askViaApi(page, { itemId, conversationId: null, text: '‘각 단계 배율의 곱’이 무슨 뜻인가요?', reader: { ...READER_100, pageIndex: 40 } });
     if ('busyWith' in asked) throw new Error('the question waited for another answer');
     await turnEnded(page, asked.conversationId, asked.tutorMessageId);
     await expect(page.getByTestId('reader-sessions').getByTestId('session-group')).toHaveCount(3);
@@ -2971,10 +2977,10 @@ test('T1a narrow windows: the tutor narrowed at 1040, folded at 980, and shown a
   };
   const shell = (attr: 'data-sidebar' | 'data-inspector') => page.getByTestId('shell').getAttribute(attr);
   try {
-    const asked = await askViaApi(page, { itemId, conversationId: null, text: '이 장은 무엇을 다루나요?', selection: null, reader: { ...READER_100, pageIndex: 40 } });
+    const asked = await askViaApi(page, { itemId, conversationId: null, text: '이 장은 무엇을 다루나요?', reader: { ...READER_100, pageIndex: 40 } });
     if ('busyWith' in asked) throw new Error('the question waited for another answer');
     await turnEnded(page, asked.conversationId, asked.tutorMessageId);
-    await expect(page.getByTestId('tutor-answer').getByTestId('cite-chip')).toHaveText(['41쪽', '42쪽']);
+    await expect(page.getByTestId('tutor-answer').getByTestId('cite-chip')).toHaveText(['41쪽 ¶1', '42쪽']);
 
     // 1040 (tutor--10-narrow-shrunk): 240 + 360 + 440 — the tutor narrower, the reader at its least.
     await size(1040);
@@ -2995,5 +3001,1206 @@ test('T1a narrow windows: the tutor narrowed at 1040, folded at 980, and shown a
     await shootBoth(page, 'tutor-narrow-960');
   } finally {
     await app.close();
+  }
+});
+
+// M8a (spec 13 ①–⑥): the video reader v2 in light and dark. The picture of the video itself is encoded by the machine's ffmpeg (Debian and
+// Ubuntu differ), so the video element is hidden while a picture is taken: its box, the sentence drawn over it, the controls and the
+// transcript stay compared. A playing video's scrubber and clock move, so they are masked there.
+const VIDEO_OFF = '[data-testid="video"] { visibility: hidden !important; }';
+const LECTURE_KO = path.join(FIXTURES, 'lecture-60s.ko.srt');
+const LECTURE_EN = path.join(FIXTURES, 'lecture-60s.en.vtt');
+const seekVideo = (page: Page, ms: number) => page.evaluate((m) => void (document.querySelector<HTMLVideoElement>('[data-testid="video"]')!.currentTime = m / 1000), ms);
+const videoAtTime = (page: Page, ms: number) => expect.poll(async () => Math.abs(((await page.evaluate(() => window.__learnVideo!.state()))?.timeMs ?? -1e9) - ms)).toBeLessThan(300);
+const videoNow = (page: Page) => page.evaluate(() => window.__learnVideo!.state());
+
+// The right panel stands beside a video since M8b: its dates move, so the scenes mask them as the PDF reader's do.
+test('M8a video reader: no subtitles, a sentence while it plays, 자막 ▾ and 속도 ▾ open, the transcript search, the keyboard\'s row', async ({}, testInfo) => {
+  const home = tourHome(testInfo.outputPath());
+  const s = await launchTour(home, { HOME: home });
+  const page = s.page;
+  const style = VIDEO_OFF;
+  const field = page.getByTestId('transcript-search').getByRole('searchbox');
+  try {
+    const lecture = fixedSizeCopy(path.join(FIXTURES, 'lecture-60s.mp4'), home, TOUR_VIDEO_BYTES.h264);
+    const [item] = await importPaths(page, [lecture]);
+    await openItem(page, 'lecture-60s');
+    await expect.poll(async () => (await videoNow(page))?.status).toBe('ready');
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await shoot(page, `m8a-video-nosubs-${theme}`, { style, mask: panelMasks(page) });
+      await page.getByTestId('subtitles-menu').click();
+      await expect(page.getByRole('menu')).toBeVisible();
+      await shoot(page, `m8a-video-menu-none-${theme}`, { style, mask: panelMasks(page) });
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('menu')).toHaveCount(0);
+    }
+    const attached = await page.evaluate((input) => window.learn.subtitles.attach(input), { itemId: item!.id, paths: [LECTURE_KO, LECTURE_EN] });
+    expect(attached.ok).toBe(true);
+    await expect(page.getByTestId('subtitles-menu')).toHaveText('한국어');
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      // Playing from 0.5 s: the first sentence lasts long enough that the picture is taken inside it, whatever the load.
+      await seekVideo(page, 500);
+      await videoAtTime(page, 500);
+      await page.getByTestId('video-stage').focus();
+      await page.keyboard.press('k');
+      await expect.poll(async () => (await videoNow(page))?.paused).toBe(false);
+      await expect.poll(async () => (await videoNow(page))?.cueText ?? '').toContain('세포막');
+      await shoot(page, `m8a-video-playing-${theme}`, { style, mask: [page.getByTestId('video-scrubber'), page.getByTestId('video-time'), ...panelMasks(page)] });
+      await page.keyboard.press('k');
+      await expect.poll(async () => (await videoNow(page))?.paused).toBe(true);
+
+      await seekVideo(page, 1000);
+      await videoAtTime(page, 1000);
+      await page.getByTestId('subtitles-menu').click();
+      await expect(page.getByRole('menu')).toBeVisible();
+      await shoot(page, `m8a-video-menu-subtitles-${theme}`, { style, mask: panelMasks(page) });
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('menu')).toHaveCount(0);
+      await page.getByTestId('video-speed').click();
+      await expect(page.getByRole('menu', { name: '재생 속도' })).toBeVisible();
+      await shoot(page, `m8a-video-menu-speed-${theme}`, { style, mask: panelMasks(page) });
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('menu', { name: '재생 속도' })).toHaveCount(0);
+
+      await field.fill('칼슘 펌프');
+      await expect(page.getByTestId('transcript-count')).toHaveText('2개');
+      await shoot(page, `m8a-video-transcript-match-${theme}`, { style, mask: panelMasks(page) });
+      await field.fill('없는말');
+      await expect(page.getByTestId('transcript-empty')).toBeVisible();
+      await shoot(page, `m8a-video-transcript-nomatch-${theme}`, { style, mask: panelMasks(page) });
+      await field.fill('');
+      await field.press('Escape');
+
+      // The keyboard's row, two below the one that is current: the pointer rests before the keys and stays for the picture.
+      await seekVideo(page, 12_000);
+      await videoAtTime(page, 12_000);
+      await page.mouse.move(1439, 899);
+      await page.locator('[data-testid="cue-row"][data-index="3"]').focus();
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('ArrowDown');
+      await expect(page.locator('[data-testid="cue-row"]:focus')).toHaveCount(1);
+      await shoot(page, `m8a-video-transcript-cursor-${theme}`, { style, keepPointer: true, mask: panelMasks(page) });
+      await page.evaluate(() => void (document.activeElement as HTMLElement | null)?.blur());
+    }
+  } finally {
+    await s.app.close();
+  }
+});
+
+test('M8a video reader: the stage mode, the 1024 window, and the video that cannot be played in it', async ({}, testInfo) => {
+  const home = tourHome(testInfo.outputPath());
+  const s = await launchTour(home, { HOME: home });
+  const { app, page } = s;
+  const style = VIDEO_OFF;
+  try {
+    const lecture = fixedSizeCopy(path.join(FIXTURES, 'lecture-60s.mp4'), home, TOUR_VIDEO_BYTES.h264);
+    const unplayable = fixedSizeCopy(path.join(FIXTURES, 'sample-mpeg4part2.mp4'), home, TOUR_VIDEO_BYTES.mpeg4);
+    const [item] = await importPaths(page, [lecture, unplayable]);
+    const attached = await page.evaluate((input) => window.learn.subtitles.attach(input), { itemId: item!.id, paths: [LECTURE_KO] });
+    expect(attached.ok).toBe(true);
+    await openItem(page, 'lecture-60s');
+    await expect.poll(async () => (await videoNow(page))?.status).toBe('ready');
+    const size = (w: number, h: number) => mainWindow(app).then((win) => win.evaluate((x, [cw, ch]) => x.setContentSize(cw!, ch!), [w, h] as const));
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await seekVideo(page, 4000);
+      await videoAtTime(page, 4000);
+      await page.getByTestId('video-fullscreen').click();
+      await expect.poll(() => stageState(app)).toMatchObject({ stage: true, fullScreen: true, pending: false });
+      await page.mouse.move(700, 300);
+      await expect.poll(async () => (await videoNow(page))?.cueText ?? '').toContain('인지질');
+      // The stage fills the screen the run has; the pointer rests inside it, on the bar.
+      await shoot(page, `m8a-video-stage-${theme}`, { style, keepPointer: true, mask: panelMasks(page) });
+      await page.getByTestId('video-stage').focus();
+      await page.keyboard.press('Escape');
+      await expect.poll(() => stageState(app)).toMatchObject({ stage: false, fullScreen: false, pending: false });
+      await expect.poll(() => page.evaluate(() => [innerWidth, innerHeight].join('x'))).toBe('1440x900');
+    }
+    const room = await displayRoom(app); // a 1024 wide display leaves a pixel less than 1024
+    const narrow = Math.min(1024, room.width);
+    await size(narrow, Math.min(768, room.height));
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBeGreaterThanOrEqual(narrow - 2); // Xvfb at 1024 takes a pixel for a frame
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await seekVideo(page, 1000);
+      await videoAtTime(page, 1000);
+      await shoot(page, `m8a-video-w1024-${theme}`, { style, mask: panelMasks(page) });
+    }
+    await page.locator('[data-testid="tab"][data-item-id="library"]').click();
+    await openItem(page, 'sample-mpeg4part2');
+    await expect(page.getByTestId('video-error')).toBeVisible();
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await shoot(page, `m8a-video-unplayable-w1024-${theme}`);
+    }
+  } finally {
+    await app.close();
+  }
+});
+
+test('M8a library: a video\'s 자막 line and the time rows of its 본문 일치, with two subtitles and with one; the scope menu naming subtitles', async ({}, testInfo) => {
+  const home = tourHome(testInfo.outputPath());
+  const s = await launchTour(home, { HOME: home });
+  const page = s.page;
+  const field = page.getByTestId('search-field').locator('input');
+  const dates = () => [page.locator('[data-testid="item-row"] [data-col="createdAt"]'), ...panelMasks(page)];
+  const matches = page.getByTestId('matches-section');
+  try {
+    const dir = path.join(home, 'two');
+    fs.mkdirSync(dir, { recursive: true });
+    const lecture = fixedSizeCopy(path.join(FIXTURES, 'lecture-60s.mp4'), home, TOUR_VIDEO_BYTES.h264);
+    const second = fixedSizeCopy(path.join(FIXTURES, 'lecture-60s.mp4'), dir, TOUR_VIDEO_BYTES.h264);
+    const renamed = path.join(dir, '분자생물학 강의 02.mp4');
+    fs.renameSync(second, renamed);
+    fs.appendFileSync(renamed, '2'); // other bytes, or the import asks about a duplicate
+    const [one, two] = await importPaths(page, [lecture, renamed]);
+    const attach = async (itemId: string, paths: string[]) => {
+      const r = await page.evaluate((input) => window.learn.subtitles.attach(input), { itemId, paths });
+      expect(r.ok).toBe(true);
+    };
+    await attach(one!.id, [LECTURE_KO]);
+    const cue = (text: string) => `1\n01:05:12,000 --> 01:05:15,000\n${text}\n`;
+    const ko2 = path.join(dir, 'b.ko.srt');
+    const pt2 = path.join(dir, 'b.pt-BR.srt');
+    fs.writeFileSync(ko2, cue('ATP 없이는 칼슘 펌프가 칼슘 이온을 세포 밖으로 내보내지 못합니다.'));
+    fs.writeFileSync(pt2, cue('ATP: a bomba de cálcio leva os íons de cálcio para fora da célula.'));
+    await attach(two!.id, [ko2, pt2]);
+    await chooseScope(page, '정보와 본문');
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await field.fill('');
+      await rowByTitle(page, 'lecture-60s').click();
+      await expect(page.locator('[data-testid="file-row"][data-field="subtitles"]')).toBeVisible();
+      await shoot(page, `m8a-panel-subtitles-${theme}`, { mask: dates() });
+      await field.fill('칼슘 펌프');
+      await rowByTitle(page, 'lecture-60s').click();
+      await expect(matches.getByTestId('matches-count')).toHaveText('문장 2개');
+      await shoot(page, `m8a-panel-time-rows-${theme}`, { mask: dates() });
+      await field.fill('ATP');
+      await rowByTitle(page, '분자생물학 강의 02').click();
+      await expect(matches.getByTestId('matches-count')).toHaveText('문장 2개');
+      await shoot(page, `m8a-panel-time-rows-two-${theme}`, { mask: dates() });
+      await field.fill('');
+    }
+    await scopeButton(page).click();
+    await expect(scopeMenu(page)).toBeVisible();
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await shoot(page, `m8a-scope-menu-${theme}`, { mask: dates() });
+    }
+    await page.keyboard.press('Escape');
+    await chooseScope(page, '정보');
+  } finally {
+    await s.app.close();
+  }
+});
+
+
+// ---- M8b (spec 15 ①–⑥): the audio reader, the tutor and the sidebar's sessions beside a time reader, the frame, the library's audio row -------
+// The fake agent only. The video's own picture is encoded by the machine's ffmpeg: the video element, the chip's thumbnail and the bubble's
+// picture are hidden while a picture is taken (their boxes stay compared). The audio's file is stretched to one size (TOUR_AUDIO_BYTES).
+const LECTURE_MP3 = path.join(FIXTURES, 'lecture-60s.mp3');
+/** A video's or an audio's clock set (the audio's element has its own test id). */
+const seekMedia = (page: Page, ms: number) =>
+  page.evaluate((m) => void (document.querySelector<HTMLMediaElement>('[data-testid="video"], [data-testid="audio"]')!.currentTime = m / 1000), ms);
+const FRAME_PICTURES_OFF = `${VIDEO_OFF} .passage-chip img.thumb, .bubble-passage img { visibility: hidden !important; }`;
+
+/** A time reader's tab of the tour: `file` imported with its Korean subtitles, opened and ready, the consent given and the fake agent chosen when `tutor`. */
+async function timeTour(testInfo: { outputPath(...p: string[]): string }, kind: 'video' | 'audio', opts: { tutor: boolean }): Promise<Session & { itemId: string; home: string }> {
+  const home = tourHome(testInfo.outputPath());
+  const s = await launchTour(home, { HOME: home, ...(opts.tutor ? TUTOR : {}) });
+  const file = kind === 'video' ? fixedSizeCopy(path.join(FIXTURES, 'lecture-60s.mp4'), home, TOUR_VIDEO_BYTES.h264) : fixedSizeCopy(LECTURE_MP3, home, TOUR_AUDIO_BYTES.mp3);
+  const [item] = await importPaths(s.page, [file]);
+  const attached = await s.page.evaluate((input) => window.learn.subtitles.attach(input), { itemId: item!.id, paths: [LECTURE_KO] });
+  expect(attached.ok).toBe(true);
+  await openItem(s.page, 'lecture-60s');
+  await expect.poll(async () => (await videoNow(s.page))?.status).toBe('ready');
+  await expect(s.page.getByTestId('transcript-search')).toBeEnabled();
+  if (opts.tutor) {
+    await consentAndChoose(s.page, 'fake');
+    await runMenuCommand(s.app, 'view.inspectorTutor');
+    await expect(s.page.getByTestId('tutor-empty')).toBeVisible();
+  }
+  return Object.assign(s, { itemId: item!.id, home });
+}
+
+test('M8b audio reader: playing a one-line sentence beside its item panel, and the narrow window', async ({}, testInfo) => {
+  const s = await timeTour(testInfo, 'audio', { tutor: false });
+  const { page } = s;
+  try {
+    const stage = page.getByTestId('audio-stage');
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await seekMedia(page, 500);
+      await videoAtTime(page, 500);
+      await stage.focus();
+      await page.keyboard.press('k');
+      await expect.poll(async () => (await videoNow(page))?.paused).toBe(false);
+      await expect(page.getByTestId('audio-line')).toContainText('세포막');
+      // The stage's keyboard ring is not the picture's subject: the focus leaves it once the key has been taken.
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await shoot(page, `m8b-audio-playing-${theme}`, { mask: [page.getByTestId('video-scrubber'), page.getByTestId('video-time'), ...panelMasks(page)] });
+      await stage.focus();
+      await page.keyboard.press('k');
+      await expect.poll(async () => (await videoNow(page))?.paused).toBe(true);
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    }
+    await (await mainWindow(s.app)).evaluate((w) => w.setContentSize(960, 900));
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBe(960);
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await seekMedia(page, 1000);
+      await videoAtTime(page, 1000);
+      await shoot(page, `m8b-audio-w960-${theme}`, { mask: [page.getByTestId('video-scrubber'), page.getByTestId('video-time'), ...panelMasks(page)] });
+    }
+  } finally {
+    await s.app.close();
+  }
+});
+
+for (const kind of ['video', 'audio'] as const) {
+  test(`M8b ${kind}: the tutor beside a time reader — an empty session, the panel folded, a conversation with its chips, the cites it did not read, the sessions list`, async ({}, testInfo) => {
+    const s = await timeTour(testInfo, kind, { tutor: true });
+    const { app, page, itemId } = s;
+    const style = FRAME_PICTURES_OFF;
+    const both = async (name: string, opts: Parameters<typeof shoot>[2] = {}) => {
+      for (const theme of THEMES) {
+        await setTheme(page, theme);
+        await fixClock(page);
+        await shoot(page, `${name}-${theme}`, { style, ...opts });
+      }
+    };
+    try {
+      // The tutor mode of a time reader: an empty session beside the sidebar's transcript.
+      await seekMedia(page, 0);
+      await videoAtTime(page, 0);
+      await both(`m8b-${kind}-tutor-empty`);
+
+      // The right panel folded by the reader's toolbar toggle.
+      const toggle = page.getByTestId('video-toolbar').getByTestId('inspector-toggle');
+      await toggle.click();
+      await expect(page.getByTestId('shell')).toHaveAttribute('data-inspector', 'hidden');
+      await noTooltip(page);
+      await both(`m8b-${kind}-panel-folded`);
+      await toggle.click();
+      await expect(page.getByTestId('shell')).toHaveAttribute('data-inspector', 'shown');
+
+      // A question: the answer with its 대본 읽음 chip and time chips.
+      await sendQuestion(page, '세포막은 무엇인가요?');
+      const answer = page.getByTestId('tutor-answer').last();
+      await expect(answer).toHaveAttribute('data-status', 'complete', { timeout: 30_000 });
+      await expect(answer.locator('[data-cite="go"]')).toHaveCount(2);
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await noTooltip(page);
+      await logTo(page);
+      await both(`m8b-${kind}-tutor-answer`);
+
+      // Cites the tutor did not read: 출처 없음, the notice and its question asked again.
+      await nextFakeScript(page, app, 'unverified');
+      await sendQuestion(page, '이 부분을 다시 설명해 주세요.');
+      await expect(page.getByTestId('tutor-answer').last()).toHaveAttribute('data-status', 'complete', { timeout: 30_000 });
+      await expect(page.getByTestId('tutor-answer').last().locator('[data-cite="none"]')).toHaveCount(2);
+      await expect(page.getByTestId('tutor-unverified')).toBeVisible();
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await noTooltip(page);
+      await both(`m8b-${kind}-tutor-unverified`);
+
+      // The sidebar's 세션 list of the recording: sessions of two days.
+      const october = await page.evaluate(() => new Date(2026, 9, 12, 9, 0).toISOString());
+      await seedSessions(app, { itemId, sessions: 2, messagesPerSession: 2, citationsPerAnswer: 0, startedAt: october, questions: ['세포막의 구조를 알려 주세요', '0:30의 설명을 다시 알려 주세요'] });
+      await runMenuAccelerator(app, 'reader.showSessions');
+      await expect(page.getByTestId('reader-nav-sessions')).toBeChecked();
+      await expect(page.getByTestId('reader-sessions').getByTestId('session-group')).toHaveCount(2);
+      await noTooltip(page);
+      await both(`m8b-${kind}-sessions`);
+    } finally {
+      await app.close();
+    }
+  });
+}
+
+test('M8b video: 지금 화면 붙이기 — its chip, the bubble with its picture and time, the sent line with its list', async ({}, testInfo) => {
+  const s = await timeTour(testInfo, 'video', { tutor: true });
+  const { page } = s;
+  const style = FRAME_PICTURES_OFF;
+  const both = async (name: string, opts: Parameters<typeof shoot>[2] = {}) => {
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await fixClock(page);
+      await shoot(page, `${name}-${theme}`, { style, ...opts });
+    }
+  };
+  try {
+    await seekMedia(page, 12_000);
+    await videoAtTime(page, 12_000);
+    await expect.poll(() => page.evaluate(() => { const v = document.querySelector<HTMLVideoElement>('[data-testid="video"]')!; return !v.seeking && v.readyState >= 2; })).toBe(true);
+    await page.getByTestId('attach-frame').click();
+    await expect(page.locator('[data-testid="passage-chip"][data-kind="frame"]')).toHaveAttribute('data-at-ms', '12000');
+    await tutorInput(page).focus();
+    await page.keyboard.insertText('이 화면의 그림은 무엇인가요?');
+    await noTooltip(page);
+    await both('m8b-frame-chip');
+    await page.keyboard.press('Enter');
+    const answer = page.getByTestId('tutor-answer').last();
+    await expect(answer).toHaveAttribute('data-status', 'complete', { timeout: 30_000 });
+    await expect(page.getByTestId('bubble-frame')).toHaveAttribute('data-loaded', '');
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await noTooltip(page);
+    await logTo(page);
+    await both('m8b-frame-bubble');
+    const scope = page.getByTestId('tutor-question').last().getByTestId('sent-scope');
+    await scope.click();
+    await expect(page.getByTestId('sent-scope-list').last()).toBeVisible();
+    await noTooltip(page);
+    await both('m8b-frame-sent-list');
+  } finally {
+    await s.app.close();
+  }
+});
+
+test('M8b library: an audio row beside a video, its item panel with the length and the subtitles', async ({}, testInfo) => {
+  const home = tourHome(testInfo.outputPath());
+  const s = await launchTour(home, { HOME: home });
+  const page = s.page;
+  const dates = () => [page.locator('[data-testid="item-row"] [data-col="createdAt"]'), ...panelMasks(page)];
+  try {
+    const video = fixedSizeCopy(path.join(FIXTURES, 'lecture-60s.mp4'), home, TOUR_VIDEO_BYTES.h264);
+    const audio = fixedSizeCopy(LECTURE_MP3, home, TOUR_AUDIO_BYTES.mp3);
+    const [, item] = await importPaths(page, [video, audio]);
+    const attached = await page.evaluate((input) => window.learn.subtitles.attach(input), { itemId: item!.id, paths: [LECTURE_KO] });
+    expect(attached.ok).toBe(true);
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await page.locator(`[data-testid="item-row"][data-item-id="${item!.id}"]`).click();
+      await expect(page.getByTestId('inspector-head')).toContainText('오디오');
+      await expect(page.locator('[data-testid="file-row"][data-field="subtitles"]')).toBeVisible();
+      await shoot(page, `m8b-library-audio-${theme}`, { mask: dates() });
+    }
+  } finally {
+    await s.app.close();
+  }
+});
+
+// ---- T1b (Task 20): the basket, the region tool, the materials row and the `@` picker, an answer across materials, the paragraph mark, the search chips,
+// the transcript's marks, the palette's sessions, the session lists, the narrow windows and the consent card (spec 15 ① – ⑪, both themes). The states are
+// the ones the E2E specs stage (tutor-basket, tutor-region, tutor-materials, tutor-paragraphs, tutor-search, palette-sessions, tutor-layout); what a state
+// does is those specs', what it looks like is the picture's. Every state also passes axe (spec 17). A picture shows the pdf canvases, the video and the
+// pictures of regions and screens hidden, as the other tutor scenes do: their pixels are the system's fonts and the machine's encoder.
+
+const T1B_OFF = `${CANVASES_OFF} ${VIDEO_OFF} .passage-chip img.thumb, .bubble-passage img { visibility: hidden !important; }`;
+const passageChips = (page: Page) => page.getByTestId('passage-chip');
+const lastAnswer = (page: Page) => page.locator('[data-testid="tutor-answer"]:visible').last();
+const nextFrame = (page: Page) => page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+const shownSession = async (page: Page): Promise<string | null> => {
+  const convo = page.locator('[data-testid="tutor-conversation"]:visible');
+  return (await convo.count()) === 0 ? null : await convo.getAttribute('data-conversation-id');
+};
+
+/** A state in both themes: `subject` brought into view in its own scroll box first, `before` run after each theme is set (a state a theme change redraws). */
+async function t1bBoth(page: Page, name: string, o: { subject?: Locator; keepPointer?: boolean; before?: () => Promise<void>; mask?: Locator[] } = {}): Promise<void> {
+  for (const theme of THEMES) {
+    await setTheme(page, theme);
+    await o.before?.();
+    await fixClock(page);
+    await o.subject?.first().scrollIntoViewIfNeeded();
+    await nextFrame(page);
+    await shoot(page, `t1b-${name}-${theme}`, { style: T1B_OFF, ...(o.keepPointer === true ? { keepPointer: true } : {}), ...(o.mask ? { mask: o.mask } : {}) });
+  }
+}
+
+/** The tooltip of `target` in both themes: the pointer comes from elsewhere so the tooltip's own delay runs, and stays for the picture. */
+async function t1bHover(page: Page, name: string, target: Locator): Promise<void> {
+  for (const theme of THEMES) {
+    await setTheme(page, theme);
+    await page.mouse.move(2, 2);
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+    await expect(async () => {
+      await target.hover();
+      await expect(page.getByRole('tooltip')).toBeVisible({ timeout: 1500 });
+    }).toPass({ timeout: 15_000 });
+    await nextFrame(page);
+    await shoot(page, `t1b-${name}-${theme}`, { style: T1B_OFF, keepPointer: true });
+  }
+  await page.mouse.move(1439, 899);
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+}
+
+/** The page's text cut into the words that can be selected one by one (four letters or more). */
+async function wordsOf(page: Page, pageIndex: number): Promise<Array<{ from: number; to: number }>> {
+  const text = await page.evaluate((n) => window.__learnPdf!.pageText(n), pageIndex);
+  return [...text.matchAll(/[^\s]{4,}/g)].map((m) => ({ from: m.index!, to: m.index! + m[0].length })).filter((w, i, all) => i === 0 || w.from >= all[i - 1]!.to);
+}
+async function selectIn(page: Page, pageIndex: number, from: number, to: number): Promise<void> {
+  await page.evaluate(async ([p, f, t]) => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    await window.__learnPdf!.selectText(p!, f!, t!);
+  }, [pageIndex, from, to] as const);
+}
+/** The selection is taken off the page once the chip is in the basket (it would show in the picture). */
+async function dropSelection(page: Page): Promise<void> {
+  await page.evaluate(() => window.getSelection()?.removeAllRanges());
+  await expect(page.getByTestId('selection-popup')).toHaveCount(0);
+}
+async function emptyBasket(page: Page): Promise<void> {
+  for (let n = await passageChips(page).count(); n > 0; n--) {
+    await passageChips(page).first().getByTestId('passage-remove').click();
+    await expect(passageChips(page)).toHaveCount(n - 1);
+  }
+}
+const blurFocus2 = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+
+/** A point of page `n` in the page's own space (points of an A4 page, y up) as a point of the window. */
+async function pagePoint(page: Page, n: number, x: number, y: number): Promise<{ x: number; y: number }> {
+  const box = (await page.locator(`.pdfViewer .page[data-page-number="${n}"]`).boundingBox())!;
+  return { x: box.x + (x * box.width) / 595, y: box.y + ((842 - y) * box.height) / 842 };
+}
+async function dragRegion(page: Page, n: number, from: [number, number], to: [number, number], o: { release?: boolean } = {}): Promise<void> {
+  const a = await pagePoint(page, n, ...from);
+  const b = await pagePoint(page, n, ...to);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 4 });
+  await page.mouse.move(b.x, b.y, { steps: 4 });
+  if (o.release !== false) await page.mouse.up();
+}
+async function attachRegion(page: Page, n: number, from: [number, number], to: [number, number]): Promise<void> {
+  const before = await passageChips(page).count();
+  await page.getByTestId('attach-region').click();
+  await expect(page.getByTestId('region-bar')).toBeVisible();
+  await dragRegion(page, n, from, to);
+  await expect(passageChips(page)).toHaveCount(before + 1);
+  await expect(page.getByTestId('region-bar')).toHaveCount(0);
+}
+
+/** The library of eight materials of mockup ③ in a tour window (1440 × 900, deterministic), the home PDF open on a new empty session. */
+async function materialsTour(dir: string): Promise<Session & { ids: Awaited<ReturnType<typeof atMaterials>>['ids'] }> {
+  const s = await launchTour(dir, TUTOR);
+  const scene = await atMaterials({ outputPath: (...p: string[]) => path.join(dir, ...p) }, { session: s });
+  return Object.assign(s, { ids: scene.ids });
+}
+
+test('T1b ① ②: the basket — chips with their marks, a chip\'s tooltip, the question panel and its counter, a chip that asks, eight chips that scroll and the ninth refused; the region tool — its bar, a drag, the regions\' marks, the bubble that carries what asks', async ({}, testInfo) => {
+  const s = await tutorTour(testInfo.outputPath());
+  const { page, app } = s;
+  const panel = page.getByTestId('passage-question');
+  try {
+    await page.waitForFunction(() => window.__learnPdf !== undefined);
+    const first = (await wordsOf(page, 0))[0]!;
+    const second = (await wordsOf(page, 1))[0]!;
+    await selectIn(page, 0, first.from, first.to);
+    await expect(passageChips(page)).toHaveCount(1);
+    await selectIn(page, 1, second.from, second.to);
+    await expect(passageChips(page)).toHaveCount(2);
+    await dropSelection(page);
+    await blurFocus2(page);
+    await t1bBoth(page, 'basket-two', { subject: passageChips(page) });
+    await expectNoSeriousA11y(page, 'tour: two numbered chips');
+    await t1bHover(page, 'basket-chip-tooltip', passageChips(page).first().getByTestId('passage-chip-body'));
+
+    await passageChips(page).nth(1).getByTestId('passage-chip-body').click();
+    await expect(panel).toBeVisible();
+    await expect(page.getByTestId('passage-question-input')).toBeFocused();
+    await t1bBoth(page, 'basket-question-panel', { subject: panel, keepPointer: true });
+    const long = '이 가정이 왜 필요한지 설명해 주세요. '.repeat(10).slice(0, 185);
+    await page.keyboard.insertText(long);
+    await expect(page.getByTestId('passage-question-input')).toHaveValue(long);
+    await expect(panel).toContainText('185/200');
+    await t1bBoth(page, 'basket-question-count', { subject: panel, keepPointer: true });
+    await expectNoSeriousA11y(page, 'tour: the question panel at 185 of 200');
+    await page.keyboard.press('Enter');
+    await expect(panel).toHaveCount(0);
+    await blurFocus2(page);
+    await t1bBoth(page, 'basket-chip-asks', { subject: passageChips(page) });
+
+    // Eight chips of long labels scroll in their four rows; the ninth is refused with its line, which stands three seconds.
+    await emptyBasket(page);
+    for (let i = 0; i < 8; i++) {
+      const from = 100 + i * 120;
+      await selectIn(page, 1, from, from + 44);
+      await expect(passageChips(page)).toHaveCount(i + 1);
+    }
+    await dropSelection(page);
+    await blurFocus2(page);
+    const area = page.getByTestId('passage-chips');
+    await expect.poll(() => area.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+    await area.evaluate((el) => void (el.scrollTop = 0));
+    await t1bBoth(page, 'basket-scroll', { subject: area });
+    const ninth = (await wordsOf(page, 2))[3]!;
+    await selectIn(page, 2, ninth.from, ninth.to);
+    const line = page.getByTestId('basket-refused');
+    await expect(line).toHaveText('질문 하나에 붙일 수 있는 것은 8개까지입니다');
+    await dropSelection(page);
+    // The refusal's line stands three seconds: it is asked for again before each picture (the same ninth selection refused again).
+    await t1bBoth(page, 'basket-refused', {
+      subject: line,
+      before: async () => {
+        if ((await line.count()) === 0) await selectIn(page, 2, ninth.from, ninth.to);
+        await expect(line).toHaveText('질문 하나에 붙일 수 있는 것은 8개까지입니다');
+        await dropSelection(page);
+      },
+    });
+    await expect(line).toHaveCount(0, { timeout: 8_000 });
+    await expectNoSeriousA11y(page, 'tour: the basket full');
+    await emptyBasket(page);
+
+    // The region tool (page 1 shown again: the ninth selection was on page 3): the guide bar, a rectangle in the middle of a drag, two regions and a span on one page, the question panel of a region.
+    const field = page.getByTestId('pdf-page-field');
+    await field.fill('1');
+    await field.press('Enter');
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-page', '1');
+    await expect(page.locator('.pdfViewer .page[data-page-number="1"] canvas')).toBeVisible();
+    await page.getByTestId('attach-region').click();
+    const bar = page.getByTestId('region-bar');
+    await expect(bar).toHaveText('붙일 영역을 끌어서 고르세요 · ↩ 보이는 쪽 전체 · esc 취소');
+    await page.mouse.move(2, 2);
+    await t1bBoth(page, 'region-bar', { subject: bar, keepPointer: true });
+    await expectNoSeriousA11y(page, 'tour: the region mode is on');
+    await dragRegion(page, 1, [120, 700], [380, 520], { release: false });
+    await expect(page.getByTestId('region-rect')).toBeVisible();
+    await t1bBoth(page, 'region-drag', { keepPointer: true });
+    await page.mouse.up();
+    await expect(passageChips(page)).toHaveCount(1);
+    await expect(passageChips(page).getByTestId('passage-thumb')).toBeVisible();
+    await attachRegion(page, 1, [320, 480], [560, 330]);
+    const word = (await wordsOf(page, 0))[3]!;
+    await selectIn(page, 0, word.from, word.to);
+    await expect(passageChips(page)).toHaveCount(3);
+    await dropSelection(page);
+    await blurFocus2(page);
+    await t1bBoth(page, 'region-marks', { subject: passageChips(page) });
+    await expectNoSeriousA11y(page, 'tour: two regions and a span on one page');
+    await passageChips(page).first().getByTestId('passage-chip-body').click();
+    await expect(panel).toBeVisible();
+    await t1bBoth(page, 'region-question-panel', { subject: panel, keepPointer: true });
+    await page.keyboard.insertText('이 그림은 무엇을 보여 주나요?');
+    await page.keyboard.press('Enter');
+    await expect(passageChips(page).first()).toContainText('‘이 그림은 무엇을 보여 주나요?’');
+    await blurFocus2(page);
+
+    // Sent: the bubble carries the passages with what asks; the sent line says what went and its list is open.
+    await tutorInputFocus(page);
+    await page.keyboard.insertText('세 가지를 함께 설명해 주세요.');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('tutor-answer')).toHaveAttribute('data-status', 'complete', { timeout: 30_000 });
+    await blurFocus2(page);
+    await logTo(page);
+    await noTooltip(page);
+    await t1bBoth(page, 'basket-sent-bubble', { subject: page.getByTestId('tutor-question').first() });
+    await expectNoSeriousA11y(page, 'tour: the sent bubble with its passages');
+    const scope = page.getByTestId('tutor-question').first().getByTestId('sent-scope');
+    await scope.click();
+    await expect(page.getByTestId('sent-scope-list')).toBeVisible();
+    await noTooltip(page);
+    await t1bBoth(page, 'basket-sent-list', { subject: page.getByTestId('sent-scope-list') });
+    expect(app).toBeDefined();
+  } finally {
+    await s.app.close();
+  }
+});
+
+/** The text area focused (the first focus starts the agent). */
+async function tutorInputFocus(page: Page): Promise<void> {
+  await tutorInput(page).focus();
+  await expect(tutorInput(page)).toBeFocused();
+}
+
+test('T1b ③: the @ picker — the query, the recent list, the rows that cannot be taken, none, five; the materials row (pending, five), its chips\' tooltips and rings, a material in the trash and one deleted', async ({}, testInfo) => {
+  const s = await materialsTour(testInfo.outputPath());
+  const { page, ids } = s;
+  const note = page.getByTestId('material-note');
+  try {
+    await t1bBoth(page, 'materials-empty-session', { subject: page.getByTestId('tutor-empty') });
+    await typeInComposer(page, '@세포');
+    await expect(picker(page)).toBeVisible();
+    await expect(options(page)).toHaveCount(6);
+    await t1bBoth(page, 'picker-query', { subject: picker(page), keepPointer: true });
+    await expectNoSeriousA11y(page, 'tour: the @ picker with rows');
+    await clearComposer(page);
+    await typeInComposer(page, '@');
+    await expect(options(page)).toHaveCount(8);
+    await t1bBoth(page, 'picker-recent', { subject: picker(page), keepPointer: true });
+    await clearComposer(page);
+
+    await typeInComposer(page, '이 강의와 함께 @세포');
+    await cursorTo(page, ids.lecture);
+    await page.keyboard.press('Enter');
+    await expect(picker(page)).toHaveCount(0);
+    await clearComposer(page);
+    await typeInComposer(page, '@세포');
+    await expect(options(page)).toHaveCount(6);
+    for (const [name, id] of [['same-file', ids.copy], ['missing', ids.gone]] as const) await t1bHover(page, `picker-tip-${name}`, optionOf(page, id));
+    await expectNoSeriousA11y(page, 'tour: the picker with the disabled rows');
+    await page.mouse.move(2, 2);
+    await clearComposer(page);
+    await blurFocus2(page);
+    await t1bBoth(page, 'materials-pending', { subject: page.getByTestId('materials-row') });
+    await expectNoSeriousA11y(page, 'tour: the materials row with a pending material');
+
+    await typeInComposer(page, '@없는낱말');
+    await expect(note).toHaveText('맞는 자료가 없습니다');
+    await t1bBoth(page, 'picker-none', { subject: picker(page), keepPointer: true });
+    await clearComposer(page);
+    for (const [q, id] of [['@세포막 강의 녹음', ids.audio], ['@세포 신호 전달', ids.review], ['@신호 증폭', ids.model]] as const) {
+      await typeInComposer(page, q);
+      await cursorTo(page, id);
+      await page.keyboard.press('Tab');
+      await expect(picker(page)).toHaveCount(0);
+    }
+    await typeInComposer(page, '@');
+    await expect(note).toHaveText('자료는 다섯 개까지 더할 수 있습니다');
+    await t1bBoth(page, 'picker-full', { subject: picker(page), keepPointer: true });
+    await expectNoSeriousA11y(page, 'tour: the picker with five materials');
+    await clearComposer(page);
+    await blurFocus2(page);
+    await expect(mchips(page)).toHaveCount(5);
+    await t1bBoth(page, 'materials-five', { subject: page.getByTestId('materials-row') });
+    // The four waiting materials taken out again (the session is still new and empty), so the next session starts from A alone.
+    for (const key of ['E', 'D', 'C', 'B']) {
+      await chipOf(page, key).getByTestId('material-remove').click();
+      await expect(chipOf(page, key)).toHaveCount(0);
+    }
+    await expect(mchips(page)).toHaveCount(0); // A alone shows no row
+
+    // A session of two materials: the tooltips of A's and B's chips, the rings from the text area by ⇧⇥, a material in the trash and one deleted for good.
+    const conversationId = await sessionWithLecture(page, ids);
+    await blurFocus2(page);
+    await t1bHover(page, 'materials-chip-tooltip', chipOf(page, 'B').getByTestId('material-chip-body'));
+    await t1bHover(page, 'materials-home-tooltip', chipOf(page, 'A').getByTestId('material-chip-body'));
+    await composer(page).focus();
+    await page.keyboard.press('Shift+Tab');
+    await expect(chipOf(page, 'B').getByTestId('material-remove')).toBeFocused();
+    await t1bBoth(page, 'materials-focus-remove', { subject: page.getByTestId('materials-row'), keepPointer: true });
+    await page.keyboard.press('Shift+Tab');
+    await expect(chipOf(page, 'B').getByTestId('material-chip-body')).toBeFocused();
+    await t1bBoth(page, 'materials-focus-body', { subject: page.getByTestId('materials-row'), keepPointer: true });
+    await expectNoSeriousA11y(page, 'tour: the materials row with two materials');
+    await blurFocus2(page);
+    await composer(page).focus();
+    await typeInComposer(page, '@세포 신호 전달 리뷰');
+    await cursorTo(page, ids.review);
+    await page.keyboard.press('Enter');
+    await clearComposer(page);
+    await expect(chipOf(page, 'C')).toBeVisible();
+    await askInComposer(page, '리뷰와 함께 묻습니다.');
+    await trashItems(page, [ids.review]);
+    await expect(chipOf(page, 'C')).toHaveAttribute('data-state', 'trashed');
+    await blurFocus2(page);
+    await t1bHover(page, 'materials-trashed', chipOf(page, 'C').getByTestId('material-chip-body'));
+    await expectNoSeriousA11y(page, 'tour: the materials row with a material in the trash');
+    expect(await page.evaluate((id) => window.learn.library.purge({ itemIds: [id], collectionIds: [] }), ids.review)).toMatchObject({ ok: true });
+    await expect(chipOf(page, 'C')).toHaveAttribute('data-state', 'purged');
+    await t1bHover(page, 'materials-deleted', chipOf(page, 'C').getByTestId('material-chip-body'));
+    await expectNoSeriousA11y(page, 'tour: the materials row with a deleted material');
+    expect(await shownSession(page)).toBe(conversationId);
+    await page.evaluate(() => window.learn.tutor.view({ view: null }));
+  } finally {
+    await s.app.close();
+  }
+});
+
+/** The review as B and the lecture as C of the new session, waiting for the first question. */
+async function addReviewAndLecture(page: Page, ids: Awaited<ReturnType<typeof materialsTour>>['ids']): Promise<void> {
+  for (const [q, id] of [['@신호 전달 리뷰', ids.review], ['@세포막 강의', ids.lecture]] as const) {
+    await typeInComposer(page, q);
+    await cursorTo(page, id);
+    await page.keyboard.press('Enter');
+    await clearComposer(page);
+  }
+}
+
+test('T1b ④: an answer across three materials — keyed chips and their tooltips, 확인 중 while it comes, a material taken out, the reasons of the chips with no source, the notice and the bubble that reads again', async ({}, testInfo) => {
+  const s = await materialsTour(testInfo.outputPath());
+  const { app, page, ids } = s;
+  try {
+    await addReviewAndLecture(page, ids);
+    await page.waitForFunction(() => window.__learnPdf !== undefined);
+    const word = (await wordsOf(page, 0))[0]!;
+    await selectIn(page, 0, word.from, word.to);
+    await expect(passageChips(page)).toHaveCount(1);
+    await dropSelection(page);
+    await blurFocus2(page);
+    await expect(passageChips(page).first().getByTestId('material-badge')).toHaveText('A');
+    await t1bBoth(page, 'multi-basket-keyed-chip', { subject: passageChips(page) });
+    await emptyBasket(page);
+
+    await tutorFakeScript(app, 'materials');
+    const conversationId = await askInComposer(page, '자료를 하나씩 읽어 주세요.');
+    const answer = lastAnswer(page);
+    const chip = (key: string) => answer.locator(`[data-testid="cite-chip"][data-key="${key}"]`);
+    await expect(chip('B')).toHaveAttribute('data-cite', 'go');
+    await expect(chip('C')).toHaveAttribute('data-cite', 'go');
+    await blurFocus2(page);
+    await logTo(page, answer);
+    await t1bBoth(page, 'multi-answer', { subject: answer });
+    await expectNoSeriousA11y(page, 'tour: an answer across three materials');
+    await t1bHover(page, 'multi-cite-tooltip', chip('B'));
+    await chip('B').focus();
+    await expect(chip('B')).toBeFocused();
+    await t1bBoth(page, 'multi-cite-focus', { subject: chip('B'), keepPointer: true });
+    await blurFocus2(page);
+
+    // B's chip brings B's tab to the front on the same session, the paragraph marked there.
+    await chip('B').click();
+    await expect(readerTab(page, ids.review)).toHaveAttribute('aria-selected', 'true');
+    await expect.poll(() => shownSession(page)).toBe(conversationId);
+    await expect(page.getByTestId('cite-para').first()).toBeVisible();
+    await t1bBoth(page, 'multi-open-b', { subject: page.getByTestId('cite-para'), keepPointer: true, before: async () => { if ((await page.getByTestId('cite-para').count()) === 0) await chip('B').click(); await expect(page.getByTestId('cite-para').first()).toBeVisible(); } });
+    await readerTab(page, ids.home).click();
+    await expect.poll(() => shownSession(page)).toBe(conversationId);
+
+    // While an answer comes the keyed chips say 확인 중 (the answer shown up to its first cite).
+    await tutorFakeScript(app, 'materials');
+    const hold = await holdAnswerAtText(app, ']]');
+    await typeInComposer(page, '한 번 더 읽어 주세요.');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => hold.held(), { timeout: 30_000 }).toBe(true);
+    const checking = page.locator('[data-testid="tutor-answer"][data-status="streaming"] [data-testid="cite-chip"][data-cite="checking"]');
+    await expect(checking.first()).toBeVisible();
+    await blurFocus2(page);
+    await t1bBoth(page, 'multi-checking', { subject: checking });
+    await hold.release();
+    await expect(page.getByTestId('tutor-answering')).toHaveCount(0);
+
+    // B leaves: its older chip cannot be pressed and says why; the next answer's cites of it, of a key the session lacks and of a paragraph past the page's count are 출처 없음.
+    await chipOf(page, 'B').getByTestId('material-remove').click();
+    await expect(chipOf(page, 'B')).toHaveCount(0);
+    const wasB = page.locator('[data-testid="tutor-answer"]:visible').nth(1).locator('[data-testid="cite-chip"][data-key="B"][data-para="1"]');
+    await expect(wasB).toHaveAttribute('data-cite', 'lost');
+    await t1bHover(page, 'multi-lost-chip', wasB);
+    await tutorFakeScript(app, 'unverified');
+    await askInComposer(page, '다시 읽어 주세요.');
+    const doubt = lastAnswer(page);
+    const gone = doubt.locator('[data-testid="cite-chip"][data-key="B"]');
+    await expect(gone).toHaveAttribute('data-cite', 'none');
+    await t1bHover(page, 'multi-tip-removed', gone);
+    await t1bHover(page, 'multi-tip-no-key', doubt.locator('[data-testid="cite-chip"][data-key="F"]'));
+    await t1bHover(page, 'multi-tip-outside-para', doubt.locator('[data-testid="cite-chip"][data-para="99"]').first());
+    const notice = page.getByTestId('tutor-unverified').last();
+    await expect(notice).toBeVisible();
+    await blurFocus2(page);
+    await t1bBoth(page, 'multi-unverified', { subject: notice });
+    await expectNoSeriousA11y(page, 'tour: the notice of several materials');
+    await notice.getByTestId('tutor-reground').click();
+    await expect(page.getByTestId('tutor-answering')).toHaveCount(0);
+    await blurFocus2(page);
+    await t1bBoth(page, 'multi-reground', { subject: page.getByTestId('tutor-question').last() });
+    await page.evaluate(() => window.learn.tutor.view({ view: null }));
+  } finally {
+    await s.app.close();
+  }
+});
+
+test('T1b ⑥: the search chips — done, its tooltip and a lead not read, running, found nothing, a long query, the limit, the sent list with what was found', async ({}, testInfo) => {
+  const s = await materialsTour(testInfo.outputPath());
+  const { app, page, ids } = s;
+  try {
+    await addReviewAndLecture(page, ids);
+    await tutorFakeScript(app, 'search');
+    await askInComposer(page, '세포 신호');
+    let answer = lastAnswer(page);
+    const found = answer.locator('[data-testid="tool-chip"][data-kind="search"]');
+    await expect(found).toHaveCount(1);
+    await expect.poll(async () => (await answer.getByTestId('cite-chip').evaluateAll((els) => els.map((e) => e.getAttribute('data-cite')))).includes('none')).toBe(true);
+    await blurFocus2(page);
+    await logTo(page, answer);
+    await t1bBoth(page, 'search-done', { subject: found });
+    await expectNoSeriousA11y(page, 'tour: the search chips');
+    await t1bHover(page, 'search-tooltip', found);
+    await t1bHover(page, 'search-lead-tooltip', answer.locator('[data-testid="cite-chip"][data-cite="none"][data-para]').first());
+    await page.getByTestId('sent-scope').last().click();
+    const list = page.getByTestId('sent-scope-list').last();
+    await expect(list.getByTestId('sent-scope-found')).toHaveCount(1);
+    await noTooltip(page);
+    await t1bBoth(page, 'search-sent-list', { subject: list });
+    await page.getByTestId('sent-scope').last().click();
+
+    await askInComposer(page, '존재하지않는검색어');
+    answer = lastAnswer(page);
+    const none = answer.locator('[data-testid="tool-chip"][data-kind="searchNone"]');
+    await expect(none).toBeVisible();
+    await blurFocus2(page);
+    await t1bBoth(page, 'search-none', { subject: none });
+    await askInComposer(page, '없는말'.repeat(50));
+    const long = lastAnswer(page).locator('[data-testid="tool-chip"][data-kind="searchNone"]');
+    await expect(long).toHaveAttribute('data-cut', '');
+    await blurFocus2(page);
+    await t1bBoth(page, 'search-long', { subject: long });
+    await askInComposer(page, '세포 신호 #search-11');
+    const limit = lastAnswer(page).locator('[data-testid="tool-chip"][data-kind="searchLimit"]');
+    await expect(limit).toBeVisible();
+    await blurFocus2(page);
+    await t1bHover(page, 'search-limit-tooltip', limit);
+
+    await nextFakeScript(page, app, 'search');
+    const hold = await holdAtTool(app, 'search_materials');
+    await typeInComposer(page, '세포 신호');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => hold.held(), { timeout: 30_000 }).toBe(true);
+    const running = page.locator('[data-testid="tutor-answer"]:visible [data-testid="tool-chip"][data-kind="searching"]');
+    await expect(running).toHaveCount(1);
+    await blurFocus2(page);
+    await t1bBoth(page, 'search-running', { subject: running });
+    await hold.release();
+    await expect(page.getByTestId('tutor-answering')).toHaveCount(0);
+    await page.evaluate(() => window.learn.tutor.view({ view: null }));
+  } finally {
+    await s.app.close();
+  }
+});
+
+test('T1b ⑤: a paragraph chip and its mark — the chip, its tooltip, a paragraph across a hyphen marked as one, the mark fading, the page\'s outline where the paragraph no longer matches', async ({}, testInfo) => {
+  const s = await tutorTour(testInfo.outputPath(), { file: path.join(FIXTURES, 'paragraphs.pdf'), title: 'paragraphs' });
+  const { app, page, itemId } = s;
+  try {
+    await tutorFakeScript(app, 'passages');
+    const text = await page.evaluate((n) => window.__learnPdf!.pageText(n), 0);
+    const start = text.indexOf('Because each step can amplify the one before it');
+    const end = text.indexOf('that began it.') + 'that began it.'.length;
+    expect(start).toBeGreaterThanOrEqual(0);
+    await selectIn(page, 0, start, end);
+    await expect(passageChips(page)).toHaveCount(1);
+    await dropSelection(page);
+    await sendQuestion(page, '이 문단을 설명해 주세요.');
+    const chip = page.locator('[data-testid="tutor-answer"]:visible [data-testid="cite-chip"][data-page="1"][data-para="2"]').last();
+    await expect(chip).toHaveAttribute('data-cite', 'go');
+    await expect(chip).toHaveText('1쪽 ¶2');
+    await blurFocus2(page);
+    await t1bBoth(page, 'para-chip', { subject: chip });
+    await expectNoSeriousA11y(page, 'tour: a paragraph chip');
+    await t1bHover(page, 'para-chip-tooltip', chip);
+    await chip.click();
+    await expect(page.getByTestId('cite-para')).toHaveCount(3);
+    await expect(page.locator('.pdfViewer .page.cite-page'), 'the page is not outlined where the paragraph is marked').toHaveCount(0);
+    await expectNoSeriousA11y(page, 'tour: a paragraph marked');
+    // The mark stands three seconds: it is drawn again for the second theme; the fade is shown half way by holding the layer at half strength.
+    await t1bBoth(page, 'para-one-column', {
+      subject: page.getByTestId('cite-para'), keepPointer: true,
+      before: async () => {
+        if ((await page.getByTestId('cite-para').count()) === 0) await chip.click();
+        await expect(page.getByTestId('cite-para')).toHaveCount(3);
+        await page.locator('.pdfViewer .cite-para-layer').evaluate((el) => {
+          el.style.transition = 'none';
+          el.style.opacity = '1';
+        });
+      },
+    });
+    await expect(page.getByTestId('cite-para')).toHaveCount(0, { timeout: 8_000 });
+    await t1bBoth(page, 'para-fading', {
+      subject: page.getByTestId('cite-para'), keepPointer: true,
+      before: async () => {
+        await chip.click();
+        await expect(page.getByTestId('cite-para')).toHaveCount(3);
+        await page.locator('.pdfViewer .cite-para-layer').evaluate((el) => {
+          el.style.transition = 'none';
+          el.style.opacity = '0.5';
+        });
+      },
+    });
+    await expect(page.getByTestId('cite-para')).toHaveCount(0, { timeout: 8_000 });
+
+    // The stored text of the page written again: the paragraph no longer matches, so the page's outline stands in place of a false mark.
+    await replacePageText(app, { sha256: await shaOf(page, itemId), pageIndex: 0, text: 'Z'.repeat(2_000) });
+    await sendQuestion(page, '다시 한 번 설명해 주세요.');
+    const again = page.locator('[data-testid="tutor-answer"]:visible [data-testid="cite-chip"][data-page="1"][data-para="2"]').first();
+    await again.click();
+    await expect(page.locator('.pdfViewer .page.cite-page')).toHaveCount(1);
+    await expect(page.getByTestId('cite-para')).toHaveCount(0);
+    await t1bBoth(page, 'para-fallback', {
+      subject: page.locator('.pdfViewer .page.cite-page'), keepPointer: true,
+      before: async () => {
+        if ((await page.locator('.pdfViewer .page.cite-page').count()) === 0) await again.click();
+        await expect(page.locator('.pdfViewer .page.cite-page')).toHaveCount(1);
+      },
+    });
+    await expectNoSeriousA11y(page, 'tour: the page outlined in place of a paragraph');
+  } finally {
+    await s.app.close();
+  }
+});
+
+test('T1b ⑨: a video\'s transcript — three rows marked beside the current one and the bar, the chip of a run and its panel, the bar while an answer comes, two screens in the basket; an audio\'s 지금 문장 붙이기', async ({}, testInfo) => {
+  const s = await timeTour(testInfo, 'video', { tutor: true });
+  const { app, page } = s;
+  const row = (n: number) => page.locator(`[data-testid="cue-row"][data-index="${n}"]`);
+  const bar = page.getByTestId('transcript-attach');
+  const marked = page.locator('[data-testid="cue-row"][aria-selected="true"]');
+  try {
+    await expect(bar).toHaveText('문장 붙이기');
+    await row(1).focus();
+    await page.keyboard.press('Shift+ArrowDown');
+    await page.keyboard.press('Shift+ArrowDown');
+    await expect(marked).toHaveCount(3);
+    await expect(row(0)).toHaveAttribute('data-current', 'true');
+    await t1bBoth(page, 'cues-mark-beside-current', { subject: marked, keepPointer: true });
+    await expectNoSeriousA11y(page, 'tour: three rows marked');
+    await t1bHover(page, 'cues-bar-tooltip', bar);
+    await bar.click();
+    await expect(passageChips(page)).toHaveCount(1);
+    const body = passageChips(page).first().getByTestId('passage-chip-body');
+    await expect(body).toContainText('0:04–0:15');
+    await blurFocus2(page);
+    await t1bBoth(page, 'cues-chip-in-composer', { subject: passageChips(page) });
+    await expectNoSeriousA11y(page, 'tour: the cues chip in the composer');
+    await body.click();
+    await expect(page.getByTestId('passage-question')).toBeVisible();
+    await t1bBoth(page, 'cues-question-panel', { subject: page.getByTestId('passage-question'), keepPointer: true });
+    await expectNoSeriousA11y(page, 'tour: the question panel of a run of sentences');
+    await page.keyboard.insertText('이 대목은 왜 이렇게 설명하나요?');
+    await page.keyboard.press('Enter');
+    await expect(body).toContainText('‘이 대목은 왜 이렇게 설명하나요?’');
+    await blurFocus2(page);
+    await t1bBoth(page, 'cues-chip-asked', { subject: passageChips(page) });
+
+    // The bar is off while an answer comes, and says why.
+    await tutorFakeScript(app, 'hang');
+    await tutorInput(page).click();
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('tutor-answer').last()).toHaveAttribute('data-status', 'streaming');
+    await expect(bar).toHaveAttribute('aria-disabled', 'true');
+    await t1bHover(page, 'cues-bar-answering-tooltip', bar);
+    await page.getByTestId('tutor-stop').click();
+    await expect(page.getByTestId('tutor-answer').last()).toHaveAttribute('data-status', 'stopped');
+    await tutorFakeScript(app, 'answer');
+
+    // Two screens: two numbered chips, each with its time (their thumbnails are hidden in the picture).
+    for (const [seconds, count] of [[12, 1], [20, 2]] as const) {
+      await seekVideo(page, seconds * 1000);
+      await videoAtTime(page, seconds * 1000);
+      await page.getByTestId('attach-frame').click();
+      await expect(passageChips(page)).toHaveCount(count);
+    }
+    await expect(passageChips(page).nth(1).getByTestId('passage-thumb')).toBeVisible();
+    await blurFocus2(page);
+    await t1bBoth(page, 'video-two-frames', { subject: passageChips(page) });
+    await expectNoSeriousA11y(page, 'tour: two screens in the basket');
+    await emptyBasket(page);
+
+    // 960 wide with the tutor folded: the bar is still there with three rows marked.
+    await (await mainWindow(app)).evaluate((w) => w.setContentSize(960, 900));
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBe(960);
+    await expect(page.getByTestId('shell')).toHaveAttribute('data-inspector', 'hidden');
+    await row(2).focus();
+    await page.keyboard.press('Shift+ArrowDown');
+    await page.keyboard.press('Shift+ArrowDown');
+    await expect(marked).toHaveCount(3);
+    await t1bBoth(page, 'cues-960-folded-marked', { keepPointer: true });
+    await expectNoSeriousA11y(page, 'tour: the bar at 960 with the tutor folded and three rows marked');
+  } finally {
+    await s.app.close();
+  }
+});
+
+test('T1b ⑨: an audio — 지금 문장 붙이기 in the menu and the chip the key makes', async ({}, testInfo) => {
+  const s = await timeTour(testInfo, 'audio', { tutor: true });
+  const { app, page } = s;
+  try {
+    await seekMedia(page, 1000);
+    await videoAtTime(page, 1000);
+    await expect.poll(async () => (await videoNow(page))?.cueText).not.toBeNull();
+    await expect.poll(() => menuItemEnabled(app, 'tutor.attach')).toBe(true);
+    await runMenuCommand(app, 'tutor.attach');
+    await expect(passageChips(page)).toHaveCount(1);
+    await expect(passageChips(page).first()).toHaveAttribute('data-kind', 'cues');
+    await blurFocus2(page);
+    await t1bBoth(page, 'audio-now-chip', { subject: passageChips(page) });
+    await expectNoSeriousA11y(page, 'tour: the audio\'s sentence in the basket');
+  } finally {
+    await s.app.close();
+  }
+});
+
+test('T1b ⑦: ⌘K with sessions — sessions alone, five sessions with the fake agent\'s labelled, the cursor on the row of several materials, the mixed scene (a material, a collection, a command, sessions, the search row), a long home at 1024, nothing found', async ({}, testInfo) => {
+  const s = await materialsTour(testInfo.outputPath());
+  const { app, page, ids } = s;
+  const sessionRows = page.getByTestId('palette-session');
+  const rowOf = (id: string) => page.locator(`[data-testid="palette-session"][data-conversation-id="${id}"]`);
+  const openPalette = async (q: string) => {
+    await runMenuCommand(app, 'app.palette');
+    await page.getByTestId('palette-input').fill(q);
+  };
+  const closePalette = async () => {
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('palette')).toHaveCount(0);
+  };
+  try {
+    // Every session is of 2026. 10. 12.: a row of today would show the clock of the run.
+    const october = await page.evaluate(() => new Date(2026, 9, 12, 9, 0).toISOString());
+    const earlier = await page.evaluate(() => new Date(2026, 8, 3, 9, 0).toISOString());
+    const one = async (o: Omit<Parameters<typeof seedSessions>[1], 'sessions' | 'messagesPerSession' | 'citationsPerAnswer'>) => (await seedSessions(app, { startedAt: october, ...o, sessions: 1, messagesPerSession: 2, citationsPerAnswer: 0 })).conversationIds[0]!;
+    await one({ itemId: ids.home, agent: 'claude', questions: ['세포 신호를 세 줄로 정리해 주세요'] });
+    await one({ itemId: ids.home, agent: 'claude', questions: ['신호 전달 경로가 궁금합니다'], searchable: ['세포 안에서 일어나는 일입니까'] });
+    const c = await one({ itemId: ids.lecture, questions: ['세포막 강의 요약'] });
+    const e = await one({ itemId: ids.home, agent: 'claude', materials: [ids.review, ids.lecture], questions: ['세포 세 자료 비교'] });
+    await one({ itemId: ids.home, agent: 'claude', questions: ['세포 지난 질문'], startedAt: earlier });
+    await one({ itemId: ids.home, agent: 'claude', questions: ['증폭 배율은 어떻게 정해집니까'] });
+    await libraryTab(page).click();
+
+    await openPalette('배율');
+    await expect(sessionRows).toHaveCount(1);
+    await expect(page.getByTestId('palette-result')).toHaveCount(0);
+    await t1bBoth(page, 'palette-sessions-only', { keepPointer: true });
+    await expectNoSeriousA11y(page, 'tour: the palette with sessions alone');
+    await closePalette();
+
+    await openPalette('세포');
+    await expect(sessionRows).toHaveCount(5);
+    await expect(page.getByTestId('palette-search-library')).toBeVisible();
+    await t1bBoth(page, 'palette-sessions-fake', { keepPointer: true });
+    await expectNoSeriousA11y(page, 'tour: the palette with items, sessions and the search row');
+    for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowDown');
+    await expect(rowOf(e)).toHaveAttribute('data-focused', 'true');
+    await t1bBoth(page, 'palette-sessions-multi', { keepPointer: true });
+    await page.keyboard.press('ArrowDown');
+    await expect(rowOf(c)).toHaveAttribute('data-focused', 'true');
+    await t1bBoth(page, 'palette-sessions-focus', { keepPointer: true });
+    await closePalette();
+
+    // The mixed scene: a material, a collection, a command and a session that hold one word, then the search row under a divider.
+    await createCollection(page, '설정 모음');
+    await one({ itemId: ids.home, agent: 'claude', questions: ['설정 화면은 어디에 있나요'] });
+    await seedMetadata(page, ids.model, {}, '설정 가능한 증폭 모델');
+    await openPalette('설정');
+    await expect(page.locator('[data-testid="palette-item"][data-command-id="app.settings"]')).toBeVisible();
+    await expect(page.getByTestId('palette-collection')).toHaveCount(1);
+    await expect(page.getByTestId('palette-result')).toHaveCount(1);
+    await expect(sessionRows).toHaveCount(1);
+    await expect(page.getByTestId('palette-search-library')).toBeVisible();
+    await t1bBoth(page, 'palette-mixed', { keepPointer: true });
+    await expectNoSeriousA11y(page, 'tour: the palette with a material, a collection, a command, a session and the search row');
+    await closePalette();
+
+    // 1024 with a long home: the home gives way (about 168 px), 외 2개 and the day stay whole, the session's name keeps its share (N1).
+    await (await mainWindow(app)).evaluate((w) => w.setContentSize(1024, 768));
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBeLessThanOrEqual(1024);
+    await seedMetadata(page, ids.home, {}, '분자생물학 6장 · 신호 전달과 세포 안의 증폭 경로를 다루는 아주 긴 제목의 장 개요와 연습 문제 모음');
+    await openPalette('세포 세 자료');
+    await expect(sessionRows).toHaveCount(1);
+    expect((await sessionRows.locator('.p-sub .ellipsis').boundingBox())!.width).toBeLessThanOrEqual(168.5);
+    await t1bBoth(page, 'palette-sessions-1024', { keepPointer: true });
+    await expectNoSeriousA11y(page, 'tour: the palette with a long session row at 1024');
+    await closePalette();
+
+    await openPalette('없는말없는말');
+    await expect(page.getByTestId('palette-empty')).toBeVisible();
+    await expect(sessionRows).toHaveCount(0);
+    await t1bBoth(page, 'palette-sessions-none', { keepPointer: true });
+    await expectNoSeriousA11y(page, 'tour: the palette with no result');
+    await closePalette();
+  } finally {
+    await s.app.close();
+  }
+});
+
+test('T1b ⑧: the session lists by material — the reader pane with a row of several materials and its tooltip, a recording\'s pane, the library\'s groups', async ({}, testInfo) => {
+  const s = await materialsTour(testInfo.outputPath());
+  const { app, page, ids } = s;
+  try {
+    const october = await page.evaluate(() => new Date(2026, 9, 12, 9, 0).toISOString());
+    const older = await page.evaluate(() => new Date(2026, 8, 3, 9, 0).toISOString());
+    const seeded = (o: Omit<Parameters<typeof seedSessions>[1], 'sessions' | 'messagesPerSession' | 'citationsPerAnswer'>) => seedSessions(app, { ...o, sessions: 1, messagesPerSession: 2, citationsPerAnswer: 0 }).then((r) => r.conversationIds[0]!);
+    const t = await seeded({ itemId: ids.home, agent: 'fake', materials: [ids.review, ids.lecture], questions: ['세 자료를 함께 읽어 주세요'], startedAt: october });
+    await seeded({ itemId: ids.home, agent: 'claude', materials: [ids.review, ids.lecture], questions: ['다른 에이전트의 세 자료 질문'], startedAt: october });
+    await seeded({ itemId: ids.home, agent: 'claude', questions: ['A만 있는 지난 질문'], startedAt: older });
+    const rows = (group: string) => page.getByTestId(group).getByTestId('session-row');
+    const rowIn = (group: string, id: string) => page.getByTestId(group).locator(`[data-testid="session-row"][data-conversation-id="${id}"]`);
+    await runMenuAccelerator(app, 'reader.showSessions');
+    await expect(rows('reader-sessions')).toHaveCount(3);
+    await blurFocus2(page);
+    await t1bBoth(page, 'sessions-reader-multi', { subject: rows('reader-sessions') });
+    await expectNoSeriousA11y(page, 'tour: the reader\'s session pane with sessions of three materials');
+    await t1bHover(page, 'sessions-reader-multi-tip', rowIn('reader-sessions', t));
+    await rowIn('reader-sessions', t).click();
+    await expect(rowIn('reader-sessions', t)).toHaveAttribute('aria-selected', 'true');
+    await expect.poll(() => shownSession(page)).toBe(t);
+    await t1bBoth(page, 'sessions-reader-selected', { subject: rows('reader-sessions') });
+
+    // The lecture's tab lists the two sessions that hold it.
+    await chipOf(page, 'C').getByTestId('material-chip-body').click();
+    await expect(readerTab(page, ids.lecture)).toHaveAttribute('aria-selected', 'true');
+    await videoReady(page);
+    await runMenuAccelerator(app, 'reader.showSessions');
+    await expect(rows('reader-sessions')).toHaveCount(2);
+    await blurFocus2(page);
+    await t1bBoth(page, 'sessions-time-reader', { subject: rows('reader-sessions') });
+    await expectNoSeriousA11y(page, 'tour: a recording\'s session pane');
+
+    // The library: one group per material, the several-material sessions under each of theirs.
+    await libraryTab(page).click();
+    const section = page.getByTestId('library-sessions');
+    await expect(section.getByTestId('session-group')).toHaveCount(3);
+    await blurFocus2(page);
+    await t1bBoth(page, 'sessions-library-groups', { subject: section, mask: [page.locator('[data-testid="item-row"] [data-col="createdAt"]'), ...panelMasks(page)] });
+    await expectNoSeriousA11y(page, 'tour: the library\'s session section grouped by material');
+  } finally {
+    await s.app.close();
+  }
+});
+
+test('T1b ⑩ ⑪: the full composer at the tutor\'s 380, 344 and 320 and 960 folded and shown; the consent card at 380 and 320 and the chooser at 344', async ({}, testInfo) => {
+  const s = await materialsTour(testInfo.outputPath());
+  const { app, page, ids } = s;
+  const slot = async () => Math.round((await page.getByTestId('inspector-panel').boundingBox())?.width ?? 0);
+  const resizeTo = async (width: number, height = 900) => {
+    await (await mainWindow(app)).evaluate((w, [cw, ch]) => w.setContentSize(cw!, ch!), [width, height] as const);
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBeLessThanOrEqual(width);
+  };
+  try {
+    await page.waitForFunction(() => window.__learnPdf !== undefined);
+    for (const [q, id] of [['@세포막 강의 녹음', ids.audio], ['@세포 신호 전달', ids.review], ['@신호 증폭', ids.model], ['@강의 04', ids.lecture4]] as const) {
+      await typeInComposer(page, q);
+      await cursorTo(page, id);
+      await page.keyboard.press('Tab');
+      await expect(picker(page)).toHaveCount(0);
+    }
+    await expect(mchips(page)).toHaveCount(5);
+    for (const [i, w] of (await wordsOf(page, 0)).slice(0, 8).entries()) {
+      await selectIn(page, 0, w.from, w.to);
+      await expect(passageChips(page)).toHaveCount(i + 1);
+    }
+    await dropSelection(page);
+    await blurFocus2(page);
+    for (const [label, width, expected] of [['380', 1440, 380], ['344', 1024, 344], ['320', 1000, 320]] as const) {
+      await resizeTo(width, width === 1440 ? 900 : 768);
+      await expect.poll(slot).toBe(expected);
+      await t1bBoth(page, `narrow-w${label}`, { subject: page.getByTestId('tutor-composer') });
+      await expectNoSeriousA11y(page, `tour: the full composer at ${label}`);
+      const box = (await page.getByTestId('tutor-composer').boundingBox())!;
+      const panel = (await page.getByTestId('inspector-panel').boundingBox())!;
+      expect(box.x + box.width, `the composer stays inside the panel at ${label}`).toBeLessThanOrEqual(panel.x + panel.width + 1);
+    }
+    await resizeTo(960, 768);
+    await expect.poll(() => page.getByTestId('shell').getAttribute('data-inspector')).toBe('hidden');
+    await t1bBoth(page, 'narrow-w960-folded', { subject: page.getByTestId('reader-toolbar') });
+    await runMenuCommand(app, 'view.toggleInspector');
+    await expect.poll(() => page.getByTestId('shell').getAttribute('data-inspector')).toBe('shown');
+    await t1bBoth(page, 'narrow-w960-open', { subject: page.getByTestId('tutor-composer') });
+    await expectNoSeriousA11y(page, 'tour: the full composer at 960 shown on demand');
+  } finally {
+    await s.app.close();
+  }
+
+  // ⑪ The consent card (a library that has not agreed) at 380 and 320, then the chooser at 344 with 연결 도구 whole.
+  const t = await tutorTour(testInfo.outputPath('consent'), { consent: false });
+  const cp = t.page;
+  try {
+    const card = cp.getByTestId('tutor-consent');
+    await expect(card).toBeVisible();
+    await t1bBoth(cp, 'consent-380', { subject: card });
+    await expectNoSeriousA11y(cp, 'tour: the consent card at 380');
+    await (await mainWindow(t.app)).evaluate((w) => w.setContentSize(1000, 900));
+    await expect.poll(() => cp.getByTestId('inspector-panel').boundingBox().then((b) => Math.round(b?.width ?? 0))).toBe(320);
+    await t1bBoth(cp, 'consent-320', { subject: card });
+    await (await mainWindow(t.app)).evaluate((w) => w.setContentSize(1024, 900));
+    await cp.getByTestId('tutor-consent-agree').click();
+    await expect(cp.getByTestId('tutor-chooser')).toBeVisible();
+    await expect(cp.getByTestId('agent-searching')).toHaveCount(0);
+    await cp.getByTestId('agent-dev-group').getByTestId('agent-row').click();
+    await blurFocus2(cp);
+    await t1bBoth(cp, 'chooser-w344', { subject: cp.getByTestId('tutor-chooser') });
+    await expectNoSeriousA11y(cp, 'tour: the agent chooser at 344');
+  } finally {
+    await t.app.close();
   }
 });

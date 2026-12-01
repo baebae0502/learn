@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bodyQueryWords, extractKey, findWordOf, ftsMatch, hasBodyWords, likePattern, likeSnippet } from '../src/index';
+import { bodyQueryWords, extractKey, findWordOf, ftsMatch, firstLikeAt, hasBodyWords, likePattern, likeSnippet } from '../src/index';
 
 describe('body search words', () => {
   it('splits a query into body words: NFC, one of each, the first eight, by code points; one letter is metadata only', () => {
@@ -32,7 +32,8 @@ describe('body search words', () => {
   });
 
   it('keys the extract job by file content and extractor version', () => {
-    expect(extractKey('f'.repeat(64))).toBe(`extract:${'f'.repeat(64)}:pdf-text-1`);
+    expect(extractKey('f'.repeat(64))).toBe(`extract:${'f'.repeat(64)}:pdf-text-2`);
+    expect(extractKey('f'.repeat(64), 'pdf-text-1')).toBe(`extract:${'f'.repeat(64)}:pdf-text-1`);
   });
 
   it('quotes an FTS phrase and escapes a LIKE pattern', () => {
@@ -47,5 +48,14 @@ describe('body search words', () => {
     expect(s.startsWith('…') && s.endsWith('…')).toBe(true);
     expect(s).toContain('Cy marker and cy again');
     expect(s.replace(/[…]/g, '').length).toBeLessThanOrEqual(20 + 2 + 28);
+  });
+});
+
+describe('firstLikeAt', () => {
+  it('is the earliest place of any word as LIKE reads it: ASCII letters folded, nothing else', () => {
+    expect(firstLikeAt('앞의 Cell 신호', ['신호', 'ce'])).toBe(3);
+    expect(firstLikeAt('Éa', ['éa'])).toBe(-1);
+    expect(firstLikeAt('abc', ['zz'])).toBe(-1);
+    expect(firstLikeAt('abc', [])).toBe(-1);
   });
 });

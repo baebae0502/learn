@@ -1,5 +1,5 @@
 import { LearnError, TUTOR_TIMEOUTS, type AgentId, type RealAgentId } from '@learn/domain';
-import { createAcpClient, type AcpClient, type InitializeInfo, type PromptOutcome, type SessionUpdate } from './acp/client';
+import { createAcpClient, type AcpClient, type InitializeInfo, type PromptBlock, type PromptOutcome, type SessionUpdate } from './acp/client';
 import { createPeer, type JsonRpcPeer } from './acp/jsonrpc';
 import { AGENT_CATALOG } from './agents/catalog';
 import type { AgentDetector } from './agents/detect';
@@ -11,7 +11,7 @@ import { timeLastAsync } from '../perf';
 import type { Supervisor } from './agents/supervisor';
 import { codeOf, tutorLog } from './log';
 import type { McpTransport } from './mcp/http';
-import { INSTRUCTIONS } from './prompts';
+import { INSTRUCTIONS, promptMaterialsOf } from './prompts';
 import type { AcpScope, ScopeRegistry } from './scope';
 import { copyKey, type SessionKey } from './session-key';
 
@@ -25,6 +25,8 @@ export interface AgentSession {
   /** The next prompt is this ACP session's first: the instruction head goes with it. */
   firstPrompt: boolean;
   resumedBy: 'resume' | 'load' | 'new' | null;
+  /** initialize's promptCapabilities.image: whether this agent takes a frame (spec 9.6). */
+  images: boolean;
 }
 
 export interface StartInput {
@@ -37,7 +39,7 @@ export interface StartInput {
 
 export interface TutorBackend {
   start(i: StartInput): Promise<AgentSession>;
-  prompt(s: AgentSession, blocks: Array<{ type: 'text'; text: string }>, on: (u: SessionUpdate) => void): Promise<PromptOutcome>;
+  prompt(s: AgentSession, blocks: PromptBlock[], on: (u: SessionUpdate) => void): Promise<PromptOutcome>;
   /** Never throws, and a second call of the same kind does nothing: the turn calls it from its timers. */
   interrupt(s: AgentSession, kill: 'always' | 'if-not-ended'): void;
   close(s: AgentSession): Promise<void>;
@@ -159,11 +161,12 @@ export function createAcpBackend(d: AcpBackendDeps): TutorBackend {
   };
 
   const begin = async (child: ChildPort, key: SessionKey, agent: AgentId): Promise<BackendConn> => {
-    const session: Session = { key: copyKey(key), agent, sessionId: null, scope: null, firstPrompt: true, resumedBy: null };
+    const session: Session = { key: copyKey(key), agent, sessionId: null, scope: null, firstPrompt: true, resumedBy: null, images: false };
     const client = connect(child, agent, () => closeScope(session), () => states.get(session)?.prompting === true);
     states.set(session, { client, opening: null, prompts: 0, prompting: false, interrupted: null });
     // The process was spawned just before this (supervisor): its start to initialize's answer, timed for tutor-perf (spec 15).
     const info = await timeLastAsync('tutorInitialize', () => client.initialize());
+    session.images = info.image;
     return { client, info, session };
   };
 
@@ -176,7 +179,7 @@ export function createAcpBackend(d: AcpBackendDeps): TutorBackend {
       const cwd = workDir(d.userData, conv.id);
       scope = d.scopes.open({ ...conv.scopeInit, bindMcpSession: entry?.mcpSessionBinding ?? true });
       // The lock and the instructions go with a resume too: whether they survive one is not known.
-      const setup = { cwd, mcpServers: [await d.transport.serverEntry(scope)], meta: sessionMeta(s.agent), systemPrompt: systemPromptParam(INSTRUCTIONS(scope.nonce)) };
+      const setup = { cwd, mcpServers: [await d.transport.serverEntry(scope)], meta: sessionMeta(s.agent), systemPrompt: systemPromptParam(INSTRUCTIONS(scope.nonce, promptMaterialsOf(scope))) };
       const stored = conv.agentSessionId !== null && conv.agentOfSession === s.agent ? conv.agentSessionId : null;
       const way = stored === null ? null : conn.info.resume && can.resume ? 'resume' : conn.info.loadSession && can.load ? 'load' : null;
       let sessionId: string | null = null;

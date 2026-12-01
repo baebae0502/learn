@@ -47,6 +47,13 @@
     gap: 0;
     padding: var(--space-4) var(--space-8);
   }
+  /* A long reason that wraps (a citation chip's 출처 없음, ui/Tooltip wrap): the column's width (--tip-max, set from the panel), balanced. */
+  .tooltip.is-wrap {
+    display: block;
+    max-width: var(--tip-max, 300px);
+    padding: var(--space-4) var(--space-8);
+    text-wrap: balance;
+  }
   .tooltip-note {
     color: var(--text-secondary);
   }

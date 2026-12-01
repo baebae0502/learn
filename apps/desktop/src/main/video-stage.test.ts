@@ -2,7 +2,9 @@ import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BrowserWindow } from 'electron';
 import { VIDEO_TIMING } from '@learn/domain';
-import { attachStageController, createStageController, stageControllerOf, stageOf, type StageController, type StagePort } from './video-stage';
+import {
+  STAGE_FULL_SCREEN, attachStageController, createStageController, rememberStageFullScreen, stageControllerOf, stageFullScreenAtLaunch, stageOf, traceDisplayMode, type StageController, type StagePort,
+} from './video-stage';
 
 /**
  * A window as the controller sees it. Nothing happens by itself: setFullScreen is only recorded, and the test moves the
@@ -14,6 +16,8 @@ function fakeWindow(opts: { full?: boolean } = {}) {
   const leave: Array<() => void> = [];
   /** What the controller did, in order: each setFullScreen, and the stage each changed() reported. */
   const log: string[] = [];
+  /** Each write of the "this full screen is the stage's" setting, oldest first. */
+  const remembered: boolean[] = [];
   let controller: StageController | null = null;
   const port: StagePort = {
     isFullScreen: () => full,
@@ -21,10 +25,12 @@ function fakeWindow(opts: { full?: boolean } = {}) {
     onEnter: (fn) => void enter.push(fn),
     onLeave: (fn) => void leave.push(fn),
     changed: () => void log.push(`stage ${controller?.stage()}`),
+    remember: (on) => void remembered.push(on),
   };
   return {
     port,
     log,
+    remembered,
     /** The setFullScreen calls, oldest first. */
     calls: () => log.filter((l) => l.startsWith('set ')).map((l) => l === 'set true'),
     bind: (c: StageController) => (controller = c),
@@ -323,6 +329,131 @@ describe('the stage controller: one full-screen change at a time, the last wish 
     c.toggleWindow();
     expect(w.calls()).toEqual([true]);
     expect(c.stage()).toBe(false);
+  });
+});
+
+describe('a full screen the stage brought is remembered for the next launch (the window keeps its display mode across a quit)', () => {
+  it('is remembered while the stage holds it, and forgotten once the window has left it', () => {
+    const { w, c } = make();
+    c.request('toggle');
+    expect(w.remembered).toEqual([]);
+    w.entered();
+    expect(w.remembered).toEqual([true]);
+    c.request('toggle');
+    expect(c.stage()).toBe(false);
+    expect(w.remembered).toEqual([true]); // a quit before the leave lands still finds the window the stage's
+    w.left();
+    expect(w.remembered).toEqual([true, false]);
+  });
+
+  it('a window that was full screen before the stage is the user\'s: nothing is remembered, not even when it leaves', () => {
+    const { w, c } = make({ full: true });
+    c.request('toggle');
+    expect(c.stage()).toBe(true);
+    c.request('toggle');
+    expect(c.stage()).toBe(false);
+    expect(w.isFullScreen()).toBe(true);
+    w.left();
+    expect(w.remembered).toEqual([]);
+  });
+
+  it('⌃⌘F on the stage hands the full screen to the user: forgotten as the window leaves; a traffic light\'s leave forgets it too', () => {
+    const { w, c } = make();
+    c.request('toggle');
+    w.entered();
+    c.toggleWindow();
+    w.left();
+    expect(w.remembered).toEqual([true, false]);
+    c.request('toggle');
+    w.entered();
+    w.left(); // the green button
+    expect(w.remembered).toEqual([true, false, true, false]);
+  });
+
+});
+
+/** The library settings as a map, with the writes in order. */
+function settingsOf(stored: Record<string, unknown>, fail: { get?: boolean; set?: boolean } = {}) {
+  const writes: Array<[string, unknown]> = [];
+  return {
+    writes,
+    get: (key: string) => {
+      if (fail.get) throw new Error('SQLITE_BUSY /home/x/library.sqlite');
+      return stored[key];
+    },
+    set: (key: string, value: unknown) => {
+      if (fail.set) throw new Error('SQLITE_READONLY /home/x/library.sqlite');
+      writes.push([key, value]);
+      stored[key] = value;
+    },
+  };
+}
+
+describe('the launch after one that quit on the stage (stageFullScreenAtLaunch)', () => {
+  it('makes the window without its display mode, then clears the setting once the window is made', () => {
+    const settings = settingsOf({ [STAGE_FULL_SCREEN]: true });
+    const launch = stageFullScreenAtLaunch(settings);
+    expect(launch.restoreDisplayMode).toBe(false);
+    expect(settings.writes).toEqual([]); // not before the window is made
+    launch.made();
+    expect(settings.writes).toEqual([[STAGE_FULL_SCREEN, false]]);
+  });
+
+  it('without the setting the window takes its display mode back (the user\'s own full screen too), and nothing is written', () => {
+    for (const stored of [{}, { [STAGE_FULL_SCREEN]: false }]) {
+      const settings = settingsOf(stored);
+      const launch = stageFullScreenAtLaunch(settings);
+      expect(launch.restoreDisplayMode).toBe(true);
+      launch.made();
+      expect(settings.writes).toEqual([]);
+    }
+    const none = stageFullScreenAtLaunch(undefined); // the library did not open
+    expect(none.restoreDisplayMode).toBe(true);
+    none.made();
+  });
+
+  it('a setting that cannot be read or written costs only the display mode: the code is logged, never the path', () => {
+    const warned: string[] = [];
+    const unread = stageFullScreenAtLaunch(settingsOf({}, { get: true }), (l) => void warned.push(l));
+    expect(unread.restoreDisplayMode).toBe(true);
+    const unwritten = stageFullScreenAtLaunch(settingsOf({ [STAGE_FULL_SCREEN]: true }, { set: true }), (l) => void warned.push(l));
+    expect(unwritten.restoreDisplayMode).toBe(false);
+    unwritten.made();
+    rememberStageFullScreen(settingsOf({}, { set: true }), true, (l) => void warned.push(l));
+    expect(warned).toHaveLength(3);
+    expect(warned.every((l) => l.startsWith('[stage] ') && l.endsWith(': INTERNAL') && !l.includes('/home'))).toBe(true);
+  });
+
+  it('the stage controller writes the setting the next launch reads', () => {
+    const settings = settingsOf({});
+    const w = new FakeBrowserWindow();
+    const c = attachStageController(bw(w), () => {}, { remember: (on) => rememberStageFullScreen(settings, on) });
+    c.request('toggle');
+    vi.advanceTimersByTime(0);
+    expect(stageOf(bw(w))).toBe(true);
+    expect(stageFullScreenAtLaunch(settings).restoreDisplayMode).toBe(false);
+    c.request('toggle');
+    vi.advanceTimersByTime(0);
+    expect(w.isFullScreen()).toBe(false);
+    expect(stageFullScreenAtLaunch(settings).restoreDisplayMode).toBe(true);
+    expect(settings.writes).toEqual([[STAGE_FULL_SCREEN, true], [STAGE_FULL_SCREEN, false]]);
+  });
+});
+
+describe('traceDisplayMode (E2E and evidence only)', () => {
+  it('logs the window as it is made and shown, and each full-screen change, in order', () => {
+    const w = new FakeBrowserWindow();
+    const lines: string[] = [];
+    traceDisplayMode(bw(w), false, (l) => void lines.push(l));
+    w.setFullScreen(true);
+    w.emit('show');
+    w.setFullScreen(false);
+    expect(lines.map((l) => l.replace(/\+\d+ms /, ''))).toEqual([
+      '[stage] made restoreDisplayMode=false fullScreen=false\n',
+      '[stage] enter-full-screen fullScreen=true\n',
+      '[stage] show fullScreen=true\n',
+      '[stage] leave-full-screen fullScreen=false\n',
+    ]);
   });
 });
 

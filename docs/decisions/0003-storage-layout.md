@@ -1,6 +1,6 @@
 # ADR-0003: 저장 구조
 
-- 상태: 채택 (2026-10-20), 스키마 v2 반영 (2026-10-21, M2), 점검·백업·복원·영구 삭제 반영 (2026-11-02, M6) · 관련: spec 08·09·12, ADR-0007
+- 상태: 채택 (2026-10-20), 스키마 v2 반영 (2026-10-21, M2), 점검·백업·복원·영구 삭제 반영 (2026-11-02, M6) · 관련: spec 08·09·12, ADR-0007 · 스키마 v6 반영 (2026-11, M8a) · 스키마 v8 반영 (2026-12, T1b)
 
 ## 결정
 - 라이브러리 = 한 폴더: `library.sqlite`, `assets/<sha256 앞 2자>/<sha256>`, `staging/`, `derived/`, `exports/`. 기본 위치 macOS `~/Library/Application Support/Learn/Library`, Linux `~/.config/Learn/Library`(앱 이름 `Learn`), `LEARN_LIBRARY_DIR`로 바꿀 수 있다.
@@ -64,6 +64,41 @@ SQLite는 CHECK를 고칠 수 없어 `items`와 `anchors`를 다시 만든다. `
 에이전트·도구 이름 열은 목록 CHECK가 아니라 형식 CHECK(`GLOB`)와 도메인 zod다. 에이전트가 늘 때마다 표를 다시 만들지 않기 위해서다. 상태처럼 안정된 집합은 CHECK다.
 
 백업은 대기 중인 첫 마이그레이션 앞에서 `library.sqlite.pre-v5.bak`. 1만 앵커를 다시 만드는 시간은 단위 시험이 1초 미만으로 지킨다.
+
+## 스키마 v6 (M8a, `packages/db/src/migrations/006-subtitles.ts`)
+새 표만 더하므로 `foreignKeysOff`가 필요 없다(실행기의 보통 길, 외래 키를 켠 채). 새 표 둘과 FTS 표 하나(비어 있다):
+- `subtitle_tracks(item_id, asset_id, role, language, position, created_at)`: 기본 키 `(item_id, asset_id)`, `role`은 `'subtitle'`만(CHECK), `language`는 `NULL`이거나 2–35자. `(item_id, asset_id, role)`이 `item_assets`의 기본 키를 `ON DELETE CASCADE`로 가리킨다 — 자막과 영상의 연결은 지금 있는 `item_assets(role = 'subtitle')`가 맡고, 이 표는 그 행의 언어와 순서만 든다. 연결 행을 지우면(트랙 제거, 자료 영구 삭제) 트랙 행이 따라 지워진다. 그래서 언어는 다시 알 길이 없어 되돌리기가 `RemovedTrack = { position, language }`로 실어 보낸다(spec-amendments 16절 P-7). 색인 `subtitle_tracks_asset`.
+- `cue_texts(id, sha256, cue_index, start_ms, end_ms, text)`: 열쇠는 자막 **파일 내용**(`UNIQUE (sha256, cue_index)`)이라 같은 자막을 붙인 영상이 몇이든 한 벌이다(`page_texts`와 같은 규칙, ADR-0008 J35). 색인 `cue_texts_time(sha256, start_ms)`가 시간 범위를 읽는다 — M8b의 `read_transcript`가 쓸 길이다. 쪽 열쇠의 `page_texts`에 섞지 않았다: 한 표에 두면 두 질의가 모두 종류를 가려야 한다(J3).
+- `cue_texts_fts`: `cue_texts`를 가리키는 외부 내용 FTS5(`tokenize = 'trigram remove_diacritics 2'`)와 `page_texts`와 같은 세 트리거(`cue_texts_ai`·`_ad`·`_au`).
+
+큐는 **붙이는 트랜잭션 안에서** 쓴다(자산 → `item_assets` → `subtitle_tracks` → `cue_texts`, 같은 sha의 큐가 있으면 `ON CONFLICT DO NOTHING`) — M7c의 `jobs` 길을 쓰지 않는다(J4, ADR-0008 9절). 영구 삭제는 sha에 자산이 하나도 남지 않을 때만 `cue_texts`를 지운다(다른 영상이 같은 자막 파일을 쓰면 남는다). 검증: `migrate.test.ts` "migration v6 (subtitles)" — v5 실데이터 라이브러리에서 모든 행과 rowid가 같고 `foreign_key_check`가 비며 `.pre-v6.bak`이 v5인 것, 트랙이 연결 행을 따라 지워지고 자막 역할의 연결만 트랙을 가지는 것, 006이 실패하면 v5가 남는 것. 1만 항목 라이브러리의 006은 1.15 ms였다(Task 4 보고값, 단위 시험의 한도는 1초).
+
+백업은 대기 중인 첫 마이그레이션 앞에서 `library.sqlite.pre-v6.bak`. 자막 사본은 `allAssets()`에 이미 들어가므로 백업이 그대로 복사하고, 매니페스트 개수에 `subtitleTracks`를 더했다(복원 뒤 일치 확인, AC15).
+
+## 스키마 v7 (M8b, `packages/db/src/migrations/007-audio-time.ts`, 이름 `audio-time`, `foreignKeysOff: true`)
+`items`와 `anchors`의 CHECK에 `'audio'`를 더해야 하는데 SQLite는 CHECK를 바꾸지 못하므로 두 표를 004 · 005와 같은 길로 다시 만든다 — 순서 규칙(새 표 → 열과 rowid를 그대로 옮기기 → 옛 표 지우기 → 이름 바꾸기)을 지킨다. 옛 표 이름을 먼저 바꾸면 SQLite 3.26+는 외래 키를 꺼도 자식 표의 `REFERENCES`를 옛 이름으로 다시 쓴다. 나머지는 열 더하기와 새 표라서 같은 마이그레이션에 넣어 대기 중인 마이그레이션이 하나면 `.pre-v7.bak`도 하나다.
+- `items.type`: `('pdf','video','epub','slides','web','image','audio')`. `anchors.kind`: `('pdf','video','epub','web','slides','image','audio')`, 005의 `CHECK (precision <> 'page' OR kind = 'pdf')`는 그대로. 색인 `items_deleted_at` · `anchors_revision`은 다시 만든다. rowid를 지킨다(정렬이 `i.rowid`로 동점을 가르고 `listByRevision`이 `ORDER BY rowid`).
+- `tool_reads`에 대본 읽기가 돌려준 것: `ms_from` · `ms_to`(둘은 함께, `ms_to > ms_from`, 쪽 범위와 함께 오지 않는다) · `cue_from` · `cue_to`(돌려준 큐 번호, 이어진다) · `track_sha256`(큐 범위와 함께, 64자). 대본 글은 담지 않는다. 시간 검증은 `returnedCues`가 이 열로 `cue_texts`를 범위로 읽는다(`UNIQUE (sha256, cue_index)`가 받친다).
+- `message_sources.at_ms`: `cited`이면 인용한 초 × 1000, `attached`이면 붙인 화면의 시각(쪽 `page_index`와 함께 오지 않는다). 부분 고유 색인 `message_sources_cited_time(message_id, at_ms) WHERE role = 'cited' AND at_ms IS NOT NULL` — 시간 인용은 쪽 인용처럼 답마다 한 번이다.
+- **새 표 `message_images(message_id, ordinal, mime, width, height, bytes, sha256, created_at)`**: 기본 키 `(message_id, ordinal)`(T1b의 여러 그림이 표를 다시 만들지 않게 — M8b는 늘 `ordinal` 0), `message_id`는 `messages`에 `CASCADE`, `mime = 'image/jpeg'`, 너비·높이 1–1280, `bytes`는 BLOB 1 B–1 MiB(`typeof(bytes) = 'blob'`), `sha256` 64자.
+
+**붙인 화면의 그림을 DB에 두는 이유(K33)**: `derived/`는 다시 만들 수 있는 것만 두는 곳이라 백업에 들지 않는다. 관리형 자산으로 두면 `item_assets`로 자료와 이어져, 역할을 가리지 않는 가용성 알림과 점검(M8a P-9)이 그림 파일이 없을 때 그 동영상을 문제로 보고하고 세션을 지울 때 따로 치워야 한다. DB 행은 메시지와 함께 `CASCADE`로 지워지고(답 전 실패의 `dropBeforeAnswer` · 세션 삭제의 다음 시작 영구 삭제 · 자료의 영구 삭제) `VACUUM INTO` 백업에 그대로 들어간다 — 백업과 영구 삭제를 코드 없이 지킨다. 그림은 파일이 아니므로 라이브러리 점검은 보지 않는다(`PRAGMA quick_check`가 DB를 본다). 비용: 그림만큼 커지는 DB(장당 많아야 1 MiB — 많이 붙이는 사용자는 `VACUUM INTO` 백업이 길어진다. 지운 그림의 자리는 SQLite가 다음 쓰기에 다시 쓴다). 백업 매니페스트 `counts`에 선택 필드 `messageImages`를 더했다(복원의 `countsMatch`는 있는 필드만 보므로 옛 백업과 맞는다).
+
+검증: `migrate.test.ts` "migration v7" — v6 실데이터(PDF · 동영상 · 이미지, 휴지통, 쪽 글, 자막과 큐, 대화 · 메시지 · 출처 · 도구 기록, 쪽 앵커, 필기)에서 모든 행과 rowid가 같고 `foreign_key_check`가 비며 트리거가 남고 `.pre-v7.bak`이 v6인 것, `items` · `anchors` CHECK(`audio` 들어감 · 쪽과 시간 범위 함께 거절 · `ms_to ≤ ms_from` 거절 · 1 MiB 넘는 그림 거절), `message_images`의 `CASCADE`, 실패하는 007이 v6을 남기는 것, 1만 항목 · 1만 앵커 · 1만 도구 기록이 2초 안(단위 상한)이다. 이전 마이그레이션의 시험은 `version <= 6`(`<= 4`, `<= 5`)으로 고정했다.
+
+## 스키마 v8 (T1b, `packages/db/src/migrations/008-tutor-materials.ts`, 이름 `tutor-materials`)
+열 더하기 · 새 표 · 색인 바꾸기만이라 `foreignKeysOff`가 필요 없다(M8a의 006과 같은 보통 길, 외래 키를 켠 채 — 표를 다시 만들지 않는다). 대기 중인 마이그레이션이 하나면 `.pre-v8.bak`도 하나다.
+- **새 표 `conversation_materials(conversation_id, key, item_id, title_snapshot, added_at, removed_at)`**: 세션의 자료(T1b 명세 5절). 기본 키 `(conversation_id, key)`, `key`는 `A`–`Z` 한 글자이고 세션 안에서 영구하다. `conversation_id`는 `conversations`에 `CASCADE`, `item_id`는 `items`에 `SET NULL`(자료를 영구 삭제하면 칩과 자료 줄이 `title_snapshot`으로 이름을 말한다), `CHECK (key <> 'A' OR removed_at IS NULL)`(집은 빼지 못한다). 부분 고유 색인 `(conversation_id, item_id) WHERE item_id IS NOT NULL`이 같은 자료를 두 번 더하지 못하게 한다. 008이 **대화마다 `A` 행 하나**를 채운다(`conversations.item_id`와 그 제목 사본).
+- **새 표 `extracted_chunks`**(문단, ADR-0008 8절)와 **`extracted_docs`**(추출기가 찾은 쪽 수 · 목차, `outline_json` ≤ 200,000자 · `page_count` 1–1,000,000): 비어 있고 첫 실행의 v2 다시 뽑기가 채운다. `extracted_chunks`는 `(sha256, page_index)`로 `page_texts`에 `CASCADE`다. 영구 삭제가 쪽 글을 지우는 같은 자리에서 `extracted_docs`도 지운다.
+- **`message_sources`의 새 열**: `material_key`(기본 `'A'`), `para_index`(0–399, 쪽 인용에만), `chunk_id`(`extracted_chunks`에 `SET NULL`), `passage`(`text` · `cues` · `region` · `frame` — 붙인 행에만, 008이 옛 붙인 행을 `frame`(`at_ms`가 있으면) 또는 `text`로 채운다), `question`(붙인 행에만, 1–200자). 부분 고유 색인 `message_sources_cited_page` · `_cited_time`을 **자료 키와 문단을 넣어 다시 만든다**(한 답에서 같은 쪽의 문단 둘, 다른 자료의 같은 쪽이 따로 선다). `passage`를 붙인 행에 반드시 두는 CHECK는 열을 더하는 순간 옛 행이 `NULL`이라 열과 함께 걸 수 없고, 채운 뒤에 걸려면 표를 다시 만들어야 하므로 저장소 zod가 지킨다.
+- **`tool_reads`의 새 열**: `material_key`(옛 쪽 · 대본 읽기는 `'A'`로 채운다), `chunker`(그 호출이 `¶` 표지를 실었으면 `pdf-para-1`), `query` · `places`(`search_materials`의 질의와 돌려준 찾은 곳 수 0–20 — 찾은 곳의 위치는 남기지 않는다).
+- `message_images(message_id, ordinal)`(M8b)는 그대로다 — `ordinal`이 붙인 것의 번호다. `messages.sent_json`과 읽기 위치 locator의 `durationMs`는 JSON이라 마이그레이션이 없다. 시간 자료의 길이는 이제 그 JSON이 말해 준다.
+- 백업은 `VACUUM INTO`라 새 표가 코드 없이 들어가고, 매니페스트 `counts`에 선택 필드 `conversationMaterials` · `paragraphs`가 더해졌다(복원의 `countsMatch`는 있는 필드만 본다 — 옛 백업과 맞는다). v7 백업을 복원하면 008이 돈다. 점검(M6)은 새 줄이 없다 — 문단은 쪽 글의 외래 키에, 세션 자료는 대화 · 자료의 외래 키에 묶여 고아 행이 생길 수 없다.
+
+검증: `migrate.test.ts` "migration v8 (tutor-materials)" — v7 실데이터 모양의 라이브러리에서 모든 행과 rowid가 같고 `foreign_key_check`가 비며 대화마다 `A` 행이 하나 생기고 `.pre-v8.bak`이 v7인 것, 새 CHECK · 고유 색인, 실패하는 008이 v7을 남기는 것. 시간은 `migrate.perf.test.ts`(`pnpm test`의 둘째 실행)가 대화 1만 · 출처 4만 · 도구 기록 4만을 2초 안(단위 상한)으로 지키고, 이 서버(`taskset -c 0-3`)에서 세 번 재어 491 · 492 · 524 ms다(007은 169 ms) — [`next-session.md`](../next-session.md) "T1b 결과". 이전 마이그레이션의 시험은 `version <= 7`로 고정했다.
+
+## 마이그레이션 번호 (M8b 계획의 사전 점검, 2026-11-27)
+병합 순서 M8a → M8b → T1b → M9대로 번호를 정해 두었다: M8a `006`(`subtitles`), M8b `007`(`audio-time`), T1b `008`(`tutor-materials`, T1b 명세 10.1), M9 `009`(`annotations`, M9 명세 14.1). 이름이 저마다 다르고 스냅숏도 `.pre-v7.bak` · `.pre-v8.bak` · `.pre-v9.bak`로 따로다. 한 마이그레이션의 시험은 `version <=` 그 번호로 고정해 다음 번호가 들어와도 그대로 돈다(M8b 계획 P-10 · T1b 계획 P-5).
 
 ## 근거
 원본 불변·재시작 복구·빈 프로필 복원(AC01·AC06·AC15)을 파일 시스템과 DB 양쪽에서 단순하게 보장하기 위해서다.

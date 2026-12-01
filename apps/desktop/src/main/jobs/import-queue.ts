@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import {
-  IDLE_IMPORT_STATE, LearnError, absolutePathSchema, pairSubtitles, toLearnError,
+  IDLE_IMPORT_STATE, LearnError, absolutePathSchema, isAudioPath, pairSubtitles, toLearnError,
   type AttachResult, type DuplicateCard, type DuplicateChoice, type ImportOutcome, type ImportQueueState, type ImportReport, type StorageMode,
 } from '@learn/domain';
 import { displayFileName, type ImportOptions } from '@learn/library';
@@ -359,9 +359,10 @@ export function createImportQueue(deps: ImportQueueDeps): ImportQueue {
       for (const p of paths) sub.failed.push({ name: displayFileName(p), reason: 'io' });
     }
   }
-  /** A video that did not come in leaves its subtitles with nothing to attach to. */
+  /** A video or audio file that did not come in leaves its subtitles with nothing to attach to. */
   function dropSubtitles(entry: Entry): void {
-    for (const p of entry.subtitles) entry.run.report.subtitles.failed.push({ name: displayFileName(p), reason: 'video-failed' });
+    const reason = isAudioPath(entry.path) ? 'audio-failed' : 'video-failed';
+    for (const p of entry.subtitles) entry.run.report.subtitles.failed.push({ name: displayFileName(p), reason });
     entry.subtitles = [];
   }
 

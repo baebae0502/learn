@@ -1,6 +1,7 @@
 import { fileStem, languageTail, subtitleFormatOf } from './subtitles';
 
 export const VIDEO_EXTENSIONS = ['mp4', 'm4v', 'mov', 'webm', 'mkv'] as const;
+export const AUDIO_EXTENSIONS = ['mp3', 'm4a', 'm4b', 'aac', 'wav', 'ogg', 'oga', 'opus', 'flac'] as const;
 
 export interface SubtitlePairing {
   /** Every path that is not a subtitle, in the batch's order. */
@@ -13,11 +14,14 @@ export interface SubtitlePairing {
 
 const lastSeparator = (p: string): number => Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\'));
 const folderOf = (p: string): string => p.slice(0, lastSeparator(p));
-const isVideo = (p: string): boolean => {
+const hasExtensionIn = (p: string, list: readonly string[]): boolean => {
   const name = p.slice(lastSeparator(p) + 1);
   const dot = name.lastIndexOf('.');
-  return dot > 0 && (VIDEO_EXTENSIONS as readonly string[]).includes(name.slice(dot + 1).toLowerCase());
+  return dot > 0 && list.includes(name.slice(dot + 1).toLowerCase());
 };
+/** A video or audio file by its extension: what a subtitle can pair with before any file is read. */
+export const isTimeMedia = (p: string): boolean => hasExtensionIn(p, VIDEO_EXTENSIONS) || hasExtensionIn(p, AUDIO_EXTENSIONS);
+export const isAudioPath = (p: string): boolean => hasExtensionIn(p, AUDIO_EXTENSIONS);
 const keyOf = (stem: string): string => stem.normalize('NFC').toLowerCase();
 
 /**
@@ -35,7 +39,7 @@ export function pairSubtitles(paths: readonly string[]): SubtitlePairing {
       continue;
     }
     rest.push(p);
-    if (!isVideo(p)) continue;
+    if (!isTimeMedia(p)) continue;
     if (!order.has(p)) order.set(p, i);
     const key = keyOf(fileStem(p));
     const same = videosByKey.get(key);

@@ -62,7 +62,7 @@ describe('managed import', () => {
     expect(await sha256File(stored)).toBe(asset.sha256);
     expect(fs.readFileSync(src)).toEqual(before);
     expect(fs.readdirSync(layout.stagingDir)).toEqual([]);
-    expect(jobs(db)).toEqual([{ kind: 'extract', dedupe_key: `extract:${asset.sha256}:pdf-text-1`, state: 'queued' }]);
+    expect(jobs(db)).toEqual([{ kind: 'extract', dedupe_key: `extract:${asset.sha256}:pdf-text-2`, state: 'queued' }]);
   });
 
   it('queues an extract job for a PDF (with its resumable payload) and none for a video or an image', async () => {
@@ -73,14 +73,14 @@ describe('managed import', () => {
     // Positive control: the PDF's job exists before the absence of the others means anything.
     const sha = (db.prepare('SELECT sha256 FROM assets').get() as { sha256: string }).sha256;
     expect(db.prepare('SELECT payload_json FROM jobs').pluck().all().map((j) => JSON.parse(j as string))).toEqual([
-      { sha256: sha, type: 'pdf', nextPage: 0, pages: null, chars: 0, truncated: false },
+      { sha256: sha, type: 'pdf', nextPage: 0, pages: null, numPages: null, chars: 0, truncated: false },
     ]);
     const video = await importer.importOne(writeMp4(dir, 'b.mp4', 'video'), { mode: 'managed' });
     const imgPath = path.join(dir, 'c.png');
     fs.copyFileSync(path.join(IMAGES, 'transparent.png'), imgPath);
     const image = await importer.importOne(imgPath, { mode: 'managed' });
     expect([video.status, image.status]).toEqual(['imported', 'imported']);
-    expect(jobs(db)).toEqual([{ kind: 'extract', dedupe_key: `extract:${sha}:pdf-text-1`, state: 'queued' }]);
+    expect(jobs(db)).toEqual([{ kind: 'extract', dedupe_key: `extract:${sha}:pdf-text-2`, state: 'queued' }]);
   });
 
   it.each([
@@ -126,8 +126,19 @@ describe('managed import', () => {
     fs.writeFileSync(src, ftyp('heic', 'mif1', 'heic'));
     expect(await importer.importOne(src, { mode: 'managed' })).toMatchObject({
       status: 'failed', code: 'UNSUPPORTED_TYPE',
-      message: '지원하지 않는 형식입니다. 지금은 PDF, 동영상(MP4\u00a0·\u00a0MOV\u00a0·\u00a0WebM), 이미지(PNG\u00a0·\u00a0JPEG\u00a0·\u00a0WebP\u00a0·\u00a0GIF\u00a0·\u00a0AVIF)를 가져올\u00a0수 있습니다.',
+      message: '지원하지 않는 형식입니다. 지금은 PDF, 동영상\u2060(MP4\u00a0·\u00a0MOV\u00a0·\u00a0WebM), 오디오\u2060(MP3\u00a0·\u00a0M4A\u00a0·\u00a0AAC\u00a0·\u00a0WAV\u00a0·\u00a0OGG\u00a0·\u00a0FLAC), 이미지\u2060(PNG\u00a0·\u00a0JPEG\u00a0·\u00a0WebP\u00a0·\u00a0GIF\u00a0·\u00a0AVIF)를 가져올\u00a0수 있습니다.',
     });
+  });
+
+  it('joins each kind name to its "(" with U+2060 so a line never breaks inside "오디오(MP3 …"', async () => {
+    const { importer } = setup();
+    const src = path.join(tempDir('src'), 'notes.txt');
+    fs.writeFileSync(src, 'plain text');
+    const out = await importer.importOne(src, { mode: 'managed' });
+    const message = out.status === 'failed' ? out.message : '';
+    for (const kind of ['동영상', '오디오', '이미지']) expect(message, kind).toContain(`${kind}\u2060(`);
+    expect(message.match(/\u2060\(/g)).toHaveLength(3);
+    expect(message).not.toMatch(/[가-힣]\(/);
   });
 
   it('keeps working after the original file is moved away (AC01)', async () => {
@@ -240,7 +251,7 @@ describe('failures', () => {
     expect(await importer.importOne(txt, { mode: 'managed' })).toMatchObject({
       status: 'failed',
       code: 'UNSUPPORTED_TYPE',
-      message: '지원하지 않는 형식입니다. 지금은 PDF, 동영상(MP4\u00a0·\u00a0MOV\u00a0·\u00a0WebM), 이미지(PNG\u00a0·\u00a0JPEG\u00a0·\u00a0WebP\u00a0·\u00a0GIF\u00a0·\u00a0AVIF)를 가져올\u00a0수 있습니다.',
+      message: '지원하지 않는 형식입니다. 지금은 PDF, 동영상\u2060(MP4\u00a0·\u00a0MOV\u00a0·\u00a0WebM), 오디오\u2060(MP3\u00a0·\u00a0M4A\u00a0·\u00a0AAC\u00a0·\u00a0WAV\u00a0·\u00a0OGG\u00a0·\u00a0FLAC), 이미지\u2060(PNG\u00a0·\u00a0JPEG\u00a0·\u00a0WebP\u00a0·\u00a0GIF\u00a0·\u00a0AVIF)를 가져올\u00a0수 있습니다.',
     });
     expect(await importer.importOne(path.join(dir, 'nope.pdf'), { mode: 'managed' })).toMatchObject({ status: 'failed', code: 'NOT_FOUND' });
     expect(await importer.importOne(dir, { mode: 'managed' })).toMatchObject({ status: 'failed', code: 'UNSUPPORTED_TYPE', message: '일반 파일만 가져올\u00a0수 있습니다.' });

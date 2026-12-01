@@ -92,3 +92,13 @@ export function restoreVideoSeconds(saved: ReadingLocator | null | undefined, du
   if (Number.isFinite(durationSec) && durationSec > 0 && saved.timeMs / 1000 / durationSec >= 0.95) return 0;
   return saved.timeMs / 1000;
 }
+
+/**
+ * A recording's saved place: where the reader is, how long the recording is (once the player knows) and the subtitle choice. The length
+ * is what lets the tutor tell the numbers of a material that is in its session but not on screen.
+ */
+export function videoLocator(currentSec: number, durationSec: number, captions: { assetId: string; on: boolean } | undefined): Extract<ReadingLocator, { kind: 'video' }> {
+  const durationMs = Math.round(durationSec * 1000);
+  const known = Number.isFinite(durationSec) && durationMs >= 1 && durationMs <= 86_400_000;
+  return { kind: 'video', timeMs: Math.round(currentSec * 1000), ...(known ? { durationMs } : {}), ...(captions ? { captions } : {}) };
+}

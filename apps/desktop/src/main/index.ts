@@ -23,7 +23,7 @@ import { broadcast, onBroadcast, sendEvent } from './events';
 import { runFirstIdle, type FirstIdleReport } from './first-idle';
 import { registerAllIpc } from './ipc/all';
 import { revealBackupFolder, revealRestoredFolder } from './ipc/backup';
-import { IMPORT_FILTERS } from './ipc/library';
+import { IMPORT_FILTERS, SUBTITLE_FILTERS } from './ipc/library';
 import { attachAndAnnounce } from './ipc/subtitles';
 import { endPositionNotices } from './ipc/reader';
 import { removeFilesAfter } from './ipc/trash';
@@ -61,7 +61,7 @@ import { createGoogleWebEngine } from './translation/google-web';
 import { createTranslationNetIntercept } from './translation/net-intercept';
 import { createTranslationService } from './translation/service';
 import { applyChromeTheme, shouldUseVibrancy, type ChromeOptions } from './window-options';
-import { attachStageController, stageControllerOf } from './video-stage';
+import { attachStageController, rememberStageFullScreen, stageControllerOf, stageFullScreenAtLaunch, traceDisplayMode } from './video-stage';
 import { isSheetOpen, resyncAllWindowStates, resyncWindowState, sheetClosed, sheetShown } from './window-state';
 import { windowUrl } from './window-url';
 import { createTutorCall } from './tutor/call';
@@ -73,6 +73,7 @@ import { tutorEnvPolicy } from './tutor/env-policy';
 import type { FakeScript } from './tutor/fake-agent/fake-agent';
 import { createMcpTransport, type McpTransport } from './tutor/mcp/http';
 import { createMcpServer } from './tutor/mcp/server';
+import { newNonce } from './tutor/boundary';
 import { createScopeRegistry } from './tutor/scope';
 import { errorCode, tutorLog } from './tutor/log';
 import { createTutorQuitGate } from './tutor/quit';
@@ -157,13 +158,18 @@ let autoCheck: AutoOutcome | 'pending' = 'pending';
 let firstIdle: FirstIdleReport | null = null;
 
 function openMainWindow(): BrowserWindow {
+  // A launch after one that quit on the stage makes its window without that full screen (video-stage.ts stageFullScreenAtLaunch).
+  const stageAtLaunch = stageFullScreenAtLaunch(ctx?.settings);
   const win = createMainWindow({
     preload: path.join(here, '../preload/main.cjs'),
     url: windowUrl(rendererBase, 'main', urlOptions),
     chrome: chrome(),
+    restoreDisplayMode: stageAtLaunch.restoreDisplayMode,
   });
+  stageAtLaunch.made();
+  if (isE2E(app.isPackaged, process.env)) traceDisplayMode(win, stageAtLaunch.restoreDisplayMode, (line) => void process.stderr.write(line));
   // Every full-screen change of ours goes through the window's stage controller, one at a time (spec 6.6, 9.1).
-  attachStageController(win, () => resyncWindowState(win));
+  attachStageController(win, () => resyncWindowState(win), { remember: (on) => rememberStageFullScreen(ctx?.settings, on) });
   // The macOS 전체 화면 item says what it will do (전체 화면 시작 / 종료).
   win.on('enter-full-screen', refreshFullScreenItem);
   win.on('leave-full-screen', refreshFullScreenItem);
@@ -213,6 +219,7 @@ const activation = createActivateGate({
   // R-22: only the main window counts. With just the settings window left (macOS keeps the app running), a dock click
   // still opens a main window.
   windowCount: () => (mainWindow && !mainWindow.isDestroyed() ? 1 : 0),
+  warn: (line) => console.warn(line),
 });
 
 /** The command context before the main window's renderer reports, and after it closed or crashed: nothing runs. */
@@ -317,7 +324,7 @@ function setUiContext(next: CommandContextState): void {
   const reshape = submenuShapeKey(uiContext) !== submenuShapeKey(next);
   uiContext = next;
   if (!appMenu) return;
-  applyMenuEnabled(appMenu, new Set(availableMenuCommands(next)));
+  applyMenuEnabled(appMenu, new Set(availableMenuCommands(next)), COMMANDS, SUBMENUS, next);
   if (relabel) applyMenuLabels(appMenu, process.platform, menuLabelState(next));
   if (reshape) menuRebuild.request();
 }
@@ -557,17 +564,21 @@ if (!app.requestSingleInstanceLock()) {
         const win = liveMainWindow();
         if (win) sendEvent(win.webContents, 'tutor:turn', e);
       };
-      const scopes = createScopeRegistry();
+      let e2eNonce: string | null = null;
+      const scopes = createScopeRegistry(policy.e2e ? { nonce: () => e2eNonce ?? newNonce() } : {});
       const call = createTutorCall({
-        deps: { text: openCtx.text, prioritize: (sha256) => text?.prioritize(sha256), delay: (ms) => new Promise((resolve) => setTimeout(resolve, ms)), now: () => Date.now() },
+        deps: { text: openCtx.text, search: openCtx.text, cues: openCtx.subtitles, prioritize: (sha256) => text?.prioritize(sha256), delay: (ms) => new Promise((resolve) => setTimeout(resolve, ms)), now: () => Date.now() },
         conversations: () => openCtx.conversations,
         emitTurn,
         now: nowIso,
       });
       const mcpServer = createMcpServer({
         version: app.getVersion(),
-        // A page read with its record, timed for tutor-perf (spec 15: read_pdf_pages in main).
-        call: (scope, name, args) => (name === 'read_pdf_pages' ? timeLastAsync('tutorReadPages', () => call(scope, name, args)) : call(scope, name, args)),
+        // A page or transcript read, or a search, with its record, timed for tutor-perf (spec 15: the reads in main).
+        call: (scope, name, args) => {
+          const step = name === 'read_pdf_pages' ? 'tutorReadPages' : name === 'read_transcript' ? 'tutorReadTranscript' : name === 'search_materials' ? 'tutorSearch' : null;
+          return step === null ? call(scope, name, args) : timeLastAsync(step, () => call(scope, name, args));
+        },
       });
       const transport = createMcpTransport({ server: mcpServer, scopes });
       tutorTransport = transport;
@@ -605,7 +616,11 @@ if (!app.requestSingleInstanceLock()) {
           setNetwork(mode) {
             network = mode;
           },
+          setNonce(nonce) {
+            e2eNonce = nonce;
+          },
           sessions: () => openCtx.conversations,
+          images: () => openCtx.conversations,
           seed(input) {
             const out = seedSessions({ db: openCtx.db, repo: openCtx.repo, conversations: openCtx.conversations }, input);
             broadcast('sessions:changed', { reason: 'created', itemIds: [input.itemId], conversationIds: out.conversationIds });
@@ -638,8 +653,9 @@ if (!app.requestSingleInstanceLock()) {
       announce: announceAvailability,
       relinked: (itemIds) => broadcast('libraryChanged', { reason: 'relink', itemIds }),
       homeDir: app.getPath('home'),
-      pickFile: async (owner, words) => {
-        const res = await asSheet(owner, () => dialog.showOpenDialog(owner, { ...words, properties: ['openFile'], filters: IMPORT_FILTERS }));
+      pickFile: async (owner, words, accept) => {
+        const filters = accept === 'subtitles' ? SUBTITLE_FILTERS : IMPORT_FILTERS;
+        const res = await asSheet(owner, () => dialog.showOpenDialog(owner, { ...words, properties: ['openFile'], filters }));
         return res.canceled ? null : (res.filePaths[0] ?? null);
       },
       reveal: (file) => shell.showItemInFolder(file),

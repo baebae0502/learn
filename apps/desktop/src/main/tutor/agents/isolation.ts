@@ -88,7 +88,7 @@ export function launchSpec(d: Detected | 'fake', o: { execPath: string; fakeEntr
   return { command: o.execPath, args: [fs.realpathSync(d.adapterEntry)], env: o.env, cwd: o.cwd };
 }
 
-const LEARN_TOOLS: readonly string[] = ['mcp__learn__get_context', 'mcp__learn__get_outline', 'mcp__learn__read_pdf_pages'];
+const LEARN_TOOLS: readonly string[] = ['mcp__learn__get_context', 'mcp__learn__get_outline', 'mcp__learn__read_pdf_pages', 'mcp__learn__read_transcript', 'mcp__learn__search_materials'];
 
 /** Sent with session/new, session/resume, session/load and the login check's session/new. */
 export function sessionMeta(agent: AgentId): Record<string, unknown> {

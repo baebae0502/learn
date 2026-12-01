@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   APP_ORIGIN, ANCHOR_SCHEMA_VERSION, ERROR_CODES, type ErrorCode, ERROR_COPY, IDLE_IMPORT_STATE, LIBRARY_COLUMN_IDS, LearnError, assetUrl, commandContextInput, createCollectionInput, createTagInput, fail, failureFrom, getItemsInput, importPathsInput,
-  VIDEO_FORMATS, absolutePathSchema, nameSchema, newId, nowIso, ok, pickAndImportInput, renameCollectionInput, renameTagInput, sheetResultInput, sourceAnchor, titleSchema, toLearnError, updateMetadataInput,
+  VIDEO_FORMATS, absolutePathSchema, nameSchema, newId, nowIso, ok, pickAndImportInput, renameCollectionInput, renameTagInput, sheetResultInput, pdfRegionAnchor, sourceAnchor, titleSchema, toLearnError, updateMetadataInput,
 } from '../src/index';
 
 describe('ids', () => {
@@ -75,6 +75,14 @@ describe('anchors (spec 08 examples)', () => {
     });
     expect(r.success).toBe(true);
   });
+  it('accepts a region anchor of one quad and no text, and the source union takes it', () => {
+    const region = { kind: 'pdf', revisionId, precision: 'region', pageIndex: 3, quads: [[0, 0, 1, 0, 0, 1, 1, 1]], coordinateSpace: 'pdf-user-space' };
+    expect(pdfRegionAnchor.safeParse(region).success).toBe(true);
+    expect(sourceAnchor.safeParse(region).success).toBe(true);
+    expect(pdfRegionAnchor.safeParse({ ...region, precision: 'span', text: { quote: { exact: 'x', prefix: '', suffix: '' } } }).success).toBe(false);
+    expect(pdfRegionAnchor.safeParse({ ...region, quads: [region.quads[0], region.quads[0]] }).success).toBe(false);
+    expect(pdfRegionAnchor.safeParse({ ...region, text: { quote: { exact: 'x', prefix: '', suffix: '' } } }).success).toBe(false);
+  });
   it('accepts a video anchor with normalized rect', () => {
     const r = sourceAnchor.safeParse({
       kind: 'video', revisionId, startMs: 758000, endMs: 768000,
@@ -85,6 +93,16 @@ describe('anchors (spec 08 examples)', () => {
   it('rejects inverted time ranges and out-of-frame rects', () => {
     expect(sourceAnchor.safeParse({ kind: 'video', revisionId, startMs: 10, endMs: 5 }).success).toBe(false);
     expect(sourceAnchor.safeParse({ kind: 'video', revisionId, startMs: 0, endMs: 5, rect: [0.8, 0, 0.4, 0.1] }).success).toBe(false);
+  });
+  it('accepts an audio anchor: a span of a recording, with no frame or region, and refuses an inverted one', () => {
+    const audio = { kind: 'audio', revisionId, startMs: 1000, endMs: 4000 };
+    const r = sourceAnchor.safeParse(audio);
+    expect(r.success).toBe(true);
+    expect(r.data).toEqual(audio);
+    expect(sourceAnchor.safeParse({ ...audio, startMs: 5, endMs: 5 }).success).toBe(true);
+    expect(sourceAnchor.safeParse({ ...audio, frame: { atMs: 1000, width: 10, height: 10 } }).success).toBe(false);
+    expect(sourceAnchor.safeParse({ ...audio, rect: [0, 0, 1, 1] }).success).toBe(false);
+    expect(sourceAnchor.safeParse({ ...audio, startMs: 10, endMs: 5 }).success).toBe(false);
   });
   it('accepts an image anchor: a region inside the unrotated image, decimal drift within 1e-9', () => {
     for (const rect of [[0, 0, 1, 1], [0.25, 0.5, 0.75, 0.5], [0.1 + 0.2, 0, 0.7, 1]]) {

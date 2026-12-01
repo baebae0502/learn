@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { afterBusy, composerKey } from './composerKeys';
+import { afterBusy, composerKey, frameOffReason } from './composerKeys';
 
 const k = (key: string, o: Partial<{ shiftKey: boolean; isComposing: boolean; keyCode: number }> = {}) => ({ key, shiftKey: false, isComposing: false, keyCode: 0, ...o });
 const ready = { hasText: true, streaming: false, canSend: true };
@@ -33,5 +33,18 @@ describe('a question that waits for another session\'s answer', () => {
     expect(afterBusy('stopped')).toBe('send-now');
     expect(afterBusy('failed')).toBe('send-now');
     expect(afterBusy(null)).toBe('send-now');
+  });
+});
+
+describe('why 지금 화면 붙이기 is off', () => {
+  const idle = { opening: false, streaming: false, onTheWay: false, held: false };
+  it('is nothing while the composer is idle, and says the video opens before anything else', () => {
+    expect(frameOffReason(idle)).toBeNull();
+    expect(frameOffReason({ ...idle, opening: true, streaming: true })).toBe('opening');
+  });
+  it('is the answer coming for an answer, a question on its way and a question waiting for another session\'s answer', () => {
+    expect(frameOffReason({ ...idle, streaming: true })).toBe('receiving');
+    expect(frameOffReason({ ...idle, onTheWay: true })).toBe('receiving');
+    expect(frameOffReason({ ...idle, held: true })).toBe('receiving');
   });
 });

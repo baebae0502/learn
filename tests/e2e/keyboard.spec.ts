@@ -6,12 +6,13 @@ import { expect, test, type ElectronApplication, type Page } from '@playwright/t
 import { expectNoSeriousA11y } from './a11y';
 import { beginDrag, cancelDrag, hover } from './dnd-helpers';
 import {
-  FIXTURES, addToCollection, closeSheet, createCollection, distinctPdfs, drag, dropSource, enabledMenuCommands, expectWindow, holdCopies, holdOpenDialog, holdSaveDialog, importFiles, importPause, importPaths, importResume, importWaiting, launch, libraryTab, mainWindow, readerTab, runMenuAccelerator,
+  FIXTURES, addToCollection, closeSheet, displayRoom, createCollection, distinctPdfs, drag, dropSource, enabledMenuCommands, expectWindow, holdCopies, holdOpenDialog, holdSaveDialog, importFiles, importPause, importPaths, importResume, importWaiting, launch, libraryTab, mainWindow, readerTab, runMenuAccelerator,
   makeTags, menuItemEnabled, openItem, organizeSnapshot, releaseCopies, releaseOpenDialog, releaseSaveDialog, rowAt, rowByTitle, runMenuCommand, selectRows, sheetReleased, showItemPanel,
   specialRow, stubContextMenu, stubFolderPicker, stubFolderPicks, stubOpenDialog, tagChip, trashItems, translationFake, treeRow, waitImportIdle,
-  selectInPage, textExtraction, textIdle, imageState, quiet,
+  selectInPage, textExtraction, textIdle, imageState, quiet, videoReady, menuSnapshot, videoState,
 } from './helpers';
-import { consentAndChoose } from './tutor-helpers';
+import { attachPassage, consentAndChoose } from './tutor-helpers';
+import { atMaterials, chipOf, clearComposer, composer, options, optionOf, picker, shot, typeInComposer } from './tutor-scene';
 
 const PDF = path.join(FIXTURES, 'sample.pdf');
 const MP4 = path.join(FIXTURES, 'sample-h264-aac.mp4');
@@ -968,6 +969,184 @@ test('the video reader: axe (Learn draws the subtitles itself, so video-caption 
   }
 });
 
+test('the audio reader: axe and F6 lands on the stage', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+  try {
+    const [item] = await importPaths(page, [path.join(FIXTURES, 'lecture-60s.mp3')]);
+    await openItem(page, item!.title);
+    await videoReady(page);
+    await expect(page.getByTestId('audio-stage')).toBeVisible();
+    await expectNoSeriousA11y(page, 'audio reader');
+    await page.keyboard.press('F6'); // sidebar
+    await page.keyboard.press('F6'); // content: the stage
+    expect(await focusedTestId(page)).toBe('audio-stage');
+  } finally {
+    await app.close();
+  }
+});
+
+const LECTURE_MP4 = path.join(FIXTURES, 'lecture-60s.mp4');
+const LECTURE_KO = path.join(FIXTURES, 'lecture-60s.ko.srt');
+const LECTURE_EN = path.join(FIXTURES, 'lecture-60s.en.vtt');
+
+test('the video reader by keyboard: F6 to the stage, Tab through the controls in order, on to the transcript, ↓ and ↩ on a sentence go to its time; axe at each state', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+  try {
+    const [item] = await importPaths(page, [LECTURE_MP4]);
+    await openItem(page, 'lecture-60s');
+    await videoReady(page);
+    const state = async () => (await page.evaluate(() => window.__learnVideo!.state()))!;
+    // No subtitles: the transcript's empty state and the menu with only 자막 파일 추가….
+    await expect(page.getByTestId('transcript-empty')).toBeVisible();
+    await expectNoSeriousA11y(page, 'video reader, no subtitles');
+    await page.getByTestId('subtitles-menu').click();
+    await expect(page.getByRole('menu')).toBeVisible();
+    await expectNoSeriousA11y(page, 'video reader, the 자막 menu with no track');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toHaveCount(0);
+
+    const attached = await page.evaluate((input) => window.learn.subtitles.attach(input), { itemId: item!.id, paths: [LECTURE_KO, LECTURE_EN] });
+    expect(attached.ok).toBe(true);
+    await expect(page.getByTestId('subtitles-menu')).toHaveText('한국어');
+    const tracks = await page.evaluate((id) => window.learn.subtitles.list({ itemId: id }).then((r) => (r.ok ? r.data.tracks : [])), item!.id);
+    const cues = await page.evaluate((input) => window.learn.subtitles.cues(input).then((r) => (r.ok ? r.data.cues : [])), { itemId: item!.id, assetId: tracks[0]!.assetId });
+    await expectNoSeriousA11y(page, 'video reader, subtitles and the transcript');
+
+    // F6: sidebar, then the stage. Tab: the scrubber, the controls in their order (the speed button is the fifth stop), and on past
+    // them into the transcript's search field, its switch and the list.
+    // The panes in turn, from the window's start: the right panel (since M8b), the sidebar (its segment first), the stage, the panel again.
+    const panes: Array<string | null> = [];
+    for (let i = 0; i < 4; i++) {
+      await page.keyboard.press('F6');
+      panes.push(await focusedTestId(page));
+    }
+    expect(panes).toEqual(['inspector-mode-info', 'reader-nav-transcript', 'video-stage', 'inspector-mode-info']);
+    await page.keyboard.press('F6');
+    await page.keyboard.press('F6');
+    expect(await focusedTestId(page)).toBe('video-stage');
+    const order: string[] = [];
+    for (let i = 0; i < 30; i++) {
+      await page.keyboard.press('Tab');
+      const id = await focusedTestId(page);
+      if (id === null || order.at(-1) === id) continue;
+      order.push(id);
+      if (id === 'cue-row') break;
+    }
+    expect(order.slice(0, 5)).toEqual(['video-scrubber', 'video-back10', 'video-play', 'video-forward10', 'video-speed']);
+    expect(order.indexOf('transcript-search'), 'the search field comes after the controls').toBeGreaterThan(4);
+    expect(order.at(-1)).toBe('cue-row');
+    expect(await inPane(page), 'the transcript is the sidebar\'s: Tab left the content pane for it').toBe('sidebar');
+    await expectNoSeriousA11y(page, 'video reader, the keyboard in the transcript list');
+
+    // ↓ moves the cursor one sentence down, ↩ goes there (paused stays paused).
+    const first = Number(await page.evaluate(() => document.activeElement?.getAttribute('data-index')));
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-index'))).toBe(String(first + 1));
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => Math.abs((await state()).timeMs - cues[first + 1]!.startMs)).toBeLessThanOrEqual(80);
+    expect((await state()).paused).toBe(true);
+    await expect(page.locator(`[data-testid="cue-row"][data-index="${first + 1}"]`)).toBeFocused();
+  } finally {
+    await app.close();
+  }
+});
+
+test('the transcript\'s marks by keyboard and pointer: ⇧↓ and ⇧↑ grow and shrink the run from the cursor row, ⇧-click goes from the cursor row to the pressed one, esc clears it, a plain press moves and clears it; ⇧⌘A is named for it while it stands; axe with rows marked', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+  try {
+    const [item] = await importPaths(page, [LECTURE_MP4]);
+    await openItem(page, 'lecture-60s');
+    await videoReady(page);
+    expect((await page.evaluate((input) => window.learn.subtitles.attach(input), { itemId: item!.id, paths: [LECTURE_KO] })).ok).toBe(true);
+    const row = (n: number) => page.locator(`[data-testid="cue-row"][data-index="${n}"]`);
+    const marked = () => page.evaluate(() => [...document.querySelectorAll('[data-testid="cue-row"][aria-selected="true"]')].map((e) => Number(e.getAttribute('data-index'))));
+    const name = async () => {
+      const flat = (nodes: Awaited<ReturnType<typeof menuSnapshot>>): Awaited<ReturnType<typeof menuSnapshot>> => nodes.flatMap((n) => [n, ...flat(n.submenu ?? [])]);
+      return (flat(await menuSnapshot(app)).find((n) => n.id === 'tutor.attach')?.label ?? '').replace(/\u00a0/g, ' ');
+    };
+    await expect(row(0)).toBeVisible();
+    await expect(page.getByTestId('transcript')).toHaveAttribute('aria-multiselectable', 'true');
+    // Nothing is marked before a key is pressed: the negative first, then every case below is a positive control of it.
+    expect(await marked()).toEqual([]);
+    await row(2).focus();
+    await expect.poll(name).toBe('문장 붙이기');
+    for (let i = 0; i < 3; i += 1) await page.keyboard.press('Shift+ArrowDown');
+    await expect.poll(marked).toEqual([2, 3, 4, 5]);
+    await page.keyboard.press('Shift+ArrowUp');
+    await expect.poll(marked).toEqual([2, 3, 4]);
+    await expect(row(2)).toBeFocused(); // the cursor row stays where the run is anchored
+    await expectNoSeriousA11y(page, 'the transcript with a run marked');
+    await page.keyboard.press('Escape');
+    await expect.poll(marked).toEqual([]);
+    // ⇧↑ from the cursor row marks the row above it as well.
+    await page.keyboard.press('Shift+ArrowUp');
+    await expect.poll(marked).toEqual([1, 2]);
+    // A plain arrow moves the cursor and clears the run (a run the cursor left would be a stale one).
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(marked).toEqual([]);
+    await expect(row(3)).toBeFocused();
+    // ⇧-click: from the cursor row (3) to the row pressed, in the video not moving.
+    const at = (await videoState(page))!.timeMs;
+    await row(6).click({ modifiers: ['Shift'] });
+    await expect.poll(marked).toEqual([3, 4, 5, 6]);
+    expect((await videoState(page))!.timeMs).toBe(at);
+    // The run marked, ⇧⌘A (the focus leaves the list: the mark alone makes the target) is named for the sentences.
+    await page.getByTestId('transcript-search').locator('input').focus();
+    await expect.poll(name).toBe('문장 붙이기');
+    // A plain click ends the run (and moves the video there: the positive control of the ⇧-click above).
+    await row(1).click();
+    await expect.poll(marked).toEqual([]);
+    await row(2).focus();
+    await page.getByTestId('transcript-search').locator('input').focus();
+    await expect.poll(name).toBe('지금 화면 붙이기');
+  } finally {
+    await app.close();
+  }
+});
+
+test('the video reader\'s other states pass axe: the stage mode, the 1024 window, the unplayable notice and the video-tab drop overlay', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+  try {
+    const [item] = await importPaths(page, [LECTURE_MP4, path.join(FIXTURES, 'sample-mpeg4part2.mp4')]);
+    const attached = await page.evaluate((input) => window.learn.subtitles.attach(input), { itemId: item!.id, paths: [LECTURE_KO] });
+    expect(attached.ok).toBe(true);
+    await openItem(page, 'lecture-60s');
+    await videoReady(page);
+
+    // The overlay of a subtitle dragged over the tab (the file is real, so the drop gate reads its type as it does for Finder).
+    await dropSource(page, [LECTURE_EN]);
+    await drag(page, 'dragenter', 'source');
+    await expect(page.getByTestId('subtitle-drop-overlay')).toBeVisible();
+    await expectNoSeriousA11y(page, 'video tab, the subtitle drop overlay');
+    await drag(page, 'dragleave', 'source');
+    await expect(page.getByTestId('subtitle-drop-overlay')).toHaveCount(0);
+
+    // The stage mode: the controls on the dark bar and a sentence on the picture.
+    await page.getByTestId('video-fullscreen').click();
+    await expect.poll(() => app.evaluate(() => (globalThis as unknown as { __learnTest: { stageState(): { stage: boolean; fullScreen: boolean; pending: boolean } } }).__learnTest.stageState())).toMatchObject({ stage: true, fullScreen: true, pending: false });
+    await expectNoSeriousA11y(page, 'video reader, the stage mode');
+    await page.getByTestId('video-stage').focus();
+    await page.keyboard.press('Escape');
+    await expect.poll(() => app.evaluate(() => (globalThis as unknown as { __learnTest: { stageState(): { stage: boolean; pending: boolean } } }).__learnTest.stageState())).toMatchObject({ stage: false, pending: false });
+
+    // The 1024 window: the reader and the transcript at their narrowest.
+    const win = await mainWindow(app);
+    const room = await displayRoom(app); // a 1024 wide display leaves a pixel less than 1024
+    const width = Math.min(1024, room.width);
+    await win.evaluate((w, [cw, ch]) => w.setContentSize(cw!, ch!), [width, Math.min(768, room.height)] as const);
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBeGreaterThanOrEqual(width - 2); // Xvfb at 1024 takes a pixel for a frame
+    await expectNoSeriousA11y(page, 'video reader, a 1024 window');
+
+    // The notice for a video the player cannot decode.
+    await libraryTab(page).click();
+    await openItem(page, 'sample-mpeg4part2');
+    await expect(page.getByTestId('video-error')).toBeVisible();
+    await expectNoSeriousA11y(page, 'video reader, the unplayable notice');
+  } finally {
+    await app.close();
+  }
+});
+
 test('fatal screen: Tab reaches 설정 열기, Enter opens the settings window; axe passes', async ({}, testInfo) => {
   const lib = testInfo.outputPath('broken');
   fs.mkdirSync(lib, { recursive: true });
@@ -1501,7 +1680,7 @@ test('T1a keyboard only: ⌃⌘2 → the composer → a question ↩ → ⇧Tab 
     await page.keyboard.press('Enter');
     const answer = page.getByTestId('tutor-answer');
     await expect(answer).toHaveAttribute('data-status', 'complete');
-    await expect(answer.getByTestId('cite-chip')).toHaveText(['1쪽', '2쪽']);
+    await expect(answer.getByTestId('cite-chip')).toHaveText(['1쪽 ¶1', '2쪽']);
     await expect(composer).toBeFocused();
     await expectNoSeriousA11y(page, 't1a-journey: the answer with its cite chips');
 
@@ -1552,6 +1731,323 @@ test('T1a keyboard only: ⌃⌘2 → the composer → a question ↩ → ⇧Tab 
     await expect(row).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByTestId('tutor-answer')).toHaveCount(1);
     await expectNoSeriousA11y(page, 't1a-journey: the name left as it was');
+  } finally {
+    await app.close();
+  }
+});
+
+// M8b Task 15 (spec 9.8, T1a 8.11 plus): the composer's Tab order beside a video — the chip's body → its × → the text area → 지금 화면 붙이기 → the agent
+// button → 보내기. The chip is made by the button's own press, and every stop is reached with Tab and left with Shift+Tab.
+test('the video tutor composer\'s Tab order: the frame chip\'s body → × → the text area → 지금 화면 붙이기 → 에이전트 → 보내기, and back with Shift+Tab', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+  try {
+    await importPaths(page, [LECTURE_MP4]);
+    await openItem(page, 'lecture-60s');
+    await videoReady(page);
+    await consentAndChoose(page, 'fake');
+    await runMenuAccelerator(app, 'view.inspectorTutor');
+    await expect(page.getByTestId('tutor-empty')).toBeVisible();
+    // No chip yet: the text area first (positive control for the stop the chip adds before it).
+    await page.getByTestId('tutor-input').focus();
+    await page.keyboard.press('Tab');
+    expect(await focusedTestId(page)).toBe('add-material');
+    await page.keyboard.press('Tab');
+    expect(await focusedTestId(page)).toBe('attach-frame');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('[data-testid="passage-chip"][data-kind="frame"]')).toBeVisible();
+    await expect(page.getByTestId('tutor-input')).toBeFocused();
+    await expectNoSeriousA11y(page, 't15-keyboard: the composer with the frame chip');
+
+    await page.getByTestId('passage-chip-body').focus();
+    const order: Array<string | null> = [await focusedTestId(page)];
+    for (let i = 0; i < 6; i++) {
+      await page.keyboard.press('Tab');
+      order.push(await focusedTestId(page));
+    }
+    expect(order).toEqual(['passage-chip-body', 'passage-remove', 'tutor-input', 'add-material', 'attach-frame', 'tutor-agent', 'tutor-send']);
+    const back: Array<string | null> = [];
+    for (let i = 0; i < 6; i++) {
+      await page.keyboard.press('Shift+Tab');
+      back.push(await focusedTestId(page));
+    }
+    expect(back).toEqual(['tutor-agent', 'attach-frame', 'add-material', 'tutor-input', 'passage-remove', 'passage-chip-body']);
+    // Enter on the × takes the chip off, the focus to the text area.
+    await page.keyboard.press('Tab');
+    expect(await focusedTestId(page)).toBe('passage-remove');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('[data-testid="passage-chip"][data-kind="frame"]')).toHaveCount(0);
+    await expect(page.getByTestId('tutor-input')).toBeFocused();
+    await expectNoSeriousA11y(page, 't15-keyboard: the chip taken off by keyboard');
+  } finally {
+    await app.close();
+  }
+});
+
+// M8b Task 16 (spec 17): from the video's stage into the right panel by the keyboard alone — F6 to the stage, F6 to the tutor's text area, Tab to
+// 지금 화면 붙이기, the agent button and 보내기, and Shift+Tab all the way back — with axe at each stop. The audio's panel has no frame button.
+for (const kind of ['video', 'audio'] as const) {
+  test(`the ${kind} reader's keyboard journey: F6 → the stage → F6 → the tutor's text area → Tab through ${kind === 'video' ? '지금 화면 붙이기 · ' : ''}에이전트 · 보내기, and Shift+Tab back`, async ({}, testInfo) => {
+    const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+    try {
+      await importPaths(page, [kind === 'video' ? LECTURE_MP4 : path.join(FIXTURES, 'lecture-60s.mp3')]);
+      await openItem(page, 'lecture-60s');
+      await videoReady(page);
+      await consentAndChoose(page, 'fake');
+      await runMenuAccelerator(app, 'view.inspectorTutor');
+      await expect(page.getByTestId('tutor-empty')).toBeVisible();
+      await expect(page.getByTestId('tutor-input')).toBeEnabled();
+
+      // The content pane first (the sidebar before it), whose landing is the stage; F6 once more is the right panel's text area.
+      await f6To(page, 'content');
+      const stage = page.getByTestId(kind === 'video' ? 'video-stage' : 'audio-stage');
+      await expect(stage).toBeFocused();
+      await expectNoSeriousA11y(page, `m8b-journey: the ${kind}'s stage with the focus`);
+      await page.keyboard.press('F6');
+      expect(await inPane(page)).toBe('inspector');
+      await expect(page.getByTestId('tutor-input')).toBeFocused();
+      await expectNoSeriousA11y(page, `m8b-journey: the tutor's text area with the focus (${kind})`);
+
+      const stops = kind === 'video' ? ['add-material', 'attach-frame', 'tutor-agent', 'tutor-send'] : ['add-material', 'tutor-agent', 'tutor-send'];
+      const forward: Array<string | null> = [];
+      for (let i = 0; i < stops.length; i++) {
+        await page.keyboard.press('Tab');
+        forward.push(await focusedTestId(page));
+        await expectNoSeriousA11y(page, `m8b-journey: ${forward.at(-1)} with the focus (${kind})`);
+      }
+      expect(forward).toEqual(stops);
+      const back: Array<string | null> = [];
+      for (let i = 0; i < stops.length; i++) {
+        await page.keyboard.press('Shift+Tab');
+        back.push(await focusedTestId(page));
+      }
+      expect(back).toEqual([...stops.slice(0, -1)].reverse().concat('tutor-input'));
+      // Shift+F6 goes back from the panel to the stage.
+      await page.keyboard.press('Shift+F6');
+      expect(await inPane(page)).toBe('content');
+      await expect(stage).toBeFocused();
+    } finally {
+      await app.close();
+    }
+  });
+}
+
+test('T1b region mode keyboard only: the button (Tab, ↩) turns it on with the focus on the stage → esc ends it → the key again → ↩ takes the visible page and the composer takes the focus → Tab order text → 영역 붙이기 → 에이전트, with axe at each new stop', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+  try {
+    await importPaths(page, [PDF]);
+    await openItem(page, 'sample');
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
+    await consentAndChoose(page, 'fake');
+    await runMenuCommand(app, 'view.inspectorTutor');
+    await expect(page.getByTestId('tutor-empty')).toBeVisible();
+    // The text area, then Tab to the button: it is named by the command and not pressed.
+    await page.getByTestId('tutor-input').focus();
+    await page.keyboard.press('Tab');
+    expect(await focusedTestId(page)).toBe('add-material');
+    await page.keyboard.press('Tab');
+    expect(await focusedTestId(page)).toBe('attach-region');
+    await expect(page.getByTestId('attach-region')).toHaveAttribute('aria-pressed', 'false');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('region-bar')).toBeVisible();
+    await expect(page.getByTestId('attach-region')).toHaveAttribute('aria-pressed', 'true');
+    // The keys of the mode are the stage's: the focus is on it, not on the button.
+    await expect.poll(() => focusedTestId(page)).toBe('pdf-stage');
+    await expectNoSeriousA11y(page, 't15-keyboard: the region mode');
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('region-bar')).toHaveCount(0);
+    await expect(page.locator('[data-testid="passage-chip"][data-kind="region"]')).toHaveCount(0);
+    // The key (a menu item here) and ↩: the visible page is one region, and the composer takes the focus.
+    await runMenuCommand(app, 'tutor.attachRegion');
+    await expect(page.getByTestId('region-bar')).toBeVisible();
+    await expect.poll(() => focusedTestId(page)).toBe('pdf-stage');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('[data-testid="passage-chip"][data-kind="region"]')).toHaveCount(1);
+    await expect(page.getByTestId('region-bar')).toHaveCount(0);
+    await expect(page.getByTestId('tutor-input')).toBeFocused();
+    // The chip's body and ×, the text area, then the region button and the agent.
+    await page.getByTestId('passage-chip-body').focus();
+    const order: Array<string | null> = [await focusedTestId(page)];
+    for (let i = 0; i < 5; i++) {
+      await page.keyboard.press('Tab');
+      order.push(await focusedTestId(page));
+    }
+    expect(order).toEqual(['passage-chip-body', 'passage-remove', 'tutor-input', 'add-material', 'attach-region', 'tutor-agent']);
+    await expectNoSeriousA11y(page, 't15-keyboard: the composer with the region chip');
+  } finally {
+    await app.close();
+  }
+});
+
+// T1b Task 16 (spec 3.7, 5.1): the `@` picker's keys (↑↓ move over the rows that can be taken, ↩ and Tab pick, esc closes and leaves the text) and
+// the composer's Tab order at its fullest — the materials row's chips (each its body, then its ×) → the basket's chip (body, ×) → the text area →
+// 자료 더하기 → 영역 붙이기 → the agent → 보내기 — and back with Shift+Tab.
+test('the @ picker\'s keys and the composer\'s whole Tab order: materials row → basket chip → text → 자료 더하기 → 영역 → 에이전트 → 보내기', async ({}, testInfo) => {
+  const { app, page, ids } = await atMaterials(testInfo);
+  try {
+    // ↑ ↓: the cursor row moves over the rows that can be taken; it starts on the first of them; the ends stop.
+    await typeInComposer(page, '@세포');
+    await expect(options(page)).toHaveCount(6);
+    const stands = async () => composer(page).getAttribute('aria-activedescendant');
+    const idOf = async (itemId: string) => optionOf(page, itemId).getAttribute('id');
+    const first = await stands();
+    expect(first, 'the cursor stands on a row').not.toBeNull();
+    await expect(page.locator(`[data-testid="material-option"][aria-selected="true"]`)).toHaveCount(1);
+    // ↑ goes on to the row above, which cannot be taken (no original): the cursor stands there and its reason is shown.
+    await page.keyboard.press('ArrowUp');
+    expect(await stands(), 'the cursor stands on a row that cannot be taken').toBe(await idOf(ids.gone));
+    await expect(page.getByRole('tooltip')).toHaveText('원본 파일이 없습니다');
+    await expect(composer(page)).toHaveAccessibleDescription(/원본\s파일이 없습니다/);
+    // The row's contents are dimmed and the cursor's highlight on it is not: the row itself is whole, and its fill is the highlight's.
+    const goneRow = optionOf(page, ids.gone);
+    await expect(goneRow).toHaveCSS('opacity', '1');
+    await expect(goneRow.locator('.t')).toHaveCSS('opacity', '0.45');
+    const highlight = await goneRow.evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(highlight, 'the cursor row has a fill').not.toBe('rgba(0, 0, 0, 0)');
+    expect(await page.locator('[data-testid="material-option"][aria-selected="false"]').first().evaluate((el) => getComputedStyle(el).backgroundColor), 'a row with no cursor has none').toBe('rgba(0, 0, 0, 0)');
+    await shot(page, 'picker-cursor-disabled');
+    // ↩ takes nothing there and does not send the question; Tab takes nothing either and leaves, as it always does: the focus goes on to the
+    // next control, the picker closes with the blur and the text is as it was.
+    await page.keyboard.press('Enter');
+    await expect(picker(page)).toBeVisible();
+    await expect(composer(page)).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(picker(page)).toHaveCount(0);
+    await expect(composer(page)).not.toBeFocused();
+    expect(await focusedTestId(page)).toBe('add-material');
+    await expect(composer(page)).toHaveValue('@세포');
+    await expect(page.getByTestId('material-chip')).toHaveCount(0);
+    // The focus back in the text area brings the picker back, the cursor where it stood.
+    await composer(page).focus();
+    await expect(picker(page)).toBeVisible();
+    expect(await stands(), 'the cursor stood on the row it left').toBe(await idOf(ids.gone));
+    await page.keyboard.press('ArrowUp');
+    expect(await stands(), 'the first row is the end: ↑ stays').toBe(await idOf(ids.gone));
+    await page.keyboard.press('ArrowDown');
+    expect(await stands()).toBe(first);
+    await page.keyboard.press('ArrowDown');
+    const second = await stands();
+    expect(second).not.toBe(first);
+    for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowDown');
+    const last = await stands();
+    await page.keyboard.press('ArrowDown');
+    expect(await stands(), 'the last row is the end: ↓ stays').toBe(last);
+    await page.keyboard.press('ArrowUp');
+    expect(await stands()).not.toBe(last);
+    // esc closes it and leaves the text; the keys are the text area's again (↓ moves nothing, nothing is picked).
+    await page.keyboard.press('Escape');
+    await expect(picker(page)).toHaveCount(0);
+    await expect(composer(page)).toHaveValue('@세포');
+    await expect(composer(page)).toBeFocused();
+    await clearComposer(page);
+
+    // ↩ picks (positive control for what comes after: a pick does not send), then Tab picks a second one and the focus stays in the text.
+    await typeInComposer(page, '@세포 신호 전달');
+    await page.keyboard.press('Enter');
+    await expect(picker(page)).toHaveCount(0);
+    await expect(composer(page)).toHaveValue('');
+    await expect(page.getByTestId('tutor-conversation')).toHaveCount(0);
+    await typeInComposer(page, '@강의 04');
+    await page.keyboard.press('Tab');
+    await expect(composer(page)).toBeFocused();
+    await expect(composer(page)).toHaveValue('');
+    expect((await page.locator('[data-testid="material-chip"]:visible').evaluateAll((els) => els.map((e) => e.getAttribute('data-key'))))).toEqual(['A', 'B', 'C']);
+    // With no picker open, Tab leaves the text area as it always did.
+    await page.keyboard.press('Tab');
+    expect(await focusedTestId(page)).toBe('add-material');
+    await composer(page).focus();
+
+    // The whole order, with one chip of the basket.
+    await attachPassage(page);
+    await expect(composer(page)).toBeVisible();
+    // Three materials in the session: the chip of the basket says which one its passage is of.
+    await expect(page.getByTestId('passage-chip-body').getByTestId('material-badge')).toHaveText('A');
+    const stop = () =>
+      page.evaluate(() => {
+        const el = document.activeElement;
+        const id = el?.closest('[data-testid]')?.getAttribute('data-testid') ?? null;
+        const key = el?.closest('[data-testid="material-chip"]')?.getAttribute('data-key');
+        return key === null || key === undefined ? id : `${id}:${key}`;
+      });
+    await chipOf(page, 'A').getByTestId('material-chip-body').focus();
+    const order: Array<string | null> = [await stop()];
+    for (let i = 0; i < 10; i++) {
+      await page.keyboard.press('Tab');
+      order.push(await stop());
+    }
+    expect(order).toEqual([
+      'material-chip-body:A', 'material-chip-body:B', 'material-remove:B', 'material-chip-body:C', 'material-remove:C',
+      'passage-chip-body', 'passage-remove', 'tutor-input', 'add-material', 'attach-region', 'tutor-agent',
+    ]);
+    await page.keyboard.press('Tab');
+    expect(await stop()).toBe('tutor-send');
+    const back: Array<string | null> = [];
+    for (let i = 0; i < 11; i++) {
+      await page.keyboard.press('Shift+Tab');
+      back.push(await stop());
+    }
+    expect(back).toEqual([
+      'tutor-agent', 'attach-region', 'add-material', 'tutor-input', 'passage-remove', 'passage-chip-body',
+      'material-remove:C', 'material-chip-body:C', 'material-remove:B', 'material-chip-body:B', 'material-chip-body:A',
+    ]);
+    await expectNoSeriousA11y(page, 't16-keyboard: the composer with materials, a chip and its four buttons');
+  } finally {
+    await app.close();
+  }
+});
+
+// T1b Task 20 (spec 3.7): the journey as a person takes it — F6 to the reader, F6 on to the right panel, where the focus is in the composer — and then
+// the whole Tab order from there and back with Shift+Tab, with the `@` picked by keys alone.
+test('F6 → the reader → F6 → the composer, then Tab through the materials row, the basket chip, the text, 자료 더하기, 영역 붙이기, the agent and 보내기, and Shift+Tab back', async ({}, testInfo) => {
+  const { app, page } = await atMaterials(testInfo);
+  try {
+    await attachPassage(page);
+    await expect(page.getByTestId('passage-chip')).toHaveCount(1);
+    // The `@` opened and picked with keys alone: ↩ takes the first row, Tab takes a second and leaves the focus in the text.
+    await typeInComposer(page, '@세포 신호 전달');
+    await expect(picker(page)).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(picker(page)).toHaveCount(0);
+    await expect(chipOf(page, 'B')).toBeVisible();
+    await typeInComposer(page, '@강의 04');
+    await expect(picker(page)).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(chipOf(page, 'C')).toBeVisible();
+    await expect(composer(page)).toHaveValue('');
+
+    // F6 from the composer (the right panel) to the toasts and round to the sidebar, then the content: the reader's own controls.
+    await f6To(page, 'content');
+    expect(await page.evaluate(() => document.activeElement?.closest('[data-testid="pdf-viewer"], [data-testid="pdf-toolbar"], [data-testid="pdf-page-field"]') !== null)).toBe(true);
+    await page.keyboard.press('F6');
+    expect(await inPane(page), 'F6 from the reader reaches the right panel').toBe('inspector');
+    // The panel's first stop is the composer, the one control the session's own text goes in.
+    await expect(composer(page)).toBeFocused();
+
+    const stop = () =>
+      page.evaluate(() => {
+        const el = document.activeElement;
+        const id = el?.closest('[data-testid]')?.getAttribute('data-testid') ?? null;
+        const key = el?.closest('[data-testid="material-chip"]')?.getAttribute('data-key');
+        return key === null || key === undefined ? id : `${id}:${key}`;
+      });
+    // Backwards first, from the composer to the head of the row, and forwards again over every stop: the order is the same both ways.
+    const toward = async (key: string, count: number) => {
+      const seen: Array<string | null> = [];
+      for (let i = 0; i < count; i++) {
+        await page.keyboard.press(key);
+        seen.push(await stop());
+      }
+      return seen;
+    };
+    const back = await toward('Shift+Tab', 7);
+    expect(back).toEqual(['passage-remove', 'passage-chip-body', 'material-remove:C', 'material-chip-body:C', 'material-remove:B', 'material-chip-body:B', 'material-chip-body:A']);
+    const forward = await toward('Tab', 11);
+    expect(forward).toEqual([
+      'material-chip-body:B', 'material-remove:B', 'material-chip-body:C', 'material-remove:C', 'passage-chip-body', 'passage-remove', 'tutor-input', 'add-material', 'attach-region', 'tutor-agent', 'tutor-send',
+    ]);
+    // Shift+Tab from the last stop to the first one the same way, and the composer holds the focus's own place after the walk.
+    const home = await toward('Shift+Tab', 10);
+    expect(home).toEqual(['tutor-agent', 'attach-region', 'add-material', 'tutor-input', 'passage-remove', 'passage-chip-body', 'material-remove:C', 'material-chip-body:C', 'material-remove:B', 'material-chip-body:B']);
+    await expectNoSeriousA11y(page, 't20-keyboard: the materials row and the basket chip with the focus after F6 F6');
   } finally {
     await app.close();
   }

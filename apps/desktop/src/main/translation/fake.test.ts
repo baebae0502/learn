@@ -21,14 +21,4 @@ describe('the fake engine', () => {
     await expect(run(e, 'Hi.')).resolves.toBeDefined();
     expect(e.calls()).toBe(6);
   });
-  it('slow answers after 1.5 s and stops at once when cancelled', async () => {
-    const e = createFakeEngine();
-    e.setMode('slow');
-    const c = new AbortController();
-    const started = Date.now();
-    const p = e.translate('Hi.', { from: 'auto', to: 'ko' }, c.signal);
-    c.abort();
-    await expect(p).rejects.toMatchObject({ code: 'CANCELLED' });
-    expect(Date.now() - started).toBeLessThan(500);
-  });
 });

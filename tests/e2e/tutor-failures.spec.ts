@@ -12,7 +12,7 @@ import {
   FIXTURES, expectDisabledReason, expectTooltipText, hardKill, hoverLikeUser, importPaths, launch, mainWindow, openItem, readClipboard, runPalette, textExtraction, textIdle,
   tutorFakeLog, tutorFakeScript, tutorKillAgent, tutorNetwork, tutorTimeouts, type Session,
 } from './helpers';
-import { consentAndChoose, installFakeAgents } from './tutor-helpers';
+import { consentAndChoose, installFakeAgents, promptText } from './tutor-helpers';
 
 declare global {
   interface Window {
@@ -40,7 +40,7 @@ async function atSession(testInfo: { outputPath(...p: string[]): string }, env: 
 }
 
 const composerInput = (page: Page) => page.getByTestId('tutor-input');
-const attachedChip = (page: Page) => page.getByTestId('tutor-attached');
+const attachedChip = (page: Page) => page.getByTestId('passage-chip');
 /** The questions the fake agents of this run were asked (one prompt each). */
 const prompts = async (app: ElectronApplication): Promise<number> => (await tutorFakeLog(app)).filter((e) => e.t === 'prompt').length;
 /** A question typed into the composer and sent with ↩, as a person does. */
@@ -97,7 +97,7 @@ test('before any answer: the question and its chip go back to the composer, no s
     // The question is in the composer again, the focus there with the caret at its end; its chip is back, unheld, and so is its mark.
     await expect(composerInput(page)).toHaveValue('이 문장은 무슨 뜻인가요?');
     await expectFocusAtEnd(page);
-    await expect(attachedChip(page).getByTestId('tutor-attached-label')).toHaveText(`1쪽 · ${passage}`);
+    await expect(attachedChip(page).getByTestId('passage-chip-body')).toHaveText(`1쪽 · ${passage}`);
     await expect(attachedChip(page)).not.toHaveAttribute('data-held');
     await expect(page.locator('[data-testid="pdf-attached"]')).toHaveCount(1);
     // Its session went with it: the tab is on a new empty session, with the notice over it, and the alert said its title.
@@ -116,7 +116,7 @@ test('before any answer: the question and its chip go back to the composer, no s
     await expect(page.getByTestId('tutor-answer')).toHaveAttribute('data-status', 'complete');
     await expect(failure).toHaveCount(0);
     expect(await prompts(app)).toBe(2);
-    await expect(page.getByTestId('tutor-question').locator('.tutor-quote .q')).toHaveText(passage);
+    await expect(page.getByTestId('tutor-question').getByTestId('bubble-passage-quote')).toHaveText(passage);
   } finally {
     await app.close();
   }
@@ -160,7 +160,7 @@ test('during the answer: the part that came stays, cut, with 다시 보내기 �
     expect(after.messages[1]![0]).not.toBe(before.messages[1]![0]); // a new answer, the failed one gone
     const asked = (await tutorFakeLog(app)).filter((e) => e.t === 'prompt');
     expect(asked).toHaveLength(2);
-    expect(asked[1]!.blocks.map((b) => b.text).join('\n')).toContain('천천히 답해 주세요.');
+    expect(promptText(asked[1]!)).toContain('천천히 답해 주세요.');
   } finally {
     await app.close();
   }

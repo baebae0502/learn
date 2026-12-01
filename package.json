@@ -10,7 +10,7 @@
     "dev": "pnpm --filter @learn/desktop dev",
     "build": "pnpm --filter @learn/desktop build",
     "typecheck": "pnpm -r --workspace-concurrency=1 typecheck && tsc -p tests/tsconfig.json",
-    "test": "vitest run",
+    "test": "vitest run && LEARN_PERF=1 vitest run",
     "fixtures": "node fixtures/generate.mjs",
     "tokens": "node --experimental-strip-types apps/desktop/scripts/build-tokens.mjs",
     "tokens:check": "node --experimental-strip-types apps/desktop/scripts/build-tokens.mjs --check",

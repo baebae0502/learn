@@ -68,4 +68,95 @@
   .fatal .notice p {
     max-width: 440px;
   }
+
+  /*
+   * 영역 붙이기 (spec 4.2, 4.5; approved mockup .region-bar, .region-rect, .region-mark, .cite-region): the guide bar over the top of the
+   * stage (it overlays the pages, so the stage keeps its size and a fit keeps its zoom), the rectangle being dragged, the dashed mark of a
+   * region in the basket, and the ring a pressed bubble picture puts on its region.
+   */
+  .region-bar {
+    position: absolute;
+    z-index: 20;
+    top: 0;
+    left: 0;
+    right: var(--stage-scrollbar, 0px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 32px; /* local: spec 4.2 — the guide bar is 32 high */
+    background: var(--bg-raised);
+    box-shadow: var(--shadow-e1);
+    color: var(--text-secondary);
+    font: var(--type-footnote);
+  }
+  .region-tool {
+    position: absolute;
+    z-index: 8; /* local: over the pages inside the scroller (5), under the bar (20) */
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .region-rect {
+    position: absolute;
+    box-sizing: border-box;
+    border: 2px solid var(--accent); /* local: spec 4.2 — a 2 px edge */
+    background: var(--accent-soft);
+    border-radius: 1px; /* local: the mockup's .region-rect */
+  }
+  .region-rect[hidden] {
+    display: none;
+  }
+  .pdf-stage.is-region,
+  .pdf-stage.is-region .pdf-scroll,
+  .pdf-stage.is-region .pdfViewer .page,
+  .pdf-stage.is-region .pdfViewer .page * {
+    cursor: crosshair;
+    user-select: none;
+  }
+  .pdfViewer .region-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .pdfViewer .region-mark {
+    position: absolute;
+    overflow: visible;
+  }
+  .pdfViewer .region-mark rect {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 1.5px; /* local: spec 4.5 — dashed 1.5, dash 4 and gap 3 */
+    stroke-dasharray: 4 3; /* local: spec 4.5 */
+  }
+  .pdfViewer .cite-region {
+    position: absolute;
+    pointer-events: none;
+    box-shadow: 0 0 0 1.5px var(--accent); /* local: spec 4.5 — the 1.5 px region ring */
+  }
+
+  /* The paragraph a pressed chip marks (spec 7.7, mockup .cite-para): a wash over each line of its range and a 2 px bar left of each block of
+     lines, for three seconds and then a 300 ms fade (PARAGRAPH_FADE_MS); the layer takes no pointer, so the text under it stays selectable. */
+  .pdfViewer .cite-para-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 1;
+    transition: opacity 300ms var(--ease-standard); /* local: PARAGRAPH_FADE_MS in paragraphMark.ts; an opacity change, kept under reduced motion */
+  }
+  .pdfViewer .cite-para-layer.is-fading {
+    opacity: 0;
+  }
+  .pdfViewer .cite-para-layer > * {
+    position: absolute;
+  }
+  .pdfViewer .cite-para {
+    border-radius: 2px; /* local: the mockup's .attached */
+    background: var(--accent-soft);
+  }
+  .pdfViewer .cite-para-bar {
+    width: 2px; /* local: spec 7.7 — the 2 px bar */
+    margin-left: -16px; /* local: the bar stands about 14 px out of the text, in the margin, as the mockup draws it */
+    border-radius: 1px;
+    background: var(--page-attach-bar); /* the page's own token, as the attached passage's bar: 3:1 on every page colour */
+  }
 }

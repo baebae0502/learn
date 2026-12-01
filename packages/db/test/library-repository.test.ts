@@ -392,18 +392,56 @@ describe('LibraryRepository: organize fields, metadata, trash, duplicates', () =
     cols.addItems(cols.create({ name: 'c' }).id, [itemId]);
     new ReadingRepository(db).save({ itemId, revisionId, locator: { kind: 'pdf', pageIndex: 0 }, progress: null });
     expect(repo.counts()).toEqual({
-      items: 1, assets: 1, revisions: 1, collections: 1, collectionItems: 1, tags: 1, itemTags: 1, readingPositions: 1, trashedItems: 0, trashedCollections: 0, conversations: 0, messages: 0, messageSources: 0, subtitleTracks: 0,
+      items: 1, assets: 1, revisions: 1, collections: 1, collectionItems: 1, tags: 1, itemTags: 1, readingPositions: 1, trashedItems: 0, trashedCollections: 0, conversations: 0, messages: 0, messageSources: 0, messageImages: 0, paragraphs: 0, conversationMaterials: 0, subtitleTracks: 0,
     });
   });
 
   it('counts the conversations that are not deleted, their messages and their sources', () => {
     const s = seedItem(db);
     const conv = new ConversationsRepository(db);
-    const turn = (text: string) => conv.beginTurn({ conversationId: null, itemId: s.itemId, revisionId: s.revisionId, agent: 'fake', openedAtPage: 0, user: { kind: 'question', text, sent: { selection: 0, replayedTurns: 0, preamble: true }, attached: null }, now: '2026-11-10T09:31:00.000Z' });
+    const turn = (text: string) => conv.beginTurn({ conversationId: null, itemId: s.itemId, revisionId: s.revisionId, agent: 'fake', openedAt: { kind: 'page', pageIndex: 0 }, user: { kind: 'question', text, sent: { selection: 0, replayedTurns: 0, preamble: true }, passages: [] }, now: '2026-11-10T09:31:00.000Z' });
     const kept = turn('kept');
-    conv.finishTurn(kept.tutorMessageId, { status: 'complete', text: 'A', stopReason: 'end_turn', errorCode: null, revisionId: s.revisionId, verified: [{ pageIndex: 1, label: '2쪽' }] }, '2026-11-10T09:31:00.000Z');
+    conv.finishTurn(kept.tutorMessageId, { status: 'complete', text: 'A', stopReason: 'end_turn', errorCode: null, verified: [{ kind: 'page', key: 'A', revisionId: s.revisionId, pageIndex: 1, para: null, chunkId: null, label: '2쪽' }] }, '2026-11-10T09:31:00.000Z');
     conv.remove(turn('gone').conversationId, '2026-11-10T09:31:00.000Z');
     expect(repo.counts()).toMatchObject({ conversations: 1, messages: 2, messageSources: 1 });
+  });
+
+  it('counts the images of attached frames of the sessions that are not deleted', () => {
+    const s = seedItem(db, { type: 'video' });
+    const conv = new ConversationsRepository(db);
+    const image = { width: 64, height: 36, bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), sha256: 'f'.repeat(64) };
+    const turn = (ms: number) => conv.beginTurn({ conversationId: null, itemId: s.itemId, revisionId: s.revisionId, agent: 'fake', openedAt: { kind: 'time', ms },
+      user: { kind: 'question', text: 'q', sent: { selection: 0, replayedTurns: 0, preamble: true },
+        passages: [{ kind: 'frame', key: 'A', revisionId: s.revisionId, atMs: ms, decoded: { width: 64, height: 36 }, image, label: '0:01', question: null }] },
+      now: '2026-11-10T09:31:00.000Z' });
+    turn(1000);
+    expect(repo.counts().messageImages).toBe(1);
+    conv.remove(turn(2000).conversationId, '2026-11-10T09:31:00.000Z');
+    expect(repo.counts().messageImages).toBe(1);
+  });
+
+  it('counts the material rows of the sessions that are not deleted, without the ones taken out of a session', () => {
+    const a = seedItem(db); const b = seedItem(db); const c = seedItem(db);
+    const conv = new ConversationsRepository(db);
+    const turn = (materials: Array<{ itemId: string; title: string }>) => conv.beginTurn({ conversationId: null, itemId: a.itemId, revisionId: a.revisionId, agent: 'fake', openedAt: { kind: 'page', pageIndex: 0 }, materials,
+      user: { kind: 'question', text: 'q', sent: { selection: 0, replayedTurns: 0, preamble: true }, passages: [] }, now: '2026-11-10T09:31:00.000Z' });
+    expect(repo.counts().conversationMaterials).toBe(0);
+    const kept = turn([{ itemId: b.itemId, title: 'b' }, { itemId: c.itemId, title: 'c' }]);
+    expect(repo.counts().conversationMaterials).toBe(3);
+    conv.removeMaterial(kept.conversationId, 'C', '2026-11-10T09:32:00.000Z');
+    expect(repo.counts().conversationMaterials).toBe(2);
+    conv.remove(turn([{ itemId: b.itemId, title: 'b' }]).conversationId, '2026-11-10T09:33:00.000Z');
+    expect(repo.counts().conversationMaterials).toBe(2);
+  });
+
+  it('counts the paragraphs of the page texts', () => {
+    const s = seedItem(db);
+    db.prepare('INSERT INTO page_texts (sha256, page_index, text) VALUES (?, 0, ?)').run(s.asset.sha256, 'aaaa bbbb');
+    expect(repo.counts().paragraphs).toBe(0); // positive control: the field is there before any
+    const add = db.prepare(`INSERT INTO extracted_chunks (sha256, page_index, chunk_index, char_from, char_to, chunker) VALUES (?, 0, ?, ?, ?, 'pdf-para-1')`);
+    add.run(s.asset.sha256, 0, 0, 4);
+    add.run(s.asset.sha256, 1, 5, 9);
+    expect(repo.counts().paragraphs).toBe(2);
   });
 
   it('counts the trash apart: the items and collections in it, which the live counts leave out (spec 8.3)', () => {

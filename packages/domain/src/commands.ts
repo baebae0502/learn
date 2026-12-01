@@ -82,6 +82,9 @@ export type CommandId =
   | 'tutor.chooseAgent'
   | 'tutor.newSession'
   | 'tutor.stop'
+  | 'tutor.attach'
+  | 'tutor.attachRegion'
+  | 'tutor.addMaterial'
   | 'app.shortcuts'
   | 'app.palette'
   | 'app.settings'
@@ -127,7 +130,11 @@ export type CommandId =
   | 'video.frameForward'
   | 'video.slower'
   | 'video.faster'
-  | 'video.toggleMute';
+  | 'video.toggleMute'
+  | 'video.toggleFullScreen'
+  | 'video.exitFullScreen'
+  | 'video.toggleCaptions'
+  | 'video.addSubtitles';
 
 /** The colour of a PDF page (settings 'reader.pageColor'): 자동 follows the app theme. */
 export const PAGE_COLORS = ['auto', 'original', 'sepia', 'dark'] as const;
@@ -138,6 +145,9 @@ export type ImageBackground = (typeof IMAGE_BACKGROUNDS)[number];
 /** What the reader's sidebar lists (settings 'reader.nav'): the pages, the outline, or this item's tutor sessions. */
 export const READER_NAVS = ['thumbnails', 'outline', 'sessions'] as const;
 export type ReaderNav = (typeof READER_NAVS)[number];
+/** What a video's or an audio's sidebar lists (settings 'video.nav'): the transcript or this item's tutor sessions. */
+export const VIDEO_NAVS = ['transcript', 'sessions'] as const;
+export type VideoNav = (typeof VIDEO_NAVS)[number];
 
 /**
  * `app`: anywhere in the main window; `library` / `viewer`: the current view; `item` / `collection` / `tag` / `trash`: needs a
@@ -169,6 +179,8 @@ export interface CommandArgs {
   direction?: 'asc' | 'desc';
   /** collection.addItems without a collectionId: a new collection that takes the selection. */
   addSelection?: true;
+  /** tutor.attach from the composer's 지금 화면 붙이기 button: the frame, whatever the context names. */
+  attach?: 'frame';
 }
 /** What a native menu answers, and what a menu-bar click sends the renderer. */
 export interface PickedCommand {
@@ -215,10 +227,15 @@ export interface CommandSpec {
     scope?: Readonly<Partial<Record<LibraryScope['kind'], string>>>;
     /** By the view shown (P-9): ⌘+ ⌘− ⌘0 size the library's text and zoom the reader's page, one command per key. */
     view?: Readonly<Record<'library' | 'viewer', string>>;
-    /** By what the reader shows: a picture names the fit 창에 맞춤 where a PDF says 한 쪽 전체 보기 (one command keeps one key rule for both). */
-    reader?: Readonly<{ image: string }>;
+    /**
+     * By what the reader shows: a picture names the fit 창에 맞춤 where a PDF says 한 쪽 전체 보기 (one command keeps one key rule for both);
+     * a video or an audio names 목차 보기 대본 보기.
+     */
+    reader?: Readonly<{ image?: string; time?: string }>;
     /** By the video's state (spec 10): the name says what the command does now — 재생 while paused, 일시정지 while playing. */
     video?: Readonly<{ field: VideoLabelField; on: string; off: string }>;
+    /** By what the context attaches (spec 3.6): the sentences marked or in focus, the still frame, an audio's sentence now. */
+    attach?: Readonly<Record<'cues' | 'frame' | 'cueNow', string>>;
   };
   /** Label off macOS when the macOS one names a macOS app (Finder). */
   labelOff?: string;
@@ -249,6 +266,8 @@ export interface CommandSpec {
    */
   submenu?: SubmenuSource;
   contexts: CommandContext[];
+  /** A command that is a switch: the menu draws it as a checked item while this holds of the reported context (영역 붙이기 while the region mode is on, spec 12). */
+  checked?(c: CommandContextState): boolean;
   /** In the ⌘K palette while available. Default: yes, unless the command needs item targets. */
   palette?: boolean;
   /** Extra palette search words: Korean first (초성 search applies), English for habit. */
@@ -330,6 +349,24 @@ export const COMMANDS: readonly CommandSpec[] = [
   {
     id: 'reader.findSelection', label: '선택한 글로 찾기', accelerator: 'CmdOrCtrl+E', menu: { menu: 'edit', group: 1, order: 4 }, contexts: ['viewer'],
     keywords: ['찾기', '검색', '선택', '선택한 글', 'use selection for find'],
+  },
+  // 붙이기 (T1b spec 3.6, M8b 9.1): one command for the one key, named by what the context attaches (stateLabels.attach): a run of the transcript's
+  // sentences, the still frame, or an audio's sentence now. A ⌘ chord, so the menu owns it and it reaches a text area that has the focus; 편집, in a group after 찾기.
+  {
+    id: 'tutor.attach', label: '붙이기', accelerator: 'Shift+CmdOrCtrl+A', menu: { menu: 'edit', group: 2, order: 1 }, contexts: ['viewer'],
+    stateLabels: { attach: { cues: '문장\u00a0붙이기', frame: '지금\u00a0화면 붙이기', cueNow: '지금\u00a0문장\u00a0붙이기' } },
+    keywords: ['화면', '지금 화면', '문장', '지금 문장', '대본', '붙이기', '캡처', '프레임', '튜터', '질문', 'frame', 'screenshot', 'attach', 'tutor', 'sentence'],
+  },
+  // 영역 붙이기 (T1b spec 4.1, 12): a switch for the region mode of the PDF tab shown — ✓ in the menu while it is on. ⌥⌘A is the neighbour of ⇧⌘A.
+  {
+    id: 'tutor.attachRegion', label: '영역\u00a0붙이기', accelerator: 'Alt+CmdOrCtrl+A', menu: { menu: 'edit', group: 2, order: 2 }, contexts: ['viewer'],
+    checked: (c) => c.regionMode === true,
+    keywords: ['영역', '그림', '캡처', '사각형', '붙이기', '튜터', '질문', 'region', 'screenshot', 'attach', 'tutor', 'figure'],
+  },
+  // 자료 더하기 (T1b spec 5.1, 12): the palette's way to the `@` picker, as the composer's own button; no key and no menu item.
+  {
+    id: 'tutor.addMaterial', label: '자료\u00a0더하기…', contexts: ['viewer'],
+    keywords: ['자료 더하기', '자료', '더하기', '추가', '튜터', '세션', '질문', '골라', 'material', 'add', 'tutor', 'session'],
   },
   // 내 라이브러리 전체에서 찾기 (spec 7.1): the no-results state's second button and a palette command — the view returns to
   // 내 라이브러리 and the query stays. No menu bar item, key or context menu: the design spec draws none for it.
@@ -589,6 +626,7 @@ export const COMMANDS: readonly CommandSpec[] = [
   },
   {
     id: 'reader.showOutline', label: '목차 보기', accelerator: 'Alt+CmdOrCtrl+3', menu: { menu: 'view', group: 2, order: 5 }, contexts: ['viewer'],
+    stateLabels: { reader: { time: '대본 보기' } },
     keywords: ['목차', '차례', '장', '절', '사이드바', 'outline', 'contents', 'table of contents'],
   },
   // This item's tutor sessions (T1a spec 8.9): the sidebar's third segment. ⌥⌘4 is left for the notes (M9), so the order sits after 목차 보기.
@@ -681,6 +719,24 @@ export const COMMANDS: readonly CommandSpec[] = [
     stateLabels: { video: { field: 'videoMuted', on: '음소거 해제', off: '음소거' } },
     keywords: ['음소거', '소리', '음량', '영상', '동영상', 'mute', 'sound'],
   },
+  // Subtitles (spec 6.5, 10): C turns the shown track on or off (only while the video has one); the file picker is the palette's and the menu's.
+  {
+    id: 'video.toggleCaptions', label: '자막 켜기/끄기', key: { code: 'KeyC', noRepeat: true }, contexts: ['video'],
+    stateLabels: { video: { field: 'videoCaptionsOn', on: '자막 끄기', off: '자막 켜기' } },
+    keywords: ['자막', '켜기', '끄기', '영상', '동영상', 'subtitles', 'captions', 'cc'],
+  },
+  {
+    id: 'video.addSubtitles', label: '자막\u00a0파일 추가…', contexts: ['video'],
+    keywords: ['자막', '추가', '붙이기', 'srt', 'vtt', '영상', '동영상', 'subtitles', 'captions', 'add'],
+  },
+  // The stage (spec 6.6): the window's full screen, asked of main's controller only. esc leaves it, yielding to an open menu's own esc; it is no
+  // palette row (the toggle is that), and it is available only on the stage.
+  {
+    id: 'video.toggleFullScreen', label: '전체 화면', key: { code: 'KeyF', noRepeat: true }, contexts: ['video'],
+    stateLabels: { video: { field: 'videoStage', on: '전체 화면 끝내기', off: '전체 화면으로 보기' } },
+    keywords: ['전체 화면', '전체화면', '무대', '영상', '동영상', 'fullscreen', 'full screen'],
+  },
+  { id: 'video.exitFullScreen', label: '전체 화면 끝내기', key: { code: 'Escape', yields: true }, contexts: ['video'], palette: false },
   // F6 / ⇧F6 (design-spec 8.3): the renderer keymap moves the focus between panes, also out of a text field. No menu
   // item and not in the palette; the ⌘/ sheet lists them under 앱.
   { id: 'view.nextPane', label: '다음 패널로 이동', key: { code: 'F6', inText: true }, contexts: ['app'], palette: false, duringWork: true },
@@ -719,7 +775,7 @@ export function paletteListed(spec: CommandSpec, ctx: Pick<CommandContextState, 
   return slot === null || hasTagPosition(ctx.tagPositions, slot);
 }
 /** What a state label follows: the pane states and the view's scope, as reported (absent ones name nothing). */
-export type LabelState = Partial<Pick<CommandContextState, 'sidebar' | 'inspector' | 'scope' | 'duplicateGroups' | 'view' | 'selectionCount' | 'imageOpen' | 'sessionFocused'>> & Partial<Record<VideoLabelField, boolean>>;
+export type LabelState = Partial<Pick<CommandContextState, 'sidebar' | 'inspector' | 'scope' | 'duplicateGroups' | 'view' | 'selectionCount' | 'imageOpen' | 'sessionFocused' | 'videoOpen' | 'attachTarget'>> & Partial<Record<VideoLabelField, boolean>>;
 
 /**
  * The label a menu, tooltip or palette shows: the state label when the command has one and the state is known (`state`
@@ -733,8 +789,10 @@ export function commandLabel(c: CommandSpec, platform: string, state: LabelState
   if (labels?.inspector && state.inspector) return labels.inspector[state.inspector];
   const scoped = labels?.scope && state.scope ? labels.scope[state.scope] : undefined;
   if (scoped !== undefined) return scoped;
-  if (labels?.reader && state.imageOpen === true) return labels.reader.image;
+  if (labels?.reader?.image !== undefined && state.imageOpen === true) return labels.reader.image;
+  if (labels?.reader?.time !== undefined && state.videoOpen === true) return labels.reader.time;
   if (labels?.view && state.view) return labels.view[state.view];
+  if (labels?.attach && state.attachTarget !== undefined) return labels.attach[state.attachTarget];
   if (labels?.video && state[labels.video.field] !== undefined) return state[labels.video.field] ? labels.video.on : labels.video.off;
   if (c.countLabel?.selection && state.selectionCount !== undefined && state.selectionCount > 1) return c.countLabel.selection(state.selectionCount);
   if (c.countLabel?.duplicateGroups && state.duplicateGroups !== undefined && state.duplicateGroups > 0) return c.countLabel.duplicateGroups(state.duplicateGroups);
@@ -777,6 +835,10 @@ export interface CommandContextState {
   tutorStreaming?: boolean;
   /** A tutor session row of the sidebar has the focus (the reader's 세션 pane, the library's 세션 section): ⌘⌫ is 세션 삭제. Absent otherwise. */
   sessionFocused?: boolean;
+  /** What the next attach goes to while the tutor waits for a selection; absent otherwise. */
+  attachTarget?: 'cues' | 'frame' | 'cueNow';
+  /** The reader is in region mode, where keys mean the region's; absent otherwise. */
+  regionMode?: boolean;
   /** UI text size in pt (prefs.fontSize, Task 10): ⌘+ / ⌘− stop at 15 / 12, ⌘0 only away from 13. */
   textSize: 12 | 13 | 14 | 15;
   /** Items in the library; 0 is the empty library (nothing to find or inspect). */
@@ -818,10 +880,18 @@ export interface CommandContextState {
   imageOpen?: boolean;
   /** A video that can play is shown (first frame decoded, not unplayable): the video commands need it. Absent otherwise. */
   videoOpen?: boolean;
+  /** The visible time reader plays audio (videoOpen is true for it as well): no frame step and no full screen. Absent otherwise. */
+  audioOpen?: boolean;
   /** The shown video is playing: 재생/일시정지 is named by it and a frame step needs it off. Absent unless a video is open. */
   videoPlaying?: boolean;
   /** The shown video is muted: 음소거 is named by it. Absent unless a video is open. */
   videoMuted?: boolean;
+  /** The window is on the video stage (main's state): 전체 화면 is named by it and esc is a command only then. Absent otherwise. */
+  videoStage?: boolean;
+  /** The shown video has at least one subtitle track: C needs it. Absent unless a video is open. */
+  videoCaptions?: boolean;
+  /** The shown subtitle track is on: 자막 켜기/끄기 is named by it. Absent unless a video is open. */
+  videoCaptionsOn?: boolean;
   /** How the open PDF scrolls: 펼침 is off while it is 'horizontal'. Absent with no PDF open. */
   pdfScroll?: ScrollModeName;
   /** The open PDF has a place to go back to / forward to (⌘[ ⌘]): absent otherwise. */
@@ -987,8 +1057,16 @@ const pdfOpen: Rule = (c) => c.pdfOpen === true;
 const imageOpen = (c: CommandContextState): boolean => c.imageOpen === true;
 /** The video reader's commands act on a video that can play. */
 const videoOpen: Rule = (c) => c.videoOpen === true;
+/** The tutor and the item panel stand beside a PDF with its pages and a video or an audio that plays (spec 6.1). */
+const tutorMaterial = (c: CommandContextState): boolean => c.pdfOpen === true || c.videoOpen === true;
+/** Esc leaves the stage: on the stage whatever the video does now (one that went unplayable still lets it go). */
+const videoStage: Rule = (c) => c.videoStage === true && c.audioOpen !== true;
+/** C turns a track on or off: there must be one. */
+const videoCaptions: Rule = (c) => c.videoOpen === true && c.videoCaptions === true;
 /** A frame step is for a paused video: while it plays the key does nothing (and is not taken). */
-const videoPaused: Rule = (c) => c.videoOpen === true && c.videoPlaying !== true;
+const videoPaused: Rule = (c) => c.videoOpen === true && c.videoPlaying !== true && c.audioOpen !== true;
+/** A picture is what a full screen and a frame step are for: an audio has none. */
+const videoPicture: Rule = (c) => c.videoOpen === true && c.audioOpen !== true;
 /** The zoom, the two fits and the turns act on a drawn picture as on a PDF; the rest of the reader's view is the PDF's. */
 const pdfOrImage = (c: CommandContextState): boolean => c.pdfOpen === true || c.imageOpen === true;
 /** A horizontal scroll has no spreads (two pages side by side along a row are hard to read), so the three are off then. */
@@ -996,24 +1074,36 @@ const spreadAllowed: Rule = (c) => c.pdfOpen === true && c.pdfScroll !== 'horizo
 /** Tab number `n` (1 is the library) exists: reader tabs are numbered from 2. */
 const hasTab = (n: number): Rule => (c) => (c.tabCount ?? 0) >= n - 1;
 const RULES: Partial<Record<CommandId, Rule>> = {
-  'library.find': (c) => (c.view === 'viewer' ? c.pdfOpen === true : c.libraryCount > 0),
+  // A video's ⌘F goes to its transcript search, which exists once the video has a subtitle track; the stage hides the sidebar it is in.
+  'library.find': (c) => (c.view === 'viewer' ? c.pdfOpen === true || (c.videoOpen === true && c.videoCaptions === true && c.videoStage !== true) : c.libraryCount > 0),
   'reader.findNext': pdfOpen,
   'reader.findPrevious': pdfOpen,
   'reader.findSelection': pdfOpen,
   'reader.showThumbnails': pdfOpen,
-  'reader.showOutline': pdfOpen,
-  'reader.showSessions': pdfOpen,
-  // A session row's (its menu, a focused row), or the session the tutor shows once it has a question (the palette).
-  'session.rename': (c, t) => t.sessions.length > 0 || c.tutorHasMessages === true,
+  // The stage hides the sidebar and the panel and gives their fold state back untouched, so every command that shows, folds or
+  // chooses in either is off there (⌃⌘S, ⌥⌘I, ⌃⌘1, ⌃⌘2, ⌥⌘3, ⌥⌘5, and the palette's 에이전트 고르기… · 새 세션 · 세션 이름 바꾸기).
+  'view.toggleSidebar': (c) => c.videoStage !== true,
+  'reader.showOutline': (c) => tutorMaterial(c) && c.videoStage !== true,
+  'reader.showSessions': (c) => tutorMaterial(c) && c.videoStage !== true,
+  // A session row's (its menu, a focused row), or the session the tutor shows once it has a question (the palette). In the reader it
+  // shows the 세션 pane first, which the stage hides; the library's section has no stage.
+  'session.rename': (c, t) => (t.sessions.length > 0 || c.tutorHasMessages === true) && (c.view !== 'viewer' || c.videoStage !== true),
   // Only with a search to keep, and only from a view that narrows it (spec 7.1).
   'library.findEverywhere': (c) => c.searchActive && c.scope !== 'all',
   // An empty library has no panel (design-spec 2.4).
-  'view.toggleInspector': (c) => (c.view === 'viewer' ? c.pdfOpen === true : c.libraryCount > 0),
-  'view.inspectorInfo': pdfOpen,
-  'view.inspectorTutor': pdfOpen,
-  'tutor.chooseAgent': (c) => c.tutorConsented === true && c.pdfOpen === true,
-  'tutor.newSession': (c) => c.inspectorMode === 'tutor' && c.tutorHasMessages === true,
+  'view.toggleInspector': (c) => (c.view === 'viewer' ? tutorMaterial(c) && c.videoStage !== true : c.libraryCount > 0),
+  // The video stage hides the panel, so choosing its mode would show nothing (⌘F is off there for the same reason).
+  'view.inspectorInfo': (c) => tutorMaterial(c) && c.videoStage !== true,
+  'view.inspectorTutor': (c) => tutorMaterial(c) && c.videoStage !== true,
+  'tutor.chooseAgent': (c) => c.tutorConsented === true && tutorMaterial(c) && c.videoStage !== true,
+  'tutor.newSession': (c) => c.inspectorMode === 'tutor' && c.tutorHasMessages === true && c.videoStage !== true,
   'tutor.stop': (c) => c.tutorStreaming === true,
+  // Only a video's own picture is taken (an audio has none; the stage hides the panel the chip stands in), once the tutor is consented to, and not while an answer comes.
+  'tutor.attach': (c) => c.attachTarget !== undefined && c.tutorConsented === true && c.tutorStreaming !== true && c.videoStage !== true,
+  // A PDF's page is drawn again as a picture (spec 4.1): the document is open, the tutor consented to, and no answer comes. The switch itself stays available while on, so it can be turned off.
+  'tutor.attachRegion': (c) => c.pdfOpen === true && c.tutorConsented === true && c.tutorStreaming !== true,
+  // The picker opens over the composer: the panel shows the tutor, it is consented to, no answer comes, and (as 에이전트 고르기…) the stage hides the panel it would focus.
+  'tutor.addMaterial': (c) => tutorMaterial(c) && c.inspectorMode === 'tutor' && c.tutorConsented === true && c.tutorStreaming !== true && c.videoStage !== true,
   'translation.translateSelection': (c) => c.pdfOpen === true && c.pdfSelection === true && c.translationOff !== true,
   // The sort acts on the table, which the empty library does not have (its first-run screen replaces it).
   'library.sortBy': (c) => c.libraryCount > 0,
@@ -1044,7 +1134,7 @@ const RULES: Partial<Record<CommandId, Rule>> = {
   'item.openExternally': (_ctx, t) => t.items.length === 1 && t.items[0]!.availability === 'available',
   'item.exportCopy': (_ctx, t) => t.items.length === 1 && t.items[0]!.availability === 'available',
   // The reader's panel carries the pencil too (its target is the open item); the palette gives the reader no target.
-  'item.editInfo': (c, t) => t.items.length === 1 && (c.view === 'library' || c.pdfOpen === true),
+  'item.editInfo': (c, t) => t.items.length === 1 && (c.view === 'library' || tutorMaterial(c)),
   // Filing needs the selection only (any file state: the file is not touched); the library view, as the menu bar judges it.
   'collection.addItems': (c) => c.view === 'library',
   // Takes the selection out of the collection viewed and what is below it: nothing to take out of anywhere else.
@@ -1120,6 +1210,10 @@ const RULES: Partial<Record<CommandId, Rule>> = {
   'video.slower': videoOpen,
   'video.faster': videoOpen,
   'video.toggleMute': videoOpen,
+  'video.toggleFullScreen': videoPicture,
+  'video.exitFullScreen': videoStage,
+  'video.toggleCaptions': videoCaptions,
+  'video.addSubtitles': videoOpen,
 };
 
 /**

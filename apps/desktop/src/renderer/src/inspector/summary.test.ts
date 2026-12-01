@@ -4,7 +4,7 @@ import { libraryStats, multiSummary } from './summary';
 
 let n = 0;
 const item = (type: LibraryItem['type'], size: number): LibraryItem => ({
-  id: `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`, title: `t${n}`, type, mime: type === 'pdf' ? 'application/pdf' : type === 'image' ? 'image/png' : 'video/mp4', size,
+  id: `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`, title: `t${n}`, type, mime: type === 'pdf' ? 'application/pdf' : type === 'image' ? 'image/png' : type === 'audio' ? 'audio/mpeg' : 'video/mp4', size,
   storageMode: 'managed', availability: 'available', assetId: 'a', revisionId: 'r', originalName: 'x', createdAt: '2026-10-01T00:00:00.000Z',
   updatedAt: '2026-10-01T00:00:00.000Z', creators: [], year: null, progress: null, openedAt: null, publisher: null,
 });
@@ -27,6 +27,10 @@ describe('item panel summaries (spec §5.4, library.html none / multi)', () => {
     expect(libraryStats('내 라이브러리', [item('pdf', 1_000_000), item('video', 900_000), item('image', 100_000), item('image', 100_000)])).toBe('내 라이브러리\u00a0· 자료 4개(PDF 1\u00a0· 동영상 1\u00a0· 이미지 2)\u00a0· 2.1 MB');
     expect(libraryStats('사진', [item('image', 1761)])).toBe('사진\u00a0· 자료 1개(이미지 1)\u00a0· 1.8 KB');
     expect(libraryStats('내 라이브러리', [item('pdf', 1_000_000)])).not.toContain('이미지');
+  });
+  it('counts audio between the videos and the images, and names it in a multiple selection', () => {
+    expect(libraryStats('내 라이브러리', [item('pdf', 1_000_000), item('audio', 900_000), item('audio', 100_000), item('image', 100_000)])).toBe('내 라이브러리\u00a0· 자료 4개(PDF\u00a01\u00a0· 오디오\u00a02\u00a0· 이미지\u00a01)\u00a0· 2.1\u00a0MB');
+    expect(multiSummary([item('video', 1000), item('audio', 1000), item('image', 1000)])).toBe('동영상\u00a01개\u00a0· 오디오\u00a01개\u00a0· 이미지\u00a01개\u00a0· 합계\u00a03.0\u00a0KB');
   });
   it('names images in a multiple selection', () => {
     expect(multiSummary([item('pdf', 4_000_000), item('pdf', 5_000_000), item('image', 800_000)])).toBe('PDF 2개\u00a0· 이미지 1개\u00a0· 합계 9.8 MB');

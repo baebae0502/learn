@@ -30,11 +30,26 @@ export function scrubMaterial(text: string, nonce: string): string {
   return out.replaceAll('<<<', '‹‹‹').replaceAll('>>>', '›››');
 }
 
-/** `page` is the 1-based page number the agent reads it under. */
-export function wrapMaterial(text: string, nonce: string, attr: { page: number } | 'title' | 'outline' | 'selection'): string {
+/** What the opening marker says of a block: a page (1-based) with the paragraph's number, a passage of the question by its number, or the kind of text. */
+export type MaterialAttr =
+  | { page: number; para?: number }
+  | { hit: number; page: number; para?: number }
+  | { hit: number; cue: true }
+  | { passage: number; page?: number; region?: true }
+  | { passage: number; transcript: true }
+  | 'title' | 'outline' | 'selection' | 'transcript' | 'subtitle';
+
+function labelOf(attr: MaterialAttr): string {
+  if (typeof attr === 'string') return attr;
+  if ('hit' in attr) return 'cue' in attr ? `hit=${attr.hit} cue` : `hit=${attr.hit} page=${attr.page}${attr.para === undefined ? '' : ` ¶${attr.para}`}`;
+  if ('transcript' in attr) return `passage=${attr.passage} transcript`;
+  if ('passage' in attr) return `passage=${attr.passage}${attr.region ? ' region' : ''}${attr.page === undefined ? '' : ` page=${attr.page}`}`;
+  return `page=${attr.page}${attr.para === undefined ? '' : ` ¶${attr.para}`}`;
+}
+
+export function wrapMaterial(text: string, nonce: string, attr: MaterialAttr): string {
   const n = checkedNonce(nonce);
-  const label = typeof attr === 'string' ? attr : `page=${attr.page}`;
-  return `<<<LEARN-MATERIAL ${n} ${label}>>>\n${scrubMaterial(text, n)}\n<<<END LEARN-MATERIAL ${n}>>>`;
+  return `<<<LEARN-MATERIAL ${n} ${labelOf(attr)}>>>\n${scrubMaterial(text, n)}\n<<<END LEARN-MATERIAL ${n}>>>`;
 }
 
 /**

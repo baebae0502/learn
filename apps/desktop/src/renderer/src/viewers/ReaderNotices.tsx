@@ -1,4 +1,4 @@
-import { ExternalLink, FileX, FolderSearch, ImageOff, Link2Off, VideoOff } from 'lucide-react';
+import { ExternalLink, FileX, FolderSearch, ImageOff, Link2Off, VideoOff, VolumeOff } from 'lucide-react';
 import { commandById, commandLabel, type LibraryItem } from '@learn/domain';
 import { useCommands } from '../commands/CommandProvider';
 import { useAppInfo } from '../data/queries';
@@ -104,19 +104,21 @@ export function ImageErrorNotice({ item }: { item: LibraryItem }) {
 
 /**
  * Unplayable video (dialogs.html?scene=codec): the shared notice on the always-dark video stage (critic T14-m1: one
- * notice, 56 px tile, 440 wide, the same file line as the PDF error); Finder에서 보기 · 기본 앱으로 열기.
+ * notice, 56 px tile, 440 wide, the same file line as the PDF error); Finder에서 보기 · 기본 앱으로 열기. An audio has no picture to
+ * darken: its notice stands on the content ground with a volume-off tile (spec 5.3).
  */
 export function CodecNotice({ item, unsupported }: { item: LibraryItem; unsupported: boolean }) {
+  const audio = item.type === 'audio';
   return (
     <Notice
-      stage="dark"
-      icon={VideoOff}
-      title={unsupported ? t.reader.videoUnsupportedTitle : t.reader.videoErrorTitle}
+      {...(audio ? {} : { stage: 'dark' as const })}
+      icon={audio ? VolumeOff : VideoOff}
+      title={audio ? (unsupported ? t.reader.audioUnsupportedTitle : t.reader.audioErrorTitle) : unsupported ? t.reader.videoUnsupportedTitle : t.reader.videoErrorTitle}
       fileName={fileOf(item)}
-      testId="video-error"
+      testId={audio ? 'audio-error' : 'video-error'}
       actions={<FileButtons item={item} testIds={{ reveal: 'codec-reveal', open: 'codec-open' }} />}
     >
-      {unsupported ? t.reader.videoUnsupportedBody : t.reader.videoErrorBody}
+      {audio ? (unsupported ? t.reader.audioUnsupportedBody : t.reader.audioErrorBody) : unsupported ? t.reader.videoUnsupportedBody : t.reader.videoErrorBody}
     </Notice>
   );
 }

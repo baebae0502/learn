@@ -16,4 +16,5 @@ export * from './cue-search';
 export * from './duplicates';
 export * from './translation-cache-repository';
 export * from './conversations-repository';
+export * from './anchor-sweep';
 export * from './subtitles-repository';

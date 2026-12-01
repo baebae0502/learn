@@ -3,10 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { LearnError } from '@learn/domain';
-import {
-  AnchorsRepository, CollectionsRepository, LATEST_SCHEMA_VERSION, LibraryRepository, MIGRATIONS, TagsRepository, currentVersion, migrate, openDatabase,
-  type AssetRow, type Db,
-} from '../src/index';
+import { AnchorsRepository, CollectionsRepository, LATEST_SCHEMA_VERSION, LibraryRepository, MIGRATIONS, SubtitlesRepository, TagsRepository, currentVersion, migrate, openDatabase, type Db } from '../src/index';
 import { newId, nowIso } from '@learn/domain';
 
 const dirs: string[] = [];
@@ -40,7 +37,7 @@ describe('migrate', () => {
   it('creates the latest schema on an empty database', () => {
     const { db, file } = tempDb();
     expect(migrate(db, { dbFile: file })).toEqual({ from: 0, to: LATEST_SCHEMA_VERSION, backupFile: null });
-    expect(LATEST_SCHEMA_VERSION).toBe(6);
+    expect(LATEST_SCHEMA_VERSION).toBe(8);
     expect(tables(db)).toContain('page_texts');
     expect(tables(db)).toContain('reading_positions');
     expect(tables(db)).toContain('translation_cache');
@@ -339,23 +336,6 @@ describe('migration v4 (images-text)', () => {
     expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
   });
 
-  it('10,000 items rebuild within a second', () => {
-    const { db } = tempDb();
-    migrate(db, { dbFile: null, migrations: v3 });
-    const repo = new LibraryRepository(db);
-    const { itemId, revisionId } = seedItem(repo, 1);
-    const assetId = db.prepare('SELECT asset_id FROM item_assets WHERE item_id = ?').pluck().get(itemId) as string;
-    const now = nowIso();
-    repo.insertItemsForAsset(Array.from({ length: 10_000 }, (_, i) => ({
-      id: newId(), type: 'pdf' as const, title: `n${i}`, createdAt: now, metadataJson: '{}', assetId, revisionId,
-    })));
-    const t0 = performance.now();
-    migrate(db, { dbFile: null });
-    const ms = performance.now() - t0;
-    console.log('[measure] migrate-004', ms);
-    expect(ms).toBeLessThan(1000);
-    expect(db.prepare('SELECT COUNT(*) FROM items').pluck().get()).toBe(10_001);
-  });
 
   it('the FTS triggers index, update and delete', () => {
     const { db } = tempDb();
@@ -503,28 +483,11 @@ describe('migration v5 (tutor)', () => {
     expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
   });
 
-  it('10,000 anchors rebuild within a second', () => {
-    const { db } = tempDb();
-    migrate(db, { dbFile: null, migrations: v4 });
-    const { revisionId } = seedItem(new LibraryRepository(db), 1);
-    const insert = db.prepare(`INSERT INTO anchors (id, revision_id, kind, locator_json, quote, schema_version, precision, text_json) VALUES (?, ?, 'pdf', ?, 'q', 2, 'span', ?)`);
-    db.transaction(() => {
-      for (let i = 0; i < 10_000; i++) {
-        insert.run(newId(), revisionId, JSON.stringify({ kind: 'pdf', revisionId, precision: 'span', pageIndex: i % 50, quads: [[0, 0, 1, 0, 0, 1, 1, 1]], coordinateSpace: 'pdf-user-space' }),
-          JSON.stringify({ quote: { exact: 'q', prefix: '', suffix: '' } }));
-      }
-    })();
-    const t0 = performance.now();
-    migrate(db, { dbFile: null });
-    const ms = performance.now() - t0;
-    console.log('[measure] migrate-005', ms);
-    expect(ms).toBeLessThan(1000);
-    expect(db.prepare('SELECT COUNT(*) FROM anchors').pluck().get()).toBe(10_000);
-  });
 });
 
 describe('migration v6 (subtitles)', () => {
   const v5 = MIGRATIONS.filter((m) => m.version <= 5);
+  const v6 = MIGRATIONS.filter((m) => m.version <= 6);
   const snapshotRows = (db: Db, table: string) => db.prepare(`SELECT rowid AS _rowid, * FROM ${table} ORDER BY rowid`).all() as Record<string, unknown>[];
   const V5_TABLES = (db: Db) => tables(db).filter((t) => !t.startsWith('sqlite_') && !t.startsWith('page_texts_fts') && t !== 'schema_migrations');
   const SHA = 'c'.repeat(64);
@@ -564,10 +527,10 @@ describe('migration v6 (subtitles)', () => {
   it('upgrades a real v5 library: every row and rowid kept, foreign keys whole and on, the subtitle tables empty, a v5 snapshot', () => {
     const { db, file } = tempDb();
     migrate(db, { dbFile: file, migrations: v5 });
-    seedV5(db);
+    const seeded = seedV5(db);
     const names = V5_TABLES(db);
     const before = Object.fromEntries(names.map((t) => [t, snapshotRows(db, t)]));
-    expect(migrate(db, { dbFile: file })).toEqual({ from: 5, to: 6, backupFile: `${file}.pre-v6.bak` });
+    expect(migrate(db, { dbFile: file, migrations: v6 })).toEqual({ from: 5, to: 6, backupFile: `${file}.pre-v6.bak` });
     for (const t of names) expect(snapshotRows(db, t), t).toEqual(before[t]);
     expect(before.item_assets).toHaveLength(5);
     expect(before.conversations).toHaveLength(1);
@@ -582,6 +545,18 @@ describe('migration v6 (subtitles)', () => {
     const snap = openDatabase(`${file}.pre-v6.bak`);
     dbs.push(snap);
     expect(currentVersion(snap)).toBe(5);
+
+    // The v5 subtitle link has no track: nothing shows it, nothing calls it attached, and attaching that file makes it a track.
+    const subs = new SubtitlesRepository(db);
+    const sha = '5'.repeat(64);
+    expect(subs.list(seeded.video.itemId)).toEqual([]);
+    expect(subs.isLinked(seeded.video.itemId, sha)).toBe(false);
+    const asset = new LibraryRepository(db).getAsset(seeded.subtitleAsset)!;
+    const cues = [{ startMs: 0, endMs: 1000, text: '안녕하세요' }];
+    expect(subs.attach({ itemId: seeded.video.itemId, asset, assetIsNew: false, revision: null, language: 'ko', cues, createdAt: 'now' })).toMatchObject({ assetId: seeded.subtitleAsset, position: 0, cueCount: 1 });
+    expect(subs.isLinked(seeded.video.itemId, sha)).toBe(true);
+    expect(subs.list(seeded.video.itemId)).toHaveLength(1);
+    expect(db.pragma('foreign_key_check')).toEqual([]);
   });
 
   it('the cue triggers index, update and delete', () => {
@@ -657,21 +632,426 @@ describe('migration v6 (subtitles)', () => {
     expect(db.prepare('SELECT COUNT(*) FROM items').pluck().get()).toBe(1);
   });
 
-  it('10,000 items migrate within a second', () => {
-    const { db } = tempDb();
-    migrate(db, { dbFile: null, migrations: v5 });
+});
+
+describe('migration v7 (audio-time)', () => {
+  const v6 = MIGRATIONS.filter((m) => m.version <= 6);
+  const v7 = MIGRATIONS.filter((m) => m.version <= 7);
+  const snapshotRows = (db: Db, table: string) => db.prepare(`SELECT rowid AS _rowid, * FROM ${table} ORDER BY rowid`).all() as Record<string, unknown>[];
+  const V6_TABLES = (db: Db) => tables(db).filter((t) => !t.startsWith('sqlite_') && !t.includes('_fts') && t !== 'schema_migrations');
+  const NEW_COLUMNS: Record<string, string[]> = {
+    tool_reads: ['ms_from', 'ms_to', 'cue_from', 'cue_to', 'track_sha256'],
+    message_sources: ['at_ms'],
+  };
+  const withoutNew = (table: string, r: Record<string, unknown>) => {
+    const copy = { ...r };
+    for (const c of NEW_COLUMNS[table] ?? []) {
+      expect(copy[c], `${table}.${c}`).toBeNull();
+      delete copy[c];
+    }
+    return copy;
+  };
+  const SHA = 'c'.repeat(64);
+  const SHA2 = 'd'.repeat(64);
+
+  function attachSubtitle(db: Db, itemId: string, n: number): string {
+    const assetId = newId();
+    const sha = String(n).repeat(64);
+    db.prepare(`INSERT INTO assets (id, sha256, storage_mode, relative_path, external_path, original_name, mime, size, availability, created_at, checked_at)
+                VALUES (?, ?, 'managed', ?, NULL, ?, 'application/x-subrip', 10, 'available', 'now', 'now')`)
+      .run(assetId, sha, `assets/${sha.slice(0, 2)}/${sha}`, `s${n}.srt`);
+    db.prepare(`INSERT INTO item_assets (item_id, asset_id, role) VALUES (?, ?, 'subtitle')`).run(itemId, assetId);
+    return assetId;
+  }
+  function seedV6(db: Db) {
     const repo = new LibraryRepository(db);
-    const { itemId, revisionId } = seedItem(repo, 1);
-    const assetId = db.prepare('SELECT asset_id FROM item_assets WHERE item_id = ?').pluck().get(itemId) as string;
-    const now = nowIso();
-    repo.insertItemsForAsset(Array.from({ length: 10_000 }, (_, i) => ({
-      id: newId(), type: 'pdf' as const, title: `n${i}`, createdAt: now, metadataJson: '{}', assetId, revisionId,
-    })));
-    const t0 = performance.now();
-    migrate(db, { dbFile: null });
-    const ms = performance.now() - t0;
-    console.log('[measure] migrate-006', ms);
-    expect(ms).toBeLessThan(1000);
-    expect(db.prepare('SELECT COUNT(*) FROM items').pluck().get()).toBe(10_001);
+    const pdf = seedItem(repo, 1);
+    const video = seedItem(repo, 2);
+    db.prepare(`UPDATE items SET type = 'video' WHERE id = ?`).run(video.itemId);
+    const image = seedItem(repo, 3);
+    db.prepare(`UPDATE items SET type = 'image' WHERE id = ?`).run(image.itemId);
+    const trashed = seedItem(repo, 4);
+    db.prepare(`UPDATE items SET deleted_at = '2026-11-01T00:00:00.000Z' WHERE id = ?`).run(trashed.itemId);
+    db.prepare(`INSERT INTO page_texts (sha256, page_index, text) VALUES (?, 0, '현미경 관찰 기록')`).run('1'.repeat(64));
+    const anchor = db.prepare(`INSERT INTO anchors (id, revision_id, kind, locator_json, quote, schema_version, precision, text_json) VALUES (?, ?, 'pdf', ?, 'q', 2, ?, NULL)`);
+    for (const [id, p] of [['a1', 0], ['a2', 1]] as const) {
+      anchor.run(id, pdf.revisionId, JSON.stringify({ kind: 'pdf', revisionId: pdf.revisionId, precision: 'page', pageIndex: p }), 'page');
+    }
+    anchor.run('a-span', pdf.revisionId, JSON.stringify({ kind: 'pdf', revisionId: pdf.revisionId, precision: 'span', pageIndex: 0, quads: [[0, 0, 1, 0, 0, 1, 1, 1]], coordinateSpace: 'pdf-user-space' }), 'span');
+    db.prepare(`INSERT INTO annotations (id, anchor_id, type, body_json, operation_id, created_at, updated_at) VALUES ('n1', 'a-span', 'highlight', '{}', 'op-1', 'now', 'now')`).run();
+    const subtitleAsset = attachSubtitle(db, video.itemId, 5);
+    db.prepare(`INSERT INTO subtitle_tracks (item_id, asset_id, language, position, created_at) VALUES (?, ?, 'ko', 0, 'now')`).run(video.itemId, subtitleAsset);
+    const cue = db.prepare(`INSERT INTO cue_texts (sha256, cue_index, start_ms, end_ms, text) VALUES (?, ?, ?, ?, ?)`);
+    cue.run('5'.repeat(64), 0, 0, 1000, '칼슘 이온 농도');
+    cue.run('5'.repeat(64), 1, 1000, 2000, '나트륨 이온 농도');
+    cue.run('5'.repeat(64), 2, 2000, 3000, '세포막 전위');
+    db.prepare(`INSERT INTO conversations (id, item_id, agent, created_at, updated_at) VALUES ('c1', ?, 'claude', 'now', 'now')`).run(pdf.itemId);
+    const msg = db.prepare(`INSERT INTO messages (id, conversation_id, seq, role, kind, text, status, agent, created_at) VALUES (?, 'c1', ?, ?, ?, 't', 'complete', ?, 'now')`);
+    msg.run('m0', 0, 'user', 'question', null);
+    msg.run('m1', 1, 'tutor', 'answer', 'claude');
+    db.prepare(`INSERT INTO message_sources (message_id, role, ordinal, anchor_id, page_index, label) VALUES ('m1', 'cited', 0, 'a1', 0, '1쪽')`).run();
+    db.prepare(`INSERT INTO conversation_context (conversation_id, anchor_id, role, created_at) VALUES ('c1', 'a2', 'opened_from', 'now')`).run();
+    db.prepare(`INSERT INTO tool_reads (message_id, seq, tool, outcome, revision_id, page_from, page_to, ms, created_at) VALUES ('m1', 0, 'read_pdf_pages', 'ok', ?, 0, 0, 1, 'now')`).run(pdf.revisionId);
+    return { pdf, video, image };
+  }
+
+  it('upgrades a real v6 library: every row and rowid kept, foreign keys whole and on, the new columns and tables there, a v6 snapshot', () => {
+    const { db, file } = tempDb();
+    migrate(db, { dbFile: file, migrations: v6 });
+    seedV6(db);
+    const names = V6_TABLES(db);
+    const before = Object.fromEntries(names.map((t) => [t, snapshotRows(db, t)]));
+    expect(migrate(db, { dbFile: file, migrations: v7 })).toEqual({ from: 6, to: 7, backupFile: `${file}.pre-v7.bak` });
+    for (const t of names) expect(snapshotRows(db, t).map((r) => withoutNew(t, r)), t).toEqual(before[t]);
+    expect(before.items).toHaveLength(4);
+    expect(before.cue_texts).toHaveLength(3);
+    expect(before.message_sources).toHaveLength(1);
+    expect(db.pragma('foreign_key_check')).toEqual([]);
+    expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
+    const columns = (t: string) => (db.pragma(`table_info(${t})`) as { name: string }[]).map((c) => c.name);
+    expect(columns('tool_reads')).toEqual(expect.arrayContaining(['ms_from', 'ms_to', 'cue_from', 'cue_to', 'track_sha256']));
+    expect(columns('message_sources')).toContain('at_ms');
+    expect(tables(db)).toContain('message_images');
+    const indexes = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'index'`).pluck().all() as string[];
+    expect(indexes).toEqual(expect.arrayContaining(['message_sources_cited_time', 'items_deleted_at', 'anchors_revision']));
+    const triggers = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'trigger'`).pluck().all() as string[];
+    expect(triggers).toEqual(expect.arrayContaining(['cue_texts_ai', 'cue_texts_ad', 'cue_texts_au', 'page_texts_ai', 'page_texts_ad', 'page_texts_au']));
+    const parents = (t: string) => (db.pragma(`foreign_key_list(${t})`) as { table: string }[]).map((r) => r.table).sort();
+    expect(parents('annotations')).toEqual(['anchors']);
+    expect(parents('item_assets')).toEqual(['assets', 'items']);
+    expect(parents('conversations')).toEqual(['conversations', 'items']);
+    expect(parents('message_images')).toEqual(['messages']);
+    const snap = openDatabase(`${file}.pre-v7.bak`);
+    dbs.push(snap);
+    expect(currentVersion(snap)).toBe(6);
+    // The trigram index still follows the cue table.
+    expect(db.prepare('SELECT rowid FROM cue_texts_fts WHERE cue_texts_fts MATCH ?').all('"칼슘 이온"')).toHaveLength(1);
   });
+
+  it('items take audio and nothing else new', () => {
+    const { db } = tempDb();
+    migrate(db, { dbFile: null, migrations: v7 });
+    const insert = (type: string) => db.prepare(`INSERT INTO items (id, type, title, created_at, updated_at) VALUES (?, ?, 't', 'now', 'now')`).run(newId(), type);
+    insert('audio'); // positive control before the rejection
+    expect(() => insert('audio2')).toThrow(/CHECK/);
+    expect(rows(db, 'items')).toEqual([1]);
+  });
+
+  it('anchors take an audio span and no audio page', () => {
+    const { db } = tempDb();
+    migrate(db, { dbFile: null, migrations: v7 });
+    const { revisionId } = seedItem(new LibraryRepository(db), 1);
+    const anchor = (kind: string, precision: string) =>
+      db.prepare(`INSERT INTO anchors (id, revision_id, kind, locator_json, schema_version, precision) VALUES (?, ?, ?, '{}', 2, ?)`).run(newId(), revisionId, kind, precision);
+    anchor('audio', 'span'); // positive control
+    anchor('pdf', 'page');
+    expect(() => anchor('audio', 'page')).toThrow(/CHECK/);
+    expect(() => anchor('audio2', 'span')).toThrow(/CHECK/);
+    expect(rows(db, 'anchors')).toEqual([2]);
+  });
+
+  function tutorFixture(db: Db) {
+    migrate(db, { dbFile: null, migrations: v7 });
+    const item = seedItem(new LibraryRepository(db), 1);
+    db.prepare(`INSERT INTO conversations (id, item_id, agent, created_at, updated_at) VALUES ('c1', ?, 'claude', 'now', 'now')`).run(item.itemId);
+    db.prepare(`INSERT INTO messages (id, conversation_id, seq, role, kind, text, status, agent, created_at) VALUES ('m1', 'c1', 0, 'tutor', 'answer', 't', 'complete', 'claude', 'now')`).run();
+    return item;
+  }
+
+  it('a tool read keeps a time and cue range with its track, under its rules', () => {
+    const { db } = tempDb();
+    const { revisionId } = tutorFixture(db);
+    let seq = 0;
+    const read = (c: Record<string, unknown>) => {
+      const cols = { page_from: null, page_to: null, ms_from: null, ms_to: null, cue_from: null, cue_to: null, track_sha256: null, ...c };
+      return db.prepare(`INSERT INTO tool_reads (message_id, seq, tool, outcome, revision_id, page_from, page_to, ms_from, ms_to, cue_from, cue_to, track_sha256, ms, created_at)
+        VALUES ('m1', ?, 'read_transcript', 'ok', ?, @page_from, @page_to, @ms_from, @ms_to, @cue_from, @cue_to, @track_sha256, 1, 'now')`).run(seq++, revisionId, cols);
+    };
+    read({ ms_from: 1000, ms_to: 5000, cue_from: 2, cue_to: 4, track_sha256: SHA }); // positive control
+    expect(() => read({ page_from: 0, page_to: 0, ms_from: 0, ms_to: 1 })).toThrow(/CHECK/);
+    expect(() => read({ ms_from: 5000, ms_to: 5000 })).toThrow(/CHECK/);
+    expect(() => read({ ms_from: 5000, ms_to: 4000 })).toThrow(/CHECK/);
+    expect(() => read({ ms_from: 5000 })).toThrow(/CHECK/);
+    expect(() => read({ cue_from: 1, cue_to: 1, track_sha256: SHA })).toThrow(/CHECK/);
+    expect(() => read({ ms_from: 0, ms_to: 1, cue_from: 3, cue_to: 2, track_sha256: SHA })).toThrow(/CHECK/);
+    expect(() => read({ ms_from: 0, ms_to: 1, track_sha256: SHA })).toThrow(/CHECK/);
+    expect(() => read({ ms_from: 0, ms_to: 1, cue_from: 1, cue_to: 1, track_sha256: 'c'.repeat(63) })).toThrow(/CHECK/);
+    expect(rows(db, 'tool_reads')).toEqual([1]);
+  });
+
+  it('a message source keeps a cited or attached time', () => {
+    const { db } = tempDb();
+    tutorFixture(db);
+    let ordinal = 0;
+    const source = (role: string, atMs: number | null, pageIndex: number | null = null) =>
+      db.prepare(`INSERT INTO message_sources (message_id, role, ordinal, page_index, at_ms, label) VALUES ('m1', ?, ?, ?, ?, '0:18')`).run(role, ordinal++, pageIndex, atMs);
+    source('cited', 18_000); // positive control
+    expect(() => source('cited', 5000, 2)).toThrow(/CHECK/);
+    expect(() => source('cited', -1)).toThrow(/CHECK/);
+    expect(() => source('cited', 18_000)).toThrow(/UNIQUE/);
+    source('attached', 18_000); // an attached frame at the same time is fine
+    expect(rows(db, 'message_sources')).toEqual([2]);
+  });
+
+  it('message images hold their rules and go with their message', () => {
+    const { db } = tempDb();
+    tutorFixture(db);
+    const image = (c: Record<string, unknown> = {}) => {
+      const v = { mime: 'image/jpeg', width: 1280, height: 720, bytes: Buffer.alloc(10), sha256: SHA2, ordinal: 0, ...c };
+      return db.prepare(`INSERT INTO message_images (message_id, ordinal, mime, width, height, bytes, sha256, created_at) VALUES ('m1', @ordinal, @mime, @width, @height, @bytes, @sha256, 'now')`).run(v);
+    };
+    image(); // positive control
+    expect(() => image({ ordinal: 1, mime: 'image/png' })).toThrow(/CHECK/);
+    expect(() => image({ ordinal: 1, width: 1281 })).toThrow(/CHECK/);
+    expect(() => image({ ordinal: 1, height: 0 })).toThrow(/CHECK/);
+    image({ ordinal: 1, bytes: Buffer.alloc(1_048_576) }); // the largest the check allows
+    expect(() => image({ ordinal: 2, bytes: Buffer.alloc(1_048_577) })).toThrow(/CHECK/);
+    expect(() => image({ ordinal: 2, bytes: 'text' })).toThrow(/CHECK/);
+    expect(() => image({ ordinal: 2, bytes: Buffer.alloc(0) })).toThrow(/CHECK/);
+    expect(() => image({ ordinal: 2, sha256: 'd'.repeat(63) })).toThrow(/CHECK/);
+    expect(() => image({ ordinal: 1 })).toThrow(/UNIQUE|PRIMARY/);
+    expect(rows(db, 'message_images')).toEqual([2]);
+    db.prepare(`DELETE FROM messages WHERE id = 'm1'`).run();
+    expect(rows(db, 'message_images')).toEqual([0]);
+  });
+
+  it('a failing 007 leaves v6 and keeps the rows', () => {
+    const { db, file } = tempDb();
+    migrate(db, { dbFile: file, migrations: v6 });
+    seedItem(new LibraryRepository(db), 1);
+    const broken = [...v6, { version: 7, name: 'bad', sql: 'CREATE TABLE message_images(x); CREATE TABLE message_images(y);', foreignKeysOff: true as const }];
+    expect(() => migrate(db, { dbFile: file, migrations: broken })).toThrow(/^v7 업데이트에 실패했습니다\. 데이터베이스는 v6 상태입니다\./);
+    expect(currentVersion(db)).toBe(6);
+    expect(tables(db)).not.toContain('message_images');
+    expect(db.prepare('SELECT COUNT(*) FROM items').pluck().get()).toBe(1);
+    expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
+  });
+
+});
+
+describe('migration v8 (tutor-materials)', () => {
+  const v7 = MIGRATIONS.filter((m) => m.version <= 7);
+  const snapshotRows = (db: Db, table: string) => db.prepare(`SELECT rowid AS _rowid, * FROM ${table} ORDER BY rowid`).all() as Record<string, unknown>[];
+  const V7_TABLES = (db: Db) => tables(db).filter((t) => !t.startsWith('sqlite_') && !t.includes('_fts') && t !== 'schema_migrations');
+  const NEW_COLUMNS: Record<string, string[]> = {
+    message_sources: ['material_key', 'para_index', 'chunk_id', 'passage', 'question'],
+    tool_reads: ['material_key', 'chunker', 'query', 'places'],
+  };
+  const withoutNew = (table: string, r: Record<string, unknown>) => {
+    const copy = { ...r };
+    for (const c of NEW_COLUMNS[table] ?? []) delete copy[c];
+    return copy;
+  };
+  const SHA = 'c'.repeat(64);
+  const PSHA = '1'.repeat(64);
+  const indexSql = (db: Db, name: string) => db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?`).pluck().get(name) as string | undefined;
+
+  function seedV7(db: Db) {
+    const repo = new LibraryRepository(db);
+    const pdf = seedItem(repo, 1);
+    const video = seedItem(repo, 2);
+    db.prepare(`UPDATE items SET type = 'video' WHERE id = ?`).run(video.itemId);
+    const audio = seedItem(repo, 3);
+    db.prepare(`UPDATE items SET type = 'audio' WHERE id = ?`).run(audio.itemId);
+    const trashed = seedItem(repo, 4);
+    db.prepare(`UPDATE items SET deleted_at = '2026-11-01T00:00:00.000Z' WHERE id = ?`).run(trashed.itemId);
+    const page = db.prepare(`INSERT INTO page_texts (sha256, page_index, text) VALUES (?, ?, ?)`);
+    page.run(PSHA, 0, '현미경 관찰 기록');
+    page.run(PSHA, 1, '세포막 전위');
+    const assetId = newId();
+    db.prepare(`INSERT INTO assets (id, sha256, storage_mode, relative_path, external_path, original_name, mime, size, availability, created_at, checked_at)
+                VALUES (?, ?, 'managed', 'assets/55/s', NULL, 's.srt', 'application/x-subrip', 10, 'available', 'now', 'now')`).run(assetId, '5'.repeat(64));
+    db.prepare(`INSERT INTO item_assets (item_id, asset_id, role) VALUES (?, ?, 'subtitle')`).run(video.itemId, assetId);
+    db.prepare(`INSERT INTO subtitle_tracks (item_id, asset_id, language, position, created_at) VALUES (?, ?, 'ko', 0, 'now')`).run(video.itemId, assetId);
+    const cue = db.prepare(`INSERT INTO cue_texts (sha256, cue_index, start_ms, end_ms, text) VALUES (?, ?, ?, ?, ?)`);
+    for (const [i, t] of ['칼슘 이온 농도', '나트륨 이온 농도', '세포막 전위'].entries()) cue.run('5'.repeat(64), i, i * 1000, i * 1000 + 1000, t);
+    const conv = db.prepare(`INSERT INTO conversations (id, item_id, title, agent, created_at, updated_at, deleted_at) VALUES (?, ?, ?, 'claude', ?, ?, ?)`);
+    conv.run('c1', pdf.itemId, '막 전위', '2026-11-02T00:00:00.000Z', 'now', null);
+    conv.run('c2', video.itemId, null, '2026-11-03T00:00:00.000Z', 'now', '2026-11-04T00:00:00.000Z');
+    const msg = db.prepare(`INSERT INTO messages (id, conversation_id, seq, role, kind, text, status, agent, created_at) VALUES (?, ?, ?, ?, ?, 't', 'complete', ?, 'now')`);
+    msg.run('m0', 'c1', 0, 'user', 'question', null);
+    msg.run('m1', 'c1', 1, 'tutor', 'answer', 'claude');
+    msg.run('m2', 'c2', 0, 'user', 'question', null);
+    msg.run('m3', 'c2', 1, 'tutor', 'answer', 'claude');
+    const anchor = db.prepare(`INSERT INTO anchors (id, revision_id, kind, locator_json, schema_version, precision) VALUES (?, ?, ?, '{}', 2, 'span')`);
+    anchor.run('a1', pdf.revisionId, 'pdf');
+    anchor.run('a2', video.revisionId, 'video');
+    const source = db.prepare(`INSERT INTO message_sources (message_id, role, ordinal, anchor_id, page_index, at_ms, label, quote_snapshot) VALUES (?, ?, ?, ?, ?, ?, 'l', ?)`);
+    source.run('m0', 'attached', 0, 'a1', 0, null, '구간');
+    source.run('m2', 'attached', 0, 'a2', null, 4000, null);
+    source.run('m1', 'cited', 0, 'a1', 1, null, null);
+    source.run('m3', 'cited', 0, 'a2', null, 2000, null);
+    db.prepare(`INSERT INTO message_images (message_id, ordinal, mime, width, height, bytes, sha256, created_at) VALUES ('m2', 0, 'image/jpeg', 640, 360, ?, ?, 'now')`).run(Buffer.alloc(10), SHA);
+    const ctx = db.prepare(`INSERT INTO conversation_context (conversation_id, anchor_id, role, created_at) VALUES (?, ?, 'opened_from', 'now')`);
+    ctx.run('c1', 'a1');
+    ctx.run('c2', 'a2');
+    const read = db.prepare(`INSERT INTO tool_reads (message_id, seq, tool, outcome, revision_id, page_from, page_to, ms_from, ms_to, cue_from, cue_to, track_sha256, ms, created_at)
+                             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'now')`);
+    read.run('m1', 0, 'read_pdf_pages', 'ok', pdf.revisionId, 0, 1, null, null, null, null, null);
+    read.run('m1', 1, 'get_context', 'ok', pdf.revisionId, null, null, null, null, null, null, null);
+    read.run('m3', 0, 'read_transcript', 'ok', video.revisionId, null, null, 0, 3000, 0, 2, '5'.repeat(64));
+    read.run('m3', 1, 'read_pdf_pages', 'refused', null, null, null, null, null, null, null, null);
+    return { pdf, video, audio, trashed };
+  }
+
+  it('upgrades a real v7 library: every row kept, each session gets its A, sources and reads are filled, foreign keys whole and on, a v7 snapshot', () => {
+    const { db, file } = tempDb();
+    migrate(db, { dbFile: file, migrations: v7 });
+    seedV7(db);
+    const names = V7_TABLES(db);
+    const before = Object.fromEntries(names.map((t) => [t, snapshotRows(db, t)]));
+    expect(migrate(db, { dbFile: file })).toEqual({ from: 7, to: 8, backupFile: `${file}.pre-v8.bak` });
+    for (const t of names) expect(snapshotRows(db, t).map((r) => withoutNew(t, r)), t).toEqual(before[t]);
+    expect(before.conversations).toHaveLength(2);
+    expect(before.message_sources).toHaveLength(4);
+    expect(before.tool_reads).toHaveLength(4);
+    expect(db.pragma('foreign_key_check')).toEqual([]);
+    expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
+
+    const materials = db.prepare(`SELECT conversation_id, key, item_id, title_snapshot, added_at, removed_at FROM conversation_materials ORDER BY conversation_id`).all();
+    const expected = (before.conversations as { id: string; item_id: string; created_at: string }[]).map((c) => ({
+      conversation_id: c.id, key: 'A', item_id: c.item_id,
+      title_snapshot: (before.items as { id: string; title: string }[]).find((i) => i.id === c.item_id)!.title,
+      added_at: c.created_at, removed_at: null,
+    }));
+    expect(materials).toEqual(expected.sort((a, b) => a.conversation_id.localeCompare(b.conversation_id)));
+    expect(db.prepare(`SELECT deleted_at FROM conversations WHERE id = 'c2'`).pluck().get()).not.toBeNull();
+
+    const sources = db.prepare(`SELECT message_id, role, material_key, passage, para_index, chunk_id, question FROM message_sources ORDER BY id`).all();
+    expect(sources).toEqual([
+      { message_id: 'm0', role: 'attached', material_key: 'A', passage: 'text', para_index: null, chunk_id: null, question: null },
+      { message_id: 'm2', role: 'attached', material_key: 'A', passage: 'frame', para_index: null, chunk_id: null, question: null },
+      { message_id: 'm1', role: 'cited', material_key: 'A', passage: null, para_index: null, chunk_id: null, question: null },
+      { message_id: 'm3', role: 'cited', material_key: 'A', passage: null, para_index: null, chunk_id: null, question: null },
+    ]);
+    const reads = db.prepare(`SELECT tool, outcome, material_key, chunker, query, places FROM tool_reads ORDER BY id`).all();
+    expect(reads).toEqual([
+      { tool: 'read_pdf_pages', outcome: 'ok', material_key: 'A', chunker: null, query: null, places: null },
+      { tool: 'get_context', outcome: 'ok', material_key: 'A', chunker: null, query: null, places: null },
+      { tool: 'read_transcript', outcome: 'ok', material_key: 'A', chunker: null, query: null, places: null },
+      { tool: 'read_pdf_pages', outcome: 'refused', material_key: null, chunker: null, query: null, places: null },
+    ]);
+
+    expect(indexSql(db, 'message_sources_cited_page')).toMatch(/material_key.*COALESCE\(para_index, -1\)/s);
+    expect(indexSql(db, 'message_sources_cited_time')).toContain('material_key');
+    for (const name of ['message_sources_chunk', 'conversation_materials_item', 'conversation_materials_by_item']) expect(indexSql(db, name), name).toBeDefined();
+    expect(rows(db, 'extracted_chunks', 'extracted_docs')).toEqual([0, 0]);
+    const snap = openDatabase(`${file}.pre-v8.bak`);
+    dbs.push(snap);
+    expect(currentVersion(snap)).toBe(7);
+  });
+
+  function fixture() {
+    const { db } = tempDb();
+    migrate(db, { dbFile: null });
+    const repo = new LibraryRepository(db);
+    const a = seedItem(repo, 1);
+    const b = seedItem(repo, 2);
+    db.prepare(`INSERT INTO conversations (id, item_id, agent, created_at, updated_at) VALUES ('c1', ?, 'claude', 'now', 'now')`).run(a.itemId);
+    db.prepare(`INSERT INTO messages (id, conversation_id, seq, role, kind, text, status, agent, created_at) VALUES ('m1', 'c1', 0, 'tutor', 'answer', 't', 'complete', 'claude', 'now')`).run();
+    db.prepare(`INSERT INTO page_texts (sha256, page_index, text) VALUES (?, 0, 'x')`).run(PSHA);
+    return { db, a, b };
+  }
+
+  it('conversation materials hold their key, title and pairing rules', () => {
+    const { db, a, b } = fixture();
+    const row = (c: Record<string, unknown>) => db.prepare(`INSERT INTO conversation_materials (conversation_id, key, item_id, title_snapshot, added_at, removed_at)
+      VALUES ('c1', @key, @item_id, @title, 'now', @removed_at)`).run({ key: 'B', item_id: b.itemId, title: 't', removed_at: null, ...c });
+    row({ removed_at: 'now' }); // positive control: a removed B
+    expect(() => row({ key: 'a' })).toThrow(/CHECK/);
+    expect(() => row({ key: 'AA' })).toThrow(/CHECK/);
+    expect(() => row({ key: 'A', item_id: a.itemId, removed_at: 'now' })).toThrow(/CHECK/);
+    expect(() => row({ key: 'C' })).toThrow(/UNIQUE/); // the same item twice in a session
+    expect(() => row({ key: 'D', item_id: null, title: '' })).toThrow(/CHECK/);
+    expect(rows(db, 'conversation_materials')).toEqual([1]); // only the removed B: the fixture's conversation came after the backfill
+  });
+
+  it('deleting a non-home item sets item_id NULL, deleting the conversation drops the rows', () => {
+    const { db, b } = fixture();
+    db.prepare(`INSERT INTO conversation_materials (conversation_id, key, item_id, title_snapshot, added_at) VALUES ('c1', 'B', ?, 't', 'now')`).run(b.itemId);
+    db.prepare(`DELETE FROM items WHERE id = ?`).run(b.itemId);
+    expect(db.prepare(`SELECT item_id FROM conversation_materials WHERE key = 'B'`).pluck().get()).toBeNull();
+    db.prepare(`DELETE FROM conversations WHERE id = 'c1'`).run();
+    expect(rows(db, 'conversation_materials')).toEqual([0]);
+  });
+
+  it('extracted chunks hold their limits and go with their page text', () => {
+    const { db } = fixture();
+    const chunk = (c: Record<string, unknown>) => db.prepare(`INSERT INTO extracted_chunks (sha256, page_index, chunk_index, char_from, char_to, chunker)
+      VALUES (@sha, @page, @idx, @from, @to, 'v1')`).run({ sha: PSHA, page: 0, idx: 0, from: 0, to: 3000, ...c });
+    chunk({}); // positive control: the longest paragraph
+    const id = db.prepare('SELECT id FROM extracted_chunks').pluck().get() as number;
+    chunk({ idx: 399, from: 5, to: 6 }); // positive control: the last index
+    expect(() => chunk({ idx: 400 })).toThrow(/CHECK/);
+    expect(() => chunk({ idx: 1, from: 5, to: 5 })).toThrow(/CHECK/);
+    expect(() => chunk({ idx: 1, from: 0, to: 3001 })).toThrow(/CHECK/);
+    expect(() => chunk({ idx: 1, page: 9 })).toThrow(/FOREIGN KEY/);
+    db.prepare(`INSERT INTO message_sources (message_id, role, ordinal, page_index, para_index, chunk_id, label) VALUES ('m1', 'cited', 0, 0, 0, ?, 'l')`).run(id);
+    db.prepare(`DELETE FROM page_texts WHERE sha256 = ? AND page_index = 0`).run(PSHA);
+    expect(rows(db, 'extracted_chunks')).toEqual([0]);
+    expect(db.prepare('SELECT chunk_id FROM message_sources').pluck().get()).toBeNull();
+  });
+
+  it('extracted docs hold their limits', () => {
+    const { db } = fixture();
+    const doc = (c: Record<string, unknown>) => db.prepare(`INSERT INTO extracted_docs (sha256, extractor, page_count, outline_json) VALUES (@sha, 'pdfjs', @pages, @outline)`)
+      .run({ sha: SHA, pages: 1, outline: '[]', ...c });
+    doc({}); // positive control
+    expect(() => doc({ sha: 'd'.repeat(64), pages: 0 })).toThrow(/CHECK/);
+    expect(() => doc({ sha: 'd'.repeat(64), outline: 'x' })).toThrow(/CHECK/);
+    expect(() => doc({ sha: 'd'.repeat(63) })).toThrow(/CHECK/);
+    expect(rows(db, 'extracted_docs')).toEqual([1]);
+  });
+
+  it('message sources hold the key, paragraph, passage and question rules, and their unique indexes', () => {
+    const { db } = fixture();
+    let ordinal = 0;
+    const source = (c: Record<string, unknown>) => db.prepare(`INSERT INTO message_sources (message_id, role, ordinal, page_index, at_ms, para_index, passage, question, material_key, label)
+      VALUES ('m1', @role, @ordinal, @page, @at, @para, @passage, @question, @key, 'l')`)
+      .run({ role: 'cited', ordinal: ordinal++, page: 3, at: null, para: null, passage: null, question: null, key: 'A', ...c });
+    source({ role: 'attached', passage: 'text', question: 'q' }); // positive controls
+    source({ para: 0 });
+    expect(() => source({ key: 'a' })).toThrow(/CHECK/);
+    expect(() => source({ page: 4, para: 400 })).toThrow(/CHECK/);
+    expect(() => source({ page: null, at: 5, para: 1 })).toThrow(/CHECK/);
+    expect(() => source({ page: 5, passage: 'x' })).toThrow(/CHECK/);
+    expect(() => source({ page: 6, question: 'q' })).toThrow(/CHECK/);
+    expect(() => source({ role: 'attached', page: 7, question: 'q'.repeat(201) })).toThrow(/CHECK/);
+    source({ role: 'attached', page: 8, question: 'q'.repeat(200) });
+    // the page citation (para NULL) and the paragraph citation (para 0) of one page coexist; the same paragraph twice does not
+    source({ page: 3 });
+    expect(() => source({ page: 3, para: 0 })).toThrow(/UNIQUE/);
+    expect(() => source({ page: 3 })).toThrow(/UNIQUE/);
+    source({ page: 3, key: 'B' });
+    source({ page: null, at: 9000 });
+    expect(() => source({ page: null, at: 9000 })).toThrow(/UNIQUE/);
+    source({ page: null, at: 9000, key: 'B' });
+  });
+
+  it('tool reads hold the key, query, places and chunker rules', () => {
+    const { db, a } = fixture();
+    let seq = 0;
+    const read = (c: Record<string, unknown>) => db.prepare(`INSERT INTO tool_reads (message_id, seq, tool, outcome, revision_id, material_key, chunker, query, places, ms, created_at)
+      VALUES ('m1', ?, 'search_materials', 'ok', ?, @key, @chunker, @query, @places, 1, 'now')`)
+      .run(seq++, a.revisionId, { key: 'A', chunker: 'v1', query: 'q', places: 20, ...c });
+    read({}); // positive control
+    expect(() => read({ key: 'a' })).toThrow(/CHECK/);
+    expect(() => read({ places: 21 })).toThrow(/CHECK/);
+    expect(() => read({ query: '' })).toThrow(/CHECK/);
+    expect(() => read({ chunker: 'c'.repeat(33) })).toThrow(/CHECK/);
+    expect(rows(db, 'tool_reads')).toEqual([1]);
+  });
+
+  it('a failing 008 leaves v7 and keeps the rows', () => {
+    const { db, file } = tempDb();
+    migrate(db, { dbFile: file, migrations: v7 });
+    seedV7(db);
+    const broken = [...v7, { version: 8, name: 'bad', sql: 'CREATE TABLE extracted_docs(x); CREATE TABLE extracted_docs(y);' }];
+    expect(() => migrate(db, { dbFile: file, migrations: broken })).toThrow(/^v8 업데이트에 실패했습니다\. 데이터베이스는 v7 상태입니다\./);
+    expect(currentVersion(db)).toBe(7);
+    expect(rows(db, 'message_sources')).toEqual([4]);
+    expect(tables(db)).not.toContain('extracted_docs');
+    expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
+  });
+
 });

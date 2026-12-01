@@ -7,7 +7,8 @@ describe('shortcut sheet content (design-spec 7.4 from the registry)', () => {
     const groups = shortcutGroups('darwin');
     const spoken = groups.flatMap((g) => g.rows.map((r) => r.spoken));
     // ⌘2…⌘8 are hidden menu items inside the "⌘1…⌘8 / ⌘9" line.
-    for (const c of COMMANDS.filter((x) => x.accelerator && tagSlot(x.id) === null && !/^tab\.goTo[2-8]$/.test(x.id))) {
+    // 붙이기 is a time reader's own key: only a video's and an audio's sheet list it (below); 영역 붙이기 is a PDF's, listed by its sheet alone.
+    for (const c of COMMANDS.filter((x) => x.accelerator && tagSlot(x.id) === null && !/^tab\.goTo[2-8]$/.test(x.id) && x.id !== 'tutor.attach' && x.id !== 'tutor.attachRegion')) {
       const key = acceleratorLabel(c.accelerator!, 'darwin');
       expect(spoken.filter((sp) => sp.split(/ \/ |부터 /).includes(key)), c.id).toHaveLength(1);
     }
@@ -16,7 +17,8 @@ describe('shortcut sheet content (design-spec 7.4 from the registry)', () => {
     // The one row that is not a registry command: the system's 전체 화면 (design-spec 7.4), marked as such.
     const system = groups.flatMap((g) => g.rows).filter((r) => r.system);
     expect(system).toEqual([{ label: '전체 화면', keys: ['⌃', '⌘', 'F'], spoken: '⌃⌘F', system: true }]);
-    expect(COMMANDS.some((c) => c.label === '전체 화면')).toBe(false);
+    // The registry's 전체 화면 is the video stage's key F (a video sheet's own line), never the window's ⌃⌘F.
+    expect(COMMANDS.filter((c) => c.label === '전체 화면').map((c) => [c.id, c.accelerator])).toEqual([['video.toggleFullScreen', undefined]]);
   });
   it('lists the tab keys in their own 탭 group as the pair lines of the key map (design-spec 7.4)', () => {
     const tabs = (platform: string) => shortcutGroups(platform).find((g) => g.title === '탭')!.rows;
@@ -61,16 +63,16 @@ describe('shortcut sheet content (design-spec 7.4 from the registry)', () => {
     expect(where()).toMatchObject({ 라이브러리: 3, 리더: 0 });
   });
   it('keeps the sheet within a real 1440 × 900 room (774) in both views: 772 from the library since the ⌥⌘5 line, over the 770 it kept to, so a smaller room scrolls its list (sheets.spec); the natural height is the taller column plus 136 px of title, foot and padding', () => {
-    const height = (view?: 'library' | 'viewer' | 'video') => Math.max(...shortcutColumns(shortcutGroups('darwin', view)).map((c) => c.reduce((h, g, i) => h + 31 + 29 * g.rows.length + (i > 0 ? 16 : 0), 0)));
+    const height = (view?: 'library' | 'viewer' | 'video' | 'audio') => Math.max(...shortcutColumns(shortcutGroups('darwin', view)).map((c) => c.reduce((h, g, i) => h + 31 + 29 * g.rows.length + (i > 0 ? 16 : 0), 0)));
     expect(height()).toBe(height('library'));
     expect(height('library') + 136).toBe(772);
     expect(height('viewer') + 136).toBe(754);
-    // It lists only the keys a video uses (the PDF's and the picture's rows are left out), so there is room for the three more lines
-    // (C, F, esc) that the next tasks add under 동영상.
-    expect(height('video') + 136).toBe(714);
+    // It lists only the keys a video uses (the PDF's and the picture's rows are left out). The panel modes and the sidebar's lists stand in 앱,
+    // ⌘F ends its own group, and F with esc share a line: 772, two pixels of room, and ⇧⌘A (T15) is in it already, so a row more needs the cut (R-D13).
+    expect(height('video') + 136).toBe(772);
+    // An audio's sheet loses the frame steps and the full screen of the video's and gains nothing: 붙이기 (its sentence now) is in both, so it is at 772 as well (R-D34a); a row added to it must say so here.
+    expect(height('audio') + 136).toBe(772);
     for (const view of ['library', 'viewer', 'video'] as const) expect(height(view) + 136, view).toBeLessThanOrEqual(774);
-    const withThree = shortcutGroups('darwin', 'video').map((g) => (g.title === '동영상' ? { ...g, rows: [...g.rows, ...g.rows.slice(0, 3)] } : g));
-    expect(Math.max(...shortcutColumns(withThree).map((c) => c.reduce((h, g, i) => h + 31 + 29 * g.rows.length + (i > 0 ? 16 : 0), 0))) + 136).toBeLessThanOrEqual(774);
   });
   it('lists the video keys under 동영상 from a video reader only, a pair to a line, K and the space bar as one', () => {
     const rows = (view?: 'library' | 'viewer' | 'video') => shortcutGroups('darwin', view).find((g) => g.title === '동영상')?.rows;
@@ -84,16 +86,50 @@ describe('shortcut sheet content (design-spec 7.4 from the registry)', () => {
       { label: '한 프레임 뒤로 / 앞으로', keys: [','], pairKeys: ['.'], spoken: ', / .' },
       { label: '재생 속도 느리게 / 빠르게', keys: ['⇧', ','], pairKeys: ['⇧', '.'], spoken: '⇧, / ⇧.' },
       { label: '음소거', keys: ['M'], spoken: 'M' },
+      { label: '자막 켜기/끄기', keys: ['C'], spoken: 'C' },
+      { label: '전체 화면 / 끝내기', keys: ['F'], pairKeys: ['esc'], spoken: 'F / esc' },
+      { label: '찾기', keys: ['⌘', 'F'], spoken: '⌘F' },
+      { label: '붙이기', keys: ['⇧', '⌘', 'A'], spoken: '⇧⌘A' },
     ]);
+    // 앱 holds the panel modes and the sidebar's lists right after ⌃⌘S, where design-spec 7.4 has them.
+    const app = shortcutGroups('darwin', 'video').find((g) => g.title === '앱')!.rows.map((r) => r.label);
+    expect(app.slice(3, 6)).toEqual(['사이드바 보기/가리기', '정보 / 튜터 보기', '대본 / 세션 보기']);
     const titles = shortcutGroups('darwin', 'video').map((g) => g.title);
+    // A time reader has no 리더 group: ⌘F ends its own group and the panel keys are in 앱.
     expect(titles).toEqual(['앱', '라이브러리', '자료', '정리', '탭', '동영상', '팔레트·대화상자']);
+  });
+  it('⇧⌘A is a time reader\'s row, after ⌘F: the PDF and library sheets do not list it, and the video sheet keeps its 772', () => {
+    const has = (view?: 'library' | 'viewer' | 'video' | 'audio') => shortcutGroups('darwin', view).some((g) => g.rows.some((r) => r.spoken === '⇧⌘A'));
+    expect(has('video')).toBe(true);
+    expect(has('audio')).toBe(true);
+    for (const view of [undefined, 'library', 'viewer'] as const) expect(has(view), String(view)).toBe(false);
+    for (const [view, title] of [['video', '동영상'], ['audio', '오디오']] as const) {
+      const rows = shortcutGroups('darwin', view).find((g) => g.title === title)!.rows.map((r) => r.spoken);
+      expect(rows.indexOf('⇧⌘A'), view).toBe(rows.indexOf('⌘F') + 1);
+    }
+  });
+  it('an audio sheet names its group 오디오 and leaves out the frame steps and the full screen, keeping the rest of a video sheet (붙이기 included: its sentence now)', () => {
+    const group = (view: 'video' | 'audio', title: string) => shortcutGroups('darwin', view).find((g) => g.title === title)?.rows.map((r) => r.label);
+    // Positive control: the video sheet has the lines the audio sheet lacks.
+    expect(group('video', '동영상')).toEqual(expect.arrayContaining(['한 프레임 뒤로 / 앞으로', '전체 화면 / 끝내기', '붙이기']));
+    expect(group('video', '오디오')).toBeUndefined();
+    expect(group('audio', '동영상')).toBeUndefined();
+    expect(group('audio', '오디오')).toEqual(group('video', '동영상')!.filter((l) => !['한 프레임 뒤로 / 앞으로', '전체 화면 / 끝내기'].includes(l)));
+    // Positive control above: the group is there; the 리더 group is not drawn beside it, its keys are in it.
+    expect(group('audio', '리더')).toBeUndefined();
+    expect(group('audio', '오디오')).toContain('찾기');
+    expect(group('audio', '앱')).toEqual(expect.arrayContaining(['정보 / 튜터 보기', '대본 / 세션 보기']));
   });
   it('lists the keys of the reader it was opened from: a video\'s sheet leaves the PDF\'s and the picture\'s rows out, theirs leave 동영상 out', () => {
     const rows = (view: 'library' | 'viewer' | 'video') => shortcutGroups('darwin', view).flatMap((g) => g.rows.map((r) => r.spoken));
     const pdfOnly = ['⌘G', '⌘E', '⌥⌘G', '⌘R', '⌥⌘2', '⌥⌘5', '⌃⌘1', '⌘+', '⌘['];
+    // The panel modes are a time reader's too; the sidebar's two lists are the line ⌥⌘3 / ⌥⌘5, not a line that starts with ⌥⌘5.
+    const alsoTime = ['⌃⌘1'];
     for (const key of pdfOnly) expect(rows('viewer').some((r) => r.startsWith(key)), `PDF sheet: ${key}`).toBe(true);
     const video = rows('video');
-    for (const key of pdfOnly) expect(video.some((r) => r.startsWith(key)), `video sheet: ${key}`).toBe(false);
+    for (const key of pdfOnly) expect(video.some((r) => r.startsWith(key)), `video sheet: ${key}`).toBe(alsoTime.includes(key));
+    expect(video).toEqual(expect.arrayContaining(['⌃⌘1 / ⌃⌘2', '⌥⌘3 / ⌥⌘5']));
+    expect(video.some((r) => r.startsWith('⌥⌘2'))).toBe(false); // the thumbnails stay the PDF's
     expect(rows('viewer').some((r) => r.startsWith('K'))).toBe(false);
     expect(video.some((r) => r.startsWith('K'))).toBe(true);
   });
@@ -104,8 +140,18 @@ describe('shortcut sheet content (design-spec 7.4 from the registry)', () => {
     expect(rows[at - 1]!.label).toBe('썸네일 / 목차 보기');
     expect(shortcutGroups('linux', 'viewer').flatMap((g) => g.rows).find((r) => r.label === '세션 보기')?.keys).toEqual(['Ctrl', 'Alt', '5']);
   });
-  it('lists ⌃⌘1 / ⌃⌘2 as one line, the reader\'s right panel modes, under 리더', () => {
-    const viewer = shortcutGroups('darwin', 'viewer').find((g) => g.title === '리더')!;
+  it('⌥⌘A is a PDF row only, in 리더 after ⌘F, and the PDF sheet keeps its 754 by moving ⌃⌘1 / ⌃⌘2 to 앱 after ⌃⌘S (R-D34b)', () => {
+    const has = (view?: 'library' | 'viewer' | 'video' | 'audio') => shortcutGroups('darwin', view).some((g) => g.rows.some((r) => r.spoken === '⌥⌘A'));
+    expect(has('viewer')).toBe(true);
+    for (const view of [undefined, 'library', 'video', 'audio'] as const) expect(has(view), String(view)).toBe(false);
+    const reader = shortcutGroups('darwin', 'viewer').find((g) => g.title === '리더')!.rows;
+    expect(reader.some((r) => r.label === '영역\u00a0붙이기')).toBe(true);
+    expect(reader.some((r) => r.label === '정보 / 튜터 보기')).toBe(false);
+    const app = shortcutGroups('darwin', 'viewer').find((g) => g.title === '앱')!.rows.map((r) => r.label);
+    expect(app.slice(3, 5)).toEqual(['사이드바 보기/가리기', '정보 / 튜터 보기']);
+  });
+  it('lists ⌃⌘1 / ⌃⌘2 as one line, the reader\'s right panel modes, under 리더 on the library\'s sheet and under 앱 on a PDF\'s', () => {
+    const viewer = shortcutGroups('darwin', 'viewer').find((g) => g.title === '앱')!;
     const row = viewer.rows.find((r) => r.label === '정보 / 튜터 보기');
     expect(row).toEqual({ label: '정보 / 튜터 보기', keys: ['⌃', '⌘', '1'], pairKeys: ['⌃', '⌘', '2'], spoken: '⌃⌘1 / ⌃⌘2' });
     expect(shortcutGroups('darwin', 'viewer').flatMap((g) => g.rows).filter((r) => r.spoken.includes('⌃⌘1')).length).toBe(1);

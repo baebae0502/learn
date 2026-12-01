@@ -32,7 +32,7 @@ const env = (over: Partial<CommandEnv> = {}): CommandEnv => ({
   clearTagFilter: vi.fn(),
   back: vi.fn(),
   openItems: vi.fn(),
-  openAtPage: vi.fn(),
+  openAt: vi.fn(),
   closeTab: vi.fn(),
   reopenClosedTab: vi.fn(),
   selectRelativeTab: vi.fn(),
@@ -48,6 +48,9 @@ const env = (over: Partial<CommandEnv> = {}): CommandEnv => ({
   chooseAgent: vi.fn(),
   newSession: vi.fn(),
   stopAnswer: vi.fn(),
+  attach: vi.fn(),
+  toggleRegionMode: vi.fn(),
+  addMaterial: vi.fn(),
   showShortcuts: vi.fn(),
   openPalette: vi.fn(),
   showInFolder: vi.fn(),
@@ -121,6 +124,30 @@ describe('renderer command registry', () => {
     expect(e.video).toHaveBeenCalledWith('back10');
     expect(runCommand('video.frameForward', env({ view: 'viewer', videoOpen: true, videoPlaying: true }))).toBe(false);
     expect(runCommand('video.playPause', env({ view: 'viewer' }))).toBe(false);
+  });
+  it('reports the stage only while the window is on it; the stage commands ask main through the video handler', () => {
+    expect(contextOf(env({ view: 'viewer' }))).not.toHaveProperty('videoStage');
+    expect(contextOf(env({ view: 'viewer', videoOpen: true }))).toMatchObject({ videoStage: false });
+    expect(contextOf(env({ view: 'viewer', videoOpen: true, videoStage: true }))).toMatchObject({ videoStage: true });
+    const off = env({ view: 'viewer', videoOpen: true });
+    expect(runCommand('video.toggleFullScreen', off)).toBe(true);
+    expect(off.video).toHaveBeenCalledWith('toggleFullScreen');
+    expect(runCommand('video.exitFullScreen', off)).toBe(false); // esc is a command on the stage only
+    const on = env({ view: 'viewer', videoOpen: true, videoStage: true });
+    expect(runCommand('video.exitFullScreen', on)).toBe(true);
+    expect(on.video).toHaveBeenCalledWith('exitFullScreen');
+  });
+  it('reports the subtitle flags only with a video open; both commands go through the video handler', () => {
+    expect(contextOf(env({ view: 'viewer' }))).not.toHaveProperty('videoCaptions');
+    expect(contextOf(env({ view: 'viewer', videoOpen: true }))).toMatchObject({ videoCaptions: false, videoCaptionsOn: false });
+    expect(contextOf(env({ view: 'viewer', videoOpen: true, videoCaptions: true, videoCaptionsOn: true }))).toMatchObject({ videoCaptions: true, videoCaptionsOn: true });
+    const none = env({ view: 'viewer', videoOpen: true });
+    expect(runCommand('video.toggleCaptions', none)).toBe(false); // no track: C is no command
+    expect(runCommand('video.addSubtitles', none)).toBe(true);
+    expect(none.video).toHaveBeenCalledWith('addSubtitles');
+    const some = env({ view: 'viewer', videoOpen: true, videoCaptions: true });
+    expect(runCommand('video.toggleCaptions', some)).toBe(true);
+    expect(some.video).toHaveBeenCalledWith('toggleCaptions');
   });
   it('reports the library and selection counts and the item panel state, never the selected ids (P-2)', () => {
     const e = env({ inspector: 'shown', libraryCount: 48, selectionCount: 3, selectionAvailable: 2, selectionRelinkable: 1, selection: () => [ID, OTHER] });
@@ -407,20 +434,87 @@ describe('renderer command registry', () => {
     expect(reportedContext(env({ view: 'viewer', pdfOpen: true }))).not.toHaveProperty('tutorConsented');
     expect(reportedContext(env({ view: 'viewer', tutorConsented: true }))).not.toHaveProperty('tutorConsented');
   });
-  it('새 세션 runs only while the tutor shows a session with a question, and the context reports that only with a PDF open', () => {
-    const e = env({ view: 'viewer', pdfOpen: true, inspectorMode: 'tutor', tutorHasMessages: true });
-    expect(runCommand('tutor.newSession', e)).toBe(true);
-    expect(e.newSession).toHaveBeenCalledTimes(1);
+  it('붙이기 runs only with a target the reader reports, the consent recorded and no answer coming; the context reports the target only for an open time reader', () => {
+    const e = env({ view: 'viewer', videoOpen: true, tutorConsented: true, attachTarget: 'frame' });
+    expect(runCommand('tutor.attach', e)).toBe(true);
+    expect(e.attach).toHaveBeenCalledTimes(1);
+    expect(e.attach).toHaveBeenCalledWith(undefined);
+    // The composer's screen button names the frame, whatever the context names.
+    expect(runCommand('tutor.attach', env({ view: 'viewer', videoOpen: true, tutorConsented: true, attachTarget: 'cues' }), { args: { attach: 'frame' } })).toBe(true);
+    for (const target of ['cues', 'cueNow'] as const) {
+      const on = env({ view: 'viewer', videoOpen: true, audioOpen: target === 'cueNow', tutorConsented: true, attachTarget: target });
+      expect(runCommand('tutor.attach', on)).toBe(true);
+      expect(on.attach).toHaveBeenCalledTimes(1);
+      expect(reportedContext(on)).toMatchObject({ attachTarget: target });
+    }
+    for (const off of [
+      env({ view: 'viewer', videoOpen: true, attachTarget: 'frame' }),
+      env({ view: 'viewer', videoOpen: true, audioOpen: true, tutorConsented: true }),
+      env({ view: 'viewer', videoOpen: true, videoStage: true, tutorConsented: true, attachTarget: 'frame' }),
+      env({ view: 'viewer', videoOpen: true, tutorConsented: true, tutorStreaming: true, attachTarget: 'frame' }),
+      env({ view: 'viewer', pdfOpen: true, tutorConsented: true }),
+      env({ view: 'viewer', videoOpen: true, tutorConsented: true, attachTarget: 'frame', blocked: true }),
+    ]) {
+      expect(runCommand('tutor.attach', off)).toBe(false);
+      expect(off.attach).not.toHaveBeenCalled();
+    }
+    expect(reportedContext(env({ view: 'viewer', pdfOpen: true, tutorConsented: true, attachTarget: 'frame' }))).not.toHaveProperty('attachTarget');
+    expect(reportedContext(env({ view: 'viewer', videoOpen: true, tutorConsented: true, tutorStreaming: true, attachTarget: 'frame' }))).toMatchObject({ tutorStreaming: true });
+  });
+  it('영역 붙이기 toggles the region mode of a PDF with the consent recorded and no answer coming, and the context reports the mode only with a PDF open', () => {
+    const e = env({ view: 'viewer', pdfOpen: true, tutorConsented: true });
+    expect(runCommand('tutor.attachRegion', e)).toBe(true);
+    expect(e.toggleRegionMode).toHaveBeenCalledTimes(1);
+    for (const off of [
+      env({ view: 'viewer', pdfOpen: true }),
+      env({ view: 'viewer', pdfOpen: true, tutorConsented: true, tutorStreaming: true }),
+      env({ view: 'viewer', pdfOpen: true, tutorConsented: true, blocked: true }),
+      env({ view: 'viewer', videoOpen: true, tutorConsented: true, attachTarget: 'frame' }),
+    ]) {
+      expect(runCommand('tutor.attachRegion', off)).toBe(false);
+      expect(off.toggleRegionMode).not.toHaveBeenCalled();
+    }
+    expect(reportedContext(env({ view: 'viewer', pdfOpen: true, tutorConsented: true, regionMode: true }))).toMatchObject({ regionMode: true });
+    expect(reportedContext(env({ view: 'viewer', pdfOpen: true, tutorConsented: true }))).not.toHaveProperty('regionMode');
+    expect(reportedContext(env({ view: 'viewer', videoOpen: true, regionMode: true }))).not.toHaveProperty('regionMode');
+  });
+  it('자료 더하기… runs with a PDF or a video and the tutor shown, consented to and not answering, and not on the stage or with a picture', () => {
+    const on = env({ view: 'viewer', pdfOpen: true, tutorConsented: true, inspectorMode: 'tutor' });
+    expect(runCommand('tutor.addMaterial', on)).toBe(true);
+    expect(on.addMaterial).toHaveBeenCalledTimes(1);
+    const video = env({ view: 'viewer', videoOpen: true, tutorConsented: true, inspectorMode: 'tutor' });
+    expect(runCommand('tutor.addMaterial', video)).toBe(true);
+    for (const off of [
+      env({ view: 'viewer', pdfOpen: true, tutorConsented: true, inspectorMode: 'info' }),
+      env({ view: 'viewer', pdfOpen: true, inspectorMode: 'tutor' }),
+      env({ view: 'viewer', pdfOpen: true, tutorConsented: true, inspectorMode: 'tutor', tutorStreaming: true }),
+      env({ view: 'viewer', videoOpen: true, tutorConsented: true, inspectorMode: 'tutor', videoStage: true }),
+      env({ view: 'viewer', imageOpen: true, tutorConsented: true, inspectorMode: 'tutor' }),
+      env({ view: 'library', tutorConsented: true, inspectorMode: 'tutor' }),
+    ]) {
+      expect(runCommand('tutor.addMaterial', off)).toBe(false);
+      expect(off.addMaterial).not.toHaveBeenCalled();
+    }
+  });
+  it('새 세션 runs only while the tutor shows a session with a question, beside a PDF, a video or an audio, and the context reports that only with one of them open', () => {
+    for (const open of [{ pdfOpen: true }, { videoOpen: true }, { videoOpen: true, audioOpen: true }]) {
+      const e = env({ view: 'viewer', ...open, inspectorMode: 'tutor', tutorHasMessages: true });
+      expect(runCommand('tutor.newSession', e)).toBe(true);
+      expect(e.newSession).toHaveBeenCalledTimes(1);
+      expect(reportedContext(e)).toMatchObject({ inspectorMode: 'tutor', tutorHasMessages: true });
+    }
     for (const off of [
       env({ view: 'viewer', pdfOpen: true, inspectorMode: 'tutor' }), // an empty session
+      env({ view: 'viewer', videoOpen: true, inspectorMode: 'tutor' }),
       env({ view: 'viewer', pdfOpen: true, inspectorMode: 'info', tutorHasMessages: true }), // 정보 is shown
-      env({ view: 'viewer', inspectorMode: 'tutor', tutorHasMessages: true }), // no PDF open
+      env({ view: 'viewer', videoOpen: true, inspectorMode: 'info', tutorHasMessages: true }),
+      env({ view: 'viewer', inspectorMode: 'tutor', tutorHasMessages: true }), // no reader that has a tutor open
       env({ view: 'viewer', pdfOpen: true, inspectorMode: 'tutor', tutorHasMessages: true, blocked: true }),
+      env({ view: 'viewer', videoOpen: true, inspectorMode: 'tutor', tutorHasMessages: true, blocked: true }),
     ]) {
       expect(runCommand('tutor.newSession', off)).toBe(false);
       expect(off.newSession).not.toHaveBeenCalled();
     }
-    expect(reportedContext(e)).toMatchObject({ tutorHasMessages: true });
     expect(reportedContext(env({ view: 'viewer', pdfOpen: true, inspectorMode: 'tutor' }))).not.toHaveProperty('tutorHasMessages');
     expect(reportedContext(env({ view: 'viewer', tutorHasMessages: true }))).not.toHaveProperty('tutorHasMessages');
   });
@@ -459,6 +553,12 @@ describe('renderer command registry', () => {
     expect(lib.openFind).not.toHaveBeenCalled();
     for (const off of [env({ view: 'viewer' }), env({ view: 'viewer', pdfOpen: true, blocked: true })]) expect(runCommand('library.find', off)).toBe(false);
     expect(runCommand('reader.findNext', env({ libraryCount: 3 }))).toBe(false);
+  });
+  it('⌘F in a video with a track runs the same find handler (the reader\'s action takes it to the transcript search); with no track it is off', () => {
+    const e = env({ view: 'viewer', videoOpen: true, videoCaptions: true });
+    expect(runCommand('library.find', e)).toBe(true);
+    expect(e.openFind).toHaveBeenCalledTimes(1);
+    expect(runCommand('library.find', env({ view: 'viewer', videoOpen: true }))).toBe(false);
   });
   it('item commands use the targets of the given items', () => {
     const e = env();

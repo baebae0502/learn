@@ -106,6 +106,16 @@ export interface SessionSummary {
   materials: number; materialTitles: string[];
 }
 export type SessionMaterialState = 'active' | 'removed' | 'trashed' | 'purged';
+/** A row's state from what is stored: a removed row is removed, one whose item is gone is purged, then the item's trash decides. */
+export function materialState(row: { removedAt: string | null; itemId: string | null; itemDeletedAt: string | null }): SessionMaterialState {
+  return row.removedAt !== null ? 'removed' : row.itemId === null ? 'purged' : row.itemDeletedAt !== null ? 'trashed' : 'active';
+}
+/**
+ * The session's five (spec 5.1) counts the materials that are, or can come back as, active: active and trashed (a restore returns them).
+ * Removed ones are out by the user's choice, and a purged one can never come back, so neither takes a slot. Main and the picker use this one rule.
+ */
+export const countsTowardLimit = (state: SessionMaterialState): boolean => state === 'active' || state === 'trashed';
+export const countedMaterials = <T extends { state: SessionMaterialState }>(materials: readonly T[]): T[] => materials.filter((m) => countsTowardLimit(m.state));
 export interface SessionMaterial {
   key: MaterialKey; itemId: string | null; title: string; type: 'pdf' | 'video' | 'audio' | null; revisionId: string | null;
   state: SessionMaterialState; home: boolean; addedAt: string;

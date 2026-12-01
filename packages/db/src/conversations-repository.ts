@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import {
-  ERROR_CODES, IMAGE_LIMITS, LearnError, STOP_REASONS, SUBTITLE_LIMITS, TOOL_OUTCOMES, TUTOR_LIMITS, TUTOR_TOOLS, agentIdSchema, likePattern, materialKeySchema, newId, nextMaterialKey,
+  ERROR_CODES, IMAGE_LIMITS, LearnError, STOP_REASONS, SUBTITLE_LIMITS, TOOL_OUTCOMES, TUTOR_LIMITS, TUTOR_TOOLS, agentIdSchema, countsTowardLimit, likePattern, materialKeySchema, materialState, newId, nextMaterialKey,
   passageQuestionSchema, pdfRegionAnchor, pdfSpanAnchor, sentScopeSchema, storedCiteKey, videoAnchor,
   type AgentId, type CueSpan, type ErrorCode, type ItemType, type MaterialKey, type MessageStatus, type MessageView, type PassageKind, type PassageView, type PdfRegionAnchor, type PdfSpanAnchor,
   type PurgeVariant, type ReadUnits, type RecentSessions, type SentScope, type SessionHit, type SessionMaterial, type SessionSummary, type SessionThread, type SourceChip, type StopReason,
@@ -664,7 +664,7 @@ export class ConversationsRepository {
     return rows.map((r): SessionMaterial => ({
       key: r.key, itemId: r.item_id, title: r.title ?? r.title_snapshot, revisionId: r.revision_id, home: r.key === 'A', addedAt: r.added_at,
       type: r.type === 'pdf' || r.type === 'video' || r.type === 'audio' ? r.type : null,
-      state: r.removed_at !== null ? 'removed' : r.item_id === null ? 'purged' : r.deleted_at !== null ? 'trashed' : 'active',
+      state: materialState({ removedAt: r.removed_at, itemId: r.item_id, itemDeletedAt: r.deleted_at }),
     }));
   }
 
@@ -677,14 +677,16 @@ export class ConversationsRepository {
       const session = this.db.prepare(`SELECT c.deleted_at, h.deleted_at AS home_deleted FROM conversations c JOIN items h ON h.id = c.item_id WHERE c.id = ?`)
         .get(cid) as { deleted_at: string | null; home_deleted: string | null } | undefined;
       if (!session || session.deleted_at !== null || session.home_deleted !== null) return refuse();
-      const held = this.db.prepare(`SELECT key, item_id, removed_at FROM conversation_materials WHERE conversation_id = ? ORDER BY key`).all(cid) as Array<{ key: MaterialKey; item_id: string | null; removed_at: string | null }>;
+      const held = this.db.prepare(`SELECT cm.key, cm.item_id, cm.removed_at, i.deleted_at AS item_deleted_at FROM conversation_materials cm LEFT JOIN items i ON i.id = cm.item_id WHERE cm.conversation_id = ? ORDER BY cm.key`)
+        .all(cid) as Array<{ key: MaterialKey; item_id: string | null; removed_at: string | null; item_deleted_at: string | null }>;
       const mine = held.find((m) => m.item_id === iid);
       if (mine?.removed_at === null) return refuse();
-      const active = held.filter((m) => m.removed_at === null);
-      if (active.length >= TUTOR_LIMITS.materialsPerSession) return refuse(NO_ROOM);
-      // The revisions the session already holds, active rows only: a removed copy of the same file may come back, but not beside its twin.
+      // The five counts what is, or can come back as, active (domain `countsTowardLimit`): a trashed material can be restored, a purged or removed one cannot.
+      const counted = held.filter((m) => countsTowardLimit(materialState({ removedAt: m.removed_at, itemId: m.item_id, itemDeletedAt: m.item_deleted_at })));
+      if (counted.length >= TUTOR_LIMITS.materialsPerSession) return refuse(NO_ROOM);
+      // The revisions the session still counts: a removed or purged copy of the same file may come back, but not beside its twin.
       const revisionOf = this.db.prepare(ORIGINAL_REVISION).pluck();
-      const revisions = new Set(active.flatMap((m) => (m.item_id === null ? [] : [(revisionOf.get(m.item_id) as string | undefined) ?? ''])));
+      const revisions = new Set(counted.flatMap((m) => (m.item_id === null ? [] : [(revisionOf.get(m.item_id) as string | undefined) ?? ''])));
       this.checkAddable(iid, revisions);
       const key = mine?.key ?? nextMaterialKey(held.map((m) => m.key));
       if (key === null) return refuse(NO_ROOM);

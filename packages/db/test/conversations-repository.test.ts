@@ -753,6 +753,31 @@ describe('ConversationsRepository: session materials', () => {
     expect(repo.materials(s.conversationId).find((m) => m.key === 'C')!.state).toBe('active');
   });
 
+  it('the five counts active and trashed materials; a purged or removed one is free (one rule with the picker)', () => {
+    const db = freshDb(); const repo = new ConversationsRepository(db); const lib = new LibraryRepository(db);
+    const [a, b, c, d, e] = [seedItem(db), seedItem(db), seedItem(db), seedItem(db), seedItem(db)] as [Seeded, Seeded, Seeded, Seeded, Seeded];
+    const t = go(repo, a, { materials: pending(b, c, d, e) });
+    const f = seedItem(db); const g = seedItem(db);
+    lib.trash([e.itemId]);
+    // E trashed: it can come back, so the session is still full.
+    expectLearnError(() => repo.addMaterial(t.conversationId, f.itemId, NOW), 'VALIDATION_FAILED', '이 세션에는 자료를 더 더할 수 없습니다.');
+    // A restore never makes a sixth active material.
+    lib.restore([e.itemId]);
+    expect(repo.materials(t.conversationId).filter((m) => m.state === 'active')).toHaveLength(5);
+    lib.trash([e.itemId]);
+    // E purged: it can never come back, so its slot is free and the add succeeds.
+    purgeTrash(db, { itemIds: [e.itemId], collectionIds: [] });
+    expect(repo.materials(t.conversationId).find((m) => m.key === 'E')!.state).toBe('purged');
+    expect(repo.addMaterial(t.conversationId, f.itemId, NOW)).toMatchObject({ key: 'F', state: 'active' });
+    expectLearnError(() => repo.addMaterial(t.conversationId, g.itemId, NOW), 'VALIDATION_FAILED', '이 세션에는 자료를 더 더할 수 없습니다.');
+    // A removed one is free too, and the twin of a trashed material is still refused (it could come back beside it).
+    repo.removeMaterial(t.conversationId, 'B', NOW);
+    lib.trash([c.itemId]);
+    const twin = seedItem(db, { reuseAsset: c.asset });
+    expectLearnError(() => repo.addMaterial(t.conversationId, twin.itemId, NOW), 'VALIDATION_FAILED');
+    expect(repo.addMaterial(t.conversationId, g.itemId, NOW).key).toBe('G');
+  });
+
   it('refuses pending materials that are not documents or recordings, trashed, or of the same revision, writing nothing', () => {
     const db = freshDb(); const a = seedItem(db); const repo = new ConversationsRepository(db);
     const rows = () => ['conversations', 'conversation_materials', 'messages', 'anchors'].map((t) => count(db, `SELECT COUNT(*) FROM ${t}`));

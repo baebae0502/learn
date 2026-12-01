@@ -1,4 +1,4 @@
-import { MATERIAL_KEYS, TUTOR_LIMITS, type LibraryItem, type MaterialKey, type SessionMaterial, type SessionThread } from '@learn/domain';
+import { MATERIAL_KEYS, TUTOR_LIMITS, countedMaterials, type LibraryItem, type MaterialKey, type SessionMaterial, type SessionThread } from '@learn/domain';
 import { materialRows, type MaterialRowState } from './materialRows';
 
 type TabItem = Pick<LibraryItem, 'id' | 'title' | 'type' | 'revisionId'>;
@@ -8,7 +8,7 @@ type Row = ReturnType<typeof materialRows>[number];
 export interface PickerSession {
   active: SessionMaterial[];
   pending: string[];
-  /** Active materials and pending ones: the five of spec 5.1. */
+  /** Counted materials (active and trashed) and pending ones: the five of spec 5.1, as main counts them. */
   count: number;
   /** Keys ever used in a stored session (a removed one keeps its key, spec 5.2). */
   used: number;
@@ -27,7 +27,8 @@ export function pickerSession(thread: Pick<SessionThread, 'materials'> | null, t
     const home: SessionMaterial = { key: 'A', itemId: tabItem.id, title: tabItem.title, type: kindOf(tabItem.type), revisionId: tabItem.revisionId, state: 'active', home: true, addedAt: '' };
     return { active: [home], pending: [...pending], count: 1 + pending.length, used: 1, removedItems: new Set() };
   }
-  const active = thread.materials.filter((m) => m.state === 'active');
+  // The rows main counts toward the five: active and trashed (a restore brings one back); removed and purged ones are free.
+  const active = countedMaterials(thread.materials);
   const removedItems = new Set(thread.materials.flatMap((m) => (m.state === 'removed' && m.itemId !== null ? [m.itemId] : [])));
   return { active, pending: [], count: active.length, used: thread.materials.length, removedItems };
 }

@@ -57,4 +57,8 @@ describe('materialRows (spec 5.1 L15)', () => {
     const removed: SessionMaterial = { ...home('a', 'r-a'), key: 'B', home: false, state: 'removed' };
     expect(materialRows([item('a', { revisionId: 'r-a' })], '', { active: [removed], pending: [] })[0]!.state).toBe('ok');
   });
+  it('a trashed material still holds its file: its twin is the same file, as main counts it', () => {
+    const trashed: SessionMaterial = { ...home('a', 'r-a'), key: 'B', home: false, state: 'trashed' };
+    expect(materialRows([item('twin', { revisionId: 'r-a' })], '', { active: [trashed], pending: [] })[0]!.state).toBe('sameFile');
+  });
 });

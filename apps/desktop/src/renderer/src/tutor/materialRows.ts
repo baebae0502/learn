@@ -1,4 +1,4 @@
-import type { LibraryItem, SessionMaterial } from '@learn/domain';
+import { countsTowardLimit, type LibraryItem, type SessionMaterial } from '@learn/domain';
 import { matchKorean, type Match } from '../palette/hangul';
 import { matchScore, tieBreak } from '../palette/items';
 
@@ -19,7 +19,7 @@ function stateOf(item: LibraryItem, inSession: ReadonlySet<string>, revisions: R
 /**
  * Spec 5.1 L15: the picker's rows — pdf, video and audio of the library list (it holds nothing from the trash), matched on the title by the
  * palette's matchKorean and ordered by its matchScore and tie rule, eight at most; with no query the last opened first. A row the
- * session cannot take stays, with its reason: `session.active` and `session.pending` are the materials it has (a new session's pending
+ * session cannot take stays, with its reason: `session.active` (the materials main counts: active and trashed) and `session.pending` are the materials it has (a new session's pending
  * ones are item ids).
  */
 export function materialRows(
@@ -28,9 +28,9 @@ export function materialRows(
   session: { active: readonly SessionMaterial[]; pending: readonly string[] },
 ): Array<{ item: LibraryItem; state: MaterialRowState; match: Match | null }> {
   const inSession = new Set<string>(session.pending);
-  for (const m of session.active) if (m.state === 'active' && m.itemId !== null) inSession.add(m.itemId);
+  for (const m of session.active) if (countsTowardLimit(m.state) && m.itemId !== null) inSession.add(m.itemId);
   const revisions = new Set<string>();
-  for (const m of session.active) if (m.state === 'active' && m.revisionId !== null) revisions.add(m.revisionId);
+  for (const m of session.active) if (countsTowardLimit(m.state) && m.revisionId !== null) revisions.add(m.revisionId);
   for (const item of items) if (session.pending.includes(item.id)) revisions.add(item.revisionId);
   const q = query.trim();
   const rows: Array<{ item: LibraryItem; match: Match | null; score: number }> = [];

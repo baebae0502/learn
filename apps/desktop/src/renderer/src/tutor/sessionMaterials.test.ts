@@ -17,11 +17,11 @@ describe('pickerSession: what a session has, for the picker (spec 5.1, 5.2)', ()
     expect(s.pending).toEqual(['b']);
     expect(s.count).toBe(2);
   });
-  it('a stored session has its own materials; the removed ones are not counted', () => {
-    const s = pickerSession(thread([mat('A', 'home', 'active'), mat('B', 'b', 'removed'), mat('C', 'c', 'trashed'), mat('D', 'd', 'active')]), here, []);
-    expect(s.count).toBe(2);
+  it('a stored session has its own materials; the removed and purged ones are not counted, a trashed one is', () => {
+    const s = pickerSession(thread([mat('A', 'home', 'active'), mat('B', 'b', 'removed'), mat('C', 'c', 'trashed'), mat('D', 'd', 'active'), mat('E', null, 'purged')]), here, []);
+    expect(s.count).toBe(3);
     expect(s.pending).toEqual([]);
-    expect(s.used).toBe(4);
+    expect(s.used).toBe(5);
   });
 });
 
@@ -40,9 +40,11 @@ describe('pickerList: the rows and the one line that stands for them (spec 5.1)'
     const stored = pickerList(lib, '', pickerSession(thread([mat('A', 'home', 'active'), mat('B', 'b', 'active'), mat('C', 'c', 'active'), mat('D', 'd', 'active'), mat('E', 'e', 'active')]), here, []));
     expect(stored.note).toBe('full');
   });
-  it('a trashed or removed material does not make a session full', () => {
-    const l = pickerList(lib, '', pickerSession(thread([mat('A', 'home', 'active'), mat('B', 'b', 'trashed'), mat('C', 'c', 'removed'), mat('D', 'd', 'active'), mat('E', 'e', 'active')]), here, []));
-    expect(l.note).toBeNull();
+  it('a trashed material still takes its slot (a restore brings it back); a removed or purged one does not (one rule with main)', () => {
+    const five = (e: 'trashed' | 'purged' | 'removed') => thread([mat('A', 'home', 'active'), mat('B', 'b', 'active'), mat('C', 'c', 'active'), mat('D', 'd', 'active'), mat('E', 'e', e)]);
+    expect(pickerList(lib, '', pickerSession(five('trashed'), here, [])).note).toBe('full');
+    expect(pickerList(lib, '', pickerSession(five('purged'), here, [])).note).toBeNull();
+    expect(pickerList(lib, '', pickerSession(five('removed'), here, [])).note).toBeNull();
   });
   it('says no key is left at 26 keys used, unless the row is a removed material that comes back under its own key', () => {
     const used = (['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z'] as const).map((k) => (k === 'A' ? mat('A', 'home', 'active') : k === 'B' ? mat('B', 'b', 'removed') : mat(k, null, 'purged')));

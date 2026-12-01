@@ -208,3 +208,44 @@ test('narrow: a session row keeps its day whole at 1024 px; a query nothing hold
     await app.close();
   }
 });
+
+test('typing a session-only query a character at a time keeps the last answer\'s rows: the no-result notice never shows and the cursor stays on the session row', async ({}, testInfo) => {
+  const { app, page, ids: item } = await atMaterials(testInfo);
+  try {
+    const s = (await seedSessions(app, { itemId: item.home, sessions: 1, messagesPerSession: 2, citationsPerAnswer: 0, agent: 'claude', questions: ['증폭 배율은 어떻게 정해집니까'] })).conversationIds[0]!;
+    await libraryTab(page).click();
+    await holdReplies(app, ['sessions:search'], 400);
+    await openWith(page, app, '배');
+    await expect(rowOf(page, s)).toBeVisible({ timeout: 10_000 }); // positive: the first answer came, and the notice was the honest one before it
+    // From here on every frame is recorded: the notice, the session rows, and what the cursor is on.
+    await page.evaluate(() => {
+      const seen = { empty: false, fewest: Infinity, cursor: new Set<string>() };
+      (window as unknown as { __seen: typeof seen }).__seen = seen;
+      const look = () => {
+        if (document.querySelector('[data-testid="palette-empty"]')) seen.empty = true;
+        seen.fewest = Math.min(seen.fewest, document.querySelectorAll('[data-testid="palette-session"]').length);
+        const at = document.querySelector('[data-testid="palette"] [role="option"][data-focused]')?.getAttribute('data-testid');
+        if (at) seen.cursor.add(at);
+      };
+      new MutationObserver(look).observe(document.body, { subtree: true, childList: true, attributes: true });
+      look();
+    });
+    const input = page.getByTestId('palette-input');
+    for (const next of ['배율', '배율은']) {
+      await input.fill(next);
+      expect(await sessionRows(page).count(), `the rows of the last answer are kept while ${next} waits for its own`).toBe(1);
+      expect(await page.getByTestId('palette-empty').count()).toBe(0);
+      await page.waitForTimeout(150); // a pause shorter than the hold: the next character arrives before this answer
+    }
+    // The held answer of the last query lands: the row is replaced by the answer's own, marked by the field's word.
+    await expect(rowOf(page, s).locator('mark')).toHaveText('배율은', { timeout: 10_000 });
+    const seen = await page.evaluate(() => {
+      const w = (window as unknown as { __seen: { empty: boolean; fewest: number; cursor: Set<string> } }).__seen;
+      return { empty: w.empty, fewest: w.fewest, cursor: [...w.cursor] };
+    });
+    expect(seen).toEqual({ empty: false, fewest: 1, cursor: ['palette-session'] });
+    await holdReplies(app, ['sessions:search'], 0);
+  } finally {
+    await app.close();
+  }
+});

@@ -6,7 +6,8 @@ import { expect, test, type ElectronApplication } from '@playwright/test';
 import { expectNoSeriousA11y } from './a11y';
 import { holdReplies } from './dnd-helpers';
 import type { FakeLogEntry } from '../../apps/desktop/src/main/tutor/fake-agent/fake-agent';
-import { expectDisabledReason, expectTooltipText, importPaths, launch, libraryTab, mainWindow, openItem, readClipboard, readerTab, runMenuCommand, seedSessions, sessionMaterials, textExtraction, textIdle, trashItems, tutorFakeLog, tutorFakeScript, tutorProcesses } from './helpers';
+import type { MenuNode } from './helpers';
+import { expectDisabledReason, expectTooltipText, importPaths, launch, libraryTab, mainWindow, openItem, readClipboard, readerTab, menuSnapshot, runMenuAccelerator, runMenuCommand, seedSessions, sessionMaterials, stubContextMenu, textExtraction, textIdle, trashItems, tutorFakeLog, tutorFakeScript, tutorProcesses } from './helpers';
 import { READER_100, askViaApi, attachPassage, consentAndChoose, holdAnswerAfter, importRecording, nextFakeScript, settled, turnEnded } from './tutor-helpers';
 import {
   LECTURE, LECTURE_KO, PAPER, PARAGRAPHS, SAMPLE, TITLES, UNSET, askInComposer, atMaterials, chipOf, chipStates, clearComposer, composer, cursorTo, hoverTip, nb, optionOf, options, picker, sessionWithLecture, shot,
@@ -14,6 +15,12 @@ import {
 } from './tutor-scene';
 
 /** The instructions and the nonce each ACP session began its prompts with (a resumed session is a new one for Learn: its own nonce), oldest first. */
+/** The application menu's label for a registry command now (main relabels ⌘⌫ by what has the focus). */
+const menuLabel = async (app: ElectronApplication, id: string): Promise<string | null> => {
+  const flat = (nodes: MenuNode[]): MenuNode[] => nodes.flatMap((n) => [n, ...flat(n.submenu ?? [])]);
+  return flat(await menuSnapshot(app)).find((n) => n.id === id)?.label ?? null;
+};
+
 const sessionsOf = (log: readonly FakeLogEntry[]) =>
   log.flatMap((e) => {
     const head = e.t === 'prompt' ? e.blocks[0] : undefined;
@@ -985,17 +992,70 @@ test('screen: the 세션 lists are by active material — a session is under eac
     await expect(group(TITLES.lecture).locator(`[data-testid="session-row"][data-conversation-id="${s}"]`)).toHaveCount(1);
     expect(await page.evaluate((id) => window.learn.sessions.list({ itemId: id }), ids.review)).toMatchObject({ ok: true, data: [expect.objectContaining({ id: t })] });
 
-    // C goes to the trash: its group is gone from the library. The count is of the materials a session still has — one in the trash is not out of
-    // it (it comes back with a restore, as its chip says): T keeps three, S has A and C after B left (two), and S would have none of it with one.
+    // C goes to the trash: its group is gone, and a session's count is of its ACTIVE materials (spec 6.11, 5.5), so what is counted is what is listed:
+    // T had A, B, C (two now), S had A and C after B left (one: it is a single-material session again). U is another agent's session of A and C alone.
+    const { conversationIds: [u] } = await seedSessions(app, { itemId: ids.home, sessions: 1, messagesPerSession: 2, citationsPerAnswer: 0, agent: 'claude', materials: [ids.lecture], questions: ['한 자료가 남은 질문'] });
+    await expect(group(TITLES.lecture).locator(`[data-testid="session-row"][data-conversation-id="${u!}"]`)).toHaveCount(1);
     await trashItems(page, [ids.lecture]);
     await expect(section.getByTestId('session-group')).toHaveCount(2);
     await expect(group(TITLES.lecture)).toHaveCount(0);
     const inHome = (id: string) => group(TITLES.home).locator(`[data-testid="session-row"][data-conversation-id="${id}"]`);
     await expect(inHome(t!)).toHaveAttribute('data-icon', 'messages-square');
-    await expect(inHome(s)).toHaveAccessibleDescription(/가짜\s에이전트\s·\s자료\s2개$/);
+    await expect(inHome(u!)).toHaveAttribute('data-icon', 'message-square');
+    await expect(inHome(u!)).not.toHaveAccessibleDescription(/자료/);
+    await expect(inHome(s)).not.toHaveAccessibleDescription(/자료/);
+    await expect(inHome(s)).toHaveAccessibleDescription(/가짜\s에이전트$/);
     await hoverTip(page, inHome(t!));
-    await expect.poll(async () => nb(await page.getByTestId('session-tip').innerText())).toMatch(/ · 자료 3개$/);
+    await expect.poll(async () => nb(await page.getByTestId('session-tip').innerText())).toMatch(/ · 자료 2개$/);
+    // The same session is under A and B only, and says two: the count is the groups it is in.
+    await expect(group(TITLES.review).locator(`[data-testid="session-row"][data-conversation-id="${t!}"]`)).toHaveCount(1);
     await shot(page, 'sessions-library-after-trash', { keepPointer: true });
+    await page.mouse.move(2, 2);
+    // A restore brings C back with its count.
+    expect(await page.evaluate((id) => window.learn.library.restore({ itemIds: [id] }), ids.lecture)).toMatchObject({ ok: true });
+    await expect(section.getByTestId('session-group')).toHaveCount(3);
+    await expect(inHome(t!)).toHaveAccessibleDescription(/자료\s3개$/);
+    await expect(inHome(u!)).toHaveAccessibleDescription(/자료\s2개$/);
+  } finally {
+    await app.close();
+  }
+});
+
+test('screen: a session of several materials has one row in each group of the library; 이름 바꾸기 names the row whose menu opened (one field, focused there), every copy then shows the new name and the focus is back on that row; 세션 삭제 on a lower copy puts the focus on the row after it, not on another copy of the deleted session', async ({}, testInfo) => {
+  const { app, page, ids } = await atMaterials(testInfo);
+  try {
+    // V is a session of A alone (older); T holds A, B and C: under A it is above V.
+    await seedSessions(app, { itemId: ids.home, sessions: 1, messagesPerSession: 2, citationsPerAnswer: 0, agent: 'claude', questions: ['A만 있는 질문'], startedAt: '2026-11-10T09:00:00.000Z' });
+    const { conversationIds: [t] } = await seedSessions(app, { itemId: ids.home, sessions: 1, messagesPerSession: 2, citationsPerAnswer: 0, agent: 'claude', materials: [ids.review, ids.lecture], questions: ['세 자료의 질문'] });
+    await libraryTab(page).click();
+    const section = page.getByTestId('library-sessions');
+    const copy = (title: string, id: string) => section.locator('[data-testid="session-group"]', { has: page.getByTestId('session-item-line').filter({ hasText: title }) }).locator(`[data-testid="session-row"][data-conversation-id="${id}"]`);
+    // Positive control: three copies of T, each in its own group, and each its own row.
+    for (const title of [TITLES.home, TITLES.review, TITLES.lecture]) await expect(copy(title, t!)).toHaveCount(1);
+    await expect(section.locator(`[data-testid="session-row"][data-conversation-id="${t!}"]`)).toHaveCount(3);
+    expect(await section.locator('[data-testid="session-row"]').evaluateAll((els) => new Set(els.map((e) => e.getAttribute('data-row-key'))).size)).toBe(4);
+
+    // 이름 바꾸기 from the menu of the copy in B's group: one name field, in that row, with the focus.
+    await stubContextMenu(app, '이름 바꾸기');
+    await copy(TITLES.review, t!).click({ button: 'right' });
+    const field = section.getByTestId('session-name-input');
+    await expect(field).toHaveCount(1);
+    await expect(field).toBeFocused();
+    await expect(copy(TITLES.review, t!).getByTestId('session-name-input')).toHaveCount(1);
+    await shot(page, 'sessions-rename-one-row');
+    await page.keyboard.insertText('새 이름');
+    await page.keyboard.press('Enter');
+    for (const title of [TITLES.home, TITLES.review, TITLES.lecture]) await expect(copy(title, t!)).toHaveText('새 이름');
+    await expect(section.getByTestId('session-name-input')).toHaveCount(0);
+    await expect(copy(TITLES.review, t!), 'the focus is back on the row that was named').toBeFocused();
+
+    // 세션 삭제 from the keyboard on the copy in C's group: T goes from every group, the focus goes to the row after it, V (never another copy of T).
+    await copy(TITLES.lecture, t!).focus();
+    await expect.poll(() => menuLabel(app, 'item.trash')).toBe('세션 삭제');
+    await runMenuAccelerator(app, 'item.trash');
+    await expect(section.locator(`[data-testid="session-row"][data-conversation-id="${t!}"]`)).toHaveCount(0);
+    await expect(section.locator('[data-testid="session-row"]:focus'), 'the focus is on a row').toHaveCount(1);
+    await expect(section.locator('[data-testid="session-row"]:focus')).toHaveText('A만 있는 질문');
   } finally {
     await app.close();
   }

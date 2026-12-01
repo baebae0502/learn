@@ -80,14 +80,19 @@ export interface SessionGroupView {
  * session is deleted — while the focus is still on that tree, or was dropped to nowhere with the row.
  */
 export function neighborRow(conversationId: string): NextRow | null {
-  const row = document.querySelector<HTMLElement>(`[data-session-row][data-conversation-id="${CSS.escape(conversationId)}"]`);
+  // The row the person is on (a session of several materials has one in each group), and the row after it that is not a copy of the session itself.
+  const active = document.activeElement;
+  const row = active instanceof HTMLElement ? active.closest<HTMLElement>('[data-session-row]') : null;
   const tree = row?.closest('[role="tree"]') ?? null;
   const rows = [...(tree?.querySelectorAll<HTMLElement>('[data-session-row]') ?? [])];
   const at = row ? rows.indexOf(row) : -1;
-  const id = at < 0 ? undefined : (rows[at + 1] ?? rows[at - 1])?.dataset['conversationId'];
-  if (id === undefined || tree === null) return null;
+  if (at < 0 || tree === null) return null;
+  const others = (list: HTMLElement[]) => list.filter((r) => r.dataset['conversationId'] !== conversationId);
+  const next = others(rows.slice(at + 1))[0] ?? others(rows.slice(0, at)).at(-1);
+  if (next === undefined) return null;
   return {
-    id,
+    id: next.dataset['conversationId']!,
+    rowKey: next.dataset['rowKey']!,
     stillHere: () => {
       const now = document.activeElement;
       return now === null || now === document.body || tree.contains(now);
@@ -219,6 +224,7 @@ export function SessionRow({ session, rowKey, when, indent, selected, tabStop, r
         style={{ '--indent': indent } as CSSProperties}
         data-session-row=""
         data-conversation-id={session.id}
+        data-row-key={rowKey}
         data-selected={selected === true || undefined}
         data-hovered={(isHovered && !renaming) || undefined}
         data-focus-visible={isFocusVisible || undefined}
@@ -263,6 +269,8 @@ export function SessionTree(props: {
   const indent = (g: SessionGroupView) => (g.item ? 1 : 0);
   const renaming = useSessionEdit((s) => s.renaming);
   const focusRow = useSessionEdit((s) => s.focusRow);
+  const focusKey = useSessionEdit((s) => s.focusKey);
+  const renamingRow = useSessionEdit((s) => s.renamingRow);
   const elements = useRef(new Map<string, HTMLElement>());
   const register = (id: string, el: HTMLElement | null) => {
     if (el) elements.current.set(id, el);
@@ -277,11 +285,13 @@ export function SessionTree(props: {
   const tabStop = rows.some((r) => r.rowKey === cursor) ? cursor : (rows.find((r) => r.s.id === selectedId) ?? rows[0])?.rowKey;
   const focus = (rowKey: string) => {
     setCursor(rowKey);
+    const on = rows.find((r) => r.rowKey === rowKey);
+    if (on) useSessionEdit.getState().noteRow(on.s.id, rowKey);
     elements.current.get(rowKey)?.focus();
   };
   // A rename that ended with ↩ or esc, or a delete, hands the focus to a row once it is drawn.
   useEffect(() => {
-    const row = rows.find((r) => r.s.id === focusRow);
+    const row = rows.find((r) => r.rowKey === focusKey && r.s.id === focusRow) ?? rows.find((r) => r.s.id === focusRow);
     if (row === undefined || !elements.current.has(row.rowKey)) return;
     useSessionEdit.getState().focus(null);
     focus(row.rowKey);
@@ -319,14 +329,18 @@ export function SessionTree(props: {
       showActionFailed(e);
     }
   };
+  // The row that the session's rename or delete is of is the one last pressed, focused or opened a menu on.
+  const note = (row: (typeof rows)[number]) => useSessionEdit.getState().noteRow(row.s.id, row.rowKey);
   const press = (row: (typeof rows)[number]) => {
     hideTip();
+    note(row);
     setCursor(row.rowKey);
     if (mode === 'select') props.onSelect?.(row.s, 'press');
     else props.onOpen?.(row.s, row.itemId);
   };
   const menu = (row: (typeof rows)[number], at: { x: number; y: number }) => {
     const session = row.s;
+    note(row);
     if (isKeyMenuEcho(performance.now(), menuAt.current)) return;
     // A right click selects first in the reader (design-spec 7.1) and takes the focus, as the menu's ⌘⌫ acts on the focused row.
     if (mode === 'select' && session.id !== selectedId) props.onSelect?.(session, 'browse');
@@ -362,11 +376,17 @@ export function SessionTree(props: {
     else if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       hideTip();
-      if (mode === 'select') startRename(id);
+      if (mode === 'select') {
+        note(rows[at]!);
+        startRename(id);
+      }
       else props.onOpen?.(rows[at]!.s, rows[at]!.itemId);
     }
   };
 
+  // A session of several materials is named in one row: the one it was asked on, else its first.
+  const named = rows.filter((r) => r.s.id === renaming);
+  const nameRow = (named.find((r) => r.rowKey === renamingRow) ?? named[0])?.rowKey ?? null;
   const tipSession = tip && tip.session.id !== renaming && !blocked && tip.el.isConnected ? tip : null;
   return (
     <div className={props.className} role="tree" aria-label={words.tree} onKeyDown={onKeyDown} data-testid={props.testId}>
@@ -393,7 +413,7 @@ export function SessionTree(props: {
                 indent={indent(g)}
                 selected={mode === 'select' ? r.s.id === selectedId : undefined}
                 tabStop={r.rowKey === tabStop}
-                renaming={r.s.id === renaming}
+                renaming={r.rowKey === nameRow}
                 register={register}
                 onPress={() => press(r)}
                 onDoubleClick={(session) => {

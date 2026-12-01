@@ -547,7 +547,7 @@ const composerFit = (page: Page) =>
   });
 
 test('the composer with five materials, a full basket row and its four buttons does not overflow at 320, 344 and 380, nor at 960 shown on demand (and 960 folded shows none)', async ({}, testInfo) => {
-  const { app, page } = await launch(...dirs(testInfo), UNSET);
+  const { app, page } = await launch(...dirs(testInfo), { ...UNSET, colorScheme: null }); // the page follows the app's theme, which the screens for the critique switch
   try {
     const paper = await importPaths(page, [PAPER]);
     const others = await importPaths(page, [SAMPLE, path.join(FIXTURES, 'paragraphs.pdf'), path.join(FIXTURES, 'figure.pdf'), path.join(FIXTURES, 'korean.pdf')]);

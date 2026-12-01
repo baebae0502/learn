@@ -178,7 +178,6 @@ test('⌥⌘A and the button each turn the mode on; a drag over the figure attac
     // The plain tooltip's box hugs its text too (it was shot before the hugging fix): under 250 wide.
     await expect.poll(async () => (await page.getByRole('tooltip').boundingBox())!.width).toBeLessThan(250);
     await shot(page, 'region-chip-tooltip-plain');
-    await shot(page, 'region-chip-tooltip-plain');
 
     await send(page, '이 그림은 무엇을 보여 주나요?');
     const answer = page.getByTestId('tutor-answer').last();

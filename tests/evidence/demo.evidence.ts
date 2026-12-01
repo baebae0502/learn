@@ -1,16 +1,15 @@
-// @demo — a 3–4 minute macOS screen recording of M8b, audio and the tutor beside a recording (spec 17, "데모"): an audio recording and its
-// Korean subtitle file dropped on the library together; the audio opened (its stage, the line on it, the transcript following); the
-// right panel turned to the tutor with ⌃⌘2, a question answered from the transcript (the chip "대본 읽음"), a time chip pressed and the
-// reader at that sentence; the video opened and its frame pressed into the next question with ⇧⌘A (the chip, the picture and its time in the
-// question's bubble, the sent line "그림 1"); an answer that cites a time it did not read (출처 없음) and the question asked again from the
-// transcript; and the library finding a word only the subtitles have in the audio row, its time row opening the audio at that sentence —
-// with a chapter list (m8b-demo.chapters.raw.txt / .json; the trimmed video's own list comes from finish-demo.sh), a caption per chapter
-// on screen (합니다체), and the chapters embedded in the video afterwards (scripts/finish-demo.sh on the server, scripts/record-demo-linux.sh
-// on Linux). Elsewhere (Linux CI) the same script runs at 1/10 pace, unrecorded. The app runs as a test build (LEARN_E2E) with the fake
-// agent (Claude Code is not installed for the recording), and reads PDF bodies as it does for a user (LEARN_TEXT_EXTRACTION=run). The
-// M7a, M7b, M7c, T1a and M8a demos stay in git history. Each chapter's caption gets its reading time: the M8a demo ran 199 s on the Mac
-// (the raw file is always 300 s and trimmed later) against spec 15's 3–4 minutes, and the Mac runs about as long as Linux here, so this one is measured on
-// Linux at about 3:15.
+// @demo — a 3–4 minute screen recording of T1b, the tutor with several things at once (spec 17.4, "데모"): from a paper two stretches of text and one region
+// of a figure gathered in the basket and asked with a question on one of them (the numbered chips, the bubble, the sent line); a lecture
+// recording brought into the session with `@`; a question about the two materials (the paragraph chip and the time chip); the paragraph
+// chip pressed (the paragraph marked), the recording's chip pressed (its tab at that sentence); a question whose answer went looking (the search
+// chip, a place found and never read, 출처 없음) and asked again from the source text; ⌘K finding an earlier session; and the session pane with
+// a session of several materials — with a chapter list (t1b-demo.chapters.raw.txt / .json; the trimmed video's own list comes from
+// finish-demo.sh), a caption per chapter on screen (합니다체), and the chapters embedded in the video afterwards (scripts/finish-demo.sh on the
+// server, scripts/record-demo-linux.sh on Linux). Elsewhere (Linux CI) the same script runs at 1/10 pace, unrecorded. The app runs as a test
+// build (LEARN_E2E) with the fake agent (Claude Code is not installed for the recording), and reads PDF bodies as it does for a user
+// (LEARN_TEXT_EXTRACTION=run). The M7a, M7b, M7c, T1a, M8a and M8b demos stay in git history (the M8b one: an audio recording, its transcript, the
+// tutor beside it, 194.5 s). Each chapter's caption gets its reading time; this demo is measured on Linux at full pace (`demoSeconds` of the
+// chapters JSON; the raw file is always 300 s).
 //
 // Honest, readable, polished, safe (as the T1a demo's fix rounds left it):
 // - Every synthetic step is said: a drop from Finder is reproduced by the test tool (the captions say so, and a lasting tag is on screen
@@ -42,9 +41,8 @@ import { acceleratorLabel } from '../../packages/domain/src/accelerator';
 import { commandById, type CommandId } from '../../packages/domain/src/commands';
 import { motion } from '../../apps/desktop/src/renderer/src/design/tokens';
 import {
-  NativeInputNotPermitted, ROOT, bringAppToFront, importFiles, launch, nativeKeyCode, nativeKeystroke, osascriptLimits, rowByTitle, runMenuCommand, showItemPanel,
+  NativeInputNotPermitted, ROOT, bringAppToFront, importFiles, launch, nativeKeyCode, nativeKeystroke, osascriptLimits, rowByTitle, runMenuCommand, seedSessions,
   textExtraction, textIdle, tutorFakeScript, videoReady, waitImportIdle,
-  drag, dropSource,
   type KeyModifier, type LaunchOptions, type Session,
 } from '../e2e/helpers';
 import { consentAndChoose, nextFakeScript } from '../e2e/tutor-helpers';
@@ -59,14 +57,19 @@ import { mergeEnv } from './env';
 
 /** The lecture video, imported before the recording (with its Korean subtitle file): the 60-second fixture under a readable name. */
 const LECTURE_TITLE = '세포막과 물질 수송 강의';
-/** The audio recording the demo drops with its subtitle file (the same 60 seconds as sound only: the fixtures are one lecture in each form). */
-const AUDIO_TITLE = '세포막과 물질 수송 강의 녹음';
-/** The word only the lecture's subtitles have (the library's search, the item panel's time rows, the transcript search). */
-const QUERY = '칼슘 펌프';
-/** What the demo asks the tutor, in order. */
-const QUESTIONS = { audio: '세포막은 무엇인가요?', frame: '지금 화면에서 무엇을 설명하고 있나요?', unread: '이 부분을 더 자세히 설명해 주세요.' } as const;
-/** The fixtures it copies from (fixtures/generated, made by `pnpm fixtures`): the video, its Korean SRT, the same lecture as an MP3. */
-const LECTURE_FILES = { video: 'lecture-60s.mp4', ko: 'lecture-60s.ko.srt', audio: 'lecture-60s.mp3' } as const;
+/** What the demo asks the tutor, in order (the search question is the words the fake agent looks for: it searches for what it is asked). */
+const QUESTIONS = {
+  basket: '이 신호 전달 내용을 짚어서 설명해 주세요.',
+  one: '이 문장은 어떤 뜻인가요?',
+  both: '자료 두 개를 하나씩 읽고 같이 정리해 주세요.',
+  search: '신호 분자',
+} as const;
+/** The first passage's own question (the one line a chip carries). */
+const ONE_LINE = '증폭은 어디서 일어나나요?';
+/** The earlier sessions the palette and the session pane find: their first questions. */
+const EARLIER = { alone: '신호 증폭은 어디서 일어나나요?', both: '신호 전달 노트와 강의를 함께 비교해 주세요' } as const;
+/** The fixtures it copies from (fixtures/generated, made by `pnpm fixtures`): the video and its Korean SRT. */
+const LECTURE_FILES = { video: 'lecture-60s.mp4', ko: 'lecture-60s.ko.srt' } as const;
 
 const PACE = IS_MAC || process.env['LEARN_DEMO_PACE'] === '1' ? 1 : 0.1;
 /**
@@ -671,36 +674,42 @@ async function demoAttempt(plan: DemoPlan, history: readonly string[]): Promise<
       video: path.join(lectureDir, `${LECTURE_TITLE}.mp4`),
       ko: path.join(lectureDir, `${LECTURE_TITLE}.ko.srt`),
     };
-    const recording = { audio: path.join(lectureDir, `${AUDIO_TITLE}.mp3`), ko: path.join(lectureDir, `${AUDIO_TITLE}.ko.srt`) };
     for (const k of ['video', 'ko'] as const) fs.copyFileSync(path.join(ROOT, 'fixtures/generated', LECTURE_FILES[k]), lecture[k]);
-    fs.copyFileSync(path.join(ROOT, 'fixtures/generated', LECTURE_FILES.audio), recording.audio);
-    fs.copyFileSync(path.join(ROOT, 'fixtures/generated', LECTURE_FILES.ko), recording.ko);
     await importFiles(s, [lecture.video, lecture.ko]);
     await waitImportIdle(page);
     await expect(page.getByTestId('import-done')).toHaveCount(0, { timeout: 15_000 });
     await expect(rowByTitle(page, LECTURE_TITLE)).toBeVisible();
-    await expect(rowByTitle(page, AUDIO_TITLE)).toHaveCount(0);
     {
       const id = (await rowByTitle(page, LECTURE_TITLE).getAttribute('data-item-id'))!;
       const tracks = await page.evaluate((itemId) => window.learn.subtitles.list({ itemId }), id);
       expect(tracks.ok && tracks.data.tracks.length, 'the lecture video came in with its subtitle file').toBe(1);
     }
     await consentAndChoose(page, 'fake');
-    await tutorFakeScript(app, 'demo');
+    // The two earlier sessions of the paper that ⌘K and the session pane find (their first questions are EARLIER's): one of the paper alone,
+    // three days ago, and one of the paper and the lecture, yesterday. Written through the hook that seeds sessions, before the recording.
+    {
+      const paper = (await rowByTitle(page, READ_TITLE).getAttribute('data-item-id'))!;
+      const lectureItem = (await rowByTitle(page, LECTURE_TITLE).getAttribute('data-item-id'))!;
+      const base = { itemId: paper, sessions: 1, messagesPerSession: 2, citationsPerAnswer: 0 } as const;
+      const day = 24 * 3_600_000;
+      await seedSessions(app, { ...base, questions: [EARLIER.alone], startedAt: new Date(Date.now() - 3 * day).toISOString() });
+      await seedSessions(app, { ...base, materials: [lectureItem], questions: [EARLIER.both], startedAt: new Date(Date.now() - day).toISOString() });
+    }
+    await tutorFakeScript(app, 'passages');
     await park(page, 'main');
     if (GRAB) {
-      const x11 = await startX11Recording(GRAB, 'm8b-demo', 'M8b demo (Linux, Pretendard, no native chrome)', RECORD_SECONDS + 120);
+      const x11 = await startX11Recording(GRAB, 't1b-demo', 'T1b demo (Linux, Pretendard, no native chrome)', RECORD_SECONDS + 120);
       recordingStartMs = Date.now(); // ffmpeg has opened the screen and its file
       rec = x11;
       stopRec = () => x11.stop();
     } else if (plan.capture === 'screencast') {
       // The last resort: the main window's page through CDP (no native chrome, menus, sheets or Finder in it).
-      const cast = await startScreencast(page, 'm8b-demo', 'M8b demo: the main window page only (CDP screencast)');
+      const cast = await startScreencast(page, 't1b-demo', 'T1b demo: the main window page only (CDP screencast)');
       recordingStartMs = Date.now();
       stopRec = () => cast.stop();
       notes.push('the recording is the main window page only (CDP screencast): screencapture was lost three times');
     } else {
-      rec = startRecording(RECORD_SECONDS, 'm8b-demo', 'M8b demo (3–4 min)');
+      rec = startRecording(RECORD_SECONDS, 't1b-demo', 'T1b demo (3–4 min)');
       const recordingFrom = Date.now();
       if (rec.file) {
         // Not for a skipped one (Linux CI). An exit before the demo has ended is a lost recording, with or without a
@@ -719,36 +728,18 @@ async function demoAttempt(plan: DemoPlan, history: readonly string[]): Promise<
     started = Date.now();
 
     notes.push(
-      'the lecture is the 60-second fixture as a video (imported with its Korean subtitle file before the recording) and as an MP3 with the same subtitle file (dropped in chapter 1); Finder\'s drop (chapter 1) is reproduced with synthetic drag events over the files\' real paths, captioned and tagged; the consent to the tutor, the fake agent\'s choice, the fake\'s demo-paced scripts are set before the recording; the fake agent answers throughout (Claude Code is not installed for the recording: the panel\'s band says it is a fake) and a test hook sets the fake\'s script before the question whose answer cites a time it did not read (its caption says so); ⌃⌘2, ⇧⌘A and ⌘1 are keys (the menu items on Linux); the reader\'s keys (K) are keys of the page on both platforms; the questions are typed and the rest is clicked by the pointer; the app stays open throughout',
+      'the paper is the demo\'s own PDF (printed before the recording) and the lecture its 60-second video with the Korean subtitle file, both imported before the recording; the consent to the tutor and the fake agent\'s choice are given before it, and two earlier sessions of the paper (one of it alone, one of it and the lecture) are written before it through the test hook that seeds sessions; the fake agent answers throughout (Claude Code is not installed for the recording: the panel\'s band says it is a fake) and a test hook sets the fake\'s script before each question (its captions say what each answer is); the stretches of text and the region are dragged with Playwright\'s mouse (on macOS the system cursor glides to where a drag starts and stays: a drag is not a posted event), ⌃⌘2 and ⌘K are keys (the menu items on Linux), ⌥⌘5 is the menu item\'s own click on Linux; the questions are typed and the rest is clicked by the pointer; the app stays open throughout',
     );
     const shownTab = () => page.locator('[data-testid="tab"][aria-selected="true"]').getAttribute('data-item-id');
     const mode = () => page.getByTestId('inspector').getAttribute('data-mode');
     const videoNow = () => page.evaluate(() => window.__learnVideo!.state());
-    const transcriptField = () => page.getByTestId('transcript-search').getByRole('searchbox');
-    const cueRow = (i: number) => page.locator(`[data-testid="cue-row"][data-index="${i}"]`);
     const composer = page.getByTestId('tutor-input');
     const answers = page.getByTestId('tutor-answer');
-    const frameChip = page.locator('[data-testid="passage-chip"][data-kind="frame"]');
+    const chips = page.getByTestId('passage-chip');
     const typeDelay = Math.round(110 * PACE);
     const accel = (id: CommandId) => key(commandById(id).accelerator!);
-    /** A key of the reader's keymap, sent to the page; returns when it went out (for afterKey). */
-    const tap = async (k: string) => {
-      const at = Date.now();
-      await page.keyboard.press(k);
-      return at;
-    };
     /** The playhead is within `ms` of `at` (a seek lands on a frame). */
     const atTime = (at: number, within = 400) => expect.poll(async () => Math.abs(((await videoNow())?.timeMs ?? -1e9) - at), { message: `the reader near ${at} ms`, timeout: 15_000 }).toBeLessThan(within);
-    /** The shown video's picture is decoded at its time: the element's own clock, no seek on its way. */
-    const pictureReady = () =>
-      expect
-        .poll(() =>
-          page.evaluate(() => {
-            const v = document.querySelector('[data-testid="tab-panel"][data-active="true"] [data-testid="video"]') as HTMLVideoElement | null;
-            return v !== null && !v.seeking && v.readyState >= 2;
-          }),
-        )
-        .toBe(true);
     /** The pointer rests on a chip's right third: its label stays clear of the drawn pointer, and its tooltip still comes. */
     const hoverRightThird = async (target: Locator) => {
       const box = (await target.boundingBox())!;
@@ -768,182 +759,284 @@ async function demoAttempt(plan: DemoPlan, history: readonly string[]): Promise<
       await expect(answer).toHaveAttribute('data-status', 'complete', { timeout: 30_000 });
       return answer;
     };
-
-    // 1. The recording and its subtitle file dropped on the library together: it comes in as an audio item with its subtitles.
-    await chapter('녹음 파일과 이름이 같은 자막 파일을 라이브러리에 함께 끌어 놓으면 오디오 자료로 들어오고 자막이 그 녹음에 붙습니다. (Finder의 끌어 놓기는 시험 도구로 재현합니다)', page, 6500);
-    await pause(4500); // the caption's reading time
-    await scriptedTag('끌어 놓기는 스크립트로 재현');
-    await pause(1500);
-    await dropSource(page, [recording.audio, recording.ko]);
-    await drag(page, 'dragenter', 'source');
-    await expect(page.getByTestId('drop-summary')).toContainText('오디오 1');
-    await expect(page.getByTestId('drop-summary')).toContainText('자막 1');
-    await pause(3000);
-    await drag(page, 'drop', 'source');
-    await expect(page.getByTestId('import-done')).toContainText('자막 1개');
-    await expect(rowByTitle(page, AUDIO_TITLE)).toBeVisible();
-    await scriptedTag(null);
-    await park(page, 'main');
-    await pause(5000);
-
-    // 2. The audio opened: the same controls and keys as the video, the stage with its title and the line now, the transcript following.
-    await chapter('오디오는 영상과 같은 컨트롤과 키로 엽니다. 그림 대신 무대에 제목과 지금 자막 줄이 크게 나오고, 사이드바의 대본이 재생 위치를 따라갑니다.', page, 7000);
-    await pause(4500); // the caption's reading time
-    await pause(800);
-    const audioRow = rowByTitle(page, AUDIO_TITLE);
-    const audioId = (await audioRow.getAttribute('data-item-id'))!;
-    {
-      const box = (await audioRow.boundingBox())!;
-      await glide(page, 'main', box.x + box.width / 2, box.y + box.height / 2);
-      await pause(300);
-      await audioRow.dblclick();
+    /** The pointer's drag from one point of the window to another, as a hand makes it: the button down where it starts, held on the way, up at the end. */
+    const dragBetween = async (from: { x: number; y: number }, to: { x: number; y: number }) => {
+      await glide(page, 'main', from.x, from.y);
+      await pause(350);
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      if (cursor === 'synthetic') await glide(page, 'main', to.x, to.y);
+      else {
+        for (let i = 1; i <= 20; i++) {
+          const t = ease(i / 20);
+          await page.mouse.move(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t);
+          await pause(21);
+        }
+        mouseAt.set(page, to);
+      }
+      await pause(250);
+      await page.mouse.up();
       await releasePointer(page, 'main');
-    }
-    await videoReady(page);
-    await expect(page.getByTestId('audio-stage')).toBeVisible();
-    await expect(page.getByTestId('audio-line')).toContainText('세포막은 물질의 출입을 조절합니다.');
-    await park(page, 'main');
-    await pause(1200);
-    await glideClick(page, 'main', page.getByTestId('video-play'));
-    await expect(page.getByTestId('audio-line')).toContainText('인지질 이중층', { timeout: 20_000 });
-    await expect(cueRow(1)).toHaveAttribute('data-current', 'true');
-    await park(page, 'main');
-    await pause(4000);
-    await afterKey(await tap('k'), 1500);
-    await expect.poll(async () => (await videoNow())?.paused).toBe(true);
+    };
+    /**
+     * The text of one reader page as the text layer draws it: the window's rectangle of `needle` (its first letters' left edge, its last
+     * letters' right edge), found in the page's text layer. `nth`: the n-th layer node holding it.
+     */
+    const textBox = (pageNo: number, needle: string, nth = 0) =>
+      page.evaluate(
+        ([n, text, k]) => {
+          const layer = document.querySelector(`.pdfViewer .page[data-page-number="${n}"] .textLayer`);
+          if (!layer) return null;
+          const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+          let seen = 0;
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            const at = (node.textContent ?? '').indexOf(text as string);
+            if (at < 0 || seen++ < (k as number)) continue;
+            const range = document.createRange();
+            range.setStart(node, at);
+            range.setEnd(node, at + (text as string).length);
+            const r = range.getBoundingClientRect();
+            return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+          }
+          return null;
+        },
+        [pageNo, needle, nth] as const,
+      );
+    /** A stretch of the page selected by dragging from the start of `from` to the end of `to`; waits for the chip. */
+    const selectByDrag = async (pageNo: number, from: string, to: string) => {
+      const before = await chips.count();
+      const a = await textBox(pageNo, from);
+      const b = await textBox(pageNo, to);
+      expect(a && b, `"${from}" and "${to}" are in page ${pageNo}'s text layer`).toBeTruthy();
+      await dragBetween({ x: a!.left + 0.5, y: (a!.top + a!.bottom) / 2 }, { x: b!.right - 0.5, y: (b!.top + b!.bottom) / 2 });
+      await expect(chips).toHaveCount(before + 1);
+      await page.evaluate(() => window.getSelection()?.removeAllRanges());
+      await expect(page.getByTestId('selection-popup')).toHaveCount(0);
+    };
+    /** The page field gone to a page, typed by the pointer and ↩. */
+    const goToPage = async (n: number) => {
+      const field = page.getByTestId('pdf-page-field');
+      await glideClick(page, 'main', field);
+      await page.keyboard.press('ControlOrMeta+a');
+      await page.keyboard.type(String(n), { delay: typeDelay });
+      await page.keyboard.press('Enter');
+      await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-page', String(n));
+      await expect(page.locator(`.pdfViewer .page[data-page-number="${n}"] canvas`)).toBeVisible();
+      await park(page, 'main');
+    };
+    /** A material taken into the session with `@`: the query typed, its row pressed. */
+    const addWithAt = async (query: string, title: string) => {
+      await glideClick(page, 'main', composer);
+      await park(page, 'main');
+      await page.keyboard.type(`@${query}`, { delay: typeDelay });
+      const picker = page.getByTestId('material-picker');
+      await expect(picker).toBeVisible();
+      const row = page.getByTestId('material-option').filter({ hasText: title });
+      await expect(row).toHaveCount(1);
+      await pause(1800); // the picker's rows, read
+      await glideClick(page, 'main', row);
+      await expect(page.getByTestId('material-chip').filter({ hasText: 'B' })).toHaveCount(1);
+      await expect(composer).toHaveValue('');
+    };
+    const paperId = (await rowByTitle(page, READ_TITLE).getAttribute('data-item-id'))!;
+    const lectureId = (await rowByTitle(page, LECTURE_TITLE).getAttribute('data-item-id'))!;
+    const chipOf = (key: string) => page.locator(`[data-testid="material-chip"][data-key="${key}"]:visible`);
 
-    // 3. ⌃⌘2: the right panel turns to the tutor; a question is answered from the transcript, its tool chip says what was read.
-    await chapter(`${accel('view.inspectorTutor')}로 오른쪽 패널을 튜터로 바꾸고 물으면, 튜터가 대본을 읽어 답합니다. 도구 칩에 읽은 대본의 구간이 나옵니다. (동의와 에이전트 선택은 녹화 전에 해 두었고, 가짜 에이전트가 정해 둔 답을 돌려줍니다)`, page, 8500);
-    await pause(4500); // the caption's reading time
-    await pause(1200);
-    const turned = await press('2', ['control', 'command'], 'view.inspectorTutor', async () => (await mode()) === 'tutor');
-    await expect(page.getByTestId('tutor-empty')).toBeVisible();
-    await afterKey(turned, 1800);
-    const first = await ask(QUESTIONS.audio);
-    await expect(first.getByTestId('tool-chip').filter({ hasText: '대본 읽음' })).toHaveCount(1);
-    await park(page, 'main');
-    await pause(5000);
-
-    // 4. A time chip pressed: the reader goes to that sentence, the transcript follows it.
-    await chapter('답 안의 ‘0:04’ 같은 시간 칩은 튜터가 이번 답에서 실제로 읽은 대본의 시각만 가리킵니다. 누르면 리더가 그 문장의 처음으로 갑니다.', page, 6500);
-    await pause(4500); // the caption's reading time
-    const timeChip = first.locator('[data-testid="cite-chip"][data-time="0:04"]');
-    await expect(timeChip).toBeInViewport();
-    await pause(800);
-    await hoverRightThird(timeChip);
-    await pause(2000);
-    await glideClick(page, 'main', timeChip);
-    await atTime(4000, 600);
-    await expect(cueRow(1)).toHaveAttribute('data-current', 'true');
-    await park(page, 'main');
-    await pause(6000);
-
-    // 5. The video: ⇧⌘A takes the frame now into the next question; a chip with its time and its picture.
-    await chapter(`동영상에서는 ${accel('tutor.attach')}로 지금 화면을 다음 질문에 붙일 수 있습니다. 누르지 않은 질문에는 화면이 가지 않습니다.`, page, 6500);
-    await pause(4500); // the caption's reading time
-    const library = await press('1', ['command'], 'nav.back', async () => (await shownTab()) === 'library');
-    await expect(page.getByTestId('library-table')).toBeVisible();
-    await afterKey(library, 1200);
+    // 1. The paper opened, the right panel turned to the tutor with ⌃⌘2; two stretches of text dragged, a region of the figure drawn: three chips.
+    await chapter('논문을 열고 구간 두 곳과 그림 영역 하나를 골라 질문 바구니에 모읍니다. 고른 것은 칩이 되어 질문에 붙습니다. (끌어서 고르는 동작은 시험 도구의 마우스입니다)', page, 8000);
+    await pause(4000); // the caption's reading time
     {
-      const row = rowByTitle(page, LECTURE_TITLE);
+      const row = rowByTitle(page, READ_TITLE);
       const box = (await row.boundingBox())!;
       await glide(page, 'main', box.x + box.width / 2, box.y + box.height / 2);
       await pause(300);
       await row.dblclick();
       await releasePointer(page, 'main');
     }
-    await videoReady(page);
-    await expect(page.getByTestId('video-stage')).toBeVisible();
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
+    await expect(page.locator('.pdfViewer .page[data-page-number="1"] .textLayer span').first()).toBeVisible();
+    await park(page, 'main');
+    await pause(1500);
+    const turned = await press('2', ['control', 'command'], 'view.inspectorTutor', async () => (await mode()) === 'tutor');
     await expect(page.getByTestId('tutor-empty')).toBeVisible();
-    await park(page, 'main');
-    await glideClick(page, 'main', page.getByTestId('video-scrubber'), { at: 0.2 });
-    await atTime(12_000, 2500);
-    await pictureReady();
+    await afterKey(turned, 1800);
+    await selectByDrag(1, '세포는 주변 환경', '세포막을 통과하지');
+    await pause(1500);
+    await selectByDrag(1, '신호 전달의 핵심은 증폭', '이끌어 낼 수 있다');
+    await pause(1500);
+    await goToPage(2);
     await pause(800);
-    const attached = await press('a', ['shift', 'command'], 'tutor.attach', async () => (await frameChip.count()) > 0);
-    await expect(frameChip).toBeVisible();
-    await expect(frameChip.getByTestId('passage-chip-body')).toContainText('지금 화면');
+    {
+      await glideClick(page, 'main', page.getByTestId('attach-region'));
+      await expect(page.getByTestId('region-bar')).toBeVisible();
+      await pause(1500);
+      const first = (await textBox(2, '수용체 (GPCR)'))!;
+      const last = (await textBox(2, 'PKA'))!;
+      const caption = (await textBox(2, '그림 1.'))!;
+      const before = await chips.count();
+      await dragBetween({ x: first.left - 40, y: first.top - 22 }, { x: last.right + 45, y: caption.bottom + 10 });
+      await expect(chips).toHaveCount(before + 1);
+      await expect(page.getByTestId('region-bar')).toHaveCount(0);
+    }
+    await expect(chips).toHaveCount(3);
     await park(page, 'main');
-    await afterKey(attached, 2200);
+    await pause(5500);
 
-    // 6. The question with its picture: the bubble holds the picture and its time, the sent line counts "그림 1".
-    await chapter('질문과 함께 보낸 화면은 말풍선에 그 시각과 함께 남고, 보낸 범위 줄에 ‘그림 1’로 세어집니다. 답의 시간 칩은 이번에도 읽은 대본만 가리킵니다.', page, 7000);
-    await pause(4500); // the caption's reading time
-    const framed = await ask(QUESTIONS.frame);
-    await expect(frameChip).toHaveCount(0);
-    await expect(page.getByTestId('bubble-frame').last()).toBeVisible();
+    // 2. A line of question on the first chip, the question itself; the numbered chips, the bubble with its quotes, the sent line.
+    await nextFakeScript(page, app, 'passages');
+    await chapter('붙인 것마다 한 줄 질문을 달 수 있습니다. 보내면 번호 칩이 말풍선에 그대로 남고, 보낸 범위 줄이 구간과 그림이 몇 개 갔는지 보여 줍니다.', page, 8000);
+    await pause(4000); // the caption's reading time
+    {
+      await glideClick(page, 'main', chips.first().getByTestId('passage-chip-body'));
+      await expect(page.getByTestId('passage-question-input')).toBeFocused();
+      await park(page, 'main');
+      await page.keyboard.type(ONE_LINE, { delay: typeDelay });
+      await pause(600);
+      await page.keyboard.press('Enter');
+      await expect(page.getByTestId('passage-question')).toHaveCount(0);
+      await expect(chips.first().getByTestId('passage-chip-body')).toContainText(ONE_LINE.slice(0, 6));
+      await pause(2500);
+    }
+    const basket = await ask(QUESTIONS.basket);
+    await expect(chips).toHaveCount(0);
+    const bubble = page.getByTestId('tutor-question').last();
+    await expect(bubble.getByTestId('bubble-passage')).toHaveCount(3);
+    await expect(bubble.getByTestId('bubble-passage-question')).toHaveCount(1);
+    await expect(page.getByTestId('sent-scope').last()).toContainText(/구간\s2/);
     await expect(page.getByTestId('sent-scope').last()).toContainText(/그림\s1/);
-    await page.getByTestId('bubble-frame').last().scrollIntoViewIfNeeded();
+    await bubble.scrollIntoViewIfNeeded();
     await park(page, 'main');
     await pause(6000);
     const sentLine = page.getByTestId('sent-scope').last();
-    await sentLine.scrollIntoViewIfNeeded();
     await hoverRightThird(sentLine);
-    await pause(5000);
-    expect(await framed.getByTestId('cite-chip').count()).toBeGreaterThan(0);
+    await pause(4500);
+    expect(await basket.getByTestId('cite-chip').count()).toBeGreaterThan(0);
 
-    // 7. An answer that cites a time it did not read: 출처 없음 and its notice; asking again from the transcript.
-    await nextFakeScript(page, app, 'demo-unverified');
-    // The caption stays until the 출처 없음 chips are there to see, and some seconds more (the next caption takes its place).
-    await chapter('튜터가 읽지 않은 시각을 가리키면 그 인용은 ‘출처 없음’이 되고 답 아래에 안내가 붙습니다. (가짜 에이전트가 일부러 읽지 않은 시각을 가리키게 했습니다)', page, 60_000);
-    await pause(4500); // the caption's reading time
-    const unverified = await ask(QUESTIONS.unread);
-    const none = unverified.getByTestId('cite-chip').filter({ hasText: '출처 없음' });
-    await expect(none).toHaveCount(2);
-    const unreadClock = (await none.first().getAttribute('data-time'))!;
+    // 3. @ brings the lecture recording into the session as its second material.
+    await chapter('질문 칸에서 @를 누르고 이름을 쓰면 강의 녹화를 이 세션의 두 번째 자료로 더할 수 있습니다. 더한 자료는 자료 줄에 B로 나옵니다.', page, 8000);
+    await pause(4000); // the caption's reading time
+    await addWithAt('수송', LECTURE_TITLE);
+    await expect(chipOf('B')).toBeVisible();
     await park(page, 'main');
-    await pause(1500);
-    await none.first().scrollIntoViewIfNeeded();
-    await hoverRightThird(none.first());
+    await pause(5000);
+
+    // 4. One question about the two materials: the answer's paragraph chip and its time chip.
+    await nextFakeScript(page, app, 'materials');
+    await chapter('두 자료를 묶어 물으면 튜터가 자료마다 읽고 답합니다. 문단 인용은 ‘A 2쪽 ¶1’ 같은 문단 칩, 강의 녹화는 ‘B 0:12’ 같은 시간 칩이 됩니다.', page, 8000);
+    await pause(4000); // the caption's reading time
+    const both = await ask(QUESTIONS.both);
+    const paraChip = both.locator('[data-testid="cite-chip"][data-key="A"][data-para="1"]');
+    const timeChip = both.locator('[data-testid="cite-chip"][data-key="B"][data-time]');
+    await expect(paraChip).toHaveAttribute('data-cite', 'go');
+    await expect(timeChip).toHaveAttribute('data-cite', 'go');
+    await paraChip.scrollIntoViewIfNeeded();
+    await park(page, 'main');
     await pause(3000);
-    // The same agent answers again (its session keeps what it read, so it returns the cues after the ones it gave: the time it had not read).
-    // The fake's script goes on pointing at times it did not read, which the caption says.
-    await caption(lastCaptioned, '‘원문 근거로 다시 묻기’를 누르면 튜터가 그 시각의 대본을 먼저 읽고 다시 답합니다. 이번에는 그 시각이 확인된 시간 칩이 됩니다. (가짜 에이전트는 이 답에서도 읽지 않은 시각을 일부러 가리킵니다)', 7500);
-    const reground = page.getByTestId('tutor-reground');
+
+    // 5. The two kinds of chip: the paragraph's and the recording's time, each with the tooltip that says where it goes.
+    await chapter('문단 칩은 자료 글자와 쪽 · 문단 번호를, 시간 칩은 자료 글자와 시각을 보여 줍니다. 칩 위에 올리면 어느 자료의 어디로 가는지 말해 줍니다.', page, 7500);
+    await pause(4000); // the caption's reading time
+    await hoverRightThird(paraChip);
+    await pause(3000);
+    await hoverRightThird(timeChip);
+    await pause(3500);
+
+    // 6. The paragraph chip pressed: the page of the paper goes into view with that paragraph marked.
+    await chapter('문단 칩을 누르면 논문이 그 문단으로 가서 문단의 줄만 잠시 칠해 보여 줍니다. 칠이 맞지 않으면 쪽 둘레만 보입니다.', page, 7000);
+    await pause(4000); // the caption's reading time
+    await glideClick(page, 'main', paraChip);
+    await expect(page.getByTestId('cite-para').first()).toBeVisible();
+    await park(page, 'main');
+    await pause(3000);
+    await expect(page.getByTestId('cite-para')).toHaveCount(0, { timeout: 8000 });
+    await pause(2500);
+
+    // 7. The recording's chip pressed: its tab opens at that sentence.
+    await chapter('녹화 칩을 누르면 그 강의의 탭이 열리고 그 문장의 처음으로 갑니다. 세션은 그대로 따라옵니다.', page, 7000);
+    await pause(4000); // the caption's reading time
+    await glideClick(page, 'main', timeChip);
+    await expect.poll(shownTab).toBe(lectureId);
+    await videoReady(page);
+    await atTime(11_000, 1500);
+    await expect(page.locator('[data-testid="cue-row"][data-current="true"]')).toHaveCount(1);
+    await park(page, 'main');
+    await pause(6000);
+    await glideClick(page, 'main', page.locator(`[data-testid="tab"][data-item-id="${paperId}"]`));
+    await expect.poll(shownTab).toBe(paperId);
+    await park(page, 'main');
+    await pause(1200);
+
+    // 8. A question the tutor answers by searching: the search chip, and the place it found and never read.
+    await nextFakeScript(page, app, 'search');
+    await chapter('튜터가 자료 안을 찾아 보면 찾기 칩이 남습니다. 찾은 곳은 단서일 뿐이어서, 읽지 않고 인용한 곳은 ‘출처 없음’이 됩니다.', page, 7500);
+    await pause(4000); // the caption's reading time
+    const searched = await ask(QUESTIONS.search);
+    const found = searched.locator('[data-testid="tool-chip"][data-kind="search"]');
+    await expect(found).toHaveCount(1);
+    const unread = searched.getByTestId('cite-chip').filter({ hasText: '출처 없음' });
+    await expect(unread.first()).toBeVisible();
+    await found.scrollIntoViewIfNeeded();
+    await park(page, 'main');
+    await pause(3000);
+    await hoverRightThird(found);
+    await pause(3500);
+    await unread.first().scrollIntoViewIfNeeded();
+    await hoverRightThird(unread.first());
+    await pause(3500);
+
+    // 9. The place that was not confirmed, asked again from the source text.
+    await nextFakeScript(page, app, 'materials');
+    await chapter('‘원문 근거로 다시 묻기’를 누르면 튜터가 그 문단과 시각의 원문을 먼저 읽고 다시 답합니다. (가짜 에이전트가 정해 둔 답을 돌려줍니다)', page, 7500);
+    await pause(4000); // the caption's reading time
+    const reground = page.getByTestId('tutor-reground').last();
     await reground.scrollIntoViewIfNeeded();
     await pause(1200);
     const asked = await answers.count();
     await glideClick(page, 'main', reground);
     await expect(answers).toHaveCount(asked + 1);
-    await expect(page.getByTestId('tutor-question').last()).toContainText(`${unreadClock} 대본을 먼저 읽고 다시 답해 주세요.`);
     await expect(answers.last()).toHaveAttribute('data-status', 'complete', { timeout: 30_000 });
-    await expect(answers.last().locator(`[data-testid="cite-chip"][data-cite="go"][data-time="${unreadClock}"]`)).toHaveCount(1);
+    await expect(page.getByTestId('tutor-question').last()).toContainText('먼저 읽고 다시 답해 주세요');
     await park(page, 'main');
-    await pause(7000);
+    await pause(6500);
 
-    // 8. The library: the audio row, and a word only the subtitles have finds it; its time row opens the audio at that sentence.
-    await chapter('라이브러리에서 오디오는 종류 아이콘이 있는 한 행입니다. 검색 범위가 ‘정보와 본문’이면 자막에만 있는 낱말로도 찾고, 항목 패널의 시간 행을 누르면 그 시각에서 열립니다.', page, 8500);
-    await pause(4500); // the caption's reading time
-    const toLibrary = await press('1', ['command'], 'nav.back', async () => (await shownTab()) === 'library');
-    await expect(page.getByTestId('library-table')).toBeVisible();
-    await afterKey(toLibrary, 1200);
-    await showItemPanel(app, page);
-    await glideClick(page, 'main', page.getByTestId('search-scope'));
-    const scopeMenu = page.getByRole('menu', { name: '검색 범위' });
-    await expect(scopeMenu).toBeVisible();
-    await pause(1000);
-    await glideClick(page, 'main', scopeMenu.getByRole('menuitemradio', { name: '정보와 본문', exact: true }));
-    await expect(scopeMenu).toHaveCount(0);
-    const search = page.getByTestId('search-field').locator('input');
-    await glideClick(page, 'main', search);
+    // 10. ⌘K: the earlier sessions found by a word of their first questions; the one of two materials opened.
+    await chapter(`${accel('app.palette')}로 지난 세션을 찾습니다. 질문의 낱말로 찾으면 세션 줄에 자료가 몇 개였는지도 나옵니다. (가짜 에이전트의 세션은 그 이름이 붙습니다)`, page, 8000);
+    await pause(4000); // the caption's reading time
+    const palette = await press('k', ['command'], 'app.palette', async () => (await page.getByTestId('palette').count()) > 0);
+    await expect(page.getByTestId('palette')).toBeVisible();
+    await afterKey(palette, 1000);
+    await page.keyboard.type('증폭', { delay: typeDelay });
+    const rows = page.getByTestId('palette-session');
+    await expect(rows.filter({ hasText: EARLIER.alone })).toHaveCount(1);
     await park(page, 'main');
-    await page.keyboard.type(QUERY, { delay: typeDelay });
-    await expect(rowByTitle(page, AUDIO_TITLE)).toBeVisible();
-    await glideClick(page, 'main', rowByTitle(page, AUDIO_TITLE));
-    const section = page.getByTestId('matches-section');
-    await expect(section.getByTestId('matches-count')).toHaveText('문장 2개');
+    await pause(4500);
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('신호 전달', { delay: typeDelay });
+    const several = rows.filter({ hasText: EARLIER.both });
+    await expect(several).toHaveCount(1);
+    await pause(3500);
+    await glideClick(page, 'main', several);
+    await expect(page.getByTestId('palette')).toHaveCount(0);
+    await expect(page.getByTestId('tutor-question').first()).toContainText(EARLIER.both);
     await park(page, 'main');
     await pause(5000);
-    const timeRow = section.getByRole('listbox', { name: '본문 일치' }).locator('[data-testid="match-row"]').filter({ has: page.locator('.pg', { hasText: '0:34' }) });
-    await expect(timeRow).toBeVisible();
-    await glideClick(page, 'main', timeRow);
-    await expect.poll(shownTab).toBe(audioId);
-    await atTime(34_500, 300);
-    await expect(transcriptField()).toHaveValue(QUERY);
-    expect((await videoNow())!.paused).toBe(true);
-    await expect(page.getByTestId('audio-line')).toContainText('칼슘 펌프');
+
+    // 11. The session pane: a session of several materials and its materials row.
+    await chapter(`${accel('reader.showSessions')}로 세션 칸을 열면 이 논문이 든 세션이 모두 나옵니다. 자료가 여럿인 세션은 아이콘과 ‘자료 N개’로 알아볼 수 있습니다.`, page, 8000);
+    await pause(4000); // the caption's reading time
+    const pane = await press('5', ['option', 'command'], 'reader.showSessions', async () => (await page.getByTestId('reader-sessions').count()) > 0);
+    await expect(page.getByTestId('reader-sessions').getByTestId('session-row')).toHaveCount(3);
+    await afterKey(pane, 1500);
+    // The fake agent's rows keep its flask however many materials they hold; what says the count is the row's tooltip and description.
+    const multi = page.getByTestId('reader-sessions').getByTestId('session-row').filter({ hasText: EARLIER.both });
+    await expect(multi).toHaveCount(1);
+    await expect(multi).toHaveAccessibleDescription(/자료\s2개$/);
+    await hoverRightThird(multi);
+    await expect(page.getByTestId('session-tip')).toContainText('자료 2개');
+    await pause(4500);
     await park(page, 'main');
-    await pause(14000);
+    await expect(chipOf('B')).toBeVisible();
+    await pause(8000);
 
     demoSeconds = Math.round((Date.now() - started) / 100) / 10;
     stopIfLost(); // an exit that came during the last pause
@@ -985,8 +1078,8 @@ async function demoAttempt(plan: DemoPlan, history: readonly string[]): Promise<
           : 0;
     const inVideo = (c: { ms: number }) => Math.max(0, Math.floor(c.ms / 1000 - offset));
     const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
-    const txt = outFile('m8b-demo.chapters.raw.txt');
-    const json = outFile('m8b-demo.chapters.json');
+    const txt = outFile('t1b-demo.chapters.raw.txt');
+    const json = outFile('t1b-demo.chapters.json');
     fs.writeFileSync(txt.abs, chapters.map((c) => `${mmss(inVideo(c))} ${c.title}`).join('\n') + '\n');
     fs.writeFileSync(
       json.abs,
@@ -1004,8 +1097,8 @@ async function demoAttempt(plan: DemoPlan, history: readonly string[]): Promise<
             'chapters[].ms': "milliseconds on the demo script's clock (zero = the first chapter's start)",
             offset: "seconds from that zero to the raw recording's first frame",
             demoSeconds: "seconds on the script's clock",
-            'm8b-demo.chapters.raw.txt': 'the raw recording (m8b-demo.mov / .mp4): ms / 1000 − offset; late on the trimmed file',
-            'm8b-demo.final.* and its .chapters.txt/.json': 'the trimmed video that viewers watch: scripts/finish-demo.sh writes them, with the cut head and the Mac file length applied',
+            't1b-demo.chapters.raw.txt': 'the raw recording (t1b-demo.mov / .mp4): ms / 1000 − offset; late on the trimmed file',
+            't1b-demo.final.* and its .chapters.txt/.json': 'the trimmed video that viewers watch: scripts/finish-demo.sh writes them, with the cut head and the Mac file length applied',
           },
           /** Seconds from the chapters' zero to the recording's first frame: a chapter is at `ms / 1000 − offset` in the raw video. */
           offset,
@@ -1029,8 +1122,8 @@ async function demoAttempt(plan: DemoPlan, history: readonly string[]): Promise<
         2,
       )}\n`,
     );
-    record({ file: txt.rel, kind: 'data', description: 'M8b demo chapter list on the RAW recording timeline (the trimmed video has its own list from finish-demo.sh)' });
-    record({ file: json.rel, kind: 'data', description: 'M8b demo chapters, offset, input, cursor, screen, display switch, notes' });
+    record({ file: txt.rel, kind: 'data', description: 'T1b demo chapter list on the RAW recording timeline (the trimmed video has its own list from finish-demo.sh)' });
+    record({ file: json.rel, kind: 'data', description: 'T1b demo chapters, offset, input, cursor, screen, display switch, notes' });
     mergeEnv({ displayModes: savedDisplayModes(), displaySwitch: display.result });
   }
   if (loss) return { lost: loss };
@@ -1040,7 +1133,7 @@ async function demoAttempt(plan: DemoPlan, history: readonly string[]): Promise<
   return { lost: null };
 }
 
-test('M8b demo recording with chapters', { tag: '@demo' }, async () => {
+test('T1b demo recording with chapters', { tag: '@demo' }, async () => {
   test.setTimeout(DEMO_BUDGET_MS + 60_000);
   const began = Date.now();
   const history: string[] = [];
@@ -1055,7 +1148,7 @@ test('M8b demo recording with chapters', { tag: '@demo' }, async () => {
     }
   }
   // Every attempt lost its recording: the last attempt's chapters.json carries the history; the run reports it.
-  const json = outFile('m8b-demo.chapters.json').abs;
+  const json = outFile('t1b-demo.chapters.json').abs;
   try {
     const written = JSON.parse(fs.readFileSync(json, 'utf8')) as { notes: string[] };
     fs.writeFileSync(json, `${JSON.stringify({ ...written, notes: [...history, ...written.notes.filter((n) => !history.includes(n))] }, null, 2)}\n`);

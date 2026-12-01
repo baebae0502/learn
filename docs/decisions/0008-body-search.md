@@ -1,6 +1,6 @@
 # ADR-0008: 본문 검색 — PDF 쪽 글 표, FTS5 trigram, 빠른 검색의 범위
 
-- 상태: 채택 (2026-11-10) · M7c · 번호는 ADR-0009 6절이 예약해 두었다(계획 P-28) · 관련: 명세 [`2026-11-08-m7c-images-search-perf-design.md`](../superpowers/specs/2026-11-08-m7c-images-search-perf-design.md) 5·10·13·17절, ADR-0003 "스키마 v4", ADR-0006(휴지통·영구 삭제), ADR-0007(`library.searchScope`), ADR-0009 6절(`extracted_chunks`의 시점), [`spec-amendments.md`](../spec-amendments.md) 8·14절 · 자막 큐 반영 (2026-11, M8a, 결정 9절)
+- 상태: 채택 (2026-11-10) · M7c · 번호는 ADR-0009 6절이 예약해 두었다(계획 P-28) · 관련: 명세 [`2026-11-08-m7c-images-search-perf-design.md`](../superpowers/specs/2026-11-08-m7c-images-search-perf-design.md) 5·10·13·17절, ADR-0003 "스키마 v4", ADR-0006(휴지통·영구 삭제), ADR-0007(`library.searchScope`), ADR-0009 6절(`extracted_chunks`의 시점), [`spec-amendments.md`](../spec-amendments.md) 8·14절 · 자막 큐 반영 (2026-11, M8a, 결정 9절) · 문단 · `pdf-text-2` · 판 올림 규칙 · `search_materials` (2026-12, T1b, 결정 1 · 3 · 4 · 8절)
 - 근거: 소유자 결정 2026-11-08(Q3 "빠른 검색에 범위 추가(Zotero식)", 설계안 3절 "너의 '추천안'대로 진행해"), 명세 5절의 컨트롤러 판정 J13–J26·J34·J35, 구현 중 판정 R29–R31·R56·R59·R63·R65·R66·R68(`spec-amendments.md` 14절)
 
 ## 맥락
@@ -17,6 +17,7 @@
 - 판본(revision)이 아니라 sha로 열쇠를 둔다. 판본은 자산마다라, 판본으로 두면 사본과 외부 연결처럼 자산이 둘인 같은 내용이 두 벌이 된다. 작업 키도 sha이고, 영구 삭제가 작업을 지우는 규칙(그 sha의 마지막 자산이 떠날 때)과 같다.
 - 앵커 규칙(Global Constraints)과 맞다: 쪽 글은 sha + 쪽 번호라 그 판본의 pdf 앵커(`pageIndex`)로 가리킬 수 있다.
 - 쓰기는 `INSERT`만이다. 새 추출기 버전이 그 sha의 첫 묶음을 쓰는 트랜잭션에서 옛 행을 먼저 지운다. 다시 실행해 이어 쓸 때 이미 넣은 쪽은 `UNIQUE`가 막는다 — 중복은 버그로 실패하게 둔다(`INSERT OR REPLACE`를 쓰지 않는다).
+- **판 올림 규칙(T1b, L33)**: 위의 "첫 묶음에서 옛 행을 먼저 지운다"는 **v1 → v2에는 쓰지 않는다.** 판을 올리면 모든 PDF가 "색인 중"으로 돌아가고, 지우고 다시 뽑는 몇 초 동안 뒤 쪽이 사라진다. 그래서 v1의 글을 v2가 끝날 때까지 그대로 쓰고, v2의 묶음은 **쪽마다 제자리에서 고친다**: `INSERT … ON CONFLICT(sha256, page_index) DO UPDATE SET text = excluded.text WHERE page_texts.text IS NOT excluded.text`(같은 글이면 FTS 행을 건드리지 않는다)와 그 쪽의 `extracted_chunks`를 지우고 새로 넣기, 한 트랜잭션. v2가 끝날 때 v2가 뽑은 마지막 쪽 뒤의 쪽 글 행을 지운다(문단은 외래 키로 함께). **같은 판의 다시 실행은 `INSERT`만이다**(위 규칙 그대로 — 같은 판의 같은 쪽 두 번은 `nextPage` 검사가 막는다). 쪽 글 정리(`cleanPageText`)는 v1과 한 글자도 다르지 않다(일꾼 · main · 렌더러가 `D/page-text.ts` 하나를 쓴다) — 그래서 본문 검색의 결과와 진행 줄이 업그레이드로 바뀌지 않는다.
 - 쪽 글은 일꾼이 정리한다(`text/page-text.ts`): 항목을 잇고 줄 끝은 줄바꿈, 글자 사이의 줄 끝 하이픈은 지우고 잇기, 표시 문자 `U+E000`·`U+E001`과 공백 아닌 제어 문자 지우기(R11), 공백 덩어리 하나로, 앞뒤 공백 제거, **NFC**. 대소문자는 접지 않는다 — 조각이 원문 대소문자로 보이고 접기는 색인이 한다. main은 길이 한도와 표시 문자 제거를 한 번 더 한다(`guardStoredText`).
 
 ### 2. FTS5 trigram 외부 내용 표 (J34)
@@ -38,8 +39,10 @@
   - 2글자 낱말만이면 그 sha의 쪽을 `LIKE`로 훑는다(5,000쪽에서 약 5 ms, 스크래치).
   - 조각은 3글자 낱말이 있으면 `snippet(page_texts_fts, 0, char(57344), char(57345), '…', 48)`(J21 — 약 50자, 320 폭 패널의 두 줄), 2글자 낱말만이면 main이 같은 규칙으로 첫 일치 앞 20자·뒤 28자를 낱말 경계에서 자른다. 표시 `U+E000`…`U+E001`은 렌더러가 `<mark>`로 바꾼다(HTML로 넣지 않는다). 휴지통 자료는 아무것도 돌려주지 않는다.
 - `search:progress`: `{ done, total }` — 휴지통이 아닌 PDF 자료 가운데 이 버전의 작업이 끝난(완료 또는 실패) 것과 전체(P-9). 원본이 없는 자료(`availability = 'missing'`, 시작 점검이 표시한다)는 둘 다에서 뺀다 — 돌아올 때까지 아무도 읽지 않으므로, 세면 드라이브를 뺀 동안 진행 줄과 "본문 색인이 끝나면" 안내가 끝나지 않는다(R79).
+- (T1b) 튜터의 `search_materials`가 이 질의 규칙을 세션 범위에서 그대로 쓴다: 낱말은 `bodyQueryWords`, 세션의 PDF마다 그 자료 원본 sha의 쪽 글(64쪽 경계의 질의 계획 포함 — `bodyHits(sha, words, limit)`가 찾은 자리를 함께 낸다), 시간 자료는 `cue_texts_fts`(`cueHits`). 한 쪽(큐) 안의 AND, 한 쪽에 찾은 곳 하나이고 찾은 곳은 20개까지다. 도구는 이 질의에 새 색인을 더하지 않는다.
 
 ### 4. 추출 작업 — `jobs` 표 (5.1, J13–J15)
+- **추출기 `pdf-text-2`(T1b, 아래 8절 "T1b가 정함")**: `PDF_TEXT_EXTRACTOR = 'pdf-text-2'`(`pdf-text-1`은 `PDF_TEXT_EXTRACTOR_V1`)이고 `dedupe_key`는 `extract:<sha256>:pdf-text-2`다(아래 M7c의 `pdf-text-1`을 대신한다). v2는 쪽 글에 더해 **문단 범위**(쪽마다 `paras`), **쪽 수**(`opened`가 `extracted_docs.page_count`), **목차**(새 `outline` 메시지 — 300항목 · 2초 · 목차 JSON 200,000자 안)를 싣는다. 상태 차례(P-6): v2 작업이 `done`이면 지금처럼이고, 아니면(없음 · `queued` · `running` · `interrupted` · `failed`) **v1 작업의 상태를 따른다** — v1이 `done`이면 글이 있고, v2가 실패해도 v1의 글을 지우지 않는다. 진행 줄(`search:progress`)은 v1 또는 v2가 `done` · `failed`인 파일을 끝난 것으로 센다 — 업그레이드가 "본문 색인 0 / 120"을 다시 보이지 않는다. 채워 넣기는 v1이 끝난 PDF에도 v2 작업을 넣고, v2가 끝나면 그 sha의 **v1 작업 행을 지운다**(`finish`). 튜터가 턴을 시작하거나 미리 띄울 때 그 자료의 문단이 준비되지 않았으면 `prioritize(sha)`로 앞당긴다. 비용은 업그레이드 뒤 라이브러리 전체를 한 번 다시 뽑는 것이다(M7c의 초당 약 320.9쪽 기준 PDF 1,000 × 12쪽이 약 40초).
 - 작업 하나 = 파일 하나: `kind = 'extract'`, `dedupe_key = 'extract:<sha256>:pdf-text-1'`. 버전 이름에 형식을 넣어(J13) M8의 자막 추출과 겹치지 않게 한다. `dedupe_key`의 UNIQUE와 `ON CONFLICT(dedupe_key) DO NOTHING`이 중복을 막는다 — 같은 파일의 사본·외부 연결·중복 자료도 작업은 하나다. 가져오기는 **PDF에만** 작업을 넣는다. 004가 아무도 소비하지 않은 `text-v0` 작업을 지웠다.
 - 상태: `queued` → `running` → `done`(비어 있음 포함) | `failed`(`locked`·`damaged`·`too-large`·`gave-up`). `payload_json` = `{ sha256, type: 'pdf', nextPage, pages, chars, truncated }`. `nextPage`가 다음에 시작할 쪽이라 **다시 실행하면 이어서** 한다.
 - **채워 넣기**: 일정기가 깰 때마다 한 문장으로 모든 PDF 자료(휴지통 포함)의 sha 가운데 이 버전의 작업이 없는 것에 `queued` 작업을 넣는다. 작업의 `created_at`은 그 sha를 쓰는 PDF 자료의 가장 늦은 `items.created_at`이다(P-8). 그래서 백업에서 복원한 라이브러리와 004 이전에 가져온 PDF도 같은 길로 색인된다.
@@ -78,9 +81,14 @@
 - 항목 패널의 **'본문 일치' 절**(PDF 하나, 범위 '정보와 본문', 본문 낱말 있음): 머리 바로 아래(J25), "쪽 34개", 행은 "12쪽" + 두 줄 조각(최대 20) + "외 14쪽". 행을 누르면 그 쪽에서 리더가 열리고 찾기 막대가 그 질의의 본문 낱말 하나로 열린다(P-23). 그 낱말은 `findWordOf`가 고르는 가장 긴 것(3글자 낱말이 2글자보다 먼저, 같으면 앞의 것)이다 — 쪽은 낱말이 모두 있으면 일치하지만 pdf.js 찾기는 질의를 한 구로 찾아, 질의 전체로 열면 붙어 있지 않은 낱말의 쪽에서 "찾을 수 없음"이 되기 때문이다(R79, J24). 절은 표처럼 입력한 질의를 열쇠로 한다(R65).
 - 색인 상태는 완료가 아닐 때만 말한다(J26): 파일 절의 "본문 검색" 줄과 '본문 일치' 절에 색인 중 · 글자 없음 · 실패(이유). 휴지통 자료와 원본 없는 자료에는 줄이 없다(R63). 잘린 색인은 "앞 5,000쪽까지 색인했습니다."를 행 아래, 일치가 없으면 그 줄만 보인다(R68). `search:pages`가 실패하면 절을 보이지 않는다(R66).
 
-### 8. 인용 단위(`extracted_chunks`)는 T1
+### 8. 인용 단위(`extracted_chunks`)는 T1 — T1b가 정했다
 - 쪽 글은 검색용이다. 튜터가 인용하는 최소 단위(문단·문장 범위와 앵커)는 T1이 인용 검증과 함께 정한다. ADR-0009 6절의 "검색 ADR과 함께 정한다"는 이것으로 닫는다 — 이 ADR은 `extracted_chunks`를 만들지 않는다.
 - T1의 인용 단위는 이 표를 다시 쓸 수 있다: 같은 sha + 쪽이고, 쪽 글은 pdf.js의 찾기와 같은 정리(하이픈·합자·NFC)를 거쳤다.
+
+**T1b가 정함 (2026-12, T1b 명세 7 · 10.1절)**
+- `extracted_chunks(id, sha256, page_index, chunk_index 0–399, char_from, char_to, chunker)`: 문단 하나 = 행 하나, 열쇠는 `UNIQUE (sha256, page_index, chunk_index)`이고 `(sha256, page_index)`가 `page_texts`의 같은 열쇠를 `ON DELETE CASCADE`로 가리킨다 — v1의 첫 묶음 지우기 · 영구 삭제의 쪽 글 지우기 · v2 끝의 뒤 쪽 지우기가 문단을 함께 지운다. 글 자체는 두 번 저장하지 않는다: 문단은 쪽 글(`page_texts.text`, 정리된 글)의 UTF-16 범위 `[char_from, char_to)`이고 한 문단은 3,000자까지, 쪽마다 앞 400개까지다. `chunker`는 `pdf-para-1`(`PDF_CHUNKER`)이다. 쪽 수와 목차는 `extracted_docs(sha256, extractor, page_count, outline_json, outline_total)`가 갖는다.
+- 나누기는 **추출 때 일꾼 안에서** 정해진 규칙(`MX/paragraphs.ts`, 순수 함수)으로 한다 — 저장한 쪽 글에는 문단의 흔적이 없고(`cleanPageText`가 줄바꿈을 포함한 모든 공백을 빈칸 하나로 만든다) 문단 경계는 pdf.js 항목의 위치 · 크기 · 줄 끝에서만 알 수 있기 때문이다. 규칙: 줄 = `hasEOL`로 끝나는 항목 묶음, 이웃 줄 사이에서 나눈다(빈 줄 · 줄 간격이 보통보다 반 줄 넘게 벌어짐 · 첫 줄 들여쓰기 · 짧은 줄이 문장 끝으로 끝남 · 글자 높이가 바뀜). 하이픈 잇기와 단을 넘어 이어지는 글은 나누지 않고, 수평이 아닌 줄이 있으면 빈 줄에서만 나누며, 3,000자 넘는 문단은 문장 끝에서 거듭 자른다. **틀릴 때는 덜 나누는 쪽으로 틀린다**(문단이 둘로 합쳐져도 인용은 맞다). 조각을 이은 글이 쪽 글과 다르면 쪽 전체가 한 문단이다(안전판). 같은 항목에서 늘 같은 범위가 나온다.
+- 문단은 FTS에 걸지 않는다 — 검색은 쪽 단위이고 문단은 인용 · 강조의 단위다. 문단은 그 sha의 v2가 `done`이 된 뒤에만 도구에 보인다(`paragraphsReady` — 한 sha의 쪽들이 v1과 v2로 섞이지 않게).
 
 ### 9. 자막 큐 — 시간 열쇠의 표와 같은 FTS (M8a, J3 · J4)
 - 큐(`cue_texts`, ADR-0003 "스키마 v6")는 `page_texts`의 쪽 열쇠에 섞지 않고 자막 파일 내용(sha) + 큐 번호를 열쇠로 한 표를 따로 둔다. 같은 FTS5 trigram 외부 내용 표와 세 트리거를 쓰므로 낱말 규칙(`bodyQueryWords` — 3글자 이상은 색인, 2글자는 부분 일치 훑기, 1글자는 정보만)과 조각 표시 `U+E000`/`U+E001`은 그대로다. 여러 낱말은 **큐 하나 안의 AND**다(쪽 단위 AND와 같은 규칙).

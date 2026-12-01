@@ -1,6 +1,6 @@
 # ADR-0003: 저장 구조
 
-- 상태: 채택 (2026-10-20), 스키마 v2 반영 (2026-10-21, M2), 점검·백업·복원·영구 삭제 반영 (2026-11-02, M6) · 관련: spec 08·09·12, ADR-0007 · 스키마 v6 반영 (2026-11, M8a)
+- 상태: 채택 (2026-10-20), 스키마 v2 반영 (2026-10-21, M2), 점검·백업·복원·영구 삭제 반영 (2026-11-02, M6) · 관련: spec 08·09·12, ADR-0007 · 스키마 v6 반영 (2026-11, M8a) · 스키마 v8 반영 (2026-12, T1b)
 
 ## 결정
 - 라이브러리 = 한 폴더: `library.sqlite`, `assets/<sha256 앞 2자>/<sha256>`, `staging/`, `derived/`, `exports/`. 기본 위치 macOS `~/Library/Application Support/Learn/Library`, Linux `~/.config/Learn/Library`(앱 이름 `Learn`), `LEARN_LIBRARY_DIR`로 바꿀 수 있다.
@@ -85,6 +85,17 @@ SQLite는 CHECK를 고칠 수 없어 `items`와 `anchors`를 다시 만든다. `
 **붙인 화면의 그림을 DB에 두는 이유(K33)**: `derived/`는 다시 만들 수 있는 것만 두는 곳이라 백업에 들지 않는다. 관리형 자산으로 두면 `item_assets`로 자료와 이어져, 역할을 가리지 않는 가용성 알림과 점검(M8a P-9)이 그림 파일이 없을 때 그 동영상을 문제로 보고하고 세션을 지울 때 따로 치워야 한다. DB 행은 메시지와 함께 `CASCADE`로 지워지고(답 전 실패의 `dropBeforeAnswer` · 세션 삭제의 다음 시작 영구 삭제 · 자료의 영구 삭제) `VACUUM INTO` 백업에 그대로 들어간다 — 백업과 영구 삭제를 코드 없이 지킨다. 그림은 파일이 아니므로 라이브러리 점검은 보지 않는다(`PRAGMA quick_check`가 DB를 본다). 비용: 그림만큼 커지는 DB(장당 많아야 1 MiB — 많이 붙이는 사용자는 `VACUUM INTO` 백업이 길어진다. 지운 그림의 자리는 SQLite가 다음 쓰기에 다시 쓴다). 백업 매니페스트 `counts`에 선택 필드 `messageImages`를 더했다(복원의 `countsMatch`는 있는 필드만 보므로 옛 백업과 맞는다).
 
 검증: `migrate.test.ts` "migration v7" — v6 실데이터(PDF · 동영상 · 이미지, 휴지통, 쪽 글, 자막과 큐, 대화 · 메시지 · 출처 · 도구 기록, 쪽 앵커, 필기)에서 모든 행과 rowid가 같고 `foreign_key_check`가 비며 트리거가 남고 `.pre-v7.bak`이 v6인 것, `items` · `anchors` CHECK(`audio` 들어감 · 쪽과 시간 범위 함께 거절 · `ms_to ≤ ms_from` 거절 · 1 MiB 넘는 그림 거절), `message_images`의 `CASCADE`, 실패하는 007이 v6을 남기는 것, 1만 항목 · 1만 앵커 · 1만 도구 기록이 2초 안(단위 상한)이다. 이전 마이그레이션의 시험은 `version <= 6`(`<= 4`, `<= 5`)으로 고정했다.
+
+## 스키마 v8 (T1b, `packages/db/src/migrations/008-tutor-materials.ts`, 이름 `tutor-materials`)
+열 더하기 · 새 표 · 색인 바꾸기만이라 `foreignKeysOff`가 필요 없다(M8a의 006과 같은 보통 길, 외래 키를 켠 채 — 표를 다시 만들지 않는다). 대기 중인 마이그레이션이 하나면 `.pre-v8.bak`도 하나다.
+- **새 표 `conversation_materials(conversation_id, key, item_id, title_snapshot, added_at, removed_at)`**: 세션의 자료(T1b 명세 5절). 기본 키 `(conversation_id, key)`, `key`는 `A`–`Z` 한 글자이고 세션 안에서 영구하다. `conversation_id`는 `conversations`에 `CASCADE`, `item_id`는 `items`에 `SET NULL`(자료를 영구 삭제하면 칩과 자료 줄이 `title_snapshot`으로 이름을 말한다), `CHECK (key <> 'A' OR removed_at IS NULL)`(집은 빼지 못한다). 부분 고유 색인 `(conversation_id, item_id) WHERE item_id IS NOT NULL`이 같은 자료를 두 번 더하지 못하게 한다. 008이 **대화마다 `A` 행 하나**를 채운다(`conversations.item_id`와 그 제목 사본).
+- **새 표 `extracted_chunks`**(문단, ADR-0008 8절)와 **`extracted_docs`**(추출기가 찾은 쪽 수 · 목차, `outline_json` ≤ 200,000자 · `page_count` 1–1,000,000): 비어 있고 첫 실행의 v2 다시 뽑기가 채운다. `extracted_chunks`는 `(sha256, page_index)`로 `page_texts`에 `CASCADE`다. 영구 삭제가 쪽 글을 지우는 같은 자리에서 `extracted_docs`도 지운다.
+- **`message_sources`의 새 열**: `material_key`(기본 `'A'`), `para_index`(0–399, 쪽 인용에만), `chunk_id`(`extracted_chunks`에 `SET NULL`), `passage`(`text` · `cues` · `region` · `frame` — 붙인 행에만, 008이 옛 붙인 행을 `frame`(`at_ms`가 있으면) 또는 `text`로 채운다), `question`(붙인 행에만, 1–200자). 부분 고유 색인 `message_sources_cited_page` · `_cited_time`을 **자료 키와 문단을 넣어 다시 만든다**(한 답에서 같은 쪽의 문단 둘, 다른 자료의 같은 쪽이 따로 선다). `passage`를 붙인 행에 반드시 두는 CHECK는 열을 더하는 순간 옛 행이 `NULL`이라 열과 함께 걸 수 없고, 채운 뒤에 걸려면 표를 다시 만들어야 하므로 저장소 zod가 지킨다.
+- **`tool_reads`의 새 열**: `material_key`(옛 쪽 · 대본 읽기는 `'A'`로 채운다), `chunker`(그 호출이 `¶` 표지를 실었으면 `pdf-para-1`), `query` · `places`(`search_materials`의 질의와 돌려준 찾은 곳 수 0–20 — 찾은 곳의 위치는 남기지 않는다).
+- `message_images(message_id, ordinal)`(M8b)는 그대로다 — `ordinal`이 붙인 것의 번호다. `messages.sent_json`과 읽기 위치 locator의 `durationMs`는 JSON이라 마이그레이션이 없다. 시간 자료의 길이는 이제 그 JSON이 말해 준다.
+- 백업은 `VACUUM INTO`라 새 표가 코드 없이 들어가고, 매니페스트 `counts`에 선택 필드 `conversationMaterials` · `paragraphs`가 더해졌다(복원의 `countsMatch`는 있는 필드만 본다 — 옛 백업과 맞는다). v7 백업을 복원하면 008이 돈다. 점검(M6)은 새 줄이 없다 — 문단은 쪽 글의 외래 키에, 세션 자료는 대화 · 자료의 외래 키에 묶여 고아 행이 생길 수 없다.
+
+검증: `migrate.test.ts` "migration v8" — v7 실데이터 모양의 라이브러리에서 모든 행과 rowid가 같고 `foreign_key_check`가 비며 대화마다 `A` 행이 하나 생기고 `.pre-v8.bak`이 v7인 것, 실패하는 008이 v7을 남기는 것, 대화 1만 · 출처 4만 · 도구 기록 4만이 2초 안(단위 상한)이다. 008의 측정값은 [`next-session.md`](../next-session.md) "T1b 결과"에 있다. 이전 마이그레이션의 시험은 `version <= 7`로 고정했다.
 
 ## 마이그레이션 번호 (M8b 계획의 사전 점검, 2026-11-27)
 병합 순서 M8a → M8b → T1b → M9대로 번호를 정해 두었다: M8a `006`(`subtitles`), M8b `007`(`audio-time`), T1b `008`(`tutor-materials`, T1b 명세 10.1), M9 `009`(`annotations`, M9 명세 14.1). 이름이 저마다 다르고 스냅숏도 `.pre-v7.bak` · `.pre-v8.bak` · `.pre-v9.bak`로 따로다. 한 마이그레이션의 시험은 `version <=` 그 번호로 고정해 다음 번호가 들어와도 그대로 돈다(M8b 계획 P-10 · T1b 계획 P-5).

@@ -9,6 +9,7 @@
 - **동영상**: `startMs`/`endMs`(정수 ms) + 정지 프레임 `frame{atMs,width,height}`(디코딩 해상도) + `rect[x,y,w,h]`를 letterbox를 제외한 프레임 기준 0–1로 정규화(AC04, 허용 오차 0.5%).
 - **오디오**(M8b): `startMs`/`endMs`(정수 ms)만 — 그림이 없으므로 프레임도 영역도 없다. 좌표 규칙이 바뀌지 않으므로 `ANCHOR_SCHEMA_VERSION`은 2 그대로다(`audioAnchor`는 `.strict()`: 새 kind라 모르는 필드를 받지 않는다). 시간 인용이 가리키는 것은 그 시각을 품은 큐의 `[startMs, endMs]`다.
 - **동영상의 붙인 화면**(M8b): 사용자가 "지금 화면 붙이기"를 누른 질문의 화면은 `video` 앵커 `{ startMs = endMs = atMs, frame: { atMs, width, height } }`다(`width`·`height`는 디코딩 해상도 — 위 동영상 규칙 그대로, 보낸 JPEG의 크기가 아니다). `rect`는 없다(영역 지정은 M9의 정지 프레임 필기). `frame`이 있는 앵커는 시간 인용의 `frame` 없는 앵커와 섞이지 않는다.
+- **PDF의 붙인 영역**(T1b): 사용자가 "영역 붙이기"로 고른 영역은 `pdf` 앵커의 `precision: 'region'` — `{ pageIndex, quads: [사각형의 quad 하나], coordinateSpace: 'pdf-user-space' }`이고 `text`(quote)는 없다(영역 안의 글은 질문 행의 `quote_snapshot`이 가진다). 점 순서 · 단위 · 원점은 위 PDF 규칙 그대로라 확대 · 회전에 상관없이 같은 값이다. 좌표 규칙은 바뀌지 않으므로 `ANCHOR_SCHEMA_VERSION`은 2 그대로다. 쪽의 점선 표시는 이 quad를 viewport로 옮겨 그린다.
 - **EPUB**: `spineHref` + `cfi` + quote. **웹**: 스냅샷 revision의 텍스트 위치 + quote. **슬라이드**: 원본 revision + 파생 PDF revision + `slideIndex` + 파생 쪽 quad.
 - 화면 픽셀을 그대로 저장하지 않는다.
 

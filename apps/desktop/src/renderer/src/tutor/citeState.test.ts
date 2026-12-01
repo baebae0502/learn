@@ -38,7 +38,7 @@ describe('a chip of another material of the session (spec 6.9 L26)', () => {
     const state = pageSourceState(source({ key: 'B', pageIndex: 1, para: 0, paragraph }), t, 'k');
     expect(state.kind).toBe('go');
     if (state.kind === 'go') state.onPress();
-    expect(t.goMaterial).toHaveBeenCalledWith('B', { kind: 'page', pageIndex: 1, query: '', paragraph });
+    expect(t.goMaterial).toHaveBeenCalledWith('B', { kind: 'page', pageIndex: 1, query: '', paragraph, ring: { key: 'k', revisionId: 'r1' } });
     expect(t.go).not.toHaveBeenCalled();
   });
   it('opens a recording\'s tab at the sentence', () => {

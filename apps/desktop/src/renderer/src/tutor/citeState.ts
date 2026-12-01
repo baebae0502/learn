@@ -44,7 +44,8 @@ export const pageSourceState = (s: SourceChip, target: SourceTarget, key: string
   if (to === null) return { kind: 'lost' };
   const paragraph = s.paragraph ?? null;
   if (to === 'here') return { kind: 'go', onPress: () => (paragraph === null ? target.go(s.pageIndex!, key, s.revisionId) : target.go(s.pageIndex!, key, s.revisionId, paragraph)) };
-  return { kind: 'go', onPress: () => to.open({ kind: 'page', pageIndex: s.pageIndex!, query: '', ...(paragraph === null ? {} : { paragraph }) }) };
+  // The ring is that tab's: the jump carries the chip's key, and the tab that shows the place takes it as its current chip.
+  return { kind: 'go', onPress: () => to.open({ kind: 'page', pageIndex: s.pageIndex!, query: '', ...(paragraph === null ? {} : { paragraph }), ring: { key, revisionId: s.revisionId } }) };
 };
 
 /** A stored time source's chip: it seeks to its cue where it is of this tab's recording or opens another material's tab at it, else it says that revision is gone. */

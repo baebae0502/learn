@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), api: () => ({ translation: { cancel: async () => ({ ok: true, data: undefined }) } }) }));
 
-const { createTutorTabStore, draftKey, forgetTutorTab, ringedChip, sentFrameUrl } = await import('./tutorStore');
+const { createTutorTabStore, currentCiteOfJump, draftKey, forgetTutorTab, ringedChip, sentFrameUrl } = await import('./tutorStore');
 const { useTutorRun } = await import('./tutorRun');
 const { createReaderScope } = await import('../viewers/readerScope');
 
@@ -305,5 +305,23 @@ describe('the materials a new empty session waits with (spec 5.2)', () => {
     expect(tab.getState().pendingMaterials, 'a new empty session shown again').toEqual(['b2']);
     tab.getState().setConversation('c-1');
     expect(tab.getState().pendingMaterials).toEqual([]);
+  });
+});
+
+describe('the chip that sent the reader to another material\'s tab (spec 6.9 ③: the ring is that tab\'s)', () => {
+  it('the jump carries the chip, and the tab that takes it rings it while it shows that revision; the tab that pressed it rings nothing', () => {
+    const jump = { pageIndex: 1, ring: { key: 'm1:0', revisionId: 'rB' } };
+    const target = createTutorTabStore('b');
+    target.getState().setConversation('c1');
+    target.getState().setCurrentCite(currentCiteOfJump(jump));
+    expect(target.getState().currentCite).toEqual({ key: 'm1:0', pageIndex: 1, revisionId: 'rB', shown: false });
+    expect(ringedChip(target.getState().currentCite, 'rB')).toBe('m1:0');
+    // The same key in another revision is not the ring (the tab shows another document).
+    expect(ringedChip(target.getState().currentCite, 'rX')).toBeNull();
+    const source = createTutorTabStore('a');
+    source.getState().setConversation('c1');
+    expect(ringedChip(source.getState().currentCite, 'rA')).toBeNull();
+    // A jump with no chip (a 본문 일치 row) rings none.
+    expect(currentCiteOfJump({ pageIndex: 1 })).toBeNull();
   });
 });

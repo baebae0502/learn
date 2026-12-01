@@ -81,7 +81,8 @@ export const CITE_FLASH_MS = 1500;
 export type PendingJump =
   // `paragraph`: a tutor answer's paragraph chip (spec 7.7) — the stored range of the page text and its head, which the reader moves onto
   // the text layer to mark it; without a match it falls back to the page outline.
-  | { kind: 'page'; pageIndex: number; query: string; paragraph?: { from: number; to: number; head: string } }
+  // `ring`: the chip that sent the reader here (its key and the revision it points into), which the tab that shows the place rings as the current one.
+  | { kind: 'page'; pageIndex: number; query: string; paragraph?: { from: number; to: number; head: string }; ring?: { key: string; revisionId: string | null } }
   // `from`: a tutor answer's time chip — only the seek (the playback state stays, the transcript follows, its search is not touched), and
   // only into the revision the answer cited; a reader of another revision drops it.
   | { kind: 'time'; startMs: number; query: string; track: string | null; from?: { revisionId: string | null } };

@@ -208,6 +208,11 @@ export interface CurrentCite {
   shown: boolean;
 }
 
+/** The current chip a page jump from another tab's chip stands for: its key and revision, the page it goes to, not yet shown (the watch marks it once the reader is there). */
+export function currentCiteOfJump(jump: { pageIndex: number; ring?: { key: string; revisionId: string | null } }): CurrentCite | null {
+  return jump.ring === undefined ? null : { key: jump.ring.key, pageIndex: jump.pageIndex, revisionId: jump.ring.revisionId, shown: false };
+}
+
 /** The chip to ring: the current one, while the tab's document is the revision it sent the reader to. */
 export function ringedChip(current: CurrentCite | null, revisionId: string | null): string | null {
   return current !== null && revisionId !== null && current.revisionId === revisionId ? current.key : null;

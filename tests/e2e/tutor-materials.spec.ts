@@ -935,12 +935,16 @@ test('screen: the 세션 lists are by active material — a session is under eac
     }
     const s = await askInComposer(page, '세 자료를 함께 읽어 주세요.');
     const { conversationIds: [t] } = await seedSessions(app, { itemId: ids.home, sessions: 1, messagesPerSession: 2, citationsPerAnswer: 0, agent: 'claude', materials: [ids.review, ids.lecture], questions: ['다른 에이전트의 질문'] });
+    // W is another agent's session of A alone, from yesterday: a single-material row beside the multi-material ones.
+    const { conversationIds: [w] } = await seedSessions(app, { itemId: ids.home, sessions: 1, messagesPerSession: 2, citationsPerAnswer: 0, agent: 'claude', questions: ['A만 있는 지난 질문'], startedAt: new Date(Date.now() - 26 * 3_600_000).toISOString() });
     const rows = (group: string) => page.getByTestId(group).getByTestId('session-row');
     const rowIn = (group: string, id: string) => page.getByTestId(group).locator(`[data-testid="session-row"][data-conversation-id="${id}"]`);
 
     // A's pane: both sessions. The fake agent's keeps its flask however many materials it holds; another agent's several-material session is messages-square.
     await runMenuCommand(app, 'reader.showSessions');
-    await expect(rows('reader-sessions')).toHaveCount(2);
+    await expect(rows('reader-sessions')).toHaveCount(3);
+    await expect(rowIn('reader-sessions', w!)).toHaveAttribute('data-icon', 'message-square');
+    await expect(rowIn('reader-sessions', w!)).not.toHaveAccessibleDescription(/자료/);
     await expect(rowIn('reader-sessions', s)).toHaveAttribute('data-icon', 'flask-conical');
     await expect(rowIn('reader-sessions', t!)).toHaveAttribute('data-icon', 'messages-square');
     await expect(rowIn('reader-sessions', t!).locator('.lucide-messages-square')).toHaveCount(1);
@@ -950,10 +954,14 @@ test('screen: the 세션 lists are by active material — a session is under eac
     await expect.poll(async () => nb(await page.getByTestId('session-tip').innerText())).toMatch(/^다른 에이전트의 질문 · 오늘 오[전후] \d{1,2}:\d{2} · 자료 3개$/);
     await shot(page, 'sessions-reader-multi-tip', { keepPointer: true });
     await page.mouse.move(2, 2);
+    // The multi-material session the tutor shows is the selected row.
+    await rowIn('reader-sessions', t!).click();
+    await expect(rowIn('reader-sessions', t!)).toHaveAttribute('aria-selected', 'true');
+    await expect.poll(() => shownConversation(page)).toBe(t);
     await shot(page, 'sessions-reader-multi');
     await expectNoSeriousA11y(page, 'the reader\'s session pane with sessions of three materials');
 
-    // B's tab and C's tab (a recording's reader: the same pane) list the same two sessions under their own material.
+    // B's tab and C's tab (a recording's reader: the same pane) list the two sessions that hold them (W is A's alone).
     await chipOf(page, 'B').getByTestId('material-chip-body').click();
     await expect(readerTab(page, ids.review)).toHaveAttribute('aria-selected', 'true');
     await runMenuCommand(app, 'reader.showSessions');
@@ -971,9 +979,18 @@ test('screen: the 세션 lists are by active material — a session is under eac
     await libraryTab(page).click();
     const section = page.getByTestId('library-sessions');
     const group = (title: string) => section.locator('[data-testid="session-group"]', { has: page.getByTestId('session-item-line').filter({ hasText: title }) });
-    for (const title of [TITLES.home, TITLES.review, TITLES.lecture]) await expect(group(title).getByTestId('session-row')).toHaveCount(2);
+    await expect(group(TITLES.home).getByTestId('session-row')).toHaveCount(3);
+    for (const title of [TITLES.review, TITLES.lecture]) await expect(group(title).getByTestId('session-row')).toHaveCount(2);
+    await expect(group(TITLES.home).locator(`[data-testid="session-row"][data-conversation-id="${w!}"]`)).toHaveAttribute('data-icon', 'message-square');
     await expect(section.getByTestId('session-group')).toHaveCount(3);
     await shot(page, 'sessions-library-groups');
+    // The keyboard's ring on one copy, in a lower group (↓ then ↑ so it is the keyboard's).
+    await group(TITLES.review).locator(`[data-testid="session-row"][data-conversation-id="${t!}"]`).focus();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowUp');
+    await expect(section.locator('[data-testid="session-row"]:focus')).toHaveCount(1);
+    await expect(group(TITLES.review).locator(`[data-testid="session-row"][data-conversation-id="${t!}"]`)).toBeFocused();
+    await shot(page, 'sessions-library-focus', { keepPointer: true });
     await expectNoSeriousA11y(page, 'the library\'s session section grouped by material');
     await readerTab(page, ids.review).click();
     await libraryTab(page).click();

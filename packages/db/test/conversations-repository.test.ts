@@ -794,7 +794,7 @@ describe('ConversationsRepository: session materials', () => {
     expect(ms[3]).toMatchObject({ itemId: null, title: '넷째', type: null, revisionId: null });
     expect(ms[2]).toMatchObject({ itemId: c.itemId, title: '셋째', revisionId: c.revisionId });
     expect(repo.thread(t.conversationId).materials).toEqual(ms);
-    expect(repo.thread(t.conversationId).session).toMatchObject({ materials: 3 });
+    expect(repo.thread(t.conversationId).session).toMatchObject({ materials: 1, materialTitles: expect.any(Array) });
   });
 
   it('the list rows name their active materials in key order; the home alone for a single-material session', () => {
@@ -805,6 +805,27 @@ describe('ConversationsRepository: session materials', () => {
     expect(repo.list(a.itemId)[0]).toMatchObject({ materials: 2, materialTitles: ['가', '다'] });
     expect(repo.list(seedItem(db).itemId)).toEqual([]);
     expect(repo.thread(go(repo, seedItem(db, { title: '홀로' })).conversationId).session).toMatchObject({ materials: 1, materialTitles: ['홀로'] });
+  });
+
+  it('a material in the trash or deleted is no active material: the count and the titles leave it out, and a restore brings it back (spec 6.11, 5.5)', () => {
+    const db = freshDb(); const a = seedItem(db, { title: '가' }); const b = seedItem(db, { title: '나' }); const c = seedItem(db, { title: '다' }); const repo = new ConversationsRepository(db);
+    const lib = new LibraryRepository(db);
+    const t = go(repo, a, { materials: pending(b, c) });
+    expect(repo.list(a.itemId)[0]).toMatchObject({ materials: 3, materialTitles: ['가', '나', '다'] });
+    lib.trash([c.itemId]);
+    expect(repo.list(a.itemId)[0]).toMatchObject({ materials: 2, materialTitles: ['가', '나'] });
+    expect(repo.recent().groups.find((g) => g.item.id === a.itemId)!.sessions[0]).toMatchObject({ materials: 2, materialTitles: ['가', '나'] });
+    lib.restore([c.itemId]);
+    expect(repo.list(a.itemId)[0]).toMatchObject({ materials: 3 });
+    // Deleted for good: the row stays for its copy of the title, but it is not active.
+    lib.trash([c.itemId]);
+    purgeTrash(db, { itemIds: [c.itemId], collectionIds: [] });
+    expect(repo.list(a.itemId)[0]).toMatchObject({ materials: 2, materialTitles: ['가', '나'] });
+    // A and a trashed B: one material is left, so it is a single-material session in every list that shows it.
+    const alone = go(repo, a, { materials: pending(b) });
+    lib.trash([b.itemId]);
+    expect(repo.list(a.itemId).find((x) => x.id === alone.conversationId)).toMatchObject({ materials: 1, materialTitles: ['가'] });
+    expect(t.conversationId).not.toBe(alone.conversationId);
   });
 });
 

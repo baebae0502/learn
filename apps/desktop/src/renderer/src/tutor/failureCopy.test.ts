@@ -270,23 +270,23 @@ describe('why an unverified cite is unverified (spec 14, the seven new reasons a
     expect(unverifiedTip(miss(page('A', 41, 8), 'para', null), {})).toBe(`${PREFIX}42쪽은 아직 문단으로 나뉘지 않았습니다`);
   });
   it('a key the session has not says which material, as its letter', () => {
-    expect(unverifiedTip(miss(page('F', 41), 'key'), {})).toBe(`${PREFIX}이\u00a0세션에 F 자료가 없습니다`);
+    expect(unverifiedTip(miss(page('F', 41), 'key'), {})).toBe(`${PREFIX}이\u00a0세션에 F\u00a0자료가 없습니다`);
   });
   it('a material taken out, in the trash or deleted says which of the three', () => {
     const u = miss(page('B', 41, 2), 'removed');
-    expect(unverifiedTip(u, { state: 'removed' })).toBe(`${PREFIX}B 자료는 이\u00a0세션에서 뺐습니다`);
-    expect(unverifiedTip(u, { state: 'trashed' })).toBe(`${PREFIX}B 자료는 휴지통에 있습니다`);
-    expect(unverifiedTip(u, { state: 'purged' })).toBe(`${PREFIX}B 자료는 삭제되었습니다`);
+    expect(unverifiedTip(u, { state: 'removed' })).toBe(`${PREFIX}B\u00a0자료는 이\u00a0세션에서 뺐습니다`);
+    expect(unverifiedTip(u, { state: 'trashed' })).toBe(`${PREFIX}B\u00a0자료는 휴지통에 있습니다`);
+    expect(unverifiedTip(u, { state: 'purged' })).toBe(`${PREFIX}B\u00a0자료는 삭제되었습니다`);
     // Main folds the trash and a purge into 'removed' and an inactive one too: with no state to tell by, it is the one that is said of every material taken out.
-    expect(unverifiedTip(u, {})).toBe(`${PREFIX}B 자료는 이\u00a0세션에서 뺐습니다`);
+    expect(unverifiedTip(u, {})).toBe(`${PREFIX}B\u00a0자료는 이\u00a0세션에서 뺐습니다`);
   });
   it('a verified cite of a material that left since says the reason alone, without the unverified prefix (a verified one is not unverified)', () => {
-    expect(leftTip('B', 'removed')).toBe('B 자료는 이\u00a0세션에서 뺐습니다');
-    expect(leftTip('B', 'trashed')).toBe('B 자료는 휴지통에 있습니다');
-    expect(leftTip('B', 'purged')).toBe('B 자료는 삭제되었습니다');
+    expect(leftTip('B', 'removed')).toBe('B\u00a0자료는 이\u00a0세션에서 뺐습니다');
+    expect(leftTip('B', 'trashed')).toBe('B\u00a0자료는 휴지통에 있습니다');
+    expect(leftTip('B', 'purged')).toBe('B\u00a0자료는 삭제되었습니다');
     expect(leftTip('B', 'removed')).not.toContain(PREFIX);
     // The unverified chip keeps its prefix.
-    expect(unverifiedTip(miss(page('B', 41, 2), 'removed'), { state: 'removed' })).toBe(`${PREFIX}B 자료는 이\u00a0세션에서 뺐습니다`);
+    expect(unverifiedTip(miss(page('B', 41, 2), 'removed'), { state: 'removed' })).toBe(`${PREFIX}B\u00a0자료는 이\u00a0세션에서 뺐습니다`);
   });
   it('the page and time reasons of T1a and M8b are unchanged: unread, past the last page, unread time, past the end', () => {
     expect(unverifiedTip(miss(page('A', 41)), {})).toBe(t.tutor.cite.noneTip(42));

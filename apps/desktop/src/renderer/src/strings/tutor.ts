@@ -10,9 +10,9 @@ import { eulReul, euroRo, iGa, waGwa } from './josa';
 /** A run of pages as the chips write it: "42" or "41–42" (1-based). */
 const pages = (from: number, to: number): string => (from === to ? `${from}` : `${from}–${to}`);
 
-const cite_keyRemoved = (key: string): string => `${key} 자료는 이\u00a0세션에서 뺐습니다`;
-const cite_keyTrashed = (key: string): string => `${key} 자료는 휴지통에 있습니다`;
-const cite_keyPurged = (key: string): string => `${key} 자료는 삭제되었습니다`;
+const citeKeyRemoved = (key: string): string => `${key}\u00a0자료는 이\u00a0세션에서 뺐습니다`;
+const citeKeyTrashed = (key: string): string => `${key}\u00a0자료는 휴지통에 있습니다`;
+const citeKeyPurged = (key: string): string => `${key}\u00a0자료는 삭제되었습니다`;
 
 const AGENT_NAMES: Readonly<Record<AgentId, string>> = { claude: 'Claude Code', fake: '가짜 에이전트' };
 
@@ -142,14 +142,14 @@ export const tutor = {
     paraOutsideTip: (page: number, count: number) => `확인되지 않은 인용 · ${page}쪽에는 문단 ${count}개가 있습니다`,
     paraNoMarksTip: (page: number) => `확인되지 않은 인용 · ${page}쪽은 아직 문단으로 나뉘지 않았습니다`,
     /** A cite of a material that is not the session's, or that left it (spec 14): by its letter, which the materials row explains. */
-    keyMissingTip: (key: string) => `확인되지 않은 인용 · 이\u00a0세션에 ${key} 자료가 없습니다`,
-    keyRemovedTip: (key: string) => `확인되지 않은 인용 · ${cite_keyRemoved(key)}`,
-    keyTrashedTip: (key: string) => `확인되지 않은 인용 · ${cite_keyTrashed(key)}`,
-    keyPurgedTip: (key: string) => `확인되지 않은 인용 · ${cite_keyPurged(key)}`,
+    keyMissingTip: (key: string) => `확인되지 않은 인용 · 이\u00a0세션에 ${key}\u00a0자료가 없습니다`,
+    keyRemovedTip: (key: string) => `확인되지 않은 인용 · ${citeKeyRemoved(key)}`,
+    keyTrashedTip: (key: string) => `확인되지 않은 인용 · ${citeKeyTrashed(key)}`,
+    keyPurgedTip: (key: string) => `확인되지 않은 인용 · ${citeKeyPurged(key)}`,
     /** The same reasons alone, for a cite that was verified in its own answer and whose material left the session since: nothing there is unverified. */
-    keyRemoved: cite_keyRemoved,
-    keyTrashed: cite_keyTrashed,
-    keyPurged: cite_keyPurged,
+    keyRemoved: citeKeyRemoved,
+    keyTrashed: citeKeyTrashed,
+    keyPurged: citeKeyPurged,
     lostTip: '이\u00a0쪽이 있던 판본을 찾을 수 없습니다',
     /** A time chip (M8b spec 8.4, 14): the clock is formatted by the caller (formatClock); no particle follows it but 까지. */
     timeGo: (clock: string) => `${clock} 지점으로 이동`,
@@ -168,7 +168,7 @@ export const tutor = {
     read: (from: number, to: number) => `${pages(from, to)}쪽 읽음`,
     readTip: (from: number, to: number) => `${pages(from, to)}쪽 본문을 읽었습니다`,
     /** A session that has had several materials says whose pages (mockup ④: "B 자료의 1–2쪽 본문을 읽었습니다"). */
-    readTipIn: (key: string, from: number, to: number) => `${key} 자료의 ${pages(from, to)}쪽 본문을 읽었습니다`,
+    readTipIn: (key: string, from: number, to: number) => `${key}\u00a0자료의 ${pages(from, to)}쪽 본문을 읽었습니다`,
     reading: (from: number, to: number) => `${pages(from, to)}쪽 읽는 중`,
     refused: '범위 밖 요청을 거절함',
     refusedTip: '이\u00a0대화의 범위 밖 자료를 읽으려 해 거절했습니다',
@@ -177,7 +177,7 @@ export const tutor = {
     /** A time material's transcript reads (K36): the range first, then what was read; clocks are the caller's. */
     transcript: (from: string, to: string) => `${from}–${to} 대본 읽음`,
     transcriptTip: (from: string, to: string) => `${from}–${to} 대본을 읽었습니다`,
-    transcriptTipIn: (key: string, from: string, to: string) => `${key} 자료의 ${from}–${to} 대본을 읽었습니다`,
+    transcriptTipIn: (key: string, from: string, to: string) => `${key}\u00a0자료의 ${from}–${to} 대본을 읽었습니다`,
     transcriptReading: (from: string) => `${from}부터 대본 읽는 중`,
     noTranscript: '대본을 읽지 못함',
     noTranscriptTip: '이\u00a0자료에 자막이 없어 대본을 읽지 못했습니다',

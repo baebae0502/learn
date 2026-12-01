@@ -100,8 +100,8 @@ describe('the tool chips over an answer', () => {
 describe('a read chip\'s tooltip in a session that has had several materials (Task 17 carry N1)', () => {
   const none = new Map<MaterialKey, number>();
   it('names the material of a keyed page read and of a transcript read', () => {
-    expect(describeChip({ kind: 'read', from: 0, to: 1, key: 'B' }, null, none, 'B').tip).toBe('B 자료의 1–2쪽 본문을 읽었습니다');
-    expect(describeChip({ kind: 'transcript', fromMs: 0, toMs: 30_000, key: 'C' }, null, new Map<MaterialKey, number>([['C', 600_000]]), 'C').tip).toBe('C 자료의 0:00–0:30 대본을 읽었습니다');
+    expect(describeChip({ kind: 'read', from: 0, to: 1, key: 'B' }, null, none, 'B').tip).toBe('B\u00a0자료의 1–2쪽 본문을 읽었습니다');
+    expect(describeChip({ kind: 'transcript', fromMs: 0, toMs: 30_000, key: 'C' }, null, new Map<MaterialKey, number>([['C', 600_000]]), 'C').tip).toBe('C\u00a0자료의 0:00–0:30 대본을 읽었습니다');
   });
   it('keeps the old words where the session has had one material or the record names none', () => {
     expect(describeChip({ kind: 'read', from: 0, to: 1, key: 'A' }, null, none, null).tip).toBe('1–2쪽 본문을 읽었습니다');

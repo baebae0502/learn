@@ -186,12 +186,13 @@ interface ToolRow {
 }
 
 /** A session's name is its renamed title, else the first line of its first question, else (an empty text) the first passage question. */
+/** `materials` and `materialTitles` are the ACTIVE materials: not taken out, and the item neither in the trash nor deleted (spec 6.11, 5.5). */
 const SUMMARY = `
 SELECT c.id, c.item_id, c.title, c.agent, c.created_at, c.updated_at, fm.text AS first_text,
   (SELECT s.question FROM message_sources s WHERE s.message_id = fm.id AND s.role = 'attached' AND s.question IS NOT NULL ORDER BY s.ordinal LIMIT 1) AS first_question,
   (SELECT COUNT(DISTINCT m.agent) FROM messages m WHERE m.conversation_id = c.id AND m.role = 'tutor') AS agents,
-  (SELECT COUNT(*) FROM conversation_materials cm WHERE cm.conversation_id = c.id AND cm.removed_at IS NULL) AS materials,
-  (SELECT json_group_array(t) FROM (SELECT COALESCE(i.title, cm.title_snapshot) AS t FROM conversation_materials cm LEFT JOIN items i ON i.id = cm.item_id
+  (SELECT COUNT(*) FROM conversation_materials cm JOIN items i ON i.id = cm.item_id AND i.deleted_at IS NULL WHERE cm.conversation_id = c.id AND cm.removed_at IS NULL) AS materials,
+  (SELECT json_group_array(t) FROM (SELECT i.title AS t FROM conversation_materials cm JOIN items i ON i.id = cm.item_id AND i.deleted_at IS NULL
                                     WHERE cm.conversation_id = c.id AND cm.removed_at IS NULL ORDER BY cm.key)) AS material_titles
 FROM conversations c
 LEFT JOIN messages fm ON fm.id = (SELECT m.id FROM messages m WHERE m.conversation_id = c.id AND m.role = 'user' ORDER BY m.seq LIMIT 1)`;

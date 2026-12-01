@@ -75,10 +75,10 @@ describe('the tutor copy (approved mockup, 2026-11-12)', () => {
     expect([tutor.tools.searchLimit, tutor.tools.searchLimitTip]).toEqual(['찾기 한도에 닿음', '이번 질문에서 찾기는 10번까지입니다']);
     expect(tutor.cite.paraOutsideTip(42, 9)).toBe('확인되지 않은 인용 · 42쪽에는 문단 9개가 있습니다');
     expect(tutor.cite.paraNoMarksTip(42)).toBe('확인되지 않은 인용 · 42쪽은 아직 문단으로 나뉘지 않았습니다');
-    expect(tutor.cite.keyMissingTip('F')).toBe('확인되지 않은 인용 · 이\u00a0세션에 F 자료가 없습니다');
-    expect(tutor.cite.keyRemovedTip('B')).toBe('확인되지 않은 인용 · B 자료는 이\u00a0세션에서 뺐습니다');
-    expect(tutor.cite.keyTrashedTip('B')).toBe('확인되지 않은 인용 · B 자료는 휴지통에 있습니다');
-    expect(tutor.cite.keyPurgedTip('B')).toBe('확인되지 않은 인용 · B 자료는 삭제되었습니다');
+    expect(tutor.cite.keyMissingTip('F')).toBe('확인되지 않은 인용 · 이\u00a0세션에 F\u00a0자료가 없습니다');
+    expect(tutor.cite.keyRemovedTip('B')).toBe('확인되지 않은 인용 · B\u00a0자료는 이\u00a0세션에서 뺐습니다');
+    expect(tutor.cite.keyTrashedTip('B')).toBe('확인되지 않은 인용 · B\u00a0자료는 휴지통에 있습니다');
+    expect(tutor.cite.keyPurgedTip('B')).toBe('확인되지 않은 인용 · B\u00a0자료는 삭제되었습니다');
     expect(tutor.unverified.outsideAll).toBe('튜터가 이\u00a0세션에 없는 자료나 문단을 가리켰습니다.');
     expect(tutor.unverified.bodyMixed).toContain('원문\u00a0근거로');
     expect(tutor.unverified.askPlaces('A\u00a057쪽\u00a0문단\u00a03', 'B\u00a018:20 대본')).toBe('A\u00a057쪽\u00a0문단\u00a03, B\u00a018:20 대본을 먼저 읽고 다시 답해 주세요.');

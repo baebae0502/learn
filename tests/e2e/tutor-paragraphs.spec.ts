@@ -83,14 +83,17 @@ test('paragraph cites at the API: marks in what the tool returns, the cite check
 /** The cleaned page text's offset of the second paragraph of page 1 (its lines end "infor-" / "mation"): selecting it attaches that paragraph. */
 const SECOND = 'Because each step can amplify the one before it';
 
-async function atParagraphs(where: { outputPath(...p: string[]): string }, o: { width?: number } = {}) {
+async function atParagraphs(where: { outputPath(...p: string[]): string }, o: { width?: number; file?: string; title?: string } = {}) {
   const s = await launch(where.outputPath('library'), where.outputPath('userdata'), { env: UNSET, colorScheme: null });
   await tutorFakeScript(s.app, 'passages');
-  await (await mainWindow(s.app)).evaluate((w, size) => w.setContentSize(size.width, size.height), { width: o.width ?? 1440, height: process.env['LEARN_T16_SHOTS'] !== undefined ? 900 : 1100 });
-  const [doc] = await importPaths(s.page, [PARAGRAPHS]);
+  // LEARN_T17_SIZE ("1024x768") runs the window at another size, for the small-window pass.
+  const [w, h] = (process.env['LEARN_T17_SIZE'] ?? '').split('x').map(Number);
+  const size = w && h ? { width: w, height: h } : { width: o.width ?? 1440, height: process.env['LEARN_T16_SHOTS'] !== undefined ? 900 : 1100 };
+  await (await mainWindow(s.app)).evaluate((win, sz) => win.setContentSize(sz.width, sz.height), size);
+  const [doc] = await importPaths(s.page, [o.file ?? PARAGRAPHS]);
   await textExtraction(s.app, 'now');
   await textIdle(s.app);
-  await openItem(s.page, 'paragraphs');
+  await openItem(s.page, o.title ?? 'paragraphs');
   await consentAndChoose(s.page, 'fake');
   await expect(s.page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
   await expect(s.page.getByTestId('tutor-empty')).toBeVisible();
@@ -99,15 +102,15 @@ async function atParagraphs(where: { outputPath(...p: string[]): string }, o: { 
 }
 
 /** Selects the words from `from` to the end of `to` on page 1 and waits for the passage chip. */
-async function attach(page: Page, from: string, to: string, count: number): Promise<void> {
-  const text = await page.evaluate(() => window.__learnPdf!.pageText(0));
+async function attach(page: Page, from: string, to: string, count: number, pageIndex = 0): Promise<void> {
+  const text = await page.evaluate((n) => window.__learnPdf!.pageText(n), pageIndex);
   const start = text.indexOf(from);
   const end = text.indexOf(to) + to.length;
-  expect(start, `"${from}" is on page 1`).toBeGreaterThanOrEqual(0);
-  await page.evaluate(async ([a, b]) => {
+  expect(start, `"${from}" is on the page`).toBeGreaterThanOrEqual(0);
+  await page.evaluate(async ([n, a, b]) => {
     (document.activeElement as HTMLElement | null)?.blur();
-    await window.__learnPdf!.selectText(0, a!, b!);
-  }, [start, end] as const);
+    await window.__learnPdf!.selectText(n!, a!, b!);
+  }, [pageIndex, start, end] as const);
   await expect(page.getByTestId('passage-chip')).toHaveCount(count);
 }
 
@@ -157,6 +160,27 @@ test('screen: the chip "1쪽 ¶2" of a paragraph that holds a hyphen join goes; 
     await expect(page.locator('.pdfViewer .page.cite-page')).toHaveCount(1);
     await expect(page.getByTestId('cite-para'), 'no false mark').toHaveCount(0);
     await shot(page, 'para-fallback');
+    expect(await page.evaluate(() => window.learn.tutor.view({ view: null }))).toMatchObject({ ok: true });
+  } finally {
+    await app.close();
+  }
+});
+
+test('screen: a paragraph that runs from one column into the next is marked in both, each with its own bar', async ({}, testInfo) => {
+  const { app, page } = await atParagraphs(testInfo, { file: path.join(FIXTURES, 'columns.pdf'), title: 'columns' });
+  try {
+    await attach(page, 'Step 1 of the chain', 'Step 1 of the chain', 1);
+    await askInComposer(page, '이 문단을 설명해 주세요.');
+    const chip = page.locator('[data-testid="tutor-answer"]:visible [data-testid="cite-chip"][data-page="1"][data-para="1"]').last();
+    await expect(chip).toHaveAttribute('data-cite', 'go');
+    await expect(chip).toHaveText('1쪽 ¶1');
+    await chip.click();
+    await expect(page.locator('.pdfViewer .cite-para-bar')).toHaveCount(2);
+    const lefts = await page.getByTestId('cite-para').evaluateAll((els) => [...new Set(els.map((e) => Math.round(e.getBoundingClientRect().left / 40)))]);
+    expect(lefts.length, 'boxes stand in two columns').toBe(2);
+    await expect(page.locator('.pdfViewer .page.cite-page')).toHaveCount(0);
+    await shot(page, 'para-two-column');
+    await expectNoSeriousA11y(page, 'a paragraph marked in two columns');
     expect(await page.evaluate(() => window.learn.tutor.view({ view: null }))).toMatchObject({ ok: true });
   } finally {
     await app.close();

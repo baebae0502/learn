@@ -768,7 +768,8 @@ test('a conversation: the empty session, then a question\'s tool chips and its a
     await turnEnded(page, asked.conversationId, asked.tutorMessageId);
     await expect(answer).toHaveAttribute('data-status', 'complete');
     const chips = answer.getByTestId('cite-chip');
-    await expect(chips).toHaveText(['41쪽', '42쪽']);
+    // The fake cites the first paragraph of the page it read with marks, so the first chip says "41쪽 ¶1" (the P-4 form); the second page came whole.
+    await expect(chips).toHaveText(['41쪽 ¶1', '42쪽']);
     // While the answer came, a page this turn had read was a chip at once (never 확인 중) — the first by its paragraph waits for the end, as a
     // read's chip does not say whether it carried the marks — and every one was a chip at the end.
     expect(await seen()).toEqual(expect.arrayContaining(['streaming:checking:41', 'streaming:go:42', 'complete:go:41', 'complete:go:42']));
@@ -783,11 +784,11 @@ test('a conversation: the empty session, then a question\'s tool chips and its a
     await expect(log).toHaveAttribute('aria-live', 'off');
     await expect(log).toHaveAttribute('tabindex', '0');
     await expect(chips.first()).toHaveRole('link');
-    // Named by its words (label in name), "41쪽으로 이동" its description and tooltip.
-    await expect(chips.first()).toHaveAccessibleName('41쪽');
-    await expect(chips.first()).toHaveAccessibleDescription('41쪽으로 이동');
+    // Named by its words (label in name), "41쪽 문단 1로 이동" its description and tooltip.
+    await expect(chips.first()).toHaveAccessibleName('41쪽 ¶1');
+    await expect(chips.first()).toHaveAccessibleDescription('41쪽 문단 1로 이동');
     await hoverOver(page, chips.first());
-    await expectTooltipText(page, '41쪽으로 이동', 'cite-chip');
+    await expectTooltipText(page, '41쪽 문단 1로 이동', 'cite-chip');
     // The fake's band stays over the conversation, under the head.
     const band = (await page.getByTestId('tutor-fake-band').boundingBox())!;
     expect((await log.boundingBox())!.y).toBeGreaterThanOrEqual(band.y + band.height - 1);
@@ -864,7 +865,7 @@ test('a conversation: the empty session, then a question\'s tool chips and its a
     await page.reload();
     await expect(page.getByTestId('app-ready')).toBeAttached();
     const again = page.getByTestId('tutor-answer').getByTestId('cite-chip');
-    await expect(again).toHaveText(['41쪽', '42쪽']);
+    await expect(again).toHaveText(['41쪽 ¶1', '42쪽']);
     await expect.poll(() => again.evaluateAll((els) => els.map((e) => e.getAttribute('data-cite')))).toEqual(['go', 'go']);
 
     // 새 세션: the tab's tutor is on a new empty session; at most the one agent process of the run is left.
@@ -898,7 +899,7 @@ test('a cite of a page the answer did not read: 확인 중 while it comes, 출�
     await expect(answer).toHaveAttribute('data-status', 'complete');
     // Read 41–42 (41 by its first paragraph); it also pointed at 43 (not read), 999 (past the last page) and a paragraph of 41 the page does not have.
     const chips = answer.getByTestId('cite-chip');
-    await expect(chips).toHaveText(['41쪽', '42쪽', '출처 없음', '출처 없음', '출처 없음']);
+    await expect(chips).toHaveText(['41쪽 ¶1', '42쪽', '출처 없음', '출처 없음', '출처 없음']);
     expect(await chips.evaluateAll((els) => els.map((e) => `${e.getAttribute('data-cite')}:${e.getAttribute('data-page')}`))).toEqual(['go:41', 'go:42', 'none:43', 'none:999', 'none:41']);
     // A chip with its glyph keeps the paragraph's 20 px lines: from one chip's line to the next chip's, whole lines of 20 ± 1 px each.
     const tops = (await chips.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().top))).sort((a, b) => a - b);
@@ -970,7 +971,7 @@ test('an answer in Markdown is drawn as its blocks: the line before its page rea
     const items = ol.locator(':scope > li');
     await expect(items).toHaveCount(3);
     await expect(items.nth(0).locator('code')).toHaveText(['query', 'key']);
-    await expect(items.nth(0).getByTestId('cite-chip')).toHaveText('41쪽');
+    await expect(items.nth(0).getByTestId('cite-chip')).toHaveText('41쪽 ¶1');
     await expect(items.nth(1).getByTestId('cite-chip')).toHaveText('42쪽');
     await expect(items.nth(1).locator('p')).toHaveText('예를 들면 다음과 같습니다.');
     const code = items.nth(1).locator('pre');
@@ -981,7 +982,7 @@ test('an answer in Markdown is drawn as its blocks: the line before its page rea
     await expect(body.locator(':scope > ul > li > ul > li')).toHaveText('세 단계는 한 번에 계산됩니다.');
     await expect(body.locator('b')).toHaveCount(0);
     // A chip in an item stays on its word's line.
-    await expect(items.nth(0).locator('.cite-tail')).toHaveText('비교합니다41쪽.', { useInnerText: true });
+    await expect(items.nth(0).locator('.cite-tail')).toHaveText('비교합니다41쪽 ¶1.', { useInnerText: true });
     await expectNoSeriousA11y(page, 'tutor answer in Markdown');
   } finally {
     await app.close();

@@ -447,6 +447,37 @@ async function makeParagraphs(file) {
   fs.writeFileSync(file, await doc.save());
 }
 
+/**
+ * columns.pdf: one page in two columns whose first paragraph runs from the foot of the left column into the head of the right one (nine
+ * lines of it fill the left column's ten, the rest go on at the top of the right), and a second paragraph after a blank line.
+ */
+async function makeColumns(file) {
+  const doc = await PDFDocument.create();
+  doc.registerFontkit(fontkit);
+  const latin = await doc.embedFont(StandardFonts.Helvetica);
+  doc.setTitle('Learn fixture: columns');
+  const page = doc.addPage([595, 842]);
+  const COLUMN = 235;
+  const text = Array.from({ length: 14 }, (_, k) => `Step ${k + 1} of the chain hands the message on to the next protein in the line, and each step may add to it.`).join(' ');
+  const lines = wrapRich(text, { latin, korean: latin }, 10, COLUMN);
+  let y = 300;
+  for (const line of lines.slice(0, 9)) {
+    drawSegments(page, line, 56, y, 10);
+    y -= 12;
+  }
+  y = 780;
+  for (const line of lines.slice(9)) {
+    drawSegments(page, line, 304, y, 10);
+    y -= 12;
+  }
+  y -= 12;
+  for (const line of wrapRich('A second paragraph starts in the right column after a blank line and ends here.', { latin, korean: latin }, 10, COLUMN)) {
+    drawSegments(page, line, 304, y, 10);
+    y -= 12;
+  }
+  fs.writeFileSync(file, await doc.save());
+}
+
 /** A figure with its caption in the left column and body text in the right one; page 2 holds a figure and no text. */
 async function makeFigure(file) {
   const doc = await PDFDocument.create();
@@ -496,6 +527,7 @@ if (need('search-30.pdf')) await makeSearch30(path.join(out, 'search-30.pdf'));
 if (need('injection.pdf')) await makeInjection(path.join(out, 'injection.pdf'));
 if (need('paragraphs.pdf')) await makeParagraphs(path.join(out, 'paragraphs.pdf'));
 if (need('figure.pdf')) await makeFigure(path.join(out, 'figure.pdf'));
+if (need('columns.pdf')) await makeColumns(path.join(out, 'columns.pdf'));
 // Encrypted PDFs cannot be made with pdf-lib: the committed file is made once with mutool (fixtures/static/README.md).
 if (need('locked.pdf')) fs.copyFileSync(path.join(here, 'static', 'locked.pdf'), path.join(out, 'locked.pdf'));
 

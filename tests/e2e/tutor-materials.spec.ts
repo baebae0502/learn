@@ -6,7 +6,7 @@ import { expect, test, type ElectronApplication } from '@playwright/test';
 import { expectNoSeriousA11y } from './a11y';
 import { holdReplies } from './dnd-helpers';
 import type { FakeLogEntry } from '../../apps/desktop/src/main/tutor/fake-agent/fake-agent';
-import { expectDisabledReason, expectTooltipText, importPaths, launch, mainWindow, openItem, readerTab, runMenuCommand, sessionMaterials, textExtraction, textIdle, trashItems, tutorFakeLog, tutorFakeScript, tutorProcesses } from './helpers';
+import { expectDisabledReason, expectTooltipText, importPaths, launch, mainWindow, openItem, readClipboard, readerTab, runMenuCommand, sessionMaterials, textExtraction, textIdle, trashItems, tutorFakeLog, tutorFakeScript, tutorProcesses } from './helpers';
 import { READER_100, askViaApi, consentAndChoose, importRecording, nextFakeScript, settled, turnEnded } from './tutor-helpers';
 import {
   LECTURE, LECTURE_KO, PAPER, PARAGRAPHS, SAMPLE, TITLES, UNSET, askInComposer, atMaterials, chipOf, chipStates, clearComposer, composer, cursorTo, hoverTip, nb, optionOf, options, picker, sessionWithLecture, shot,
@@ -773,6 +773,15 @@ test('screen: an answer across materials — the out-of-scope read is refused; B
     await shot(page, 'multi-answer');
     await page.mouse.move(2, 2);
     await expectNoSeriousA11y(page, 'an answer across three materials');
+
+    // Copied, the keys stay with the cites that name another material, and the legend names each cited material once (the letters mean nothing outside the app).
+    await answer.getByTestId('tutor-copy').click();
+    const copied = nb(await readClipboard(app));
+    expect(copied).toContain('(B: 2쪽 ¶1)');
+    expect(copied).toContain('(C: 0:11)');
+    expect(copied).toContain('(A: 1쪽)');
+    expect(copied.split('\n\n').at(-1)).toBe([`A: ${TITLES.home}`, `B: ${TITLES.review}`, `C: ${TITLES.lecture}`].join('\n'));
+    await shot(page, 'multi-copied');
 
     // The press on C's cue brings C's tab forward on the same session.
     await chip('C').click();

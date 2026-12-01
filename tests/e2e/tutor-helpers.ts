@@ -256,3 +256,34 @@ export async function holdAnswerAfter(app: ElectronApplication, texts: number): 
     release: () => app.evaluate(() => (globalThis as unknown as { __answerHold: Hold }).__answerHold.release()),
   };
 }
+
+/**
+ * The window shows a turn where a tool call of `tool` is running: from the notice that the call began (`running`) on, main's tutor and session
+ * events wait until the returned release sends them in order, so the chip of the call that is on its way can be seen and shot.
+ */
+export async function holdAtTool(app: ElectronApplication, tool: string): Promise<{ held(): Promise<boolean>; release(): Promise<void> }> {
+  await app.evaluate(({ BrowserWindow }, tool) => {
+    const contents = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('window=main'))!.webContents;
+    const send = contents.send;
+    const queue: Array<[string, unknown[]]> = [];
+    let holding = false;
+    contents.send = (channel: string, ...args: unknown[]) => {
+      if (holding && (channel === 'evt:tutor-turn' || channel === 'evt:sessions-changed')) return void queue.push([channel, args]);
+      send.call(contents, channel, ...args);
+      const e = args[0] as { kind?: string; running?: boolean; chip?: { tool?: string } } | undefined;
+      if (channel === 'evt:tutor-turn' && e?.kind === 'tool' && e.running === true && e.chip?.tool === tool) holding = true;
+    };
+    (globalThis as { __toolHold?: unknown }).__toolHold = {
+      held: () => holding,
+      release: () => {
+        contents.send = send;
+        for (const [channel, args] of queue.splice(0)) send.call(contents, channel, ...args);
+      },
+    };
+  }, tool);
+  type Hold = { held(): boolean; release(): void };
+  return {
+    held: () => app.evaluate(() => (globalThis as unknown as { __toolHold: Hold }).__toolHold.held()),
+    release: () => app.evaluate(() => (globalThis as unknown as { __toolHold: Hold }).__toolHold.release()),
+  };
+}

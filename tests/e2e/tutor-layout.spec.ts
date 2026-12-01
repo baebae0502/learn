@@ -370,7 +370,7 @@ test('200 % zoom: the tutor folds, then the sidebar, and nothing scrolls sideway
     const asked = await askViaApi(page, { itemId: paper!.id, conversationId: null, text: '이 장은 무엇을 다루나요?', reader: { ...READER_100, pageIndex: 40 } });
     if ('busyWith' in asked) throw new Error('the question waited for another answer');
     await turnEnded(page, asked.conversationId, asked.tutorMessageId);
-    await expect(page.getByTestId('tutor-answer').getByTestId('cite-chip')).toHaveText(['41쪽', '42쪽']);
+    await expect(page.getByTestId('tutor-answer').getByTestId('cite-chip')).toHaveText(['41쪽 ¶1', '42쪽']);
     expect(await shell(page, 'data-inspector')).toBe('shown'); // the positive control for the folds below
     expect(await shell(page, 'data-sidebar')).toBe('shown');
     const slot0 = await slotWidth(page);
@@ -386,7 +386,7 @@ test('200 % zoom: the tutor folds, then the sidebar, and nothing scrolls sideway
     // ⌥⌘I: the tutor shown on demand at 200 % is whole and its conversation scrolls only up and down.
     await runMenuCommand(app, 'view.toggleInspector');
     await expect.poll(() => shell(page, 'data-inspector')).toBe('shown');
-    await expect(page.getByTestId('tutor-answer').getByTestId('cite-chip')).toHaveText(['41쪽', '42쪽']);
+    await expect(page.getByTestId('tutor-answer').getByTestId('cite-chip')).toHaveText(['41쪽 ¶1', '42쪽']);
     expect(await shell(page, 'data-sidebar')).toBe('hidden');
     await expectNothingSideways(page, ['pdf-scroll', 'tutor-log']);
     await expectNoSeriousA11y(page, 'the tutor shown on demand at 200 %');

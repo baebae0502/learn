@@ -5,6 +5,7 @@ import { expect, test } from '@playwright/test';
 import { expectNoSeriousA11y } from './a11y';
 import { FIXTURES, importPaths, launch, textExtraction, textIdle, toolReads, tutorFakeScript, tutorProcesses } from './helpers';
 import { askViaApi, consentAndChoose, importRecording, nextFakeScript, settled } from './tutor-helpers';
+import { holdAtTool } from './tutor-helpers';
 import { TITLES, askInComposer, atMaterials, clearComposer, cursorTo, hoverTip, nb, shot, typeInComposer } from './tutor-scene';
 
 const PARAGRAPHS = path.join(FIXTURES, 'paragraphs.pdf');
@@ -88,11 +89,13 @@ test('screen: a search says what it found in its chip and its tooltip, the place
     const places = Number(/·\s(\d+)곳$/.exec(nb(await found.innerText()))![1]);
     expect(places).toBeGreaterThan(0);
     await expect(found).toHaveAccessibleName(`‘세포 신호’ 찾음 · ${places}곳`);
-    await hoverTip(page, found);
-    await expect.poll(async () => nb(await page.getByRole('tooltip').innerText())).toBe(`세션의 자료에서 ‘세포 신호’를 찾아 ${places}곳을 보았습니다`);
-    await shot(page, 'search-tip');
+    await found.scrollIntoViewIfNeeded();
     await page.mouse.move(2, 2);
     await shot(page, 'search-done');
+    await hoverTip(page, found);
+    await expect.poll(async () => nb(await page.getByRole('tooltip').innerText())).toBe(`세션의 자료에서 ‘세포 신호’를 찾아 ${places}곳을 보았습니다`);
+    await shot(page, 'search-tooltip', { keepPointer: true });
+    await page.mouse.move(2, 2);
     // A place found is a lead: cited without being read it is "출처 없음"; the one read before it was cited goes (the positive control is the second).
     const cites = answer.getByTestId('cite-chip');
     await expect.poll(async () => (await cites.evaluateAll((els) => els.map((e) => e.getAttribute('data-cite')))).filter((c) => c === 'none').length).toBeGreaterThan(0);
@@ -120,6 +123,7 @@ test('screen: a search says what it found in its chip and its tooltip, the place
     const ask = page.getByTestId('tutor-question').last();
     await expect.poll(async () => nb(await ask.innerText())).toMatch(/^B \d+쪽, C \d+:\d{2} 대본을 먼저 읽고 다시 답해 주세요\./);
     await expect(page.getByTestId('tutor-answering')).toHaveCount(0);
+    await ask.scrollIntoViewIfNeeded();
     await shot(page, 'multi-reground-mixed');
 
     // Nothing found: its own chip, and the list has no 찾은 것 (after the positive control above).
@@ -127,9 +131,59 @@ test('screen: a search says what it found in its chip and its tooltip, the place
     const last = page.locator('[data-testid="tutor-answer"]:visible').last();
     const none = last.locator('[data-testid="tool-chip"][data-kind="searchNone"]');
     await expect(none).toHaveAccessibleName('‘존재하지않는검색어’ 찾은 곳 없음');
+    await none.scrollIntoViewIfNeeded();
     await shot(page, 'search-none');
     await page.getByTestId('sent-scope').last().click();
     await expect(page.getByTestId('sent-scope-list').last().getByTestId('sent-scope-found')).toHaveCount(0);
+    // A search that ran out of its ten: the neutral chip with its tooltip.
+    await askInComposer(page, '세포 신호 #search-11');
+    const limit = page.locator('[data-testid="tutor-answer"]:visible').last().locator('[data-testid="tool-chip"][data-kind="searchLimit"]');
+    await expect(limit).toHaveAccessibleName('찾기 한도에 닿음');
+    await limit.scrollIntoViewIfNeeded();
+    await hoverTip(page, limit);
+    await expect.poll(async () => nb(await page.getByRole('tooltip').innerText())).toBe('이번 질문에서 찾기는 10번까지입니다');
+    await shot(page, 'search-limit-tooltip', { keepPointer: true });
+    await page.mouse.move(2, 2);
+    expect(await page.evaluate(() => window.learn.tutor.view({ view: null }))).toMatchObject({ ok: true });
+  } finally {
+    await app.close();
+  }
+});
+
+test('screen: while a search is on its way its chip says so with a spinner; a query too long for the bubble is cut and its outcome is not, the whole label in its tooltip', async ({}, testInfo) => {
+  const { app, page, ids } = await atMaterials(testInfo);
+  try {
+    await typeInComposer(page, '@신호 전달 리뷰');
+    await cursorTo(page, ids.review);
+    await page.keyboard.press('Enter');
+    await clearComposer(page);
+    await tutorFakeScript(app, 'search');
+    const hold = await holdAtTool(app, 'search_materials');
+    await typeInComposer(page, '세포 신호');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => hold.held(), { timeout: 30_000 }).toBe(true);
+    const running = page.locator('[data-testid="tutor-answer"]:visible [data-testid="tool-chip"][data-kind="searching"]');
+    await expect(running).toHaveAccessibleName('‘세포 신호’ 찾는 중');
+    await expect(running.locator('.spinner')).toHaveCount(1);
+    await shot(page, 'search-running');
+    await hold.release();
+    await expect(page.getByTestId('tutor-answering')).toHaveCount(0);
+    expect(await running.count()).toBe(0);
+
+    // A query of 150 letters: the chip stays inside the bubble, the query is cut and "찾은 곳 없음" is whole; the tooltip has it all.
+    const long = '없는말'.repeat(50);
+    await askInComposer(page, long);
+    const none = page.locator('[data-testid="tutor-answer"]:visible').last().locator('[data-testid="tool-chip"][data-kind="searchNone"]');
+    await expect(none).toHaveAccessibleName(`‘${long}’ 찾은 곳 없음`);
+    await none.scrollIntoViewIfNeeded();
+    const [bubble, chip, tail] = await Promise.all([page.locator('[data-testid="tutor-answer"]:visible').last().boundingBox(), none.boundingBox(), none.locator('.tool-tail').boundingBox()]);
+    expect(chip!.x + chip!.width, 'inside the bubble').toBeLessThanOrEqual(bubble!.x + bubble!.width + 1);
+    expect(tail!.x + tail!.width, 'the outcome is inside its chip').toBeLessThanOrEqual(chip!.x + chip!.width + 1);
+    await expect(none.locator('.tool-tail')).toHaveText('찾은 곳 없음', { useInnerText: true });
+    await expect(none).toHaveAttribute('data-cut', '');
+    await hoverTip(page, none);
+    await expect.poll(async () => nb(await page.getByRole('tooltip').innerText())).toBe(`‘${long}’ 찾은 곳 없음`);
+    await shot(page, 'search-long-tooltip', { keepPointer: true });
     expect(await page.evaluate(() => window.learn.tutor.view({ view: null }))).toMatchObject({ ok: true });
   } finally {
     await app.close();

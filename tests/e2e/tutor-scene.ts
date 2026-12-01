@@ -17,13 +17,14 @@ export const UNSET = { LEARN_E2E_SETTINGS: '' };
 export const nb = (s: string) => s.replace(/\u00a0/g, ' ').replace(/\u2060/g, '');
 /** Screens for the design critique, written only when LEARN_T16_SHOTS names a folder (the controller's run at 1440 × 900); never a check. */
 export const SHOTS = process.env['LEARN_T16_SHOTS'];
-export async function shot(page: Page, name: string): Promise<void> {
+export async function shot(page: Page, name: string, o: { keepPointer?: boolean } = {}): Promise<void> {
   if (SHOTS === undefined) return;
   for (const theme of ['light', 'dark'] as const) {
     await page.evaluate((t) => window.learn.prefs.set({ theme: t }), theme);
     await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(theme === 'dark');
     // A shot of a tooltip keeps the pointer on its control.
-    if (!/tooltip|tip-|focus/.test(name)) await page.mouse.move(...(await page.evaluate(() => [innerWidth - 1, innerHeight - 1] as [number, number])));
+    // A shot of a tooltip keeps the pointer on its control (named by the caller, not read from the name).
+    if (!(o.keepPointer ?? /tooltip|tip-|focus/.test(name))) await page.mouse.move(...(await page.evaluate(() => [innerWidth - 1, innerHeight - 1] as [number, number])));
     await page.evaluate(async () => {
       await document.fonts.ready;
       await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));

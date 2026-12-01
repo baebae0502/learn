@@ -7,7 +7,7 @@ import { expectNoSeriousA11y } from './a11y';
 import { holdReplies } from './dnd-helpers';
 import type { FakeLogEntry } from '../../apps/desktop/src/main/tutor/fake-agent/fake-agent';
 import { expectDisabledReason, expectTooltipText, importPaths, launch, mainWindow, openItem, readClipboard, readerTab, runMenuCommand, sessionMaterials, textExtraction, textIdle, trashItems, tutorFakeLog, tutorFakeScript, tutorProcesses } from './helpers';
-import { READER_100, askViaApi, consentAndChoose, importRecording, nextFakeScript, settled, turnEnded } from './tutor-helpers';
+import { READER_100, askViaApi, attachPassage, consentAndChoose, holdAnswerAfter, importRecording, nextFakeScript, settled, turnEnded } from './tutor-helpers';
 import {
   LECTURE, LECTURE_KO, PAPER, PARAGRAPHS, SAMPLE, TITLES, UNSET, askInComposer, atMaterials, chipOf, chipStates, clearComposer, composer, cursorTo, hoverTip, nb, optionOf, options, picker, sessionWithLecture, shot,
   shownConversation, typeInComposer,
@@ -738,6 +738,18 @@ test('screen: an answer across materials — the out-of-scope read is refused; B
     await clearComposer(page);
     expect(await chipStates(page)).toEqual([['A', 'active'], ['B', 'pending'], ['C', 'pending']]);
 
+    // A passage of A's page in the basket of a session of three materials carries A's letter, and its focus ring clears it.
+    await attachPassage(page);
+    const basket = page.getByTestId('passage-chip-body');
+    await expect(basket.getByTestId('material-badge')).toHaveText('A');
+    await shot(page, 'basket-keyed-chip');
+    // By the keyboard, as a person reaches it (its ring is the keyboard's): from the text area, back over × to the chip's body.
+    await composer(page).focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Shift+Tab');
+    await expect(basket).toBeFocused();
+    await shot(page, 'basket-keyed-chip-focus');
+
     // A read of a material the session does not hold is refused, and says so in its chip (the positive control for the reads below).
     await tutorFakeScript(app, 'inject');
     const conversationId = await askInComposer(page, '자료를 읽어 주세요.');
@@ -745,6 +757,7 @@ test('screen: an answer across materials — the out-of-scope read is refused; B
     const refused = lastAnswer(page).getByTestId('tool-chip').and(page.locator('[data-kind="refused"]'));
     await expect(refused).toHaveCount(1);
     await expect(refused).toHaveAccessibleName('범위 밖 요청을 거절함');
+    await refused.scrollIntoViewIfNeeded();
     await shot(page, 'multi-refused');
 
     await tutorFakeScript(app, 'materials');
@@ -768,7 +781,9 @@ test('screen: an answer across materials — the out-of-scope read is refused; B
     // The letter lies inside its chip, four pixels before the label (a badge hanging out of its chip was the critique's major finding).
     for (const k of ['A', 'B', 'C']) {
       for (const one of await chip(k).all()) {
-        const [outer, badge, label] = await Promise.all([one.boundingBox(), one.getByTestId('material-badge').boundingBox(), one.locator('.num, .cite-label').first().boundingBox()]);
+        // A page chip's words are a text node of its own (no box); a paragraph's and a time's are in a .num.
+        const words = one.locator('.num, .cite-label');
+        const [outer, badge, label] = await Promise.all([one.boundingBox(), one.getByTestId('material-badge').boundingBox(), (await words.count()) === 0 ? null : words.first().boundingBox()]);
         expect(badge!.x, `${k}: the badge starts inside the chip`).toBeGreaterThanOrEqual(outer!.x);
         expect(badge!.y).toBeGreaterThanOrEqual(outer!.y);
         expect(badge!.y + badge!.height).toBeLessThanOrEqual(outer!.y + outer!.height + 0.5);
@@ -779,10 +794,21 @@ test('screen: an answer across materials — the out-of-scope read is refused; B
     // Its read chips say which material each was of.
     await expect(answer.locator('[data-testid="tool-chip"][data-kind="read"][data-key="B"]')).toHaveAccessibleName('B 1–2쪽 읽음');
     await expect(answer.locator('[data-testid="tool-chip"][data-kind="transcript"][data-key="C"]')).toBeVisible();
+    await answer.scrollIntoViewIfNeeded();
+    await page.mouse.move(2, 2);
+    await shot(page, 'multi-answer');
     await hoverTip(page, chip('B'));
     await expect.poll(async () => nb(await page.getByRole('tooltip').innerText())).toBe(`B · ${TITLES.review} · 2쪽 문단 1로 이동`);
-    await shot(page, 'multi-answer');
+    await shot(page, 'multi-cite-tooltip', { keepPointer: true });
     await page.mouse.move(2, 2);
+    // The rings of the keyboard: a keyed cite chip and a keyed tool chip, inside the chip past the letter.
+    await chip('B').focus();
+    await expect(chip('B')).toBeFocused();
+    await shot(page, 'multi-cite-focus', { keepPointer: true });
+    const readB = answer.locator('[data-testid="tool-chip"][data-kind="read"][data-key="B"]');
+    await readB.focus();
+    await shot(page, 'multi-toolchip-focus', { keepPointer: true });
+    await composer(page).focus();
     await expectNoSeriousA11y(page, 'an answer across three materials');
 
     // Copied, the keys stay with the cites that name another material, and the legend names each cited material once (the letters mean nothing outside the app).
@@ -807,18 +833,38 @@ test('screen: an answer across materials — the out-of-scope read is refused; B
     await expect.poll(() => shownConversation(page), { message: 'B\'s tutor shows the session of the PDF' }).toBe(conversationId);
     await expect(page.getByTestId('cite-para').first(), 'the stored paragraph maps onto the text layer').toBeVisible();
     // The chip that sent the reader here is ringed in this tab (it is the current one there) and in no chip of the tab that pressed it.
-    await expect(page.locator('[data-testid="tutor-answer"]:visible [data-testid="cite-chip"][data-key="B"][data-current]')).toHaveCount(1);
+    await expect(page.locator('[data-testid="tutor-answer"]:visible [data-testid="cite-chip"][data-key="B"].is-current')).toHaveCount(1);
     await shot(page, 'multi-open-b');
     // A's own tab, and a press on A's cite stays in it.
     await readerTab(page, ids.home).click();
     await expect.poll(() => shownConversation(page)).toBe(conversationId);
-    await expect(page.locator('[data-testid="tutor-answer"]:visible [data-testid="cite-chip"][data-current]'), 'the tab that pressed it rings nothing').toHaveCount(0);
+    await expect(page.locator('[data-testid="tutor-answer"]:visible [data-testid="cite-chip"].is-current'), 'the tab that pressed it rings nothing').toHaveCount(0);
     await keyless.click();
     await expect(readerTab(page, ids.home)).toHaveAttribute('aria-selected', 'true');
+
+    // While an answer comes, a cite of another material is "확인 중" (the renderer knows no paragraph that was read): held at its first pieces.
+    await tutorFakeScript(app, 'materials');
+    const hold = await holdAnswerAfter(app, 6);
+    await typeInComposer(page, '한 번 더 읽어 주세요.');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => hold.held(), { timeout: 30_000 }).toBe(true);
+    await expect(page.locator('[data-testid="tutor-answer"][data-status="streaming"] [data-testid="cite-chip"][data-cite="checking"]').first()).toBeVisible();
+    await page.locator('[data-testid="tutor-answer"][data-status="streaming"] [data-cite="checking"]').first().scrollIntoViewIfNeeded();
+    await shot(page, 'multi-checking');
+    await hold.release();
+    await expect(page.getByTestId('tutor-answering')).toHaveCount(0);
 
     // B leaves the session; the next answer's cite of it is "출처 없음" with the reason, and the older chips of B are not pressable.
     await chipOf(page, 'B').getByTestId('material-remove').click();
     await expect.poll(async () => (await sessionMaterials(app, conversationId)).map((m) => [m.key, m.state])).toEqual([['A', 'active'], ['B', 'removed'], ['C', 'active']]);
+    // The cite of B that was verified in its own answer cannot be pressed any more, keeps its letter and says why.
+    const wasB = page.locator('[data-testid="tutor-answer"]:visible').nth(1).locator('[data-testid="cite-chip"][data-key="B"][data-para="1"]');
+    await expect(wasB).toHaveAttribute('data-cite', 'lost');
+    await expect(wasB.getByTestId('material-badge')).toHaveText('B');
+    await hoverTip(page, wasB);
+    await expect(page.getByRole('tooltip')).toHaveText('확인되지 않은 인용 · B 자료는 이 세션에서 뺐습니다');
+    await shot(page, 'multi-lost-chip', { keepPointer: true });
+    await page.mouse.move(2, 2);
     await tutorFakeScript(app, 'unverified');
     await askInComposer(page, '다시 읽어 주세요.');
     const doubt = lastAnswer(page);
@@ -842,6 +888,7 @@ test('screen: an answer across materials — the out-of-scope read is refused; B
     await page.mouse.move(2, 2);
     const notice = page.getByTestId('tutor-unverified').last();
     await expect(notice).toBeVisible();
+    await notice.scrollIntoViewIfNeeded();
     await shot(page, 'multi-unverified');
     await expectNoSeriousA11y(page, 'the unverified notice of several materials');
     // The button asks again from the source. Only A's page is left inside the session, so its bubble keeps T1a's words with no letter (the
@@ -850,6 +897,7 @@ test('screen: an answer across materials — the out-of-scope read is refused; B
     const ask = page.getByTestId('tutor-question').last();
     await expect.poll(async () => nb(await ask.innerText())).toMatch(/^\d+쪽을 먼저 읽고 다시 답해 주세요\./);
     await expect(page.getByTestId('tutor-answering')).toHaveCount(0);
+    await ask.scrollIntoViewIfNeeded();
     await shot(page, 'multi-reground');
     expect(await page.evaluate(() => window.learn.tutor.view({ view: null }))).toMatchObject({ ok: true });
   } finally {

@@ -112,6 +112,9 @@ async function attach(page: Page, from: string, to: string, count: number, pageI
     await window.__learnPdf!.selectText(n!, a!, b!);
   }, [pageIndex, start, end] as const);
   await expect(page.getByTestId('passage-chip')).toHaveCount(count);
+  // The reader's own selection and its translation pop-up are let go: no shot has the consent popover over the page.
+  await page.evaluate(() => window.getSelection()?.removeAllRanges());
+  await expect(page.getByTestId('selection-popup')).toHaveCount(0);
 }
 
 const paraChip = (page: Page, para: number) => page.locator(`[data-testid="tutor-answer"]:visible [data-testid="cite-chip"][data-page="1"][data-para="${para}"]`).last();
@@ -129,8 +132,9 @@ test('screen: the chip "1쪽 ¶2" of a paragraph that holds a hyphen join goes; 
     await expect(chip.getByTestId('material-badge'), 'one material: no letter').toHaveCount(0);
     await hoverTip(page, chip);
     await expect.poll(async () => nb(await page.getByRole('tooltip').innerText())).toBe('1쪽 문단 2로 이동');
-    await shot(page, 'para-chip-normal');
+    await shot(page, 'para-chip-tooltip', { keepPointer: true });
     await page.mouse.move(2, 2);
+    await shot(page, 'para-chip-normal');
     await expectNoSeriousA11y(page, 'a paragraph chip');
     await expect(page.getByTestId('cite-para'), 'nothing marked before the press').toHaveCount(0);
 
@@ -181,6 +185,25 @@ test('screen: a paragraph that runs from one column into the next is marked in b
     await expect(page.locator('.pdfViewer .page.cite-page')).toHaveCount(0);
     await shot(page, 'para-two-column');
     await expectNoSeriousA11y(page, 'a paragraph marked in two columns');
+    expect(await page.evaluate(() => window.learn.tutor.view({ view: null }))).toMatchObject({ ok: true });
+  } finally {
+    await app.close();
+  }
+});
+
+test('screen: an answer whose every cite lies outside says so and offers nothing to read again', async ({}, testInfo) => {
+  const { app, page } = await atParagraphs(testInfo, { file: path.join(FIXTURES, 'columns.pdf'), title: 'columns' });
+  try {
+    // The one-page document: past its end and past its paragraph's count there is nothing inside to read again.
+    await tutorFakeScript(app, 'unverified');
+    await askInComposer(page, '이 문서를 설명해 주세요.');
+    const notice = page.getByTestId('tutor-unverified').last();
+    await expect(notice).toHaveAttribute('data-form', 'outside');
+    await expect(notice.locator('.nt-text')).toHaveText('튜터가 이\u00a0세션에 없는 자료나 문단을 가리켰습니다.'.replace('\u00a0', ' '), { useInnerText: true });
+    await expect(notice.getByTestId('tutor-reground')).toHaveCount(0);
+    await expectNoSeriousA11y(page, 'the notice of cites all outside');
+    await notice.scrollIntoViewIfNeeded();
+    await shot(page, 'multi-unverified-all-outside');
     expect(await page.evaluate(() => window.learn.tutor.view({ view: null }))).toMatchObject({ ok: true });
   } finally {
     await app.close();

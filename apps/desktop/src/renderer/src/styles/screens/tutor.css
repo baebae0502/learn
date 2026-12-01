@@ -750,6 +750,7 @@
   }
   .tool .tool-tail {
     flex: none;
+    white-space: pre; /* the word space that opens it would collapse as a flex item's first character */
   }
   .tool .icon {
     color: var(--text-tertiary);

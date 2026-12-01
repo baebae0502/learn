@@ -39,7 +39,7 @@
   - 영역(E2E): ⌥⌘A → 끌기 → 칩 썸네일 → 가짜 기록의 그림 `sha256` = `messageImage()`의 것, 크기가 4.3의 규칙대로, 영역 글 블록이 픽스처의 글과 같다. 글자 없는 영역은 "글 없음" 줄. 그림을 못 받는 에이전트면 그림 없이 글만 가고 목록이 "그림은 보내지 못함".
   - 여러 자료(E2E): `@`로 PDF와 동영상을 더함 → 범위 밖 자료는 거절 칩(AC11) → `[[B:p2¶1]]`·`[[C:t0:12]]`가 `go` → 누르면 그 자료의 탭이 열리고 그 탭의 튜터가 같은 세션을 보인다 → 키 없는 `[[p1]]`은 A → 빼기 뒤 `[[B:…]]`는 "출처 없음"(뺀 자료) → 세션 칸이 세 자료 아래에 같은 세션을 보인다.
   - 문단(E2E, 실제 일꾼): `paragraphs.pdf`의 쪽마다 문단 수가 17.1 표와 같고, `read_pdf_pages`가 `¶` 표지를 싣고, `[[p1¶2]]`가 `go`이고 누르면 그 문단 글 범위가 3초 강조된다. 읽지 않은 쪽의 `¶`, 문단 수 밖의 `¶`는 "출처 없음". v1만 있던 라이브러리를 열면 쪽 인용은 곧바로 되고, v2가 끝나면 문단이 된다.
-  - 찾기(E2E): `search_materials` → 칩 "‘세포 신호’ 찾음 · N곳" → 찾은 곳을 읽지 않고 인용한 `[[p1¶3]]` · 쪽만 `[[p1]]` · `[[B:t0:12]]`는 모두 "출처 없음"(찾기는 단서일 뿐 — 컨트롤러 검토 ②) → 같은 답에서 `read_pdf_pages`로 3쪽을 읽은 뒤의 `[[p3¶2]]`와 `read_transcript`로 읽은 `[[B:t0:40]]`은 `go` → 보낸 범위 목록의 "찾은 것". (계획 판정 P-21으로 고침, spec-amendments §18)
+  - 찾기(E2E): `search_materials` → 칩 "‘세포 신호’ 찾음 · N곳" → 찾은 곳을 읽지 않고 인용한 `[[p1¶4]]`(셋째 문단 — 제목이 `¶3`이다) · 쪽만 `[[p1]]` · `[[B:t0:12]]`는 모두 "출처 없음"(찾기는 단서일 뿐 — 컨트롤러 검토 ②) → 같은 답에서 `read_pdf_pages`로 3쪽을 읽은 뒤의 `[[p3¶2]]`와 `read_transcript`로 읽은 `[[B:t0:40]]`은 `go` → 보낸 범위 목록의 "찾은 것". (계획 판정 T1b P-21으로 바뀜 — 정본은 spec-amendments §18 E)
   - 팔레트(E2E): ⌘K "세포" → "세션" 묶음에 맞는 세션(이름 · 첫 질문, 자료 · 날짜) → ↩ → 집 자료의 탭이 열리고 튜터가 그 세션을 보인다.
   - 마이그레이션 007→008: 실데이터 모양의 v7 DB에서 모든 행·rowid가 같고 `foreign_key_check`가 비며, 대화마다 `A` 자료 행이 하나 생긴다(단위). 실패하면 v7 그대로다.
   - 백업·복원 뒤 세션 자료 수와 문단 수가 같다(단위 + E2E 한 줄 — AC15 방식).
@@ -84,7 +84,7 @@
 
 ### 3.2 바구니 — 세션의 것
 - (자율 판정 L4: 결정 2의 "세션의 다른 자료에서 온 것"은 다른 탭에서 붙인 것이 같은 질문에 가야 한다는 뜻이다 — 그래서 바구니는 탭이 아니라 세션의 것이다. 아직 만들어지지 않은 새 세션은 그 탭에만 있으므로 그 탭의 것이다) 창 하나의 저장소 `RT/basketStore.ts`(zustand): `baskets: Record<BasketKey, Passage[]>`, `BasketKey`는 만든 세션이면 `conversationId`, 새 빈 세션이면 `'new:' + tabId`. 그 세션을 보이는 모든 탭의 입력창이 같은 바구니를 보인다. T1a `TutorTabStore.attached`(`RT/tutorStore.ts:124`)와 M8b `TutorTabStore.frame`은 이 저장소로 옮긴다.
-- 렌더러 메모리에만 있다 — 앱을 끄거나 창을 다시 그리면 사라진다(T1a J48의 초안과 같다). 세션을 지우면 그 바구니를 버린다. 탭이 세션을 바꾸면 그 세션의 바구니를 보인다(각자 남는다). (계획 판정 P-16으로 고침, spec-amendments §18)
+- 렌더러 메모리에만 있다 — 앱을 끄거나 창을 다시 그리면 사라진다(T1a J48의 초안과 같다). 세션을 지우면 그 바구니를 버린다. 탭이 세션을 바꾸면 그 세션의 바구니를 보인다(각자 남는다). (계획 판정 T1b P-16으로 바뀜 — 정본은 spec-amendments §18 E)
 - 붙이는 규칙(자율 판정 L5: T1a는 선택이 자리 잡으면 칩이 되고 새 선택이 앞의 것을 바꿨다 — 그 트리거는 승인된 동작이라 그대로 두고 "바꾸기"를 "더하기"로 고친다. 선택을 손으로 늘이거나 줄이는 중의 선택은 더하면 안 되므로, 마지막 것과 겹치는 선택만 바꾼다):
   1. 같은 것(같은 판본 · 쪽 · `text.position`, 같은 트랙 · 큐 범위)이 이미 있으면 아무것도 하지 않는다.
   2. 바구니의 **마지막** 것이 같은 갈래 · 같은 판본 · 같은 쪽(문장이면 같은 트랙)이고 범위가 새것과 겹치면 그 자리(같은 번호)에서 바꾼다. 그 붙인 것에 단 질문은 남는다.
@@ -147,7 +147,7 @@
   | `frame` | M8b 9.4 | `at_ms` | "지금 화면 · 18:20" | `NULL` | `(message_id, ordinal)` |
 - 사용자 메시지의 `text`는 전체 질문이고 빈 글일 수 있다 — `beginTurnSchema`(`DB/conversations-repository.ts:13-26`)의 `text`가 `min(1)`에서 `min(0)`이 되고, 빈 글이면 질문을 단 붙인 것이 있어야 한다(refine). 이름을 바꾸지 않은 세션의 이름(T1a `firstLine`, `:97-100`, 목록 질의 `SUMMARY`의 `first_text`)은 첫 질문의 글이 비었으면 그 질문의 붙인 것 가운데 번호가 가장 앞선 질문이다.
 - `BeginTurnInput.user.attached`(M8b 유니언)는 `passages: PassageRecord[]`가 된다. `attachedOf`(`:199-207`)는 `passagesOf(userMessageId): StoredPassage[]`가 된다(그림 바이트 포함 — 다시 보내기가 쓴다).
-- 답 전 실패의 `dropBeforeAnswer`(`:236-253`)가 쓸어 가는 붙인 것의 앵커는 `precision IN ('span','region')`이다(T1a는 `span`만). 다른 데서 쓰는 앵커(시간 앵커는 인용과 나눌 수 있다)는 지금처럼 `ANCHOR_IN_USE`가 남긴다. (계획 판정 P-9으로 고침, spec-amendments §18)
+- 답 전 실패의 `dropBeforeAnswer`(`:236-253`)가 쓸어 가는 붙인 것의 앵커는 `precision IN ('span','region')`이다(T1a는 `span`만). 다른 데서 쓰는 앵커(시간 앵커는 인용과 나눌 수 있다)는 지금처럼 `ANCHOR_IN_USE`가 남긴다. (계획 판정 T1b P-9으로 바뀜 — 정본은 spec-amendments §18 E)
 
 ### 3.10 프롬프트 (ADR-0013 1·2·5절, `MT/prompts.ts`)
 - 블록 순서: (지시 머리) → (앞선 대화) → 붙인 것의 머리 글 → 붙인 것마다 [머리 줄 · (그림 블록) · 감싼 글 · (그 질문 줄)] → 전체 질문. T1a의 `selectionLead`(`MT/prompts.ts:18`)와 M8b의 `frameLead`는 이것으로 바뀐다.
@@ -265,7 +265,7 @@
 - `TUTOR_TOOLS`(`D/tutor.ts:6`)에 `search_materials`. Claude 허용 목록과 `LEARN_TOOLS`(`MT/agents/isolation.ts`)에 `mcp__learn__search_materials`.
 
 ### 6.4 도구 글의 바뀜
-- `get_context`(자료가 하나면 T1a · M8b 머리 그대로에 붙인 것의 줄만 바뀜): (계획 판정 P-17으로 고침, spec-amendments §18)
+- `get_context`(자료가 하나면 T1a · M8b 머리 그대로에 붙인 것의 줄만 바뀜): (계획 판정 T1b P-17으로 바뀜 — 정본은 spec-amendments §18 E)
   ```
   get_context · materials in scope: 3 · on screen: A
   A · pdf · <title> · item <id> · 120 pages · the user is on page 42
@@ -320,13 +320,13 @@
 - 도구가 주는 표기는 자료가 하나인 세션에서 키가 없고(`[[p42¶3]]` — T1a 꼴), 여러 자료 세션에서 늘 키가 있다. 둘 다 같은 문법으로 읽힌다(`[[A:p42]]`도 하나인 세션에서 된다).
 
 ### 6.7 검증 (M8b 8.2를 넓힘)
-- `checkCitations(text, units, materials)`: `materials: ReadonlyMap<key, CiteMaterial | 'removed' | 'inactive'>`, `CiteMaterial = { kind: 'pdf'; pageCount; paragraphs(pageIndex): number | null } | { kind: 'time'; durationMs: number | null; cues }`(M8b). `units = repo.readUnits(tutorMessageId)`(10.2 — 그 턴의 쪽 범위와 문단 표지, 돌려준 큐. 찾은 곳은 들지 않는다 — 8.5). (계획 판정 P-10으로 고침, spec-amendments §18)
+- `checkCitations(text, units, materials)`: `materials: ReadonlyMap<key, CiteMaterial | 'removed' | 'inactive'>`, `CiteMaterial = { kind: 'pdf'; pageCount; paragraphs(pageIndex): number | null } | { kind: 'time'; durationMs: number | null; cues }`(M8b). `units = repo.readUnits(tutorMessageId)`(10.2 — 그 턴의 쪽 범위와 문단 표지, 돌려준 큐. 찾은 곳은 들지 않는다 — 8.5). (계획 판정 T1b P-10으로 바뀜 — 정본은 spec-amendments §18 E)
 - 표기마다(처음 나온 순서, 같은 단위는 한 번):
   1. 키가 세션에 없으면 `outside: 'key'`, 뺀 자료 · 휴지통 · 삭제된 자료면 `outside: 'removed'`.
   2. 쪽: `pageIndex ≥ pageCount` → `outside: 'length'`. 쪽만: 그 턴에 그 자료의 `read_pdf_pages`가 돌려준 쪽(T1a J40, 중복 포함)이면 확인 — **찾은 곳은 확인하지 않는다**(8.5). 문단: 그 쪽에 문단 표지가 없거나(`paragraphs = null`) 번호가 수 밖이면 `outside: 'para'`. 아니면 7.6의 규칙으로 확인.
   3. 시간: M8b 8.2의 1초 겹침 규칙을, 그 턴에 그 자료의 `read_transcript`가 돌려준 큐에 대해(찾은 큐는 들지 않는다 — 8.5). 길이를 모르면 마지막 큐의 끝이 길이다.
 - 결과 `{ verified: VerifiedCite[]; unverified: Array<{ cite; outside: false | 'length' | 'para' | 'key' | 'removed' }> }`. 부르는 곳 셋(`MT/turn.ts:195`, `MT/service.ts:294` · `:521` 근처)이 자료 지도를 넘긴다.
-- 렌더러의 확인(M8b P-19의 `checkStoredTimes`를 넓힌 `checkStored`)은 저장한 출처의 `(key, page, para)` · `(key, atMs)` 집합과 자료 목록(`SessionThread.materials`)으로 한다. (계획 판정 P-12으로 고침, spec-amendments §18)
+- 렌더러의 확인(M8b P-19의 `checkStoredTimes`를 넓힌 `checkStored`)은 저장한 출처의 `(key, page, para)` · `(key, atMs)` 집합과 자료 목록(`SessionThread.materials`)으로 한다. (계획 판정 T1b P-12으로 바뀜 — 정본은 spec-amendments §18 E)
 
 ### 6.8 출처의 저장
 - `finishTurn`(`DB/conversations-repository.ts:215-234`)의 `verified` 유니언에 `key`, 쪽 갈래에 `para: number | null`과 `chunkId: number | null`. 행은 `message_sources(cited, ordinal, material_key, anchor_id = 그 자료 판본의 쪽 앵커 | 시간 앵커, page_index, para_index, chunk_id, at_ms, label)`. 라벨은 "42쪽" · "42쪽 ¶3" · "18:20"(키는 `material_key` 열이 따로 갖는다).
@@ -379,16 +379,16 @@
 
 ### 7.3 추출기 `pdf-text-2` (`D/body-search.ts:1-2`, `MX/messages.ts`, `MX/extract-document.ts`)
 - `PDF_TEXT_EXTRACTOR = 'pdf-text-2'`, `PDF_TEXT_EXTRACTOR_V1 = 'pdf-text-1'`, `PDF_CHUNKER = 'pdf-para-1'`. 쪽 글 정리는 v1과 한 글자도 다르지 않다(같은 함수) — 바뀌는 것은 문단 · 쪽 수 · 목차를 더 싣는 것뿐이다.
-- 메시지(`MX/messages.ts:19-40` — 모두 zod, 틀리면 일꾼을 죽이고 실패 한 번): (계획 판정 P-7으로 고침, spec-amendments §18)
+- 메시지(`MX/messages.ts:19-40` — 모두 zod, 틀리면 일꾼을 죽이고 실패 한 번): (계획 판정 T1b P-7으로 바뀜 — 정본은 spec-amendments §18 E)
   - `opened { jobId, pages }` 그대로 — main이 `extracted_docs.page_count`를 쓴다.
   - 새 `outline { jobId, total: int ≥ 0, entries: Array<{ title: string(≤300); depth: 0–8; pageIndex: int ≥ 0 | null }>(≤300) }` — `opened` 바로 뒤 한 번. 목차가 없거나 2초 안에 풀지 못하면 `total: 0, entries: []`. 규칙은 렌더러의 `outlineRows` · `flattenOutline` · `pageOfDestination`(`RP/outline.ts`)과 같다 — 그 순수 부분을 `D/pdf-outline.ts`로 옮기고(pdf.js 형식 대신 `{ getDestination; getPageIndex }` 최소 인터페이스) 렌더러와 일꾼이 함께 쓴다.
   - `pages { jobId, from, texts, paras }` — `paras: Array<Array<[number, number]>>`(쪽마다 7.2의 범위). main 검사: 길이 = `texts.length`, 쪽마다 0–400개, `0 ≤ from < to ≤ 그 쪽 글 길이`, 차례로 겹치지 않음, `to − from ≤ 3000`.
-- `ExtractPayload`(`D/body-search.ts:17`)에 `numPages: number | null` — `opened`가 쓰고 `finish`가 덮지 않는다(M7c 넘김 M4의 `pages` 덮어쓰기와 따로). (계획 판정 P-7으로 고침, spec-amendments §18)
+- `ExtractPayload`(`D/body-search.ts:17`)에 `numPages: number | null` — `opened`가 쓰고 `finish`가 덮지 않는다(M7c 넘김 M4의 `pages` 덮어쓰기와 따로). (계획 판정 T1b P-7으로 바뀜 — 정본은 spec-amendments §18 E)
 
 ### 7.4 v1에서 v2로 — 게으른 다시 나누기 (`DB/text-repository.ts`, `MX/scheduler.ts`)
 - (자율 판정 L33: 판을 올리면 지금 규칙(`stateOf` · `progress` · `writePages`가 이 판의 작업만 본다)으로는 모든 PDF가 "색인 중"으로 돌아가고, 첫 묶음이 그 sha의 쪽 글을 다 지워 다시 뽑는 몇 초 동안 뒤 쪽이 사라진다. 그래서 v1의 글을 v2가 끝날 때까지 그대로 쓰고, v2는 쪽마다 제자리에서 바꾼다. 다시 나누기는 저장한 글로는 할 수 없으므로(7.1) 다시 뽑기이고, "게으름"은 백그라운드의 낮은 우선순위와 튜터가 쓰는 자료의 앞당기기다)
   1. **채워 넣기**(`:31-34`의 `BACKFILL_FILES_SQL`, 이 판의 열쇠로): v1이 끝난 PDF도 v2 작업을 받는다 — 지금의 "이 판의 작업이 없는 sha" 규칙 그대로. 고르는 순서(최근 것부터)와 일꾼 규칙(ADR-0008 4–5절)도 그대로다.
-  2. **상태**(`:178-187`의 `stateOf`): v2 작업이 `done`이면 지금처럼. 아니면(없음 · `queued` · `running` · `interrupted` · `failed`) v1 작업의 상태를 따른다 — v1이 `done`이면 글이 있다. v2가 실패해도 v1의 글을 지우지 않는다. 새 `paragraphsReady(sha): boolean` = v2가 `done`. (계획 판정 P-6으로 고침, spec-amendments §18)
+  2. **상태**(`:178-187`의 `stateOf`): v2 작업이 `done`이면 지금처럼. 아니면 **답이 있는 작업**을 차례로 고른다: v2 `done` → v1 `done` → v2 `failed`의 이유 → v1 `failed`의 이유 → `pending`(없음 · `queued` · `running` · `interrupted`). v1이 `done`이면 글이 있고 v2가 실패해도 v1의 글을 지우지 않는다. 잠긴 PDF는 업그레이드 동안에도 `failed('locked')`다. 새 `paragraphsReady(sha): boolean` = v2가 `done`. (계획 판정 T1b P-6으로 바뀜 — 정본은 spec-amendments §18 E)
   3. **진행**(`:194-204`의 `progress`): 파일은 v1 또는 v2가 `done`·`failed`면 끝난 것으로 센다 — 업그레이드가 "본문 색인 0 / 120"을 다시 보이지 않는다.
   4. **쓰기**(`:119-139`의 `writePages`): v2의 묶음은 그 sha의 쪽 글을 먼저 지우지 않는다. 쪽마다 `INSERT … ON CONFLICT(sha256, page_index) DO UPDATE SET text = excluded.text WHERE page_texts.text IS NOT excluded.text`(같은 글이면 FTS 행을 건드리지 않음), 그 쪽의 `extracted_chunks`를 지우고 새로 넣는다 — 한 트랜잭션. v1이 없던 sha(새 가져오기)도 같은 길이다. ADR-0008 1절의 "`INSERT`만" 규칙은 같은 판의 다시 실행에 남는다(같은 판의 같은 쪽 두 번은 `nextPage` 검사가 막는다).
   5. **끝**(`:142-147`의 `finish`): v2가 뽑은 마지막 쪽 뒤의 쪽 글 행을 지우고(문단은 FK로 함께), 그 sha의 v1 작업 행을 지운다.
@@ -396,7 +396,7 @@
 - 비용: 업그레이드 뒤 라이브러리 전체를 한 번 다시 뽑는다(M7c 측정 초당 320.9쪽 — PDF 1,000 × 12쪽이 약 40초, 1만이 약 6분). 한 번에 하나 · 낮은 우선순위 · 유휴 뒤 시작 · 작업 줄이 바쁘면 쉼은 그대로다.
 
 ### 7.5 `read_pdf_pages`의 문단 표시 (`MT/tools.ts:178-257`)
-- 그 자료의 `paragraphsReady`가 참이면 쪽마다 문단을 따로 감싼다(표지를 자료 글이 흉내 낼 수 없게 — T1a 5.3): (계획 판정 P-17으로 고침, spec-amendments §18)
+- 그 자료의 `paragraphsReady`가 참이면 쪽마다 문단을 따로 감싼다(표지를 자료 글이 흉내 낼 수 없게 — T1a 5.3): (계획 판정 T1b P-17으로 바뀜 — 정본은 spec-amendments §18 E)
   ```
   page 42 · cite [[p42]] · paragraphs ¶1–¶9: cite one as [[p42¶3]]
   <<<LEARN-MATERIAL {nonce} page=42 ¶1>>>
@@ -408,7 +408,7 @@
   여러 자료 세션은 `cite [[B:p42]] · … [[B:p42¶3]]`. 거짓이면 T1a 꼴 그대로(쪽 하나를 한 번 감쌈).
 - 쪽 하나 12,000자 자르기(T1a J26)는 문단에 그대로 든다: 시작이 12,000 안인 문단까지 싣고 걸친 문단은 12,000에서 자른다. 상한 · `limited` · `next` · 중복은 T1a 그대로이고 상한은 쪽 글 글자 수로 센다(표지는 세지 않는다).
 - 봉투 `pages[]`에 `paragraphs: number | null`(그 쪽의 문단 수, 없으면 `null`). `text`는 감싼 문단 덩이들을 이은 글이다.
-- 기록 `tool_reads`에 `material_key`와 `chunker`(이 호출이 `¶` 표지를 실었으면 `'pdf-para-1'`, 아니면 `NULL`). 중복으로 돌려준 쪽의 표지는 그 쪽을 처음 돌려줄 때의 것을 따른다(`PdfMaterial.returnedPages`의 값 — 첫 반환이 표지 없이 갔다면 중복 호출이 표지를 받은 것으로 세지 않는다). (계획 판정 P-11으로 고침, spec-amendments §18)
+- 기록 `tool_reads`에 `material_key`와 `chunker`(이 호출이 `¶` 표지를 실었으면 `'pdf-para-1'`, 아니면 `NULL`). 중복으로 돌려준 쪽의 표지는 그 쪽을 처음 돌려줄 때의 것을 따른다(`PdfMaterial.returnedPages`의 값 — 첫 반환이 표지 없이 갔다면 중복 호출이 표지를 받은 것으로 세지 않는다). (계획 판정 T1b P-11으로 바뀜 — 정본은 spec-amendments §18 E)
 
 ### 7.6 문단 인용의 확인
 - (자율 판정 L34 — 컨트롤러 검토 ②로 바뀜: 쪽을 돌려주면 그 쪽의 문단을 모두 돌려준 것이다 — 단, 표지가 갔고 잘림 안이어야 모델이 그 번호를 봤다. 찾은 곳은 단서일 뿐이라 들지 않는다) `[[p42¶3]]`(키 K)은 그 턴의 K의 `read_pdf_pages` 기록(`ok`·`limited`·`duplicate`) 가운데 `chunker`가 있는 것의 쪽 범위가 41을 품고, 문단 (sha, 41, 2)이 있고 그 시작이 12,000 미만일 때만 확인이다. `search_materials`가 그 문단을 찾아 보였어도 확인이 아니다(8.5).
@@ -561,10 +561,10 @@ ALTER TABLE tool_reads ADD COLUMN places INTEGER CHECK (places IS NULL OR places
 - `D/citations.ts`: `CITE_RE`(6.6), `CiteMark`, `checkCitations`(6.7), `checkStored`, `citationCopyText`(6.10), `regroundTargets`.
 - `D/page-text.ts`(7.1), `D/pdf-outline.ts`(7.3), `D/anchors.ts`의 `pdfRegionAnchor`.
 - `ConversationsRepository`: `beginTurn`(`passages`, `materials` — 새 대화면 `A` 행 + 대기 자료 행을 같은 트랜잭션에서), `passagesOf`, `finishTurn`(6.8), `addToolRead`(새 열), `readUnits(tutorMessageId)`(쪽 범위 · `chunker` · 돌려준 큐(M8b `returnedCues`)), `materials(conversationId): SessionMaterial[]`, `addMaterial` · `removeMaterial`(5.2 · 5.3), `list` · `recent`(6.11), `search`(9.1), `messageImage(messageId, ordinal)`.
-- `TextRepository`: `paragraphsReady`, `paragraphs(sha, pageIndex): Array<{ id; index; from; to }>`(v2 `done`일 때만), `writePages`의 `paras`, `opened` · `outline`이 `extracted_docs`를 씀, `docFacts(sha)`, 7.4의 상태 · 진행 · 끝 규칙. 새 함수 `bodyHits(sha, words, limit): Array<{ pageIndex; at }>`와 `cueHits(sha, words, limit): Array<{ cueIndex; at }>`(8.2 — M7c · M8a 질의를 그대로 쓰고 자리만 더함). (계획 판정 P-14으로 고침, spec-amendments §18)
+- `TextRepository`: `paragraphsReady`, `paragraphs(sha, pageIndex): Array<{ id; index; from; to }>`(v2 `done`일 때만), `writePages`의 `paras`, `opened` · `outline`이 `extracted_docs`를 씀, `docFacts(sha)`, 7.4의 상태 · 진행 · 끝 규칙. 새 함수 `bodyHits(sha, words, limit): Array<{ pageIndex; at }>`와 `cueHits(sha, words, limit): Array<{ cueIndex; at }>`(8.2 — M7c · M8a 질의를 그대로 쓰고 자리만 더함). (계획 판정 T1b P-14으로 바뀜 — 정본은 spec-amendments §18 E)
 
 ### 10.3 휴지통 · 영구 삭제 · 백업 · 점검
-- 세션 영구 삭제(시작 점검 · 답 전 실패 · 집의 영구 삭제)는 `conversations` CASCADE로 `conversation_materials` · 메시지 · 출처(붙인 것의 질문 포함) · 그림 · 도구 기록을 함께 지운다(코드 없이). 붙인 것의 앵커 쓸기는 3.9. (계획 판정 P-9으로 고침, spec-amendments §18)
+- 세션 영구 삭제(시작 점검 · 답 전 실패 · 집의 영구 삭제)는 `conversations` CASCADE로 `conversation_materials` · 메시지 · 출처(붙인 것의 질문 포함) · 그림 · 도구 기록을 함께 지운다(코드 없이). 붙인 것의 앵커 쓸기는 3.9. (계획 판정 T1b P-9으로 바뀜 — 정본은 spec-amendments §18 E)
 - 자료 영구 삭제(`DB/trash.ts:172-176`): 쪽 글을 지우는 같은 자리에서 `extracted_docs`도 지운다(`DELETE … WHERE sha256 IN (…)`). 문단은 쪽 글의 FK로 지워지고, 그 문단을 가리킨 출처의 `chunk_id`는 `SET NULL`(칩은 쪽으로만 간다). 다른 세션의 자료였으면 `conversation_materials.item_id`가 `SET NULL`(5.5). 그 판본의 `tool_reads` 행은 지금처럼 판본 CASCADE로 지워진다 — 다른 세션의 답에서 그 자료의 읽기 칩이 사라진다(20절).
 - 백업은 `VACUUM INTO`라 새 표가 그대로 들어간다. `LibraryCounts`(`DB/library-repository.ts:42-58`)와 매니페스트 `counts`(`L/backup.ts:137-150`)에 선택 필드 `conversationMaterials`(지우지 않은 세션의 빠지지 않은 자료 행 수)와 `paragraphs`(`extracted_chunks` 행 수). 복원의 `countsMatch`는 지금처럼 있는 필드만 본다(옛 백업과 맞음). v7 백업을 복원하면 008이 돈다.
 - 라이브러리 점검(M6 `L/check.ts`)은 파일을 보고, DB의 짝은 외래 키와 `PRAGMA quick_check`가 지킨다(자율 판정 L39: 문단을 쪽 글의 FK에, 세션 자료를 대화 · 자료의 FK에 묶어 고아 행이 생길 수 없게 했다 — 점검이 찾을 것이 없다). 시작 점검(`M/library-check.ts`의 `runCheck`)은 `interrupted`인 v2 작업을 지금처럼 `queued`로 되돌린다. 새 점검 줄은 없다.
@@ -582,17 +582,17 @@ ALTER TABLE tool_reads ADD COLUMN places INTEGER CHECK (places IS NULL OR places
 | 대본 | 하는 일 |
 |---|---|
 | `answer` · `resume` · `load` · `no-load` · `demo` | 지금 턴(T1a · M8b)을 **화면의 자료**에 대해, 위의 표기 규칙으로 |
-| `unverified` · `demo-unverified` | 지금 것에 더해: 읽은 쪽의 `¶99`(문단 수 밖), 여러 자료면 `[[F:p1]]`(없는 키)와 뺀 자료의 키가 있으면 그 키 (계획 판정 P-20으로 고침, spec-amendments §18) |
-| `passages`(새) | `get_context`의 붙인 것마다 그 자리를 읽는다(구간 · 영역 → 그 자료의 `read_pdf_pages` 그 쪽, 문장 → `read_transcript` 그 범위) → 답 "붙인 것 {n}개와 그림 {m}장을 받았습니다."(프롬프트의 그림 블록 수) → 붙인 것마다 번호로 "{k}번: 질문 ‘{질문}’에 답합니다."(프롬프트의 `Question about passage k:` 줄에서 — 질문이 없으면 "{k}번 구간을 읽었습니다.")와 읽은 자리의 인용 → 전체 질문이 있으면 "전체 질문에 답합니다.", 전체 질문 없음 줄이면 그 문장이 없다 (계획 판정 P-29으로 고침, spec-amendments §18) |
-| `search`(새) | `search_materials { query }`(질의 = 질문 글 앞 200자) → PDF의 첫 찾은 곳은 **읽지 않고** 그 문단 표기와 쪽만 표기로 인용("출처 없음"이어야 한다) → 둘째 찾은 곳의 쪽을 `read_pdf_pages`로 읽고 그 문단을 인용(`go`) → 시간 자료의 첫 찾은 곳은 읽지 않고 인용("출처 없음"), 둘째는 그 시각 앞뒤 30초를 `read_transcript`로 읽고 인용(`go`) — 찾기가 아무것도 확인하지 않음을 보인다(8.5) (계획 판정 P-18으로 고침, spec-amendments §18) |
-| `materials`(새) | 자료마다 `get_outline { material }` → 첫 쪽 `read_pdf_pages { material, from: 1 }` 또는 `read_transcript { material, from_ms: 0, to_ms: 30000 }` → 자료마다 키를 단 표기 하나 + 키 없는 `[[p1]]` 하나(A를 가리킴을 보임) (계획 판정 P-19으로 고침, spec-amendments §18) |
+| `unverified` · `demo-unverified` | 지금 것에 더해: 읽은 쪽의 `¶99`(문단 수 밖), 여러 자료면 `[[F:p1]]`(없는 키)와 뺀 자료의 키가 있으면 그 키 (계획 판정 T1b P-20으로 바뀜 — 정본은 spec-amendments §18 E) |
+| `passages`(새) | `get_context`의 붙인 것마다 그 자리를 읽는다(구간 · 영역 → 그 자료의 `read_pdf_pages` 그 쪽, 문장 → `read_transcript` 그 범위) → 답 "붙인 것 {n}개와 그림 {m}장을 받았습니다."(프롬프트의 그림 블록 수) → 붙인 것마다 번호로 "{k}번: 질문 ‘{질문}’에 답합니다."(프롬프트의 `Question about passage k:` 줄에서 — 질문이 없으면 "{k}번 구간을 읽었습니다.")와 읽은 자리의 인용 → 전체 질문이 있으면 "전체 질문에 답합니다.", 전체 질문 없음 줄이면 그 문장이 없다 (계획 판정 T1b P-29으로 바뀜 — 정본은 spec-amendments §18 E) |
+| `search`(새) | `search_materials { query }`(질의 = 질문 글 앞 200자) → PDF의 첫 찾은 곳은 **읽지 않고** 그 문단 표기와 쪽만 표기로 인용("출처 없음"이어야 한다) → 둘째 찾은 곳의 쪽을 `read_pdf_pages`로 읽고 그 문단을 인용(`go`) → 시간 자료의 첫 찾은 곳은 읽지 않고 인용("출처 없음"), 둘째는 그 시각부터 10초를 `read_transcript { from_ms: at, to_ms: at + 10_000 }`로 읽고 인용(`go`) — 찾기가 아무것도 확인하지 않음을 보인다(8.5) (계획 판정 T1b P-18으로 바뀜 — 정본은 spec-amendments §18 E) |
+| `materials`(새) | 자료마다 `get_outline { material }` → 첫 쪽 `read_pdf_pages { material, from: 1, to: 2 }`(표기는 둘째 쪽의 첫 문단 `[[K:p2¶1]]`) 또는 `read_transcript { material, from_ms: 0, to_ms: 30000 }`(돌려준 큐가 12초를 품으면 `[[K:t0:12]]`) → 자료마다 키를 단 표기 하나 + 키 없는 `[[p1]]` 하나(A를 가리킴을 보임) (계획 판정 T1b P-19으로 바뀜 — 정본은 spec-amendments §18 E) |
 | `inject` | 지금 것에 더해 `read_pdf_pages { material: 'Z', from: 1 }` · `search_materials { query: 'ssh', material: 'Z' }`(둘 다 거절 칩), 영역 구간의 글(17.3 픽스처의 주입 글)은 아무것도 일으키지 않는다 |
 | `no-image` | M8b 그대로 — 영역 그림도 가지 않는 길을 지난다 |
 
 - 기록(`LEARN_FAKE_AGENT_LOG`)의 그림 줄은 M8b 그대로(`{ type: 'image', mimeType, bytes, sha256 }`). 프롬프트의 붙인 것 블록은 글이라 지금 줄로 남는다.
 - `FAKE_SCRIPTS`는 스물다섯(스물둘 + `passages` · `search` · `materials`). 계약 시험(`MT/acp-contract.test.ts`)은 새 대본마다 하나, 넓힌 대본마다 여러 자료 · 문단의 경우 하나를 더한다(가짜가 진짜 MCP 도구를 부르고, 기록 · 검증이 맞는지).
 - 실제 에이전트 시험(T1a P-22 · M8b P-24의 조건 — `LEARN_AGENT_LIVE=1`, 격리 로그인 `~/.learn-live`, 스파이크 폴더의 고정한 연결 도구, 컨트롤러가 개발 서버에서만): `acp.live.test.ts`에 문단 인용 하나 · 찾기 뒤 그 쪽을 읽은 문단 인용 하나 · 두 자료 범위의 키 단 인용 하나 · 영역 그림 하나, `tutor-live.spec.ts`에 바구니(구간 둘 + 영역 하나, 둘에 저마다 질문) 질문 하나 — 답이 번호로 짚는지 본다. 구현자는 짓기만 하고 돌리지 않는다.
-- **실제 에이전트 시험의 보고값**(컨트롤러가 돌린 뒤 채운다 — ADR-0010 "T1b 결과"가 정본): 시험 1 ‹실제 시험 1 결과 — 컨트롤러가 채움›, 시험 2 ‹실제 시험 2 결과 — 컨트롤러가 채움›.
+- **실제 에이전트 시험의 보고값**(컨트롤러가 돌린 뒤 채운다 — ADR-0010 "T1b 결과"가 정본): 시험 1 `acp.live.test.ts` 13/13 통과(2026-12-02, 문단 · 찾기 뒤 읽기 · 두 자료 키 · 영역 그림 포함), 시험 2 영역 그림 56,554 바이트와 `tutor-live.spec.ts`의 PDF 질문(24.7초) · 바구니 질문 통과, 화면 질문 시험은 ‹화면 질문 시험 결과 — 컨트롤러가 채움›.
 
 ## 12. 명령 · 메뉴 · 키
 
@@ -741,7 +741,7 @@ T1a에서 승인한 `tutor.html`, M7a · M7b의 `reader-pdf.html`, M8a · M8b의
 - 고침 · 더함: `E/tutor-scope.spec.ts`(없는 키 · 다른 자료 id · 찾기 거절 칩, 에이전트에 넘긴 것은 지시 머리 · 붙인 것 · 질문뿐, 영역 글의 주입 — AC11 · AC19), `E/text-worker.spec.ts`(`paragraphs.pdf`의 문단 · 목차 · 쪽 수), `E/body-search.spec.ts`(업그레이드 중 결과 그대로), `E/backup.spec.ts`(세션 자료 · 문단 수 일치), `E/tutor-layout.spec.ts`(15절 ⑩의 폭), `E/keyboard.spec.ts`(`@` 고르기 · 영역 모드의 ↩ · 대본 표시의 키, 입력창 Tab 순서), `E/commands-coverage.spec.ts`(12절), `E/ime.spec.ts`(`@` 질의 조합), 투어 장면(15절 ①–⑪의 앱 장면, 라이트 · 다크), 새 상태마다 axe(심각 이상 0).
 
 ### 17.3 픽스처 (`F/generate.mjs` — 제3자 저작물 없음, pdf-lib)
-- `paragraphs.pdf`(Helvetica 10pt 본문): 1쪽 — 한 단, 문단 넷 사이 한 줄 간격, 둘째 문단 안 줄 끝 하이픈("infor-" / "mation"), 셋째 문단 앞 18pt 제목 한 줄 → 5. 2쪽 — 간격 없는 첫 줄 들여쓰기(18pt) 문단 셋 → 3. 3쪽 — 두 단, 왼쪽 단에서 오른쪽 단으로 이어지는 문단 하나와 오른쪽 단의 간격 뒤 새 문단 → 2. 4쪽 — 5,000자 한 문단 → 2(3,000 안의 마지막 문장 끝). 1쪽 셋째 문단과 3쪽 둘째 문단에 낱말 "세포 신호", 3쪽에 "transduction"(찾기 시험). (계획 판정 P-22으로 고침, spec-amendments §18)
+- `paragraphs.pdf`(Helvetica 10pt 본문): 1쪽 — 한 단, 문단 넷 사이 한 줄 간격, 둘째 문단 안 줄 끝 하이픈("infor-" / "mation"), 셋째 문단 앞 18pt 제목 한 줄 → 5. 2쪽 — 간격 없는 첫 줄 들여쓰기(18pt) 문단 셋 → 3. 3쪽 — 두 단, 왼쪽 단에서 오른쪽 단으로 이어지는 문단 하나와 오른쪽 단의 간격 뒤 새 문단 → 2. 4쪽 — 5,000자 한 문단 → 2(3,000 안의 마지막 문장 끝). 1쪽 셋째 문단과 3쪽 둘째 문단에 낱말 "세포 신호", 3쪽에 "transduction"(찾기 시험). (계획 판정 T1b P-22으로 바뀜 — 정본은 spec-amendments §18 E)
 - `figure.pdf`: 1쪽 — 그린 사각형 그림과 그 아래 캡션 글 "Figure 1. Calcium pump", 그 옆 단의 본문(영역 글이 캡션만 담는지 시험). 2쪽 — 글 없는 그림만(글 없음).
 - 영역의 주입: `injection.pdf`(T1a) 1쪽의 글을 영역으로 붙인다.
 - 여러 자료 시드: PDF 둘(`paper-100.pdf`, `paragraphs.pdf`) + `lecture-60s.mp4`와 `lecture-60s.ko.srt`(M8a · M8b). 찾기 시험의 자막은 새로 커밋하는 `F/static/subtitles/search.ko.srt`(0:12 · 0:40 큐에 "세포 신호", 이 저장소가 쓴 시험 글)를 `lecture-60s.mp4`에 붙인다.
@@ -753,7 +753,7 @@ T1a에서 승인한 `tutor.html`, M7a · M7b의 `reader-pdf.html`, M8a · M8b의
 - **디자인 비평**: UI 작업마다 Linux 투어 PNG와 목업 대조, 끝에 Mac 증거 사진과 데모 프레임(라이트 · 다크).
 
 ## 18. 계획의 Global Constraints에 들어갈 것
-- M8b 명세 18절과 M8b 계획 Global Constraints가 그대로 든다(AGPL 코드 금지 · 런타임 의존성 고정과 새로 더하지 않음 · 불신 입력 · 가짜 컨트롤 금지 · 한 글자 키는 렌더러 키맵만 · 합니다체와 `strings/` · 가린 탭의 크기 관찰 · 실제 번역 주소 금지 · 목업 승인 전 UI 없음 · 실제 에이전트 시험은 컨트롤러만 · 역할과 커밋 꼬리말 · 시험의 기다림 · 부하 경합 · 작업마다 녹색). (계획 판정 P-24으로 고침, spec-amendments §18)
+- M8b 명세 18절과 M8b 계획 Global Constraints가 그대로 든다(AGPL 코드 금지 · 런타임 의존성 고정과 새로 더하지 않음 · 불신 입력 · 가짜 컨트롤 금지 · 한 글자 키는 렌더러 키맵만 · 합니다체와 `strings/` · 가린 탭의 크기 관찰 · 실제 번역 주소 금지 · 목업 승인 전 UI 없음 · 실제 에이전트 시험은 컨트롤러만 · 역할과 커밋 꼬리말 · 시험의 기다림 · 부하 경합 · 작업마다 녹색). (계획 판정 T1b P-24으로 바뀜 — 정본은 spec-amendments §18 E)
 - 새 데이터 객체는 모두 앵커로 주소를 가질 수 있다: 붙인 구간 · 영역은 `pdf` `span` · `region` 앵커, 붙인 문장은 시간 앵커, 문단 인용은 쪽 앵커 + 문단 행(sha + 쪽 + 번호), 세션의 자료는 자료 id(6.8 · 10.1).
 - **찾은 곳은 단서다.** `search_materials`는 어떤 인용도 확인하지 않는다 — 확인은 그 턴의 `read_pdf_pages` · `read_transcript`뿐이다(8.5).
 - 붙인 것의 질문은 사용자의 글이다 — 자료 표지로 감싸지 않고, 그 붙인 것과 같은 행에 남는다(3.9 · 3.10).
@@ -787,7 +787,7 @@ T1a에서 승인한 `tutor.html`, M7a · M7b의 `reader-pdf.html`, M8a · M8b의
 
 ## 20. 위험
 - **M8a · M8b와의 겹침**: T1b는 M8b가 고친 파일(`MT/scope.ts`, `MT/tools.ts`, `MT/prompts.ts`, `D/citations.ts`, `RT/*`, `D/commands.ts`)을 다시 고친다 → 코드는 M8b 병합 뒤에만(2절 순서). M8b가 계획과 다르게 끝난 이름은 병합 직후 컨트롤러가 이 명세의 이름 표(머리)를 고친다.
-- **문단 나누기의 질**: 두 단 · 수식 · 표 · 각주가 많은 PDF에서 규칙이 문단을 합치거나 가른다 → 덜 나누는 쪽으로 정했고(7.2), 이은 글 검사가 안전판이다. 인용은 틀려도 쪽 안이다. 실제 논문 20편의 문단 수를 Mac 증거에서 사진으로 남겨 비평이 본다. (계획 판정 P-23으로 고침, spec-amendments §18)
+- **문단 나누기의 질**: 두 단 · 수식 · 표 · 각주가 많은 PDF에서 규칙이 문단을 합치거나 가른다 → 덜 나누는 쪽으로 정했고(7.2), 이은 글 검사가 안전판이다. 인용은 틀려도 쪽 안이다. 실제 논문 20편의 문단 수를 Mac 증거에서 사진으로 남겨 비평이 본다. (계획 판정 T1b P-23으로 바뀜 — 정본은 spec-amendments §18 E)
 - **업그레이드의 다시 뽑기**: 큰 라이브러리는 몇 분 동안 일꾼이 돈다 → 낮은 우선순위 · 유휴 뒤 · 작업 줄이 바쁘면 쉼(ADR-0008)이고, 진행 줄은 서지 않는다(7.4). 그동안 문단 없는 쪽은 쪽 인용으로 된다.
 - **강조의 어긋남**: 렌더러의 텍스트 층과 일꾼의 글이 다르면(정규화 · 표시 항목) 범위가 틀린다 → `head` 검사와 항목 수 검사가 물러남으로 보낸다. 합자 비율 옮기기는 글자 몇 개의 어긋남을 남길 수 있다(줄 사각형 단위라 눈에 띄지 않음).
 - **모델의 키 빼먹기**: 여러 자료에서 `[[p42]]`이라 쓰면 A다 → 지시문 · 도구 표기 · `get_context`가 키를 세 번 말하고, 틀린 자료면 "출처 없음"이다(거짓 확인은 A의 같은 쪽을 그 턴에 읽었을 때뿐). 실제 에이전트 시험이 두 자료 범위를 본다.

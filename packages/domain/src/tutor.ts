@@ -263,8 +263,18 @@ export const imageInputSchema = z.object({
 }).strict();
 export type ImageInput = z.input<typeof imageInputSchema>;
 
+/**
+ * A selected span's anchor as the renderer sends it, bounded like the picture is: each part of the quote up to the basket's 16,000 characters
+ * and one quad for each character of a passage at most (a real span has a quad per line). Not in the stored anchor, only at this door.
+ */
+const boundedSpanAnchor = pdfSpanAnchor.refine(
+  (a) => a.quads.length <= TUTOR_LIMITS.passageChars && a.text !== undefined
+    && [a.text.quote.exact, a.text.quote.prefix, a.text.quote.suffix].every((q) => q.length <= TUTOR_LIMITS.passagesChars),
+  { message: 'a span anchor within the passage limits', path: ['anchor'] },
+);
+
 export const passageInputSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('text'), itemId: z.uuid(), anchor: pdfSpanAnchor, text: nfc(1, TUTOR_LIMITS.passageChars), question: passageQuestionSchema.optional() }).strict(),
+  z.object({ kind: z.literal('text'), itemId: z.uuid(), anchor: boundedSpanAnchor, text: nfc(1, TUTOR_LIMITS.passageChars), question: passageQuestionSchema.optional() }).strict(),
   z.object({ kind: z.literal('cues'), itemId: z.uuid(), trackId: z.uuid(), fromCue: z.number().int().min(0), toCue: z.number().int().min(0), question: passageQuestionSchema.optional() }).strict()
     .refine((p) => p.fromCue <= p.toCue && p.toCue <= p.fromCue + TUTOR_LIMITS.cuesPerPassage - 1, { message: 'a run of 1–60 cues', path: ['toCue'] }),
   z.object({ kind: z.literal('region'), itemId: z.uuid(), anchor: pdfRegionAnchor, text: nfc(0, TUTOR_LIMITS.passageChars), image: imageInputSchema, question: passageQuestionSchema.optional() }).strict(),

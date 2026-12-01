@@ -290,6 +290,16 @@ describe('T1b shapes', () => {
     expect(ok({ ...frame, decodedWidth: 16_385 })).toBe(false);
     expect(ok({ ...text, extra: 1 })).toBe(false);
   });
+  it('bounds a span anchor\'s quote and quads at the door (final review M1)', () => {
+    const quad = span.quads[0]!;
+    const quote = (o: Record<string, string>) => ({ ...span, text: { quote: { exact: 'x', prefix: '', suffix: '', ...o } } });
+    expect(ok({ ...text, anchor: { ...span, quads: Array.from({ length: TUTOR_LIMITS.passageChars }, () => quad) } })).toBe(true);
+    expect(ok({ ...text, anchor: { ...span, quads: Array.from({ length: TUTOR_LIMITS.passageChars + 1 }, () => quad) } })).toBe(false);
+    for (const part of ['exact', 'prefix', 'suffix']) {
+      expect(ok({ ...text, anchor: quote({ [part]: 'x'.repeat(TUTOR_LIMITS.passagesChars) }) }), `${part} at the limit`).toBe(true);
+      expect(ok({ ...text, anchor: quote({ [part]: 'x'.repeat(TUTOR_LIMITS.passagesChars + 1) }) }), `${part} over`).toBe(false);
+    }
+  });
   it('holds a region to a region anchor', () => {
     expect(ok({ ...region, anchor: span })).toBe(false);
     expect(ok({ ...region, anchor: { ...REGION, quads: [REGION.quads[0], REGION.quads[0]] } })).toBe(false);

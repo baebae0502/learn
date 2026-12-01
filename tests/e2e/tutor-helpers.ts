@@ -217,7 +217,8 @@ export async function attachPassage(page: Page): Promise<string> {
     (document.activeElement as HTMLElement | null)?.blur();
     await window.__learnPdf!.selectText(0, from!, to!);
   }, [at, at + passage.length] as const);
-  await expect(page.getByTestId('passage-chip-body')).toHaveText(`1쪽 · ${passage}`);
+  // A session that has had several materials puts its letter before the words (the first material's "A"); one material has none.
+  await expect(page.getByTestId('passage-chip-body')).toHaveText(new RegExp(`^(?:[A-Z])?1쪽 · ${passage.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`));
   await page.evaluate(() => window.getSelection()?.removeAllRanges());
   await expect(page.getByTestId('selection-popup')).toHaveCount(0);
   await expect(page.locator('.pdfViewer .page[data-page-number="1"] [data-testid="pdf-attached"] .attached')).toHaveCount(1);

@@ -1680,7 +1680,7 @@ test('T1a keyboard only: ⌃⌘2 → the composer → a question ↩ → ⇧Tab 
     await page.keyboard.press('Enter');
     const answer = page.getByTestId('tutor-answer');
     await expect(answer).toHaveAttribute('data-status', 'complete');
-    await expect(answer.getByTestId('cite-chip')).toHaveText(['1쪽', '2쪽']);
+    await expect(answer.getByTestId('cite-chip')).toHaveText(['1쪽 ¶1', '2쪽']);
     await expect(composer).toBeFocused();
     await expectNoSeriousA11y(page, 't1a-journey: the answer with its cite chips');
 
@@ -1959,6 +1959,8 @@ test('the @ picker\'s keys and the composer\'s whole Tab order: materials row �
     // The whole order, with one chip of the basket.
     await attachPassage(page);
     await expect(composer(page)).toBeVisible();
+    // Three materials in the session: the chip of the basket says which one its passage is of.
+    await expect(page.getByTestId('passage-chip-body').getByTestId('material-badge')).toHaveText('A');
     const stop = () =>
       page.evaluate(() => {
         const el = document.activeElement;

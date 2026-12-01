@@ -83,8 +83,8 @@ jobs:
   mac:
     needs: fixtures
     runs-on: ${{ inputs.runner }}
-    # Setup ≤ 5 (69 s in M3's last run, the display spike capped at 3) + evidence ≤ 52 + functional E2E ≤ 96 + 5 = 158 min.
-    timeout-minutes: 158
+    # Setup ≤ 5 (69 s in M3's last run, the display spike capped at 3) + evidence ≤ 52 + functional E2E ≤ 105 + 5 = 167 min.
+    timeout-minutes: 167
     env:
       SUITE: ${{ inputs.suite }}
       PACKAGED: ${{ inputs.packaged }}
@@ -238,10 +238,12 @@ jobs:
         # 796 × 5.27 s = 70 min, + 25 % = 88 for the global timeout (5280 s), the step a minute over it.
         # M8b: 872 tests now (Linux: 866 passed, 5 skipped and 1 failed, the 편집 menu spec fixed since, in 1.2 h): 872 × 5.27 s = 76.6 min, + 25 % = 95.7 (rounded down to 95, 0.7 min of the margin) —
         # the global timeout 95 min (5700 s), the step a minute over it.
-        timeout-minutes: 96
+        # T1b (midpoint, after Task 17): 952 tests (the local full run at e9acfc5: 935 passed, 6 skipped, 11 failed on baselines and one
+        # expectation): 952 × 5.27 s = 83.6 min, + 25 % = 104.5 → the global timeout 104 min (6240 s), the step a minute over it.
+        timeout-minutes: 105
         env:
           PLAYWRIGHT_JSON_OUTPUT_NAME: evidence-results/e2e-report.json
-        run: pnpm exec playwright test --reporter=list,json --global-timeout 5700000
+        run: pnpm exec playwright test --reporter=list,json --global-timeout 6240000
 
       - name: Upload evidence
         if: always()

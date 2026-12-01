@@ -17,8 +17,8 @@ const lengthOf = (key: MaterialKey | null, durationMs: number | null, lengths: R
 /** The material a chip is of, which a session of several materials marks with its letter. */
 const keyOf = (v: ChipView): MaterialKey | null => ('key' in v ? v.key : null);
 
-/** A chip's words, its tooltip (spec 13), its glyph and its tone; pages are 0-based in the view, 1-based on screen. */
-function describe(v: ChipView, durationMs: number | null, lengths: ReadonlyMap<MaterialKey, number>): { label: string; tip: string | null; icon: LucideIcon | null; tone?: 'warning' | 'danger' } {
+/** A chip's words, its tooltip (spec 13; in a session of several materials a read's names its material), its glyph and its tone; pages are 0-based in the view, 1-based on screen. */
+export function describeChip(v: ChipView, durationMs: number | null, lengths: ReadonlyMap<MaterialKey, number>, key: MaterialKey | null = null): { label: string; tip: string | null; icon: LucideIcon | null; tone?: 'warning' | 'danger' } {
   switch (v.kind) {
     case 'selection':
       return { label: tools.selection, tip: tools.selectionTip, icon: TextSelect };
@@ -29,7 +29,7 @@ function describe(v: ChipView, durationMs: number | null, lengths: ReadonlyMap<M
     case 'transcript': {
       const length = lengthOf(v.key, durationMs, lengths);
       const [from, to] = [formatClock(v.fromMs, length), formatClock(v.toMs, length)];
-      return { label: tools.transcript(from, to), tip: tools.transcriptTip(from, to), icon: BookOpenText };
+      return { label: tools.transcript(from, to), tip: key === null ? tools.transcriptTip(from, to) : tools.transcriptTipIn(key, from, to), icon: BookOpenText };
     }
     case 'transcriptReading':
       return { label: tools.transcriptReading(formatClock(v.fromMs, lengthOf(v.key, durationMs, lengths))), tip: null, icon: null };
@@ -38,7 +38,7 @@ function describe(v: ChipView, durationMs: number | null, lengths: ReadonlyMap<M
     case 'transcriptUnread':
       return { label: tools.noTranscript, tip: tools.transcriptUnreadTip, icon: CircleAlert, tone: 'danger' };
     case 'read':
-      return { label: tools.read(v.from + 1, v.to + 1), tip: tools.readTip(v.from + 1, v.to + 1), icon: BookOpenText };
+      return { label: tools.read(v.from + 1, v.to + 1), tip: key === null ? tools.readTip(v.from + 1, v.to + 1) : tools.readTipIn(key, v.from + 1, v.to + 1), icon: BookOpenText };
     case 'reading':
       return { label: tools.reading(v.from + 1, v.to + 1), tip: null, icon: null };
     case 'refused':
@@ -82,8 +82,8 @@ function SearchLabel({ query, label, onCut }: { query: string; label: string; on
 
 /** One chip: a status, not a button — in the Tab order for its tooltip, named by its words (and its material's letter, as it shows it). */
 function Chip({ view, durationMs, lengths, multi }: { view: ChipView; durationMs: number | null; lengths: ReadonlyMap<MaterialKey, number>; multi: boolean }) {
-  const d = describe(view, durationMs, lengths);
   const key = multi ? keyOf(view) : null;
+  const d = describeChip(view, durationMs, lengths, key);
   const [cut, setCut] = useState(false);
   const searched = view.kind === 'search' || view.kind === 'searching' || view.kind === 'searchNone';
   const chip = (

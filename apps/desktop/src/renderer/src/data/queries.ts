@@ -136,19 +136,27 @@ export function useLibrarySync(): void {
  * sessions:changed: main created, ended, renamed, deleted or restored a session (spec 12). The lists and the recent sessions are read
  * again where they are shown, and of the threads only the named sessions'.
  *
- * A list read already on its way may have started before this write: once the list has data it is cancelled and read again (a kept
- * one would end the query's staleness with the older list, and nothing would read it again). Lists are cheap. TanStack Query v5
- * cancels an in-flight fetch only when the query already has data (query-core's `cancelRefetch` branch in `Query.fetch`): a list's
- * first read, just mounted, is reused. Accepted: a notice for a write that this first read may predate is then missed until the
- * next notice or a remount.
+ * A list read already on its way may have started before this write. Once the list has data it is cancelled and read again (a kept
+ * one would end the query's staleness with the older list, and nothing would read it again). TanStack Query v5 cancels an in-flight
+ * fetch only when the query already has data (query-core's `cancelRefetch` branch in `Query.fetch`): a list's FIRST read, just mounted,
+ * is reused, and the notice would be lost (P-54). So a list with no data yet and a read on its way is invalidated once more when that
+ * read settles, which reads it again. One place for every list (an item's, the recent ones, the time reader's 세션 칸 too).
  *
  * A thread read already on its way is kept: the one there is at a notice is the window's own read at a turn's end, which starts
  * once main has committed that end, and main's notice of the same end must not cancel it for a second whole read. Accepted: a
  * notice of another write to that session that lands during an unrelated read of its thread is missed until the next one.
  */
 export function invalidateSessions(client: QueryClient, e: SessionsChanged): void {
+  const firstReads = client.getQueryCache().findAll({ queryKey: ['sessions'] }).filter((q) => q.queryKey[1] !== 'get' && q.queryKey[1] !== 'image' && q.state.data === undefined && q.state.fetchStatus === 'fetching');
   void client.invalidateQueries({ queryKey: ['sessions', 'list'] });
   void client.invalidateQueries({ queryKey: keys.sessionsRecent });
+  for (const q of firstReads) {
+    const stop = client.getQueryCache().subscribe((e) => {
+      if (e.query !== q || (e.type !== 'removed' && q.state.fetchStatus === 'fetching')) return;
+      stop();
+      if (e.type !== 'removed') void client.invalidateQueries({ queryKey: q.queryKey, exact: true });
+    });
+  }
   for (const id of e.conversationIds) void client.invalidateQueries({ queryKey: keys.sessionThread(id) }, { cancelRefetch: false });
 }
 export function useSessionsSync(): void {

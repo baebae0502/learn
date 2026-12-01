@@ -20,3 +20,8 @@ export function sessionGroups(sessions: readonly SessionSummary[], now: Date): A
   }
   return groups.map(({ label, sessions: list }) => ({ label, sessions: list }));
 }
+
+/** The row's glyph (spec 6.11 L29): the fake agent's flask, else one chat bubble or, for a session of several materials, a pair. */
+export function sessionIcon(s: Pick<SessionSummary, 'agent' | 'materials'>): 'messages-square' | 'message-square' | 'flask-conical' {
+  return s.agent === 'fake' ? 'flask-conical' : s.materials >= 2 ? 'messages-square' : 'message-square';
+}

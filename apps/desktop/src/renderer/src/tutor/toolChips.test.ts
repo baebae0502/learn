@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { ToolChip } from '@learn/domain';
+import type { MaterialKey, ToolChip } from '@learn/domain';
+import { describeChip } from './ToolChipRow';
 import { mergeChips as mergeToolChips } from './toolChips';
 
 const c = (tool: ToolChip['tool'], outcome: ToolChip['outcome'], from: number | null = null, to: number | null = from, withSelection = false): ToolChip => ({ tool, outcome, pageFrom: from, pageTo: to, msFrom: null, msTo: null, withSelection, errorCode: null, key: null, query: null, places: null });
@@ -93,5 +94,17 @@ describe('the tool chips over an answer', () => {
   });
   it('the refusal and the unread chips are the same whatever material they were of', () => {
     expect(mergeToolChips([{ ...c('read_pdf_pages', 'failed'), key: 'B' }, { ...c('read_pdf_pages', 'refused'), key: 'B' }, { ...c('read_pdf_pages', 'refused'), key: 'A' }])).toEqual([{ kind: 'unread' }, { kind: 'refused' }]);
+  });
+});
+
+describe('a read chip\'s tooltip in a session that has had several materials (Task 17 carry N1)', () => {
+  const none = new Map<MaterialKey, number>();
+  it('names the material of a keyed page read and of a transcript read', () => {
+    expect(describeChip({ kind: 'read', from: 0, to: 1, key: 'B' }, null, none, 'B').tip).toBe('B 자료의 1–2쪽 본문을 읽었습니다');
+    expect(describeChip({ kind: 'transcript', fromMs: 0, toMs: 30_000, key: 'C' }, null, new Map<MaterialKey, number>([['C', 600_000]]), 'C').tip).toBe('C 자료의 0:00–0:30 대본을 읽었습니다');
+  });
+  it('keeps the old words where the session has had one material or the record names none', () => {
+    expect(describeChip({ kind: 'read', from: 0, to: 1, key: 'A' }, null, none, null).tip).toBe('1–2쪽 본문을 읽었습니다');
+    expect(describeChip({ kind: 'read', from: 0, to: 1, key: null }, null, none, null).tip).toBe('1–2쪽 본문을 읽었습니다');
   });
 });

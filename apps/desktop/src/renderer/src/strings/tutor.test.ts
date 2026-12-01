@@ -57,6 +57,12 @@ describe('the tutor copy (approved mockup, 2026-11-12)', () => {
     expect(tutor.material.buttonName + ' @').toBe(tutor.material.button);
     expect(tutor.material.refused).toBe('이\u00a0자료를 더하지 못했습니다');
   });
+  it('a session row\'s time part adds the material count only for several materials (spec 6.11)', () => {
+    expect(tutor.sessions.when('오늘 오전 9:31', false)).toBe('오늘\u00a0오전\u00a09:31');
+    expect(tutor.sessions.when('오늘 오전 9:31', false, 1)).toBe('오늘\u00a0오전\u00a09:31');
+    expect(tutor.sessions.when('오늘 오전 9:31', false, 3)).toBe('오늘\u00a0오전\u00a09:31\u00a0·\u00a0자료\u00a03개');
+    expect(tutor.sessions.when('오늘 오전 9:31', true, 2)).toBe('오늘\u00a0오전\u00a09:31\u00a0·\u00a0가짜\u00a0에이전트\u00a0·\u00a0자료\u00a02개');
+  });
   it('the search chips and the unverified reasons say what spec 14 says, with the particle by how the query reads', () => {
     expect(tutor.tools.search('세포 신호', 12)).toBe('‘세포 신호’ 찾음 · 12곳');
     expect(tutor.tools.searchTip('세포 신호', 12)).toBe('세션의 자료에서 ‘세포 신호’\u2060를 찾아 12곳을 보았습니다');

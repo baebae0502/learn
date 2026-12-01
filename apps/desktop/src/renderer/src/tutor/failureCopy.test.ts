@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { checkStored, sourceCiteKey, type Cite, type CitationCheck, type MessageStatus, type SourceChip, type UnverifiedCite } from '@learn/domain';
-import { answerCheck, canReground, failureCopy, failureTone, knownPageCount, regroundBubble, unverifiedBody, unverifiedForm, unverifiedOf, unverifiedTip } from './failureCopy';
+import { answerCheck, canReground, failureCopy, failureTone, knownPageCount, leftTip, regroundBubble, unverifiedBody, unverifiedForm, unverifiedOf, unverifiedTip } from './failureCopy';
 import { t } from '../strings';
 
 const CLAUDE = 'Claude Code';
@@ -279,6 +279,14 @@ describe('why an unverified cite is unverified (spec 14, the seven new reasons a
     expect(unverifiedTip(u, { state: 'purged' })).toBe(`${PREFIX}B 자료는 삭제되었습니다`);
     // Main folds the trash and a purge into 'removed' and an inactive one too: with no state to tell by, it is the one that is said of every material taken out.
     expect(unverifiedTip(u, {})).toBe(`${PREFIX}B 자료는 이\u00a0세션에서 뺐습니다`);
+  });
+  it('a verified cite of a material that left since says the reason alone, without the unverified prefix (a verified one is not unverified)', () => {
+    expect(leftTip('B', 'removed')).toBe('B 자료는 이\u00a0세션에서 뺐습니다');
+    expect(leftTip('B', 'trashed')).toBe('B 자료는 휴지통에 있습니다');
+    expect(leftTip('B', 'purged')).toBe('B 자료는 삭제되었습니다');
+    expect(leftTip('B', 'removed')).not.toContain(PREFIX);
+    // The unverified chip keeps its prefix.
+    expect(unverifiedTip(miss(page('B', 41, 2), 'removed'), { state: 'removed' })).toBe(`${PREFIX}B 자료는 이\u00a0세션에서 뺐습니다`);
   });
   it('the page and time reasons of T1a and M8b are unchanged: unread, past the last page, unread time, past the end', () => {
     expect(unverifiedTip(miss(page('A', 41)), {})).toBe(t.tutor.cite.noneTip(42));

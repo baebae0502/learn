@@ -109,6 +109,12 @@ export function unverifiedTip(u: Pick<UnverifiedCite, 'cite' | 'outside' | 'deta
   }
 }
 
+/** A verified cite whose material left the session since: the reason alone, there is nothing unverified in it. */
+export function leftTip(key: MaterialKey, state: SessionMaterialState): string {
+  const words = t.tutor.cite;
+  return state === 'trashed' ? words.keyTrashed(key) : state === 'purged' ? words.keyPurged(key) : words.keyRemoved(key);
+}
+
 /** The reground button: a finished answer with unverified pages or times inside the material. */
 export function canReground(status: MessageStatus, check: Unverified): boolean {
   return (status === 'complete' || status === 'stopped') && regroundTargets(check).length > 0;

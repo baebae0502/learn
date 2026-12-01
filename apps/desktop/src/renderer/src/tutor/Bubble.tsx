@@ -13,7 +13,7 @@ import { answerCopyText, citeOutside } from './answerCopy';
 import { BubblePassages } from './BubblePassages';
 import { CitationChip, type CiteState } from './CitationChip';
 import { pageSourceState as sourceState, timeSourceState, type SourceTarget } from './citeState';
-import { answerCheck, unverifiedForm, unverifiedOf, unverifiedTip } from './failureCopy';
+import { answerCheck, leftTip, unverifiedForm, unverifiedOf, unverifiedTip } from './failureCopy';
 import { SentScope } from './SentScope';
 import { ToolChipRow } from './ToolChipRow';
 import { TurnFailure } from './TurnFailure';
@@ -153,7 +153,7 @@ export const TutorBubble = memo(function TutorBubble({ message, live, mixed, tar
       // unverified one does; any other lost chip keeps the revision's words.
       const kept = (state: CiteState): CiteState => {
         const m = state.kind === 'lost' && !own ? target.material?.(c.key) : undefined;
-        return m === undefined || m.state === 'active' ? state : { kind: 'lost', tip: unverifiedTip({ cite: c, outside: 'removed', detail: null }, { state: m.state }) };
+        return m === undefined || m.state === 'active' ? state : { kind: 'lost', tip: leftTip(c.key, m.state) };
       };
       if (c.kind === 'time') {
         // While the answer comes no cue is known to have been returned (K29): "확인 중" until it ends, then the stored sources decide.

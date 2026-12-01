@@ -2909,3 +2909,37 @@ test('the 세션 pane says when the list could not be read, and 다시 시도 re
   }
 });
 
+
+/** Main's answer of this channel comes `ms` after it was read: a state the window shows is one main has already left (the read ran, then the write and its notice came). */
+async function answerLate(app: ElectronApplication, channel: string, ms: number): Promise<void> {
+  await app.evaluate(({ ipcMain }, input) => {
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...a: unknown[]) => Promise<unknown>> })._invokeHandlers;
+    const original = handlers.get(input.channel)!;
+    ipcMain.removeHandler(input.channel);
+    ipcMain.handle(input.channel, async (...a) => {
+      const answer = await original(...(a as [unknown, unknown]));
+      await new Promise((resolve) => setTimeout(resolve, input.ms));
+      return answer;
+    });
+  }, { channel, ms });
+}
+
+for (const late of [false, true]) {
+  test(`P-54: a session made while the 세션 pane's first read is on its way is in the list once that read ends${late ? ' (the read\'s answer held 1.5 s after main read it)' : ' (positive control: no hold)'}`, async ({}, testInfo) => {
+    const s = await atSession(testInfo);
+    const { app, page } = s;
+    try {
+      if (late) await answerLate(app, 'sessions:list', 1500);
+      // The pane's first read starts as it is drawn (nothing read this item's list before) ...
+      await runMenuCommand(app, 'reader.showSessions');
+      if (late) await expect.poll(async () => (await ipcCalls(app))['sessions:list'] ?? 0, { message: 'main has read the first list' }).toBe(1);
+      // ... and a session is made by another path while it runs.
+      const a = await ask(page, { itemId: s.itemId, conversationId: null, text: Q_A, reader: READER_41 });
+      await turnEnded(page, a.conversationId, a.tutorMessageId);
+      await expect(readerRows(page)).toHaveText([Q_A], { timeout: 15_000 });
+      await expectNoSeriousA11y(page, 'the session pane after a notice that came during its first read');
+    } finally {
+      await app.close();
+    }
+  });
+}

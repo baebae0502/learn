@@ -6,7 +6,7 @@ import { expect, test, type ElectronApplication } from '@playwright/test';
 import { expectNoSeriousA11y } from './a11y';
 import { holdReplies } from './dnd-helpers';
 import type { FakeLogEntry } from '../../apps/desktop/src/main/tutor/fake-agent/fake-agent';
-import { expectDisabledReason, expectTooltipText, importPaths, launch, mainWindow, openItem, readClipboard, readerTab, runMenuCommand, sessionMaterials, textExtraction, textIdle, trashItems, tutorFakeLog, tutorFakeScript, tutorProcesses } from './helpers';
+import { expectDisabledReason, expectTooltipText, importPaths, launch, libraryTab, mainWindow, openItem, readClipboard, readerTab, runMenuCommand, seedSessions, sessionMaterials, textExtraction, textIdle, trashItems, tutorFakeLog, tutorFakeScript, tutorProcesses } from './helpers';
 import { READER_100, askViaApi, attachPassage, consentAndChoose, holdAnswerAfter, importRecording, nextFakeScript, settled, turnEnded } from './tutor-helpers';
 import {
   LECTURE, LECTURE_KO, PAPER, PARAGRAPHS, SAMPLE, TITLES, UNSET, askInComposer, atMaterials, chipOf, chipStates, clearComposer, composer, cursorTo, hoverTip, nb, optionOf, options, picker, sessionWithLecture, shot,
@@ -801,6 +801,16 @@ test('screen: an answer across materials — the out-of-scope read is refused; B
     await expect.poll(async () => nb(await page.getByRole('tooltip').innerText())).toBe(`B · ${TITLES.review} · 2쪽 문단 1로 이동`);
     await shot(page, 'multi-cite-tooltip', { keepPointer: true });
     await page.mouse.move(2, 2);
+    // A keyed read chip's tooltip names its material in a session of several (the keyed pair of the tooltip, then a transcript's).
+    const readTipB = answer.locator('[data-testid="tool-chip"][data-kind="read"][data-key="B"]');
+    await hoverTip(page, readTipB);
+    await expect.poll(async () => nb(await page.getByRole('tooltip').innerText())).toBe('B 자료의 1–2쪽 본문을 읽었습니다');
+    await shot(page, 'multi-read-tip-b', { keepPointer: true });
+    const heardC = answer.locator('[data-testid="tool-chip"][data-kind="transcript"][data-key="C"]');
+    await hoverTip(page, heardC);
+    await expect.poll(async () => nb(await page.getByRole('tooltip').innerText())).toMatch(/^C 자료의 \d+:\d{2}–\d+:\d{2} 대본을 읽었습니다$/);
+    await shot(page, 'multi-transcript-tip-c', { keepPointer: true });
+    await page.mouse.move(2, 2);
     // The rings of the keyboard: a keyed cite chip and a keyed tool chip, inside the chip past the letter.
     await chip('B').focus();
     await expect(chip('B')).toBeFocused();
@@ -862,7 +872,8 @@ test('screen: an answer across materials — the out-of-scope read is refused; B
     await expect(wasB).toHaveAttribute('data-cite', 'lost');
     await expect(wasB.getByTestId('material-badge')).toHaveText('B');
     await hoverTip(page, wasB);
-    await expect(page.getByRole('tooltip')).toHaveText('확인되지 않은 인용 · B 자료는 이 세션에서 뺐습니다');
+    // A cite that was verified is not unverified: the reason stands alone, with no prefix (the unverified chip below keeps its prefix).
+    await expect(page.getByRole('tooltip')).toHaveText('B 자료는 이 세션에서 뺐습니다');
     await shot(page, 'multi-lost-chip', { keepPointer: true });
     await page.mouse.move(2, 2);
     await tutorFakeScript(app, 'unverified');
@@ -900,6 +911,91 @@ test('screen: an answer across materials — the out-of-scope read is refused; B
     await ask.scrollIntoViewIfNeeded();
     await shot(page, 'multi-reground');
     expect(await page.evaluate(() => window.learn.tutor.view({ view: null }))).toMatchObject({ ok: true });
+  } finally {
+    await app.close();
+  }
+});
+
+test('screen: the 세션 lists are by active material — a session is under each material it holds (reader panes, a recording\'s too, the library\'s groups), a row of several materials says 자료 N개, and a material taken out or in the trash has none of it', async ({}, testInfo) => {
+  const { app, page, ids } = await atMaterials(testInfo);
+  try {
+    // A is the home PDF; B is a PDF and C a recording. The fake agent's session S holds all three; T is another agent's (seeded), also A, B, C.
+    for (const [q, id] of [['@신호 전달 리뷰', ids.review], ['@세포막 강의', ids.lecture]] as const) {
+      await typeInComposer(page, q);
+      await cursorTo(page, id);
+      await page.keyboard.press('Enter');
+      await clearComposer(page);
+    }
+    const s = await askInComposer(page, '세 자료를 함께 읽어 주세요.');
+    const { conversationIds: [t] } = await seedSessions(app, { itemId: ids.home, sessions: 1, messagesPerSession: 2, citationsPerAnswer: 0, agent: 'claude', materials: [ids.review, ids.lecture], questions: ['다른 에이전트의 질문'] });
+    const rows = (group: string) => page.getByTestId(group).getByTestId('session-row');
+    const rowIn = (group: string, id: string) => page.getByTestId(group).locator(`[data-testid="session-row"][data-conversation-id="${id}"]`);
+
+    // A's pane: both sessions. The fake agent's keeps its flask however many materials it holds; another agent's several-material session is messages-square.
+    await runMenuCommand(app, 'reader.showSessions');
+    await expect(rows('reader-sessions')).toHaveCount(2);
+    await expect(rowIn('reader-sessions', s)).toHaveAttribute('data-icon', 'flask-conical');
+    await expect(rowIn('reader-sessions', t!)).toHaveAttribute('data-icon', 'messages-square');
+    await expect(rowIn('reader-sessions', t!).locator('.lucide-messages-square')).toHaveCount(1);
+    await expect(rowIn('reader-sessions', t!)).toHaveAccessibleDescription(/^오늘\s오[전후]\s\d{1,2}:\d{2}\s·\s자료\s3개$/);
+    await expect(rowIn('reader-sessions', s)).toHaveAccessibleDescription(/^오늘\s오[전후]\s\d{1,2}:\d{2}\s·\s가짜\s에이전트\s·\s자료\s3개$/);
+    await hoverTip(page, rowIn('reader-sessions', t!));
+    await expect.poll(async () => nb(await page.getByTestId('session-tip').innerText())).toMatch(/^다른 에이전트의 질문 · 오늘 오[전후] \d{1,2}:\d{2} · 자료 3개$/);
+    await shot(page, 'sessions-reader-multi-tip', { keepPointer: true });
+    await page.mouse.move(2, 2);
+    await shot(page, 'sessions-reader-multi');
+    await expectNoSeriousA11y(page, 'the reader\'s session pane with sessions of three materials');
+
+    // B's tab and C's tab (a recording's reader: the same pane) list the same two sessions under their own material.
+    await chipOf(page, 'B').getByTestId('material-chip-body').click();
+    await expect(readerTab(page, ids.review)).toHaveAttribute('aria-selected', 'true');
+    await runMenuCommand(app, 'reader.showSessions');
+    await expect(rows('reader-sessions')).toHaveCount(2);
+    await readerTab(page, ids.home).click();
+    await chipOf(page, 'C').getByTestId('material-chip-body').click();
+    await expect(readerTab(page, ids.lecture)).toHaveAttribute('aria-selected', 'true');
+    await runMenuCommand(app, 'reader.showSessions');
+    await expect(rows('reader-sessions')).toHaveCount(2);
+    await expect(rowIn('reader-sessions', t!)).toHaveAttribute('data-icon', 'messages-square');
+    await shot(page, 'sessions-time-reader');
+    await expectNoSeriousA11y(page, 'a recording\'s session pane');
+
+    // The library: one group per material, the session under each; a row opens the tab of ITS group's material on that session.
+    await libraryTab(page).click();
+    const section = page.getByTestId('library-sessions');
+    const group = (title: string) => section.locator('[data-testid="session-group"]', { has: page.getByTestId('session-item-line').filter({ hasText: title }) });
+    for (const title of [TITLES.home, TITLES.review, TITLES.lecture]) await expect(group(title).getByTestId('session-row')).toHaveCount(2);
+    await expect(section.getByTestId('session-group')).toHaveCount(3);
+    await shot(page, 'sessions-library-groups');
+    await expectNoSeriousA11y(page, 'the library\'s session section grouped by material');
+    await readerTab(page, ids.review).click();
+    await libraryTab(page).click();
+    await group(TITLES.review).locator(`[data-testid="session-row"][data-conversation-id="${t!}"]`).click();
+    await expect(readerTab(page, ids.review)).toHaveAttribute('aria-selected', 'true');
+    await expect.poll(() => shownConversation(page), { message: 'the tab of the pressed group\'s material shows the session' }).toBe(t);
+
+    // S's B leaves it: B's list has T alone, A's and C's still S too (the positive controls are the counts above).
+    await readerTab(page, ids.home).click();
+    await expect.poll(() => shownConversation(page)).not.toBeNull();
+    await page.evaluate((id) => window.learn.tutor.view({ view: null }).then(() => window.learn.sessions.removeMaterial({ conversationId: id, key: 'B' })), s);
+    await expect.poll(async () => (await sessionMaterials(app, s)).map((m) => [m.key, m.state])).toEqual([['A', 'active'], ['B', 'removed'], ['C', 'active']]);
+    await libraryTab(page).click();
+    await expect(group(TITLES.review).getByTestId('session-row')).toHaveCount(1);
+    await expect(group(TITLES.review).locator(`[data-testid="session-row"][data-conversation-id="${s}"]`)).toHaveCount(0);
+    await expect(group(TITLES.lecture).locator(`[data-testid="session-row"][data-conversation-id="${s}"]`)).toHaveCount(1);
+    expect(await page.evaluate((id) => window.learn.sessions.list({ itemId: id }), ids.review)).toMatchObject({ ok: true, data: [expect.objectContaining({ id: t })] });
+
+    // C goes to the trash: its group is gone from the library. The count is of the materials a session still has — one in the trash is not out of
+    // it (it comes back with a restore, as its chip says): T keeps three, S has A and C after B left (two), and S would have none of it with one.
+    await trashItems(page, [ids.lecture]);
+    await expect(section.getByTestId('session-group')).toHaveCount(2);
+    await expect(group(TITLES.lecture)).toHaveCount(0);
+    const inHome = (id: string) => group(TITLES.home).locator(`[data-testid="session-row"][data-conversation-id="${id}"]`);
+    await expect(inHome(t!)).toHaveAttribute('data-icon', 'messages-square');
+    await expect(inHome(s)).toHaveAccessibleDescription(/가짜\s에이전트\s·\s자료\s2개$/);
+    await hoverTip(page, inHome(t!));
+    await expect.poll(async () => nb(await page.getByTestId('session-tip').innerText())).toMatch(/ · 자료 3개$/);
+    await shot(page, 'sessions-library-after-trash', { keepPointer: true });
   } finally {
     await app.close();
   }

@@ -71,7 +71,7 @@ function AddMaterialButton({ reason }: { reason: string | null }) {
   const disabled = useDisabledReason(off, off ? reason : undefined);
   return (
     <>
-      <Tooltip label={materialWords.button} reason={off ? reason : undefined} placement="top">
+      <Tooltip label={materialWords.buttonName} keys="@" reason={off ? reason : undefined} placement="top">
         <AriaButton
           {...withoutPresses({ onPress: () => run('tutor.addMaterial') }, disabled.soft)}
           {...disabled.controlProps}
@@ -270,6 +270,12 @@ export function Composer({ visible }: { visible: boolean }) {
         <div className="tutor-frame-fail" role="status" data-testid="frame-failed">
           <Icon icon={CircleAlert} size="sm" />
           <span>{failedLine}</span>
+        </div>
+      )}
+      {rowActions.failure !== null && (
+        <div className="tutor-frame-fail" role="status" data-testid="material-remove-failed">
+          <Icon icon={CircleAlert} size="sm" />
+          <span>{rowActions.failure}</span>
         </div>
       )}
       {refusedLine !== null && (

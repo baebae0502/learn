@@ -61,7 +61,8 @@ function Option({ row, id, active, onTake, onHover }: { row: PickerRow; id: stri
       </div>
       {reason !== null && (
         <>
-          <Tooltip label={reason} forceOpen={tip} anchorRef={el} placement="top">
+          {/* Over the row's right end: the row above keeps its title readable. A cursor that stands on the row shows it, as the keyboard has no pointer. */}
+          <Tooltip label={reason} forceOpen={tip || active} anchorRef={el} placement="top end">
             <span hidden />
           </Tooltip>
           <span id={describedBy} hidden>

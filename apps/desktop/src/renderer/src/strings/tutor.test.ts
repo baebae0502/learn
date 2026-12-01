@@ -51,5 +51,10 @@ describe('the tutor copy (approved mockup, 2026-11-12)', () => {
     expect(tutor.material.off.missing).toContain('원본\u00a0파일');
     expect(tutor.material.tip('B', '세포막 강의', '동영상', false)).toBe('B · 세포막 강의 · 동영상');
     expect(tutor.material.tip('A', '분자생물학', 'PDF', true)).toBe('A · 분자생물학 · PDF · 세션을 연 자료');
+    // A deleted material keeps no kind: no dangling separator, and the state is said; one in the trash says so after its kind.
+    expect(tutor.material.tip('B', '지운 자료', '', false, 'purged')).toBe('B · 지운 자료 · 삭제된 자료');
+    expect(tutor.material.tip('C', '버린 자료', 'PDF', false, 'trashed')).toBe('C · 버린 자료 · PDF · 휴지통에 있음');
+    expect(tutor.material.buttonName + ' @').toBe(tutor.material.button);
+    expect(tutor.material.refused).toBe('이\u00a0자료를 더하지 못했습니다');
   });
 });

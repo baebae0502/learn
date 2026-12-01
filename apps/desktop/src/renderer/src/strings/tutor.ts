@@ -199,7 +199,9 @@ export const tutor = {
    * and the materials row with its tooltips. A determiner and its noun, "자료 더하기" and a kind with its count keep to one line (U+00A0).
    */
   material: {
+    /** The button's name is both; its tooltip draws the @ as the key it is, after the words. */
     button: '자료\u00a0더하기 @',
+    buttonName: '자료\u00a0더하기',
     list: '자료\u00a0더하기',
     off: {
       inSession: '이미 이\u00a0세션에 있습니다',
@@ -211,10 +213,15 @@ export const tutor = {
     none: '맞는 자료가 없습니다',
     /** The one line under the picker when main refused the add (AGENT_BUSY, VALIDATION_FAILED). */
     busy: '답을 받는 중에는 자료를 더할 수 없습니다',
-    refused: '이\u00a0자료는 더할 수 없습니다',
+    refused: '이\u00a0자료를 더하지 못했습니다',
+    /** A removal main refused (the × is off while the window knows an answer comes): an answer it had not heard, or anything else. */
+    removeBusy: '답을 받는 중에는 자료를 뺄 수 없습니다',
+    removeFailed: '이\u00a0자료를 빼지 못했습니다',
     row: '이\u00a0세션의 자료',
     kind: { pdf: 'PDF', video: '동영상', audio: '오디오' },
-    tip: (key: string, title: string, kind: string, home: boolean) => `${key} · ${title} · ${kind}${home ? ' · 세션을 연 자료' : ''}`,
+    /** "A · <제목> · PDF · 세션을 연 자료"; a deleted material has no kind left, and one in the trash or deleted says so. */
+    tip: (key: string, title: string, kind: string, home: boolean, gone?: 'trashed' | 'purged') =>
+      [key, title, kind === '' ? null : kind, home ? '세션을 연 자료' : null, gone === 'trashed' ? '휴지통에 있음' : gone === 'purged' ? '삭제된 자료' : null].filter((x) => x !== null).join(' · '),
     remove: '이\u00a0세션에서 빼기',
     removeTab: '이\u00a0탭의 자료는 뺄 수 없습니다',
     removeReceiving: '답을 받는 중입니다',

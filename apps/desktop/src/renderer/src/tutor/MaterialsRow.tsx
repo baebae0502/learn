@@ -1,4 +1,4 @@
-import { X } from 'lucide-react';
+import { File as FileGlyph, X } from 'lucide-react';
 import { Button as AriaButton } from 'react-aria-components';
 import { itemIcon } from '../library/itemIcon';
 import { t } from '../strings';
@@ -38,10 +38,11 @@ function MaterialChipView({ chip, ownItemId, receiving, onOpen, onRemove }: { ch
       data-state={chip.state}
       data-item-id={chip.itemId ?? undefined}
     >
-      <Tooltip label={words.tip(chip.key, chip.title, kind, chip.home)} placement="top">
+      <Tooltip label={words.tip(chip.key, chip.title, kind, chip.home, chip.state === 'trashed' || chip.state === 'purged' ? chip.state : undefined)} placement="top">
         <AriaButton className="mat-body" aria-disabled={gone ? true : undefined} onPress={() => !gone && onOpen(chip)} data-testid="material-chip-body">
           <MaterialBadge k={chip.key} />
-          <Icon icon={itemIcon(chip.type ?? 'pdf')} size="sm" />
+          {/* A deleted material keeps no kind: a neutral file, not a document it may not have been. */}
+          <Icon icon={chip.type === null ? FileGlyph : itemIcon(chip.type)} size="sm" />
           <span className="t">{chip.title}</span>
           {tail !== null && <span className="tail">· {tail}</span>}
         </AriaButton>

@@ -37,9 +37,9 @@ export function useMaterialPicker({ input, draft, readOnly, session, items }: { 
   const at = atQuery(draft, caret);
   const open = at !== null && !dismissed && focused && !readOnly && session !== null;
   const list = open && session !== null ? pickerList(items, at.query, session) : { rows: [], note: null };
-  const canTake = list.rows.map((r) => r.state === 'ok');
-  const cursor = list.rows.findIndex((r) => r.item.id === activeId && r.state === 'ok');
-  const current = cursor >= 0 ? cursor : canTake.indexOf(true);
+  // The cursor may stand on any row, the ones that cannot be taken too (their reason is shown there); it starts on the first that can be taken.
+  const cursor = list.rows.findIndex((r) => r.item.id === activeId);
+  const current = cursor >= 0 ? cursor : list.rows.findIndex((r) => r.state === 'ok');
   const optionId = (itemId: string) => `${listId}-${itemId}`;
   const activeOption = open && current >= 0 ? optionId(list.rows[current]!.item.id) : undefined;
 
@@ -84,26 +84,34 @@ export function useMaterialPicker({ input, draft, readOnly, session, items }: { 
     setFailure(null);
   };
 
-  const finish = (from: number, to: number) => {
-    caretAfter.current = from;
-    setDraft(key, draft.slice(0, from) + draft.slice(to));
+  /**
+   * The `@query` goes out of the text as it is now: an add that came back after the person typed on takes the span out where it still stands
+   * (or leaves the text alone when it is gone), never a copy of the text from when the pick began.
+   */
+  const finish = (span: string, from: number) => {
+    const cur = scope.tutor.getState().drafts[key] ?? '';
+    const where = cur.startsWith(span, from) ? from : cur.indexOf(span);
+    if (where < 0) return;
+    caretAfter.current = where;
+    setDraft(key, cur.slice(0, where) + cur.slice(where + span.length));
     setFailure(null);
   };
   const pick = (row: PickerRow | undefined) => {
     if (row === undefined || row.state !== 'ok' || at === null || adding.current) return;
     const from = at.at;
-    const to = Math.max(caret, from + 1);
+    const span = draft.slice(from, Math.max(caret, from + 1));
     if (conversationId === null) {
+      // Synchronous; a second pick of the same row before the next render is the store's to refuse (an item is in the list once).
       const tab = scope.tutor.getState();
       tab.setPendingMaterials([...tab.pendingMaterials, row.item.id]);
-      finish(from, to);
+      finish(span, from);
       return;
     }
     adding.current = true;
     void api()
       .sessions.addMaterial({ conversationId, itemId: row.item.id })
       .then((r) => {
-        if (r.ok) finish(from, to);
+        if (r.ok) finish(span, from);
         else setFailure(r.code === 'AGENT_BUSY' ? words.busy : words.refused);
       })
       .catch(() => setFailure(words.refused))
@@ -115,7 +123,7 @@ export function useMaterialPicker({ input, draft, readOnly, session, items }: { 
   /** True when the picker took the key. */
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>): boolean => {
     if (!open) return false;
-    const k = pickerKey({ key: e.key, shiftKey: e.shiftKey, isComposing: e.nativeEvent.isComposing, keyCode: e.keyCode }, { canPick: current >= 0 });
+    const k = pickerKey({ key: e.key, shiftKey: e.shiftKey, isComposing: e.nativeEvent.isComposing, keyCode: e.keyCode }, { canPick: current >= 0 && list.rows[current]!.state === 'ok', onRow: current >= 0 });
     if (k === null) return false;
     e.preventDefault();
     if (k === 'close') {
@@ -123,7 +131,7 @@ export function useMaterialPicker({ input, draft, readOnly, session, items }: { 
       setDismissed(true);
     } else if (k === 'pick') pick(list.rows[current]);
     else if (k === 'next' || k === 'prev') {
-      const n = nextActive(canTake, current, k === 'next' ? 1 : -1);
+      const n = nextActive(list.rows.length, current, k === 'next' ? 1 : -1);
       if (n >= 0) setActiveId(list.rows[n]!.item.id);
     }
     return true;
@@ -161,6 +169,15 @@ export function useMaterialRowActions() {
   const scope = useReaderScope();
   const conversationId = useTutorTab((s) => s.conversationId);
   const { env } = useCommands();
+  const [failure, setFailure] = useState<string | null>(null);
+  // A refused removal says so for 3 s, a newer one starting the time again.
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const say = (line: string) => {
+    if (timer.current !== null) clearTimeout(timer.current);
+    setFailure(line);
+    timer.current = setTimeout(() => setFailure(null), 3000);
+  };
+  useEffect(() => () => void (timer.current !== null && clearTimeout(timer.current)), []);
   const open = (chip: MaterialChip) => {
     if (chip.itemId === null) return;
     env.openAt(chip.itemId, null, conversationId === null ? undefined : { conversationId });
@@ -172,8 +189,13 @@ export function useMaterialRowActions() {
       return;
     }
     if (conversationId === null) return;
-    // A refusal (an answer coming) leaves the chip as it is: the × is off then, and main's check is the last word.
-    void api().sessions.removeMaterial({ conversationId, key: chip.key }).catch(() => {});
+    // The × is off while the window knows an answer comes; main's check is the last word, and what it refuses is said.
+    void api()
+      .sessions.removeMaterial({ conversationId, key: chip.key })
+      .then((r) => {
+        if (!r.ok) say(r.code === 'AGENT_BUSY' ? words.removeBusy : words.removeFailed);
+      })
+      .catch(() => say(words.removeFailed));
   };
-  return { open, remove };
+  return { open, remove, failure };
 }

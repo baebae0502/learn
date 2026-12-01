@@ -21,27 +21,27 @@ describe('pickerKey: what a key does while the @ picker is open (spec 5.1)', () 
     expect(pickerKey(key('Enter'), { canPick: false })).toBe('swallow');
     expect(pickerKey(key('Tab'), { canPick: false })).toBeNull();
   });
+  it('on a row that cannot be taken ↩ and Tab are the picker\'s and do nothing (the cursor stands there to say why); ⇧Tab still leaves', () => {
+    expect(pickerKey(key('Enter'), { canPick: false, onRow: true })).toBe('swallow');
+    expect(pickerKey(key('Tab'), { canPick: false, onRow: true })).toBe('swallow');
+    expect(pickerKey(key('Tab', { shiftKey: true }), { canPick: false, onRow: true })).toBeNull();
+  });
   it('⇧Tab leaves backwards and ⇧↩ breaks the line: neither is the picker\'s', () => {
     expect(pickerKey(key('Tab', { shiftKey: true }), { canPick: true })).toBeNull();
     expect(pickerKey(key('Enter', { shiftKey: true }), { canPick: true })).toBeNull();
   });
 });
 
-describe('nextActive: ↑↓ skip the rows that cannot be taken, and stop at the ends', () => {
-  const ok = [false, true, false, true, true];
-  it('moves to the next and the previous row that can be taken', () => {
-    expect(nextActive(ok, 1, 1)).toBe(3);
-    expect(nextActive(ok, 3, -1)).toBe(1);
-    expect(nextActive(ok, 3, 1)).toBe(4);
+describe('nextActive: ↑↓ stand on every row, the ones that cannot be taken too, and stop at the ends', () => {
+  it('moves one row and stays at the first and the last', () => {
+    expect(nextActive(5, 1, 1)).toBe(2);
+    expect(nextActive(5, 2, -1)).toBe(1);
+    expect(nextActive(5, 4, 1)).toBe(4);
+    expect(nextActive(5, 0, -1)).toBe(0);
   });
-  it('stays at the last and the first taken row; takes the first from nothing', () => {
-    expect(nextActive(ok, 4, 1)).toBe(4);
-    expect(nextActive(ok, 1, -1)).toBe(1);
-    expect(nextActive(ok, -1, 1)).toBe(1);
-    expect(nextActive(ok, -1, -1)).toBe(4);
-  });
-  it('is nothing when no row can be taken', () => {
-    expect(nextActive([false, false], -1, 1)).toBe(-1);
-    expect(nextActive([], -1, 1)).toBe(-1);
+  it('takes the first from nowhere with ↓ and the last with ↑; is nothing with no rows', () => {
+    expect(nextActive(5, -1, 1)).toBe(0);
+    expect(nextActive(5, -1, -1)).toBe(4);
+    expect(nextActive(0, -1, 1)).toBe(-1);
   });
 });

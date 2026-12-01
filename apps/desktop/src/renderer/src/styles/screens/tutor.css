@@ -1390,7 +1390,8 @@
   .mat-chip:hover {
     background: var(--fill-hover);
   }
-  .mat-chip.is-gone {
+  /* A chip with no × (the home, one in the trash, a deleted one) is as roomy on the right as on the left. */
+  .mat-chip:not(:has(> .x)) {
     padding-right: var(--space-8);
   }
   .mat-chip.is-gone:hover {

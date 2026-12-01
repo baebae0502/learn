@@ -201,7 +201,7 @@ test('screen: a row the session cannot take is aria-disabled and its tooltip is 
       if (i === 2) await shot(page, 'picker-tip-missing');
     }
     await page.mouse.move(2, 2);
-    // The cursor never rests on one of them: ↓ from the first row that can be taken goes past the dead ones, and a press on one takes nothing.
+    // The cursor starts on the first row that can be taken; a press on a row that cannot takes nothing.
     await expect(composer(page)).toHaveAttribute('aria-activedescendant', (await optionOf(page, ids.audio).getAttribute('id'))!);
     for (const [id] of reasons) {
       // force: Playwright waits for an aria-disabled element to be enabled, and this press is the point.
@@ -367,6 +367,8 @@ test('screen: a material in the trash is not in the picker (positive control fir
     await expect(chipOf(page, 'B').getByTestId('material-chip-body')).toHaveAccessibleName(/^B\s+세포 신호 전달 리뷰\s+· 휴지통에 있음$/);
     await chipOf(page, 'B').getByTestId('material-chip-body').click({ force: true });
     await expect(readerTab(page, ids.review), 'a press on it opens nothing').toHaveCount(0);
+    await hoverTip(page, chipOf(page, 'B').getByTestId('material-chip-body'));
+    await expect(page.getByRole('tooltip')).toHaveText('B · 세포 신호 전달 리뷰 · PDF · 휴지통에 있음');
     await expectNoSeriousA11y(page, 'the materials row with a material in the trash');
     await shot(page, 'materials-trashed');
     expect(await page.evaluate((id) => window.learn.library.restore({ itemIds: [id] }), ids.review)).toMatchObject({ ok: true });
@@ -380,6 +382,10 @@ test('screen: a material in the trash is not in the picker (positive control fir
     await expect(chipOf(page, 'B')).toContainText(TITLES.review);
     await expect(chipOf(page, 'B').getByTestId('material-remove')).toHaveCount(0);
     expect((await sessionMaterials(app, conversationId)).map((m) => [m.key, m.itemId, m.state])).toEqual([['A', ids.home, 'active'], ['B', null, 'purged']]);
+    // A deleted material keeps no kind: its tooltip has no dangling separator, and its glyph is the neutral file.
+    await hoverTip(page, chipOf(page, 'B').getByTestId('material-chip-body'));
+    await expect(page.getByRole('tooltip')).toHaveText('B · 세포 신호 전달 리뷰 · 삭제된 자료');
+    await expect(chipOf(page, 'B').locator('svg.lucide-file')).toHaveCount(1);
     await expectNoSeriousA11y(page, 'the materials row with a deleted material');
     await shot(page, 'materials-deleted');
     expect(await page.evaluate(() => window.learn.tutor.view({ view: null }))).toMatchObject({ ok: true });
@@ -418,7 +424,7 @@ test('screen: an add main refuses leaves its line under the picker, the @query i
     await cursorTo(page, ids.model);
     await expect(page.getByTestId('material-failure')).toHaveCount(0);
     await page.keyboard.press('Enter');
-    await expect(page.getByTestId('material-failure')).toHaveText('이 자료는 더할 수 없습니다');
+    await expect(page.getByTestId('material-failure')).toHaveText('이 자료를 더하지 못했습니다');
     await expect(picker(page)).toBeVisible();
     await expect(composer(page)).toHaveValue('@신호 증폭');
     expect(await chipStates(page), 'the window has not heard of C yet').toEqual([['A', 'active'], ['B', 'active']]);
@@ -438,6 +444,11 @@ test('screen: an add main refuses leaves its line under the picker, the @query i
     await cursorTo(page, ids.review);
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('material-failure')).toHaveText('답을 받는 중에는 자료를 더할 수 없습니다');
+    // The × the window still shows on is refused by main for the same reason, and says so (it is not swallowed); the chip stays.
+    await chipOf(page, 'B').getByTestId('material-remove').click();
+    await expect(page.getByTestId('material-remove-failed')).toHaveText('답을 받는 중에는 자료를 뺄 수 없습니다');
+    expect((await sessionMaterials(app, conversationId)).map((m) => [m.key, m.state])).toEqual([['A', 'active'], ['B', 'active'], ['C', 'active']]);
+    await shot(page, 'materials-remove-failed');
     expect(await page.evaluate((id) => window.learn.tutor.stop({ messageId: id }), slow.tutorMessageId)).toMatchObject({ ok: true });
     await turnEnded(page, conversationId, slow.tutorMessageId);
     await hold.release();
@@ -459,6 +470,8 @@ test('screen: while an answer comes the × of every material is off with its rea
     await typeInComposer(page, '천천히 답해 주세요.');
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('tutor-answering')).toBeVisible();
+    // The line under the question counts the materials the agent was let read from the moment it stands, not after the answer.
+    await expect(page.getByTestId('tutor-question').last().getByTestId('sent-scope')).toHaveText(nb('자료 2'));
     await expectDisabledReason(x, '답을 받는 중입니다');
     await expectDisabledReason(page.getByTestId('add-material'), '답을 받는 중입니다');
     await x.click({ force: true });
@@ -483,7 +496,9 @@ test('screen: the button puts an @ at the caret (a space first after a letter) a
     const add = page.getByTestId('add-material');
     await expect(add).toHaveAccessibleName('자료 더하기 @');
     await hoverTip(page, add);
-    await expect(page.getByRole('tooltip')).toHaveText('자료 더하기 @');
+    // The @ is the key's hint, after the words, as the region button's ⌥⌘A is.
+    await expect(page.getByRole('tooltip')).toHaveText(/^자료\s더하기@$/);
+    await expect(page.locator('.tooltip .tooltip-shortcut')).toHaveText('@');
     await shot(page, 'add-button-tooltip');
     await page.mouse.move(2, 2);
     await add.click();
@@ -573,6 +588,29 @@ test('screen: a failure before the first answer gives the pending materials back
     await expect(page.locator('[data-testid="tutor-conversation"]:visible')).toHaveAttribute('data-drawn', '');
     const conversationId = (await shownConversation(page))!;
     expect((await sessionMaterials(app, conversationId)).map((m) => [m.key, m.itemId, m.state])).toEqual([['A', ids.home, 'active'], ['B', ids.audio, 'active']]);
+    expect(await page.evaluate(() => window.learn.tutor.view({ view: null }))).toMatchObject({ ok: true });
+  } finally {
+    await app.close();
+  }
+});
+
+test('screen: the first question of a new session with a pending material says 자료 2 under it while the answer streams, and after', async ({}, testInfo) => {
+  const { app, page, ids } = await atMaterials(testInfo);
+  try {
+    await typeInComposer(page, '@세포막 강의 녹음');
+    await cursorTo(page, ids.audio);
+    await page.keyboard.press('Enter');
+    expect(await chipStates(page)).toEqual([['A', 'active'], ['B', 'pending']]);
+    await nextFakeScript(page, app, 'hang');
+    await composer(page).focus();
+    await page.keyboard.insertText('천천히 답해 주세요.');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('tutor-answering')).toBeVisible();
+    const sent = page.getByTestId('tutor-question').last().getByTestId('sent-scope');
+    await expect(sent, 'while the answer comes').toHaveText(nb('자료 2'));
+    await page.getByTestId('tutor-stop').click();
+    await expect(page.getByTestId('tutor-answering')).toHaveCount(0);
+    await expect(sent, 'and once it ended').toHaveText(nb('자료 2'));
     expect(await page.evaluate(() => window.learn.tutor.view({ view: null }))).toMatchObject({ ok: true });
   } finally {
     await app.close();

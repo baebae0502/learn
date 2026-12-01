@@ -5,7 +5,7 @@
 import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { expectNoSeriousA11y } from './a11y';
-import { FIXTURES, expectDisabledReason, expectTooltipText, hoverLikeUser, importPaths, launch, mainWindow, menuItemEnabled, messageImage, openItem, runMenuAccelerator, runMenuCommand, tutorFakeLog, tutorFakeScript } from './helpers';
+import { FIXTURES, expectDisabledReason, expectTooltipText, hoverLikeUser, importPaths, settled, launch, mainWindow, menuItemEnabled, messageImage, openItem, runMenuAccelerator, runMenuCommand, tutorFakeLog, tutorFakeScript } from './helpers';
 import { consentAndChoose, promptText } from './tutor-helpers';
 
 const FIGURE = path.join(FIXTURES, 'figure.pdf');
@@ -740,12 +740,14 @@ test('a drag that starts below the guide bar and runs up past it draws its recta
     const stageTop = (await page.getByTestId('pdf-scroll').boundingBox())!.y;
     const start = await at(page, 1, 150, 600);
     expect(start.y, 'the drag starts below the bar').toBeGreaterThan(barBox.y + barBox.height);
+    const stack = () => page.evaluate(() => ({ tool: Number(getComputedStyle(document.querySelector('[data-testid="region-tool"]')!).zIndex), bar: Number(getComputedStyle(document.querySelector('[data-testid="region-bar"]')!).zIndex) }));
+    // Before any drag the layer is not over the bar (z-index auto) — the positive control for the raise while a drag runs.
+    const idle = await stack();
+    expect(Number.isNaN(idle.tool) || idle.tool < idle.bar, 'with no drag the layer is not over the bar').toBe(true);
     await page.mouse.move(start.x, start.y);
     await page.mouse.down();
-    // Short of the bar the rectangle is under it (the positive control), over it once the pointer is on it.
     await page.mouse.move(start.x + 90, barBox.y + barBox.height + 40, { steps: 4 });
     await expect(page.getByTestId('region-rect')).toBeVisible();
-    const stack = () => page.evaluate(() => ({ tool: Number(getComputedStyle(document.querySelector('[data-testid="region-tool"]')!).zIndex), bar: Number(getComputedStyle(document.querySelector('[data-testid="region-bar"]')!).zIndex) }));
     const during = await stack();
     expect(during.tool, 'the rectangle of a drag stands over the bar').toBeGreaterThan(during.bar);
     await page.mouse.move(start.x + 90, stageTop + 2, { steps: 6 });
@@ -814,7 +816,8 @@ test('a refit in the middle of a drag cancels the drag and keeps the mode: the r
     await expect(button(page)).toHaveAttribute('aria-pressed', 'true');
     // The release of the cancelled drag takes nothing.
     await page.mouse.up();
-    await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 300)))));
+    // A capture would be asked of main after the release: the absence is read once a later round trip to main has come back (no timer).
+    await settled(page);
     await expect(chips(page)).toHaveCount(0);
     await expect(bar(page)).toBeVisible();
     // The mode took a new drag, as before.

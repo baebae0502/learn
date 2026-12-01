@@ -1892,12 +1892,24 @@ test('the @ picker\'s keys and the composer\'s whole Tab order: materials row �
     const first = await stands();
     expect(first, 'the cursor stands on a row').not.toBeNull();
     await expect(page.locator(`[data-testid="material-option"][aria-selected="true"]`)).toHaveCount(1);
+    // ↑ goes on to the row above, which cannot be taken (no original): the cursor stands there, its reason is shown, and ↩ and Tab take nothing.
     await page.keyboard.press('ArrowUp');
-    expect(await stands(), 'the first row is the end: ↑ stays').toBe(first);
+    expect(await stands(), 'the cursor stands on a row that cannot be taken').toBe(await idOf(ids.gone));
+    await expect(page.getByRole('tooltip')).toHaveText('원본 파일이 없습니다');
+    await expect(composer(page)).toHaveAccessibleDescription(/원본\s파일이 없습니다/);
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Tab');
+    await expect(picker(page)).toBeVisible();
+    await expect(composer(page)).toBeFocused();
+    await expect(composer(page)).toHaveValue('@세포');
+    await expect(page.getByTestId('material-chip')).toHaveCount(0);
+    await page.keyboard.press('ArrowUp');
+    expect(await stands(), 'the first row is the end: ↑ stays').toBe(await idOf(ids.gone));
+    await page.keyboard.press('ArrowDown');
+    expect(await stands()).toBe(first);
     await page.keyboard.press('ArrowDown');
     const second = await stands();
     expect(second).not.toBe(first);
-    for (const dead of [ids.gone]) expect(second, 'never on a row that cannot be taken').not.toBe(await idOf(dead));
     for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowDown');
     const last = await stands();
     await page.keyboard.press('ArrowDown');

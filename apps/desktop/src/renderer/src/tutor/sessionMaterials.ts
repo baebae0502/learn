@@ -80,3 +80,15 @@ export function materialChips(thread: Pick<SessionThread, 'materials'> | null, t
 }
 
 export type { MaterialRowState };
+
+/**
+ * The length each recording's clocks are written by: the thread's (main's, for every material of a session with several) and this tab's own
+ * from its reader, which is the more recent for it. A material with none known is left out — its clock is written without an hour form
+ * only where nothing is known, never by another material's length. A tab whose key is not known yet is the first material's.
+ */
+export function clockLengths(materials: readonly Pick<SessionMaterial, 'key' | 'durationMs'>[], own: { key: MaterialKey | null; durationMs: number }): Map<MaterialKey, number> {
+  const lengths = new Map<MaterialKey, number>();
+  for (const m of materials) if (m.durationMs !== undefined && m.durationMs !== null && m.durationMs > 0) lengths.set(m.key, m.durationMs);
+  if (own.durationMs > 0) lengths.set(own.key ?? 'A', own.durationMs);
+  return lengths;
+}

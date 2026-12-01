@@ -109,6 +109,11 @@ export type SessionMaterialState = 'active' | 'removed' | 'trashed' | 'purged';
 export interface SessionMaterial {
   key: MaterialKey; itemId: string | null; title: string; type: 'pdf' | 'video' | 'audio' | null; revisionId: string | null;
   state: SessionMaterialState; home: boolean; addedAt: string;
+  /**
+   * A recording's length as main knows it (null when it has none or cannot be read), told by the thread of a session with several materials so
+   * a clock of another material is written by that material's length; absent from the rows a single-material thread or the repository gives.
+   */
+  durationMs?: number | null;
 }
 export interface SessionThread { session: SessionSummary; item: { id: string; title: string }; materials: SessionMaterial[]; messages: MessageView[] }
 export interface SessionHit { session: SessionSummary; home: { id: string; title: string; type: ItemType }; others: number }

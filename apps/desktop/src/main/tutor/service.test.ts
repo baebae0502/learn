@@ -1696,6 +1696,17 @@ describe('the tutor service with several materials', () => {
       expect(r.repo.materials(first.conversationId).find((x) => x.key === 'B')!.state).toBe('removed');
     });
 
+    it('the thread tells a recording\'s length once the session holds several materials, so a clock of another material is written by that material\'s own length', async () => {
+      const r = rig();
+      const first = askIds(await r.ask());
+      await r.ended();
+      // A session of one material has no other length to tell: the tab's own reader knows its material's.
+      expect(r.service.thread(first.conversationId).materials.map((m) => m.durationMs)).toEqual([undefined]);
+      const video = seedTimed('video', 4_000_000);
+      r.service.addMaterial({ conversationId: first.conversationId, itemId: video.itemId });
+      expect(r.service.thread(first.conversationId).materials.map((m) => [m.key, m.durationMs ?? null])).toEqual([['A', null], ['B', 4_000_000]]);
+    });
+
     it('while the session\'s answer streams, adding and taking out are AGENT_BUSY; a trash meanwhile takes the material out of the live scope and closes the process once the answer ends', async () => {
       const r = rig();
       const first = askIds(await r.ask());

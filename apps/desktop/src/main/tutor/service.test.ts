@@ -539,7 +539,7 @@ describe('the tutor service', () => {
         [a.userMessageId, 'complete', '어텐션이 뭐야?', null], [a.tutorMessageId, 'stopped', '', 'cancelled'],
       ]);
       expect(setSent).not.toHaveBeenCalled();
-      expect(thread[2]!.sent).toEqual({ selection: 0, replayedTurns: 0, preamble: false });
+      expect(thread[2]!.sent).toEqual({ selection: 0, replayedTurns: 0, preamble: false, materials: 1 });
       expect(r.repo.conversation(prior.conversationId)!.agentSessionId).toBeNull();
       expect(s.firstPrompt).toBe(true);
       expect(s.scope!.activeTurn).toBeNull();
@@ -1505,6 +1505,8 @@ describe('the tutor service with several materials', () => {
     });
   });
 
+  /** What a user row says was sent, as the window reads the thread. */
+  const sentOf = (r: ReturnType<typeof rig>, conversationId: string, messageId: string) => r.repo.thread(conversationId).messages.find((m) => m.id === messageId)!.sent;
   describe('pending materials of a new session', () => {
     it('are the session\'s B and C from the first question: their ids and titles stored, the scope holds three keys, the head names three materials', async () => {
       const r = rig();
@@ -1520,6 +1522,42 @@ describe('the tutor service with several materials', () => {
       expect(textOf(r.be.prompts[0]![0]!)).toBe(INSTRUCTIONS(s.scope!.nonce, { count: 3 }));
       expect(toolsOf(s.scope!)).toEqual(['get_context', 'get_outline', 'read_pdf_pages', 'read_transcript', 'search_materials']);
       expect(r.repo.thread(a.conversationId).messages[0]!.sent).toMatchObject({ materials: 3 });
+    });
+
+    it('the row the window reads as the answer begins already counts them: a stop before the ACP session is ready leaves it as beginTurn wrote it (자료 3, not 1)', async () => {
+      const r = rig();
+      const b = secondPdf('Second paper');
+      const c = seedTimed('audio');
+      const started = gate<AgentSession>();
+      r.be.ctl.start = () => started.p;
+      const a = askIds(await r.ask({ materials: [b.itemId, c.itemId] }));
+      expect(sentOf(r, a.conversationId, a.userMessageId)).toEqual({ selection: 0, replayedTurns: 0, preamble: false, materials: 3 });
+      r.service.stop(a.tutorMessageId);
+      started.resolve(r.be.open(r.be.starts[0]!));
+      await r.ended();
+    });
+
+    it('a question of a made session with two materials counts them in the row too, and so does its reground', async () => {
+      const r = rig();
+      const b = secondPdf('Second paper');
+      const first = askIds(await r.ask({ materials: [b.itemId] }));
+      await r.ended();
+      const started = gate<AgentSession>();
+      r.be.ctl.start = () => started.p;
+      const again = askIds(await r.ask({ conversationId: first.conversationId }));
+      expect(sentOf(r, first.conversationId, again.userMessageId)).toMatchObject({ materials: 2 });
+      r.service.stop(again.tutorMessageId);
+      started.resolve(r.be.open(r.be.starts.at(-1)!));
+      await r.ended();
+      new ReadingRepository(db).save({ itemId: r.seed.itemId, revisionId: r.seed.revisionId, locator: { kind: 'pdf', pageIndex: 2, pages: READER.pageCount }, progress: null });
+      const doubted = r.answered('x [[p2]]', { conversationId: first.conversationId });
+      const held = gate<AgentSession>();
+      r.be.ctl.start = () => held.p;
+      const g = await r.service.reground({ messageId: doubted.tutorMessageId, itemId: r.seed.itemId, reader: READER });
+      expect(sentOf(r, first.conversationId, g.userMessageId)).toEqual({ selection: 0, replayedTurns: 0, preamble: false, materials: 2 });
+      r.service.stop(g.tutorMessageId);
+      held.resolve(r.be.open(r.be.starts.at(-1)!));
+      await r.ended();
     });
 
     it('the documents among them go to the front of the queue with the one on screen last; a trashed, repeated or unfit one refuses the question', async () => {

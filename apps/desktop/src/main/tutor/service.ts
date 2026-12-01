@@ -501,8 +501,9 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
       materials: i.conversationId === null ? basket.rows.slice(1).map((r) => ({ itemId: r.itemId!, title: r.title })) : [],
       user: {
         kind: 'question', text: i.text,
-        // What was sent is known once the prompt is built.
-        sent: { selection: textCount, replayedTurns: 0, preamble: false },
+        // The rest of what was sent is known once the prompt is built; the materials are the turn's scope now, so the line the window draws
+        // while the answer comes does not say less than the agent was let read.
+        sent: { selection: textCount, replayedTurns: 0, preamble: false, materials: basket.mats.length },
         passages: checked.records,
       },
       now: d.now(),
@@ -693,7 +694,7 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
       const b = ctx.conversations.beginTurn({
         conversationId: c.id, itemId: on.itemId, revisionId: on.revisionId, agent,
         openedAt: isTimeSnapshot(i.reader) ? { kind: 'time', ms: i.reader.timeMs } : { kind: 'page', pageIndex: i.reader.pageIndex },
-        user: { kind: 'reground', text, sent: { selection: 0, replayedTurns: 0, preamble: false }, passages: [] }, now: d.now(),
+        user: { kind: 'reground', text, sent: { selection: 0, replayedTurns: 0, preamble: false, materials: mats.length }, passages: [] }, now: d.now(),
       });
       const conversation = conversationInput(c.id, agent, onScreen, i.reader);
       launch({

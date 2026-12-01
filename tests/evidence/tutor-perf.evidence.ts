@@ -14,8 +14,9 @@ import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { FIXTURES, backFromReader, importPaths, launch, mainWindow, openItem, readerTab, runMenuCommand, seedBodyText, seedCues, seedSessions, textExtraction, textIdle, tutorFakeLog, tutorFakeScript, tutorProcesses, videoReady, videoState } from '../e2e/helpers';
 import { askViaApi, consentAndChoose, timeReader, turnEnded } from '../e2e/tutor-helpers';
+import { askInComposer, clearComposer, cursorTo, optionOf, typeInComposer } from '../e2e/tutor-scene';
 import { checkCitations, type CueSpan } from '../../packages/domain/src/citations';
-import { TUTOR_TIME_BUDGET_MS, limitFailures, tutorTimeLimits, type Limit } from './budget';
+import { T1B_TUTOR_BUDGET_MS, TUTOR_TIME_BUDGET_MS, limitFailures, t1bTutorLimits, tutorTimeLimits, type Limit } from './budget';
 import { writeJson } from './capture';
 import { summarizeLongFrames, type LongFrame } from './long-frames';
 import { spread, tenth } from './p1-perf-math';
@@ -47,8 +48,9 @@ const PAPER = path.join(FIXTURES, 'paper-100.pdf');
 const LECTURE = path.join(FIXTURES, 'lecture-60s.mp4');
 const LECTURE_SRT = path.join(FIXTURES, 'lecture-60s.ko.srt');
 const LONG_OUTLINE = path.join(FIXTURES, 'long-outline.pdf');
+const PARAGRAPHS = path.join(FIXTURES, 'paragraphs.pdf');
 
-type LastMs = Partial<Record<'tutorAsk' | 'tutorInitialize' | 'tutorReadPages' | 'tutorReadTranscript' | 'tutorCheck', number>>;
+type LastMs = Partial<Record<'tutorAsk' | 'tutorInitialize' | 'tutorReadPages' | 'tutorReadTranscript' | 'tutorSearch' | 'tutorCheck', number>>;
 const lastMs = (app: ElectronApplication): Promise<LastMs> => app.evaluate(() => ({ ...((globalThis as { __learnLastMs?: LastMs }).__learnLastMs ?? {}) }));
 const forget = (app: ElectronApplication, step: keyof LastMs) => app.evaluate((_e, k) => void delete (globalThis as unknown as { __learnLastMs: LastMs }).__learnLastMs[k], step);
 /** The newest time of `step` once it has one again (forget it first). */
@@ -559,6 +561,361 @@ test('the tutor beside a recording (M8b): read_transcript against the real datab
     }, 'M8b spec 16: the tutor beside a recording — read_transcript (real database) and the time check in main, the frame button → thumbnail, send with a frame → bubble with its picture, tutor:ask with a frame');
     console.log('[measure] tutor-perf recording', JSON.stringify(values));
     if (process.platform === 'linux' && process.env['CI']) expect(limitFailures(tutorTimeLimits(values))).toEqual([]);
+  } finally {
+    await app.close();
+  }
+});
+
+// ---- T1b spec 16 (tutor-perf-t1b.json): the lines of the basket, the regions, the paragraphs, the search and the sessions of several materials ----
+
+const T1B_RUNS = 20;
+const READER_BOOK = { pageIndex: 0, pageCount: 1000, outline: [], outlineComplete: true, outlineTotal: 0 };
+const p95Of = (xs: number[]) => spread(xs).p95;
+const A4 = { w: 595, h: 842 };
+
+/**
+ * A seeding hook that runs in main through the inspector can land inside a query the window is running; better-sqlite3 refuses it before it
+ * writes anything ("busy executing a query"), and it is asked again, as the E2E helpers ask for what they read.
+ */
+async function seedBusy<T>(run: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await run();
+    } catch (e) {
+      if (attempt >= 5 || !/busy executing a query/.test(String(e))) throw e;
+      await new Promise((resolve) => setTimeout(resolve, 50 * attempt));
+    }
+  }
+}
+
+/** A point of page `n` given in the page's own space (points, y up), as a point of the window. */
+async function pagePoint(page: Page, n: number, x: number, y: number): Promise<{ x: number; y: number }> {
+  const box = (await page.locator(`.pdfViewer .page[data-page-number="${n}"]`).boundingBox())!;
+  return { x: box.x + (x * box.width) / A4.w, y: box.y + ((A4.h - y) * box.height) / A4.h };
+}
+
+/** Page `n` shown at its top, as the page field goes there. */
+async function goToPage(page: Page, n: number): Promise<void> {
+  const field = page.getByTestId('pdf-page-field');
+  await field.fill(String(n));
+  await field.press('Enter');
+  await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-page', String(n));
+  await expect(page.locator(`.pdfViewer .page[data-page-number="${n}"] canvas`)).toBeVisible();
+}
+
+test('the tutor\'s T1b lines in main: read_pdf_pages with paragraphs, search_materials over five materials, the turn end\'s check', { tag: ['@perf', '@t1b'] }, async ({}, testInfo) => {
+  test.setTimeout(900_000);
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'), { env: { LEARN_E2E_SETTINGS: '' } });
+  try {
+    await (await mainWindow(app)).evaluate((w) => w.setContentSize(1440, 900));
+    // read_pdf_pages: 105 pages of 4,000 characters, 12 paragraphs on each, 5 new pages a question in one session (a warm-up and the 20 timed).
+    const para = await seedBusy(() => seedBodyText(app, { docs: 1, pages: 105, chars: 4000, seed: 19, paragraphs: { perPage: 12 } }));
+    // search_materials: a 1,000-page book and three papers of 12 pages (12 paragraphs a page), a recording of 2,000 cues; the fakes' v2 is done.
+    const book = await seedBusy(() => seedBodyText(app, { docs: 1, pages: 1000, chars: 4000, seed: 43, paragraphs: { perPage: 12 } }));
+    const papers = await seedBusy(() => seedBodyText(app, { docs: 3, pages: 12, chars: 4000, seed: 44, paragraphs: { perPage: 12 } }));
+    const cues = await seedBusy(() => seedCues(app, { videos: 1, cuesEach: 2000, everyMs: 150 }));
+    await consentAndChoose(page, 'fake');
+    await tutorFakeScript(app, 'answer');
+
+    const readPages: number[] = [];
+    const checks: number[] = [];
+    let conversationId: string | null = null;
+    for (let i = 0; i < T1B_RUNS + 1; i++) {
+      await forget(app, 'tutorReadPages');
+      await forget(app, 'tutorCheck');
+      const asked = await askViaApi(page, { itemId: para.itemIds[0]!, conversationId, text: `읽기 ${i + 1}`, reader: { pageIndex: i * 5, pageCount: 105, outline: [], outlineComplete: true, outlineTotal: 0 } });
+      if ('busyWith' in asked) throw new Error('tutor.ask on the seeded item waited for another answer');
+      conversationId = asked.conversationId;
+      const ended = await turnEnded(page, asked.conversationId, asked.tutorMessageId);
+      expect(ended.tools.filter((t) => t.tool === 'read_pdf_pages').map((t) => t.outcome), `run ${i + 1} read its pages`).toEqual(['ok']);
+      const [rp, ck] = [await newest(app, 'tutorReadPages'), await newest(app, 'tutorCheck')];
+      // The first is the warm-up: the statements and the code paths are cold in it.
+      if (i > 0) {
+        readPages.push(rp);
+        checks.push(ck);
+      }
+    }
+
+    await nextSearchScript(app, page);
+    const search: number[] = [];
+    let searchHits = 0;
+    let searchConversation: string | null = null;
+    for (let i = 0; i < T1B_RUNS + 1; i++) {
+      await forget(app, 'tutorSearch');
+      const asked = await askViaApi(page, {
+        itemId: book.itemIds[0]!, conversationId: searchConversation, text: '현미경 단백질', ...(searchConversation === null ? { materials: [...papers.itemIds, cues.itemIds[0]!] } : {}), reader: READER_BOOK,
+      });
+      if ('busyWith' in asked) throw new Error('tutor.ask on the book waited for another answer');
+      searchConversation = asked.conversationId;
+      const ended = await turnEnded(page, asked.conversationId, asked.tutorMessageId);
+      const found = ended.tools.filter((t) => t.tool === 'search_materials');
+      expect(found.map((t) => t.outcome === 'limited' ? 'ok' : t.outcome), `run ${i + 1} searched once and the search was taken (limited: it found more places than it lists)`).toEqual(['ok']);
+      searchHits = found[0]!.places ?? 0;
+      const ms = await newest(app, 'tutorSearch');
+      if (i > 0) search.push(ms);
+    }
+    expect(searchHits, 'the two words are found in the five materials, so a fast answer is not a fast empty one').toBeGreaterThan(0);
+
+    const values = { readParagraphPagesMainP95: p95Of(readPages), searchMaterialsMainP95: p95Of(search), checkMainP95: p95Of(checks) };
+    writeJson('tutor-perf-t1b-main.json', {
+      budgetMs: T1B_TUTOR_BUDGET_MS, values,
+      readParagraphPagesMs: { ...spread(readPages), pages: 5, chars: 4000, paragraphsPerPage: 12 },
+      searchMaterialsMs: { ...spread(search), materials: 5, book: 1000, papers: 3, cues: 2000, places: searchHits },
+      checkMs: { ...spread(checks), how: 'main\'s own mark (__learnLastMs.tutorCheck) on the fake agent\'s turn' },
+      platform: `${process.platform}-${process.arch}`, ci: process.env['CI'] ?? null,
+    }, 'T1b spec 16: read_pdf_pages with paragraph marks, search_materials over five materials and the turn end\'s check, in main');
+    console.log('[measure] tutor-perf t1b main', JSON.stringify(values));
+    if (process.platform === 'linux' && process.env['CI']) expect(limitFailures(t1bTutorLimits(values))).toEqual([]);
+  } finally {
+    await app.close();
+  }
+});
+
+async function nextSearchScript(app: ElectronApplication, page: Page): Promise<void> {
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await expect.poll(async () => {
+    await tutorFakeScript(app, 'search');
+    return (await tutorProcesses(app)).count;
+  }, { message: 'no fake left before "search"' }).toBe(0);
+}
+
+test('the basket of eight passages with four pictures: a region dropped → its thumbnail, ↩ → the user bubble, tutor:ask in main', { tag: ['@perf', '@t1b'] }, async ({}, testInfo) => {
+  test.setTimeout(600_000);
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'), { env: { LEARN_E2E_SETTINGS: '' } });
+  try {
+    await (await mainWindow(app)).evaluate((w) => w.setContentSize(1440, 900));
+    await importPaths(page, [PARAGRAPHS]);
+    await textExtraction(app, 'now');
+    await textIdle(app);
+    await openItem(page, 'paragraphs');
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', '4');
+    await consentAndChoose(page, 'fake');
+    await expect(page.getByTestId('tutor-empty')).toBeVisible();
+    await page.waitForFunction(() => window.__learnPdf !== undefined);
+    const chips = page.getByTestId('passage-chip');
+    const regionChips = page.locator('[data-testid="passage-chip"][data-kind="region"]');
+    const words = await page.evaluate(async () => {
+      const text = await window.__learnPdf!.pageText(0);
+      return [...text.matchAll(/[^\s]{4,}/g)].map((m) => ({ from: m.index!, to: m.index! + m[0].length }));
+    });
+    const spans = words.filter((w, i, all) => i === 0 || w.from >= all[i - 1]!.to).slice(0, 4);
+    expect(spans, 'page 1 holds four words').toHaveLength(4);
+
+    /** The basket of one question: four words of page 1, then the upper half of each page as a region; the thumbnails timed from the release. */
+    const fillBasket = async (): Promise<number[]> => {
+      await goToPage(page, 1);
+      for (const [i, w] of spans.entries()) {
+        await page.evaluate(async ([from, to]) => {
+          (document.activeElement as HTMLElement | null)?.blur();
+          await window.__learnPdf!.selectText(0, from!, to!);
+        }, [w.from, w.to] as const);
+        await expect(chips).toHaveCount(i + 1);
+      }
+      await page.evaluate(() => window.getSelection()?.removeAllRanges());
+      const thumbs: number[] = [];
+      for (let n = 1; n <= 4; n++) {
+        await goToPage(page, n);
+        await page.getByTestId('attach-region').click();
+        await expect(page.getByTestId('region-bar')).toBeVisible();
+        const a = await pagePoint(page, n, 20, 760);
+        const b = await pagePoint(page, n, 575, 380);
+        await page.mouse.move(a.x, a.y);
+        await page.mouse.down();
+        await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 3 });
+        await page.mouse.move(b.x, b.y, { steps: 3 });
+        const before = await regionChips.count();
+        await page.evaluate((count) => {
+          const w = window as unknown as { __dropped: Promise<number> };
+          w.__dropped = new Promise<number>((resolve, reject) => {
+            setTimeout(() => reject(new Error('the region\'s thumbnail was not drawn within 20 s')), 20_000);
+            addEventListener('pointerup', (ev) => {
+              const releasedAt = ev.timeStamp;
+              const look = () => {
+                const all = document.querySelectorAll<HTMLElement>('[data-testid="passage-chip"][data-kind="region"]');
+                const img = all.length > count ? all[all.length - 1]!.querySelector<HTMLImageElement>('[data-testid="passage-thumb"]') : null;
+                if (img !== null && img.complete && img.naturalWidth > 0) resolve(performance.now() - releasedAt);
+                else requestAnimationFrame(look);
+              };
+              requestAnimationFrame(look);
+            }, { capture: true, once: true });
+          });
+        }, before);
+        await page.mouse.up();
+        thumbs.push(await page.evaluate(() => (window as unknown as { __dropped: Promise<number> }).__dropped));
+        await expect(regionChips).toHaveCount(before + 1);
+      }
+      await expect(chips).toHaveCount(8);
+      await expect(regionChips).toHaveCount(4);
+      return thumbs;
+    };
+
+    /** ↩ with the question typed: from the key's timeStamp to the first frame with one more question holding its passages. */
+    const send = async (text: string): Promise<number> => {
+      await composer(page).click();
+      await page.keyboard.insertText(text);
+      await expect(composer(page)).toHaveValue(text);
+      await page.evaluate(() => {
+        const w = window as unknown as { __basketSend: Promise<number> };
+        const before = document.querySelectorAll('[data-testid="tutor-question"]').length;
+        w.__basketSend = new Promise<number>((resolve) => {
+          let pressedAt = 0;
+          addEventListener('keydown', (e) => void (e.key === 'Enter' && (pressedAt = e.timeStamp)), { capture: true, once: true });
+          const look = () => {
+            const all = document.querySelectorAll('[data-testid="tutor-question"]');
+            if (pressedAt !== 0 && all.length > before && all[all.length - 1]!.querySelector('[data-testid="bubble-passage"]') !== null) resolve(performance.now() - pressedAt);
+            else requestAnimationFrame(look);
+          };
+          requestAnimationFrame(look);
+        });
+      });
+      await forget(app, 'tutorAsk');
+      await page.keyboard.press('Enter');
+      const ms = await page.evaluate(() => (window as unknown as { __basketSend: Promise<number> }).__basketSend);
+      await expect(page.getByTestId('tutor-answer').last()).toHaveAttribute('data-status', 'complete', { timeout: 60_000 });
+      await expect(chips).toHaveCount(0);
+      return ms;
+    };
+
+    // One question first, not counted: the region drawing, the encoder and the bubble's addresses are cold in it.
+    await fillBasket();
+    await send('여덟 개를 붙였습니다.');
+    const thumb: number[] = [];
+    const bubble: number[] = [];
+    const askMain: number[] = [];
+    for (let i = 0; i < T1B_RUNS; i++) {
+      thumb.push(...(await fillBasket()));
+      bubble.push(await send(`묶음 ${i + 1}: 여덟 개를 함께 설명해 주세요.`));
+      askMain.push(await newest(app, 'tutorAsk'));
+    }
+    // What was sent was the whole basket: the last question carries eight passages, four of them pictures.
+    const last = await page.evaluate(async () => {
+      const list = await window.learn.library.list();
+      const id = list.ok ? list.data.find((i) => i.title === 'paragraphs')!.id : '';
+      const sessions = await window.learn.sessions.list({ itemId: id });
+      if (!sessions.ok) throw new Error('sessions.list');
+      const t = await window.learn.sessions.get({ conversationId: sessions.data[0]!.id });
+      if (!t.ok) throw new Error('sessions.get');
+      return t.data.messages.filter((m) => m.role === 'user').at(-1)!.passages.map((p) => p.kind);
+    });
+    expect(last.filter((k) => k === 'text')).toHaveLength(4);
+    expect(last.filter((k) => k === 'region')).toHaveLength(4);
+
+    const values = { askBasketMainP95: p95Of(askMain), sendBasketToBubbleP95: p95Of(bubble), regionToThumbP95: p95Of(thumb) };
+    writeJson('tutor-perf-t1b-basket.json', {
+      budgetMs: T1B_TUTOR_BUDGET_MS, values,
+      askMainMs: { ...spread(askMain), passages: 8, pictures: 4 },
+      sendToBubbleMs: { ...spread(bubble), passages: 8, pictures: 4 },
+      regionToThumbMs: { ...spread(thumb), region: 'the upper part of an A4 page, 555 x 380 pt, to 1280 px', drops: thumb.length },
+      platform: `${process.platform}-${process.arch}`, ci: process.env['CI'] ?? null,
+    }, 'T1b spec 16: a basket of eight passages with four pictures — a region dropped to its thumbnail, send to the user bubble, tutor:ask in main');
+    console.log('[measure] tutor-perf t1b basket', JSON.stringify(values));
+    if (process.platform === 'linux' && process.env['CI']) expect(limitFailures(t1bTutorLimits(values))).toEqual([]);
+  } finally {
+    await app.close();
+  }
+});
+
+test('a paragraph chip → its mark: in the tab it is in, and of another material → that tab in front', { tag: ['@perf', '@t1b'] }, async ({}, testInfo) => {
+  test.setTimeout(900_000);
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'), { env: { LEARN_E2E_SETTINGS: '' } });
+  try {
+    await (await mainWindow(app)).evaluate((w) => w.setContentSize(1440, 900));
+    const [a, b] = await importPaths(page, [PARAGRAPHS, PAPER]);
+    await textExtraction(app, 'now');
+    await textIdle(app);
+    await consentAndChoose(page, 'fake');
+    await tutorFakeScript(app, 'materials');
+    await openItem(page, 'paragraphs');
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', '4');
+    await expect(page.getByTestId('tutor-empty')).toBeVisible();
+    // The session of A with B beside it, the way a person makes one: @, ↩, the first question.
+    await typeInComposer(page, '@paper');
+    await cursorTo(page, b!.id);
+    await page.keyboard.press('Enter');
+    await clearComposer(page);
+    await askInComposer(page, '두 자료의 첫 문단을 읽어 주세요.');
+    const chip = (key: 'A' | 'B') => page.locator(`[data-testid="tutor-answer"]:visible [data-testid="cite-chip"][data-cite="go"][data-key="${key}"][data-para]`).last();
+    await expect(chip('A')).toHaveText(/2쪽\s¶1/);
+    await expect(chip('B')).toHaveText(/2쪽\s¶1/);
+    const marks = page.getByTestId('cite-para');
+    const readyForNext = async () => {
+      await expect(marks, 'the last mark has faded').toHaveCount(0, { timeout: 10_000 });
+    };
+    /** From the press (its pointerdown's timeStamp) to the first frame in which the tab in front shows a paragraph mark. */
+    const pressToMark = async (key: 'A' | 'B'): Promise<number> => {
+      await readyForNext();
+      await page.evaluate(() => {
+        const w = window as unknown as { __marked: Promise<number> };
+        w.__marked = new Promise<number>((resolve) => {
+          let pressedAt = 0;
+          addEventListener('pointerdown', (ev) => void (pressedAt = ev.timeStamp), { capture: true, once: true });
+          const look = () => {
+            if (pressedAt !== 0 && document.querySelector('[data-testid="tab-panel"][data-active="true"] [data-testid="cite-para"]') !== null) resolve(performance.now() - pressedAt);
+            else requestAnimationFrame(look);
+          };
+          requestAnimationFrame(look);
+        });
+      });
+      await chip(key).click();
+      return page.evaluate(() => (window as unknown as { __marked: Promise<number> }).__marked);
+    };
+    const frontTab = (id: string) => expect(readerTab(page, id)).toHaveAttribute('aria-selected', 'true');
+
+    // B's tab opens on its first press; the page of A is shown at its second page, drawn, before the timed ones.
+    await pressToMark('B');
+    await frontTab(b!.id);
+    await pressToMark('A');
+    await frontTab(a!.id);
+    const same: number[] = [];
+    const other: number[] = [];
+    for (let i = 0; i < T1B_RUNS; i++) {
+      same.push(await pressToMark('A'));
+      await frontTab(a!.id);
+      other.push(await pressToMark('B'));
+      await frontTab(b!.id);
+      other.push(await pressToMark('A'));
+      await frontTab(a!.id);
+    }
+    await expect(marks.first()).toBeVisible();
+    const values = { paragraphChipSameTabP95: p95Of(same), paragraphChipOtherTabP95: p95Of(other) };
+    writeJson('tutor-perf-t1b-chips.json', {
+      budgetMs: T1B_TUTOR_BUDGET_MS, values,
+      sameTabMs: spread(same), otherTabMs: { ...spread(other), how: 'B\'s chip pressed in A\'s tab and A\'s chip pressed in B\'s, both tabs open' },
+      platform: `${process.platform}-${process.arch}`, ci: process.env['CI'] ?? null,
+    }, 'T1b spec 16: a paragraph chip to its drawn mark in the tab it is in, and a chip of another material to that tab in front with its mark');
+    console.log('[measure] tutor-perf t1b chips', JSON.stringify(values));
+    if (process.platform === 'linux' && process.env['CI']) expect(limitFailures(t1bTutorLimits(values))).toEqual([]);
+  } finally {
+    await app.close();
+  }
+});
+
+test('the 세션 pane opened on 200 sessions of several materials', { tag: ['@perf', '@t1b'] }, async ({}, testInfo) => {
+  test.setTimeout(600_000);
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'), { env: { LEARN_E2E_SETTINGS: '' } });
+  try {
+    await (await mainWindow(app)).evaluate((w) => w.setContentSize(1440, 900));
+    const [home, second] = await importPaths(page, [PAPER, PARAGRAPHS]);
+    const [lecture] = await importPaths(page, [LECTURE]);
+    await seedSessions(app, { itemId: home!.id, sessions: PANE_SESSIONS, messagesPerSession: 2, citationsPerAnswer: 1, agent: 'claude', materials: [second!.id, lecture!.id] });
+    await openItem(page, 'paper-100');
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', '100');
+    const paneMs: number[] = [];
+    for (let i = 0; i < T1B_RUNS + 1; i++) {
+      await page.getByTestId('reader-nav-thumbnails').click();
+      await expect(page.getByTestId('reader-sessions')).toHaveCount(0);
+      const ms = await pressToFrame(page, { rows: PANE_SESSIONS }, () => page.getByTestId('reader-nav-sessions').click());
+      if (i > 0) paneMs.push(ms);
+    }
+    // The rows are the several-material kind (their count says so), so the line measures what it names.
+    await expect(page.getByTestId('reader-sessions').getByTestId('session-row').first()).toHaveAttribute('data-icon', 'messages-square');
+    const values = { sessionsPaneMultiP95: p95Of(paneMs) };
+    writeJson('tutor-perf-t1b-sessions.json', {
+      budgetMs: T1B_TUTOR_BUDGET_MS, values, sessionsPaneMs: { ...spread(paneMs), sessions: PANE_SESSIONS, materialsEach: 3 },
+      platform: `${process.platform}-${process.arch}`, ci: process.env['CI'] ?? null,
+    }, 'T1b spec 16: the 세션 pane opened on 200 sessions, each of three materials');
+    console.log('[measure] tutor-perf t1b sessions', JSON.stringify(values));
+    if (process.platform === 'linux' && process.env['CI']) expect(limitFailures(t1bTutorLimits(values))).toEqual([]);
   } finally {
     await app.close();
   }

@@ -177,12 +177,16 @@ async function shoot(s: Session, theme: Theme, shot: Shot): Promise<string | nul
       expect.soft(entry.file, `${name}: the window shot (${entry.error ?? 'no error'})`).not.toBeNull();
       windowFile = entry.file ?? null;
     }
-    await pageShot(page, name, description);
+    const pageEntry = await pageShot(page, name, description);
+    lastPageShot = pageEntry.file;
   } finally {
     await style.evaluate((el) => (el as Element).remove());
   }
   return windowFile;
 }
+
+/** The page shot of the last picture `shoot` took: it shows the sidebar's material as transparent pixels (alpha 0), which the window shot holds composited. */
+let lastPageShot: string | null = null;
 
 /** What the transcript's scroll bar gutter looks like, per shot: measured in the page, and on a Mac sampled from the window shot (m8b-scroll-track.json). */
 const scrollTracks: Record<string, unknown> = {};
@@ -210,21 +214,41 @@ async function scrollTrackShot(s: Session, theme: Theme, kind: string): Promise<
   const file = await shoot(s, theme, { name: `${kind}-transcript-scrollbar`, what: `the long transcript with its classic scroll bar over the sidebar material (the track must be transparent; gutter ${geometry.gutter} px)`, subjects: [['the transcript', page.getByTestId('transcript')]] });
   const entry: Record<string, unknown> = { ...geometry, window: file };
   if (file !== null) {
-    const sampled = await page.evaluate(async ({ rel, g }) => {
-      const img = new Image();
-      img.src = rel;
-      await img.decode();
-      const scale = img.naturalWidth / g.w;
-      const top = img.naturalHeight - g.h * scale;
-      const c = document.createElement('canvas');
-      c.width = img.naturalWidth;
-      c.height = img.naturalHeight;
-      const ctx = c.getContext('2d')!;
-      ctx.drawImage(img, 0, 0);
-      const at = (x: number, y: number) => [...ctx.getImageData(Math.round(x * scale), Math.round(top + y * scale), 1, 1).data.slice(0, 3)];
+    // The material point is one the page shot shows as material (alpha 0), looked for in the strip left of the list (the sidebar's padding), at
+    // the sampled height; the window shot is read at the same point through its frame offset (its scale is the display's, its margin what is
+    // left of its width), and a point read as [0, 0, 0] is no sample of the material: it is asserted not to be (the positive control).
+    const probe = { rel: `data:image/png;base64,${fs.readFileSync(path.join(EVIDENCE_ROOT, file)).toString('base64')}`, pageRel: lastPageShot === null ? null : `data:image/png;base64,${fs.readFileSync(path.join(EVIDENCE_ROOT, lastPageShot)).toString('base64')}`, g: geometry };
+    const sampled = await page.evaluate(async ({ rel, pageRel, g }) => {
+      const load = async (src: string) => {
+        const img = new Image();
+        img.src = src;
+        await img.decode();
+        const c = document.createElement('canvas');
+        c.width = img.naturalWidth;
+        c.height = img.naturalHeight;
+        const ctx = c.getContext('2d')!;
+        ctx.drawImage(img, 0, 0);
+        return { img, ctx };
+      };
+      const win = await load(rel);
+      const scale = devicePixelRatio;
+      const marginX = Math.max(0, (win.img.naturalWidth - g.w * scale) / 2);
+      const top = win.img.naturalHeight - g.h * scale - marginX;
+      const at = (x: number, y: number) => [...win.ctx.getImageData(Math.round(marginX + x * scale), Math.round(top + y * scale), 1, 1).data.slice(0, 3)];
       const y = g.top + g.height * 0.85;
-      return { track: at(g.right - g.gutter / 2, y), material: at(g.left - 5, y), scale };
-    }, { rel: `data:image/png;base64,${fs.readFileSync(path.join(EVIDENCE_ROOT, file)).toString('base64')}`, g: geometry });
+      let materialAt: number | null = null;
+      if (pageRel !== null) {
+        const shown = await load(pageRel);
+        for (let x = Math.floor(g.left) - 1; x >= 1; x--) {
+          if (shown.ctx.getImageData(Math.round(x * scale), Math.round(y * scale), 1, 1).data[3] === 0) {
+            materialAt = x;
+            break;
+          }
+        }
+      }
+      return { track: at(g.right - g.gutter / 2, y), material: at(materialAt ?? g.left - 5, y), materialAt, scale, marginX };
+    }, probe);
+    if (sampled.materialAt !== null) expect(sampled.material, 'the material beside the list is sampled where the page shot shows it (not [0, 0, 0])').not.toEqual([0, 0, 0]);
     const distance = Math.max(...sampled.track.map((v: number, i: number) => Math.abs(v - sampled.material[i]!)));
     // Recorded, not asserted: in dark the material (#383838) and an opaque classic track (#2B2B2B) differ by only 13 a
     // channel, so no fixed threshold tells them apart before a Mac run has been read; the controller judges the shot and

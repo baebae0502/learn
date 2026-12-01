@@ -13,7 +13,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { FIXTURES, ROOT, closeSheet, drag, dropSource, expectWindow, importPaths, ipcCalls, launch, renderCounts, runMenuCommand, seedBodyText, seedRows, sheetPrepared, tutorProcesses, watchRenders } from '../e2e/helpers';
+import { FIXTURES, ROOT, closeSheet, drag, dropSource, expectWindow, importPaths, ipcCalls, launch, mainWindow, openItem, renderCounts, runMenuCommand, seedBodyText, seedLibrary, seedRows, seedSessions, sheetPrepared, tutorProcesses, watchRenders } from '../e2e/helpers';
+import { T1B_PALETTE_BUDGET_MS, limitFailures, t1bPaletteLimits } from './budget';
 import { writeJson } from './capture';
 import { stallCause, summarizeLongFrames, type LongFrame, type Mark } from './long-frames';
 import { coldFirstOpens, openTimer } from './open-latency';
@@ -802,5 +803,129 @@ test('10,000 items: list, first rows, quick search, scroll, sort and the item pa
     }
   } finally {
     await s.app.close();
+  }
+});
+
+// ---- T1b spec 16: the palette's session group (10,000 sessions) and the `@` picker (10,000 items) ----
+
+const T1B_SAMPLES = 24;
+/** Four-digit numbers over 2025, so no item's year matches them: each is in one title only. Spread over the range, the same in every run. */
+const NUMBERS = Array.from({ length: T1B_SAMPLES }, (_, i) => String(3000 + ((i * 2791 + 17) % 7000)));
+
+type LastStep = Partial<Record<'sessionsSearch', number>>;
+const lastStep = (app: Parameters<typeof tutorProcesses>[0]): Promise<LastStep> => app.evaluate(() => ({ ...((globalThis as { __learnLastMs?: LastStep }).__learnLastMs ?? {}) }));
+
+/**
+ * From the input event that sets the query (its timeStamp, in the page) to the first frame in which the first row of `rows` holds `query`; then the
+ * input itself. The list is empty or of other rows before it, so the frame that holds the query is the answer's.
+ */
+async function inputToRows(page: Page, o: { field: string; rows: string; query: string }): Promise<number> {
+  await page.evaluate(({ field, rows, query }) => {
+    const w = window as unknown as { __inputRows: Promise<number> };
+    w.__inputRows = new Promise<number>((resolve) => {
+      let at = 0;
+      addEventListener('input', (e) => void ((e.target as HTMLElement | null)?.closest(`[data-testid="${field}"]`) !== null && (at = e.timeStamp)), { capture: true, once: true });
+      const look = () => {
+        const first = document.querySelector(rows);
+        if (at !== 0 && first !== null && (first.textContent ?? '').includes(query)) resolve(performance.now() - at);
+        else requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+  }, o);
+  await page.keyboard.insertText(o.query);
+  return page.evaluate(() => (window as unknown as { __inputRows: Promise<number> }).__inputRows);
+}
+
+test('the palette\'s session group over 10,000 sessions: input → the group drawn, and sessions:search in main', { tag: ['@perf', '@t1b'] }, async ({}, testInfo) => {
+  test.setTimeout(600_000);
+  const s = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+  const { app, page } = s;
+  try {
+    await (await mainWindow(app)).evaluate((w) => w.setContentSize(1440, 900));
+    const [home] = await importPaths(page, [path.join(FIXTURES, 'paper-100.pdf')]);
+    const t0 = Date.now();
+    const questions = Array.from({ length: 10_000 }, (_, i) => `질문 ${i + 1} 세포 신호 경로`);
+    await seedSessions(app, { itemId: home!.id, sessions: 10_000, messagesPerSession: 2, citationsPerAnswer: 0, questions });
+    const seedMs = Date.now() - t0;
+    await runMenuCommand(app, 'app.palette');
+    const input = page.getByTestId('palette-input');
+    await expect(input).toBeFocused();
+    const rows = '[data-testid="palette-session"]';
+    const clear = async () => {
+      await page.keyboard.press('ControlOrMeta+a');
+      await page.keyboard.press('Delete');
+      await expect(page.locator(rows), 'the group is gone with the query').toHaveCount(0);
+    };
+    // The first is the warm-up: the statement, the code paths and the glyphs are cold in it.
+    await inputToRows(page, { field: 'palette-input', rows: `${rows}`, query: '질문' });
+    await clear();
+    const paint: number[] = [];
+    const main: number[] = [];
+    for (const n of NUMBERS) {
+      await app.evaluate(() => void delete (globalThis as unknown as { __learnLastMs: LastStep }).__learnLastMs?.sessionsSearch);
+      paint.push(await inputToRows(page, { field: 'palette-input', rows, query: n }));
+      await expect.poll(async () => (await lastStep(app)).sessionsSearch !== undefined, { message: '__learnLastMs.sessionsSearch' }).toBe(true);
+      main.push((await lastStep(app)).sessionsSearch!);
+      await expect(page.locator(rows), 'the one session that holds the number').toHaveCount(1);
+      await clear();
+    }
+    const values = { sessionsPaintP95: percentile(paint, 95), sessionsSearchMainP95: percentile(main, 95) };
+    writeJson('palette-sessions-perf.json', {
+      budgetMs: T1B_PALETTE_BUDGET_MS, values, sessions: 10_000, seedMs,
+      paintMs: { median: median(paint), p95: percentile(paint, 95), max: Math.max(...paint), samples: paint.length },
+      sessionsSearchMainMs: { median: median(main), p95: percentile(main, 95), max: Math.max(...main), samples: main.length },
+      platform: `${process.platform}-${process.arch}`, ci: process.env['CI'] ?? null,
+    }, 'T1b spec 16: ⌘K over 10,000 sessions — the query set → the session group drawn, and sessions:search in main');
+    console.log('[measure] palette sessions', JSON.stringify(values));
+    if (process.platform === 'linux' && process.env['CI']) expect(limitFailures(t1bPaletteLimits({ ...values, pickerPaintP95: 0 }).filter((l) => !/picker/.test(l.what)))).toEqual([]);
+  } finally {
+    await app.close();
+  }
+});
+
+test('the @ picker over 10,000 items: input → the list drawn', { tag: ['@perf', '@t1b'] }, async ({}, testInfo) => {
+  test.setTimeout(600_000);
+  const s = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'), { env: { LEARN_E2E_SETTINGS: '' } });
+  const { app, page } = s;
+  try {
+    await (await mainWindow(app)).evaluate((w) => w.setContentSize(1440, 900));
+    const [home] = await importPaths(page, [path.join(FIXTURES, 'paper-100.pdf')]);
+    await seedLibrary(app, { count: 10_000, from: home! });
+    await expect.poll(async () => Number(/^(\d+)개$/.exec((await page.getByTestId('toolbar-count').textContent()) ?? '')?.[1] ?? 0), { timeout: 60_000 }).toBeGreaterThanOrEqual(10_000);
+    expect(await page.evaluate(() => window.learn.tutor.consent({ grant: true }))).toMatchObject({ ok: true });
+    const report = await page.evaluate(() => window.learn.tutor.agents({ mode: 'cached' }));
+    if (!report.ok) throw new Error(`tutor.agents: ${report.code}`);
+    expect(await page.evaluate(() => window.learn.tutor.chooseAgent({ agent: 'fake' }))).toMatchObject({ ok: true });
+    await openItem(page, 'paper-100');
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
+    const composer = page.getByTestId('tutor-input');
+    await expect(composer).toBeVisible();
+    await composer.focus();
+    await page.keyboard.insertText('@');
+    const options = '[data-testid="material-option"]';
+    await expect(page.getByTestId('material-picker'), 'the picker is open').toBeVisible();
+    const clear = async (query: string) => {
+      for (let i = 0; i < query.length; i++) await page.keyboard.press('Backspace');
+      await expect.poll(() => page.locator(options).first().textContent().then((t) => (t ?? '').includes(query))).toBe(false);
+    };
+    // The first is the warm-up: the ranking's first run over the 10,000 titles and the rows' first draw.
+    await inputToRows(page, { field: 'tutor-input', rows: options, query: NUMBERS[0]! });
+    await clear(NUMBERS[0]!);
+    const paint: number[] = [];
+    for (const n of NUMBERS) {
+      paint.push(await inputToRows(page, { field: 'tutor-input', rows: options, query: n }));
+      await clear(n);
+    }
+    const values = { pickerPaintP95: percentile(paint, 95) };
+    writeJson('picker-perf.json', {
+      budgetMs: T1B_PALETTE_BUDGET_MS, values, items: 10_000,
+      paintMs: { median: median(paint), p95: percentile(paint, 95), max: Math.max(...paint), samples: paint.length },
+      platform: `${process.platform}-${process.arch}`, ci: process.env['CI'] ?? null,
+    }, 'T1b spec 16: the @ picker over 10,000 items — the query typed → its list drawn');
+    console.log('[measure] picker', JSON.stringify(values));
+    if (process.platform === 'linux' && process.env['CI']) expect(limitFailures(t1bPaletteLimits({ sessionsPaintP95: 0, sessionsSearchMainP95: 0, ...values }).filter((l) => /picker/.test(l.what)))).toEqual([]);
+  } finally {
+    await app.close();
   }
 });

@@ -1100,7 +1100,7 @@
     </div>`;
   }
 
-  function pdfToolbar({ menu = null, find = true, disabled = false, page = '42', pages = '68', zoom = '100%', trailing = '', tools = 'full', pageTotal = true, t9 = null } = {}) {
+  function pdfToolbar({ menu = null, find = true, disabled = false, page = '42', pages = '68', zoom = '100%', trailing = '', tools = 'full', pageTotal = true, t9 = null, noSep = false } = {}) {
     const dis = disabled ? 'is-disabled' : '';
     return `<div class="reader-toolbar">
       <div class="group" ${ms('M7', '뒤로·앞으로')}>
@@ -1133,7 +1133,7 @@
         <span class="icon-btn with-caret" title="필기 색 · 노랑"><span class="color-dot" style="background:var(--tag-1)"></span>${icon('chevron-down', 'xs')}</span>
       </div>`
       }
-      <span class="toolbar-sep"></span>
+      ${noSep ? '' : '<span class="toolbar-sep"></span>'}
       <span class="icon-btn ${find && !disabled ? 'is-on' : ''} ${dis}" title="찾기 ⌘F" ${ms('M7', '찾기 단추·찾기 막대')}>${icon('search')}</span>
       <span class="btn small plain has-menu ${menu === 'view' ? 'is-pressed' : ''} ${dis}" id="view-btn" title="보기: 스크롤·펼침·쪽 색·회전" ${ms('M7', '보기 메뉴')}>보기${icon('chevron-down', 'xs')}</span>
       ${trailing}
@@ -4963,7 +4963,7 @@
     const chip = saveChip9a(t);
     if (t.compact) {
       // 5.3 step 1: "필기 ▾" — the icon of the tool in use, the word, the caret; pressed tools are named by the icon alone.
-      return `<span class="btn small plain has-icon has-menu fold-btn ${t.foldOpen ? 'is-pressed' : ''} ${dis}" id="fold-btn" role="button" aria-haspopup="menu" ${cur ? `data-tool="${t.tool}"` : ''} title="필기 — 하이라이트 H · 밑줄 U · 노트 N · 펜 P · 지우개 E" ${ms('M9a', '필기 ▾ 단추(좁은 리더에서 도구 묶음이 접힌 모양 — 지금 도구의 아이콘 · 필기 · ▾)')}>${icon(cur ? cur[1] : 'highlighter', 'sm')}필기${icon('chevron-down', 'xs')}</span>${chip}`;
+      return `<span class="icon-btn with-caret fold-btn ${t.foldOpen ? 'is-pressed' : ''} ${dis}" id="fold-btn" role="button" aria-haspopup="menu" aria-label="필기" ${cur ? `data-tool="${t.tool}"` : ''} title="필기 — 하이라이트 H · 밑줄 U · 노트 N · 펜 P · 지우개 E" ${ms('M9a', '필기 ▾ 단추(좁은 리더에서 도구 묶음이 접힌 모양 — 지금 도구의 아이콘 + ▾, 44px, "필기"는 이름과 툴팁)')}>${icon(cur ? cur[1] : 'highlighter')}${icon('chevron-down', 'xs')}</span>${chip}`;
     }
     const btn = ([id, ic, name, key]) =>
       `<span class="icon-btn ${t.hover === id ? 'is-hover' : ''} ${t.focus === id ? 'is-focus' : ''}" id="tool-${id}" role="button" aria-pressed="${t.tool === id}" aria-label="${name}" title="${name} ${key}${t.tool === id ? ' — 다시 누르면 선택 도구로' : ''}">${icon(ic)}</span>`;
@@ -4983,7 +4983,7 @@
       ${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => colorRow9(n, cur)).join('')}
       <div class="msep"></div>
       <div class="mhead">굵기</div>
-      ${[['가늘게', 1], ['보통', 2], ['굵게', 4]].map(([l, px], i) => mi(`<span class="mi-dot"><i class="size-line" style="height:${px}px"></i>${l}</span>`, { check: i + 1 === size })).join('')}
+      ${[['가늘게', 1], ['보통', 2], ['굵게', 4]].map(([l, px], i) => mi(l, { check: i + 1 === size, shortcut: `<i class="size-line" style="height:${px}px"></i>` })).join('')}
     </div>`;
   /** "필기 ▾" opened (5.3): the five tools with their keys, 선택, then 필기 색 ▸ and 굵기 ▸. */
   const foldMenu9a = (tool = 'select', { subColor = false } = {}) => `<div class="menu" data-anchor="fold-btn" style="width:232px" role="menu" aria-label="필기" ${ms('M9a', '필기 ▾ 메뉴(웹 팝업 — 하이라이트 H · 밑줄 U · 노트 N · 펜 P · 지우개 E · 선택 esc ✓ · 필기 색 ▸ · 굵기 ▸)')}>
@@ -5013,7 +5013,7 @@
     const seg = (id, label) => `<span class="seg ${nav === id ? 'is-on' : ''}" role="tab" ${id === 'notes' ? 'title="필기 보기 ⌥⌘4"' : ''}>${label}</span>`;
     return `<div class="reader-nav-head"><div class="segmented fill ${mode === 'opening' ? 'is-disabled' : ''}" role="tablist" aria-label="썸네일·목차·필기·세션" ${ms('M9a', '썸네일·목차·필기·세션 전환(필기 보기 ⌥⌘4 — 세그먼트 넷)')}>${seg('thumbs', '썸네일')}${seg('outline', '목차')}${seg('notes', '필기')}${seg('sessions', '세션')}</div></div>${body}`;
   };
-  const READER9 = 480;
+  const READER9 = 440;
   const TUTOR9 = () => {
     stickyText = QM;
     document.documentElement.dataset.msg = 'bubble';
@@ -5026,19 +5026,19 @@
   function win9a(o) {
     const w = o.w ?? 1440;
     const desktop = w < 1440;
-    const open = !!o.tutor && (w >= 1020 || o.open);
+    const open = !!o.tutor && (w >= 1000 || o.open);
     const noSidebar = (open && w < 1000) || o.noSidebar;
     // R-D9: the ladder has one step; the measured min-content of the bar after it is 473 (the app's zoom field + ▾, icon chip) — so the reader
     // holds 480 (READER_CONTENT_MIN, rounded up to 10) and the tutor takes what is left (spec 19: "1024 창의 튜터 폭이 줄어든다").
-    const slotW = open ? Math.max(300, Math.min(380, w - (noSidebar ? 0 : 240) - READER9)) : 0;
+    const slotW = open ? Math.max(320, Math.min(380, w - (noSidebar ? 0 : 240) - READER9)) : 0;
     const mainW = w - (noSidebar ? 0 : 240) - slotW;
     const zoom = o.zoom ?? fitZoom(mainW);
     const t9 = { ...o.t9 };
     const chipShown = t9.chip && t9.chip !== 'none';
     // The bar folds by measure at run time (R-D9: step 1 only — 필기 ▾ and the icon-only chip; the page field's "/ N" goes under 480 by CSS).
-    t9.compact = t9.compact ?? mainW < (chipShown ? 660 : 600);
+    t9.compact = t9.compact ?? mainW < (chipShown ? 710 : 600);
     const toggle = `<span class="toolbar-sep"></span><span class="icon-btn ${open ? 'is-on' : ''}" id="slot-toggle" title="${SLOT_TOGGLE(open)}" ${ms('T1a', '오른쪽 패널 보기·가리기')}>${icon('panel-right')}</span>`;
-    const main = `${pdfToolbar({ find: !!o.find, page: o.page ?? '42', pages: '68', zoom: `${Math.round(zoom * 100)}%`, trailing: toggle, tools: 'm9a', t9, disabled: !!t9.opening, pageTotal: mainW >= 510, menu: o.menu ?? null })}<div class="reader-body">${o.stage(zoom, mainW)}</div>`;
+    const main = `${pdfToolbar({ find: !!o.find, page: o.page ?? '42', pages: '68', zoom: `${Math.round(zoom * 100)}%`, trailing: toggle, tools: 'm9a', t9, noSep: !!t9.compact, disabled: !!t9.opening, pageTotal: mainW >= 480, menu: o.menu ?? null })}<div class="reader-body">${o.stage(zoom, mainW)}</div>`;
     const sb = noSidebar ? '' : o.sidebar ?? sidebar9a(o.nav ?? 'thumbs', o.navBody ?? thumbs(o.current ?? 42).replaceAll('class="hl"', 'class=""'), { mode: t9.opening ? 'opening' : 'normal' });
     const win = M.windowShell({
       tabs: M.standardTabs('pdf'),
@@ -5048,17 +5048,17 @@
       overlays: o.overlays ?? '',
       above: !desktop && o.note ? `<div class="sim-note">${B(o.note)}</div>` : '',
       cls: open ? 'has-tutor' : '',
-      style: `--tutor-w:${slotW || 380}px;${desktop ? `--win-w:${w}px;--win-h:${w <= 960 ? 640 : 768}px` : ''}`,
+      style: `${o.sbW ? `--sidebar-w:${o.sbW}px;` : ''}--tutor-w:${slotW || 380}px;${desktop ? `--win-w:${w}px;--win-h:${w <= 960 ? 640 : 768}px` : ''}`,
     });
     if (!desktop) return win;
     const note = !o.tutor
       ? `창 ${w} · 사이드바 240 + 리더 ${w - 240}`
       : !open
-        ? `창 ${w} · 사이드바 240 + 리더 ${w - 240} — 240 + 320 + 리더 ${READER9} = ${560 + READER9}에 못 미쳐 튜터가 접혔습니다`
+        ? `창 ${w} · 사이드바 240 + 리더 ${w - 240} — 240 + 320 + 리더 440 = 1000에 못 미쳐 튜터가 접혔습니다`
         : noSidebar
           ? `창 ${w} · 튜터를 펴면 사이드바가 접힙니다(자동, 저장하지 않음) — 리더 ${mainW} + 튜터 ${slotW}`
           : `창 ${w} · 사이드바 240 + 리더 ${mainW} + 튜터 ${slotW}`;
-    const ladder = t9.compact ? ` — 사다리 1단계(실행 중에 잰다 · 5.3): 필기 묶음 → 「필기 ▾」, 저장 칩 → 아이콘만. 이 막대의 최소 너비 473(묶음 그대로 + 칩 글은 654)이라 리더 최소를 ${READER9}으로 올렸고, 쪽 필드의 “/ N”은 510 아래에서 숨깁니다` : '';
+    const ladder = t9.compact ? ' — 사다리 1단계(실행 중에 잰다 · 5.3): 필기 묶음 → 아이콘만의 ▾ 단추(44), 저장 칩 → 아이콘만, 찾기 앞의 구분선 없음' : '';
     return `<div class="desktop">${win}<div class="sim-note">${B(note + ladder + (o.note ? ` · ${o.note}` : ''))}</div></div>`;
   }
   const pageEl9 = (n, body, { cls = '', attrs = '' } = {}) => `<div class="pdf-page ${cls}" aria-label="${n}쪽" ${attrs}>${body}</div>`;
@@ -5197,7 +5197,7 @@
     if (o.s2) h = wrapIn9(h, s2, `${o.s2[3] === 'ring' ? `<span class="annot-ring${o.s2[4] ? ' is-flash' : ''}">` : ''}${o.s2[2] === 'under' ? au(o.s2[0]) : aw(o.s2[0], o.attached ? '' : '')}${o.attached ? '<span class="attached">' : ''}`, `${o.attached ? '</span>' : ''}</span>${o.s2[1] ? tail9(o.s2[0]) : ''}${o.s2[3] === 'ring' ? '</span>' : ''}`);
     if (o.s3) h = wrapIn9(h, S9.s3, `${o.s3[3] === 'ring' ? `<span class="annot-ring${o.s3[4] ? ' is-flash' : ''}">` : ''}${o.s3[2] === 'wash' ? aw(o.s3[0]) : au(o.s3[0])}`, `</span>${o.s3[1] ? tail9(o.s3[0]) : ''}${o.s3[3] === 'ring' ? '</span>' : ''}`);
     if (o.s4) h = wrapIn9(h, o.find ? S9.s4f : S9.s4, `${o.s4[2] === 'wash' ? aw(o.s4[0]) : au(o.s4[0])}`, `</span>${o.s4[1] ? tail9(o.s4[0]) : ''}`);
-    if (o.attached) h = h.replace('<p><span class="annot-wash"', '<p class="has-attach"><span class="attach-bar" title="질문에 붙은 구간"></span><span class="annot-wash"');
+    if (o.attached) h = h.replace(/<p>(<span class="annot-wash )/, '<p class="has-attach"><span class="attach-bar" title="질문에 붙은 구간"></span>$1');
     if (o.ink) h = h.replace('<figure class="fig">', `<figure class="fig has-ink">${figInk9(o.ink === true ? {} : o.ink)}`);
     if (o.pins) {
       // A note's cover is placed by its click point; the paragraph is the mockup's stand-in for the page's coordinates (right margin).
@@ -5366,8 +5366,8 @@
     } else if (spec.startsWith('note-')) {
       const draft = `<span id="annot-a" class="annot-note is-ring" data-c="3" style="left:656px;top:14px" role="button" aria-label="노트">${icon('sticky-note')}</span>`;
       page = pageEl9(42, page42m({ s1: [1, true] }).replace('<p>세포 밖의 신호 분자', `<p class="has-pin">${draft}세포 밖의 신호 분자`));
-      const long = '증폭 배율이 단계 배율의 곱이라는 말이 처음에는 이해가 안 됐는데 100 × 100 = 10,000 계산을 해 보니 와닿았다. 실제 세포에서는 신호를 끄는 반응이 동시에 일어나 배율이 더 작다고 하셨다.'.repeat(1);
-      const text = spec === 'note-draft' ? '' : spec === 'note-typing' ? '교재 그림 6-4와 강의 18:20의 화살표가 같은 이야기' : `${long.repeat(11).slice(0, 3800)}`;
+      const long = '증폭 배율이 단계 배율의 곱이라는 말이 처음에는 이해가 안 됐는데 100 × 100 = 10,000 계산을 해 보니 와닿았다. 실제 세포에서는 신호를 끄는 반응이 동시에 일어나 배율이 더 작다고 하셨다.'.concat(' ');
+      const text = spec === 'note-draft' ? '' : spec === 'note-typing' ? '교재 그림 6-4와 강의 18:20의 화살표가 같은 이야기' : `${long.repeat(30).slice(0, 3800)}`;
       extra = annotPop9a({ color: 3, text, focus: true, count: spec === 'note-count' ? 3800 : null, placeholder: '노트', tag: '필기 판 · 노트' });
     } else if (spec === 'ink') {
       page = pageEl9(42, page42m({ ink: { ring: true } }).replace('<figure class="fig has-ink">', `<figure class="fig has-ink"><span id="annot-a" style="position:absolute;left:${417 - 43.2 - 3.3}px;top:${78 - 47.5 - 3.3}px;width:${86.4 + 6.6}px;height:${95 + 6.6}px"></span>`));
@@ -5382,7 +5382,7 @@
       page = pageEl9(42, withId(page42m({ s1: [1, true, 'ring'] })));
       overlays = nativeMenu9a('annotation', 'annot-a');
     }
-    return win9a({ w: 1440, tutor: false, t9: { tool: 'select', chip: 'saved' }, overlays, note: stageNote, stage: (zoom) => stage9a(page, { zoom, top: spec === 'flipped' ? -250 : 16, extra }) });
+    return win9a({ w: 1440, tutor: false, t9: { tool: 'select', chip: 'saved' }, overlays, note: stageNote, stage: (zoom) => stage9a(page, { zoom, top: 16, extra }) });
   }
 
   // ── ④ the 필기 칸 (spec 8) ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -5395,7 +5395,7 @@
         : r.type === 'note'
           ? `<div class="nr-text">${esc(r.text)}</div>`
           : `<div class="nr-quote">${esc(r.quote)}</div>${r.note ? `<div class="nr-text">${esc(r.note)}</div>` : ''}`;
-    const cls = [o.cursor === r.id ? 'is-cursor' : '', o.blur === r.id ? 'is-cursor-blur' : '', o.flash === r.id ? 'is-flash' : '', o.hover === r.id ? 'is-hover' : ''].join(' ');
+    const cls = [o.cursor === r.id ? 'is-cursor' : '', o.blur === r.id ? 'is-selected' : '', o.flash === r.id ? 'is-flash is-selected' : '', o.hover === r.id ? 'is-hover' : ''].join(' ');
     return `<div class="notes-row ${cls}" id="nrow-${r.id}" data-c="${r.color}" role="option" aria-selected="false" ${o.flash === r.id ? 'aria-current="true"' : ''}>${icon(ic)}<div class="nr-body">${body}</div></div>`;
   }
   /** The pane under the segment: head (kind ▾ · colour filter dots · count), rows by page; the empty states. */
@@ -5405,11 +5405,14 @@
     const rows = all.filter((r) => (!colors.length || colors.includes(r.color)) && (!o.types || o.types.includes(r.type)));
     const filtered = colors.length || o.types;
     const kindOpen = o.kindOpen;
-    const head = `<div class="notes-head" ${ms('M9a', '필기 칸 머리(높이 32 — 종류 ▾ · 색 거름 점 여덟) + 개수 줄(28)')}>
+    const cntTxt = filtered ? `${rows.length}개&nbsp;/&nbsp;${all.length}개` : `필기&nbsp;${all.length}개`;
+    const head = o.empty
+      ? ''
+      : `<div class="notes-head" ${ms('M9a', '필기 칸 머리 첫 줄(높이 32 — 종류 ▾ 왼쪽 · 개수 오른쪽)')}>
         <span class="btn small plain has-menu ${kindOpen ? 'is-pressed' : ''}" id="kind-btn" aria-haspopup="menu" title="종류로 거르기">${o.kind ?? '모든&nbsp;종류'}${icon('chevron-down', 'xs')}</span>
-        <span class="notes-colors" style="margin-left:auto" role="group" aria-label="색으로 거르기">${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `<span class="cdot ${colors.includes(n) ? 'is-on' : ''}" data-c="${n}" role="button" aria-pressed="${colors.includes(n)}" aria-label="${COLOR_NAMES9[n - 1]}" title="${COLOR_NAMES9[n - 1]}"></span>`).join('')}</span>
+        <span class="notes-count">${cntTxt}</span>
       </div>
-      <div class="memos-count" ${ms('M9a', '필기 개수 줄(필기 12개 · 거르면 5개 / 12개)')}>${o.empty ? '필기&nbsp;0개' : filtered ? `${rows.length}개&nbsp;/&nbsp;${all.length}개` : `필기&nbsp;${all.length}개`}</div>`;
+      <div class="notes-colors ${filtered && colors.length ? 'has-filter' : ''}" role="group" aria-label="색으로 거르기" ${ms('M9a', '필기 칸 머리 둘째 줄(높이 28 — 색 거름 점 여덟, 18px 단추)')}>${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `<span class="cdot ${colors.includes(n) ? 'is-on' : ''}" data-c="${n}" role="button" aria-pressed="${colors.includes(n)}" aria-label="${COLOR_NAMES9[n - 1]}" title="${COLOR_NAMES9[n - 1]}"></span>`).join('')}</div>`;
     let body;
     if (o.empty === 'none') {
       body = `<div class="pane-empty top" ${ms('M9a', '필기 칸 빈 상태(필기 없음)')}>${icon('highlighter')}<div class="pe-title">필기가 없습니다</div><div class="pe-text">본문을 골라 하이라이트하거나 도구 막대의 노트와 펜으로 필기하세요.</div></div>`;
@@ -5441,10 +5444,11 @@
     if (spec === 'cursor') Object.assign(o, { cursor: 'a4', from: 1 });
     if (spec === 'cursor-blur') Object.assign(o, { blur: 'a4', from: 1 });
     if (spec === 'empty') o.empty = 'none';
-    if (spec === 'flash') o.flash = 'a6';
+    if (spec === 'flash') Object.assign(o, { flash: 'a6', from: 4 });
+    if (spec === 'narrow') Object.assign(o, { colors: [1, 2], kind: '하이라이트' });
     const flash = spec === 'flash';
     const page = pageEl9(42, page42m({ s1: [1, true, flash ? 'ring' : undefined, flash], s3: [5, false, 'under'], ink: true, pins: [[3, 656, 12]] }));
-    return win9a({ w: 1440, tutor: false, t9: { tool: 'select', chip: 'saved' }, nav: 'notes', navBody: notesPane9a(o), overlays: spec === 'kind-open' ? kindMenu9a() : '', stage: (zoom) => stage9a(page, { zoom }), note: flash ? '필기 칸에서 누른 행의 필기가 있는 쪽으로 가서 1,500ms 깜박입니다(행도 함께 — 고리는 --accent-ring)' : '' });
+    return win9a({ w: 1440, tutor: false, sbW: spec === 'narrow' ? 180 : 0, t9: { tool: 'select', chip: 'saved' }, nav: 'notes', navBody: notesPane9a(o), overlays: spec === 'kind-open' ? kindMenu9a() : '', stage: (zoom) => stage9a(page, { zoom }), note: flash ? '필기 칸에서 누른 행의 필기가 있는 쪽으로 가서 1,500ms 깜박입니다(행도 함께 — 고리는 --accent-ring)' : '' });
   }
 
 
@@ -5480,20 +5484,20 @@
     const edit = `<span class="icon-btn sm mr-edit" title="메모 편집" aria-label="메모 편집">${icon('pencil', 'sm')}</span>`;
     if (m.type === 'frame') {
       const text = m.text ? esc(m.text) : '<span class="ph">메모 쓰기</span>';
-      return `<div class="${cls}" id="mrow-${m.id}" data-c="${m.color}" role="option" aria-selected="${sel}"><div class="fr-head"><span class="mr-time">${dot}<span>${m.at}</span></span><span class="mr-tail">정지&nbsp;화면</span></div>${frameThumb9(m, { failed: o.thumbFailed === m.id })}<div class="fr-text">${text}</div>${edit}</div>`;
+      return `<div class="${cls}" id="mrow-${m.id}" data-c="${m.color}" role="option" aria-selected="${sel}"><div class="fr-head"><span class="mr-time"><span>${m.at}</span>${dot}</span><span class="mr-tail">정지&nbsp;화면</span></div>${frameThumb9(m, { failed: o.thumbFailed === m.id })}<div class="fr-text">${edit}${text}</div></div>`;
     }
     if (o.editing === m.id) {
-      return `<div class="${cls} is-draft" id="mrow-${m.id}" data-c="${m.color}" role="option"><span class="mr-time">${dot}<span>${m.at}</span></span><div class="mr-edit-box" role="textbox" aria-multiline="true" aria-label="메모 편집">${esc(m.text)}<span class="caret"></span></div></div>`;
+      return `<div class="${cls} is-draft" id="mrow-${m.id}" data-c="${m.color}" role="option"><span class="mr-time"><span>${m.at}</span>${dot}</span><div class="mr-edit-box" role="textbox" aria-multiline="true" aria-label="메모 편집">${esc(m.text)}<span class="caret"></span></div></div>`;
     }
-    return `<div class="${cls}" id="mrow-${m.id}" data-c="${m.color}" role="option" aria-selected="${sel}"><span class="mr-time">${dot}<span>${m.at}</span></span><div class="mr-text">${esc(m.text)}</div>${edit}</div>`;
+    return `<div class="${cls}" id="mrow-${m.id}" data-c="${m.color}" role="option" aria-selected="${sel}"><span class="mr-time"><span>${m.at}</span>${dot}</span><div class="mr-text">${edit}${esc(m.text)}</div></div>`;
   };
   const draftRow9 = () =>
-    `<div class="memo-row is-draft" id="mrow-draft" data-c="1" role="option"><span class="mr-time"><span class="mr-dot" id="mdot-draft" role="button" aria-label="메모 색" title="메모 색"></span><span>18:20</span></span><div class="mr-edit-box" role="textbox" aria-multiline="true" aria-label="새 메모"><span class="ph">18:20 · 메모를 쓰세요</span><span class="caret"></span></div></div>`;
+    `<div class="memo-row is-draft" id="mrow-draft" data-c="1" role="option" style="display:flex;gap:8px;align-items:flex-start"><span class="mr-dot" id="mdot-draft" role="button" aria-label="메모 색" title="메모 색" style="margin-top:4px"></span><div class="mr-edit-box" style="flex:1" role="textbox" aria-multiline="true" aria-label="새 메모"><span class="ph">18:20 · 메모를 쓰세요</span><span class="caret"></span></div></div>`;
   /** The 시간 메모 칸 (9.4): the count line, rows by time (a card has its thumbnail), the draft in its place, the empty state. */
   function memosPane9a(o = {}) {
     const list = o.audio ? D.memos9a.filter((m) => m.type === 'memo') : D.memos9a;
     if (o.empty) {
-      return `<div class="memos-count" ${ms('M9a', '시간 메모 개수 줄(높이 28)')}>메모&nbsp;0개</div><div class="pane-empty top" ${ms('M9a', '시간 메모 칸 빈 상태')}>${icon('message-square-plus')}<div class="pe-title">${B('시간 메모가 없습니다')}</div><div class="pe-text">재생하다가 ⇧⌘M을 누르면 그&nbsp;시간에 메모를 남길 수 있습니다.</div><div class="btn has-icon" title="현재 시간에 메모 ⇧⌘M">${icon('message-square-plus', 'sm')}현재&nbsp;시간에 메모</div></div>`;
+      return `<div class="pane-empty top" ${ms('M9a', '시간 메모 칸 빈 상태')}>${icon('message-square-plus')}<div class="pe-title">${B('시간 메모가 없습니다')}</div><div class="pe-text">재생하다가 ⇧⌘M을 누르면 그&nbsp;시간에 메모를 남길 수 있습니다.</div><div class="btn has-icon" title="현재 시간에 메모 ⇧⌘M">${icon('message-square-plus', 'sm')}현재&nbsp;시간에 메모</div></div>`;
     }
     const rows = [];
     for (const m of list) {
@@ -5501,7 +5505,7 @@
       if (o.draft && m.id === 'c1') rows.push(draftRow9());
     }
     if (o.draft && o.audio) rows.splice(2, 0, draftRow9());
-    const n = list.length + (o.draft ? 1 : 0);
+    const n = list.length;
     return `<div class="memos-count" ${ms('M9a', '시간 메모 개수 줄(높이 28 — 대본 칸의 검색 칸 자리)')}>${B(`메모 ${n}개`)}</div><div class="memo-list" role="listbox" aria-label="시간 메모" ${ms('M9a', '시간 메모 목록(시간 순 — 시간 · 색 점 · 글, 카드는 썸네일 112×63 · 정지 화면 꼬리)')}>${rows.join('')}</div>`;
   }
   const memoColorMenu9a = (cur = 4) => `<div class="menu" data-anchor="mdot-m2" style="width:176px" role="menu" aria-label="메모 색" ${ms('M9a', '메모 색 팝업(웹 팝업 — 여덟 색, 지금 값 ✓)')}><div class="mhead">메모&nbsp;색</div>${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => colorRow9(n, cur)).join('')}</div>`;
@@ -5510,7 +5514,7 @@
     `<span class="memo-marks" ${ms('M9a', '스크러버의 메모 점(메모 · 카드마다 8px, 필기 색 — 겹치면 나중 것이 위, 손잡이가 점 위)')}>${list
       .map((m) => `<span class="memo-mark ${hover === m.id ? 'is-hover' : ''} ${chosen === m.id ? 'is-chosen' : ''}" data-c="${m.color}" style="left:${((m.sec / TOTAL9) * 100).toFixed(2)}%;background:var(--tag-${m.color})" title="${m.at}"></span>`)
       .join('')}</span>`;
-  const memoTip9 = (m) => `<span class="memo-tip" style="left:${((m.sec / TOTAL9) * 100).toFixed(2)}%" role="tooltip"><span class="num">${m.at}</span>${m.type === 'frame' ? ' · 정지&nbsp;화면' : ''}${m.text ? ` · ${esc(m.text.slice(0, 40))}` : ''}</span>`;
+  const memoTip9 = (m) => `<span class="memo-tip" style="left:${((m.sec / TOTAL9) * 100).toFixed(2)}%" role="tooltip">${m.at}${m.type === 'frame' ? ' · 정지&nbsp;화면' : ''}${m.text ? ` · ${esc(m.text.slice(0, 40))}${m.text.length > 40 ? '…' : ''}` : ''}</span>`;
   const frameBar9 = (tool = 'pen', { hover = null } = {}) => `<div class="frame-bar" role="toolbar" aria-label="정지 화면 그리기" ${ms('M9a', '정지 화면 그리기 막대(높이 40, 어두운 막대 — 펜 P · 지우개 E · 필기 색 · 메모 쓰기 · 완료)')}>
       <div class="fb-left"><span class="fb-title">정지&nbsp;화면 · <span class="num">18:20</span> · 그리는 중</span></div>
       <div class="fb-mid"><span class="icon-btn ${hover === 'pen' ? 'is-hover' : ''}" role="button" aria-pressed="${tool === 'pen'}" title="펜 P">${icon('pen-line')}</span><span class="icon-btn" role="button" aria-pressed="${tool === 'eraser'}" title="지우개 E">${icon('eraser')}</span><span class="fb-sep"></span><span class="icon-btn with-caret" role="button" id="frame-color-btn" aria-haspopup="menu" title="필기 색 · 빨강"><span class="color-dot" style="background:var(--tag-2)"></span>${icon('chevron-down', 'xs')}</span></div>
@@ -5527,10 +5531,15 @@
     const drawing = ['bar', 'pen', 'eraser', 'drawing', 'letterbox', 'pillarbox'].includes(frameQ);
     const overlayMode = frameQ === 'overlay';
     if (frameQ || memosQ === 'overlap') o.paused = true;
-    if (memosQ === 'overlap') o.at = '24:00';
+    if (memosQ === 'overlap' || memosQ === 'hover-card') o.at = '24:00';
     if (frameQ === 'letterbox' || frameQ === 'pillarbox' || frameQ === 'overlay' || memosQ === 'hover') o.at = '18:20';
     const nav = q9('nav') ?? 'memos';
-    const chip = frameQ ? (drawing ? 'saving' : 'saved') : memosQ && memosQ !== 'empty' ? 'saved' : 'none';
+    const tutorOn = W < 1440 && !!memosQ;
+    const slotOpen = tutorOn && (W >= 1000 || q9('open') === 'tutor');
+    const noSidebar = slotOpen && W < 1000;
+    const slotW = slotOpen ? Math.max(320, Math.min(380, W - (noSidebar ? 0 : 240) - 440)) : 0;
+    const readerW = W - (noSidebar ? 0 : 240) - slotW;
+    const chip = tutorOn ? 'failed' : frameQ ? (drawing ? 'saving' : 'saved') : memosQ && memosQ !== 'empty' ? 'saved' : 'none';
     const t9 = { chip, compact: false };
     const subBtn = o.captionsOff ? { ic: 'captions-off', label: '자막 끔' } : { ic: 'captions', label: '한국어' };
     const toolbar = `<div class="reader-toolbar" role="toolbar" aria-label="${audio ? '오디오' : '동영상'} 도구">
@@ -5538,9 +5547,9 @@
         <span class="btn small plain has-icon has-menu" id="sub-btn" title="자막" aria-haspopup="menu" ${ms('M8b', '자막 ▾ 단추')}>${icon(subBtn.ic, 'sm')}${subBtn.label}${icon('chevron-down', 'xs')}</span>
         <span class="btn small plain has-icon ${drawing ? 'is-disabled' : ''}" id="memo-btn" title="현재 시간에 메모 ⇧⌘M" ${ms('M9a', '시간 메모 단추(자막 ▾ 다음 — 동영상과 오디오 모두, ⇧⌘M)')}>${icon('message-square-plus', 'sm')}시간&nbsp;메모</span>
         ${audio ? '' : `<span class="icon-btn ${drawing ? 'is-disabled' : ''}" id="frame-btn" title="정지 화면으로 메모" aria-label="정지 화면으로 메모" ${ms('M9a', '정지 화면 단추(동영상만 — 카메라 28, 그리는 중에는 비활성)')}>${icon('camera')}</span>`}
-        ${saveChip9a({ ...t9, chip }, { tag: true })}
+        ${saveChip9a({ ...t9, chip, chipIcon: readerW < 480 }, { tag: true })}
         <span class="toolbar-sep"></span>
-        <span class="icon-btn inspector-toggle" id="slot-toggle" title="${SLOT_TOGGLE(false)}" ${ms('M8b', '오른쪽 패널 보기·가리기(자막 ▾ 다음)')}>${icon('panel-right')}</span>
+        <span class="icon-btn inspector-toggle ${slotOpen ? 'is-on' : ''}" id="slot-toggle" title="${SLOT_TOGGLE(slotOpen)}" ${ms('M8b', '오른쪽 패널 보기·가리기(자막 ▾ 다음)')}>${icon('panel-right')}</span>
       </div>`;
     // The sidebar: [대본 | 시간 메모 | 세션] (9.2), the memo pane by default.
     const seg = (id, label, title = '') => `<span class="seg ${nav === id ? 'is-on' : ''}" role="tab" ${title ? `title="${title}"` : ''}>${label}</span>`;
@@ -5559,6 +5568,10 @@
     const sidebar = `${head}${body}`;
     // The stage: the video box with the card's strokes over it when drawing or paused on the card's time.
     let stage = audio ? audioStage8b(o) : videoStage8a(o);
+    if (!audio && drawing) {
+      const si = stage.indexOf('<div class="subtitle');
+      if (si >= 0) stage = stage.slice(0, si) + stage.slice(stage.length - '</div></div>'.length);
+    }
     if (!audio && (drawing || overlayMode)) {
       const strokes = frameSvg9(FRAME9.c1, { going: frameQ === 'eraser' ? 1 : null, partial: frameQ === 'pen' ? 0 : null });
       let cursorHtml = '';
@@ -5572,9 +5585,9 @@
       stage = stage.replace(/<\/div><\/div>$/, `<div class="frame-box ${edge ? 'is-edge' : ''}" ${ms('M9a', drawing ? '그리는 면(실제 프레임 상자 — 획은 0–1로 정규화, 굵기는 프레임 높이의 비율)' : '멈춘 시각의 겹침(프레임 상자 위, pointer-events: none)')}>${frameQ === 'bar' ? '' : strokes}${cursorHtml}</div></div>${bar}</div>`).replace('class="video-stage "', `class="video-stage ${drawing ? 'is-drawing' : ''}"`);
     }
     if (frameQ === 'failed') stage = stage.replace(/<\/div><\/div>$/, `</div><div class="frame-fail" role="status" ${ms('M9a', '화면을 남기지 못함 줄(무대 위 3초)')}>${icon('circle-alert', 'sm')}${B('이 화면을 메모로 남기지 못했습니다. 잠시 뒤 다시 누르세요.')}</div></div>`);
-    let controls = videoControls8a(o, { folded: W - 240 < 560 });
-    const hoverM = memosQ === 'hover' ? list.find((m) => m.id === 'm1') : memosQ === 'overlap' ? list.find((m) => m.id === 'm3') : null;
-    const dots = memoDots9(list, { hover: hoverM?.id ?? null, chosen: overlayMode || frameQ === 'drawing' ? 'c1' : null }) + (hoverM ? memoTip9(hoverM) : '');
+    let controls = videoControls8a(o, { folded: readerW < 560 });
+    const hoverM = memosQ === 'hover' ? list.find((m) => m.id === 'm1') : memosQ === 'overlap' ? list.find((m) => m.id === 'm3') : memosQ === 'hover-card' ? list.find((m) => m.id === 'c1') : null;
+    const dots = memosQ === 'empty' ? '' : memoDots9(list, { hover: hoverM?.id ?? null, chosen: overlayMode || frameQ === 'drawing' ? 'c1' : null }) + (hoverM ? memoTip9(hoverM) : '');
     controls = controls.replace('<span class="knob"', `${dots}<span class="knob"`);
     let overlays = '';
     if (memosQ === 'color') overlays = memoColorMenu9a(4);
@@ -5588,7 +5601,7 @@
     ];
     const main = `${toolbar}${stage}${controls}`;
     const H = Number(q9('h')) || (W <= 960 ? 640 : 768);
-    const shell = (extra = {}) => M.windowShell({ tabs, tabsCls: 'm7b', sidebar, main, overlays, ...extra });
+    const shell = (extra = {}) => M.windowShell({ tabs, tabsCls: 'm7b', sidebar: noSidebar ? '' : sidebar, main, overlays, inspector: slotOpen ? tutorPanel8b(o) : null, cls: slotOpen ? 'has-tutor' : '', ...extra, style: `${slotOpen ? `--tutor-w:${slotW}px;` : ''}${extra.style ?? ''}` });
     const noteParts = [];
     if (frameQ === 'letterbox') noteParts.push('위아래 letterbox — 그리는 면은 무대가 아니라 실제 프레임 상자(16:9)입니다. 상자 밖을 누르면 아무것도 하지 않습니다');
     if (frameQ === 'pillarbox') noteParts.push('좌우 pillarbox(창이 낮을 때) — 같은 획이 같은 피사체 위에 있습니다(좌표는 프레임 상자 기준 0–1)');
@@ -5596,9 +5609,9 @@
     if (frameQ === 'pen') noteParts.push('그리는 중 — 펜을 떼면 카드의 획이 하나 늘고 바로 저장합니다');
     if (frameQ === 'eraser') noteParts.push('지우개 — 지나간 획은 바로 지워지고 떼면 한 번에 저장합니다(지름 12px 원)');
     if (frameQ === 'thumb') noteParts.push('카드 행의 썸네일 112 × 63 — 그림 위에 같은 정규화 좌표의 획(무대의 겹침과 같은 자리)');
-    if (W < 1440) noteParts.unshift(`창 ${W} · 사이드바 240 + 리더 ${W - 240}`);
+    if (W < 1440) noteParts.unshift(slotOpen ? `창 ${W} · ${noSidebar ? '튜터를 펴면 사이드바가 접힙니다' : '사이드바 240'} + 리더 ${readerW} + 튜터 ${slotW} — 칩은 가장 넓은 「저장하지 못함」` : `창 ${W} · 사이드바 240 + 리더 ${W - 240}`);
     const note = noteParts.join(' · ');
-    if (W >= 1440 && !q9('h')) return shell({ above: note ? `<div class="sim-note">${B(note)}</div>` : '' });
+    if (W >= 1440 && !q9('h')) return shell({ above: note ? `<div class="sim-note is-top">${B(note)}</div>` : '' });
     return `<div class="desktop">${shell({ style: `--win-w:${W}px;--win-h:${H}px` })}<div class="sim-note">${B(note)}</div></div>`;
   }
 
@@ -5606,32 +5619,33 @@
   // ── ⑦ the library (spec 11.3, 12.1) ──────────────────────────────────────────────────────────────────────────────────────
   /** 본문 일치 with the annotation rows (11.3): a note row has a `sticky-note` 12 and "42쪽 · 필기" / "18:20 · 메모" / "18:20 · 정지 화면"; the head counts both kinds. */
   function matchSection9a(kind) {
-    const row = (t, snip, { note = false, cls = '' } = {}) =>
-      `<div class="match-row ${cls}" role="option" aria-label="${t.replace(/ /g, ' ')}, ${esc(snip.replace(/<[^>]+>/g, ''))}"><span class="pg num">${note ? icon('sticky-note') : ''}${t}</span><span class="snip">${snip}</span></div>`;
-    const N = ' ';
+    const N = '\u00a0';
+    // A note row stacks the place over the kind: "42쪽" then "필기" / "메모" / "정지 화면" with the 12 px sticky-note; the accessible label is "42쪽 · 필기" (11.3).
+    const row = (t, snip, { kind = '', cls = '' } = {}) =>
+      `<div class="match-row ${cls}" role="option" aria-label="${t}${kind ? ` · ${kind}` : ''}, ${esc(snip.replace(/<[^>]+>/g, ''))}"><span class="pg num">${t}${kind ? `<span class="kind">${icon('sticky-note')}${kind}</span>` : ''}</span><span class="snip">${snip}</span></div>`;
     let count;
     let rows;
     if (kind === 'pdf') {
       count = `쪽${N}3개${N}· 필기${N}2개`;
       rows = [
-        row(`12쪽`, '…하나의 수용체가 여러 단계를 거치며 <mark>증폭</mark>되는 경로를 따라가면 …'),
-        row(`31쪽${N}· 필기`, '…단계마다 곱해지는 배율로 설명하고 강의는 같은 그림을 화살표의 굵기로 보여 준다. <mark>증폭</mark> 배율이 같은 말인지 …', { note: true }),
-        row(`42쪽`, '…전체 <mark>증폭</mark> 배율은 각 단계 배율의 곱으로 근사할 수 있다. 예를 들어 …', { cls: 'is-hover' }),
-        row(`42쪽${N}· 필기`, '<mark>증폭</mark> 배율 = 단계 배율의 곱', { note: true }),
-        row(`44쪽`, '…신호의 세기는 <mark>증폭</mark>뿐 아니라 각 분자가 활성 상태로 머무는 시간에도 …'),
+        row('12쪽', '…하나의 수용체가 여러 단계를 거치며 <mark>증폭</mark>되는 경로를 따라가면 …'),
+        row('31쪽', '…<mark>증폭</mark> 배율이 같은 말인지 튜터에게 물어볼 것. 교재는 단계마다 곱해지는 …', { kind: '필기' }),
+        row('42쪽', '…전체 <mark>증폭</mark> 배율은 각 단계 배율의 곱으로 근사할 수 있다. 예를 들어 …', { cls: 'is-hover' }),
+        row('42쪽', '<mark>증폭</mark> 배율 = 단계 배율의 곱', { kind: '필기' }),
+        row('44쪽', '…신호의 세기는 <mark>증폭</mark>뿐 아니라 각 분자가 활성 상태로 머무는 시간에도 …'),
       ];
     } else if (kind === 'video') {
       count = `문장${N}3개${N}· 필기${N}1개`;
       rows = [
-        row(`18:20${N}· 정지${N}화면`, '<mark>화살표</mark>가 굵어지는 만큼 신호가 커진다', { note: true }),
+        row('18:20', '<mark>화살표</mark>가 굵어지는 만큼 신호가 커진다', { kind: `정지${N}화면` }),
         row('18:29', '교과서 42쪽 그림 6-4를 같이 보시면 단계마다 <mark>화살표</mark>가 굵어지죠.', { cls: 'is-hover' }),
         row('27:41', '…이 <mark>화살표</mark>가 곧 각 단계의 신호의 세기를 나타냅니다. …'),
         row('33:15', '…<mark>화살표</mark>를 따라 인산화효소가 표적 단백질로 넘어갑니다. …'),
       ];
     } else {
-      // Only the notes match: the head says only 필기 (a kind with none is not named).
-      count = `필기${N}2개`;
-      rows = [row(`18:20${N}· 메모`, '…<mark>화살표</mark>가 굵어지는 만큼 신호가 커진다 …', { note: true }), row(`18:20${N}· 정지${N}화면`, '<mark>화살표</mark>가 굵어지는 만큼 신호가 커진다', { note: true, cls: 'is-hover' })];
+      // Only a note matches: the head says only 필기 (a kind with none is not named). The memo is the one the 시간 메모 칸 holds (18:29).
+      count = `필기${N}1개`;
+      rows = [row('18:29', '<mark>10,000배</mark> — 교재 42쪽과 같은 계산', { kind: '메모', cls: 'is-hover' })];
     }
     return `<section class="section" ${ms('M9a', '본문 일치 절의 필기 행(sticky-note 12 + "42쪽 · 필기" · "18:20 · 메모" · "18:20 · 정지 화면" + 조각 — 머리 개수는 갈래를 합쳐 "쪽 3개 · 필기 2개")')}>${sectionHead('본문 일치', `<span class="c-tertiary t-footnote num">${count}</span>`)}<div class="match-list notes9" role="listbox" aria-label="본문 일치">${rows.join('')}</div></section>`;
   }
@@ -5658,7 +5672,7 @@
     let overlays = '';
     if (matches) {
       const video = matches === 'video' || matches === 'count';
-      const q = video ? '화살표' : '증폭';
+      const q = matches === 'count' ? '10,000배' : video ? '화살표' : '증폭';
       const rowsShown = video ? [by(2), by(1), { ...by(4), mark: q }] : [by(1), by(2), { ...by(4), mark: q }];
       header = libraryHeader({ count: `${rowsShown.length}개 / 48개`, scope7c: { scope: 'full', value: q, focus: false } });
       table = libraryTable({ items: rowsShown, selectedIds: [video ? 2 : 1], focused: false, cols: COLS_KIND, kindCol: true });
@@ -5737,8 +5751,8 @@
           ${row('상태', [{}, { hover: true }, { pressed: true }, { pressed: true, hover: true }, { focus: true }, { disabled: true }].map((o) => grp(tb('highlighter', o))).join(''))}
           <span class="t-caption c-tertiary">기본 · 호버 · 눌림 · 눌림 + 호버 · 포커스 · 비활성</span>
           ${row('묶음', grp(['highlighter', 'underline', 'sticky-note', 'pen-line', 'eraser'].map((ic, i) => tb(ic, { pressed: i === 3 })).join('') + `<span class="icon-btn with-caret"><span class="color-dot" style="background:var(--tag-1)"></span>${icon('chevron-down', 'xs')}</span>`))}
-          ${row('필기 ▾', `<span class="btn small plain has-icon has-menu">${icon('highlighter', 'sm')}필기${icon('chevron-down', 'xs')}</span><span class="btn small plain has-icon has-menu is-pressed">${icon('pen-line', 'sm')}필기${icon('chevron-down', 'xs')}</span>`)}
-          <span class="t-caption c-tertiary">눌림은 aria-pressed — 도구 막대의 열기 · 닫기 단추처럼 --fill-pressed.</span>
+          ${row('필기 ▾', `<span class="icon-btn with-caret fold-btn">${icon('highlighter')}${icon('chevron-down', 'xs')}</span><span class="icon-btn with-caret fold-btn" data-tool="pen">${icon('pen-line')}${icon('chevron-down', 'xs')}</span><span class="icon-btn with-caret fold-btn is-pressed">${icon('highlighter')}${icon('chevron-down', 'xs')}</span>`)}
+          <span class="t-caption c-tertiary">눌림은 aria-pressed(--fill-pressed). 「필기 ▾」: 선택은 보조색 글리프, 도구가 켜지면 강조색, 열림은 --fill-pressed만.</span>
         </section>
         <section class="panel">
           <h3>색 점 여덟 · 선택 · 포커스</h3>

@@ -517,9 +517,10 @@ export const VARIANTS = [
     ['reader-video', { m: '9a', media: 'audio', memos: 'list' }, 'm9a-audio-memos-list', '⑤ 오디오 · 정지 화면 단추 없음 · 메모 칸 같음'],
     ['reader-video', { m: '9a', media: 'audio', memos: 'draft' }, 'm9a-audio-memos-draft', '⑤ 오디오 · 새 메모 초안'],
     ['reader-video', { m: '9a', media: 'audio', memos: 'empty' }, 'm9a-audio-memos-empty', '⑤ 오디오 · 빈 칸'],
-    ['reader-video', { m: '9a', memos: 'list', w: '1024' }, 'm9a-memos-list-w1024', '⑤ 창 1024'],
-    ['reader-video', { m: '9a', memos: 'list', w: '960' }, 'm9a-memos-list-w960', '⑤ 창 960'],
-    ['reader-video', { m: '9a', media: 'audio', memos: 'list', w: '960' }, 'm9a-audio-memos-list-w960', '⑤ 오디오 · 창 960'],
+    ['reader-video', { m: '9a', memos: 'list', w: '1024' }, 'm9a-memos-list-w1024', '⑤ 창 1024 · 튜터 344 · 칩은 가장 넓은 상태'],
+    ['reader-video', { m: '9a', memos: 'list', w: '960', open: 'tutor' }, 'm9a-memos-list-w960-open', '⑤ 창 960 · 튜터를 펼침(리더 580 + 튜터 380) · 칩은 가장 넓은 상태'],
+    ['reader-video', { m: '9a', media: 'audio', memos: 'list', w: '960', open: 'tutor' }, 'm9a-audio-memos-list-w960-open', '⑤ 오디오 · 창 960 · 튜터를 펼침'],
+    ['reader-video', { m: '9a', memos: 'hover-card' }, 'm9a-memos-hover-card', '⑤ 카드 점 호버 툴팁 "18:20 · 정지 화면 · 글"'],
     // ⑥ the drawing mode (`m=9a&frame=…`).
     ...[
       ['bar', '그리기 모드 · 막대 · 펜 눌림 · 프레임 상자'], ['pen', '그리는 중의 획 · 십자 커서'], ['eraser', '지우개 · 지워지는 획'], ['drawing', '그린 획 셋 · 막대의 완료'],
@@ -554,7 +555,7 @@ export const VARIANTS = [
     // ④ the 필기 칸.
     ...[
       ['normal', '세그먼트 넷 · 머리 · 쪽 묶음 · 다섯 갈래의 행'], ['kind-open', '종류 ▾ 열림'], ['filtered', '색 거름 둘 켬 · "5개 / 12개"'], ['ellipsis', '긴 인용과 긴 노트의 말줄임'],
-      ['cursor', '커서 행(칸에 포커스)'], ['cursor-blur', '커서 행(포커스 없음)'], ['empty', '빈 칸'], ['filtered-empty', '거른 빈 칸'], ['flash', '필기 칸에서 간 쪽의 깜박임'],
+      ['narrow', '사이드바 최소 180 · 하이라이트 ▾ · 거름 둘'], ['cursor', '커서 행(칸에 포커스)'], ['cursor-blur', '커서 행(포커스 없음)'], ['empty', '빈 칸'], ['filtered-empty', '거른 빈 칸'], ['flash', '필기 칸에서 간 쪽의 깜박임'],
     ].map(([id, label]) => ['reader-pdf', { m: '9a', nav: 'notes', pane: id }, `m9a-notes-${id}`, `④ ${label}`]),
   ].flatMap(([screen, query, suffix, label]) => THEMES.map((t) => ({ ...variant(screen, t, 'B', query, suffix, label), group: /** @type {const} */ ('m9a') }))),
 ];

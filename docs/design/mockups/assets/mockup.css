@@ -6496,3 +6496,141 @@ h2,
 .board .state-row .lbl {
   min-width: 76px;
 }
+
+/* ── M9a fix round 1 ───────────────────────────────────────────────────────────────────────────────────────────────────── */
+.notes-head {
+  padding: 0 var(--space-12);
+  justify-content: space-between;
+}
+.notes-head .btn.small {
+  margin-left: 0;
+}
+.notes-head .notes-count {
+  margin-left: auto;
+  font: var(--type-footnote);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+.notes-colors {
+  height: 28px;
+  flex: none;
+  align-items: center;
+  gap: 0;
+  margin: 0;
+  padding: 0 var(--space-12);
+}
+.notes-colors .cdot:not(.is-on) {
+  opacity: 1;
+}
+.notes-colors.has-filter .cdot:not(.is-on) {
+  opacity: 0.55;
+}
+.notes-colors .cdot.is-on::after {
+  inset: 1px;
+}
+.save-chip:not(.is-icon) {
+  min-width: 100px; /* the widest state, "저장하지 못함" — nothing in the bar moves when the state changes */
+}
+.save-chip.is-icon {
+  min-width: 20px;
+  justify-content: center;
+}
+.annot-pop .pop-note {
+  max-height: 172px; /* 8 lines of 20 + 12 */
+  overflow-y: auto;
+}
+.save-pop p {
+  text-wrap: pretty;
+}
+.mi .size-line {
+  width: 32px;
+  margin: 0;
+}
+.mi .shortcut {
+  display: inline-flex;
+  align-items: center;
+}
+.icon-btn.with-caret.fold-btn {
+  color: var(--text-secondary);
+}
+.icon-btn.with-caret.fold-btn[data-tool] {
+  color: var(--accent-text);
+}
+.icon-btn.with-caret.fold-btn.is-pressed {
+  background: var(--fill-pressed);
+}
+.annot-cursor.is-pen {
+  width: 15px;
+  height: 15px;
+  margin: -7px 0 0 -7px;
+}
+.annot-cursor.is-pen::before,
+.annot-cursor.is-pen::after {
+  content: '';
+  position: absolute;
+  background: oklch(10% 0 0);
+  box-shadow: 0 0 0 1px oklch(100% 0 0 / 0.9);
+}
+.annot-cursor.is-pen::before {
+  left: 7px;
+  top: 0;
+  width: 1px;
+  height: 15px;
+}
+.annot-cursor.is-pen::after {
+  left: 0;
+  top: 7px;
+  width: 15px;
+  height: 1px;
+}
+.sim-note {
+  max-width: min(960px, calc(100% - 32px));
+  text-wrap: balance;
+  text-align: center;
+  white-space: normal;
+}
+.sim-note.is-top {
+  bottom: auto;
+  top: var(--space-8);
+  z-index: 50;
+}
+.native-note {
+  background: var(--bg-raised);
+  padding: 0 var(--space-6);
+  border-radius: var(--radius-sm);
+}
+.memo-tip {
+  display: inline-block;
+  line-height: 18px;
+}
+.video-stage.is-drawing {
+  padding-top: 40px;
+  box-sizing: border-box;
+}
+.memo-row .mr-edit {
+  position: static;
+  float: right;
+  margin: -2px -4px 0 4px;
+}
+.memo-row .mr-text {
+  padding-right: 0;
+}
+.frame-row .frame-thumb,
+.frame-row .fr-text {
+  margin-left: 58px;
+}
+.frame-row .fr-text {
+  padding-right: 0;
+}
+.match-list.notes9 .match-row {
+  grid-template-columns: 56px minmax(0, 1fr);
+}
+.match-row .pg .kind {
+  display: block;
+  font: var(--type-caption);
+  color: var(--text-tertiary);
+}
+.match-row .pg .kind .icon {
+  margin-right: 2px;
+}

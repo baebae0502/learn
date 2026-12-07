@@ -3,8 +3,8 @@
 // a press with the select tool picks one; an undo rings it. The shots for the design critique are written only when LEARN_T10_SHOTS names a folder.
 import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import { FIXTURES, importPaths, launch, mainWindow, openItem, runMenuCommand, setPdfZoom, trashItems } from './helpers';
-import { consentAndChoose } from './tutor-helpers';
+import { FIXTURES, importPaths, launch, mainWindow, openItem, paragraphs, runMenuAccelerator, runMenuCommand, setPdfZoom, textExtraction, textIdle, trashItems } from './helpers';
+import { consentAndChoose, shaOf } from './tutor-helpers';
 
 const PARAGRAPHS = path.join(FIXTURES, 'paragraphs.pdf');
 const UNSET = { LEARN_E2E_SETTINGS: '' };
@@ -25,17 +25,22 @@ interface AnnWin {
   };
 }
 
+/** The reader store's handle the page's E2E hook gives (window.__learnReader). */
+interface ReaderWin {
+  __learnReader: { getState(): { handle: { flashAnnotation(id: string): void; markParagraph(pageIndex: number, p: { from: number; to: number; head: string }): Promise<string> } } };
+}
+
 type Spec =
   | { type: 'highlight' | 'underline'; color: number; words: [number, number]; comment?: string }
   | { type: 'note'; color: number; at: [number, number]; text?: string }
   | { type: 'ink'; color: number; size?: 1 | 2 | 3; points: Array<[number, number]> };
 
 /** Opens paragraphs.pdf at 1440 × 900 (the critique's size), its pages drawn; `tutor` also gives the consent and the fake agent, so the basket takes passages. */
-async function open(where: { outputPath(...p: string[]): string }, tutor = false): Promise<{ app: ElectronApplication; page: Page; itemId: string; revisionId: string }> {
+async function open(where: { outputPath(...p: string[]): string }, tutor = false, file: { path: string; title: string } = { path: PARAGRAPHS, title: 'paragraphs' }): Promise<{ app: ElectronApplication; page: Page; itemId: string; revisionId: string }> {
   const s = await launch(where.outputPath('library'), where.outputPath('userdata'), { env: UNSET, colorScheme: null });
   await (await mainWindow(s.app)).evaluate((w) => w.setContentSize(1440, 900));
-  const [doc] = await importPaths(s.page, [PARAGRAPHS]);
-  await openItem(s.page, 'paragraphs');
+  const [doc] = await importPaths(s.page, [file.path]);
+  await openItem(s.page, file.title);
   if (tutor) await consentAndChoose(s.page, 'fake');
   await expect(s.page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
   await expect(s.page.getByTestId('pdf-viewer')).toHaveAttribute('data-rendered', /^[1-9]/);
@@ -102,14 +107,11 @@ async function plant(page: Page, itemId: string, revisionId: string, specs: Spec
 const drawn = (page: Page, n = 0) => page.evaluate((i) => (window as unknown as AnnWin).__learnAnnotations!.drawn!(i), n);
 const pageBox = (page: Page, n = 1) => page.locator(`.pdfViewer .page[data-page-number="${n}"]`).boundingBox();
 const stateOf = (page: Page, itemId: string) => page.evaluate((id) => (window as unknown as AnnWin).__learnAnnotations!.state!(id), itemId);
-const setPageColor = async (page: Page, name: '앱 테마 따르기' | '세피아' | '어둡게' | '원본') => {
-  await page.getByTestId('pdf-view-menu').click();
-  await page.getByRole('menuitemradio', { name }).click();
-};
+const setPageColor = async (app: ElectronApplication, name: 'Auto' | 'Original' | 'Sepia' | 'Dark') => runMenuCommand(app, `reader.pageColor${name}` as 'reader.pageColorAuto');
 const near = (a: number, b: number, tol: number) => expect(Math.abs(a - b), `${a} vs ${b}`).toBeLessThanOrEqual(tol);
 
-/** Screens for the design critique at 1440 × 900, light and dark; never a check. */
-async function shot(page: Page, name: string): Promise<void> {
+/** Screens for the design critique at 1440 × 900, light and dark; never a check. `before` runs for each theme just before its picture (a flash or a paragraph mark that does not last). */
+async function shot(page: Page, name: string, before?: () => Promise<void>): Promise<void> {
   if (SHOTS === undefined) return;
   for (const theme of ['light', 'dark'] as const) {
     await page.evaluate((t) => window.learn.prefs.set({ theme: t }), theme);
@@ -119,6 +121,7 @@ async function shot(page: Page, name: string): Promise<void> {
       await document.fonts.ready;
       await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
     });
+    await before?.();
     await page.screenshot({ path: path.join(SHOTS, `${name}-${theme}.png`) });
   }
   await page.evaluate(() => window.learn.prefs.set({ theme: 'light' }));
@@ -164,6 +167,11 @@ test('the planted annotations are drawn on their page in the three layers, in th
     expect(at('learn-annot-marks')).toBeGreaterThan(at('textLayer'));
     // A highlight with a note has its tail; the layers take no pointer, the marks do.
     await expect(page.locator('.page[data-page-number="1"] .annot-tail')).toHaveCount(1);
+    // The tail hangs beside the last letter, 1 px past the line's end, and not on it.
+    const tail = (await page.locator('.page[data-page-number="1"] .annot-tail').boundingBox())!;
+    const withTail = found.find((d) => d.id === ids[1])!;
+    const nowBox = (await pageBox(page))!;
+    expect(tail.x + 0.5, 'the tail starts past the line').toBeGreaterThanOrEqual(nowBox.x + withTail.box.right);
     const pointers = await page.evaluate(() => {
       const css = (sel: string) => getComputedStyle(document.querySelector(sel)!).pointerEvents;
       return [css('.learn-annot-wash'), css('.learn-annot-ink'), css('.learn-annot-marks'), css('.annot-note')];
@@ -217,12 +225,12 @@ test('the face of a highlight is the tag colour multiplied at .4 on the original
       });
     const original = await paint();
     expect(original).toMatchObject({ blend: 'multiply', opacity: '0.4', fill: original.want.tag, line: original.want.line[0], path: original.want.path[0] });
-    await setPageColor(page, '세피아');
+    await setPageColor(app, 'Sepia');
     await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-page-color', 'sepia');
     await expect.poll(async () => (await paint()).line).not.toBe(original.want.line[0]);
     const sepia = await paint();
     expect(sepia).toMatchObject({ blend: 'multiply', opacity: '0.4', fill: sepia.want.tag, line: sepia.want.line[1], path: sepia.want.path[1] });
-    await setPageColor(page, '어둡게');
+    await setPageColor(app, 'Dark');
     await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-page-color', 'dark');
     await expect.poll(async () => (await paint()).blend).toBe('screen');
     const dark = await paint();
@@ -314,6 +322,16 @@ test('a press with the select tool selects what it lands on — a mark first, th
     await expect.poll(selected).toBe(hl);
     await expect(page.locator('.annot-ring')).toHaveCount(1);
     await expect(page.locator('.annot-ring')).toHaveAttribute('data-annot-id', hl!);
+    // The ring is the page's own (5:1 on its paper), not the app's accent.
+    const [ringColour, pageRing] = await page.evaluate(() => {
+      const d = document.createElement('div');
+      d.style.color = 'var(--page-original-ring)';
+      document.body.append(d);
+      const want = getComputedStyle(d).color;
+      d.remove();
+      return [getComputedStyle(document.querySelector('.annot-ring')!).outlineColor, want] as const;
+    });
+    expect(ringColour).toBe(pageRing);
     // An underline: its quad is where its text is, the line under it — a press 5 px above the line is on the text.
     await press(middle(ul!)[0], middle(ul!)[1] - 5);
     await expect.poll(selected).toBe(ul);
@@ -354,6 +372,8 @@ test('an undo rings what it brought back for a moment; an item in the trash take
     await expect.poll(async () => (await drawn(page)).length).toBe(0);
     await runMenuCommand(app, 'edit.redo');
     await expect(page.locator('.annot-note.is-flash')).toHaveCount(1);
+    // A flash is the ring with a halo (5 px round a note), so it never reads as the selection.
+    expect(await page.locator('.annot-note.is-flash').evaluate((el) => getComputedStyle(el).boxShadow)).toContain('5px');
     await expect(page.locator('.annot-note.is-flash')).toHaveCount(0, { timeout: 4_000 });
     expect(await drawn(page)).toHaveLength(1);
     // Undo again, then the item goes to the trash: the step stays where it is.
@@ -367,6 +387,51 @@ test('an undo rings what it brought back for a moment; an item in the trash take
     await runMenuCommand(app, 'edit.redo');
     await page.waitForTimeout(300);
     expect(await stacks(), 'the redo did not act on the trashed item').toEqual([0, 1]);
+  } finally {
+    await app.close();
+  }
+});
+
+test('a highlight over two lines is ringed line by line, and a quad in a line makes one run', async ({}, testInfo) => {
+  const { app, page, itemId, revisionId } = await open(testInfo);
+  try {
+    const [one, two] = await plant(page, itemId, revisionId, [
+      { type: 'highlight', color: 1, words: [10, 22] }, // from the middle of the first line to the middle of the second
+      { type: 'underline', color: 4, words: [60, 63] },
+    ]);
+    await expect.poll(async () => (await drawn(page)).length).toBe(2);
+    const found = await drawn(page);
+    const first = found.find((d) => d.id === one)!;
+    const b = (await pageBox(page))!;
+    await page.mouse.click(b.x + first.box.right - 20, b.y + first.box.top + 3); // on the first line, near its end
+    await expect.poll(() => stateOf(page, itemId).then((s) => s.selected)).toBe(one);
+    const rings = await page.locator('.annot-ring').evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; }));
+    expect(rings, 'one ring for each line').toHaveLength(2);
+    expect(rings[0]!.bottom, 'the lines\' rings stack: the second starts about where the first ends').toBeLessThanOrEqual(rings[1]!.top + 6);
+    // Not one box over both lines: each ring is narrower than the two lines' union, since the highlight starts and ends mid-line.
+    const union = first.box.right - first.box.left;
+    for (const r of rings) expect(r.right - r.left).toBeLessThan(union - 20);
+    void two;
+  } finally {
+    await app.close();
+  }
+});
+
+test('on a page with its own /Rotate 90 whose text reads upright, an underline lies along the text and its tail stands past the line\'s end', async ({}, testInfo) => {
+  const { app, page, itemId, revisionId } = await open(testInfo, false, { path: path.join(FIXTURES, 'rotate90.pdf'), title: 'rotate90' });
+  try {
+    const [ul] = await plant(page, itemId, revisionId, [{ type: 'underline', color: 4, words: [2, 5], comment: '꼬리표' }]);
+    await expect.poll(async () => (await drawn(page)).length).toBe(1);
+    const d = (await drawn(page)).find((x) => x.id === ul)!;
+    const width = d.box.right - d.box.left;
+    const height = d.box.bottom - d.box.top;
+    expect(width, 'a line along the text').toBeGreaterThan(20);
+    expect(height, 'a thin line, not a bar across the word\'s end').toBeLessThan(4);
+    const tail = (await page.locator('.page[data-page-number="1"] .annot-tail').boundingBox())!;
+    const b = (await pageBox(page))!;
+    expect(tail.x + 0.5, 'the tail is past the line\'s end').toBeGreaterThanOrEqual(b.x + d.box.right);
+    expect(Math.abs(tail.y + tail.height / 2 - (b.y + d.box.top)), 'on the line\'s top edge, level with the text').toBeLessThan(40);
+    await shot(page, 'rotate90');
   } finally {
     await app.close();
   }
@@ -390,36 +455,37 @@ test('with the tutor\'s attached mark on the page the layers keep their order ac
     // A redraw by zoom, by a change of page colour and by another annotation: the same order.
     await setPdfZoom(page, 1.5);
     await expect.poll(order).toEqual(want);
-    await setPageColor(page, '어둡게');
+    await setPageColor(app, 'Dark');
     await expect.poll(order).toEqual(want);
     await plant(page, itemId, revisionId, [{ type: 'highlight', color: 3, words: [50, 52] }]);
     await expect.poll(async () => (await drawn(page)).length).toBe(4);
     expect(await order()).toEqual(want);
-    await shot(page, 'with-attached');
   } finally {
     await app.close();
   }
 });
 
-test('screens for the design critique: the eight colours on the three page colours, notes with tails, ink, rings, a turned page, a find hit over a mark', async ({}, testInfo) => {
+test('screens for the design critique: the eight colours on the three page colours, notes beside their text, tails, ink, rings, flash, a turned page, a find hit over a mark', async ({}, testInfo) => {
   test.skip(SHOTS === undefined, 'LEARN_T10_SHOTS names the folder');
   const { app, page, itemId, revisionId } = await open(testInfo);
   try {
     const box = (await pageBox(page))!;
     await plant(page, itemId, revisionId, EIGHT);
     await expect.poll(async () => (await drawn(page)).length).toBe(16);
+    await setPageColor(app, 'Original');
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-page-color', 'original');
     await shot(page, 'colors-original');
-    await setPageColor(page, '세피아');
+    await setPageColor(app, 'Sepia');
     await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-page-color', 'sepia');
     await shot(page, 'colors-sepia');
-    await setPageColor(page, '어둡게');
+    await setPageColor(app, 'Dark');
     await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-page-color', 'dark');
     await shot(page, 'colors-dark');
-    await setPageColor(page, '앱 테마 따르기');
-    // Notes, tails, ink and the rings, on the original page.
+    await setPageColor(app, 'Original');
+    // Notes in the margin and in the gap between paragraphs, tails beside the last letter, ink in the empty lower page.
     await plant(page, itemId, revisionId, [
-      { type: 'note', color: 1, at: [box.width * 0.82, 260] },
-      { type: 'note', color: 4, at: [box.width * 0.82, 330] },
+      { type: 'note', color: 1, at: [box.width - 34, 150] },
+      { type: 'note', color: 4, at: [box.width - 34, 225] },
       { type: 'note', color: 6, at: [box.width - 2, 400] },
       { type: 'highlight', color: 3, words: [125, 128], comment: '노트가 달린 하이라이트' },
       { type: 'underline', color: 5, words: [140, 143], comment: '노트가 달린 밑줄' },
@@ -429,21 +495,6 @@ test('screens for the design critique: the eight colours on the three page colou
     ]);
     await expect.poll(async () => (await drawn(page)).length).toBe(24);
     await shot(page, 'notes-tails-ink');
-    const found = await drawn(page);
-    const pick = (type: string, n = 0) => found.filter((d) => d.type === type)[n]!;
-    const press = async (d: { box: { left: number; right: number; top: number; bottom: number }; mark?: [number, number]; points?: Array<[number, number]> }, kind: 'box' | 'mark' | 'line') => {
-      const b = (await pageBox(page))!;
-      const [x, y] = kind === 'mark' ? d.mark! : kind === 'line' ? d.points![1]! : [(d.box.left + d.box.right) / 2, (d.box.top + d.box.bottom) / 2];
-      await page.mouse.click(b.x + x, b.y + y);
-      await page.mouse.move(1439, 899);
-    };
-    await press(found.find((d) => d.type === 'highlight' && d.id !== undefined)!, 'box');
-    await shot(page, 'ring-highlight');
-    await press(pick('note'), 'mark');
-    await shot(page, 'ring-note');
-    await press(pick('ink', 1), 'line');
-    await shot(page, 'ring-pen');
-    await page.mouse.click((await pageBox(page))!.x + box.width - 20, (await pageBox(page))!.y + 40); // the right margin: nothing is selected
     // A turned page.
     await runMenuCommand(app, 'reader.rotateCw');
     await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-rotation', '90');
@@ -452,15 +503,106 @@ test('screens for the design critique: the eight colours on the three page colou
     await runMenuCommand(app, 'reader.rotateCcw');
     await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-rotation', '0');
     // A find hit over a highlight: the teal find colour above the face, under the marks.
-    const first = await page.evaluate(async () => {
-      const text = await window.__learnPdf!.pageText(0);
-      return text.match(/\S+/g)![1]!;
-    });
+    const first = await page.evaluate(async () => (await window.__learnPdf!.pageText(0)).match(/\S+/g)![1]!);
     await page.getByTestId('pdf-find').click();
     await page.getByTestId('pdf-find-field').getByRole('searchbox').fill(first);
     await page.keyboard.press('Enter');
     await expect(page.locator('.textLayer .highlight').first()).toBeVisible();
     await shot(page, 'find-over-mark');
+  } finally {
+    await app.close();
+  }
+});
+
+test('screens for the design critique: rings (a highlight over two lines, a note, a pen stroke) and a flash', async ({}, testInfo) => {
+  test.skip(SHOTS === undefined, 'LEARN_T10_SHOTS names the folder');
+  const { app, page, itemId, revisionId } = await open(testInfo);
+  try {
+    const box = (await pageBox(page))!;
+    const [hl, note, pen] = await plant(page, itemId, revisionId, [
+      { type: 'highlight', color: 2, words: [10, 22] }, // from the middle of line one to the middle of line two
+      { type: 'note', color: 1, at: [box.width - 34, 300] },
+      { type: 'ink', color: 4, size: 2, points: [[180, 620], [230, 650], [290, 620], [350, 660], [410, 630]] },
+    ]);
+    await expect.poll(async () => (await drawn(page)).length).toBe(3);
+    const found = await drawn(page);
+    const press = async (x: number, y: number) => {
+      const b = (await pageBox(page))!;
+      await page.mouse.click(b.x + x, b.y + y);
+      await page.mouse.move(1439, 899);
+    };
+    const flashed = (id: string) => () => page.evaluate((i) => (window as unknown as ReaderWin).__learnReader.getState().handle.flashAnnotation(i), id);
+    const mine = (id: string) => found.find((d) => d.id === id)!;
+    await shot(page, 'flash', flashed(hl!));
+    await press(mine(hl!).box.right - 20, mine(hl!).box.top + 3);
+    await expect.poll(() => stateOf(page, itemId).then((s) => s.selected)).toBe(hl);
+    await shot(page, 'ring-highlight');
+    await press(...mine(note!).mark!);
+    await shot(page, 'ring-note');
+    await press(mine(pen!).points![1]![0], mine(pen!).points![1]![1]);
+    await shot(page, 'ring-pen');
+    await press(mine(note!).mark![0], mine(note!).mark![1]);
+    await shot(page, 'flash-note', flashed(note!));
+    // The dark app theme over the original page, the ring on white.
+    await setPageColor(app, 'Original');
+    await press(mine(hl!).box.right - 20, mine(hl!).box.top + 3);
+    await shot(page, 'ring-highlight-original-page');
+  } finally {
+    await app.close();
+  }
+});
+
+test('screens for the design critique: the tutor\'s marks with annotations — an attached span over a highlight and an underline, a region mark over a pen stroke, a paragraph mark', async ({}, testInfo) => {
+  test.skip(SHOTS === undefined, 'LEARN_T10_SHOTS names the folder');
+  const { app, page, itemId, revisionId } = await open(testInfo, true);
+  try {
+    await textExtraction(app, 'now');
+    await textIdle(app);
+    await setPdfZoom(page, 'page-width');
+    await setPageColor(app, 'Original');
+    const box0 = (await pageBox(page))!;
+    await plant(page, itemId, revisionId, [
+      { type: 'highlight', color: 1, words: [0, 4] },
+      { type: 'underline', color: 4, words: [6, 9] },
+      { type: 'highlight', color: 3, words: [47, 52] }, // in the second paragraph, which the paragraph mark covers
+      { type: 'note', color: 2, at: [box0.width - 30, 150] },
+      { type: 'ink', color: 5, size: 2, points: [[200, 600], [260, 640], [320, 600], [380, 650], [440, 610]] },
+    ]);
+    await expect.poll(async () => (await drawn(page)).length).toBe(5);
+    // The attached span: words 2–6, over the end of the highlight and the start of the underline.
+    const words = await spanOf(page, 0, [2, 6]);
+    await page.evaluate(async ([f, t]) => {
+      (document.activeElement as HTMLElement | null)?.blur();
+      await window.__learnPdf!.selectText(0, f!, t!);
+    }, [words.from, words.to] as const);
+    await expect(page.locator('.page[data-page-number="1"] [data-testid="pdf-attached"]')).toHaveCount(1);
+    await page.evaluate(() => window.getSelection()?.removeAllRanges());
+    // A region over the pen stroke.
+    await runMenuAccelerator(app, 'tutor.attachRegion');
+    const b = (await pageBox(page))!;
+    await page.mouse.move(b.x + 160, b.y + 560);
+    await page.mouse.down();
+    await page.mouse.move(b.x + 300, b.y + 620, { steps: 4 });
+    await page.mouse.move(b.x + 480, b.y + 680, { steps: 4 });
+    await page.mouse.up();
+    await expect(page.getByTestId('region-mark')).toHaveCount(1);
+    await expect(page.getByTestId('passage-chip')).toHaveCount(2);
+    // The paragraph mark: the second paragraph, as a cite chip presses it (a mark that lasts three seconds, so it is drawn for each picture).
+    const sha = await shaOf(page, itemId);
+    const para = (await paragraphs(app, sha, 0))[1]!;
+    const mark = () => page.evaluate(([p]) => (window as unknown as ReaderWin).__learnReader.getState().handle.markParagraph(0, { from: p!.from, to: p!.to, head: p!.text.slice(0, 16) }), [para] as const);
+    await shot(page, 'with-attached', async () => {
+      await mark();
+      await expect(page.getByTestId('cite-para').first()).toBeVisible();
+    });
+    await setPageColor(app, 'Dark');
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-page-color', 'dark');
+    await shot(page, 'with-attached-dark-page', async () => {
+      await mark();
+      await expect(page.getByTestId('cite-para').first()).toBeVisible();
+    });
+    const order = await page.evaluate(() => [...document.querySelector('.pdfViewer .page[data-page-number="1"]')!.children].map((c) => c.getAttribute('class')!.split(' ')[0]).filter((c) => /canvasWrapper|learn-annot|attached-layer|region-layer|cite-para-layer|textLayer/.test(c!)));
+    expect(order.filter((c) => c !== 'cite-para-layer')).toEqual(['canvasWrapper', 'learn-annot-wash', 'attached-layer', 'region-layer', 'learn-annot-ink', 'textLayer', 'learn-annot-marks']);
   } finally {
     await app.close();
   }

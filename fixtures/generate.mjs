@@ -26,6 +26,25 @@ async function makePdf(file, label) {
   fs.writeFileSync(file, await doc.save());
 }
 
+// ---- rotate90.pdf: a page with its own /Rotate 90 whose text reads upright once turned (a scan, a landscape export) ----------
+
+async function makeRotated(file) {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  doc.setTitle('Learn fixture: rotate90');
+  const page = doc.addPage([595, 842]);
+  page.setRotation(degrees(90));
+  const lines = [
+    'Cells sense their surroundings through receptors on the membrane and pass it on.',
+    'A bound ligand changes the shape of the receptor, and that change is the first step.',
+    'Each step hands the message on to the next, often with a gain, until the nucleus.',
+    'Small molecules such as calcium spread through the cell much faster than a protein.',
+  ];
+  // The page is shown turned a quarter clockwise: text that reads left to right on screen runs up the page (rotate 90) and its lines go along +x.
+  lines.forEach((line, i) => page.drawText(line, { x: 120 + i * 28, y: 80, size: 13, font, rotate: degrees(90) }));
+  fs.writeFileSync(file, await doc.save());
+}
+
 // ---- paper-100.pdf: a two-column paper for the reader (text layer, links, outline, long scroll) -------------------
 
 const PAPER_PAGES = 100;
@@ -525,6 +544,7 @@ if (need('korean-cmap.pdf')) await makeKoreanCmap(path.join(out, 'korean-cmap.pd
 if (need('no-text.pdf')) await makeNoText(path.join(out, 'no-text.pdf'));
 if (need('search-30.pdf')) await makeSearch30(path.join(out, 'search-30.pdf'));
 if (need('injection.pdf')) await makeInjection(path.join(out, 'injection.pdf'));
+if (need('rotate90.pdf')) await makeRotated(path.join(out, 'rotate90.pdf'));
 if (need('paragraphs.pdf')) await makeParagraphs(path.join(out, 'paragraphs.pdf'));
 if (need('figure.pdf')) await makeFigure(path.join(out, 'figure.pdf'));
 if (need('columns.pdf')) await makeColumns(path.join(out, 'columns.pdf'));

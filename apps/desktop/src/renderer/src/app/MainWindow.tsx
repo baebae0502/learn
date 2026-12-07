@@ -712,6 +712,8 @@ export function MainWindow(_props: { info: AppInfo }) {
       if (next) setSort(next);
     },
     // ⌘Z / ⇧⌘Z away from a text field: the shown tab's item undoes its newest annotation step, and the reader goes to its page or time (spec 7.6).
+    // H U N P E and esc act on the shown tab's annotating.
+    annotateStore: () => currentScope().annotate,
     annotationUndo: (action) => {
       const shown = useShell.getState().view;
       const pdf = useReader.getState();

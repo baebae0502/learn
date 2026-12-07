@@ -78,7 +78,7 @@ export const mainStrings = {
     gone: '내보낸 사본을 찾을 수 없습니다. 옮기거나 지웠다면 다시 내보내세요.',
   },
   /** 임시 내보내기 (ipc/annotations.ts exportUnsaved): the save panel's title and filter, and the file's default name before its date. */
-  unsavedExport: { title: '저장하지 못한 필기 내보내기', filterName: 'JSON', nameTail: '저장하지 못한 필기' },
+  unsavedExport: { title: '저장하지 못한 필기\u00a0내보내기', filterName: 'JSON', nameTail: '저장하지 못한 필기' },
   /** The table header's native column menu (menu/column-menu.ts); the column names come from the catalogue. */
   columnMenu: { reset: '열 구성 되돌리기' },
   /** A request that fails its schema (ipc/register.ts), or a sheet's answer of the wrong kind (sheets.ts). */

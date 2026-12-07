@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { CommandSpec } from '@learn/domain';
-import { heldToggle, keyCommand, type KeyLike } from './keymap';
+import { COMMANDS, type CommandSpec } from '@learn/domain';
+import { heldToggle, keyCommand, keyCommands, type KeyLike } from './keymap';
 
 const C: CommandSpec[] = [
   { id: 'view.nextPane', label: '다음 패널로 이동', key: { code: 'F6', inText: true }, contexts: ['app'] },
@@ -102,5 +102,30 @@ describe('a held key', () => {
   it('holds the real registry the same way: play and mute do not repeat; J L ← → , . do', () => {
     for (const code of ['KeyK', 'Space', 'KeyM']) expect(heldToggle(k({ code, key: code, repeat: true })), code).toBe(true);
     for (const code of ['KeyJ', 'KeyL', 'ArrowLeft', 'ArrowRight', 'Comma', 'Period']) expect(heldToggle(k({ code, key: code, repeat: true })), code).toBe(false);
+  });
+});
+
+describe('a key that two commands share (P-6): every match comes back, in registry order', () => {
+  const esc = (over: Partial<KeyLike> = {}) => k({ code: 'Escape', key: 'Escape', keyCode: 27, ...over });
+  it('esc is the stage\'s and the annotation tools\'', () => {
+    expect(keyCommands(esc(), false)).toEqual(['video.exitFullScreen', 'annotate.select']);
+    expect(keyCommand(esc(), false)).toBe('video.exitFullScreen'); // the first match; the available one is the keymap hook's choice
+  });
+  it('the guards apply to each match: a control that uses esc itself yields it to none of them', () => {
+    expect(keyCommands(esc(), false, COMMANDS, (code) => code === 'Escape')).toEqual([]);
+    expect(keyCommands(esc(), true)).toEqual([]); // a text field: esc has no `inText`
+    expect(keyCommands(esc({ isComposing: true }), false)).toEqual([]);
+    expect(keyCommands(esc({ metaKey: true }), false)).toEqual([]);
+  });
+  it('a key with one command returns it alone, a key with none returns nothing', () => {
+    expect(keyCommands(k({ code: 'KeyH', key: 'ㅗ', keyCode: 72 }), false)).toEqual(['annotate.highlight']);
+    expect(keyCommands(k({ code: 'KeyH', key: 'h', keyCode: 72 }), true)).toEqual([]); // typing
+    expect(keyCommands(k({ code: 'KeyH', key: 'ㅗ', keyCode: 229, isComposing: true }), false)).toEqual([]); // an IME composition
+    expect(keyCommands(k({ code: 'F9', key: 'F9', keyCode: 120 }), false)).toEqual([]);
+    for (const [code, id] of [['KeyU', 'annotate.underline'], ['KeyN', 'annotate.note'], ['KeyP', 'annotate.pen'], ['KeyE', 'annotate.eraser']] as const) expect(keyCommands(k({ code, key: 'x', keyCode: 65 }), false), code).toEqual([id]);
+  });
+  it('a command with both keys is found by either, once', () => {
+    const two: CommandSpec[] = [{ id: 'video.playPause', label: 'x', key: { code: 'KeyK' }, alsoKey: { code: 'Space' }, contexts: ['video'] }, { id: 'video.slower', label: 'y', key: { code: 'Space' }, contexts: ['video'] }];
+    expect(keyCommands(k({ code: 'Space', key: ' ', keyCode: 32 }), false, two)).toEqual(['video.playPause', 'video.slower']);
   });
 });

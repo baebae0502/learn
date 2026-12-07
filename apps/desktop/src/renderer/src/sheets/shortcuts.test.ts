@@ -38,11 +38,12 @@ describe('shortcut sheet content (design-spec 7.4 from the registry)', () => {
   it('names ⌘+ ⌘− ⌘0 by the view the sheet was opened from (P-9)', () => {
     const named = (view?: 'library' | 'viewer') => {
       const rows = shortcutGroups('darwin', view).flatMap((g) => g.rows);
-      return ['⌘+ / ⌘−', '⌘0'].map((spoken) => rows.find((r) => r.spoken === spoken)?.label);
+      return ['⌘+ / ⌘− / ⌘0', '⌘+ / ⌘−', '⌘0'].map((spoken) => rows.find((r) => r.spoken === spoken)?.label);
     };
-    expect(named('viewer')).toEqual(['확대 / 축소', '실제 크기']);
-    expect(named('library')).toEqual(['글자 크게 / 작게', '기본 글자 크기']);
-    expect(named()).toEqual(['글자 크게 / 작게', '기본 글자 크기']);
+    // The reader's sheet has the three on one line (R-X19, as design-spec 7.4 writes them); the library's keeps two lines.
+    expect(named('viewer')).toEqual(['확대 / 축소 / 실제 크기', undefined, undefined]);
+    expect(named('library')).toEqual([undefined, '글자 크게 / 작게', '기본 글자 크기']);
+    expect(named()).toEqual([undefined, '글자 크게 / 작게', '기본 글자 크기']);
   });
   it('names ⌘F by the view the sheet was opened from: 찾기 in the reader, 빠른 검색 elsewhere', () => {
     const named = (view?: 'library' | 'viewer') => shortcutGroups('darwin', view).flatMap((g) => g.rows).find((r) => r.spoken === '⌘F')?.label;
@@ -51,14 +52,15 @@ describe('shortcut sheet content (design-spec 7.4 from the registry)', () => {
     expect(named()).toBe('빠른 검색');
   });
   it('groups the keys the library and the reader share under the sheet\'s own view: moved, never listed twice (final review m-1)', () => {
-    const shared = ['⌘F', '⌘+ / ⌘−', '⌘0'];
+    const shared = ['⌘F', '⌘+ / ⌘−', '⌘0', '⌘+ / ⌘− / ⌘0'];
     const where = (view?: 'library' | 'viewer') => {
       const groups = shortcutGroups('darwin', view);
       const spoken = groups.flatMap((g) => g.rows.map((r) => r.spoken));
-      for (const s of shared) expect(spoken.filter((x) => x === s), `${view}: ${s}`).toHaveLength(1);
+      const once = view === 'viewer' ? ['⌘F', '⌘+ / ⌘− / ⌘0'] : ['⌘F', '⌘+ / ⌘−', '⌘0'];
+      for (const s of shared) expect(spoken.filter((x) => x === s), `${view}: ${s}`).toHaveLength(once.includes(s) ? 1 : 0);
       return Object.fromEntries(groups.map((g) => [g.title, g.rows.filter((r) => shared.includes(r.spoken)).length]));
     };
-    expect(where('viewer')).toMatchObject({ 라이브러리: 0, 리더: 3 });
+    expect(where('viewer')).toMatchObject({ 라이브러리: 0, 리더: 2 });
     expect(where('library')).toMatchObject({ 라이브러리: 3, 리더: 0 });
     expect(where()).toMatchObject({ 라이브러리: 3, 리더: 0 });
   });
@@ -235,5 +237,20 @@ describe('shortcut sheet content (design-spec 7.4 from the registry)', () => {
   it('marks ↑ ↓ as alternative keys (drawn apart), every other row as one chord', () => {
     const rows = shortcutGroups('darwin').flatMap((g) => g.rows);
     expect(rows.filter((r) => r.alternatives).map((r) => r.label)).toEqual(['이동']);
+  });
+  it('the five tool keys and esc are one line of 리더, on a PDF\'s sheet only (R-X19), and ⌘+ / ⌘− / ⌘0 are one line, so all four sheets keep their 772', () => {
+    const line = (view?: 'library' | 'viewer' | 'video' | 'audio', platform = 'darwin') => shortcutGroups(platform, view).flatMap((g) => g.rows).find((r) => r.label === '도구 / 선택 도구');
+    const tools = { label: '도구 / 선택 도구', keys: ['H', 'U', 'N', 'P', 'E'], pairKeys: ['esc'], spoken: 'H U N P E, esc' };
+    expect(line('viewer')).toEqual(tools);
+    expect(line('viewer', 'linux')).toEqual(tools);
+    expect(shortcutGroups('darwin', 'viewer').find((g) => g.title === '리더')!.rows).toContainEqual(tools);
+    expect(shortcutGroups('darwin', 'viewer').map((g) => g.title)).not.toContain('필기'); // no group of its own: the PDF sheet has no room for one
+    for (const view of [undefined, 'library', 'video', 'audio'] as const) expect(line(view), `${view}`).toBeUndefined();
+    // No tool command is also a row of its own.
+    const labels = shortcutGroups('darwin', 'viewer').flatMap((g) => g.rows.map((r) => r.label));
+    for (const label of ['하이라이트', '밑줄', '노트', '펜', '지우개', '선택 도구']) expect(labels, label).not.toContain(label);
+    // The zoom line: three chords, the third after a second slash.
+    expect(shortcutGroups('darwin', 'viewer').flatMap((g) => g.rows).find((r) => r.spoken === '⌘+ / ⌘− / ⌘0')).toEqual({ label: '확대 / 축소 / 실제 크기', keys: ['⌘', '+'], pairKeys: ['⌘', '−'], moreKeys: [['⌘', '0']], spoken: '⌘+ / ⌘− / ⌘0' });
+    expect(shortcutGroups('linux', 'viewer').flatMap((g) => g.rows).find((r) => r.label === '확대 / 축소 / 실제 크기')).toMatchObject({ keys: ['Ctrl', '+'], moreKeys: [['Ctrl', '0']], spoken: 'Ctrl++ / Ctrl+− / Ctrl+0' });
   });
 });

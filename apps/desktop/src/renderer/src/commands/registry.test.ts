@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { COMMANDS, NO_LIBRARY_VIEW, SESSION_TARGET, type CommandId, type CommandTargetInfo } from '@learn/domain';
+import { createAnnotateTab } from '../annotations/annotateTab';
 import { COMMAND_HANDLERS, contextOf, isCommandEnabled, menuTarget, reportedContext, runCommand, runPicked, yieldsToText, type CommandEnv, type CommandTarget } from './registry';
 
 const ID = '7d3f3c3e-8a51-4f7e-9d7c-2b1f0f6f8f10';
@@ -93,6 +94,7 @@ const env = (over: Partial<CommandEnv> = {}): CommandEnv => ({
   currentSession: () => null,
   focusedSession: () => null,
   annotationUndo: vi.fn(),
+  annotateStore: () => null,
   modal: false,
   ...over,
 });
@@ -163,6 +165,56 @@ describe('renderer command registry', () => {
       for (const k of ['annotationTool', 'annotationSelected', 'frameDrawing']) expect(base).not.toHaveProperty(k);
       expect(contextOf(env({ view: 'viewer', pdfOpen: true, pdfAnnotatable: true, annotationTool: 'pen', annotationSelected: true, frameDrawing: true }))).toMatchObject({ annotationTool: 'pen', annotationSelected: true, frameDrawing: true });
       expect(contextOf(env({ view: 'viewer', annotationTool: 'pen', annotationSelected: true }))).not.toHaveProperty('annotationTool');
+    });
+  });
+  describe('the annotation tools (M9a Task 11)', () => {
+    const pdf = (over: Partial<CommandEnv> = {}) => {
+      const tab = createAnnotateTab();
+      const e = env({ view: 'viewer', pdfOpen: true, pdfAnnotatable: true, annotateStore: () => tab, endFrameDrawing: vi.fn(), ...over });
+      return { tab, e };
+    };
+    const TOOLS = [['annotate.highlight', 'highlight'], ['annotate.underline', 'underline'], ['annotate.note', 'note'], ['annotate.pen', 'pen'], ['annotate.eraser', 'eraser']] as const;
+    it('each tool command sets its tool on the shown tab, and the same tool twice goes back to select', () => {
+      for (const [id, tool] of TOOLS) {
+        const { tab, e } = pdf();
+        expect(runCommand(id, e), id).toBe(true);
+        expect(tab.getState().tool, id).toBe(tool);
+        expect(runCommand(id, { ...e, annotationTool: tool }), id).toBe(true);
+        expect(tab.getState().tool, id).toBe('select');
+      }
+    });
+    it('another tool replaces the one on', () => {
+      const { tab, e } = pdf();
+      runCommand('annotate.pen', e);
+      runCommand('annotate.eraser', { ...e, annotationTool: 'pen' });
+      expect(tab.getState().tool).toBe('eraser');
+    });
+    it('none runs where the PDF takes no marks (not drawn, trashed), in the library, or while blocked', () => {
+      for (const over of [{ pdfAnnotatable: false }, { view: 'library' as const }, { blocked: true }, { pdfOpen: false, pdfAnnotatable: false }]) {
+        const { tab, e } = pdf(over);
+        for (const [id] of TOOLS) expect(runCommand(id, e), `${id} ${JSON.stringify(over)}`).toBe(false);
+        expect(tab.getState().tool).toBe('select');
+      }
+    });
+    it('esc steps: the popover, the selected mark, the tool, one per press; with nothing to leave it is not a command', () => {
+      const { tab, e } = pdf({ annotationTool: 'pen', annotationSelected: true });
+      tab.getState().patch({ tool: 'pen', selected: 'a', popover: 'a' });
+      expect(runCommand('annotate.select', e)).toBe(true);
+      expect(tab.getState()).toMatchObject({ popover: null, selected: 'a', tool: 'pen' });
+      runCommand('annotate.select', e);
+      expect(tab.getState()).toMatchObject({ selected: null, tool: 'pen' });
+      runCommand('annotate.select', { ...e, annotationSelected: false });
+      expect(tab.getState().tool).toBe('select');
+      expect(runCommand('annotate.select', env({ view: 'viewer', pdfOpen: true, pdfAnnotatable: true, annotateStore: () => tab }))).toBe(false);
+    });
+    it('on a card being drawn on, esc past the tool asks Task 18\'s end of drawing', () => {
+      const { tab, e } = pdf({ frameDrawing: true }); // the context reports it with the PDF today; Task 18 moves the report to the video
+      tab.getState().patch({ frameDrawing: 'card' });
+      expect(runCommand('annotate.select', e)).toBe(true);
+      expect(e.endFrameDrawing).toHaveBeenCalledTimes(1);
+    });
+    it('a tab that is gone leaves a key alone', () => {
+      expect(runCommand('annotate.pen', env({ view: 'viewer', pdfOpen: true, pdfAnnotatable: true }))).toBe(true); // available; there is no store to change
     });
   });
   it('has a handler for every registry command and nothing else (no fake controls)', () => {

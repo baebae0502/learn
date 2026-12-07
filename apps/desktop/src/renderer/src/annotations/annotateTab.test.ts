@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createAnnotateTab } from './annotateTab';
+import { createAnnotateTab, escapeStep, pressTool } from './annotateTab';
 import { createReaderScope } from '../viewers/readerScope';
 
 describe('annotateTab', () => {
@@ -18,5 +18,51 @@ describe('annotateTab', () => {
   it('every reader scope has one, never saved with the tab', () => {
     const scope = createReaderScope('t');
     expect(scope.annotate.getState().tool).toBe('select');
+  });
+});
+
+describe('pressTool: a tool key or button', () => {
+  it('picks the tool, and the same tool again goes back to select', () => {
+    const tab = createAnnotateTab();
+    pressTool(tab, 'pen');
+    expect(tab.getState().tool).toBe('pen');
+    pressTool(tab, 'pen');
+    expect(tab.getState().tool).toBe('select');
+    pressTool(tab, 'highlight');
+    pressTool(tab, 'eraser'); // another tool replaces it
+    expect(tab.getState().tool).toBe('eraser');
+    pressTool(tab, 'eraser');
+    expect(tab.getState().tool).toBe('select');
+  });
+  it('pressing select puts the select tool, never toggles away from it', () => {
+    const tab = createAnnotateTab();
+    pressTool(tab, 'select');
+    expect(tab.getState().tool).toBe('select');
+  });
+  it('leaves the selection and the popover as they are (the tool is its own state)', () => {
+    const tab = createAnnotateTab();
+    tab.getState().patch({ selected: 'a', popover: 'a' });
+    pressTool(tab, 'note');
+    expect(tab.getState()).toMatchObject({ tool: 'note', selected: 'a', popover: 'a' });
+  });
+});
+
+describe('escapeStep: esc does the first of four that applies, one at a time', () => {
+  it('closes the popover, then lets go of the selected mark, then leaves the tool, then ends the drawing on a card', () => {
+    const tab = createAnnotateTab();
+    tab.getState().patch({ tool: 'pen', selected: 'a', popover: 'a', frameDrawing: 'card' });
+    expect(escapeStep(tab)).toBe('popover');
+    expect(tab.getState()).toMatchObject({ popover: null, selected: 'a', tool: 'pen' });
+    expect(escapeStep(tab)).toBe('selection');
+    expect(tab.getState()).toMatchObject({ selected: null, tool: 'pen' });
+    expect(escapeStep(tab)).toBe('tool');
+    expect(tab.getState()).toMatchObject({ tool: 'select', frameDrawing: 'card' });
+    expect(escapeStep(tab)).toBe('frame'); // Task 18 ends the drawing; the card stays marked until then
+    expect(tab.getState().frameDrawing).toBe('card');
+  });
+  it('does nothing on a tab that has nothing to leave', () => {
+    const tab = createAnnotateTab();
+    expect(escapeStep(tab)).toBeNull();
+    expect(tab.getState()).toMatchObject({ tool: 'select', selected: null, popover: null, frameDrawing: null });
   });
 });

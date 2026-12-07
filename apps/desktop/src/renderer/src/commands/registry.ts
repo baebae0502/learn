@@ -1,6 +1,7 @@
 import { COMMANDS, isCommandAvailable, type CommandArgs, type CommandContextState, type CommandId, type CommandTargetInfo, type PickedCommand } from '@learn/domain/commands';
-import type { ImageBackground, PageColor, ScrollModeName, SpreadModeName, StorageMode } from '@learn/domain';
+import type { AnnotationTool, ImageBackground, PageColor, ScrollModeName, SpreadModeName, StorageMode } from '@learn/domain';
 import { api } from '../api';
+import { escapeStep, pressTool, type AnnotateTabStore } from '../annotations/annotateTab';
 import { isEditing } from './isEditing';
 import type { TextSize, TextSizeUpdate } from '../settings/textSize';
 import type { PendingJump, ReaderNav, ZoomValue } from '../viewers/pdf/readerStore';
@@ -132,6 +133,10 @@ export interface CommandEnv extends CommandContextState {
    * where it was (the page or the time). Nothing when no step is left.
    */
   annotationUndo(action: 'undo' | 'redo'): void;
+  /** The shown reader tab's annotating (its tool, selection, popover, card drawn on), or null with no reader shown: H U N P E and esc act on it. */
+  annotateStore(): AnnotateTabStore | null;
+  /** esc on a card being drawn on, once nothing else was left to let go of: the drawing ends (Task 18; absent before). */
+  endFrameDrawing?(): void;
   /** ⌘, (Task 10; main-owned: main opens the window, also from the palette). */
   openSettings(): void;
   /** ⌘+ / ⌘− / ⌘0 (Task 10): the UI text size pref, as a step from the newest size (settings/textSize.ts). */
@@ -250,10 +255,26 @@ const editHandler = (action: 'undo' | 'redo'): Handler => (env) => {
   env.annotationUndo(action);
 };
 
+/** H U N P E (spec 5.4): the tool of the shown tab. Selected text takes H, U and N to itself (Tasks 12 and 13 fill that branch before this one). */
+const toolHandler = (tool: AnnotationTool): Handler => (env) => {
+  const tab = env.annotateStore();
+  if (tab) pressTool(tab, tool);
+};
+
 /** Renderer side of the registry: exactly one handler per command id (menus can only show handled commands). */
 export const COMMAND_HANDLERS: Record<CommandId, Handler> = {
   'edit.undo': editHandler('undo'),
   'edit.redo': editHandler('redo'),
+  'annotate.highlight': toolHandler('highlight'),
+  'annotate.underline': toolHandler('underline'),
+  'annotate.note': toolHandler('note'),
+  'annotate.pen': toolHandler('pen'),
+  'annotate.eraser': toolHandler('eraser'),
+  // esc: the popover closes, else the selected mark lets go, else the select tool, else the card's drawing ends: one of them per press.
+  'annotate.select': (env) => {
+    const tab = env.annotateStore();
+    if (tab && escapeStep(tab) === 'frame') env.endFrameDrawing?.();
+  },
   'file.importManaged': (env) => env.importFiles('managed'),
   'file.importLinked': (env) => env.importFiles('linked'),
   'file.checkLibrary': (env) => env.checkLibrary(),

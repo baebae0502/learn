@@ -22,6 +22,12 @@ export type CommandId =
   | 'file.restore'
   | 'file.checkLibrary'
   | 'file.cancelImport'
+  | 'annotate.highlight'
+  | 'annotate.underline'
+  | 'annotate.note'
+  | 'annotate.pen'
+  | 'annotate.eraser'
+  | 'annotate.select'
   | 'edit.undo'
   | 'edit.redo'
   | 'library.find'
@@ -747,6 +753,14 @@ export const COMMANDS: readonly CommandSpec[] = [
     keywords: ['전체 화면', '전체화면', '무대', '영상', '동영상', 'fullscreen', 'full screen'],
   },
   { id: 'video.exitFullScreen', label: '전체 화면 끝내기', key: { code: 'Escape', yields: true }, contexts: ['video'], palette: false },
+  // The annotation tools (M9a spec 5.4): a single key of the PDF reader, in no menu (a letter is no menu accelerator) and in the palette. esc is the stage's
+  // too (video.exitFullScreen above): the keymap tries every command of a key and runs the first one available.
+  { id: 'annotate.highlight', label: '하이라이트', key: { code: 'KeyH' }, contexts: ['annotate'], keywords: ['필기', '형광펜', '강조', 'highlight'] },
+  { id: 'annotate.underline', label: '밑줄', key: { code: 'KeyU' }, contexts: ['annotate'], keywords: ['필기', '줄', 'underline'] },
+  { id: 'annotate.note', label: '노트', key: { code: 'KeyN' }, contexts: ['annotate'], keywords: ['필기', '메모', '노트', 'note'] },
+  { id: 'annotate.pen', label: '펜', key: { code: 'KeyP' }, contexts: ['annotate'], keywords: ['필기', '그리기', '손글씨', 'pen', 'draw'] },
+  { id: 'annotate.eraser', label: '지우개', key: { code: 'KeyE' }, contexts: ['annotate'], keywords: ['필기', '지우기', 'eraser'] },
+  { id: 'annotate.select', label: '선택 도구', key: { code: 'Escape', yields: true }, contexts: ['annotate'], keywords: ['필기', '선택', '도구', 'select', 'esc'] },
   // F6 / ⇧F6 (design-spec 8.3): the renderer keymap moves the focus between panes, also out of a text field. No menu
   // item and not in the palette; the ⌘/ sheet lists them under 앱.
   { id: 'view.nextPane', label: '다음 패널로 이동', key: { code: 'F6', inText: true }, contexts: ['app'], palette: false, duringWork: true },
@@ -1091,7 +1105,18 @@ const pdfOrImage = (c: CommandContextState): boolean => c.pdfOpen === true || c.
 const spreadAllowed: Rule = (c) => c.pdfOpen === true && c.pdfScroll !== 'horizontal';
 /** Tab number `n` (1 is the library) exists: reader tabs are numbered from 2. */
 const hasTab = (n: number): Rule => (c) => (c.tabCount ?? 0) >= n - 1;
+/** A PDF whose pages are drawn and whose item is outside the trash takes marks. */
+const pdfAnnotatable: Rule = (c) => c.pdfAnnotatable === true;
+/** A still-frame card being drawn on takes the pen and the eraser too. */
+const frameDrawing: Rule = (c) => c.frameDrawing === true;
 const RULES: Partial<Record<CommandId, Rule>> = {
+  'annotate.highlight': pdfAnnotatable,
+  'annotate.underline': pdfAnnotatable,
+  'annotate.note': pdfAnnotatable,
+  'annotate.pen': (c, t) => pdfAnnotatable(c, t) || frameDrawing(c, t),
+  'annotate.eraser': (c, t) => pdfAnnotatable(c, t) || frameDrawing(c, t),
+  // esc: a card being drawn on, or a PDF with a tool on or a mark selected. Otherwise esc is the reader's own (the pop-up, the find bar).
+  'annotate.select': (c, t) => frameDrawing(c, t) || (pdfAnnotatable(c, t) && ((c.annotationTool ?? 'select') !== 'select' || c.annotationSelected === true)),
   // A video's ⌘F goes to its transcript search, which exists once the video has a subtitle track; the stage hides the sidebar it is in.
   'library.find': (c) => (c.view === 'viewer' ? c.pdfOpen === true || (c.videoOpen === true && c.videoCaptions === true && c.videoStage !== true) : c.libraryCount > 0),
   'reader.findNext': pdfOpen,

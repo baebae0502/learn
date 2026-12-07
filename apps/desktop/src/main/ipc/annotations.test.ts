@@ -199,7 +199,7 @@ describe('annotations:exportUnsaved', () => {
     expect(fs.readdirSync(tmp).sort()).toEqual(['library', 'out', 'out.json']);
     expect(panel.calls).toHaveLength(1);
     expect(panel.calls[0]!.parent).toBe('MAIN');
-    expect(panel.calls[0]!.options.title).toBe('저장하지 못한 필기 내보내기');
+    expect(panel.calls[0]!.options.title).toBe('저장하지 못한 필기\u00a0내보내기');
     expect(path.basename(panel.calls[0]!.options.defaultPath!)).toMatch(/^세포.신호.? 개요 저장하지 못한 필기 \d{4}-\d{2}-\d{2} \d{4}\.json$/);
     expect(path.basename(panel.calls[0]!.options.defaultPath!)).not.toMatch(/[/:]/);
     expect(panel.calls[0]!.options.filters?.[0]?.extensions).toEqual(['json']);

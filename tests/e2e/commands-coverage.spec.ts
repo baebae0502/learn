@@ -149,9 +149,10 @@ const T1B_COMMANDS: readonly CommandId[] = ['tutor.attachRegion', 'tutor.addMate
 
 /**
  * M9a's commands. ⌘Z and ⇧⌘Z (spec 7.6, P-7) are 편집 menu items, enabled in both views and while blocked: the loops above run each from the menu bar
- * (a text field's undo, the item's annotations, and nothing to undo, are annotation-save.spec's and the field specs' cases). Later M9a tasks add theirs.
+ * (a text field's undo, the item's annotations, and nothing to undo, are annotation-save.spec's and the field specs' cases). The six tool commands (spec 5.4,
+ * Task 11) are the palette's and a PDF tab's keys, run in the PDF block below (the tool is read from the context main has been told). Later M9a tasks add theirs.
  */
-const M9A_COMMANDS: readonly CommandId[] = ['edit.undo', 'edit.redo'];
+const M9A_COMMANDS: readonly CommandId[] = ['edit.undo', 'edit.redo', 'annotate.highlight', 'annotate.underline', 'annotate.note', 'annotate.pen', 'annotate.eraser', 'annotate.select'];
 
 /**
  * Enabled in the library with one row selected, but running them here would trash the one sample the rest of the loop
@@ -789,6 +790,48 @@ test('every registry command runs without a page error (library and reader menus
       await expect(page.getByTestId('pdf-viewer')).toHaveCount(0);
     }
 
+    // The annotation tools (M9a Task 11): palette rows of a PDF that takes marks. Each sets the shown tab's tool (the context main was told says which), the same
+    // one again goes back to select, and esc (also a key) leaves a tool; none is a row where no PDF is shown.
+    {
+      const tool = () => app.evaluate(() => (globalThis as { __learnMenuContext?: { annotationTool?: string } }).__learnMenuContext?.annotationTool ?? 'select');
+      await runMenuCommand(app, 'app.palette');
+      await page.getByTestId('palette-input').fill('하이라이트');
+      await expect(page.locator('[data-testid="palette-item"][data-command-id="annotate.highlight"]'), 'no PDF, no tool').toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await openItem(page, 'sample');
+      await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
+      await expect.poll(() => app.evaluate(() => (globalThis as { __learnMenuContext?: { pdfAnnotatable?: boolean } }).__learnMenuContext?.pdfAnnotatable ?? false)).toBe(true);
+      const tools = [['하이라이트', 'annotate.highlight', 'highlight'], ['밑줄', 'annotate.underline', 'underline'], ['노트', 'annotate.note', 'note'], ['펜', 'annotate.pen', 'pen'], ['지우개', 'annotate.eraser', 'eraser']] as const;
+      for (const [label, id, name] of tools) {
+        await runPalette(page, app, label, id);
+        await expect.poll(tool, id).toBe(name);
+        ran.add(id);
+      }
+      await runPalette(page, app, '지우개', 'annotate.eraser'); // the tool on, pressed again
+      await expect.poll(tool).toBe('select');
+      // esc is a command while a tool is on: the palette's own row, and the key.
+      await runPalette(page, app, '펜', 'annotate.pen');
+      await expect.poll(tool).toBe('pen');
+      await runPalette(page, app, '선택 도구', 'annotate.select');
+      await expect.poll(tool).toBe('select');
+      ran.add('annotate.select');
+      await runPalette(page, app, '펜', 'annotate.pen');
+      await expect.poll(tool).toBe('pen');
+      await page.keyboard.press('Escape');
+      await expect.poll(tool, 'esc leaves the tool').toBe('select');
+      await page.keyboard.press('KeyH');
+      await expect.poll(tool, 'H is the highlighter').toBe('highlight');
+      await page.keyboard.press('Escape');
+      await expect.poll(tool).toBe('select');
+      // With the select tool and nothing selected esc is not a command: the palette does not list it.
+      await runMenuCommand(app, 'app.palette');
+      await page.getByTestId('palette-input').fill('선택 도구');
+      await expect(page.locator('[data-testid="palette-item"][data-command-id="annotate.select"]'), 'nothing to leave').toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await runMenuCommand(app, 'tab.close');
+      await expect(page.getByTestId('pdf-viewer')).toHaveCount(0);
+    }
+
     // 새 세션 (T1a, the palette's and the tutor head's): off on a new empty session; once a question made a session (askViaApi, the
     // composer's call), the palette runs it and the tutor shows a new empty session.
     {
@@ -1097,7 +1140,7 @@ test('every registry command runs without a page error (library and reader menus
     expect(M9A_COMMANDS.filter((id) => !all.includes(id)), 'M9a commands gone from the registry').toEqual([]);
     expect(M9A_COMMANDS.filter((id) => !ran.has(id)), 'M9a commands this test did not run itself from the menu bar').toEqual([]);
     expect(Object.keys(COVERED_ELSEWHERE).filter((id) => M9A_COMMANDS.includes(id as CommandId)), 'M9a commands left to another test').toEqual([]);
-    expect(all.filter((id) => id.startsWith('edit.')).sort(), 'the 편집 commands in the registry').toEqual([...M9A_COMMANDS].sort());
+    expect(all.filter((id) => id.startsWith('edit.') || id.startsWith('annotate.')).sort(), 'the 편집 and annotation commands in the registry').toEqual([...M9A_COMMANDS].sort());
     expect(all.filter((id) => id.startsWith('tutor.attach')).sort(), 'the attach commands in the registry').toEqual([...M8B_COMMANDS, ...T1B_COMMANDS.filter((id) => id.startsWith('tutor.attach'))].sort());
     expect(sessionWay, 'item.trash ran its session way (세션 삭제) from a session row\'s menu').toBe(true);
     // The M7a commands: each ran here or is named in COVERED_ELSEWHERE with the test that runs it. The reader's and the translation's commands

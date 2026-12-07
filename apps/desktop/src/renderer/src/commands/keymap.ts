@@ -13,21 +13,30 @@ export type KeyLike = Pick<KeyboardEvent, 'code' | 'key' | 'shiftKey' | 'altKey'
  * Single-key and function-key shortcuts from the registry's `key` (ADR-0005 §3): compared by `event.code` so the
  * Korean input source does not matter; never during an IME composition, never with ⌘/⌃/⌥ (the menu owns those),
  * and letters never while a text field has focus (only keys marked `inText`, such as F6). A key marked `yields` is left to the
- * focused control when that control uses the key itself (focusOwnsKey).
+ * focused control when that control uses the key itself (focusOwnsKey). Every command that holds the key is returned, in registry order (P-6):
+ * esc is the video stage's and the annotation tools'.
  */
-export function keyCommand(e: KeyLike, editing: boolean, commands: readonly CommandSpec[] = COMMANDS, owns: (code: string) => boolean = () => false): CommandId | null {
-  if (isComposingKey(e)) return null;
-  if (e.altKey || e.ctrlKey || e.metaKey) return null;
+export function keyCommands(e: KeyLike, editing: boolean, commands: readonly CommandSpec[] = COMMANDS, owns: (code: string) => boolean = () => false): CommandId[] {
+  if (isComposingKey(e)) return [];
+  if (e.altKey || e.ctrlKey || e.metaKey) return [];
   // The numeric keypad is the same key as the digit row ("Numpad1" is "Digit1"), so an external keyboard tags too.
   const code = e.code.replace(/^Numpad(\d)$/, 'Digit$1');
   const matches = (k: KeySpec | undefined): k is KeySpec => k !== undefined && k.code === code && Boolean(k.shift) === e.shiftKey;
-  const hit = commands.find((c) => matches(c.key) || matches(c.alsoKey));
-  if (!hit) return null;
-  const spec = matches(hit.key) ? hit.key : hit.alsoKey!;
-  if (editing && !spec.inText) return null;
-  // The focused control's own use of the key comes first (Space on a button, the arrows on a slider): the key is left to it.
-  if (spec.yields && owns(code)) return null;
-  return hit.id;
+  const ids: CommandId[] = [];
+  for (const c of commands) {
+    const spec = matches(c.key) ? c.key : matches(c.alsoKey) ? c.alsoKey : undefined;
+    if (!spec) continue;
+    if (editing && !spec.inText) continue;
+    // The focused control's own use of the key comes first (Space on a button, the arrows on a slider): the key is left to it.
+    if (spec.yields && owns(code)) continue;
+    ids.push(c.id);
+  }
+  return ids;
+}
+
+/** The first command `keyCommands` finds: for a key one command holds, the command; the keymap hook itself runs the first one that is available (esc is two). */
+export function keyCommand(e: KeyLike, editing: boolean, commands: readonly CommandSpec[] = COMMANDS, owns: (code: string) => boolean = () => false): CommandId | null {
+  return keyCommands(e, editing, commands, owns)[0] ?? null;
 }
 
 /** A held key that must not run its command again (a toggle: `noRepeat`): the key is still the command's, so it is swallowed, not run. */
@@ -63,21 +72,21 @@ export function useKeymap(env: CommandEnv, active: boolean): void {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
       // An open menu's or list's typeahead is a text entry too: only the keys marked `inText` (F6) go through it.
-      const id = keyCommand(e, isEditing(e.target) || inOpenPopup(e.target), COMMANDS, (code) => focusOwnsKey(e.target, code));
-      if (id === null) return;
+      const ids = keyCommands(e, isEditing(e.target) || inOpenPopup(e.target), COMMANDS, (code) => focusOwnsKey(e.target, code));
+      if (ids.length === 0) return;
       // Esc belongs to whatever modal surface is open (a sheet, the palette): a key that is only sometimes a command is not taken for them.
       if (!activeRef.current && e.code === 'Escape') return;
       noteKey(e);
       setInteractionModality('keyboard');
+      // A key two commands hold (esc) runs the first of them that is available now; a key none can use is not ours to stop (another view's key).
       // An item command (1–8) acts on the table's selection wherever the focus is (spec 4.2); the others take no target.
       // Holding a toggle's key is not a second press: the first one ran, the repeats are taken and do nothing.
-      if (activeRef.current && heldToggle(e)) {
-        if (!isCommandEnabled(id, envRef.current, menuTarget(id, envRef.current))) return;
-        e.preventDefault();
-        e.stopPropagation();
-        return;
+      const env = envRef.current;
+      if (activeRef.current) {
+        const held = heldToggle(e);
+        const taken = ids.some((id) => (held ? isCommandEnabled(id, env, menuTarget(id, env)) : runCommand(id, env, menuTarget(id, env))));
+        if (!taken) return;
       }
-      if (activeRef.current && !runCommand(id, envRef.current, menuTarget(id, envRef.current))) return; // unavailable now (another view's key): not ours to stop
       e.preventDefault();
       e.stopPropagation();
     };

@@ -158,7 +158,7 @@ test('the temporary export writes the JSON it was given', async ({}, testInfo) =
     expect(JSON.parse(fs.readFileSync(out, 'utf8'))).toEqual(payload);
     expect(fs.readdirSync(path.dirname(out)).filter((n) => n.includes('.part'))).toEqual([]);
     const [asked] = await saveDialogLog(s.app);
-    expect(asked).toMatchObject({ title: '저장하지 못한 필기 내보내기', extensions: ['json'] });
+    expect(asked).toMatchObject({ title: '저장하지 못한 필기\u00a0내보내기', extensions: ['json'] });
     expect(path.basename(asked!.defaultPath!)).toMatch(/ 저장하지 못한 필기 \d{4}-\d{2}-\d{2} \d{4}\.json$/);
     await stubSaveDialog(s.app, null);
     expect(await s.page.evaluate((input) => window.learn.annotations.exportUnsaved(input as Parameters<typeof window.learn.annotations.exportUnsaved>[0]), { itemId: item.id, payload })).toEqual({ ok: true, data: null });

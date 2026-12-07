@@ -12,6 +12,8 @@ export interface ShortcutRow {
   system?: true;
   /** A pair line of the design-spec 7.4 table ("A / B"): the second chord, drawn after a slash; `keys` is the first. */
   pairKeys?: string[];
+  /** The chords after the second of a line that names three ("⌘+ / ⌘− / ⌘0"), each drawn after a slash. */
+  moreKeys?: string[][];
 }
 export interface ShortcutGroup {
   title: string;
@@ -129,6 +131,25 @@ function pairRow(p: PairSpec, platform: string, view?: 'library' | 'viewer'): Sh
   return { label: p.label(view), keys, pairKeys: second.keys, spoken: `${spokenA} / ${second.spoken}` };
 }
 
+/**
+ * The annotation tools are one line of 리더, on a PDF's sheet alone (R-X19): "H U N P E, esc", design-spec 7.4's own line. Six rows would add 174 px
+ * to a sheet that has two to spare, and a group of their own 58; the line stands for the six commands, so none is a row of its own, and ⌘+ / ⌘− / ⌘0
+ * are one line in the reader (below) to pay for it. The keys are read from the registry.
+ */
+const TOOL_KEYS: readonly CommandId[] = ['annotate.highlight', 'annotate.underline', 'annotate.note', 'annotate.pen', 'annotate.eraser'];
+const TOOL_ESC: CommandId = 'annotate.select';
+const TOOL_IDS: ReadonlySet<CommandId> = new Set<CommandId>([...TOOL_KEYS, TOOL_ESC]);
+function toolsRow(platform: string): ShortcutRow {
+  const keys = TOOL_KEYS.flatMap((id) => keySpecKeys(spec(id).key!, platform));
+  const esc = keySpecKeys(spec(TOOL_ESC).key!, platform);
+  return { label: t.sheets.pairs.tools, keys, pairKeys: esc, spoken: `${keys.join(' ')}, ${esc.join(' ')}` };
+}
+/** The reader's zoom: ⌘+ / ⌘− / ⌘0 on one line (design-spec 7.4), where the library's sheet keeps its two. */
+function zoomRow(platform: string): ShortcutRow {
+  const [bigger, smaller, reset] = (['view.textBigger', 'view.textSmaller', 'view.textReset'] as const).map((id) => chordOf(id, platform));
+  return { label: t.sheets.pairs.zoomAll, keys: bigger!.keys, pairKeys: smaller!.keys, moreKeys: [reset!.keys], spoken: `${bigger!.spoken} / ${smaller!.spoken} / ${reset!.spoken}` };
+}
+
 /** What a video reader reports while a video plays or waits: the commands the reader's list keeps for it are the ones this says yes to. */
 const VIDEO_READER: CommandContextState = { view: 'viewer', blocked: false, textSize: 13, libraryCount: 0, selectionCount: 0, selectionAvailable: 0, selectionRelinkable: 0, ...NO_LIBRARY_VIEW, videoOpen: true, videoCaptions: true, tutorConsented: true, attachTarget: 'frame' };
 /** A row of the reader group that a video reader cannot use (the PDF's and the picture's own keys): left out of its sheet. */
@@ -168,6 +189,9 @@ export function shortcutGroups(platform: string, shown?: 'library' | 'viewer' | 
       .flatMap((c): ShortcutRow[] => {
         if (timed && c.id === TIME_NAV.anchor) return [pairRow(TIME_NAV, platform, view)];
         if (timed && TIME_NAV.takes.includes(c.id)) return [];
+        if (TOOL_IDS.has(c.id)) return [];
+        if (shown === 'viewer' && c.id === 'view.textBigger') return [zoomRow(platform)];
+        if (shown === 'viewer' && (c.id === 'view.textSmaller' || c.id === 'view.textReset')) return [];
         const stands = PAIR_BY_ANCHOR.get(c.id);
         if (stands) return [pairRow(stands, platform, view)];
         if (PAIR_TAKEN.has(c.id) || (c.accelerator === undefined && c.key === undefined) || tagSlot(c.id) !== null || c.menu?.hidden) return [];
@@ -185,6 +209,8 @@ export function shortcutGroups(platform: string, shown?: 'library' | 'viewer' | 
     .map((g, i) => (ORDER[i] === 'app' ? { ...g, rows: [...g.rows, ...SYSTEM_APP_ROWS(platform)] } : g))
     // The eight colour keys are one line, last in 정리 (spec 4.2).
     .map((g, i) => (ORDER[i] === 'organize' ? { ...g, rows: [...g.rows, colorKeysRow(platform)] } : g))
+    // The tools line closes the PDF's 리더 group (R-X19).
+    .map((g, i) => (ORDER[i] === 'viewer' && shown === 'viewer' ? { ...g, rows: [...g.rows, toolsRow(platform)] } : g))
     .filter((g) => g.rows.length > 0);
   // A time reader's sheet has no 리더 group (design-spec 7.4): the panel modes and the sidebar's lists stand in 앱 after ⌃⌘S, where 7.4 has
   // them, and ⌘F ends its own group after the playback keys (R-D13: video 772, audio 743 within the 774 room).

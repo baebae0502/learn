@@ -60,7 +60,8 @@ describe('command registry', () => {
       for (const platform of ['linux', 'win32']) expect(acceleratorKeys(c.accelerator, platform), c.id).not.toContain('Super');
     }
     const keys = COMMANDS.flatMap((c) => [c.key, c.alsoKey].flatMap((k) => (k ? [`${k.shift ? 'Shift+' : ''}${k.code}`] : [])));
-    expect(new Set(keys).size).toBe(keys.length);
+    // One key is shared on purpose: esc is the video stage's and the annotation tools' (the keymap runs the first one available, P-6).
+    expect(keys.filter((k, i) => keys.indexOf(k) !== i)).toEqual(['Escape']);
     // ⌘[ / ⌘] belong to PDF history (M7b, design-spec 7.4): these two commands hold them, and nothing else does.
     const holders = (label: string) => COMMANDS.filter((c) => c.accelerator && acceleratorLabel(c.accelerator, 'darwin') === label).map((c) => c.id);
     expect(holders('⌘[')).toEqual(['nav.historyBack']);
@@ -160,6 +161,7 @@ describe('command registry', () => {
   });
   it('defines the registry commands with the design-spec labels and keys', () => {
     expect(COMMANDS.map((c) => c.id).sort()).toEqual([
+      'annotate.eraser', 'annotate.highlight', 'annotate.note', 'annotate.pen', 'annotate.select', 'annotate.underline',
       'app.palette', 'app.settings', 'app.shortcuts', 'collection.addItems', 'collection.delete', 'collection.importInto', 'collection.new', 'collection.newChild', 'collection.removeItems', 'collection.rename', 'duplicates.keepOne', 'duplicates.keepOneAll', 'edit.redo', 'edit.undo', 'file.backup', 'file.cancelImport', 'file.checkLibrary', 'file.importLinked', 'file.importManaged',
       'file.restore', 'item.editInfo', 'item.exportCopy', 'item.open', 'item.openExternally', 'item.openInBackground', 'item.relink', 'item.restore', 'item.showInFolder', 'item.trash', 'library.find', 'library.findEverywhere', 'library.sortBy', 'nav.back', 'nav.historyBack', 'nav.historyForward',
       'reader.findNext', 'reader.findPrevious', 'reader.findSelection', 'reader.goToPage', 'reader.imageBackgroundChecker', 'reader.imageBackgroundDark', 'reader.imageBackgroundLight', 'reader.pageColorAuto', 'reader.pageColorDark', 'reader.pageColorOriginal', 'reader.pageColorSepia', 'reader.rotateCcw', 'reader.rotateCw', 'reader.scrollHorizontal', 'reader.scrollPage', 'reader.scrollVertical', 'reader.showOutline', 'reader.showSessions', 'reader.showThumbnails', 'reader.spreadEven', 'reader.spreadNone', 'reader.spreadOdd', 'reader.zoomAuto', 'reader.zoomPageFit', 'reader.zoomPageWidth',
@@ -1288,5 +1290,47 @@ describe('⌘Z and ⇧⌘Z (M9a, P-7)', () => {
     expect(commandContextInput.safeParse({ ...VIEWER, editableFocus: true }).success).toBe(false);
     expect(sameCommandContext(ctx, { ...ctx, annotationTool: 'eraser' })).toBe(false);
     expect(sameCommandContext(ctx, { ...ctx })).toBe(true);
+  });
+});
+
+describe('the annotation tool commands (M9a Task 11)', () => {
+  const PDF = { ...VIEWER, pdfOpen: true, pdfAnnotatable: true };
+  const FRAME = { ...VIEWER, frameDrawing: true };
+  it('are six palette commands of the annotate context, keyed H U N P E and esc (esc yields to a menu)', () => {
+    const keys = { 'annotate.highlight': 'KeyH', 'annotate.underline': 'KeyU', 'annotate.note': 'KeyN', 'annotate.pen': 'KeyP', 'annotate.eraser': 'KeyE' } as const;
+    for (const [id, code] of Object.entries(keys)) expect(commandById(id as CommandId), id).toMatchObject({ contexts: ['annotate'], key: { code } });
+    expect(commandById('annotate.select')).toMatchObject({ label: '선택 도구', key: { code: 'Escape', yields: true }, contexts: ['annotate'] });
+    expect(COMMANDS.filter((c) => c.id.startsWith('annotate.')).map((c) => [c.id, c.label, c.palette !== false, c.accelerator, c.menu])).toEqual([
+      ['annotate.highlight', '하이라이트', true, undefined, undefined], ['annotate.underline', '밑줄', true, undefined, undefined], ['annotate.note', '노트', true, undefined, undefined],
+      ['annotate.pen', '펜', true, undefined, undefined], ['annotate.eraser', '지우개', true, undefined, undefined], ['annotate.select', '선택 도구', true, undefined, undefined],
+    ]);
+  });
+  it('highlight, underline and note need a PDF that takes marks; pen and eraser also a still frame being drawn on', () => {
+    for (const id of ['annotate.highlight', 'annotate.underline', 'annotate.note'] as const) {
+      expect(isCommandAvailable(id, PDF), id).toBe(true);
+      expect(isCommandAvailable(id, { ...PDF, pdfAnnotatable: false }), id).toBe(false);
+      expect(isCommandAvailable(id, VIEWER), id).toBe(false);
+      expect(isCommandAvailable(id, FRAME), id).toBe(false);
+      expect(isCommandAvailable(id, { ...LIB, pdfAnnotatable: true }), id).toBe(false);
+      expect(isCommandAvailable(id, { ...PDF, blocked: true }), id).toBe(false);
+    }
+    for (const id of ['annotate.pen', 'annotate.eraser'] as const) {
+      expect(isCommandAvailable(id, PDF), id).toBe(true);
+      expect(isCommandAvailable(id, FRAME), id).toBe(true);
+      expect(isCommandAvailable(id, VIEWER), id).toBe(false);
+    }
+  });
+  it('esc is a command while a tool is on, a mark is selected or a card is drawn on, and otherwise left to the reader', () => {
+    expect(isCommandAvailable('annotate.select', PDF)).toBe(false); // the select tool, nothing selected: the stage's own esc
+    expect(isCommandAvailable('annotate.select', { ...PDF, annotationTool: 'pen' })).toBe(true);
+    expect(isCommandAvailable('annotate.select', { ...PDF, annotationSelected: true })).toBe(true);
+    expect(isCommandAvailable('annotate.select', FRAME)).toBe(true);
+    expect(isCommandAvailable('annotate.select', { ...PDF, pdfAnnotatable: false, annotationTool: 'pen' })).toBe(false);
+    expect(isCommandAvailable('annotate.select', { ...LIB, frameDrawing: true })).toBe(false);
+  });
+  it('esc is two commands: the stage of a video and the tools share it, and a video reader has no tool to leave', () => {
+    expect(COMMANDS.filter((c) => c.key?.code === 'Escape').map((c) => c.id)).toEqual(['video.exitFullScreen', 'annotate.select']);
+    expect(isCommandAvailable('annotate.select', { ...VIEWER, videoOpen: true, videoStage: true })).toBe(false);
+    expect(isCommandAvailable('video.exitFullScreen', { ...PDF, annotationTool: 'pen' })).toBe(false);
   });
 });

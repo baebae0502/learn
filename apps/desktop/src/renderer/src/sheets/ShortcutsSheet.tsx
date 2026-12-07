@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { Fragment, useRef } from 'react';
 import { Keyboard } from 'lucide-react';
 import { t } from '../strings';
 import { Button } from '../ui/Button';
@@ -54,6 +54,14 @@ export function ShortcutsSheet({ view }: { view?: 'library' | 'viewer' | 'video'
                               /
                             </span>
                             <Kbd keys={r.pairKeys} />
+                            {r.moreKeys?.map((more, n) => (
+                              <Fragment key={n}>
+                                <span className="sr-slash" aria-hidden="true">
+                                  /
+                                </span>
+                                <Kbd keys={more} />
+                              </Fragment>
+                            ))}
                           </span>
                         ) : (
                           <Kbd keys={r.keys} alternatives={r.alternatives} />

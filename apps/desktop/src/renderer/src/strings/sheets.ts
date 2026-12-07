@@ -16,10 +16,14 @@ export const sheets = {
   colorKeys: { label: '색 태그 붙이기/떼기', spoken: (first: string, last: string) => `${first}부터 ${last}` },
   /** The lines of design-spec 7.4 that name two keys ("A / B"): one row each; `tabNumbersTo` is spoken between ⌘1 and ⌘8. */
   pairs: {
+    /** The line of the annotation tools and esc (R-X19), under 필기 on a PDF's sheet. */
+    tools: '도구 / 선택 도구',
     import: '파일 가져오기… / 외부 파일 연결…',
     panes: '다음 / 이전 패널로 이동',
     text: '글자 크게 / 작게',
     zoom: '확대 / 축소',
+    /** The reader's one line for ⌘+ / ⌘− / ⌘0 (R-X19). */
+    zoomAll: '확대 / 축소 / 실제 크기',
     tabClose: '탭 닫기 / 닫은 탭 다시 열기',
     tabStep: '다음 / 이전 탭',
     tabNumbers: '라이브러리 · 2–8번째 탭 / 마지막 탭',

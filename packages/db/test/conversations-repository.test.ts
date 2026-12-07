@@ -180,7 +180,7 @@ describe('ConversationsRepository', () => {
     const shared = anchorOf(a.userMessageId);
     repo.dropBeforeAnswer(a.userMessageId, a.tutorMessageId);
     expect(count(db, `SELECT COUNT(*) FROM anchors WHERE id = '${shared}'`)).toBe(1);
-    db.prepare(`INSERT INTO annotations (id, anchor_id, type, body_json, operation_id, created_at, updated_at) VALUES (?, ?, 'note', '{}', ?, ?, ?)`).run(newId(), shared, newId(), NOW, NOW);
+    db.prepare(`INSERT INTO annotations (id, item_id, anchor_id, type, color, body_json, operation_id, created_at, updated_at) VALUES (?, ?, ?, 'note', 1, '{}', ?, ?, ?)`).run(newId(), s.itemId, shared, newId(), NOW, NOW);
     repo.dropBeforeAnswer(b.userMessageId, b.tutorMessageId);
     expect(count(db, `SELECT COUNT(*) FROM anchors WHERE id = '${shared}'`)).toBe(1);
   });
@@ -211,7 +211,7 @@ describe('ConversationsRepository', () => {
     const gone = carry(0); const kept = carry(2); const annotated = carry(3);
     const anchorOf = (m: string) => db.prepare('SELECT anchor_id FROM message_sources WHERE message_id = ?').pluck().get(m) as string;
     const [goneA, keptA, annA] = [gone, kept, annotated].map((x) => anchorOf(x.userMessageId)) as [string, string, string];
-    db.prepare(`INSERT INTO annotations (id, anchor_id, type, body_json, operation_id, created_at, updated_at) VALUES (?, ?, 'note', '{}', ?, ?, ?)`).run(newId(), annA, newId(), NOW, NOW);
+    db.prepare(`INSERT INTO annotations (id, item_id, anchor_id, type, color, body_json, operation_id, created_at, updated_at) VALUES (?, ?, ?, 'note', 1, '{}', ?, ?, ?)`).run(newId(), s.itemId, annA, newId(), NOW, NOW);
     repo.remove(gone.conversationId, '2026-11-10T08:00:00.000Z');
     repo.remove(annotated.conversationId, '2026-11-10T08:00:00.000Z');
     repo.repairAtStartup(at(45), '2026-11-10T10:00:00.000Z');
@@ -1205,7 +1205,7 @@ describe('ConversationsRepository: attached anchors swept at a purge at start', 
     const db = freshDb(); const a = seedItem(db); const b = seedItem(db); const repo = new ConversationsRepository(db);
     const t = go(repo, a, { materials: pending(b) }, { passages: [textP(b, { key: 'B' }), textP(b, { key: 'B', anchor: { ...spanAnchor(b.revisionId), pageIndex: 5 } }), regionP(b, { key: 'B' })] });
     const kept = db.prepare(`SELECT anchor_id FROM message_sources WHERE message_id = ? AND ordinal = 1`).pluck().get(t.userMessageId) as string;
-    db.prepare(`INSERT INTO annotations (id, anchor_id, type, body_json, operation_id, created_at, updated_at) VALUES (?, ?, 'note', '{}', ?, ?, ?)`).run(newId(), kept, newId(), NOW, NOW);
+    db.prepare(`INSERT INTO annotations (id, item_id, anchor_id, type, color, body_json, operation_id, created_at, updated_at) VALUES (?, ?, ?, 'note', 1, '{}', ?, ?, ?)`).run(newId(), b.itemId, kept, newId(), NOW, NOW);
     const before = count(db, `SELECT COUNT(*) FROM anchors WHERE revision_id = '${b.revisionId}'`);
     expect(before).toBe(3);
     repo.remove(t.conversationId, '2026-11-10T08:00:00.000Z');

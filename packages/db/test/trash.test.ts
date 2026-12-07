@@ -25,13 +25,13 @@ const exists = (table: string, id: string) => count(`SELECT COUNT(*) AS n FROM $
 const queueJob = (sha: string) =>
   db.prepare(`INSERT INTO jobs (id, kind, dedupe_key, state, payload_json, created_at, updated_at) VALUES (?, 'extract', ?, 'queued', '{}', ?, ?)`)
     .run(newId(), `extract:${sha}:text-v0`, '2026-10-31T00:00:00.000Z', '2026-10-31T00:00:00.000Z');
-/** A note on the asset's first revision: an anchor and an annotation on it (the tables exist; nothing writes them before M9). */
-function annotate(revisionId: string): { anchorId: string; annotationId: string } {
+/** A note on the asset's first revision: an anchor and an annotation on it (v9 shape). */
+function annotate(itemId: string, revisionId: string): { anchorId: string; annotationId: string } {
   const anchorId = newId();
   const annotationId = newId();
   db.prepare(`INSERT INTO anchors (id, revision_id, kind, locator_json, schema_version) VALUES (?, ?, 'pdf', '{}', 1)`).run(anchorId, revisionId);
-  db.prepare(`INSERT INTO annotations (id, anchor_id, type, body_json, operation_id, created_at, updated_at) VALUES (?, ?, 'note', '{}', ?, ?, ?)`)
-    .run(annotationId, anchorId, newId(), '2026-10-31T00:00:00.000Z', '2026-10-31T00:00:00.000Z');
+  db.prepare(`INSERT INTO annotations (id, item_id, anchor_id, type, color, body_json, operation_id, created_at, updated_at) VALUES (?, ?, ?, 'note', 1, '{}', ?, ?, ?)`)
+    .run(annotationId, itemId, anchorId, newId(), '2026-10-31T00:00:00.000Z', '2026-10-31T00:00:00.000Z');
   return { anchorId, annotationId };
 }
 
@@ -162,7 +162,7 @@ describe('purge (spec 4.5, ADR-0006)', () => {
 
   it('removes the notes of a revision before the revision and the asset (anchors and annotations, ADR-0006)', () => {
     const first = seedItem(db);
-    const { anchorId, annotationId } = annotate(first.revisionId);
+    const { anchorId, annotationId } = annotate(first.itemId, first.revisionId);
     repo.trash([first.itemId]);
     expect(repo.purge({ itemIds: [first.itemId], collectionIds: [] }).assets).toHaveLength(1);
     expect(exists('anchors', anchorId) || exists('annotations', annotationId)).toBe(false);
@@ -312,8 +312,8 @@ describe('a purge sweeps the anchors the purged sessions\' passages made (P-9)',
     const t = conv.beginTurn({ conversationId: null, itemId: home.itemId, revisionId: home.revisionId, agent: 'fake', openedAt: { kind: 'page', pageIndex: 0 }, materials: [{ itemId: other.itemId, title: 'b' }],
       user: { kind: 'question', text: 'q', sent: { selection: 3, replayedTurns: 0, preamble: true }, passages: [passage(span(1)), passage(span(2)), box] }, now: '2026-10-31T01:00:00.000Z' });
     const anchorIds = db.prepare('SELECT anchor_id FROM message_sources WHERE message_id = ? ORDER BY ordinal').pluck().all(t.userMessageId) as string[];
-    db.prepare(`INSERT INTO annotations (id, anchor_id, type, body_json, operation_id, created_at, updated_at) VALUES (?, ?, 'note', '{}', ?, ?, ?)`)
-      .run(newId(), anchorIds[1], newId(), '2026-10-31T00:00:00.000Z', '2026-10-31T00:00:00.000Z');
+    db.prepare(`INSERT INTO annotations (id, item_id, anchor_id, type, color, body_json, operation_id, created_at, updated_at) VALUES (?, ?, ?, 'note', 1, '{}', ?, ?, ?)`)
+      .run(newId(), other.itemId, anchorIds[1], newId(), '2026-10-31T00:00:00.000Z', '2026-10-31T00:00:00.000Z');
     expect(db.prepare('SELECT COUNT(*) FROM anchors WHERE revision_id = ?').pluck().get(other.revisionId)).toBe(3);
     repo.trash([home.itemId]);
     const result = purgeTrash(db, { itemIds: [home.itemId], collectionIds: [] });

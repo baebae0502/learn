@@ -297,6 +297,7 @@ describe('migration v7 (audio-time)', () => {
 
 describe('migration v8 (tutor-materials)', () => {
   const v7 = MIGRATIONS.filter((m) => m.version <= 7);
+  const v8 = MIGRATIONS.filter((m) => m.version <= 8);
   const snapshotRows = (db: Db, table: string) => db.prepare(`SELECT rowid AS _rowid, * FROM ${table} ORDER BY rowid`).all() as Record<string, unknown>[];
   const V7_TABLES = (db: Db) => tables(db).filter((t) => !t.startsWith('sqlite_') && !t.includes('_fts') && t !== 'schema_migrations');
   const NEW_COLUMNS: Record<string, string[]> = {
@@ -360,7 +361,7 @@ describe('migration v8 (tutor-materials)', () => {
   }
   function fixture() {
     const { db } = tempDb();
-    migrate(db, { dbFile: null });
+    migrate(db, { dbFile: null, migrations: v8 });
     const repo = new LibraryRepository(db);
     const a = seedItem(repo, 1);
     const b = seedItem(repo, 2);
@@ -389,10 +390,42 @@ describe('migration v8 (tutor-materials)', () => {
       }
     })();
     const t0 = performance.now();
-    migrate(db, { dbFile: null });
+    migrate(db, { dbFile: null, migrations: v8 });
     const ms = performance.now() - t0;
     console.log('[measure] migrate-008', ms);
     expect(ms).toBeLessThan(2000);
     expect(rows(db, 'conversation_materials', 'message_sources', 'tool_reads')).toEqual([10_000, 40_000, 40_000]);
+  });
+});
+
+describe('migration v9 (annotations)', () => {
+  const v8 = MIGRATIONS.filter((m) => m.version <= 8);
+  it('10,000 items, 10,000 anchors and 10,000 synthetic annotations migrate within two seconds', () => {
+    const { db } = tempDb();
+    migrate(db, { dbFile: null, migrations: v8 });
+    const asset = db.prepare(`INSERT INTO assets (id, sha256, storage_mode, relative_path, external_path, original_name, mime, size, availability, created_at, checked_at)
+                              VALUES (?, ?, 'managed', ?, NULL, 'f.pdf', 'application/pdf', 10, 'available', 'now', 'now')`);
+    const item = db.prepare(`INSERT INTO items (id, type, title, metadata_json, created_at, updated_at) VALUES (?, 'pdf', 't', '{}', ?, ?)`);
+    const link = db.prepare(`INSERT INTO item_assets (item_id, asset_id, role) VALUES (?, ?, 'original')`);
+    const rev = db.prepare(`INSERT INTO source_revisions (id, asset_id, hash, parent_revision_id, renderer_version, created_at) VALUES (?, ?, ?, NULL, NULL, 'now')`);
+    const anchor = db.prepare(`INSERT INTO anchors (id, revision_id, kind, locator_json, schema_version, precision) VALUES (?, ?, 'pdf', '{}', 2, 'span')`);
+    const ann = db.prepare(`INSERT INTO annotations (id, anchor_id, type, body_json, color, operation_id, created_at, updated_at) VALUES (?, ?, ?, '{}', ?, ?, 'now', 'now')`);
+    db.transaction(() => {
+      for (let i = 0; i < 10_000; i++) {
+        const sha = i.toString(16).padStart(64, '0');
+        asset.run(`as${i}`, sha, `assets/${sha.slice(0, 2)}/${sha}`);
+        item.run(`it${i}`, 'now', 'now');
+        link.run(`it${i}`, `as${i}`);
+        rev.run(`rv${i}`, `as${i}`, sha);
+        anchor.run(`an${i}`, `rv${i}`);
+        ann.run(`n${i}`, `an${i}`, i % 2 ? 'stroke' : 'highlight', String((i % 8) + 1), `op${i}`);
+      }
+    })();
+    const t0 = performance.now();
+    migrate(db, { dbFile: null });
+    const ms = performance.now() - t0;
+    console.log('[measure] migrate-009', ms);
+    expect(ms).toBeLessThan(2000);
+    expect(rows(db, 'annotations')).toEqual([10_000]);
   });
 });

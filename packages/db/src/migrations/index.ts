@@ -6,6 +6,7 @@ import { sql as tutor } from './005-tutor';
 import { sql as subtitles } from './006-subtitles';
 import { sql as audioTime } from './007-audio-time';
 import { sql as tutorMaterials } from './008-tutor-materials';
+import { sql as annotations } from './009-annotations';
 
 export interface Migration {
   version: number;
@@ -24,5 +25,6 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 6, name: 'subtitles', sql: subtitles },
   { version: 7, name: 'audio-time', sql: audioTime, foreignKeysOff: true },
   { version: 8, name: 'tutor-materials', sql: tutorMaterials },
+  { version: 9, name: 'annotations', sql: annotations },
 ];
 export const LATEST_SCHEMA_VERSION = MIGRATIONS.at(-1)!.version;

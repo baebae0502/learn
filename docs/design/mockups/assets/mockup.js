@@ -159,6 +159,31 @@ window.Mockup = (() => {
       pop.style.top = `${Math.round(fits ? below : above)}px`;
       pop.style.left = `${Math.round(Math.max(8, Math.min(r.right - host.left - w / 2, host.width - w - 8)))}px`;
     }
+    // M9a annotation pop-over (spec 6.5): 8 px under the annotation's box, centred on it, kept inside the stage; it turns over
+    // (above the box) when there is no room below. It takes no focus, so it is only placed here. The save panel (7.7) hangs under
+    // the chip, its right edge on the chip's.
+    for (const pop of document.querySelectorAll('.annot-pop[data-anchor], .save-pop[data-anchor]')) {
+      const anchor = document.getElementById(pop.dataset.anchor);
+      if (!anchor) continue;
+      const rects = [...anchor.getClientRects()];
+      const box = rects.length
+        ? { left: Math.min(...rects.map((r) => r.left)), right: Math.max(...rects.map((r) => r.right)), top: Math.min(...rects.map((r) => r.top)), bottom: Math.max(...rects.map((r) => r.bottom)) }
+        : anchor.getBoundingClientRect();
+      const host = pop.offsetParent.getBoundingClientRect();
+      const w = pop.offsetWidth;
+      const h = pop.offsetHeight;
+      if (pop.classList.contains('save-pop')) {
+        pop.style.top = `${Math.round(box.bottom - host.top + 6)}px`;
+        pop.style.left = `${Math.round(Math.max(8, Math.min(box.right - host.left - w, host.width - w - 8)))}px`;
+        continue;
+      }
+      const gap = 8 + (pop.dataset.gap ? Number(pop.dataset.gap) : 0);
+      const below = box.bottom - host.top + gap;
+      const fits = below + h <= host.height - 8 && pop.dataset.place !== 'above';
+      pop.dataset.placed = fits ? 'below' : 'above';
+      pop.style.top = `${Math.round(fits ? below : box.top - host.top - gap - h)}px`;
+      pop.style.left = `${Math.round(Math.max(8, Math.min((box.left + box.right) / 2 - host.left - w / 2, host.width - w - 8)))}px`;
+    }
     // M7b: a strip that overflows scrolls the active tab to the middle of the visible part (spec 3.2: it is always seen);
     // the edge with more tabs behind it fades (the strip has no scroll bar).
     for (const strip of document.querySelectorAll('.tabs-scroll')) {
@@ -223,6 +248,7 @@ window.Mockup = (() => {
     '.zoom-btn', '.speed-btn', '.mi', '.p-item', '.switch', '.checkbox', '.theme-tile', '.scrubber', '.drop-mode',
     '.collection-path', '.volume', '.toast', '.scope-btn',
     // Tutor (tutor.html)
+    '.annot-note', '.annot-tail', '.cdot', '.save-chip', '.notes-row', '.memo-row', '.pop-note', '.frame-fail',
     '.cite', '.tool', '.tu-scope', '.tu-composer', '.attach', '.agent-row', '.radio', '.proposal', '.mat-chip', '.at-row',
   ].join(',');
 
@@ -279,8 +305,10 @@ window.Mockup = (() => {
     // M7c
     '.match-status, .match-more, ' +
     // T1b
-    '.pq-head, .region-bar, .at-picker .at-note, .tu-attach-fail span, .tooltip .why';
-  const COMPOUNDS = ['쪽 번호', '디스크 공간', '필기와 태그', '지운 것', '새 위치', 'G 단백질', '새 컬렉션', '어느 쪽', '원본 파일', '자막 파일', '현재 위치', '본문 일치', '끌어 놓', '지금 화면', '읽은 대본'];
+    '.pq-head, .region-bar, .at-picker .at-note, .tu-attach-fail span, .tooltip .why, ' +
+    // M9a
+    '.save-pop p, .frame-fail, .frame-bar .fb-title, .d-sub, .notes-pane .pe-text, .memo-list .pe-text';
+  const COMPOUNDS = ['쪽 번호', '디스크 공간', '필기와 태그', '지운 것', '새 위치', 'G 단백질', '새 컬렉션', '어느 쪽', '원본 파일', '자막 파일', '현재 위치', '본문 일치', '끌어 놓', '지금 화면', '읽은 대본', '필기 색', '필기 도구', '필기 칸', '시간 메모', '정지 화면', '확인 문제', '임시 내보내기', '필기 내보내기', '펜 필기'];
   function copyLint() {
     const issues = [];
     for (const el of document.querySelectorAll(COPY)) {

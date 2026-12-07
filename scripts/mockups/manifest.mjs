@@ -1,7 +1,7 @@
 // Which mockup renders exist. Shared by scripts/render-mockups.mjs (Linux, xvfb) and
 // tests/evidence/mockups.evidence.ts (macOS runner, real SF fonts).
 
-/** @typedef {{ name: string, page: string, query: Record<string, string>, group: 'base' | 'variant' | 'tutor' | 'm6' | 'm7a' | 'm7b' | 'm7c' | 'm8a' | 'm8b' | 't1b', label: string }} Render */
+/** @typedef {{ name: string, page: string, query: Record<string, string>, group: 'base' | 'variant' | 'tutor' | 'm6' | 'm7a' | 'm7b' | 'm7c' | 'm8a' | 'm8b' | 't1b' | 'm9a', label: string }} Render */
 
 export const SCREENS = [
   ['library', '라이브러리'],
@@ -469,7 +469,94 @@ export const VARIANTS = [
         ...(w === '1440' ? [] : [['reader-video', { m: 't1b', tutor: '1', media: 'audio', menu: 'edit', ...ex }, `t1b-audio-menu-edit${sfx}`, `⑨ 오디오 · 편집 메뉴의 "지금 문장 붙이기"${at}`]]),
       ];
     }),
-  ].flatMap(([screen, query, suffix, label]) => THEMES.map((t) => ({ ...variant(screen, t, 'B', query, suffix, label), group: /** @type {const} */ ('t1b') }))),
+  ].flatMap(([screen, query, suffix, label]) => THEMES.map((t) => ({ ...variant(screen, t, 'B', query, suffix, label), group: /** @type {const} */ ('t1b') }))),  // M9a (docs/superpowers/specs/2026-11-27-m9-annotations-proposals-design.md §18 ①–⑨): layout B, both themes. `--only m9a` renders these.
+  ...[
+    // ① reader-pdf.html (`m=9a&tools=…`): the tools, the colour menu, the save chip and its failure, "필기 ▾".
+    ['reader-pdf', { m: '9a', tools: 'normal' }, 'm9a-tools-normal', '① 도구 묶음 · 보통(하이라이트 툴팁)'],
+    ['reader-pdf', { m: '9a', tools: 'tip-color' }, 'm9a-tools-tip-color', '① 필기 색 단추 툴팁 "필기 색 · 노랑"'],
+    ...['highlight', 'underline', 'note', 'pen', 'eraser'].map((id) => ['reader-pdf', { m: '9a', tools: `pressed-${id}` }, `m9a-tools-pressed-${id}`, `① 눌린 도구 · ${id} · 툴팁 끝 "다시 누르면 선택 도구로"`]),
+    ['reader-pdf', { m: '9a', tools: 'opening' }, 'm9a-tools-opening', '① 여는 중 · 묶음 전체 비활성 · 이유 툴팁'],
+    ['reader-pdf', { m: '9a', tools: 'color' }, 'm9a-tools-color', '① 필기 색 ▾ · 여덟 색 + 굵기, 지금 값 ✓'],
+    ['reader-pdf', { m: '9a', tools: 'chip-saving' }, 'm9a-tools-chip-saving', '① 저장 상태 칩 · 저장하는 중'],
+    ['reader-pdf', { m: '9a', tools: 'chip-saved' }, 'm9a-tools-chip-saved', '① 저장 상태 칩 · 저장됨 + 툴팁'],
+    ['reader-pdf', { m: '9a', tools: 'chip-failed' }, 'm9a-tools-chip-failed', '① 저장 상태 칩 · 저장하지 못함 + 툴팁'],
+    ['reader-pdf', { m: '9a', tools: 'failed-pop' }, 'm9a-tools-failed-pop', '① 저장 실패 판(320) · 원인 · 임시 내보내기… · 다시 시도'],
+    // 1024: the tutor at 344 leaves the reader 440 — step 1 of the ladder (필기 ▾ and the icon chip).
+    ['reader-pdf', { m: '9a', tools: 'folded', w: '1024' }, 'm9a-tools-folded-w1024', '① 창 1024 · 튜터 344 · 「필기 ▾」'],
+    ['reader-pdf', { m: '9a', tools: 'chip-saved', w: '1024' }, 'm9a-tools-chip-saved-w1024', '① 창 1024 · 「필기 ▾」 + 아이콘 칩(저장됨)'],
+    ['reader-pdf', { m: '9a', tools: 'pressed-pen', w: '1024' }, 'm9a-tools-pressed-pen-w1024', '① 창 1024 · 펜이 눌린 채 접힘 · 아이콘이 펜'],
+    ['reader-pdf', { m: '9a', tools: 'folded-open', w: '1024' }, 'm9a-tools-folded-open-w1024', '① 창 1024 · 「필기 ▾」 열림'],
+    ['reader-pdf', { m: '9a', tools: 'folded-color', w: '1024' }, 'm9a-tools-folded-color-w1024', '① 창 1024 · 「필기 색 ▸」 하위 메뉴'],
+    ['reader-pdf', { m: '9a', tools: 'failed-pop', w: '1024' }, 'm9a-tools-failed-pop-w1024', '① 창 1024 · 아이콘 칩의 실패 판'],
+    // 960: the tutor folded (reader 720 fits the whole group) and opened (sidebar folds, reader 640 — step 1).
+    ['reader-pdf', { m: '9a', tools: 'normal', w: '960' }, 'm9a-tools-normal-w960', '① 창 960 · 튜터 접힘 · 묶음이 그대로'],
+    ['reader-pdf', { m: '9a', tools: 'chip-saved', w: '960' }, 'm9a-tools-chip-saved-w960', '① 창 960 · 튜터 접힘 · 저장됨 칩이 글과 함께'],
+    ['reader-pdf', { m: '9a', tools: 'chip-saved', w: '960', open: 'tutor' }, 'm9a-tools-chip-saved-w960-open', '① 창 960 · 튜터를 펼침 · 「필기 ▾」 + 아이콘 칩'],
+    ['reader-pdf', { m: '9a', tools: 'folded-open', w: '960', open: 'tutor' }, 'm9a-tools-folded-open-w960-open', '① 창 960 · 튜터를 펼침 · 「필기 ▾」 열림'],
+    // ② marks on the page.
+    ...['original', 'sepia', 'dark'].map((pg) => ['reader-pdf', { m: '9a', marks: `colors-${pg}`, page: pg }, `m9a-marks-colors-${pg}`, `② 하이라이트 8색 · 밑줄 8색 · 쪽 색 ${pg}`]),
+    ['reader-pdf', { m: '9a', marks: 'page' }, 'm9a-marks-page', '② 쪽 위 필기 모아 보기'],
+    ['reader-pdf', { m: '9a', marks: 'underline' }, 'm9a-marks-underline', '② 밑줄 · 한 줄 · 여러 줄 · 꼬리표'],
+    ['reader-pdf', { m: '9a', marks: 'ink' }, 'm9a-marks-ink', '② 펜 · 굵기 셋 × 색 넷'],
+    ['reader-pdf', { m: '9a', marks: 'notes' }, 'm9a-marks-notes', '② 점 노트 표지 · 여덟 색 · 가장자리의 4px'],
+    ['reader-pdf', { m: '9a', marks: 'tail' }, 'm9a-marks-tail', '② 노트 달린 하이라이트 · 밑줄의 꼬리표'],
+    ['reader-pdf', { m: '9a', marks: 'ring-highlight' }, 'm9a-marks-ring-highlight', '② 고른 하이라이트의 고리'],
+    ['reader-pdf', { m: '9a', marks: 'ring-pen' }, 'm9a-marks-ring-pen', '② 고른 펜 필기의 고리(획을 둘러싼 상자)'],
+    ['reader-pdf', { m: '9a', marks: 'ring-note' }, 'm9a-marks-ring-note', '② 고른 노트 표지의 고리'],
+    ['reader-pdf', { m: '9a', marks: 'flash' }, 'm9a-marks-flash', '② 깜박임(--accent-ring 1,500ms)'],
+    ['reader-pdf', { m: '9a', marks: 'drawing' }, 'm9a-marks-drawing', '② 그리는 중의 획 · 십자 커서 · 칩 「저장하는 중」'],
+    ['reader-pdf', { m: '9a', marks: 'eraser' }, 'm9a-marks-eraser', '② 지우개 커서와 지워지는 순간'],
+    ['reader-pdf', { m: '9a', marks: 'rotated' }, 'm9a-marks-rotated', '② 회전 90°'],
+    ['reader-pdf', { m: '9a', marks: 'find' }, 'm9a-marks-find', '② 찾기 일치(틸)와 하이라이트가 겹친 줄'],
+    ['reader-pdf', { m: '9a', marks: 'attached' }, 'm9a-marks-attached', '② T1a 붙인 표시와 하이라이트가 겹친 줄'],
+    // ⑤ reader-video.html (`m=9a&media=…&memos=…`): the memo button, the 시간 메모 칸, the scrubber's dots; audio; 1024 and 960.
+    ...[
+      ['list', '시간 메모 칸(메모 행 · 카드 행 · 스크러버 점)'], ['draft', '새 메모 초안(⇧⌘M — 시간 순 자리)'], ['editing', '고치는 중'], ['color', '색 팝업(메모 색)'], ['empty', '빈 칸'],
+      ['hover', '스크러버 점 호버 툴팁 · 손잡이가 점 위'], ['overlap', '겹친 점 둘(나중 것이 위) · 툴팁'], ['tip-memo', '시간 메모 단추 툴팁'], ['tip-frame', '정지 화면 단추 툴팁'],
+    ].map(([id, label]) => ['reader-video', { m: '9a', memos: id }, `m9a-memos-${id}`, `⑤ ${label}`]),
+    ['reader-video', { m: '9a', media: 'audio', memos: 'list' }, 'm9a-audio-memos-list', '⑤ 오디오 · 정지 화면 단추 없음 · 메모 칸 같음'],
+    ['reader-video', { m: '9a', media: 'audio', memos: 'draft' }, 'm9a-audio-memos-draft', '⑤ 오디오 · 새 메모 초안'],
+    ['reader-video', { m: '9a', media: 'audio', memos: 'empty' }, 'm9a-audio-memos-empty', '⑤ 오디오 · 빈 칸'],
+    ['reader-video', { m: '9a', memos: 'list', w: '1024' }, 'm9a-memos-list-w1024', '⑤ 창 1024'],
+    ['reader-video', { m: '9a', memos: 'list', w: '960' }, 'm9a-memos-list-w960', '⑤ 창 960'],
+    ['reader-video', { m: '9a', media: 'audio', memos: 'list', w: '960' }, 'm9a-audio-memos-list-w960', '⑤ 오디오 · 창 960'],
+    // ⑥ the drawing mode (`m=9a&frame=…`).
+    ...[
+      ['bar', '그리기 모드 · 막대 · 펜 눌림 · 프레임 상자'], ['pen', '그리는 중의 획 · 십자 커서'], ['eraser', '지우개 · 지워지는 획'], ['drawing', '그린 획 셋 · 막대의 완료'],
+      ['letterbox', '위아래 letterbox · 실제 프레임 상자 위의 획'], ['overlay', '멈춘 시각의 겹침(그리기 막대 없음)'], ['thumb', '카드 행의 썸네일 112×63 · 같은 획'], ['failed', '화면을 남기지 못함 줄'],
+    ].map(([id, label]) => ['reader-video', { m: '9a', frame: id }, `m9a-frame-${id}`, `⑥ ${label}`]),
+    ['reader-video', { m: '9a', frame: 'pillarbox', h: '620' }, 'm9a-frame-pillarbox', '⑥ 좌우 pillarbox(낮은 창) · 같은 획이 같은 피사체에'],
+    ['reader-video', { m: '9a', frame: 'drawing', w: '960' }, 'm9a-frame-drawing-w960', '⑥ 창 960 · 그리기 모드'],
+    // ⑦ library.html (`m=9a&matches=…`): the note rows of 본문 일치, the scope copy, the export menu item and its two toasts.
+    ['library', { m: '9a', matches: 'pdf' }, 'm9a-library-matches-pdf', '⑦ 본문 일치 · PDF "42쪽 · 필기" · 머리 "쪽 3개 · 필기 2개"'],
+    ['library', { m: '9a', matches: 'video' }, 'm9a-library-matches-video', '⑦ 본문 일치 · 동영상 "18:20 · 정지 화면" · 머리 "문장 3개 · 필기 1개"'],
+    ['library', { m: '9a', matches: 'count' }, 'm9a-library-matches-count', '⑦ 본문 일치 · 필기만 맞음 · 머리 "필기 2개" · "18:20 · 메모"'],
+    ['library', { m: '9a', scope: 'menu' }, 'm9a-library-scope-menu', '⑦ 범위 ▾ · "PDF 본문·자막·필기 포함"'],
+    ['library', { m: '9a', scope: 'noresults' }, 'm9a-library-noresults', '⑦ 결과 없음 덧붙임 "·PDF 본문·자막·필기"'],
+    ['library', { m: '9a', menu: 'item' }, 'm9a-library-menu-item', '⑦ 자료 컨텍스트 메뉴(네이티브) · "필기 내보내기…"'],
+    ['library', { m: '9a', toast: 'done' }, 'm9a-library-toast-done', '⑦ 토스트 · "필기를 내보냈습니다" + Finder에서 보기'],
+    ['library', { m: '9a', toast: 'none' }, 'm9a-library-toast-none', '⑦ 토스트 · "내보낼 필기가 없습니다"'],
+    // ⑧ dialogs.html (`m=9a&scene=…`): the check sheet's line, the purge sheets' notes sentences, the unsaved-at-quit sheet.
+    ['dialogs', { m: '9a', scene: 'check-notes' }, 'm9a-sheet-check-notes', '⑧ 점검 시트 · "자료와 필기" 줄(문제 없음)'],
+    ['dialogs', { m: '9a', scene: 'check-notes-auto' }, 'm9a-sheet-check-notes-auto', '⑧ 점검 시트(자동) · "자료와 필기" 줄이 마지막'],
+    ['dialogs', { m: '9a', scene: 'purge-notes-one' }, 'm9a-sheet-purge-notes-one', '⑧ 영구 삭제 · 자료 하나 · 필기 수 문장'],
+    ['dialogs', { m: '9a', scene: 'purge-notes-sessions' }, 'm9a-sheet-purge-notes-sessions', '⑧ 영구 삭제 · 자료 하나 · 필기와 세션'],
+    ['dialogs', { m: '9a', scene: 'purge-notes-many' }, 'm9a-sheet-purge-notes-many', '⑧ 영구 삭제 · 자료 여럿 · 필기와 세션'],
+    ['dialogs', { m: '9a', scene: 'purge-notes-trash' }, 'm9a-sheet-purge-notes-trash', '⑧ 휴지통 비우기 · 필기와 세션'],
+    ['dialogs', { m: '9a', scene: 'unsaved' }, 'm9a-sheet-unsaved', '⑧ 끝낼 때 · 저장하지 못한 필기 시트'],
+    // ⑨ components.html (`m=9a&board=m9a`).
+    ['components', { m: '9a', board: 'm9a' }, 'm9a-board', '⑨ 부품 보드 · 도구 단추 · 색 점 · 저장 칩 · 필기 칸 행 · 메모 점 · 표지 대비'],
+    // ③ the annotation pop-over and the two native menus.
+    ...[
+      ['highlight', '하이라이트(노트 없음)'], ['highlight-note', '하이라이트(노트 있음 · 꼬리표)'], ['underline', '밑줄'], ['note-draft', '노트(빈 초안)'], ['note-typing', '노트(쓰는 중)'],
+      ['note-count', '노트(3,800/4,000)'], ['ink', '펜 필기(색과 삭제만)'], ['flipped', '아래에 자리가 없어 위로 뒤집힘'], ['menu-selection', '본문 선택 메뉴(네이티브 · 하이라이트 ▸ 펼침)'], ['menu-annotation', '필기 메뉴(네이티브)'],
+    ].map(([id, label]) => ['reader-pdf', { m: '9a', pop: id }, `m9a-pop-${id}`, `③ ${label}`]),
+    // ④ the 필기 칸.
+    ...[
+      ['normal', '세그먼트 넷 · 머리 · 쪽 묶음 · 다섯 갈래의 행'], ['kind-open', '종류 ▾ 열림'], ['filtered', '색 거름 둘 켬 · "5개 / 12개"'], ['ellipsis', '긴 인용과 긴 노트의 말줄임'],
+      ['cursor', '커서 행(칸에 포커스)'], ['cursor-blur', '커서 행(포커스 없음)'], ['empty', '빈 칸'], ['filtered-empty', '거른 빈 칸'], ['flash', '필기 칸에서 간 쪽의 깜박임'],
+    ].map(([id, label]) => ['reader-pdf', { m: '9a', nav: 'notes', pane: id }, `m9a-notes-${id}`, `④ ${label}`]),
+  ].flatMap(([screen, query, suffix, label]) => THEMES.map((t) => ({ ...variant(screen, t, 'B', query, suffix, label), group: /** @type {const} */ ('m9a') }))),
 ];
 
 /**

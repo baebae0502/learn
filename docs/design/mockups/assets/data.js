@@ -442,5 +442,37 @@ window.MockupData = (() => {
     ],
   };
 
-  return { t1b, imageRows, imageItem, snippets, matchPages, tags, plainTags, dimTags, collections, items, selectedItem, outline, cues, cues8a, cues8b, audio8b, timeSessions, cueLong, cueLong3, cuesEn, timeMany, timeTwoTracks, memos, tutor, trash, duplicates, edited };
+  // ── M9a (docs/superpowers/specs/2026-11-27-m9-annotations-proposals-design.md §18): the annotations ──────────────────────────
+  // The 필기 칸 of the textbook: 12 rows on five pages (spec 8.3). `type`: highlight | underline | note | ink (`strokes` = 펜 필기 N획).
+  // `color` = the tag position 1–8. A highlight or an underline may carry a note (`note`); `quote` is the text it covers.
+  const notes9a = {
+    rows: [
+      { id: 'a1', page: 12, type: 'highlight', color: 1, quote: '수용체에 신호 분자가 결합하면 수용체의 입체 구조가 바뀌고, 이 변화가 세포질 쪽에 있는 단백질을 활성화한다.', note: '' },
+      { id: 'a2', page: 12, type: 'underline', color: 4, quote: '활성화된 단백질은 다시 다른 단백질을 활성화하거나 작은 분자를 만들어 신호를 이어 간다.', note: '연쇄 반응이라는 말의 뜻' },
+      { id: 'a3', page: 31, type: 'note', color: 7, text: '시험에 나온다고 하셨던 부분. 100 × 100 = 10,000배 계산을 손으로 다시 해 볼 것.' },
+      {
+        id: 'a4', page: 31, type: 'highlight', color: 2,
+        quote: '각 단계에서 활성화된 분자는 다음 단계의 분자를 여러 개 활성화하므로, 처음의 작은 신호는 단계를 거칠수록 커진다. 하나의 활성 수용체는 결합해 있는 동안 수백 개의 G 단백질을 활성화할 수 있고, 활성화된 아데닐산 고리화효소 하나는 1초에 수천 개의 cAMP를 만든다.',
+        note: '강의 18:20의 슬라이드와 같은 계산이다. 수용체 하나에서 G 단백질 수백 개, 거기서 cAMP 수천 개가 나오는데, 교재는 이것을 단계마다 곱해지는 배율로 설명하고 강의는 같은 그림을 화살표의 굵기로 보여 준다. 두 설명이 같은 말인지 튜터에게 물어볼 것.',
+      },
+      { id: 'a5', page: 42, type: 'ink', color: 2, strokes: 4 },
+      { id: 'a6', page: 42, type: 'highlight', color: 1, quote: '하나의 활성 수용체는 결합해 있는 동안 수백 개의 G 단백질을 활성화할 수 있고', note: '증폭 배율 = 단계 배율의 곱' },
+      { id: 'a7', page: 42, type: 'note', color: 3, text: '그림 6-4의 화살표 굵기가 신호의 세기.' },
+      { id: 'a8', page: 42, type: 'underline', color: 5, quote: '실제 세포에서는 신호를 끄는 반응이 동시에 일어나므로 배율은 이보다 작다.', note: '' },
+      { id: 'a9', page: 44, type: 'highlight', color: 6, quote: 'G 단백질 연결 수용체는 일곱 번 세포막을 통과하는 구조를 가진 수용체로', note: '' },
+      { id: 'a10', page: 44, type: 'note', color: 8, text: '빛, 냄새, 맛을 감지하는 수용체도 같은 무리.' },
+      { id: 'a11', page: 51, type: 'underline', color: 3, quote: '평소에는 세포질의 칼슘 농도가 매우 낮게 유지되지만', note: '' },
+      { id: 'a12', page: 51, type: 'ink', color: 2, strokes: 2 },
+    ],
+  };
+  // The 시간 메모 칸 of lecture 04 (52:10): three memos and two still-frame cards (spec 9.4, 10.5). `ms` is the start in seconds.
+  const memos9a = [
+    { id: 'm1', at: '3:12', sec: 192, type: 'memo', color: 1, text: '수용체와 리간드가 열쇠와 자물쇠처럼 맞아야 한다고 설명. 시험에 비유로 나온다고 함.' },
+    { id: 'm2', at: '8:40', sec: 520, type: 'memo', color: 4, text: 'G 단백질이 GDP를 놓고 GTP를 잡는 단계. 다시 볼 것.' },
+    { id: 'c1', at: '18:20', sec: 1100, type: 'frame', color: 2, text: '화살표가 굵어지는 만큼 신호가 커진다' },
+    { id: 'm3', at: '18:29', sec: 1109, type: 'memo', color: 7, text: '100 × 100 = 10,000배 — 교재 42쪽과 같은 계산' },
+    { id: 'c2', at: '27:35', sec: 1655, type: 'frame', color: 3, text: '' },
+  ];
+
+  return { notes9a, memos9a, t1b, imageRows, imageItem, snippets, matchPages, tags, plainTags, dimTags, collections, items, selectedItem, outline, cues, cues8a, cues8b, audio8b, timeSessions, cueLong, cueLong3, cuesEn, timeMany, timeTwoTracks, memos, tutor, trash, duplicates, edited };
 })();

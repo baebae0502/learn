@@ -5554,3 +5554,945 @@ h2,
 .tu-msg .body b {
   font-weight: var(--weight-semibold); /* the app draws strong at 600 (tutor.css) */
 }
+
+/* ══ M9a — annotations, time memos, still-frame cards (spec 2026-11-27 §3–§10, mockups §18) ═══════════════════════════════════
+   Page marks are drawn inline in the mockup's page text (the app draws them in two SVG layers under and over the text layer — the
+   look is the same). [data-c="n"] carries the tag colour n; views.js writes its --ink (3:1 on each page colour) and --wash-dark. */
+.annot-wash {
+  /* 3.2: the tag colour at .40 multiplied over the page — the text stays black; the dark page takes --wash-dark at .26, normal blend. */
+  background: color-mix(in srgb, var(--c) 40%, transparent);
+  mix-blend-mode: multiply;
+  border-radius: 1px;
+  padding: 1px 0;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+[data-page='dark'] .annot-wash {
+  mix-blend-mode: normal;
+  background: var(--wash-dark);
+}
+.annot-under {
+  /* 4.2: a line along the bottom edge of each quad, max(0.75 pt, 7 % of the quad's height), half its width below the text. */
+  text-decoration: underline;
+  text-decoration-color: var(--ink);
+  text-decoration-thickness: 1.4px;
+  text-underline-offset: 4px;
+  text-decoration-skip-ink: none;
+}
+.annot-ring {
+  /* 4.2: a chosen annotation — 1.5 px --accent ring, 2 px outside the union of its quads. */
+  outline: 1.5px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+.annot-ring.is-flash {
+  outline-color: var(--accent-ring);
+  box-shadow: 0 0 0 4px color-mix(in oklch, var(--accent-ring) 22%, transparent);
+}
+.annot-pin {
+  /* Anchors a mark to a point of a paragraph (the mockup's stand-in for page coordinates). */
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+.annot-note {
+  /* 4.2: the note's cover — 20 × 20 whatever the zoom, --radius-sm, the tag colour, a 0.5 px edge, the icon 14 in oklch(20% 0 0). */
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  margin: -10px 0 0 -10px;
+  border-radius: var(--radius-sm);
+  background: var(--c);
+  color: oklch(20% 0 0);
+  display: grid;
+  place-items: center;
+  box-shadow: inset 0 0 0 0.5px oklch(0% 0 0 / 0.25);
+  z-index: 3;
+}
+.annot-note .icon {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2;
+}
+.annot-note.is-ring {
+  outline: 1.5px solid var(--accent);
+  outline-offset: 2px;
+}
+.annot-note.is-flash {
+  outline: 1.5px solid var(--accent-ring);
+  outline-offset: 2px;
+  box-shadow: inset 0 0 0 0.5px oklch(0% 0 0 / 0.25), 0 0 0 5px color-mix(in oklch, var(--accent-ring) 22%, transparent);
+}
+.annot-tail-at {
+  /* The tail hangs from the end of the last line of the text it belongs to. */
+  position: relative;
+  display: inline-block;
+  width: 0;
+  height: 0;
+  vertical-align: top;
+}
+.annot-tail {
+  /* 4.2: 12 × 12, the tag colour, message-square 10, at the top end corner of the last quad. */
+  position: absolute;
+  left: 1px;
+  top: -6px;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  background: var(--c);
+  color: oklch(20% 0 0);
+  display: grid;
+  place-items: center;
+  box-shadow: inset 0 0 0 0.5px oklch(0% 0 0 / 0.25);
+  z-index: 3;
+}
+.annot-tail .icon {
+  width: 10px;
+  height: 10px;
+  stroke-width: 2.2;
+}
+.annot-pen {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+  z-index: 2;
+}
+.annot-pen path.stroke,
+.annot-pen polyline.stroke {
+  fill: none;
+  stroke: var(--ink);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.annot-pen .ring {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+.annot-pen .ring.is-flash {
+  stroke: var(--accent-ring);
+}
+.annot-pen .going {
+  /* The stroke the eraser is passing over: it goes at once (in memory). */
+  opacity: 0.32;
+  stroke-dasharray: 3 5;
+}
+.annot-cursor {
+  position: absolute;
+  z-index: 6;
+  color: var(--text-primary);
+  pointer-events: none;
+}
+.annot-cursor.is-pen .icon {
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.5;
+  color: oklch(15% 0 0);
+  filter: drop-shadow(0 0 1px oklch(100% 0 0 / 0.9));
+}
+.annot-cursor.is-eraser {
+  /* 5.4: a ring of 12 px diameter whatever the stroke size. */
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 50%;
+  border: 1px solid oklch(15% 0 0 / 0.8);
+  background: oklch(100% 0 0 / 0.35);
+  box-shadow: 0 0 0 0.5px oklch(100% 0 0 / 0.8);
+}
+.annot-cursor.is-i-beam .icon {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.5;
+}
+.pg-rot {
+  /* 90° clockwise: the page keeps its own coordinates; marks turn with it and their icons stand up. */
+  position: relative;
+  flex: none;
+  width: 1123px;
+  height: 794px;
+}
+.pg-rot > .pdf-page {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  transform: translateX(1123px) rotate(90deg);
+}
+.pg-rot .annot-note .icon,
+.pg-rot .annot-tail .icon {
+  transform: rotate(-90deg);
+}
+.pdf-page .spec p {
+  margin: 0 0 6px;
+  text-indent: 0;
+  text-align: left;
+  line-height: 25px;
+}
+.pdf-page .spec-lab {
+  position: absolute;
+  left: 24px;
+  width: 60px;
+  font: var(--type-caption);
+  color: var(--pg-muted);
+  text-align: right;
+}
+
+/* Tool group: pressed tools (5.1). The group is a toolbar of buttons with aria-pressed; the colour button and the chip follow it. */
+.tool-group .icon-btn[aria-pressed='true'] {
+  background: var(--fill-pressed);
+  color: var(--text-primary);
+}
+.tool-group .icon-btn.is-hover {
+  background: var(--fill-hover);
+}
+.tool-group .icon-btn.is-hover[aria-pressed='true'] {
+  background: var(--fill-selected);
+}
+.tool-group .icon-btn.with-caret {
+  gap: 4px;
+  padding: 0 var(--space-4) 0 var(--space-8);
+}
+.tool-group .icon-btn.is-focus {
+  outline: var(--focus-ring-width) solid var(--focus);
+  outline-offset: calc(var(--focus-ring-width) * -1);
+}
+.tool-group .icon-btn.is-disabled,
+.tool-group.is-disabled .icon-btn {
+  opacity: 0.4;
+}
+.btn.fold-btn .icon {
+  color: var(--text-secondary);
+}
+.btn.fold-btn.is-pressed .icon:first-child,
+.btn.fold-btn[data-tool] .icon:first-child {
+  color: var(--accent-text);
+}
+
+/* Save state chip (7.7): icon 12 + footnote text; the failed chip is a button. */
+.save-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  height: 22px;
+  padding: 0 var(--space-6);
+  border-radius: var(--radius-sm);
+  font: var(--type-footnote);
+  color: var(--text-tertiary);
+  white-space: nowrap;
+  flex: none;
+}
+.save-chip .icon {
+  width: 12px;
+  height: 12px;
+  stroke-width: 2;
+}
+.save-chip .spinner {
+  width: 12px;
+  height: 12px;
+  border-width: 1.5px;
+  color: var(--meter);
+}
+.save-chip.is-saving {
+  color: var(--text-secondary);
+}
+.save-chip.is-failed {
+  color: var(--danger-text);
+  cursor: default;
+}
+.save-chip.is-failed.is-hover,
+.save-chip.is-failed.is-open {
+  background: var(--danger-soft);
+}
+.save-chip.is-icon {
+  padding: 0 var(--space-4);
+}
+.save-pop {
+  /* The failure's panel (7.7): a pop-over under the chip, 320 wide. */
+  position: absolute;
+  z-index: 40;
+  width: 320px;
+  padding: var(--space-12) var(--space-16) var(--space-12);
+  border-radius: var(--radius-lg);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-e2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+.save-pop h3 {
+  margin: 0;
+  font: var(--type-headline);
+}
+.save-pop p {
+  margin: 0;
+  font: var(--type-body);
+  color: var(--text-secondary);
+}
+.save-pop .sp-row {
+  display: flex;
+  gap: var(--space-8);
+  justify-content: flex-end;
+  margin-top: var(--space-4);
+}
+
+/* Colour menu (5.2): 8 rows of dot + name, then the sizes with a line preview. */
+.mi .mi-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+.mi .color-dot {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+.mi .size-line {
+  display: inline-block;
+  width: 36px;
+  border-radius: 2px;
+  background: var(--text-primary);
+  margin-right: var(--space-8);
+  vertical-align: middle;
+}
+.mi.is-row-sizes > span:nth-child(2) {
+  display: inline-flex;
+  align-items: center;
+}
+
+/* The annotation pop-over (6.5): 280, e2, --radius-lg, 12 inside; it takes no focus. */
+.annot-pop {
+  position: absolute;
+  z-index: 30;
+  width: 280px;
+  padding: var(--space-12);
+  border-radius: var(--radius-lg);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-e2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  color: var(--text-primary);
+}
+.annot-pop .cdots {
+  display: flex;
+  gap: var(--space-4);
+  justify-content: space-between;
+}
+.cdot {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  flex: none;
+}
+.cdot::before {
+  content: '';
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--c);
+  box-shadow: inset 0 0 0 0.5px oklch(0% 0 0 / 0.25);
+}
+.cdot.is-on::after {
+  content: '';
+  position: absolute;
+  inset: 1px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px var(--text-primary);
+}
+.cdot.is-focus {
+  outline: var(--focus-ring-width) solid var(--focus);
+  outline-offset: 1px;
+}
+.cdot.is-hover {
+  background: var(--fill-hover);
+}
+.cdot.is-disabled {
+  opacity: 0.4;
+}
+.cdot.sm {
+  width: 18px;
+  height: 18px;
+}
+.cdot.sm::before {
+  width: 12px;
+  height: 12px;
+}
+.cdot.sm.is-on::after {
+  inset: 0;
+  box-shadow: 0 0 0 1.5px var(--text-primary);
+}
+.annot-pop .pop-note {
+  min-height: 60px;
+  padding: var(--space-6) var(--space-8);
+  border-radius: var(--radius-md);
+  background: var(--bg-field);
+  box-shadow: inset 0 0 0 1px var(--separator-on-surface);
+  font: var(--type-paragraph);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.annot-pop .pop-note.is-focus {
+  box-shadow: inset 0 0 0 1.5px var(--focus);
+}
+.annot-pop .pop-note .ph {
+  color: var(--text-tertiary);
+}
+.annot-pop .pop-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+.annot-pop .pop-count {
+  font: var(--type-caption);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-tertiary);
+}
+.annot-pop .pop-count.is-near {
+  color: var(--warning-text);
+}
+
+/* 필기 칸 (8): the segment, a 32 px head, rows grouped by page. */
+.notes-pane {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.notes-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  height: 32px;
+  flex: none;
+  padding: 0 var(--space-8) 0 var(--space-12);
+}
+.notes-head .btn.small {
+  padding-left: 0;
+  gap: 2px;
+}
+.notes-colors {
+  display: inline-flex;
+  gap: 1px;
+  margin-left: var(--space-4);
+}
+.notes-colors .cdot {
+  width: 18px;
+  height: 18px;
+}
+.notes-colors .cdot::before {
+  width: 10px;
+  height: 10px;
+}
+.notes-colors .cdot:not(.is-on) {
+  opacity: 0.55;
+}
+.notes-colors .cdot.is-on::after {
+  inset: 0;
+  box-shadow: 0 0 0 1.5px var(--text-primary);
+}
+.notes-count {
+  margin-left: auto;
+  font: var(--type-footnote);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+.notes-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0 var(--space-8) var(--space-8);
+}
+.notes-page {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: var(--space-8) var(--space-8) var(--space-4);
+  background: var(--bg-sidebar);
+  font: var(--type-caption);
+  font-weight: 600;
+  color: var(--text-tertiary);
+}
+.notes-row {
+  position: relative;
+  display: flex;
+  gap: var(--space-8);
+  padding: var(--space-6) var(--space-8) var(--space-6) 11px;
+  border-radius: var(--radius-md);
+  min-width: 0;
+}
+.notes-row::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 6px;
+  bottom: 6px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--c);
+}
+.notes-row > .icon {
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+  color: var(--text-secondary);
+  flex: none;
+}
+.notes-row .nr-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  flex: 1 1 auto;
+}
+.notes-row .nr-quote,
+.notes-row .nr-text,
+.notes-row .nr-pen {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.notes-row .nr-quote {
+  -webkit-line-clamp: 3;
+  font: var(--type-footnote);
+  color: var(--text-secondary);
+}
+.notes-row .nr-text {
+  -webkit-line-clamp: 4;
+  font: var(--type-paragraph);
+  color: var(--text-primary);
+}
+.notes-row .nr-pen {
+  font: var(--type-footnote);
+  color: var(--text-secondary);
+}
+.notes-row.is-hover {
+  background: var(--fill-hover);
+}
+.notes-row.is-selected {
+  background: var(--fill-selected);
+}
+.notes-row.is-cursor {
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+.notes-row.is-cursor-blur {
+  box-shadow: inset 0 0 0 1.5px var(--separator-on-surface);
+  background: var(--fill-hover);
+}
+.notes-row.is-flash {
+  box-shadow: inset 0 0 0 1.5px var(--accent-ring);
+  background: color-mix(in oklch, var(--accent-ring) 12%, transparent);
+}
+.notes-pane .pane-empty .btn {
+  margin-top: var(--space-8);
+}
+
+/* 시간 메모 칸 (9.4): count line, rows by time, still-frame card rows with a 112 × 63 thumbnail (10.5). */
+.memos-count {
+  height: 28px;
+  flex: none;
+  padding: 0 var(--space-12);
+  display: flex;
+  align-items: center;
+  font: var(--type-footnote);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-tertiary);
+}
+.memo-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0 var(--space-8) var(--space-8);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.memo-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: var(--space-8);
+  row-gap: var(--space-4);
+  padding: var(--space-6) var(--space-8);
+  border-radius: var(--radius-md);
+  min-width: 0;
+  align-items: start;
+}
+.memo-row .mr-time {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  font: var(--type-footnote);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-tertiary);
+  height: 20px;
+}
+.memo-row .mr-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--c);
+  box-shadow: inset 0 0 0 0.5px oklch(0% 0 0 / 0.25);
+  flex: none;
+}
+.memo-row .mr-text {
+  min-width: 0;
+  padding-right: 18px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font: var(--type-paragraph);
+}
+.memo-row .mr-text .ph {
+  color: var(--text-tertiary);
+}
+.memo-row .mr-tail {
+  font: var(--type-caption);
+  color: var(--text-tertiary);
+  align-self: center;
+  margin-left: var(--space-4);
+}
+.memo-row .mr-edit {
+  position: absolute;
+  right: var(--space-4);
+  top: var(--space-2);
+  opacity: 0;
+}
+.memo-row.is-hover {
+  background: var(--fill-hover);
+}
+.memo-row.is-hover .mr-edit,
+.memo-row.is-selected .mr-edit {
+  opacity: 1;
+}
+.memo-row.is-selected {
+  background: var(--fill-selected);
+}
+.memo-row.is-cursor {
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+.memo-row.is-draft {
+  background: var(--fill-hover);
+}
+.memo-row .mr-edit-box {
+  grid-column: 2;
+  min-height: 40px;
+  padding: var(--space-6) var(--space-8);
+  border-radius: var(--radius-md);
+  background: var(--bg-field);
+  box-shadow: inset 0 0 0 1.5px var(--focus);
+  font: var(--type-paragraph);
+  overflow-wrap: anywhere;
+}
+.memo-row .mr-edit-box .ph {
+  color: var(--text-tertiary);
+}
+.frame-row {
+  grid-template-columns: minmax(0, 1fr);
+}
+.frame-row .fr-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+.frame-thumb {
+  position: relative;
+  width: 112px;
+  height: 63px;
+  border-radius: var(--radius-sm);
+  background: var(--video-stage);
+  overflow: hidden;
+  flex: none;
+  box-shadow: 0 0 0 0.5px oklch(0% 0 0 / 0.25);
+}
+.frame-thumb > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.frame-thumb .strokes {
+  z-index: 1;
+}
+.frame-thumb.is-fail {
+  display: grid;
+  place-items: center;
+  color: var(--text-tertiary);
+}
+.frame-row .fr-body {
+  display: flex;
+  gap: var(--space-8);
+  align-items: flex-start;
+}
+.frame-row .fr-text {
+  min-width: 0;
+  padding-right: 18px;
+  flex: 1 1 auto;
+  font: var(--type-paragraph);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  overflow: hidden;
+}
+.frame-row .fr-text .ph {
+  color: var(--text-tertiary);
+}
+
+/* The scrubber's memo dots (9.5): 8 px on the track centre, a 1.5 px ring in the bar colour; the knob is drawn above. */
+.scrubber .memo-mark.is-hover {
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+}
+.scrubber .memo-mark.is-chosen {
+  box-shadow: 0 0 0 1.5px var(--bg-window), 0 0 0 3px var(--accent-ring), inset 0 0 0 0.5px oklch(0% 0 0 / 0.35);
+}
+.scrubber .memo-mark.is-frame {
+  border-radius: 2px;
+}
+.memo-tip {
+  /* 9.5: after 600 ms over a dot — "18:20 · <the memo's first 40 characters>". */
+  position: absolute;
+  z-index: 5;
+  bottom: 22px;
+  translate: -50% 0;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: 0 var(--space-8);
+  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-e1);
+  font: var(--type-caption);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.memo-tip .num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Frame drawing mode (10.3): a bar of 40 inside the top of the stage, always dark; the canvas sits on the real frame box. */
+.frame-bar {
+  position: absolute;
+  z-index: 8;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 40px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-8);
+  padding: 0 var(--space-12);
+  background: oklch(14% 0.003 250 / 0.92);
+  color: oklch(94% 0.004 250);
+  box-shadow: 0 1px 0 oklch(100% 0 0 / 0.08);
+  font: var(--type-footnote);
+}
+.frame-bar .fb-mid,
+.frame-bar .fb-right {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+.frame-bar .fb-right {
+  justify-content: flex-end;
+  gap: var(--space-8);
+}
+.frame-bar .fb-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: var(--type-body);
+  color: oklch(94% 0.004 250);
+}
+.frame-bar .fb-title .num {
+  font-variant-numeric: tabular-nums;
+}
+.frame-bar .icon-btn {
+  color: oklch(88% 0.004 250);
+}
+.frame-bar .icon-btn[aria-pressed='true'] {
+  background: oklch(100% 0 0 / 0.16);
+  color: oklch(100% 0 0);
+}
+.frame-bar .icon-btn.is-hover {
+  background: oklch(100% 0 0 / 0.08);
+}
+.frame-bar .btn {
+  background: oklch(100% 0 0 / 0.12);
+  color: oklch(94% 0.004 250);
+  box-shadow: none;
+}
+.frame-bar .btn.primary {
+  background: var(--accent);
+  color: oklch(100% 0 0);
+}
+.frame-bar .fb-sep {
+  width: 1px;
+  height: 16px;
+  background: oklch(100% 0 0 / 0.18);
+  margin: 0 var(--space-4);
+}
+.frame-box {
+  /* The frame's own box — what object-fit: contain leaves of the video (16:9 here), outside the letterbox or pillarbox bars. A press
+     outside it does nothing; the strokes are normalised over it (10.3) and their width is a share of its height (cqh). */
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  width: min(100cqw, 177.7778cqh);
+  aspect-ratio: 16 / 9;
+  container-type: size;
+  z-index: 4;
+  pointer-events: none;
+}
+.frame-box.is-edge {
+  box-shadow: 0 0 0 1px oklch(100% 0 0 / 0.28);
+}
+.frame-draw {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.frame-draw .stroke {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  /* 3.2: on the video the stroke takes the -ink-dark value and a 1 px shadow of oklch(0% 0 0 / .5). */
+  filter: drop-shadow(0 0 1px oklch(0% 0 0 / 0.5));
+}
+.frame-draw .stroke.going {
+  opacity: 0.35;
+  stroke-dasharray: 0.01 0.02;
+}
+.frame-fail {
+  position: absolute;
+  z-index: 9;
+  top: 48px;
+  left: 50%;
+  translate: -50% 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  height: 32px;
+  padding: 0 var(--space-12);
+  border-radius: var(--radius-lg);
+  background: oklch(14% 0.003 250 / 0.92);
+  color: oklch(94% 0.004 250);
+  font: var(--type-body);
+  box-shadow: var(--shadow-e1);
+  white-space: nowrap;
+}
+.frame-fail .icon {
+  color: var(--danger-text);
+}
+.video-stage.is-drawing {
+  cursor: crosshair;
+}
+
+/* Export / check / unsaved sheets and the board's samples reuse the M6 sheet grammar; only these lines are new. */
+.d-sub {
+  margin: var(--space-2) 0 0;
+  font: var(--type-footnote);
+  color: var(--text-secondary);
+}
+.match-row .pg .icon {
+  width: 12px;
+  height: 12px;
+  vertical-align: -1px;
+  margin-right: var(--space-4);
+  color: var(--text-secondary);
+}
+.menu .mi.is-sub-open {
+  background: var(--fill-selected);
+}
+.board .s-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  flex-wrap: wrap;
+}
+.board .s-cap {
+  font: var(--type-caption);
+  color: var(--text-tertiary);
+}
+.board .swatch-row {
+  display: flex;
+  gap: var(--space-8);
+  flex-wrap: wrap;
+}
+.board .swatch {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+  font: var(--type-caption);
+  color: var(--text-secondary);
+}
+.board .ink-cell {
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-md);
+  box-shadow: inset 0 0 0 1px var(--separator);
+}
+.pdf-page p.has-pin {
+  position: relative;
+}
+.pdf-page .fig.has-ink {
+  position: relative;
+}
+.pdf-page .spec p {
+  position: relative;
+}
+.pdf-page .spec-lab {
+  left: -80px;
+  top: 2px;
+}
+.annot-pen.in-fig {
+  inset: auto;
+  left: 0;
+  top: 0;
+  width: 610px;
+  height: 230px;
+}
+
+.frame-draw .stroke {
+  vector-effect: non-scaling-stroke;
+}
+.frame-thumb .stroke {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  stroke: var(--ink);
+}
+.frame-draw .annot-cursor {
+  position: absolute;
+}
+.notes-colors {
+  gap: 2px;
+}
+
+.match-list.notes9 .match-row {
+  grid-template-columns: 104px minmax(0, 1fr);
+}
+.board .state-row .lbl {
+  min-width: 76px;
+}

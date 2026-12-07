@@ -113,26 +113,37 @@ export function useSelectionText(stageRef: RefObject<HTMLElement | null>, active
       scope.selection.setState({ lastText: text, text, open: true });
       scope.translation.getState().select(text);
     };
+    /** The last press was not the primary button: a right-click's selection (the Mac selects the word under it) is not one the user made to read or mark. */
+    let secondary = false;
     const onSelectionChange = () => {
       clearTimeout(timer);
-      if (pointerDown) return;
+      if (pointerDown || secondary) return;
       timer = setTimeout(read, KEYBOARD_SETTLE_MS);
     };
     const onPointerDown = (e: PointerEvent) => {
       if (e.target instanceof Element && e.target.closest('.sel-popup')) return;
+      // Only the primary button selects for reading or marking; any other closes the pop-up and its release does not read (critique 7).
+      secondary = e.button !== 0;
+      if (secondary) {
+        pointerDown = false;
+        clearTimeout(timer);
+        dismissPopup(scope);
+        return;
+      }
       pointerDown = stage.contains(e.target as Node);
       if (pointerDown) scope.selection.setState({ lastText: '' }); // the press ends the selection that was there: the same words picked again are a new selection
       // A click outside the pop-up closes it; a selection made by this press opens it again when the pointer is let go.
       dismissPopup(scope);
     };
-    const onPointerUp = () => {
-      if (!pointerDown) return;
+    const onPointerUp = (e: PointerEvent) => {
+      if ((e.type === 'pointerup' && e.button !== 0) || !pointerDown) return;
       pointerDown = false;
       clearTimeout(timer);
       upTimer = setTimeout(read, 0);
     };
     // esc with the focus on the page (or nowhere): the pop-up goes. Focus in the stage is the reader's own handler, which runs first.
     const onKeyDown = (e: KeyboardEvent) => {
+      secondary = false; // a keyboard selection after a right-click is the user's again
       if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || !popupVisible(scope)) return;
       if (e.target !== document.body && !stage.contains(e.target as Node)) return;
       e.preventDefault();

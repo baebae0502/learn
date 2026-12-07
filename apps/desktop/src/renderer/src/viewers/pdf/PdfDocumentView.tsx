@@ -14,6 +14,7 @@ import { drawRegionRing, drawRegions } from './regionMark';
 import { drawParagraph, mapParagraph, paragraphScroll } from './paragraphMark';
 import { drawPageAnnotations } from './annotationLayer';
 import { annotationsStore } from '../../annotations/annotationStore';
+import { releaseSelection } from '../../annotations/annotateSelection';
 import { hitAnnotation } from '../../annotations/hitTest';
 import { layerModel, pageTextOf, rangeOf, textRects, type PageView } from './selectionAnchor';
 import { dropOutline } from './outlineCache';
@@ -721,13 +722,31 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
           if (hit === undefined) return;
           if (hit !== null || scope.annotate.getState().selected !== null) scope.annotate.getState().patch({ selected: hit });
         };
-        // The native menus (spec 5.5): with text selected in a page's text, the selection menu (the page's own edit menu does not show); else, with the select
-        // tool, a right-click on an annotation selects it and shows the annotation menu. Anywhere else the right button is the page's.
+        // The native menus (spec 5.5). Where the system selects the word under a right-click (the Mac does, before `contextmenu` fires), the press is
+        // judged against the selection as it stood BEFORE it: recorded on pointerdown, which comes ahead of that default.
+        //  - A press inside the selection that stood, or none recorded (the menu key): the selection menu.
+        //  - Else a mark under the pointer, under any tool (the right button never draws): the system's selection of a word is let go and the annotation menu opens.
+        //  - Else a selection the press itself made (the Mac's word): the selection menu for that word.
+        //  - Else nothing: the page's own menu.
+        let ctxPress: { before: Range | null; inside: boolean } | null = null;
+        const liveRange = (): Range | null => {
+          const live = window.getSelection();
+          const r = live && live.rangeCount > 0 && !live.isCollapsed ? live.getRangeAt(0) : null;
+          return r !== null && (r.startContainer instanceof Element ? r.startContainer : r.startContainer.parentElement)?.closest('.pdfViewer .textLayer') ? r : null;
+        };
+        const sameRange = (a: Range, b: Range) => a.compareBoundaryPoints(Range.START_TO_START, b) === 0 && a.compareBoundaryPoints(Range.END_TO_END, b) === 0;
+        const onContextPress = (e: PointerEvent) => {
+          if (e.button !== 2 && !(e.button === 0 && e.ctrlKey)) return;
+          const before = liveRange();
+          const inside = before !== null && [...before.getClientRects()].some((r) => e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom);
+          ctxPress = { before: before?.cloneRange() ?? null, inside };
+        };
         const onContextMenu = (e: MouseEvent) => {
+          const press = ctxPress;
+          ctxPress = null;
           if (scope.reader.getState().regionMode) return;
           const target = e.target as Element | null;
           if (!target?.closest('.page[data-page-number]') || target.closest('a')) return;
-          const live = window.getSelection();
           const asked = (input: ShowContextMenuInput) =>
             unwrap(api().ui.showContextMenu(input)).then(
               (picked) => {
@@ -735,21 +754,29 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
               },
               (err: unknown) => showToast({ kind: 'error', title: t.toast.actionFailed, body: (err as Error).message, testId: 'action-error' }),
             );
-          if (live && !live.isCollapsed && target.closest('.textLayer') && live.getRangeAt(0).intersectsNode(target.closest('.textLayer')!)) {
+          const now = liveRange();
+          if (now !== null && (press === null || press.inside)) {
             e.preventDefault();
             void asked({ kind: 'pdfSelection', x: e.clientX, y: e.clientY });
             return;
           }
-          if (scope.annotate.getState().tool !== 'select') return;
           const hit = annotationAt(target, e.clientX, e.clientY);
           const rec = hit == null ? undefined : annotationsStore.getState().items[scope.id]?.records.get(hit);
-          if (!rec) return;
-          e.preventDefault();
-          if (scope.annotate.getState().selected !== rec.id) scope.annotate.getState().patch({ selected: rec.id });
-          void asked({ kind: 'annotation', annotationId: rec.id, color: rec.color, type: rec.type, x: e.clientX, y: e.clientY });
+          if (rec) {
+            e.preventDefault();
+            if (now !== null) releaseSelection(scope); // the word the system selected under the press is not the user's choice
+            if (scope.annotate.getState().selected !== rec.id) scope.annotate.getState().patch({ selected: rec.id });
+            void asked({ kind: 'annotation', annotationId: rec.id, color: rec.color, type: rec.type, x: e.clientX, y: e.clientY });
+            return;
+          }
+          if (now !== null && press !== null && (press.before === null || !sameRange(press.before, now))) {
+            e.preventDefault();
+            void asked({ kind: 'pdfSelection', x: e.clientX, y: e.clientY });
+          }
         };
         viewerEl.addEventListener('pointerdown', onPressDown);
         viewerEl.addEventListener('pointerup', onPressUp);
+        viewerEl.addEventListener('pointerdown', onContextPress);
         viewerEl.addEventListener('contextmenu', onContextMenu);
         // A span of another revision cannot go with a question about this one.
         const inBasket = basketStore.getState().baskets[basketKey()] ?? [];
@@ -867,6 +894,7 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
           stopSelection();
           viewerEl.removeEventListener('pointerdown', onPressDown);
           viewerEl.removeEventListener('pointerup', onPressUp);
+          viewerEl.removeEventListener('pointerdown', onContextPress);
           viewerEl.removeEventListener('contextmenu', onContextMenu);
           redrawAnnotations.current = null;
           container.removeEventListener('scroll', onScroll);

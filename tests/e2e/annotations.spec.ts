@@ -1671,3 +1671,85 @@ test('under the highlight tool a keyboard pick is held, not timed: ↩ and a pau
     await app.close();
   }
 });
+
+/** The Mac selects the word under a right-click as the press's default action — after pointerdown, before contextmenu. This does the same on mousedown, which follows pointerdown. */
+const emulateMacWordSelect = (page: Page) =>
+  page.evaluate(() => {
+    document.addEventListener('mousedown', (e) => {
+      if (e.button !== 2) return;
+      const r = document.caretRangeFromPoint(e.clientX, e.clientY);
+      if (!r) return;
+      const sel = window.getSelection()!;
+      sel.removeAllRanges();
+      sel.addRange(r);
+      sel.modify('move', 'backward', 'word');
+      sel.modify('extend', 'forward', 'word');
+    });
+  });
+
+test('a right-click that the system turns into a selected word (the Mac) still opens the annotation menu over a mark, the word reaches neither a mark nor the basket, and a plain word gets the selection menu; the mark is reachable under every tool', async ({}, testInfo) => {
+  const { app, page, itemId, revisionId } = await open(testInfo, true);
+  try {
+    await expect(page.getByTestId('tutor-empty')).toBeVisible();
+    const [hl] = await plant(page, itemId, revisionId, [{ type: 'highlight', color: 2, words: [0, 3] }]);
+    await expect.poll(async () => (await drawn(page)).length).toBe(1);
+    await emulateMacWordSelect(page);
+    await stubContextMenu(app, null);
+    const at = await centreOf(page, hl!);
+    await page.mouse.click(at.x, at.y, { button: 'right' });
+    await expect.poll(async () => (await recordedPopups(app)).length).toBe(1);
+    expect(labelsOf((await recordedPopups(app))[0]!), 'the annotation menu, not the word\'s').toEqual(['색', '-', '필기 삭제']);
+    expect((await stateOf(page, itemId)).selected).toBe(hl);
+    expect(await selectedString(page), 'the word the system selected is let go').toBe('');
+    await page.waitForTimeout(700); // past the 300 ms a read waits
+    expect(await madeOf(page, itemId)).toHaveLength(1);
+    await expect(chipsOf(page)).toHaveCount(0);
+    await expect(page.locator('.sel-popup')).toHaveCount(0);
+    // Under the highlight tool the same right-click: the menu, and no mark of the word.
+    await toolBtn(page, 'highlight').click();
+    await page.mouse.click(at.x, at.y, { button: 'right' });
+    await expect.poll(async () => (await recordedPopups(app)).length).toBe(2);
+    expect(labelsOf((await recordedPopups(app))[1]!)).toEqual(['색', '-', '필기 삭제']);
+    await page.waitForTimeout(700);
+    expect(await madeOf(page, itemId)).toHaveLength(1);
+    await toolBtn(page, 'pen').click();
+    await page.mouse.click(at.x, at.y, { button: 'right' });
+    await expect.poll(async () => (await recordedPopups(app)).length).toBe(3);
+    expect(labelsOf((await recordedPopups(app))[2]!), 'under the pen too').toEqual(['색', '-', '필기 삭제']);
+    await toolBtn(page, 'pen').click();
+    expect(await toolOf(page, itemId)).toBe('select');
+    // A plain word: the system's selection of it gets the selection menu, and the basket does not take it.
+    const plain = await page.locator('.pdfViewer .page[data-page-number="1"] .textLayer span:not(.markedContent)').filter({ hasText: /\S{6}/ }).nth(3).boundingBox();
+    await page.mouse.click(plain!.x + 20, plain!.y + plain!.height / 2, { button: 'right' });
+    await expect.poll(async () => (await recordedPopups(app)).length).toBe(4);
+    expect(labelsOf((await recordedPopups(app))[3]!)).toEqual(['하이라이트', '밑줄', '-', '복사하기']);
+    await page.waitForTimeout(700);
+    await expect(chipsOf(page), 'a right-click selection is not read for the basket').toHaveCount(0);
+    await expect(page.locator('.sel-popup')).toHaveCount(0);
+  } finally {
+    await app.close();
+  }
+});
+
+test('with other text selected on the page, a right-click on a mark opens the annotation menu, not the selection menu; a right-click inside the selection opens the selection menu', async ({}, testInfo) => {
+  const { app, page, itemId, revisionId } = await open(testInfo);
+  try {
+    const [hl] = await plant(page, itemId, revisionId, [{ type: 'highlight', color: 2, words: [0, 3] }]);
+    await expect.poll(async () => (await drawn(page)).length).toBe(1);
+    const w = await spanOf(page, 0, [40, 44]);
+    await pick(page, 0, w.from, w.to);
+    await stubContextMenu(app, null);
+    const at = await centreOf(page, hl!);
+    await page.mouse.click(at.x, at.y, { button: 'right' });
+    await expect.poll(async () => (await recordedPopups(app)).length).toBe(1);
+    expect(labelsOf((await recordedPopups(app))[0]!)).toEqual(['색', '-', '필기 삭제']);
+    // Inside a selection: the selection menu.
+    await pick(page, 0, w.from, w.to);
+    const r = await page.evaluate(() => { const b = window.getSelection()!.getRangeAt(0).getClientRects()[0]!; return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; });
+    await page.mouse.click(r.x, r.y, { button: 'right' });
+    await expect.poll(async () => (await recordedPopups(app)).length).toBe(2);
+    expect(labelsOf((await recordedPopups(app))[1]!)).toEqual(['하이라이트', '밑줄', '-', '복사하기']);
+  } finally {
+    await app.close();
+  }
+});

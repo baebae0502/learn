@@ -72,6 +72,7 @@ import { createSupervisor, type Supervisor } from './tutor/agents/supervisor';
 import { createAcpBackend, type BackendConn, type TutorBackend } from './tutor/backend';
 import { tutorEnvPolicy } from './tutor/env-policy';
 import type { FakeScript } from './tutor/fake-agent/fake-agent';
+import { closeFakeAhead } from './tutor/fake-ahead';
 import { createMcpTransport, type McpTransport } from './tutor/mcp/http';
 import { createMcpServer } from './tutor/mcp/server';
 import { newNonce } from './tutor/boundary';
@@ -609,9 +610,8 @@ if (!app.requestSingleInstanceLock()) {
           service,
           setFakeScript(name) {
             fakeScript = name;
-            // A fake started ahead would answer with the script it was started with.
-            const running = supervisor.current();
-            if (running?.agent === 'fake' && !running.streaming) void supervisor.close().catch((e: unknown) => tutorLog('supervisor-close-failed', { code: errorCode(e) }));
+            // A fake started ahead would answer with the script it was started with: one idle closes, one still starting once it is ready.
+            return closeFakeAhead(supervisor, (e: unknown) => tutorLog('supervisor-close-failed', { code: errorCode(e) }));
           },
           fakeLog: () => (fakeLog === null ? [] : readFakeLog(fakeLog)),
           setNetwork(mode) {

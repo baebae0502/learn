@@ -57,10 +57,9 @@ export function promptText(entry: PromptEntry): string {
 
 /**
  * The fake's next script, set while nothing is on its way: the focus let go first (a composer with the focus starts a fake ahead, with
- * the script it has then), and the fake that ended its turn closed, so the next question's start runs `name`. The hook closes only a fake
- * that is ready: one still starting (spawned, its initialize not answered — the focus's warm a moment ago, slow on the Mac runner) is left
- * and would idle on with the old script. So the script is set again at each look until no fake is left: the look after that fake is
- * ready closes it. A start not spawned yet either reads the new script or waits behind a process that is still counted.
+ * the script it has then), and the fake that ended its turn closed, so the next question's start runs `name`. The hook itself waits for a
+ * fake still starting (the focus's warm a moment ago, slow on the Mac runner) and closes it once it is ready (closeFakeAhead); the look
+ * until no process is left is kept as this helper's own check. A start not spawned yet reads the new script.
  */
 export async function nextFakeScript(page: Page, app: ElectronApplication, name: FakeScript): Promise<void> {
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());

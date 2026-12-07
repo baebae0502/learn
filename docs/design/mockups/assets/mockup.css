@@ -6634,3 +6634,31 @@ h2,
 .match-row .pg .kind .icon {
   margin-right: 2px;
 }
+
+/* ── M9a fix round 2 ───────────────────────────────────────────────────────────────────────────────────────────────────── */
+.memo-row .mr-time > span:first-child {
+  min-width: 34px; /* the longest clock form of the item ("00:00"), right-aligned — dot and text columns stand still */
+  text-align: right;
+}
+.memo-row.is-draft {
+  padding-left: 46px;
+}
+.annot-pop .pop-note.is-end {
+  display: flex;
+  flex-direction: column-reverse;
+}
+.sim-note.is-side {
+  left: 8px;
+  right: auto;
+  bottom: 8px;
+  translate: none;
+  width: 224px;
+  max-width: 224px;
+  text-align: left;
+  font: var(--type-caption);
+  z-index: 50;
+}
+.desktop > .sim-note {
+  bottom: var(--space-4);
+  max-width: min(1300px, calc(100% - 16px));
+}

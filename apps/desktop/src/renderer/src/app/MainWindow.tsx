@@ -107,6 +107,7 @@ import { ReaderTabs } from '../viewers/ReaderTabs';
 import { currentScope, readerScopes, useAnnotate } from '../viewers/readerScope';
 import { annotationsStore, setAnnotationNoticeHandler, startAnnotationEvents } from '../annotations/annotationStore';
 import { followUndo } from '../annotations/followUndo';
+import { runAnnotationUndo } from '../annotations/undoShown';
 import { attachTargetOf } from '../viewers/video/transcriptMarks';
 import { addMaterial, shownComposerInput } from '../tutor/addMaterial';
 import { toggleRegionMode } from '../tutor/attachRegion';
@@ -713,19 +714,19 @@ export function MainWindow(_props: { info: AppInfo }) {
     // ⌘Z / ⇧⌘Z away from a text field: the shown tab's item undoes its newest annotation step, and the reader goes to its page or time (spec 7.6).
     annotationUndo: (action) => {
       const shown = useShell.getState().view;
-      if (shown.kind !== 'reader') return;
       const pdf = useReader.getState();
-      // An item in the trash takes no annotation step either way — the check pdfAnnotatable makes (Task 9's review).
-      if (pdf.noPages.host === 'trashed') return;
-      const focus = annotationsStore.getState()[action](shown.itemId);
-      if (!focus) return;
       const video = useVideo.getState();
-      followUndo(focus, {
-        ...(pdf.handle ? { pageNumber: pdf.pdf?.pageNumber ?? 0, jumpToPage: (n: number) => pdf.handle!.jumpToPage(n) } : {}),
-        ...(video.handle ? { timeMs: video.timeMs, seekTo: (ms: number) => video.handle!.seekTo(ms) } : {}),
+      runAnnotationUndo(action, {
+        itemId: shown.kind === 'reader' ? shown.itemId : null,
+        trashed: pdf.noPages.host === 'trashed',
+        step: (a, id) => annotationsStore.getState()[a](id),
+        follow: (focus) =>
+          followUndo(focus, {
+            ...(pdf.handle ? { pageNumber: pdf.pdf?.pageNumber ?? 0, jumpToPage: (n: number) => pdf.handle!.jumpToPage(n) } : {}),
+            ...(video.handle ? { timeMs: video.timeMs, seekTo: (ms: number) => video.handle!.seekTo(ms) } : {}),
+          }),
+        flash: (id) => pdf.handle?.flashAnnotation(id),
       });
-      // The annotation rings for a moment where the step left it (spec 7.5).
-      if (pdf.handle && focus.id) pdf.handle.flashAnnotation(focus.id);
     },
     modal,
   }), [viewKind, blocked, held, pdfOpen, pdfAnnotatable, annotationTool, annotationSelected, frameDrawing, imageDrawn, videoReady, audioReady, videoPlaying, videoMuted, videoStage, videoCaptions, videoCaptionsOn, attachTarget, regionMode, pdfScroll, historyBack, historyForward, pdfSelection, translationOff, sidebarHidden, showsInspector, inspectorHidden, inspectorMode, tutorConsented, tutorHasMessages, tutorStreaming, sessionFocused, textSize, count, imports, importRunning, backupRunning, startBackup, restoreRunning, startRestore, selectTab, openItems, openAt, revealInLibrary, tabCount, closedOpenable, relink, exportCopy, toggleSidebar, toggleInspector, showShortcuts, checkLibrary, setTextSize, modal, selection.count, selection.available, selection.relinkable, sharedTagPositions, scopeKind, collectionCount, duplicateGroupCount, tagPositions, tagCount, searching, sort.column, sort.direction, columnsShown, trashCount, setSort]);

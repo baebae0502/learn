@@ -1,5 +1,6 @@
 import { quadToRect, type Quad } from '@learn/domain';
 import type { MarkViewport, PageShare } from './attachedMark';
+import { placeLayer } from './pageLayers';
 
 /**
  * The marks of the regions of the basket on a page (spec 4.5; approved mockup .region-mark): a dashed rectangle in the page's own layer, put as
@@ -41,9 +42,7 @@ export function drawRegions(pageDiv: HTMLElement, quads: readonly Quad[], viewpo
     svg.append(rect);
     layer.append(svg);
   }
-  const drawn = pageDiv.querySelector(':scope > .canvasWrapper');
-  if (drawn) drawn.after(layer);
-  else pageDiv.prepend(layer);
+  placeLayer(pageDiv, layer, 'region-layer');
 }
 
 /** The ring a pressed bubble picture puts on its region (spec 3.11, 4.5): a box over the page, the caller takes it off after its time. */

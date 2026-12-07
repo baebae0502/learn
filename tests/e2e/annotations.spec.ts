@@ -1263,6 +1263,7 @@ test('the selection menu: right-clicking selected text shows 하이라이트 ▸
     expect(labelsOf(menu!)).toEqual(['하이라이트', '밑줄', '-', '복사하기']);
     expect(menu![0]!.submenu!.map((r) => r.label)).toEqual(['노랑', '빨강', '초록', '파랑', '보라', '자홍', '주황', '회색']);
     expect(menu!.every((i) => i.type === 'separator' || i.enabled)).toBe(true);
+    expect(menu!.at(-1), '복사하기 shows its key').toMatchObject({ label: '복사하기', accelerator: expect.stringMatching(/^(CmdOrCtrl|CommandOrControl|Ctrl|Cmd)\+C$/i) });
     await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(1);
     expect((await madeOf(page, itemId))[0]).toMatchObject({ type: 'highlight', color: 3, start: w.from, end: w.to });
     expect(await selectedString(page)).toBe('');
@@ -1301,6 +1302,8 @@ test('the annotation menu: right-clicking a mark selects it and shows 색 ▸ wi
     expect(menu![0]!.submenu!.every((r) => r.type === 'radio')).toBe(true);
     expect((await stateOf(page, itemId)).selected, 'the right-click selected it').toBe(hl);
     await expect.poll(async () => (await madeOf(page, itemId))[0]!.color).toBe(4);
+    await expect.poll(() => setting(page, 'annotations.color'), 'the next annotation follows the colour just picked (the button shows it)').toBe(4);
+    await expect(page.getByTestId('annot-color')).toHaveAccessibleName(/파랑/);
     expect(await stateOf(page, itemId)).toMatchObject({ undo: 2 }); // the planted one and the recolour: one step each
     expect(await toolOf(page, itemId)).toBe('select');
     await runMenuCommand(app, 'edit.undo');
@@ -1485,6 +1488,16 @@ test('the 필기 ▾ tooltip stays inside its 280 px box at 14 and 15 pt, its wo
       expect(sizes[size]!.width, `${size} pt: the box`).toBeLessThanOrEqual(280.5);
       expect(sizes[size]!.scroll, `${size} pt: nothing runs past the box`).toBeLessThanOrEqual(sizes[size]!.client + 1);
       expect(sizes[size]!.lines, `${size} pt: one line or two balanced ones`).toBeLessThanOrEqual(2);
+      // The box hugs its words: the gap between the widest line's end and the box's inner right edge is the padding, not a hole (critique 5).
+      const gap = await page.locator('.tooltip').last().evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const right = Math.max(...[...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0).map((r) => r.right));
+        const box = el.getBoundingClientRect();
+        return { right: box.right - parseFloat(getComputedStyle(el).paddingRight) - right, pad: getComputedStyle(el).paddingTop };
+      });
+      expect(gap.right, `${size} pt: the box's right gap`).toBeLessThanOrEqual(12);
+      if (sizes[size]!.lines === 2) expect(gap.pad, `${size} pt: the wrapping kind's padding`).toBe('4px');
       if (T12_SHOTS !== undefined && size === 15) await t12shot(page, 'tooltip-folded-15pt');
     }
     await page.evaluate(() => window.learn.prefs.set({ fontSize: 14 }));
@@ -1521,7 +1534,7 @@ test('the palette offers 필기 삭제 only while a mark is selected, and it del
  * A native menu is drawn by the system and a screenshot of the page does not hold it: the shot lays the rows the stubbed popup recorded (the menu main built) over the
  * page in the system menu's shape, a colour list opened beside it. A stand-in for the critique only; the rows are the real ones.
  */
-async function standIn(page: Page, at: { x: number; y: number }, rows: Array<{ label: string; type: string; checked: boolean; enabled: boolean; submenu?: Array<{ label: string; checked: boolean }> }>, open?: string): Promise<void> {
+async function standIn(page: Page, at: { x: number; y: number }, rows: Array<{ label: string; type: string; checked: boolean; enabled: boolean; accelerator?: string | null; submenu?: Array<{ label: string; checked: boolean }> }>, open?: string): Promise<void> {
   await page.evaluate(([at, rows, open]) => {
     document.getElementById('menu-stand-in')?.remove();
     const colours = ['#fcd34d', '#f87171', '#4ade80', '#38bdf8', '#a78bfa', '#e879f9', '#fb923c', '#9ca3af'];
@@ -1543,7 +1556,7 @@ async function standIn(page: Page, at: { x: number; y: number }, rows: Array<{ l
       row.style.cssText = `display:flex;justify-content:space-between;gap:24px;padding:5px 10px;border-radius:5px;${r.label === open ? 'background:var(--accent);color:var(--on-accent, #fff)' : ''}`;
       row.textContent = r.label;
       if (r.submenu) row.append(Object.assign(document.createElement('span'), { textContent: '›' }));
-      if (r.label === '필기 삭제') row.append(Object.assign(document.createElement('span'), { textContent: '⌫', style: 'opacity:.6' }));
+      if (r.accelerator) row.append(Object.assign(document.createElement('span'), { textContent: r.accelerator.replace('CmdOrCtrl+', 'Ctrl+').replace('Backspace', '⌫').replace('CommandOrControl+', 'Ctrl+'), style: 'opacity:.6' }));
       root.append(row);
       if (r.label === open) subAt = root.children.length - 1;
     }
@@ -1749,6 +1762,36 @@ test('with other text selected on the page, a right-click on a mark opens the an
     await page.mouse.click(r.x, r.y, { button: 'right' });
     await expect.poll(async () => (await recordedPopups(app)).length).toBe(2);
     expect(labelsOf((await recordedPopups(app))[1]!)).toEqual(['하이라이트', '밑줄', '-', '복사하기']);
+  } finally {
+    await app.close();
+  }
+});
+
+test('⇧↓ carries the pick\'s moving end down a long page and the stage follows it: after twenty-five presses the end is inside the scroller and the scroller moved (critique 4)', async ({}, testInfo) => {
+  const { app, page } = await open(testInfo);
+  try {
+    await setPdfZoom(page, 1.5);
+    await page.evaluate(() => (window as unknown as { __learnReader: { getState(): { handle: { jumpToPage(n: number): void } } } }).__learnReader.getState().handle.jumpToPage(4));
+    await expect.poll(() => page.evaluate(() => document.querySelector('.pdfViewer .page[data-page-number="4"] .textLayer span') !== null)).toBe(true);
+    const scroller = page.locator('.pdf-scroll').first();
+    await page.getByTestId('pdf-stage').focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => selectedString(page).then((s) => s.length)).toBeGreaterThan(10);
+    const top = await scroller.evaluate((el) => el.scrollTop);
+    for (let i = 0; i < 25; i++) await page.keyboard.press('Shift+ArrowDown');
+    await expect.poll(async () => (await scroller.evaluate((el) => el.scrollTop)) - top).toBeGreaterThan(50);
+    await page.waitForTimeout(300);
+    const where = await page.evaluate(() => {
+      const sel = window.getSelection()!;
+      const r = document.createRange();
+      r.setStart(sel.focusNode!, Math.max(0, sel.focusOffset - 1));
+      r.setEnd(sel.focusNode!, sel.focusOffset);
+      const b = r.getBoundingClientRect();
+      const v = document.querySelector('.pdf-scroll')!.getBoundingClientRect();
+      return { top: b.top - v.top, bottom: v.bottom - b.bottom };
+    });
+    expect(where.top, 'the end is not above the scroller').toBeGreaterThanOrEqual(0);
+    expect(where.bottom, 'the end is not below it').toBeGreaterThanOrEqual(0);
   } finally {
     await app.close();
   }

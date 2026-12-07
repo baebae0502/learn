@@ -85,6 +85,6 @@ export function contextMenuEntries(
     out.push(p.entry);
   }
   // 복사 ⌘C of the selected text: Electron's role, after its own separator (what the page's edit menu gave a selection, P-27).
-  if (kind === 'pdfSelection') out.push('separator', { role: 'copy', label: mainStrings.menu.edit.copy, enabled: true });
+  if (kind === 'pdfSelection') out.push('separator', { role: 'copy', label: mainStrings.menu.edit.copy, enabled: true, hint: 'CmdOrCtrl+C' });
   return out;
 }

@@ -114,12 +114,12 @@ describe('pageShapes: the three layers of a page from its records (spec 4.2)', (
     expect(s.rings[0]!.box.width).toBeCloseTo(0.5, 6); // x 10–110
   });
 
-  it('a ring stands 2 px out along the text and 0.5 px across it; a stroke\'s box 2 px all round', () => {
+  it('a ring stands 1 px out along the text and 0.5 px across it (a word space is 3.5 px: 2 px and the stroke filled it); a stroke\'s box 2 px all round', () => {
     const line = pageShapes([highlight('h', [box(10, 40, 110, 60)])], viewportAt(0), opts({ selected: 'h' })).rings[0]!;
-    expect(line.pad).toEqual([2, 0.5]);
+    expect(line.pad).toEqual([1, 0.5]);
     // Turned a quarter the lines run down the page: along is y.
     const column = pageShapes([highlight('h', [box(10, 40, 110, 60)])], viewportAt(90), opts({ selected: 'h' })).rings[0]!;
-    expect(column.pad).toEqual([0.5, 2]);
+    expect(column.pad).toEqual([0.5, 1]);
     expect(pageShapes([ink('s', [10, 10, 20, 10], 2)], viewportAt(0), opts({ selected: 's' })).rings[0]!.pad).toEqual([2, 2]);
   });
 

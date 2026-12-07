@@ -31,11 +31,13 @@ export interface StrokeShape { id: string; color: AnnotationColor; points: Point
 export interface MarkShape { id: string; color: AnnotationColor; at: Point }
 /** A tail stands on a corner of the last line and is pushed on along the reading direction (a unit vector on the viewport). */
 export interface TailShape extends MarkShape { dir: Point }
-/** A ring: the box it hugs (shares of the page) and how far it stands out of it in CSS px, across and along the text apart: 2 px along a line (the mockup's), only 0.5 px across it, so at a PDF's leading its edge never reaches the neighbouring line's letters. */
+/** A ring: the box it hugs (shares of the page) and how far it stands out of it in CSS px, across and along the text apart: 1 px along a line, only 0.5 px across it, so at a PDF's leading its edge never reaches the neighbouring line's letters. */
 export interface RingShape { id: string; flash: boolean; box: PageShare; pad: [number, number] }
 /** The ring's outset in CSS px: [along x, along y]. */
 export const RING_OUT_PX = 2;
 export const RING_ACROSS_PX = 0.5;
+/** Along a line of text the ring stands 1 px out: at 95 % a word space is 3.5 px, and 2 px with the 1.5 px stroke put the ring's edge on the neighbouring word's last letter. */
+export const RING_ALONG_PX = 1;
 export interface PageShapes { wash: WashShape[]; lines: LineShape[]; strokes: StrokeShape[]; notes: MarkShape[]; tails: TailShape[]; rings: RingShape[] }
 
 /** The mark's size and how far inside the page's box it is kept (spec 4.2). */
@@ -122,7 +124,7 @@ export function pageShapes(records: readonly AnnotationRecord[], base: MarkViewp
           out.lines.push({ id: r.id, color: r.color, x1: ll[0] + (dx * width) / 2, y1: ll[1] + (dy * width) / 2, x2: lr[0] + (dx * width) / 2, y2: lr[1] + (dy * width) / 2, width });
         }
       }
-      if (r.id === opts.selected || opts.flash.has(r.id)) for (const run of lineRuns(quads)) ringBox(r.id, run, run.horizontal ? [RING_OUT_PX, RING_ACROSS_PX] : [RING_ACROSS_PX, RING_OUT_PX]);
+      if (r.id === opts.selected || opts.flash.has(r.id)) for (const run of lineRuns(quads)) ringBox(r.id, run, run.horizontal ? [RING_ALONG_PX, RING_ACROSS_PX] : [RING_ACROSS_PX, RING_ALONG_PX]);
       const last = quads[quads.length - 1];
       if (r.body.comment !== '' && last) {
         const [dx, dy] = [last[1][0] - last[0][0], last[1][1] - last[0][1]];

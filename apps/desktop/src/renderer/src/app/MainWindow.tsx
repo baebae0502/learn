@@ -108,6 +108,7 @@ import { currentScope, readerScopes, useAnnotate } from '../viewers/readerScope'
 import { annotationsStore, setAnnotationNoticeHandler, startAnnotationEvents } from '../annotations/annotationStore';
 import { followUndo } from '../annotations/followUndo';
 import { runAnnotationUndo } from '../annotations/undoShown';
+import { setDrawColor } from '../annotations/drawSettings';
 import { annotateSelection, cancelPick, liveTextSelection } from '../annotations/annotateSelection';
 import { deleteSelected, recolorSelected } from '../annotations/selectedActions';
 import { attachTargetOf } from '../viewers/video/transcriptMarks';
@@ -721,6 +722,8 @@ export function MainWindow(_props: { info: AppInfo }) {
     annotateSelection: (type, color) => void annotateSelection(currentScope(), type, color === undefined ? {} : { color: color as AnnotationColor }),
     setAnnotationColor: (color) => {
       const scope = currentScope();
+      // As the colour menu of the toolbar does (spec 5.2): the colour of the next annotation follows, so the 필기 색 button never names another colour than the one just picked.
+      setDrawColor(color as AnnotationColor);
       recolorSelected(scope.id, scope.annotate, annotationsStore.getState(), color as AnnotationColor);
     },
     deleteAnnotation: () => {

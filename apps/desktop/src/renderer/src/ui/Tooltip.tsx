@@ -9,7 +9,7 @@ import { tooltipsBlocked, useTooltipsBlocked } from './tooltipGate';
  * icon button disabled with a reason, the reason in secondary colour (the shortcut cannot run then). Also drawn by the
  * state board. `hint`: a line of words after the shortcut in secondary colour ("— 다시 누르면 선택 도구로"). `note`: a second line under the name, in secondary colour (the attached passage cut to its first page).
  */
-export function TooltipText({ label, accelerator, keys, reason, note, hint }: { label: string; accelerator?: string | undefined; keys?: string | undefined; reason?: string | undefined; note?: string | undefined; hint?: string | undefined }) {
+export function TooltipText({ label, accelerator, keys, reason, note, hint, hintWidth }: { label: string; accelerator?: string | undefined; keys?: string | undefined; reason?: string | undefined; note?: string | undefined; hint?: string | undefined; hintWidth?: number | null | undefined }) {
   return (
     <>
       <span className="tooltip-label">{label}</span>
@@ -20,7 +20,7 @@ export function TooltipText({ label, accelerator, keys, reason, note, hint }: { 
       ) : (
         <>
           {(keys ?? accelerator) && <span className="tooltip-shortcut">{keys ?? acceleratorLabel(accelerator!, currentPlatform())}</span>}
-          {hint !== undefined && <span className="tooltip-hint">{hint}</span>}
+          {hint !== undefined && <span className="tooltip-hint" {...(hintWidth != null ? { style: { width: hintWidth } } : {})}>{hint}</span>}
         </>
       )}
     </>
@@ -117,6 +117,29 @@ export function Tooltip({
   const box = useRef<HTMLDivElement>(null);
   const [shift, setShift] = useState(0);
   const [hug, setHug] = useState<number | null>(null);
+  // Words after the shortcut that wrapped (필기 ▾'s list at 14 and 15 pt): balanced lines leave room beside the text, so the words are given the width of
+  // their widest line and the box shrinks to hug them; a tooltip with such a hint is the wrapping kind (padding 4 · 8).
+  const [hintWidth, setHintWidth] = useState<number | null>(null);
+  useEffect(() => {
+    if (!shown) {
+      setHintWidth(null);
+      return;
+    }
+    let frame = 0;
+    let tries = 0;
+    const measure = () => {
+      const words = box.current?.querySelector('.tooltip-hint');
+      if (!words) return;
+      const range = document.createRange();
+      range.selectNodeContents(words);
+      const rows = new Map<number, number>();
+      for (const r of range.getClientRects()) if (r.width > 0 && r.height > 0) rows.set(Math.round(r.top), Math.max(rows.get(Math.round(r.top)) ?? 0, r.width));
+      if (rows.size >= 2) setHintWidth(Math.ceil(Math.max(...rows.values())) + 1);
+      else if (tries++ < 8) frame = requestAnimationFrame(measure);
+    };
+    frame = requestAnimationFrame(measure);
+    return () => cancelAnimationFrame(frame);
+  }, [shown]);
   // Once it stands (its position settles over a few frames), the lines of a tooltip that wrapped are measured and the box shrinks to the widest.
   useEffect(() => {
     if (!shown) {
@@ -128,6 +151,7 @@ export function Tooltip({
     const measure = () => {
       const el = box.current;
       const rows = new Map<number, number>();
+      if (el?.querySelector('.tooltip-hint')) return; // its words are measured on their own (above)
       if (el) {
         const range = document.createRange();
         range.selectNodeContents(el);
@@ -181,10 +205,11 @@ export function Tooltip({
           placement={placement}
           offset={6}
           ref={box}
+          {...(hintWidth !== null ? { 'data-wrapped': '' } : {})}
           {...(geometry ? { crossOffset: geometry.crossOffset, containerPadding: 0, style: { '--tip-max': `${geometry.width}px` } as CSSProperties } : { ...(shift !== 0 ? { crossOffset: shift } : {}), ...(hug !== null ? { style: { width: hug } } : {}) })}
           {...(anchorRef ? { triggerRef: anchorRef } : {})}
         >
-          <TooltipText label={label} accelerator={accelerator} keys={keys} reason={reason} note={note} hint={hint} />
+          <TooltipText label={label} accelerator={accelerator} keys={keys} reason={reason} note={note} hint={hint} hintWidth={hintWidth} />
         </AriaTooltip>
       )}
     </TooltipTrigger>

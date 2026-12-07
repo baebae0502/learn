@@ -1312,6 +1312,8 @@ export interface PopupItem {
   /** A checkbox item's mark (the column header menu); false for the others. */
   checked: boolean;
   type: string;
+  /** The key a row shows at its right edge (a hint, never registered), as the menu item holds it. */
+  accelerator?: string | null;
   /** The rows of a submenu (컬렉션에 추가 ▸, 색 태그 ▸), as recorded. */
   submenu?: PopupItem[];
 }
@@ -1324,14 +1326,14 @@ export interface PopupItem {
  */
 export async function stubContextMenu(app: ElectronApplication, pick: string | readonly string[] | null): Promise<void> {
   await app.evaluate(({ Menu }, pick) => {
-    interface LiveItem { id?: string; label: string; enabled: boolean; visible: boolean; checked: boolean; type: string; submenu?: { items: LiveItem[] }; click(): void }
-    interface Recorded { id: string | null; label: string; enabled: boolean; checked: boolean; type: string; submenu?: Recorded[] }
+    interface LiveItem { id?: string; label: string; enabled: boolean; visible: boolean; checked: boolean; type: string; accelerator?: string | null; submenu?: { items: LiveItem[] }; click(): void }
+    interface Recorded { id: string | null; label: string; enabled: boolean; checked: boolean; type: string; accelerator?: string | null; submenu?: Recorded[] }
     const g = globalThis as { __learnPopups?: Recorded[][]; __learnPopupAt?: Array<{ x: number; y: number }>; __learnPopupTimes?: number[] };
     g.__learnPopups = [];
     g.__learnPopupAt = [];
     g.__learnPopupTimes = [];
     const record = (items: LiveItem[]): Recorded[] =>
-      items.map((i) => ({ id: i.id ?? null, label: i.label, enabled: i.enabled, checked: i.checked, type: i.type, ...(i.submenu ? { submenu: record(i.submenu.items) } : {}) }));
+      items.map((i) => ({ id: i.id ?? null, label: i.label, enabled: i.enabled, checked: i.checked, type: i.type, ...(i.accelerator ? { accelerator: String(i.accelerator) } : {}), ...(i.submenu ? { submenu: record(i.submenu.items) } : {}) }));
     Menu.prototype.popup = function popup(this: { items: LiveItem[] }, options?: { x?: number; y?: number; callback?: () => void }) {
       // Epoch ms with the fraction: a page's `performance.timeOrigin + event.timeStamp` is on the same clock to about a millisecond.
       g.__learnPopupTimes!.push(performance.timeOrigin + performance.now());

@@ -34,8 +34,9 @@ export interface RoleEntry {
   args?: never;
   type?: never;
   checked?: never;
-  hint?: never;
   dot?: never;
+  /** The key drawn at the right edge and never registered (the popup is modal while open and the page's own copy runs the role). */
+  hint?: string;
 }
 export type ContextEntry = CommandEntry | SubmenuEntry | RoleEntry;
 export type MenuEntries = ReadonlyArray<ContextEntry | 'separator'>;
@@ -61,7 +62,7 @@ export interface TemplateOptions {
 export function entriesToTemplate(entries: MenuEntries, pick: (picked: PickedCommand | null) => void, opts: TemplateOptions = {}): MenuItemConstructorOptions[] {
   return entries.map((entry): MenuItemConstructorOptions => {
     if (entry === 'separator') return { type: 'separator' };
-    if (isRole(entry)) return { role: entry.role, label: entry.label, enabled: entry.enabled };
+    if (isRole(entry)) return { role: entry.role, label: entry.label, enabled: entry.enabled, ...(entry.hint ? { accelerator: entry.hint, registerAccelerator: false } : {}) };
     const icon = entry.dot !== undefined && opts.dotIcon ? { icon: opts.dotIcon(entry.dot) } : {};
     if (isSubmenu(entry)) {
       return { ...(entry.id ? { id: entry.id } : {}), label: entry.label, enabled: entry.enabled, submenu: entriesToTemplate(entry.submenu, pick, opts), ...icon };

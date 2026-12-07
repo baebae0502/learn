@@ -233,7 +233,7 @@ describe('the selection menu and the annotation menu (M9a spec 5.5, R-X24)', () 
     expect(head.submenu.map((r) => r.label)).toEqual(['노랑', '빨강', '초록', '파랑', '보라', '자홍', '주황', '회색']);
     expect(head.submenu.map((r) => r.args)).toEqual([1, 2, 3, 4, 5, 6, 7, 8].map((position) => ({ position })));
     expect(head.submenu.every((r) => r.id === 'annotate.highlightSelection' && /^#[0-9a-f]{6}$/i.test(r.dot) && r.checked === undefined)).toBe(true);
-    expect(entries.at(-1)).toEqual({ role: 'copy', label: '복사하기', enabled: true });
+    expect(entries.at(-1)).toEqual({ role: 'copy', label: '복사하기', enabled: true, hint: 'CmdOrCtrl+C' });
   });
   it('is judged on what it asks about, not on a context that has no selection yet: asked with none its two rows are off', () => {
     const [head, underline] = contextMenuEntries('pdfSelection', COMMANDS, VIEWER_CTX, [], 'darwin');
@@ -251,7 +251,7 @@ describe('the selection menu and the annotation menu (M9a spec 5.5, R-X24)', () 
     const entries = contextMenuEntries('pdfSelection', COMMANDS, { ...VIEWER_CTX, pdfSelection: true }, [], 'darwin');
     const picked = popupCommandMenu(entries, { window: win, x: 3, y: 4 });
     const template = popups[0]!.template;
-    expect(template.at(-1)).toEqual({ role: 'copy', label: '복사하기', enabled: true });
+    expect(template.at(-1)).toEqual({ role: 'copy', label: '복사하기', enabled: true, accelerator: 'CmdOrCtrl+C', registerAccelerator: false });
     const colours = (template[0]!.submenu as MenuItemConstructorOptions[]);
     expect(colours[2]).toMatchObject({ id: 'annotate.highlightSelection?position=3', label: '초록' });
     click(colours[2]!);

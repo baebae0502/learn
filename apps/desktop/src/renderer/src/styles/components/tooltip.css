@@ -66,6 +66,10 @@
     padding: var(--space-4) var(--space-8);
     text-wrap: balance;
   }
+  /* A tooltip whose hint wrapped is the wrapping kind: padding 4 · 8, as .is-wrap and .has-note (design-spec 6). */
+  .tooltip[data-wrapped] {
+    padding: var(--space-4) var(--space-8);
+  }
   .tooltip-note {
     color: var(--text-secondary);
   }

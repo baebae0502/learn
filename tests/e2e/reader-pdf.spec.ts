@@ -1121,8 +1121,10 @@ test('the toolbar groups as the mockup has them: "/ 100" takes its own width wit
       expect(prev.left - c.right).toBeCloseTo(4, 0);
     }
     // The mockup's .toolbar-sep: 1 × 16 in --separator, 8 from the 보기 menu and 8 from the toggle.
-    const sep = page.locator('.reader-toolbar [role="separator"]');
-    await expect(sep).toHaveCount(1);
+    // M9a: the annotation tool group adds a second separator ahead of it while the bar is whole; folded into 필기 ▾ there is the one.
+    const whole = (await page.locator('.reader-toolbar [data-annot-sep]').count()) === 1;
+    await expect(page.locator('.reader-toolbar [role="separator"]')).toHaveCount(whole ? 2 : 1);
+    const sep = page.locator('.reader-toolbar [role="separator"]').last();
     const s = await sep.evaluate((el) => {
       const r = el.getBoundingClientRect();
       const probe = document.createElement('div');

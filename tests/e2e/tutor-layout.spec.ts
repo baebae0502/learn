@@ -424,6 +424,59 @@ test('the reader toolbar\'s smallest width, at 13, 14 and 15 pt (what READER_CON
   }
 });
 
+test('the PDF toolbar\'s fold (M9a spec 5.3): at 13, 14 and 15 pt and 1440, 1024, 1000 and 960 wide nothing overflows, the group is the five buttons where the reader has the room and 필기 ▾ where it has not, and the folded bar at the narrowest reader needs no more than 440', async ({}, testInfo) => {
+  const { app, page } = await launch(...dirs(testInfo), UNSET);
+  try {
+    await contentWidth(app, 1440);
+    await openPaper(page);
+    const fit = () =>
+      page.getByTestId('reader-toolbar').evaluate((bar) => ({
+        client: bar.clientWidth,
+        scroll: bar.scrollWidth,
+        over: Math.max(...[...bar.children].filter((c) => getComputedStyle(c).display !== 'none').map((c) => c.getBoundingClientRect().right)) - bar.getBoundingClientRect().right,
+        step: bar.querySelector('[data-testid="annot-folded"]') ? 1 : 0,
+        pageTurns: getComputedStyle(bar.querySelector('.page-turns')!).display !== 'none',
+        count: getComputedStyle(bar.querySelector('.page-count-slot')!).display !== 'none',
+      }));
+    const seen: Array<{ pt: number; width: number; reader: number; step: number; scroll: number }> = [];
+    for (const pt of [13, 14, 15] as const) {
+      expect(await page.evaluate((fontSize) => window.learn.prefs.set({ fontSize }), pt)).toMatchObject({ ok: true });
+      await expect.poll(() => page.evaluate(() => document.documentElement.dataset['fontSize'])).toBe(String(pt));
+      for (const width of [1440, 1024, 1000, 960] as const) {
+        await contentWidth(app, width);
+        // A screen narrower than the window (the 1024 runner) fits it down: the widths below are what the window got.
+        const got = await page.evaluate(() => innerWidth);
+        const expectedStep = width === 1440 ? 0 : 1;
+        if (got !== width) continue;
+        await expect.poll(async () => (await fit()).step, { message: `${pt} pt at ${width}: the step` }).toBe(expectedStep);
+        await expect.poll(async () => (await fit()).scroll - (await fit()).client, { message: `${pt} pt at ${width}: the bar fits its reader` }).toBeLessThanOrEqual(0);
+        const f = await fit();
+        expect(f.over, `${pt} pt at ${width}: no part past the bar's end`).toBeLessThanOrEqual(0.5);
+        const reader = await readerWidth(page);
+        // The page chevrons and the count give way as the reader narrows (reader.css): both under 480, the count alone under 520.
+        expect(f.pageTurns, `${pt} pt at ${width}: page chevrons`).toBe(reader >= 480);
+        expect(f.count, `${pt} pt at ${width}: page count`).toBe(reader >= 520);
+        seen.push({ pt, width, reader, step: f.step, scroll: f.scroll });
+        expect((await sideways(page)).offenders, `${pt} pt at ${width}: nothing sideways`).toEqual([]);
+      }
+    }
+    // The bar's smallest width in each step, at each text size, from the layout itself (what READER_CONTENT_MIN must hold).
+    await contentWidth(app, 1000);
+    await expect.poll(() => readerWidth(page)).toBe(440);
+    const folded = await readerToolbarMin(page);
+    await contentWidth(app, 1440);
+    await expect.poll(async () => (await fit()).step).toBe(0);
+    const whole = await readerToolbarMin(page);
+    console.log('[measure] pdf-toolbar-min folded', JSON.stringify(folded), 'whole', JSON.stringify(whole));
+    testInfo.annotations.push({ type: 'measure', description: `pdf-toolbar-min folded ${JSON.stringify(folded)} whole ${JSON.stringify(whole)}` });
+    for (const m of folded) expect(m.withoutCount, `${m.pt} pt folded, at the narrowest reader`).toBeLessThanOrEqual(440);
+    for (const m of whole) expect(m.withoutCount, `${m.pt} pt with the five tools`).toBeGreaterThan(folded.find((f) => f.pt === m.pt)!.withoutCount);
+    expect(seen.length).toBeGreaterThan(0);
+  } finally {
+    await app.close();
+  }
+});
+
 const LECTURE = path.join(FIXTURES, 'lecture-60s.mp4');
 const AUDIO = path.join(FIXTURES, 'lecture-60s.mp3');
 /** What a reader's control row and its toolbar hold: nothing wider than its box. */

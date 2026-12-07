@@ -3,7 +3,7 @@
 // a press with the select tool picks one; an undo rings it. The shots for the design critique are written only when LEARN_T10_SHOTS names a folder.
 import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import { FIXTURES, importPaths, launch, mainWindow, openItem, paragraphs, runMenuAccelerator, runMenuCommand, setPdfZoom, textExtraction, textIdle, trashItems } from './helpers';
+import { FIXTURES, expectTooltipText, hoverLikeUser, importPaths, launch, mainWindow, openItem, paragraphs, runMenuAccelerator, runMenuCommand, setPdfZoom, textExtraction, textIdle, trashItems } from './helpers';
 import { consentAndChoose, shaOf } from './tutor-helpers';
 
 const PARAGRAPHS = path.join(FIXTURES, 'paragraphs.pdf');
@@ -16,7 +16,7 @@ interface AnnWin {
   __learnAnnotations?: {
     drawn?(pageIndex: number): Drawn[];
     toPdf?(pageIndex: number, x: number, y: number): [number, number];
-    state?(itemId: string): { loaded: boolean; selected: string | null; undo: number; redo: number };
+    state?(itemId: string): { loaded: boolean; selected: string | null; undo: number; redo: number; tool: string };
     getState(): {
       act(itemId: string, ops: unknown[], opts: { when: 'now'; undo: boolean }): void;
       flushItem(itemId: string): Promise<unknown>;
@@ -612,6 +612,376 @@ test('screens for the design critique: the tutor\'s marks with annotations — a
     });
     const order = await page.evaluate(() => [...document.querySelector('.pdfViewer .page[data-page-number="1"]')!.children].map((c) => c.getAttribute('class')!.split(' ')[0]).filter((c) => /canvasWrapper|learn-annot|attached-layer|region-layer|cite-para-layer|textLayer/.test(c!)));
     expect(order.filter((c) => c !== 'cite-para-layer')).toEqual(['canvasWrapper', 'learn-annot-wash', 'attached-layer', 'region-layer', 'learn-annot-ink', 'textLayer', 'learn-annot-marks']);
+  } finally {
+    await app.close();
+  }
+});
+
+// ---- M9a Task 11 part B (spec 5.1–5.4): the tool group, the colour menu, 필기 ▾, the keys and the cursors ----
+
+const T11_SHOTS = process.env['LEARN_T11_SHOTS'];
+const tools = (page: Page) => page.getByRole('toolbar', { name: /^필기\s도구$/ });
+const TOOL_IDS = ['highlight', 'underline', 'note', 'pen', 'eraser'] as const;
+const toolBtn = (page: Page, tool: (typeof TOOL_IDS)[number]) => page.getByTestId(`annot-tool-${tool}`);
+const toolOf = async (page: Page, itemId: string) => (await stateOf(page, itemId)).tool;
+const setting = (page: Page, key: 'annotations.color' | 'annotations.inkSize') => page.evaluate(async (k) => { const r = await window.learn.settings.get({ key: k }); return r.ok ? r.data : undefined; }, key);
+/** A key as a Korean layout sends it: the letter typed is a jamo, the physical key (`code`) is the same. */
+async function koreanKey(page: Page, code: string, jamo: string, vk: number): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: jamo, code, text: jamo, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
+  await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: jamo, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
+  await cdp.detach();
+}
+
+/** Screens for the design critique at 1440 × 900 (and the 1024 and 960 widths), light and dark; written only when LEARN_T11_SHOTS names a folder, never a check. */
+async function t11shot(page: Page, name: string, before?: () => Promise<void>): Promise<void> {
+  if (T11_SHOTS === undefined) return;
+  for (const theme of ['light', 'dark'] as const) {
+    await page.evaluate((t) => window.learn.prefs.set({ theme: t }), theme);
+    await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(theme === 'dark');
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+    });
+    await before?.();
+    await page.screenshot({ path: path.join(T11_SHOTS, `${name}-${theme}.png`) });
+  }
+  await page.evaluate(() => window.learn.prefs.set({ theme: 'light' }));
+}
+
+test('the tool group: five buttons and the colour button in a toolbar named 필기 도구, the tool in force pressed, the same tool again goes back to select, arrows move between them', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo);
+  try {
+    await expect(tools(page)).toBeVisible();
+    await expect(tools(page).getByRole('button')).toHaveCount(6);
+    const names = ['하이라이트', '밑줄', '노트', '펜', '지우개'];
+    for (const [i, id] of TOOL_IDS.entries()) {
+      await expect(toolBtn(page, id)).toHaveAccessibleName(names[i]!);
+      await expect(toolBtn(page, id)).toHaveAttribute('aria-pressed', 'false');
+      expect((await toolBtn(page, id).boundingBox())!.width).toBe(28);
+    }
+    await expect(page.getByTestId('annot-color')).toHaveAccessibleName(/^필기\s색 · 노랑$/);
+    expect((await page.getByTestId('annot-color').boundingBox())!.width).toBe(44);
+    expect(await toolOf(page, itemId)).toBe('select');
+    await t11shot(page, 'tools-normal');
+    for (const id of TOOL_IDS) {
+      await toolBtn(page, id).click();
+      await expect(toolBtn(page, id)).toHaveAttribute('aria-pressed', 'true');
+      expect(await toolOf(page, itemId)).toBe(id);
+      for (const other of TOOL_IDS.filter((o) => o !== id)) await expect(toolBtn(page, other)).toHaveAttribute('aria-pressed', 'false');
+      expect(await toolBtn(page, id).evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
+      await page.mouse.move(700, 700);
+      await t11shot(page, `tools-pressed-${id}`);
+      await toolBtn(page, id).click();
+      await expect(toolBtn(page, id)).toHaveAttribute('aria-pressed', 'false');
+      expect(await toolOf(page, itemId)).toBe('select');
+    }
+    // The tooltip of a pressed tool names the way back.
+    await toolBtn(page, 'pen').click();
+    await hoverLikeUser(page, 'annot-tool-pen');
+    await expectTooltipText(page, /^펜P — 다시 누르면 선택 도구로$/, 'annot-tool-pen');
+    await t11shot(page, 'tools-tip-pressed', async () => { await hoverLikeUser(page, 'annot-tool-pen'); await expectTooltipText(page, /^펜/, 'annot-tool-pen'); });
+    await page.mouse.move(700, 700);
+    await toolBtn(page, 'highlight').hover();
+    await expectTooltipText(page, /^하이라이트H$/, 'annot-tool-highlight');
+    await toolBtn(page, 'pen').click();
+    // One tab stop; the arrows go between the buttons.
+    await toolBtn(page, 'highlight').focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(toolBtn(page, 'underline')).toBeFocused();
+    await page.keyboard.press('End');
+    await expect(page.getByTestId('annot-color')).toBeFocused();
+  } finally {
+    await app.close();
+  }
+});
+
+test('the keys H U N P E and esc act with the stage or a button focused, by their physical key under a Korean layout, and are the field\'s own in an input; esc leaves region mode first, then the tool, then goes to the stage', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo, true);
+  try {
+    await page.getByTestId('pdf-stage').focus();
+    for (const [key, tool] of [['h', 'highlight'], ['u', 'underline'], ['n', 'note'], ['p', 'pen'], ['e', 'eraser']] as const) {
+      await page.keyboard.press(key);
+      expect(await toolOf(page, itemId), key).toBe(tool);
+      await expect(toolBtn(page, tool)).toHaveAttribute('aria-pressed', 'true');
+    }
+    // The same key again goes back to select; esc from a tool does too.
+    await page.keyboard.press('e');
+    expect(await toolOf(page, itemId)).toBe('select');
+    await page.keyboard.press('p');
+    await page.keyboard.press('Escape');
+    expect(await toolOf(page, itemId)).toBe('select');
+    // A Korean layout: ㅗ is the H key, ㅔ the P key (event.code, not the letter).
+    await koreanKey(page, 'KeyH', 'ㅗ', 72);
+    expect(await toolOf(page, itemId)).toBe('highlight');
+    await koreanKey(page, 'KeyP', 'ㅔ', 80);
+    expect(await toolOf(page, itemId)).toBe('pen');
+    await page.keyboard.press('Escape');
+    // A text field keeps its letters; the tool does not change.
+    await page.getByTestId('pdf-page-field').focus();
+    await page.keyboard.press('h');
+    await page.keyboard.press('p');
+    expect(await toolOf(page, itemId)).toBe('select');
+    await page.getByTestId('pdf-stage').focus();
+    // A held key acts once per press.
+    await page.keyboard.down('h');
+    await page.keyboard.down('h');
+    await page.keyboard.down('h');
+    await page.keyboard.up('h');
+    expect(await toolOf(page, itemId)).toBe('highlight');
+    await page.keyboard.press('Escape');
+    // Region mode first (its guide bar promises esc), then the tool.
+    await page.keyboard.press('p');
+    await runMenuAccelerator(app, 'tutor.attachRegion');
+    await expect(page.getByTestId('region-bar')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('region-bar')).toHaveCount(0);
+    expect(await toolOf(page, itemId), 'the first esc left region mode only').toBe('pen');
+    await page.keyboard.press('Escape');
+    expect(await toolOf(page, itemId)).toBe('select');
+    // With the select tool and nothing selected, esc is the stage's own again: it closes the find bar.
+    await runMenuCommand(app, 'library.find');
+    await expect(page.getByTestId('pdf-find-bar')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('pdf-find-bar')).toHaveCount(0);
+  } finally {
+    await app.close();
+  }
+});
+
+test('the cursors: text for the highlight and the underline, a cross for the note and the pen, the eraser\'s 12 px ring as an app-local SVG; the note, the pen and the eraser take no text selection', async ({}, testInfo) => {
+  const { app, page } = await open(testInfo);
+  try {
+    const css = () => page.evaluate(() => { const el = document.querySelector<HTMLElement>('.pdfViewer .page')!; const span = document.querySelector<HTMLElement>('.pdfViewer .textLayer span')!; return { cursor: getComputedStyle(el).cursor, select: getComputedStyle(span).userSelect }; });
+    // The text layer selects (pdf.js's own `text`) until a tool that draws is on.
+    expect(await css()).toMatchObject({ select: 'text' });
+    const expectations: Array<[(typeof TOOL_IDS)[number], RegExp, string]> = [
+      ['highlight', /^text$/, 'text'], ['underline', /^text$/, 'text'], ['note', /^crosshair$/, 'none'], ['pen', /^crosshair$/, 'none'], ['eraser', /^url\("data:image\/svg\+xml,[^"]+"\) 8 8, crosshair$/, 'none'],
+    ];
+    for (const [id, cursor, select] of expectations) {
+      await toolBtn(page, id).click();
+      const now = await css();
+      expect(now.cursor, id).toMatch(cursor);
+      expect(now.select, id).toBe(select);
+    }
+    // The ring is 12 px across, inside the app: no request leaves for it.
+    const url = decodeURIComponent((await css()).cursor.match(/data:image\/svg\+xml,([^"]+)/)![1]!);
+    expect(url).toContain("r='6'");
+    expect(url.replace(/xmlns='[^']*'/, ''), 'no address to fetch').not.toMatch(/https?:|href|url\(/);
+    await toolBtn(page, 'eraser').click();
+    expect((await css()).cursor).toBe('default');
+    expect((await css()).select).toBe('text');
+    // A drag selects text again under the select tool (the control for the rule above).
+    if (T11_SHOTS !== undefined) {
+      // A screenshot has no pointer: the cursors are drawn as a sheet, the eraser's from the page's own CSS value, the other two as the system's.
+      await toolBtn(page, 'eraser').click();
+      const eraser = decodeURIComponent((await css()).cursor.match(/data:image\/svg\+xml,([^"]+)/)![1]!);
+      await toolBtn(page, 'eraser').click();
+      await page.evaluate((svg) => {
+        const sheet = document.createElement('div');
+        sheet.id = 'cursor-sheet';
+        sheet.style.cssText = 'position:fixed;left:520px;top:140px;z-index:99999;display:flex;gap:24px;padding:16px;border-radius:10px;background:var(--bg-raised);color:var(--text-primary);box-shadow:var(--shadow-e1);font:13px sans-serif';
+        const cell = (label: string, glyph: string) => `<div style="display:grid;gap:8px;justify-items:center;width:96px"><div style="height:48px;display:grid;place-items:center">${glyph}</div><span>${label}</span></div>`;
+        const ibeam = "<svg width='24' height='32' viewBox='0 0 24 32'><path d='M8 4h8M12 4v24M8 28h8' stroke='currentColor' stroke-width='2' fill='none'/></svg>";
+        const cross = "<svg width='32' height='32' viewBox='0 0 32 32'><path d='M16 4v24M4 16h24' stroke='currentColor' stroke-width='2' fill='none'/></svg>";
+        const ring = `<div style="width:48px;height:48px;background:center/contain no-repeat url(data:image/svg+xml,${encodeURIComponent(svg).replace(/'/g, '%27')});transform:scale(3);image-rendering:pixelated"></div>`;
+        sheet.innerHTML = cell('하이라이트 · 밑줄', ibeam) + cell('노트 · 펜', cross) + cell('지우개', ring);
+        document.body.append(sheet);
+      }, eraser);
+      await t11shot(page, 'cursors');
+      await page.evaluate(() => document.getElementById('cursor-sheet')?.remove());
+    }
+    await toolBtn(page, 'pen').click();
+    const box = (await pageBox(page))!;
+    await page.mouse.move(box.x + 80, box.y + 100);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 400, box.y + 130, { steps: 5 });
+    await page.mouse.up();
+    expect(await page.evaluate(() => window.getSelection()?.toString() ?? '')).toBe('');
+    await toolBtn(page, 'pen').click();
+    await page.mouse.move(box.x + 80, box.y + 100);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 400, box.y + 130, { steps: 5 });
+    await page.mouse.up();
+    expect((await page.evaluate(() => window.getSelection()?.toString() ?? '')).length).toBeGreaterThan(0);
+  } finally {
+    await app.close();
+  }
+});
+
+test('the colour menu: 필기 색 with the eight colours and 굵기 with three sizes, 232 wide, the values in force checked; a row writes the setting and, with a mark selected, changes that mark in one undo step', async ({}, testInfo) => {
+  const { app, page, itemId, revisionId } = await open(testInfo);
+  try {
+    expect(await setting(page, 'annotations.color')).toBeFalsy();
+    await page.getByTestId('annot-color').click();
+    const menu = page.getByTestId('annot-color-list');
+    await expect(menu).toBeVisible();
+    expect(Math.round((await menu.boundingBox())!.width)).toBe(232);
+    await expect(menu.getByRole('menuitemradio')).toHaveCount(11);
+    await expect(menu.getByRole('menuitemradio').filter({ hasText: /^(노랑|빨강|초록|파랑|보라|자홍|주황|회색)$/ })).toHaveCount(8);
+    await expect(menu.getByRole('menuitemradio', { name: '노랑' })).toHaveAttribute('aria-checked', 'true');
+    await expect(menu.getByRole('menuitemradio', { name: '보통' })).toHaveAttribute('aria-checked', 'true');
+    await expect(menu.getByText(/^필기\s색$/)).toBeVisible();
+    await expect(menu.getByText('굵기', { exact: true })).toBeVisible();
+    // The dots are the tag colours; the previews are 1, 2 and 4 px.
+    expect(await menu.locator('.swatch').evaluateAll((els) => els.map((e) => getComputedStyle(e).backgroundColor).length)).toBe(8);
+    expect(await menu.locator('.stroke-preview').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height))).toEqual([1, 2, 4]);
+    await t11shot(page, 'color-menu');
+    await menu.getByRole('menuitemradio', { name: '파랑' }).click();
+    await expect(menu).toHaveCount(0);
+    await expect.poll(() => setting(page, 'annotations.color')).toBe(4);
+    await expect(page.getByTestId('annot-color')).toHaveAccessibleName(/^필기\s색 · 파랑$/);
+    await page.getByTestId('annot-color').click();
+    await page.getByTestId('annot-color-list').getByRole('menuitemradio', { name: '굵게' }).click();
+    await expect.poll(() => setting(page, 'annotations.inkSize')).toBe(3);
+    // With a mark selected a colour row changes that mark too, in one undo step; the same colour is no step.
+    const [id] = await plant(page, itemId, revisionId, [{ type: 'highlight', color: 1, words: [0, 3] }]);
+    await expect.poll(async () => (await drawn(page)).length).toBe(1);
+    const box = (await pageBox(page))!;
+    const d = (await drawn(page))[0]!;
+    await page.mouse.click(box.x + (d.box.left + d.box.right) / 2, box.y + (d.box.top + d.box.bottom) / 2);
+    await expect.poll(async () => (await stateOf(page, itemId)).selected).toBe(id);
+    const undoBefore = (await stateOf(page, itemId)).undo;
+    const colorOfMark = () => page.evaluate(([item, mark]) => (window as unknown as AnnWin).__learnAnnotations!.getState().items[item!]!.records.get(mark!) as unknown as { color: number }, [itemId, id!] as const).then((r) => r.color);
+    await page.getByTestId('annot-color').click();
+    await page.getByTestId('annot-color-list').getByRole('menuitemradio', { name: '자홍' }).click();
+    await expect.poll(colorOfMark).toBe(6);
+    expect((await stateOf(page, itemId)).undo).toBe(undoBefore + 1);
+    await page.getByTestId('annot-color').click();
+    await page.getByTestId('annot-color-list').getByRole('menuitemradio', { name: '자홍' }).click();
+    expect((await stateOf(page, itemId)).undo).toBe(undoBefore + 1);
+    await runMenuCommand(app, 'edit.undo');
+    await expect.poll(colorOfMark).toBe(1);
+    expect(await setting(page, 'annotations.color'), 'an undo does not touch the setting').toBe(6);
+  } finally {
+    await app.close();
+  }
+});
+
+test('the group is not drawn for a protected PDF (its toolbar is the password prompt) and is disabled, with its keys, for an item in the trash', async ({}, testInfo) => {
+  const locked = await launch(testInfo.outputPath('library-locked'), testInfo.outputPath('userdata-locked'), { env: UNSET, colorScheme: null });
+  try {
+    await importPaths(locked.page, [path.join(FIXTURES, 'locked.pdf')]);
+    await openItem(locked.page, 'locked');
+    await expect(locked.page.getByTestId('pdf-password')).toBeVisible();
+    await expect(tools(locked.page)).toHaveCount(0);
+    await expect(locked.page.getByTestId('annot-folded')).toHaveCount(0);
+    await locked.page.keyboard.press('h');
+    await expect(locked.page.getByTestId('pdf-password')).toBeVisible();
+  } finally {
+    await locked.app.close();
+  }
+  const { app, page, itemId } = await open(testInfo);
+  try {
+    await toolBtn(page, 'pen').click();
+    await page.evaluate((id) => (window as unknown as AnnWin).__learnAnnotations!.getState().flushItem(id), itemId);
+    await trashItems(page, [itemId]);
+    await expect(page.getByTestId('pdf-viewer')).toHaveCount(0);
+    // The trashed item's reader shows its notice, not a toolbar: nothing to press, and the keys have no PDF to act on.
+    await expect(tools(page)).toHaveCount(0);
+    await page.keyboard.press('h');
+    await expect(tools(page)).toHaveCount(0);
+  } finally {
+    await app.close();
+  }
+});
+
+const setWidth = async (app: ElectronApplication, width: number) => (await mainWindow(app)).evaluate((w, width) => w.setContentSize(width, 900), width);
+const folded = (page: Page) => page.getByTestId('annot-folded');
+
+test('a narrow reader folds the group into 필기 ▾: an icon button of 44 with the name 필기, no separator before 찾기, a menu of the six tools with their keys and the colour and the size as fly-outs; wide again it is the five buttons', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo);
+  try {
+    await expect(tools(page)).toBeVisible();
+    await expect(folded(page)).toHaveCount(0);
+    expect(await page.locator('.reader-toolbar [role="separator"]').count(), 'the rule before 찾기 and the one before the panel toggle').toBe(2);
+    // 1024: the sidebar 240, the tutor 344 and a reader of 440.
+    await setWidth(app, 1024);
+    await expect(folded(page)).toBeVisible();
+    await expect(tools(page)).toHaveCount(0);
+    expect(Math.round((await folded(page).boundingBox())!.width)).toBe(44);
+    await expect(folded(page)).toHaveAccessibleName('필기');
+    expect(await page.locator('.reader-toolbar [role="separator"]').count(), 'no rule before 찾기 when folded').toBe(1);
+    const bar = await page.getByTestId('reader-toolbar').evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+    expect(bar.scroll, 'the folded bar fits its reader').toBeLessThanOrEqual(bar.client);
+    await t11shot(page, 'folded-w1024');
+    await folded(page).click();
+    const menu = page.getByTestId('annot-folded-list');
+    await expect(menu).toBeVisible();
+    const rows = menu.getByRole('menuitemradio');
+    await expect(rows).toHaveCount(6);
+    await expect(rows.nth(5)).toHaveAttribute('aria-checked', 'true');
+    expect(await rows.evaluateAll((els) => els.map((e) => e.textContent))).toEqual(['하이라이트H', '밑줄U', '노트N', '펜P', '지우개E', '선택esc']);
+    await expect(menu.getByRole('menuitem')).toHaveCount(2);
+    await t11shot(page, 'folded-open-w1024');
+    await rows.nth(3).click();
+    expect(await toolOf(page, itemId)).toBe('pen');
+    await expect(folded(page)).toHaveAttribute('data-on', '');
+    await folded(page).click();
+    await expect(menu.getByRole('menuitemradio', { name: '펜' })).toHaveAttribute('aria-checked', 'true');
+    // The same row again is a choice, not a toggle.
+    await menu.getByRole('menuitemradio', { name: '펜' }).click();
+    expect(await toolOf(page, itemId)).toBe('pen');
+    // The fly-outs: the colour (eight, the one in force checked) and the size (three).
+    await folded(page).click();
+    await menu.getByRole('menuitem', { name: /^필기\s색$/ }).click();
+    const colors = page.getByRole('menu', { name: /^필기\s색$/ });
+    await expect(colors.getByRole('menuitemradio')).toHaveCount(8);
+    await expect(colors.getByRole('menuitemradio', { name: '노랑' })).toHaveAttribute('aria-checked', 'true');
+    await t11shot(page, 'folded-color-w1024');
+    await colors.getByRole('menuitemradio', { name: '초록' }).click();
+    await expect.poll(() => setting(page, 'annotations.color')).toBe(3);
+    await folded(page).click();
+    await menu.getByRole('menuitem', { name: '굵기' }).click();
+    await expect(page.getByRole('menu', { name: '굵기' }).getByRole('menuitemradio')).toHaveCount(3);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    // The tooltip names the five tools with their keys.
+    await page.mouse.move(700, 700);
+    await hoverLikeUser(page, 'annot-folded');
+    await expectTooltipText(page, /^필기하이라이트 H · 밑줄 U · 노트 N · 펜 P · 지우개 E$/, 'annot-folded');
+    // 960 folds the tutor: the reader is 720, under the bar's need with the chip's slot, so it stays folded; the menu opens there too.
+    await setWidth(app, 960);
+    await expect(folded(page)).toBeVisible();
+    await folded(page).click();
+    await expect(menu).toBeVisible();
+    await t11shot(page, 'folded-open-w960');
+    await page.keyboard.press('Escape');
+    await t11shot(page, 'folded-w960');
+    // Wide again: the five buttons are back, the tool in force still the pen.
+    await setWidth(app, 1440);
+    await expect(tools(page)).toBeVisible();
+    await expect(toolBtn(page, 'pen')).toHaveAttribute('aria-pressed', 'true');
+    await expect(folded(page)).toHaveCount(0);
+  } finally {
+    await app.close();
+  }
+});
+
+test('while the document opens the group is disabled with its reason, and neither a press nor a key picks a tool', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo);
+  try {
+    await page.evaluate(() => (window as unknown as { __learnReader: { getState(): { setPdf(p: { ready: boolean }): void } } }).__learnReader.getState().setPdf({ ready: false }));
+    for (const id of TOOL_IDS) {
+      await expect(toolBtn(page, id)).toHaveAttribute('aria-disabled', 'true');
+      await expect(toolBtn(page, id)).toHaveAccessibleDescription('PDF를 여는 중입니다');
+    }
+    await expect(page.getByTestId('annot-color')).toHaveAttribute('aria-disabled', 'true');
+    // Soft disabled: focusable, never acts.
+    await toolBtn(page, 'pen').click({ force: true });
+    await page.getByTestId('annot-color').click({ force: true });
+    await expect(page.getByTestId('annot-color-list')).toHaveCount(0);
+    expect(await toolOf(page, itemId)).toBe('select');
+    await page.getByTestId('pdf-stage').focus();
+    await page.keyboard.press('p');
+    expect(await toolOf(page, itemId)).toBe('select');
+    await hoverLikeUser(page, 'annot-tool-pen');
+    await expectTooltipText(page, /^펜PDF를 여는 중입니다$/, 'annot-tool-pen');
+    await t11shot(page, 'tools-disabled', async () => { await hoverLikeUser(page, 'annot-tool-pen'); await expectTooltipText(page, /^펜/, 'annot-tool-pen'); });
+    await page.evaluate(() => (window as unknown as { __learnReader: { getState(): { setPdf(p: { ready: boolean }): void } } }).__learnReader.getState().setPdf({ ready: true }));
+    await expect(toolBtn(page, 'pen')).not.toHaveAttribute('aria-disabled', 'true');
+    await page.keyboard.press('p');
+    expect(await toolOf(page, itemId)).toBe('pen');
   } finally {
     await app.close();
   }

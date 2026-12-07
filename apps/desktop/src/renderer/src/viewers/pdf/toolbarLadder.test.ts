@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHIP_SLOT, LADDER_HYSTERESIS, countedWidth, ladderStep } from './toolbarLadder';
+import { CHIP_SLOT, LADDER_HYSTERESIS, barMinContent, countedWidth, ladderStep, unfoldedNeed } from './toolbarLadder';
 
 describe('the PDF toolbar ladder (spec 5.3, R-D9: one step, the tool group folds into 필기 ▾)', () => {
   // The bar's min-content with the five tools (step 0) and folded (step 1), the chip's slot counted in both.
@@ -36,5 +36,22 @@ describe('the PDF toolbar ladder (spec 5.3, R-D9: one step, the tool group folds
     expect(countedWidth(370, 0)).toBe(470); // no chip yet: the slot is added, so a first mark does not fold the bar
     expect(countedWidth(448, 78)).toBe(470); // a chip narrower than its slot
     expect(countedWidth(520, 150)).toBe(470); // a chip wider than the slot is counted at the slot
+  });
+});
+
+describe('barMinContent', () => {
+  it('counts the drawn parts, the gaps between them and the padding; spacers and hidden parts count nothing', () => {
+    const parts = [
+      { width: 28, spacer: false, hidden: false },
+      { width: 99, spacer: true, hidden: false },
+      { width: 48, spacer: false, hidden: false },
+      { width: 34, spacer: false, hidden: true },
+    ];
+    // 24 padding + 28 + 48, and two gaps of 4 for three drawn parts (the spacer is a part that takes a gap's place)
+    expect(barMinContent(parts, 4, 24)).toBe(24 + 28 + 48 + 8);
+    expect(barMinContent([], 4, 24)).toBe(24);
+  });
+  it('the unfolded need is the folded measure plus what the group took beyond the folded button', () => {
+    expect(unfoldedNeed(400, 150)).toBe(550);
   });
 });

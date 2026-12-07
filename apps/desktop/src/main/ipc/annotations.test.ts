@@ -86,6 +86,18 @@ describe('annotations:apply', () => {
     expect(sent).toEqual([62, 63].map((w) => ({ win: w, channel: 'evt:annotations-changed', payload: { itemId: item.itemId, reason: 'saved', ids: [op.annotation.id], origin: SENDER } })));
   });
 
+  it('counts the saves that committed and those that failed, when the hooks keep the table', async () => {
+    const saves = { ok: 0, failed: 0 };
+    (globalThis as { __learnAnnotationSaves?: typeof saves }).__learnAnnotationSaves = saves;
+    try {
+      await call('annotations:apply', { itemId: item.itemId, operationId: newId(), ops: [noteOp()] });
+      await call('annotations:apply', { itemId: item.itemId, operationId: newId(), ops: [{ op: 'update', id: newId(), expectedVersion: 1, color: 2 }] });
+      expect(saves).toEqual({ ok: 1, failed: 1 });
+    } finally {
+      delete (globalThis as { __learnAnnotationSaves?: unknown }).__learnAnnotationSaves;
+    }
+  });
+
   it('a refused batch writes nothing and announces nothing', async () => {
     const r = await call('annotations:apply', { itemId: item.itemId, operationId: newId(), ops: [{ op: 'update', id: newId(), expectedVersion: 1, color: 2 }] });
     expect(r).toMatchObject({ ok: false, code: 'VERSION_CONFLICT' });

@@ -45,7 +45,10 @@ export const annotationTexts = (app: ElectronApplication, itemId: string) =>
 export const annotationImage = (app: ElectronApplication, id: string) =>
   whenFree(() => app.evaluate((_e, arg) => (globalThis as unknown as WithHooks).__learnTest.annotationImage(arg), id));
 
-/** The next `n` saves fail as a full disk, a read-only library or another I/O error would make them (positional as holdReplies is). */
+/**
+ * The next `n` saves fail as a full disk, a read-only library or another I/O error would make them (positional as holdReplies is). The failure
+ * comes first in apply, before any check, so a batch the checks would refuse uses one up as well.
+ */
 export const failAnnotationSaves = (app: ElectronApplication, n: number, code: 'DISK_FULL' | 'PERMISSION_DENIED' | 'INTERNAL') =>
   app.evaluate((_e, arg) => (globalThis as unknown as WithHooks).__learnTest.failAnnotationSaves(arg), { n, code });
 
@@ -53,11 +56,16 @@ export const failAnnotationSaves = (app: ElectronApplication, n: number, code: '
 export const seedAnnotations = (app: ElectronApplication, itemId: string, spec: Omit<SeedAnnotationsInput, 'itemId'>): Promise<{ ids: string[] }> =>
   whenFree(() => app.evaluate((_e, arg) => (globalThis as unknown as WithHooks).__learnTest.seedAnnotations(arg), { itemId, ...spec }));
 
+/** How many saves main has committed and how many it has refused since launch. */
+export const annotationSaves = (app: ElectronApplication): Promise<{ ok: number; failed: number }> =>
+  whenFree(() => app.evaluate(() => (globalThis as unknown as WithHooks).__learnTest.annotationSaves()));
+
 /**
- * The save-state chip (spec 7.7) has finished: nothing says "저장하는 중" and nothing says "저장하지 못함" any more. (A tab that
- * never changed a note draws no chip, which is saved as well.)
+ * A save has finished: main has committed more saves than `since` (take `since = (await annotationSaves(app)).ok` before the
+ * edit), and the page no longer says "저장하는 중". It waits on main's own count, not on the chip (spec 7.7, which comes with
+ * Task 15), so it fails, after `timeoutMs`, when nothing was saved. Once the chip exists, add a wait for its "저장됨" here.
  */
-export async function waitSaved(page: Page): Promise<void> {
+export async function waitSaved(page: Page, app: ElectronApplication, since: number, timeoutMs = 5_000): Promise<void> {
+  await expect.poll(async () => (await annotationSaves(app)).ok, { timeout: timeoutMs, message: 'main committed no new save' }).toBeGreaterThan(since);
   await expect(page.getByText('저장하는 중')).toHaveCount(0);
-  await expect(page.getByText('저장하지 못함')).toHaveCount(0);
 }

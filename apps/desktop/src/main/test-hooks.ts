@@ -576,6 +576,8 @@ export interface LearnTestHooks {
   annotationTexts(itemId: string): Array<{ annotationId: string; text: string }>;
   /** The item's cards, the deleted too. */
   cards(itemId: string): Array<CardRecord & { operationId: string; deletedAt: string | null }>;
+  /** How many annotations:apply calls have committed and how many have failed since launch (main's own count, not the page's chip). */
+  annotationSaves(): { ok: number; failed: number };
   /** The next `n` annotations:apply calls fail as SQLite fails (a full disk, a read-only library, any other I/O error); 0 ends it. */
   failAnnotationSaves(input: { n: number; code: 'DISK_FULL' | 'PERMISSION_DENIED' | 'INTERNAL' }): void;
   /** Seed-only: annotations on an item's original revision through the repository, 500 to a transaction (see seedAnnotations). */
@@ -774,6 +776,9 @@ export function installTestHooks(deps: {
   // The IPC call counter (ipc/register.ts countCall): a test reads which channels a change called.
   (globalThis as { __learnIpcCalls?: Record<string, number> }).__learnIpcCalls = {};
   // How long each channel's calls are held back (ipc/register.ts heldBack): a test makes main slow.
+  // How many saves main committed or refused (ipc/annotations.ts countSave): annotationSaves reads it.
+  const saves = { ok: 0, failed: 0 };
+  (globalThis as { __learnAnnotationSaves?: typeof saves }).__learnAnnotationSaves = saves;
   const delays: Record<string, number> = {};
   (globalThis as { __learnIpcDelays?: Record<string, number> }).__learnIpcDelays = delays;
   let stage: ((code: StagedSqliteError | null) => void) | null = null;
@@ -833,6 +838,7 @@ export function installTestHooks(deps: {
     annotationTexts: (itemId) =>
       annotationsOf('annotationTexts').db.prepare('SELECT t.annotation_id AS annotationId, t.text FROM annotation_texts t JOIN annotations n ON n.id = t.annotation_id WHERE n.item_id = ? ORDER BY n.rowid').all(itemId) as Array<{ annotationId: string; text: string }>,
     cards: (itemId) => annotationsOf('cards').annotations.withDeleted(itemId).cards,
+    annotationSaves: () => ({ ...saves }),
     failAnnotationSaves({ n, code }) {
       if (!Number.isInteger(n) || n < 0) throw new Error('failAnnotationSaves: n is a whole number of 0 or more');
       if (code !== 'DISK_FULL' && code !== 'PERMISSION_DENIED' && code !== 'INTERNAL') throw new Error('failAnnotationSaves: code is DISK_FULL, PERMISSION_DENIED or INTERNAL');

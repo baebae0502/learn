@@ -7,7 +7,7 @@ import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { AnnotationOp } from '../../packages/domain/src/annotations';
 import type { SourceAnchor } from '../../packages/domain/src/anchors';
-import { annotationImage, annotationRows, annotationTexts, applyOps, cardRows, failAnnotationSaves, seedAnnotations } from './annotation-helpers';
+import { annotationImage, annotationSaves, annotationRows, annotationTexts, applyOps, cardRows, failAnnotationSaves, seedAnnotations, waitSaved } from './annotation-helpers';
 import { FIXTURES, importPaths, launch, saveDialogLog, stubSaveDialog } from './helpers';
 
 const dirs = (i: { outputPath(...p: string[]): string }) => [i.outputPath('library'), i.outputPath('userdata')] as const;
@@ -106,6 +106,25 @@ test('the failure hook fails the next saves with the code SQLite\'s error maps t
     expect(await annotationRows(s.app, item.id)).toEqual([]);
     expect(await applyOps(s.page, item.id, [note(item.revisionId, '이제 된다')])).toMatchObject({ ok: true });
     expect(await annotationRows(s.app, item.id)).toHaveLength(1);
+  } finally {
+    await s.app.close();
+  }
+});
+
+test('waitSaved waits for a save main committed, and fails when none came', async ({}, testInfo) => {
+  const s = await launch(...dirs(testInfo));
+  try {
+    const item = await pdfItem(s);
+    const since = (await annotationSaves(s.app)).ok;
+    await expect(waitSaved(s.page, s.app, since, 700)).rejects.toThrow(/committed no new save/);
+    // A save that fails does not count as saved.
+    await failAnnotationSaves(s.app, 1, 'DISK_FULL');
+    expect(await applyOps(s.page, item.id, [note(item.revisionId, 'x')])).toMatchObject({ ok: false });
+    expect(await annotationSaves(s.app)).toEqual({ ok: since, failed: 1 });
+    await expect(waitSaved(s.page, s.app, since, 700)).rejects.toThrow(/committed no new save/);
+    const late = applyOps(s.page, item.id, [note(item.revisionId, 'y')]);
+    await waitSaved(s.page, s.app, since);
+    expect(await late).toMatchObject({ ok: true });
   } finally {
     await s.app.close();
   }

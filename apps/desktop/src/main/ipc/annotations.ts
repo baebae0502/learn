@@ -24,6 +24,12 @@ function injectedFailure(): void {
   throw Object.assign(new Error('injected annotation save failure'), { code: SQLITE_CODE[fails.code] });
 }
 
+/** E2E only (test-hooks.ts installs the table): how many saves committed and how many failed, so a test can wait for a save main has seen. */
+function countSave(kind: 'ok' | 'failed'): void {
+  const saves = (globalThis as { __learnAnnotationSaves?: { ok: number; failed: number } }).__learnAnnotationSaves;
+  if (saves) saves[kind] += 1;
+}
+
 /** `2026-12-02 0912`: the local time in the default name of an export. */
 function stamp(d: Date): string {
   const p = (n: number) => String(n).padStart(2, '0');
@@ -56,9 +62,11 @@ export function registerAnnotationsIpc(handle: Handle, deps: IpcDeps): void {
       }
       applied = repo().apply(input.itemId, input.operationId, input.ops, nowIso(), images);
     } catch (e) {
+      countSave('failed');
       console.log(`[annotations] apply failed code=${toLearnError(e).code} ops=${count}`);
       throw e;
     }
+    countSave('ok');
     console.log(`[annotations] apply ok ops=${count} bytes=${JSON.stringify(input.ops).length} ms=${Math.round(performance.now() - started)}`);
     // After the commit: every other window reads again; the one that wrote knows (its own answer carries the versions).
     const changed = { itemId: input.itemId, reason: 'saved', ids: applied.versions.map((v) => v.id), origin: event.sender.id } as const;

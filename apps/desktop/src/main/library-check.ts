@@ -18,11 +18,11 @@ import { mainStrings } from './strings';
 /** The library setting holding the fingerprint of the list the user was shown last (spec 7.1; ADR-0007 rule (b)). */
 export const LAST_SHOWN = 'recovery.lastShown';
 /** How often the automatic sheet looks again for a clear window (no sheet on it, no job on the line). */
-/** The startup sweep of deleted annotations runs at most this many rounds (10,000 rows each) in one launch; a bigger backlog goes on at the next. */
-export const SWEEP_ROUNDS_PER_LAUNCH = 50;
 export const AUTO_POLL_MS = 500;
 /** P-26: two names, then 외 N개. */
 export const ENTRY_NAMES = 2;
+/** The startup sweep of deleted annotations runs at most this many rounds (10,000 rows each) in one launch; a bigger backlog goes on at the next. */
+export const SWEEP_ROUNDS_PER_LAUNCH = 50;
 
 export type CheckContext = Pick<LibraryContext, 'layout' | 'repo' | 'importer' | 'settings' | 'conversations' | 'subtitles' | 'annotations'> & { check: LibraryCheck | null };
 

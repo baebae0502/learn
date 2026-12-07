@@ -903,6 +903,7 @@ describe('the annotation hooks (spec 16)', () => {
     delete g.__learnIpcCalls;
     delete g.__learnIpcDelays;
     delete g.__learnAnnotationFails;
+    delete (g as { __learnAnnotationSaves?: unknown }).__learnAnnotationSaves;
   });
   const install = (annotations?: ReturnType<typeof typed>['deps']) =>
     installTestHooks({ importCommits: () => ({}) as never, repo: () => ({}) as never, organize: () => { throw new Error('not used'); }, broadcast: vi.fn(), ...(annotations ? { annotations: () => annotations } : {}) });
@@ -959,6 +960,14 @@ describe('the annotation hooks (spec 16)', () => {
       ['annotations', () => h.annotations('x')], ['annotationImage', () => h.annotationImage('x')], ['annotationTexts', () => h.annotationTexts('x')], ['cards', () => h.cards('x')],
       ['seedAnnotations', () => h.seedAnnotations({ itemId: 'x' })],
     ] as const) expect(run, name).toThrow(`${name}: no annotations (the library is not open)`);
+  });
+
+  it('annotationSaves reads the counts the apply channel keeps', () => {
+    install();
+    const h = g.__learnTest!;
+    expect(h.annotationSaves()).toEqual({ ok: 0, failed: 0 });
+    (g as { __learnAnnotationSaves?: { ok: number; failed: number } }).__learnAnnotationSaves!.ok += 2;
+    expect(h.annotationSaves()).toEqual({ ok: 2, failed: 0 });
   });
 
   it('failAnnotationSaves arms the counter the apply channel reads, and refuses a count or a code it does not know', () => {

@@ -918,6 +918,8 @@ if (!app.requestSingleInstanceLock()) {
         onChecked: () => text?.startupChecked(),
         // The startup sweep of unlinked subtitle copies: files go after its commit, behind the purges' own.
         removeFiles: (assets) => removeFilesAfter(opened, assets),
+        // The annotations and cards deleted before this run go with the start, tutor or not.
+        annotationsBefore: RUN_STARTED_AT,
         // Answers a quit cut off become interrupted; the sessions deleted before this run go, with their work folders.
         ...(service ? { tutor: { runStartedAt: RUN_STARTED_AT, purged: (ids: string[]) => void service.removeWorkFolders(ids) } } : {}),
         gate: {

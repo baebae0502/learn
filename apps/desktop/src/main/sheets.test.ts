@@ -498,7 +498,7 @@ describe('the result sheets that grow by a reveal error line', () => {
 });
 
 describe('the library check sheet: acts while open (P-17), capped at the parent − 120 and following its content (P-26)', () => {
-  const CHECK: LibraryCheckPayload = { kind: 'libraryCheck', mode: 'manual', items: 3, rows: [], homeDir: '/home/u', failed: null };
+  const CHECK: LibraryCheckPayload = { kind: 'libraryCheck', mode: 'manual', items: 3, annotations: 0, rows: [], homeDir: '/home/u', failed: null };
   const host = () => createSheetHost({ preload: '/p.cjs', url: () => 'learn://app/index.html?window=sheet', platform: 'linux' });
 
   it('is wide, measured within the parent\'s height − 120, and tells the page that cap before it is sized', async () => {

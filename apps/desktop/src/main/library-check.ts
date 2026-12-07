@@ -22,7 +22,7 @@ export const AUTO_POLL_MS = 500;
 /** P-26: two names, then 외 N개. */
 export const ENTRY_NAMES = 2;
 
-export type CheckContext = Pick<LibraryContext, 'layout' | 'repo' | 'importer' | 'settings' | 'conversations' | 'subtitles'> & { check: LibraryCheck | null };
+export type CheckContext = Pick<LibraryContext, 'layout' | 'repo' | 'importer' | 'settings' | 'conversations' | 'subtitles' | 'annotations'> & { check: LibraryCheck | null };
 
 const managedState = (repo: LibraryRepository) => new Map(repo.assetsByMode('managed').map((a) => [a.id, a.availability] as const));
 const itemsOf = (repo: LibraryRepository, assetIds: readonly string[]) => [...new Set(assetIds.flatMap((id) => repo.itemIdsForAsset(id)))];
@@ -39,7 +39,7 @@ export interface TutorStartup {
  * found missing or back are announced (libraryChanged{availability}) — the linked ones before the folder is read, so the
  * table is right as soon as it can be. The result is the context's newest check.
  */
-export async function runCheck(ctx: CheckContext, announce: (itemIds: string[]) => void, opts: { startup?: boolean; tutor?: TutorStartup; removeFiles?(assets: PurgedAsset[]): Promise<void> | void } = {}): Promise<LibraryCheck> {
+export async function runCheck(ctx: CheckContext, announce: (itemIds: string[]) => void, opts: { startup?: boolean; tutor?: TutorStartup; removeFiles?(assets: PurgedAsset[]): Promise<void> | void; annotationsBefore?: string } = {}): Promise<LibraryCheck> {
   // Before any await: the first sessions:get must see answers a quit cut off as failed, even when the disk is slow to stat.
   if (opts.startup && opts.tutor) {
     try {
@@ -57,6 +57,14 @@ export async function runCheck(ctx: CheckContext, announce: (itemIds: string[]) 
       if (orphans.length > 0) swept = opts.removeFiles?.(orphans);
     } catch (e) {
       console.warn(`[check] the unlinked subtitles were not swept: ${toLearnError(e).code}`);
+    }
+  }
+  // The annotations and cards deleted before this run go, in rounds with the loop let in between (the window is already painting).
+  if (opts.startup && opts.annotationsBefore !== undefined) {
+    try {
+      while (ctx.annotations.sweepDeleted(opts.annotationsBefore) > 0) await new Promise<void>((resolve) => setImmediate(resolve));
+    } catch (e) {
+      console.warn(`[check] the deleted annotations were not swept: ${toLearnError(e).code}`);
     }
   }
   const linked = itemsOf(ctx.repo, await refreshLinkedAvailability(ctx.layout, ctx.repo));
@@ -112,6 +120,8 @@ export interface StartCheckDeps {
   tutor?: TutorStartup;
   /** The files of the unlinked subtitle assets the startup sweep removed (after its commit); the check reads the folder once they are gone. */
   removeFiles?(assets: PurgedAsset[]): Promise<void> | void;
+  /** The annotations and cards deleted before this are swept at the start: when this run began (P-10), whether or not the tutor is there. */
+  annotationsBefore?: string;
 }
 
 /**
@@ -123,7 +133,7 @@ export async function startLibraryCheck(ctx: CheckContext, deps: StartCheckDeps)
   markPerf('checkStart');
   let check: LibraryCheck;
   try {
-    check = await runCheck(ctx, deps.announce, { startup: true, ...(deps.tutor ? { tutor: deps.tutor } : {}), ...(deps.removeFiles ? { removeFiles: deps.removeFiles } : {}) });
+    check = await runCheck(ctx, deps.announce, { startup: true, ...(deps.tutor ? { tutor: deps.tutor } : {}), ...(deps.removeFiles ? { removeFiles: deps.removeFiles } : {}), ...(deps.annotationsBefore !== undefined ? { annotationsBefore: deps.annotationsBefore } : {}) });
   } finally {
     deps.onChecked?.();
   }
@@ -215,7 +225,7 @@ export function checkPayload(check: LibraryCheck, repo: LibraryRepository, input
       rows.push({ kind, state: 'done', count: 0, bytes: 0, entries: [], fix, keys: [] });
     }
   }
-  return { kind: 'libraryCheck', mode: input.mode, items: check.items, rows, homeDir: input.homeDir, failed: input.failed };
+  return { kind: 'libraryCheck', mode: input.mode, items: check.items, annotations: check.annotations, rows, homeDir: input.homeDir, failed: input.failed };
 }
 
 /** A batch put in the queue, answered when its own files are over (not when the run it joined ends). */

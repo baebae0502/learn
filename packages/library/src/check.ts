@@ -134,6 +134,7 @@ export async function checkLibrary(layout: LibraryLayout, repo: LibraryRepositor
   return {
     checkedAt: now,
     items: repo.counts().items,
+    annotations: repo.liveAnnotations(),
     staging: { count: parts.length, bytes: partBytes },
     unreferenced: { keys: unreferenced, bytes: unreferencedBytes },
     missingManaged: { itemIds: missingManaged, copies: missingCopies },

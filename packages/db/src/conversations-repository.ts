@@ -792,12 +792,19 @@ export class ConversationsRepository {
     })();
   }
 
-  purgeCount(input: { variant: PurgeVariant; itemIds: readonly string[] }): { sessions: number; items: number } {
+  /** What a purge takes besides the items: their live sessions, their live annotations and cards (P-17), and how many of the items hold either. */
+  purgeCount(input: { variant: PurgeVariant; itemIds: readonly string[] }): { sessions: number; annotations: number; items: number } {
     const i = parse(purgeCountSchema, input);
-    if (i.variant === 'collections') return { sessions: 0, items: 0 };
-    const items = i.variant === 'empty' ? `SELECT id FROM items WHERE deleted_at IS NOT NULL` : `SELECT value FROM json_each(?)`;
-    const stmt = this.db.prepare(`SELECT COUNT(*) AS sessions, COUNT(DISTINCT item_id) AS items FROM conversations WHERE deleted_at IS NULL AND item_id IN (${items})`);
-    return (i.variant === 'empty' ? stmt.get() : stmt.get(JSON.stringify(i.itemIds))) as { sessions: number; items: number };
+    if (i.variant === 'collections') return { sessions: 0, annotations: 0, items: 0 };
+    const of = i.variant === 'empty' ? `SELECT id FROM items WHERE deleted_at IS NOT NULL` : `SELECT value FROM json_each(@ids)`;
+    const args = i.variant === 'empty' ? {} : { ids: JSON.stringify(i.itemIds) };
+    return this.db.prepare(`
+      WITH target(id) AS (${of}),
+      s AS (SELECT item_id FROM conversations WHERE deleted_at IS NULL AND item_id IN target),
+      n AS (SELECT item_id FROM annotations WHERE deleted_at IS NULL AND item_id IN target
+            UNION ALL SELECT item_id FROM cards WHERE deleted_at IS NULL AND item_id IN target)
+      SELECT (SELECT COUNT(*) FROM s) AS sessions, (SELECT COUNT(*) FROM n) AS annotations,
+             (SELECT COUNT(DISTINCT item_id) FROM (SELECT item_id FROM s UNION ALL SELECT item_id FROM n)) AS items`).get(args) as { sessions: number; annotations: number; items: number };
   }
 }
 

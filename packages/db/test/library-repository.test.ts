@@ -392,8 +392,45 @@ describe('LibraryRepository: organize fields, metadata, trash, duplicates', () =
     cols.addItems(cols.create({ name: 'c' }).id, [itemId]);
     new ReadingRepository(db).save({ itemId, revisionId, locator: { kind: 'pdf', pageIndex: 0 }, progress: null });
     expect(repo.counts()).toEqual({
-      items: 1, assets: 1, revisions: 1, collections: 1, collectionItems: 1, tags: 1, itemTags: 1, readingPositions: 1, trashedItems: 0, trashedCollections: 0, conversations: 0, messages: 0, messageSources: 0, messageImages: 0, paragraphs: 0, conversationMaterials: 0, subtitleTracks: 0,
+      items: 1, assets: 1, revisions: 1, collections: 1, collectionItems: 1, tags: 1, itemTags: 1, readingPositions: 1, trashedItems: 0, trashedCollections: 0, conversations: 0, messages: 0, messageSources: 0, messageImages: 0, paragraphs: 0, conversationMaterials: 0, subtitleTracks: 0, annotations: 0, annotationImages: 0, cards: 0, messageProposals: 0,
     });
+  });
+
+  it('counts the annotations that are not deleted (trashed items\' too), their pictures, the cards and the proposals of live sessions; liveAnnotations leaves the trash out', () => {
+    const live = seedItem(db);
+    const gone = seedItem(db);
+    const T = '2026-12-02T09:00:00.000Z';
+    const anchor = (rev: string) => {
+      const id = newId();
+      db.prepare(`INSERT INTO anchors (id, revision_id, kind, locator_json, schema_version) VALUES (?, ?, 'pdf', '{}', 1)`).run(id, rev);
+      return id;
+    };
+    const note = (it: { itemId: string; revisionId: string }, type: string, deleted: string | null = null) => {
+      const id = newId();
+      db.prepare(`INSERT INTO annotations (id, item_id, anchor_id, type, color, body_json, operation_id, created_at, updated_at, deleted_at) VALUES (?, ?, ?, ?, 1, '{}', ?, ?, ?, ?)`).run(id, it.itemId, anchor(it.revisionId), type, newId(), T, T, deleted);
+      return id;
+    };
+    const pic = (id: string) => db.prepare(`INSERT INTO annotation_images (annotation_id, mime, width, height, bytes, sha256, created_at) VALUES (?, 'image/jpeg', 2, 2, x'ff', ?, ?)`).run(id, 'a'.repeat(64), T);
+    note(live, 'note');
+    pic(note(live, 'frame'));
+    note(live, 'note', T); // deleted
+    pic(note(gone, 'frame', T)); // deleted with its picture
+    note(gone, 'note');
+    db.prepare(`INSERT INTO cards (id, item_id, anchor_id, kind, question, answer, operation_id, created_at, updated_at) VALUES (?, ?, ?, 'check', 'q', 'a', ?, ?, ?)`).run(newId(), live.itemId, anchor(live.revisionId), newId(), T, T);
+    db.prepare(`INSERT INTO cards (id, item_id, anchor_id, kind, question, answer, operation_id, created_at, updated_at, deleted_at) VALUES (?, ?, ?, 'check', 'q', 'a', ?, ?, ?, ?)`).run(newId(), live.itemId, anchor(live.revisionId), newId(), T, T, T);
+    const conv = new ConversationsRepository(db);
+    const turn = (conversationId: string | null) => conv.beginTurn({ conversationId, itemId: live.itemId, revisionId: live.revisionId, agent: 'fake', openedAt: { kind: 'page', pageIndex: 0 }, materials: [], user: { kind: 'question', text: 'q', sent: { selection: 0, replayedTurns: 0, preamble: true }, passages: [] }, now: T });
+    const kept = turn(null);
+    const dropped = turn(null);
+    for (const t of [kept, dropped]) db.prepare(`INSERT INTO message_proposals (message_id, ordinal, kind, place_json, label, body_json, created_at) VALUES (?, 0, 'note', '{}', 'x', '{}', ?)`).run(t.userMessageId, T);
+    conv.remove(dropped.conversationId, T);
+    expect(repo.counts()).toMatchObject({ annotations: 3, annotationImages: 1, cards: 1, messageProposals: 1 });
+    expect(repo.liveAnnotations()).toBe(3);
+    repo.trash([gone.itemId]);
+    expect(repo.counts().annotations).toBe(3); // a trashed item's notes come back with it
+    expect(repo.liveAnnotations()).toBe(2);
+    repo.trash([live.itemId]);
+    expect(repo.liveAnnotations()).toBe(0);
   });
 
   it('counts the conversations that are not deleted, their messages and their sources', () => {

@@ -83,9 +83,9 @@ export type SheetPayload =
   | { kind: 'shortcuts'; view?: 'library' | 'viewer' | 'video' | 'audio' }
   /**
    * `name`: the one row's title or name when exactly one is chosen; the sheet's title names it. `sessions`: the tutor sessions that go
-   * with the items, as main counted them, and `sessionItems` the items they belong to (T1a spec 6.2): the text says so when there are some.
+   * with the items, as main counted them, and `sessionItems` the items they belong to (T1a spec 6.2): the text says so when there are some. `annotations`: the live annotations and cards that go too (M9a; the sheet reads it from Task 15).
    */
-  | { kind: 'purge'; variant: PurgeVariant; items: number; collections: number; name?: string; sessions?: number; sessionItems?: number }
+  | { kind: 'purge'; variant: PurgeVariant; items: number; collections: number; name?: string; sessions?: number; sessionItems?: number; annotations?: number }
   | LibraryCheckPayload
   | BackupDoneSheet
   | RestoreDoneSheet;
@@ -140,6 +140,8 @@ export interface LibraryCheckPayload {
   mode: CheckMode;
   /** Live items (the 자료 기록 row). */
   items: number;
+  /** The annotations on them (M9a P-16). */
+  annotations: number;
   /** The rows there are or were since the sheet opened, in table order. */
   rows: CheckRow[];
   homeDir: string;

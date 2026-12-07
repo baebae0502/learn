@@ -62,6 +62,14 @@ export interface LibraryCounts {
   /** The sessions' material rows that are still in their session (not taken out), in sessions that are not deleted. */
   conversationMaterials: number;
   subtitleTracks: number;
+  /** The annotations that are not deleted — those of items in the trash too, which a restore brings back (M9a 14.4). */
+  annotations: number;
+  /** The pictures of those annotations (still frames). */
+  annotationImages: number;
+  /** The cards that are not deleted. */
+  cards: number;
+  /** The proposals of sessions that are not deleted. */
+  messageProposals: number;
 }
 
 /** An item whose original file is a given asset (a restore names the items its problems touch, spec 9.3). */
@@ -516,6 +524,16 @@ export class LibraryRepository {
       conversationMaterials: n(`SELECT COUNT(*) AS n FROM conversation_materials cm JOIN conversations c ON c.id = cm.conversation_id
                                 WHERE c.deleted_at IS NULL AND cm.removed_at IS NULL`),
       subtitleTracks: n('SELECT COUNT(*) AS n FROM subtitle_tracks'),
+      annotations: n('SELECT COUNT(*) AS n FROM annotations WHERE deleted_at IS NULL'),
+      annotationImages: n('SELECT COUNT(*) AS n FROM annotation_images ai JOIN annotations a ON a.id = ai.annotation_id WHERE a.deleted_at IS NULL'),
+      cards: n('SELECT COUNT(*) AS n FROM cards WHERE deleted_at IS NULL'),
+      messageProposals: n(`SELECT COUNT(*) AS n FROM message_proposals p JOIN messages m ON m.id = p.message_id
+                           JOIN conversations c ON c.id = m.conversation_id WHERE c.deleted_at IS NULL`),
     };
+  }
+
+  /** The annotations a reader sees: not deleted, on an item that is not in the trash (the check's number, P-16). */
+  liveAnnotations(): number {
+    return this.db.prepare('SELECT COUNT(*) FROM annotations a JOIN items i ON i.id = a.item_id WHERE a.deleted_at IS NULL AND i.deleted_at IS NULL').pluck().get() as number;
   }
 }

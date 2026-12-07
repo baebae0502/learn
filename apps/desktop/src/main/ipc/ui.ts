@@ -158,8 +158,11 @@ export function registerUiIpc(handle: Handle, deps: IpcDeps): void {
     const parent = mainWindowOf(event.sender);
     if (!parent) return false;
     const count = deps.getContext().conversations.purgeCount({ variant: input.variant, itemIds: itemIds ?? [] });
-    const sessions = count.sessions > 0 ? { sessions: count.sessions, sessionItems: count.items } : {};
-    const result = await deps.sheets.open(parent, { kind: 'purge', ...input, ...sessions });
+    // `sessionItems` counts the items with sessions or annotations (R-D4), so it is set whenever either goes.
+    const sessions = count.sessions > 0 ? { sessions: count.sessions } : {};
+    const annotations = count.annotations > 0 ? { annotations: count.annotations } : {};
+    const sessionItems = count.sessions + count.annotations > 0 ? { sessionItems: count.items } : {};
+    const result = await deps.sheets.open(parent, { kind: 'purge', ...input, ...sessions, ...annotations, ...sessionItems });
     return result?.kind === 'purge' && result.confirmed;
   });
 

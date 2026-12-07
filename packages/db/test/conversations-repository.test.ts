@@ -353,12 +353,37 @@ describe('ConversationsRepository', () => {
     begin(repo, live);
     void empty;
     for (const it of [x, y]) db.prepare('UPDATE items SET deleted_at = ? WHERE id = ?').run(NOW, it.itemId);
-    expect(repo.purgeCount({ variant: 'items', itemIds: [x.itemId, y.itemId] })).toEqual({ sessions: 5, items: 2 });
-    expect(repo.purgeCount({ variant: 'mixed', itemIds: [y.itemId] })).toEqual({ sessions: 3, items: 1 });
-    expect(repo.purgeCount({ variant: 'empty', itemIds: [] })).toEqual({ sessions: 5, items: 2 });
-    expect(repo.purgeCount({ variant: 'collections', itemIds: [x.itemId] })).toEqual({ sessions: 0, items: 0 });
-    expect(repo.purgeCount({ variant: 'items', itemIds: [live.itemId] })).toEqual({ sessions: 1, items: 1 });
-    expect(repo.purgeCount({ variant: 'items', itemIds: [empty.itemId] })).toEqual({ sessions: 0, items: 0 });
+    expect(repo.purgeCount({ variant: 'items', itemIds: [x.itemId, y.itemId] })).toEqual({ sessions: 5, annotations: 0, items: 2 });
+    expect(repo.purgeCount({ variant: 'mixed', itemIds: [y.itemId] })).toEqual({ sessions: 3, annotations: 0, items: 1 });
+    expect(repo.purgeCount({ variant: 'empty', itemIds: [] })).toEqual({ sessions: 5, annotations: 0, items: 2 });
+    expect(repo.purgeCount({ variant: 'collections', itemIds: [x.itemId] })).toEqual({ sessions: 0, annotations: 0, items: 0 });
+    expect(repo.purgeCount({ variant: 'items', itemIds: [live.itemId] })).toEqual({ sessions: 1, annotations: 0, items: 1 });
+    expect(repo.purgeCount({ variant: 'items', itemIds: [empty.itemId] })).toEqual({ sessions: 0, annotations: 0, items: 0 });
+  });
+
+  it('counts the live annotations and cards of the target items, and an item with only notes still counts as an item (P-17)', () => {
+    const db = freshDb(); const repo = new ConversationsRepository(db);
+    const x = seedItem(db); const y = seedItem(db); const z = seedItem(db); const live = seedItem(db);
+    const T = '2026-12-02T09:00:00.000Z';
+    const note = (it: { itemId: string; revisionId: string }, deleted: string | null) => {
+      const anchor = newId();
+      db.prepare(`INSERT INTO anchors (id, revision_id, kind, locator_json, schema_version) VALUES (?, ?, 'pdf', '{}', 1)`).run(anchor, it.revisionId);
+      db.prepare(`INSERT INTO annotations (id, item_id, anchor_id, type, color, body_json, operation_id, created_at, updated_at, deleted_at) VALUES (?, ?, ?, 'note', 1, '{}', ?, ?, ?, ?)`).run(newId(), it.itemId, anchor, newId(), T, T, deleted);
+    };
+    const card = (it: { itemId: string; revisionId: string }) => {
+      const anchor = newId();
+      db.prepare(`INSERT INTO anchors (id, revision_id, kind, locator_json, schema_version) VALUES (?, ?, 'pdf', '{}', 1)`).run(anchor, it.revisionId);
+      db.prepare(`INSERT INTO cards (id, item_id, anchor_id, kind, question, answer, operation_id, created_at, updated_at) VALUES (?, ?, ?, 'check', 'q', 'a', ?, ?, ?)`).run(newId(), it.itemId, anchor, newId(), T, T);
+    };
+    note(x, null); note(x, null); note(x, T); card(x); // 3 live: 2 notes + 1 card (the deleted note is left out)
+    begin(repo, y); note(y, null); // a session and a note: one item
+    card(z);
+    note(live, null);
+    for (const it of [x, y, z]) db.prepare('UPDATE items SET deleted_at = ? WHERE id = ?').run(NOW, it.itemId);
+    expect(repo.purgeCount({ variant: 'items', itemIds: [x.itemId] })).toEqual({ sessions: 0, annotations: 3, items: 1 });
+    expect(repo.purgeCount({ variant: 'items', itemIds: [x.itemId, y.itemId, z.itemId] })).toEqual({ sessions: 1, annotations: 5, items: 3 });
+    expect(repo.purgeCount({ variant: 'empty', itemIds: [] })).toEqual({ sessions: 1, annotations: 5, items: 3 }); // the live item's note stays out
+    expect(repo.purgeCount({ variant: 'collections', itemIds: [x.itemId] })).toEqual({ sessions: 0, annotations: 0, items: 0 });
   });
 
   it('lists the newest first and groups the recent ones: five items of three sessions', () => {

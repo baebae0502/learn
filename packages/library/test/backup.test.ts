@@ -96,6 +96,42 @@ describe('backup and restore (AC15 — files part)', () => {
     expect((await restoreBackup({ backupDir: dest, targetRoot: path.join(tempDir('restore'), 'Library') })).countsMatch).toBe(true);
   });
 
+  it('counts the annotations, their pictures, the cards and the proposals in the manifest and the restored database; a manifest without them still matches', async () => {
+    const { layout, db, repo } = await populated();
+    const video = db.prepare(`SELECT i.id AS itemId, r.id AS revisionId FROM items i JOIN item_assets ia ON ia.item_id = i.id AND ia.role = 'original' JOIN source_revisions r ON r.asset_id = ia.asset_id WHERE i.type = 'video'`).get() as { itemId: string; revisionId: string };
+    const T = nowIso();
+    const anchor = () => {
+      const id = newId();
+      db.prepare(`INSERT INTO anchors (id, revision_id, kind, locator_json, schema_version) VALUES (?, ?, 'video', '{}', 1)`).run(id, video.revisionId);
+      return id;
+    };
+    const frame = newId();
+    db.prepare(`INSERT INTO annotations (id, item_id, anchor_id, type, color, body_json, operation_id, created_at, updated_at) VALUES (?, ?, ?, 'frame', 1, '{}', ?, ?, ?)`).run(frame, video.itemId, anchor(), newId(), T, T);
+    db.prepare(`INSERT INTO annotation_images (annotation_id, mime, width, height, bytes, sha256, created_at) VALUES (?, 'image/jpeg', 2, 2, x'ffd8ffd9', ?, ?)`).run(frame, 'a'.repeat(64), T);
+    db.prepare(`INSERT INTO annotations (id, item_id, anchor_id, type, color, body_json, operation_id, created_at, updated_at, deleted_at) VALUES (?, ?, ?, 'memo', 1, '{}', ?, ?, ?, ?)`).run(newId(), video.itemId, anchor(), newId(), T, T, T); // deleted: not counted
+    db.prepare(`INSERT INTO cards (id, item_id, anchor_id, kind, question, answer, operation_id, created_at, updated_at) VALUES (?, ?, ?, 'check', 'q', 'a', ?, ?, ?)`).run(newId(), video.itemId, anchor(), newId(), T, T);
+    const turn = new ConversationsRepository(db).beginTurn({
+      conversationId: null, itemId: video.itemId, revisionId: video.revisionId, agent: 'fake', openedAt: { kind: 'time', ms: 1000 },
+      user: { kind: 'question', text: 'q', sent: { selection: 0, replayedTurns: 0, preamble: true }, passages: [] }, now: T,
+    });
+    db.prepare(`INSERT INTO message_proposals (message_id, ordinal, kind, place_json, label, body_json, created_at) VALUES (?, 0, 'note', '{}', 'x', '{}', ?)`).run(turn.userMessageId, T);
+    const dest = path.join(tempDir('bk'), 'backup-notes');
+    const { manifest } = await createBackup({ layout, db, repo, destDir: dest, includeAssets: false });
+    expect(manifest.counts).toMatchObject({ annotations: 1, annotationImages: 1, cards: 1, messageProposals: 1 });
+    const result = await restoreBackup({ backupDir: dest, targetRoot: path.join(tempDir('restore'), 'Library') });
+    expect(result.counts).toMatchObject({ annotations: 1, annotationImages: 1, cards: 1, messageProposals: 1 });
+    expect(result.countsMatch).toBe(true);
+    // A wrong count is seen, and an old manifest without the fields is not compared.
+    const file = path.join(dest, 'manifest.json');
+    const edited = JSON.parse(fs.readFileSync(file, 'utf8')) as { counts: Record<string, number> };
+    edited.counts.annotations = 2;
+    fs.writeFileSync(file, JSON.stringify(edited, null, 2));
+    expect((await restoreBackup({ backupDir: dest, targetRoot: path.join(tempDir('restore'), 'Library') })).countsMatch).toBe(false);
+    for (const k of ['annotations', 'annotationImages', 'cards', 'messageProposals']) delete edited.counts[k];
+    fs.writeFileSync(file, JSON.stringify(edited, null, 2));
+    expect((await restoreBackup({ backupDir: dest, targetRoot: path.join(tempDir('restore'), 'Library') })).countsMatch).toBe(true);
+  });
+
   it('counts the material rows of the sessions in the manifest and the restored database; a manifest without the field still matches', async () => {
     const { layout, db, repo } = await populated();
     const pdfs = db.prepare(`SELECT i.id AS itemId, r.id AS revisionId FROM items i JOIN item_assets ia ON ia.item_id = i.id AND ia.role = 'original' JOIN source_revisions r ON r.asset_id = ia.asset_id WHERE i.type = 'pdf' ORDER BY i.rowid`).all() as Array<{ itemId: string; revisionId: string }>;
@@ -144,7 +180,7 @@ describe('backup and restore (AC15 — files part)', () => {
 
     const target = path.join(tempDir('restore'), 'Library');
     const result = await restoreBackup({ backupDir: dest, targetRoot: target });
-    expect(result).toEqual({ verifiedAssets: 2, missingAssets: [], hashMismatches: [], recordMismatches: [], counts: { items: 3, assets: 3, revisions: 3, collections: 0, collectionItems: 0, tags: 0, itemTags: 0, readingPositions: 0, trashedItems: 0, trashedCollections: 0, conversations: 0, messages: 0, messageSources: 0, messageImages: 0, paragraphs: 0, conversationMaterials: 0, subtitleTracks: 0 }, countsMatch: true, backupCreatedAt: manifest.createdAt, managedFiles: 2, problemItems: [] });
+    expect(result).toEqual({ verifiedAssets: 2, missingAssets: [], hashMismatches: [], recordMismatches: [], counts: { items: 3, assets: 3, revisions: 3, collections: 0, collectionItems: 0, tags: 0, itemTags: 0, readingPositions: 0, trashedItems: 0, trashedCollections: 0, conversations: 0, messages: 0, messageSources: 0, messageImages: 0, paragraphs: 0, conversationMaterials: 0, subtitleTracks: 0, annotations: 0, annotationImages: 0, cards: 0, messageProposals: 0 }, countsMatch: true, backupCreatedAt: manifest.createdAt, managedFiles: 2, problemItems: [] });
 
     const rdb = openDatabase(libraryLayout(target).dbFile);
     dbs.push(rdb);

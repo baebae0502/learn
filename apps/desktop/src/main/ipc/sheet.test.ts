@@ -12,7 +12,7 @@ vi.mock('electron', () => ({
 const { createHandle } = await import('./register');
 const { registerSheetIpc } = await import('./sheet');
 
-const NEXT: LibraryCheckPayload = { kind: 'libraryCheck', mode: 'auto', items: 1, rows: [], homeDir: '/home/u', failed: null };
+const NEXT: LibraryCheckPayload = { kind: 'libraryCheck', mode: 'auto', items: 1, annotations: 0, rows: [], homeDir: '/home/u', failed: null };
 const acted: Array<[unknown, SheetAction]> = [];
 registerSheetIpc(
   createHandle(null),

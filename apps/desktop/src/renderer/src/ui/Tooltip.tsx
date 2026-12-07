@@ -7,9 +7,9 @@ import { tooltipsBlocked, useTooltipsBlocked } from './tooltipGate';
 /**
  * Tooltip content (design-spec 6 툴팁): the name, then one secondary slot — the shortcut in tertiary colour, or, for an
  * icon button disabled with a reason, the reason in secondary colour (the shortcut cannot run then). Also drawn by the
- * state board. `note`: a second line under the name, in secondary colour (the attached passage cut to its first page).
+ * state board. `hint`: a line of words after the shortcut in secondary colour ("— 다시 누르면 선택 도구로"). `note`: a second line under the name, in secondary colour (the attached passage cut to its first page).
  */
-export function TooltipText({ label, accelerator, keys, reason, note }: { label: string; accelerator?: string | undefined; keys?: string | undefined; reason?: string | undefined; note?: string | undefined }) {
+export function TooltipText({ label, accelerator, keys, reason, note, hint }: { label: string; accelerator?: string | undefined; keys?: string | undefined; reason?: string | undefined; note?: string | undefined; hint?: string | undefined }) {
   return (
     <>
       <span className="tooltip-label">{label}</span>
@@ -18,7 +18,10 @@ export function TooltipText({ label, accelerator, keys, reason, note }: { label:
       ) : reason !== undefined ? (
         <span className="tooltip-reason">{reason}</span>
       ) : (
-        (keys ?? accelerator) && <span className="tooltip-shortcut">{keys ?? acceleratorLabel(accelerator!, currentPlatform())}</span>
+        <>
+          {(keys ?? accelerator) && <span className="tooltip-shortcut">{keys ?? acceleratorLabel(accelerator!, currentPlatform())}</span>}
+          {hint !== undefined && <span className="tooltip-hint">{hint}</span>}
+        </>
       )}
     </>
   );
@@ -63,6 +66,7 @@ export function Tooltip({
   keys,
   reason,
   note,
+  hint,
   placement = 'bottom',
   anchorRef,
   isDisabled,
@@ -78,6 +82,8 @@ export function Tooltip({
   reason?: string | undefined;
   /** A second line under the name (the tooltip then stacks). */
   note?: string | undefined;
+  /** Words after the shortcut ("— 다시 누르면 선택 도구로"), in secondary colour. */
+  hint?: string | undefined;
   /**
    * Above the target, for one at the window's bottom whose tooltip would cover what follows it (the composer's chip); `top end` ends it
    * at the anchor's right edge (a control at the end of a chip anchored on the chip).
@@ -178,7 +184,7 @@ export function Tooltip({
           {...(geometry ? { crossOffset: geometry.crossOffset, containerPadding: 0, style: { '--tip-max': `${geometry.width}px` } as CSSProperties } : { ...(shift !== 0 ? { crossOffset: shift } : {}), ...(hug !== null ? { style: { width: hug } } : {}) })}
           {...(anchorRef ? { triggerRef: anchorRef } : {})}
         >
-          <TooltipText label={label} accelerator={accelerator} keys={keys} reason={reason} note={note} />
+          <TooltipText label={label} accelerator={accelerator} keys={keys} reason={reason} note={note} hint={hint} />
         </AriaTooltip>
       )}
     </TooltipTrigger>

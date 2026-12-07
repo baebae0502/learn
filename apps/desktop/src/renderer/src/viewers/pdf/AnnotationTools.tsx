@@ -48,6 +48,7 @@ export function AnnotationTools({ itemId, usable, reason, folded }: { itemId: st
             icon={b.icon}
             label={tip.label}
             keys={tip.keys}
+            hint={tip.hint}
             isOn={tool === b.tool}
             aria-pressed={tool === b.tool}
             testId={`annot-tool-${b.tool}`}

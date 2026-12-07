@@ -23,10 +23,11 @@ const keyOf = (command: CommandId, platform: string): string => {
 };
 
 /** A tool button's tooltip (spec 17): its name and key; the one in force adds the way back to the select tool. */
-export function toolTip(tool: DrawTool, now: AnnotationTool, platform: string): { label: string; keys: string } {
+export function toolTip(tool: DrawTool, now: AnnotationTool, platform: string): { label: string; keys: string; hint?: string } {
   const button = TOOL_BUTTONS.find((b) => b.tool === tool)!;
   const keys = keyOf(button.command, platform);
-  return { label: commandById(button.command).label, keys: now === tool ? `${keys} — ${t.annotations.pressAgain}` : keys };
+  const label = commandById(button.command).label;
+  return now === tool ? { label, keys, hint: `— ${t.annotations.pressAgain}` } : { label, keys };
 }
 
 export interface SwatchItem extends MenuButtonItem<string> {
@@ -64,4 +65,4 @@ export function foldedEntries(now: { tool: AnnotationTool; color: AnnotationColo
 }
 
 /** The folded button's tooltip line (spec 17): the five tools with their keys. */
-export const foldedKeys = (platform: string): string => TOOL_BUTTONS.map((b) => `${commandById(b.command).label} ${keyOf(b.command, platform)}`).join(' · ');
+export const foldedHint = (platform: string): string => '— ' + TOOL_BUTTONS.map((b) => `${commandById(b.command).label} ${keyOf(b.command, platform)}`).join(' · ');

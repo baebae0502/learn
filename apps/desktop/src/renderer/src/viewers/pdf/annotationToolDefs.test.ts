@@ -14,7 +14,7 @@ describe('the annotation tools as data', () => {
 
   it('a tool tooltip is its name and key; a pressed one adds the way back', () => {
     expect(toolTip('pen', 'select', 'linux')).toEqual({ label: '펜', keys: 'P' });
-    expect(toolTip('pen', 'pen', 'linux')).toEqual({ label: '펜', keys: 'P — 다시 누르면 선택 도구로' });
+    expect(toolTip('pen', 'pen', 'linux')).toEqual({ label: '펜', keys: 'P', hint: '— 다시 누르면 선택 도구로' });
   });
 
   it('the colour rows are the eight tag colours with the one in force checked', () => {

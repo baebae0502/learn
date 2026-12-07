@@ -737,7 +737,12 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
 
   return (
     <>
-      <div ref={setScroller} className="pdf-scroll" data-testid="pdf-scroll" data-restored={restored ? '' : undefined}>
+      {/* lang="": the document's text is in its own language, not the window's (Mac critique M1). pdf.js stretches each text-layer span to
+          the width a canvas measures for it in the PDF's language — "" unless the PDF names one, which pdf.js then sets on the viewer — and
+          the generic family it gives the span (sans-serif, serif) is resolved by the span's language. Under the window's lang="ko", macOS
+          resolves it to its Korean font (Apple SD Gothic Neo, AppleMyungjo) while the canvas measured Helvetica or Times: every Latin line
+          of the layer came out 4–5 % short of the text the canvas draws, and so did the marks and the selection drawn from it. */}
+      <div ref={setScroller} className="pdf-scroll" data-testid="pdf-scroll" lang="" data-restored={restored ? '' : undefined}>
         <div
           ref={viewerRef}
           className="pdfViewer"
@@ -755,7 +760,8 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
       </div>
       {[...pageDivs].map(([n, host]) =>
         createPortal(
-          <div className="pdf-page-error" role="status" data-testid="pdf-page-error">
+          // The notice is the app's words on the page: in the window's language, not the document's (the stage's lang="").
+          <div className="pdf-page-error" role="status" data-testid="pdf-page-error" lang={document.documentElement.lang}>
             <Icon icon={FileX} size="lg" />
             <strong>{t.reader.pageErrorTitle}</strong>
             <span>{t.reader.pageErrorBody}</span>

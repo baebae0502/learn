@@ -6,6 +6,7 @@ import { expectNoSeriousA11y } from './a11y';
 import { FIXTURES, backFromReader, closeReaderTab, dragAlong, darkestPixel, importPaths, isCloseNoise, launch, libraryTab, menuItemEnabled, menuSnapshot, openExternalCalls, openItem, pdfCanvas, pixelAt, readerTab, shotPixels, readClipboard, resolveColor, runMenuCommand, setPdfZoom, settled, showItemPanel, stubOpenExternal, trashItems, type MenuNode } from './helpers';
 
 const PAPER = path.join(FIXTURES, 'paper-100.pdf');
+const PARAGRAPHS = path.join(FIXTURES, 'paragraphs.pdf');
 const SAMPLE = path.join(FIXTURES, 'sample.pdf');
 const KOREAN = path.join(FIXTURES, 'korean.pdf');
 const LOCKED = path.join(FIXTURES, 'locked.pdf');
@@ -13,7 +14,7 @@ const LONG_OUTLINE = path.join(FIXTURES, 'long-outline.pdf');
 const VIDEO = path.join(FIXTURES, 'sample-h264-aac.mp4');
 
 test.beforeAll(() => {
-  for (const f of [PAPER, KOREAN, LOCKED, LONG_OUTLINE]) if (!fs.existsSync(f)) throw new Error(`fixture missing: ${f} — run \`pnpm fixtures\``);
+  for (const f of [PAPER, PARAGRAPHS, KOREAN, LOCKED, LONG_OUTLINE]) if (!fs.existsSync(f)) throw new Error(`fixture missing: ${f} — run \`pnpm fixtures\``);
 });
 
 const viewer = (page: Page) => page.getByTestId('pdf-viewer');
@@ -158,6 +159,78 @@ test('the text layer of a Korean PDF holds its text', async ({}, testInfo) => {
     await openItem(page, 'korean');
     await expect(viewer(page)).toHaveAttribute('data-pages', '3');
     await expect.poll(() => page.locator('.textLayer').first().innerText()).toContain('주의 메커니즘');
+  } finally {
+    await app.close();
+  }
+});
+
+// Mac critique M1. pdf.js sets each span of the text layer in its PDF font's generic family (sans-serif, serif) and stretches it to the width
+// a canvas measures for it, and that canvas is in the PDF's language: "" when the PDF names none. The span is in the language of where it
+// sits, and Chromium picks a generic family's font by that language's script. macOS has Korean ones (Apple SD Gothic Neo, AppleMyungjo), so
+// under <html lang="ko"> each Latin line was set in a narrower font than it was measured in and ended 4–5 % short. Linux has no per-script
+// fonts: the test gives the Hangul script one whose Latin is at least 3 % off the default's (DevTools' Page.setFontFamilies), as macOS's is.
+// macOS and Windows keep their own.
+const LINE_SAMPLE = 'Cells sense their surroundings through receptors on the membrane.';
+/** How wide a line in the UI's language (the window's lang="ko") is set in sans-serif, against the width a canvas measures for it. */
+const uiLanguageWidthRatio = (page: Page) =>
+  page.evaluate((text) => {
+    const span = document.createElement('span');
+    span.style.cssText = 'position: absolute; visibility: hidden; white-space: pre; font: 40px sans-serif';
+    span.textContent = text;
+    document.body.append(span);
+    const set = span.getBoundingClientRect().width;
+    span.remove();
+    const ctx = document.createElement('canvas').getContext('2d')!;
+    ctx.font = '40px sans-serif';
+    return set / ctx.measureText(text).width;
+  }, LINE_SAMPLE);
+/** An installed font that sets the sample line at least 3 % wider or narrower than the default sans-serif; null when none is. */
+const offWidthFont = (page: Page) =>
+  page.evaluate((text) => {
+    const ctx = document.createElement('canvas').getContext('2d')!;
+    const width = (font: string) => {
+      ctx.font = `40px ${font}`;
+      return ctx.measureText(text).width;
+    };
+    const base = width('sans-serif');
+    for (const face of ['FreeSans', 'Liberation Sans Narrow', 'Liberation Serif', 'DejaVu Serif', 'DejaVu Sans', 'Noto Serif', 'Noto Sans']) {
+      const w = width(`"${face}", monospace`);
+      if (Math.abs(w - width(`"${face}", serif`)) > 1e-3 * w) continue; // not installed: its fallback set the line
+      if (Math.abs(w / base - 1) >= 0.03) return face;
+    }
+    return null;
+  }, LINE_SAMPLE);
+
+test('each span of the text layer ends where the page draws its text, with the UI language\'s own fonts in force (Mac critique M1)', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+  try {
+    // In force before the page is drawn, as a platform's own fonts are.
+    if (process.platform === 'linux') {
+      const face = await offWidthFont(page);
+      if (face === null) throw new Error('no installed font sets a Latin line 3 % off the default sans-serif');
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('Page.setFontFamilies', { fontFamilies: {}, forScripts: [{ script: 'Hang', fontFamilies: { standard: face, sansSerif: face, serif: face } }] });
+    }
+    // The condition the test guards: text in the UI's language is set in another font than the canvas measures in.
+    const ratio = await uiLanguageWidthRatio(page);
+    testInfo.annotations.push({ type: 'UI-language sans-serif width / canvas sans-serif width', description: ratio.toFixed(4) });
+    if (process.platform === 'linux') expect(Math.abs(ratio - 1)).toBeGreaterThanOrEqual(0.03);
+
+    await importPaths(page, [PARAGRAPHS]);
+    await openItem(page, 'paragraphs');
+    await expect(viewer(page)).toHaveAttribute('data-rendered', /^[1-9]\d*$/);
+    await page.waitForFunction(() => window.__learnPdf !== undefined);
+    for (const zoom of [1, 0.48]) {
+      await setPdfZoom(page, zoom);
+      const runs = await page.evaluate(() => window.__learnPdf!.textRuns(0));
+      // The page's lines (a run of 50 px or more): 1 % of one is half a pixel and more.
+      const lines = runs.filter((r) => r.run.right - r.run.left >= 50);
+      expect(lines.length, `the lines of page 1 at ${zoom * 100} %`).toBeGreaterThanOrEqual(10);
+      const off = lines
+        .map((r) => ({ line: r.str.slice(0, 32), off: Number(((r.span.right - r.run.right) / (r.run.right - r.run.left)).toFixed(4)) }))
+        .filter((r) => Math.abs(r.off) > 0.01);
+      expect(off, `spans whose right edge is more than 1 % of their run from the drawn text's, at ${zoom * 100} %`).toEqual([]);
+    }
   } finally {
     await app.close();
   }

@@ -8,7 +8,7 @@ export interface AnchorRecord {
   schemaVersion: number;
 }
 
-interface AnchorDbRow { id: string; locator_json: string; text_json: string | null; status: AnchorRecord['status']; schema_version: number }
+export interface AnchorDbRow { id: string; locator_json: string; text_json: string | null; status: AnchorRecord['status']; schema_version: number }
 
 const SELECT = 'SELECT id, locator_json, text_json, status, schema_version FROM anchors';
 
@@ -18,7 +18,7 @@ function precisionOf(anchor: SourceAnchor): 'span' | 'region' | 'page' {
 }
 
 /** The row, or undefined (with a warning) when it no longer parses, so one bad row never hides the others. */
-function toRecord(r: AnchorDbRow): AnchorRecord | undefined {
+export function anchorOfRow(r: AnchorDbRow): AnchorRecord | undefined {
   try {
     const parsed = sourceAnchor.safeParse({ ...JSON.parse(r.locator_json), ...(r.text_json === null ? {} : { text: JSON.parse(r.text_json) }) });
     if (parsed.success) return { id: r.id, anchor: parsed.data, status: r.status, schemaVersion: r.schema_version };
@@ -29,7 +29,7 @@ function toRecord(r: AnchorDbRow): AnchorRecord | undefined {
   return undefined;
 }
 
-function insertAnchor(db: Db, anchor: SourceAnchor): AnchorRecord {
+export function insertAnchor(db: Db, anchor: SourceAnchor): AnchorRecord {
   const revision = db.prepare('SELECT 1 FROM source_revisions WHERE id = ?').get(anchor.revisionId);
   if (!revision) throw new LearnError('NOT_FOUND', '원본 판본을 찾을 수 없습니다.');
   const { text, ...locator } = anchor as SourceAnchor & { text?: unknown };
@@ -50,7 +50,7 @@ export function pageAnchorIn(db: Db, revisionId: string, pageIndex: number): Anc
   const found = db
     .prepare(`${SELECT} WHERE revision_id = ? AND kind = 'pdf' AND precision = 'page' AND json_extract(locator_json, '$.pageIndex') = ? ORDER BY rowid LIMIT 1`)
     .get(revisionId, pageIndex) as AnchorDbRow | undefined;
-  const record = found && toRecord(found);
+  const record = found && anchorOfRow(found);
   if (record) return record;
   return insertAnchor(db, { kind: 'pdf', revisionId, precision: 'page', pageIndex });
 }
@@ -61,7 +61,7 @@ export function timeAnchorIn(db: Db, kind: TimeMedia, revisionId: string, startM
     .prepare(`${SELECT} WHERE revision_id = ? AND kind = ? AND precision = 'span' AND json_extract(locator_json, '$.startMs') = ? AND json_extract(locator_json, '$.endMs') = ?
               AND json_extract(locator_json, '$.frame') IS NULL AND json_extract(locator_json, '$.rect') IS NULL ORDER BY rowid LIMIT 1`)
     .get(revisionId, kind, startMs, endMs) as AnchorDbRow | undefined;
-  const record = found && toRecord(found);
+  const record = found && anchorOfRow(found);
   if (record) return record;
   return insertAnchor(db, { kind, revisionId, startMs, endMs });
 }
@@ -87,11 +87,11 @@ export class AnchorsRepository {
 
   get(id: string): AnchorRecord | undefined {
     const row = this.db.prepare(`${SELECT} WHERE id = ?`).get(id) as AnchorDbRow | undefined;
-    return row && toRecord(row);
+    return row && anchorOfRow(row);
   }
 
   listByRevision(revisionId: string): AnchorRecord[] {
     return (this.db.prepare(`${SELECT} WHERE revision_id = ? ORDER BY rowid`).all(revisionId) as AnchorDbRow[])
-      .flatMap((r) => toRecord(r) ?? []);
+      .flatMap((r) => anchorOfRow(r) ?? []);
   }
 }

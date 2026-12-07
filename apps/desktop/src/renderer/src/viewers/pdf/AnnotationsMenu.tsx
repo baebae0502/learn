@@ -11,7 +11,7 @@ import { MenuList } from '../../ui/MenuButton';
 import { currentPlatform } from '../../ui/platform';
 import { Tooltip } from '../../ui/Tooltip';
 import { useReaderScope } from '../readerScope';
-import { foldedEntries, foldedIcon, foldedKeys } from './annotationToolDefs';
+import { foldedEntries, foldedIcon, foldedHint } from './annotationToolDefs';
 
 /**
  * 필기 ▾ (spec 5.3, step 1 of the fold): the group's five tools in one 44 px button of the tool in force and a caret. "필기" is its name and
@@ -33,8 +33,8 @@ export function AnnotationsMenu({ itemId, isDisabled, disabledReason, tool }: { 
   return (
     <>
       <MenuTrigger isOpen={isOpen && !isDisabled} onOpenChange={(open) => setOpen(open && !isDisabled)}>
-        <Tooltip label={t.annotations.folded} keys={foldedKeys(currentPlatform())} reason={reason.soft ? disabledReason : undefined}>
-          <AriaButton {...reason.controlProps} className="icon-btn with-caret" aria-label={t.annotations.folded} data-on={tool !== 'select' ? '' : undefined} data-testid="annot-folded">
+        <Tooltip label={t.annotations.folded} hint={foldedHint(currentPlatform())} reason={reason.soft ? disabledReason : undefined}>
+          <AriaButton {...reason.controlProps} className="icon-btn with-caret annot-folded" aria-label={t.annotations.folded} data-on={tool !== 'select' ? '' : undefined} data-testid="annot-folded">
             <Icon icon={foldedIcon(tool)} size="md" />
             <Icon icon={ChevronDown} size="xs" />
           </AriaButton>

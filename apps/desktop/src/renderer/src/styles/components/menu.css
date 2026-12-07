@@ -112,9 +112,13 @@
     background: var(--swatch);
     box-shadow: inset 0 0 0 0.5px oklch(0% 0 0 / 0.25); /* local: spec 3.2 — the dot's hairline */
   }
+  /* A size row has the colour rows' empty dot slot, so its label stands on the colour-name column (12 dot + the row's gap). */
+  .menu .mi:has(.stroke-preview) .mi-label {
+    margin-left: calc(12px + var(--space-8)); /* local: the swatch's width and the row's gap */
+  }
   /* A pen size's line preview, at the row's end: its px thickness is the pen's. */
   .menu .mi .stroke-preview {
-    width: 48px; /* local: the mockup's preview line */
+    width: 32px; /* local: the mockup's preview line */
     height: var(--stroke);
     margin-left: auto;
     flex: none;

@@ -160,12 +160,24 @@
     width: 44px; /* local: spec 5.3 — the folded button is 44, and the colour button is the same box */
   }
   .icon-btn.with-caret > .swatch-dot {
-    width: 14px; /* local: the colour dot of the mockup's colour button */
-    height: 14px; /* local: the colour dot */
+    width: 12px; /* local: the colour dot of the mockup's colour button (and of the menus) */
+    height: 12px; /* local: the colour dot */
     flex: none;
     border-radius: 50%;
     background: var(--swatch);
     box-shadow: inset 0 0 0 0.5px oklch(0% 0 0 / 0.25); /* local: spec 3.2 — the dot's hairline */
+  }
+  /* 필기 ▾ with a tool on (mockup pressed-pen-w1024, board 9): the glyph in the accent colour and no fill, so "a click on the page draws" does not look like
+     "the menu is open"; the open menu alone takes the pressed fill. */
+  .icon-btn.annot-folded[data-on] {
+    background: transparent;
+    color: var(--accent-text);
+  }
+  .icon-btn.annot-folded[data-on]:is([data-hovered], [data-force~='hover']):not([aria-disabled='true']) {
+    background: var(--fill-hover);
+  }
+  .icon-btn.annot-folded[aria-expanded='true']:not([aria-disabled='true']) {
+    background: var(--fill-pressed);
   }
   .icon-btn.sm {
     width: 22px; /* local: inline buttons inside fields and rows */

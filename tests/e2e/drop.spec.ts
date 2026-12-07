@@ -2,7 +2,7 @@
 // A real Finder drag (⌥ while dragging, the cursor badge) is a manual check on real hardware; these are synthetic drags.
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { FIXTURES, closeSheet, drag, dropSource, expectWindow, importPaths, launch, mainWindow, openItem, runMenuCommand } from './helpers';
+import { FIXTURES, closeProbeWindow, closeSheet, drag, dropSource, expectWindow, importPaths, launch, mainWindow, openItem, runMenuCommand } from './helpers';
 
 const PDF = path.join(FIXTURES, 'sample.pdf');
 const IS_MAC = process.platform === 'darwin';
@@ -387,7 +387,7 @@ test('a duplicate dropped on a background window: main brings the window forward
     const sheet = await expectWindow(app, 'sheet', () => dropReal(page));
     expect((await app.evaluate(() => (globalThis as { __focusLog?: number[] }).__focusLog))?.[0]).toBe(0);
     await closeSheet(sheet, 'Escape');
-    await app.evaluate(() => (globalThis as { __probeWindow?: { close(): void } }).__probeWindow?.close());
+    await closeProbeWindow(app);
   } finally {
     await app.close();
   }

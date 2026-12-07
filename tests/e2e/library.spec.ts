@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type ElectronApplication } from '@playwright/test';
 import { Channels } from '../../packages/domain/src/ipc-channels';
-import { FIXTURES, backFromReader, clickToCloseSheet, drag, dropSource, expectDisabledReason, expectTooltipText, expectWindow, hoverLikeUser, holdOpenDialog, importFiles, importPause, importPaths, importResume, importWaiting, launch, mainWindow, menuItemEnabled, openDialogCalls, openItem, releaseOpenDialog, rowAt, rowByTitle, runMenuCommand, stubOpenDialog, waitImportIdle, type Session } from './helpers';
+import { FIXTURES, closeProbeWindow, backFromReader, clickToCloseSheet, drag, dropSource, expectDisabledReason, expectTooltipText, expectWindow, hoverLikeUser, holdOpenDialog, importFiles, importPause, importPaths, importResume, importWaiting, launch, mainWindow, menuItemEnabled, openDialogCalls, openItem, releaseOpenDialog, rowAt, rowByTitle, runMenuCommand, stubOpenDialog, waitImportIdle, type Session } from './helpers';
 
 const BUSY = '진행 중인 작업이 끝나면 쓸 수 있습니다';
 
@@ -362,7 +362,7 @@ test('only the pointer on the toasts or the focus in them holds a toast: not a p
     });
     await expect(html).toHaveAttribute('data-window-inactive', '');
     await s.page.clock.runFor(2000);
-    await s.app.evaluate(() => (globalThis as { __probeWindow?: { close(): void } }).__probeWindow?.close());
+    await closeProbeWindow(s.app);
     await (await mainWindow(s.app)).evaluate((w) => w.focus());
     await expect(html).not.toHaveAttribute('data-window-inactive', '');
     await expect(toast).toHaveCount(1);

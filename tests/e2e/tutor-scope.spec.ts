@@ -437,10 +437,19 @@ test('quitting with an agent running stops it, then quits: the app exits on its 
     await expect.poll(async () => pick(await tutorFakeLog(app), 'env').length, { message: 'the agent started' }).toBe(1);
     const pid = pick(await tutorFakeLog(app), 'env')[0]!.pid;
     expect(alive(pid)).toBe(true);
+    // The quit as ⌘Q sends it, and the exit waited for 30 s — not launch()'s close, whose 10 s grace ends in a SIGKILL: on the macOS
+    // runner a phase came in which every app lived until about 15 s after its start, whatever its test did (Mac run 47799817672, from
+    // 12:28:58; launch() now leaves a sample of such a close beside main.log). The claim here is the clean exit, so its time is recorded.
     const proc = app.process();
-    await app.close();
-    closed = true;
-    // A clean exit, not the SIGKILL launch() sends a close that hangs; the quit waited for the agent's group to exit.
+    const exited = new Promise<true>((resolve) => proc.once('exit', () => resolve(true)));
+    const asked = Date.now();
+    void app.evaluate(({ app: electronApp }) => electronApp.quit()).catch(() => {});
+    let wait: ReturnType<typeof setTimeout> | undefined;
+    closed = await Promise.race([exited, new Promise<false>((resolve) => void (wait = setTimeout(() => resolve(false), 30_000)))]);
+    clearTimeout(wait);
+    testInfo.annotations.push({ type: 'quit', description: `exited ${Date.now() - asked} ms after the quit` });
+    expect(closed, 'the app exits within 30 s of the quit').toBe(true);
+    // A clean exit, not a SIGKILL; the quit waited for the agent's group to exit.
     expect([proc.exitCode, proc.signalCode]).toEqual([0, null]);
     expect(alive(pid)).toBe(false);
   } finally {

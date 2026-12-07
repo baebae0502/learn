@@ -4,7 +4,7 @@ import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { layout } from '../../apps/desktop/src/renderer/src/design/tokens';
 import { Channels } from '../../packages/domain/src/ipc-channels';
-import { FIXTURES, closeSheet, createCollection, treeRow, expectDisabledReason, expectSameShot, sidebarTop88, expectTooltipText, expectWindow, hoverLikeUser, importFiles, importPaths, launch, mainWindow, menuSnapshot, openItem, runMenuCommand, type MenuNode } from './helpers';
+import { FIXTURES, closeProbeWindow, closeSheet, createCollection, treeRow, expectDisabledReason, expectSameShot, sidebarTop88, expectTooltipText, expectWindow, hoverLikeUser, importFiles, importPaths, launch, mainWindow, menuSnapshot, openItem, runMenuCommand, type MenuNode } from './helpers';
 
 const PDF = path.join(FIXTURES, 'sample.pdf');
 const MP4 = path.join(FIXTURES, 'sample-h264-aac.mp4');
@@ -525,7 +525,7 @@ test('an open tooltip closes when the window becomes inactive and does not come 
     });
     await expect(page.locator('html')).toHaveAttribute('data-window-inactive', '');
     await expect(tooltip(page)).toHaveCount(0);
-    await app.evaluate(() => (globalThis as { __probeWindow?: { close(): void } }).__probeWindow?.close());
+    await closeProbeWindow(app);
     await (await mainWindow(app)).evaluate((w) => w.focus());
     await expect(page.locator('html')).not.toHaveAttribute('data-window-inactive', '');
     await page.waitForTimeout(300);
@@ -629,7 +629,7 @@ test('not key: no ring or cursor, neutral selection; not main as well: the chrom
       document.documentElement.removeAttribute('data-theme');
     }, platform);
     await expect(row).toBeFocused(); // the focus stayed where it was
-    await app.evaluate(() => (globalThis as { __probeWindow?: { close(): void } }).__probeWindow?.close());
+    await closeProbeWindow(app);
     await (await mainWindow(app)).evaluate((w) => w.focus());
     await expect(page.locator('html')).not.toHaveAttribute('data-window-inactive', '');
     await expect.poll(looks).toEqual(active); // ring, title and glyphs back as they were

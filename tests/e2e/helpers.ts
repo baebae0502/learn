@@ -12,7 +12,7 @@ import { settingsContentHeight } from '../../apps/desktop/src/main/settings-geom
 import type { FsyncProbeInput, FsyncProbeResult, LearnTestHooks, SeedAssetsInput, SeedAssetsResult, SeedSessionsInput } from '../../apps/desktop/src/main/test-hooks';
 import type { FakeScript } from '../../apps/desktop/src/main/tutor/fake-agent/fake-agent';
 import type { SeedBodyTextInput } from '../../apps/desktop/src/main/text/seed-body-text';
-import { keepMainLog, nextLogFile } from './main-log';
+import { closedLine, keepMainLog, nextLogFile, watchSlowClose } from './main-log';
 import { compareShots, isTranslucent, sidebarFallback, type Pixels } from './shot-compare';
 import { describeTextState, jobCounts, type TextStateSnapshot } from './text-state';
 
@@ -139,14 +139,26 @@ export async function launch(libraryDir: string | null, userDataDir: string | nu
   // The app refuses to quit while an edited field is invalid, so a test that failed in that state would wait on close()
   // until the worker's teardown timeout and take the rest of the run with it. A close that has not finished by then is
   // killed, so the test's own failure is what gets reported.
+  // A close still going after half the grace leaves the process list and a sample of main beside its log (macOS), and every close
+  // ends the log with how long it took and how the process ended (main-log.ts).
   const close = app.close.bind(app);
   app.close = async () => {
     const child = app.process();
+    const started = Date.now();
     const timer = setTimeout(() => child.kill('SIGKILL'), CLOSE_GRACE_MS);
+    const slow = logFile === null ? () => {} : watchSlowClose(child.pid, logFile, { afterMs: CLOSE_GRACE_MS / 2 });
     try {
       await close();
     } finally {
       clearTimeout(timer);
+      slow();
+      if (logFile !== null) {
+        try {
+          fs.appendFileSync(logFile, closedLine(Date.now() - started, child.exitCode, child.signalCode));
+        } catch {
+          // The log is evidence, never a reason for a test to fail.
+        }
+      }
     }
   };
   try {
@@ -195,6 +207,28 @@ export function mainWindow(app: ElectronApplication) {
     const w = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && !x.webContents.isDestroyed() && x.webContents.getURL().includes('window=main'));
     if (!w) throw new Error('no main window (window=main)');
     return w;
+  });
+}
+
+/**
+ * Closes the probe window a test opened in main as `globalThis.__probeWindow` (another window of ours with the key) and waits for its
+ * 'closed'. Electron's BrowserWindow re-reads itself on show, hide, minimize, maximize and restore (its visibilityChanged calls
+ * isVisible()), and macOS can deliver one of those for a window closed right after it came up once the window is destroyed: the
+ * "Object has been destroyed" TypeError is uncaught in main, and the error box it opens holds main until someone answers it (Mac run
+ * 47799817672: organize.evidence.ts:245 closed its probe 50 ms after showing it, and main answered nothing for the test's 3 min). The
+ * probe's page needs no visibility state, so those listeners go before the close.
+ */
+export async function closeProbeWindow(app: ElectronApplication): Promise<void> {
+  await app.evaluate(async () => {
+    type Probe = { isDestroyed(): boolean; removeAllListeners(event: string): void; once(event: 'closed', listener: () => void): void; close(): void };
+    const g = globalThis as { __probeWindow?: Probe };
+    const w = g.__probeWindow;
+    delete g.__probeWindow;
+    if (!w || w.isDestroyed()) return;
+    for (const event of ['show', 'hide', 'minimize', 'maximize', 'restore']) w.removeAllListeners(event);
+    const closed = new Promise<boolean>((resolve) => w.once('closed', () => resolve(true)));
+    w.close();
+    if (!(await Promise.race([closed, new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 5_000))]))) throw new Error('the probe window did not close in 5 s');
   });
 }
 

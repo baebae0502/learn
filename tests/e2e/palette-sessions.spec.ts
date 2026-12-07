@@ -74,13 +74,27 @@ test('screen: ⌘K lists the sessions of a query after the commands — the name
     // An older day is the date alone.
     expect(await tailOf(rowOf(page, k))).toBe(`${TITLES.home} · 2026. 10. 12.`);
     await expect(page.getByTestId('palette-status')).toHaveText('자료 5개, 세션 5개');
-    // The list has grown with the window: every group, all five sessions and the search row are in view with nothing to scroll (1440 x 900).
+    // The list has grown with the window up to mockup 7's scene (496 high: three headers, eleven rows): at 1440 x 900 every group, all five
+    // sessions and the search row are in view with nothing to scroll. A display that cannot give the window that height (the macOS runner's
+    // 1024 x 768 gives a content of 684, Mac run 47799817672) leaves the list as high as the window lets it be — 112 above the palette, the
+    // toolbar, the 36 footer and a 24 margin taken off — and the rest scrolls.
     const options = page.locator('.p-options');
     const room = await options.evaluate((el) => ({ scrolls: el.scrollHeight > el.clientHeight, bottom: el.getBoundingClientRect().bottom }));
-    expect(room.scrolls).toBe(false);
-    for (const row of [...(await sessionRows(page).all()), page.getByTestId('palette-search-library')]) {
-      const box = (await row.boundingBox())!;
-      expect(box.y + box.height).toBeLessThanOrEqual(room.bottom);
+    const shown = await page.evaluate(() => ({
+      window: innerHeight,
+      toolbar: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--toolbar-height')),
+      list: document.querySelector('.palette .p-list')!.getBoundingClientRect().height,
+    }));
+    const reach = Math.max(360, Math.min(496, shown.window - 112 - shown.toolbar - 36 - 24));
+    if (reach === 496) {
+      expect(room.scrolls).toBe(false);
+      for (const row of [...(await sessionRows(page).all()), page.getByTestId('palette-search-library')]) {
+        const box = (await row.boundingBox())!;
+        expect(box.y + box.height).toBeLessThanOrEqual(room.bottom);
+      }
+    } else {
+      expect(room.scrolls, `a window ${shown.window} high is too low for the whole scene: the list scrolls`).toBe(true);
+      expect(shown.list, `the list as high as a window ${shown.window} high lets it be`).toBeCloseTo(reach, 0);
     }
     // Three states of the one list for the eye: the first row, the several-material row, the fake agent's.
     await shot(page, 'palette-sessions-fake');

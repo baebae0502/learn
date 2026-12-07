@@ -315,7 +315,13 @@ async function dragRegion(page: Page, n: number, from: [number, number], to: [nu
 async function attachRegion(page: Page, n: number, from: [number, number], to: [number, number]): Promise<void> {
   const before = await chips(page).count();
   await page.getByTestId('attach-region').click();
-  await expect(page.getByTestId('region-bar')).toBeVisible();
+  const bar = page.getByTestId('region-bar');
+  await expect(bar).toBeVisible();
+  // The guide bar overlays the top 32 px of the stage (spec 4.2): a press under it lands on the bar and draws no rectangle. In the macOS
+  // runner's 1024 wide window the page is drawn at about 63 %, where 42 pt below its top is still under the bar (Mac run 47799817672).
+  const start = await pagePoint(page, n, ...from);
+  const shade = (await bar.boundingBox())!;
+  expect(start.y, `the drag on page ${n} starts below the guide bar`).toBeGreaterThan(shade.y + shade.height);
   await dragRegion(page, n, from, to);
   await expect(chips(page)).toHaveCount(before + 1);
   await expect(page.getByTestId('region-bar')).toHaveCount(0);
@@ -398,7 +404,8 @@ test('T1b ①: the basket — chips, the question panel and its counter, the chi
     // Four pictures and the fifth refused.
     await emptyBasket(page);
     await goToPage(page, 3);
-    for (const [i, x] of [[0, 56], [1, 56], [2, 300], [3, 300]] as const) await attachRegion(page, 3, [x, i % 2 === 0 ? 800 : 700], [x + 190, i % 2 === 0 ? 720 : 620]);
+    // Two rows of two, the upper one 100 pt below the page's top: clear of the guide bar however small the window draws the page.
+    for (const [i, x] of [[0, 56], [1, 56], [2, 300], [3, 300]] as const) await attachRegion(page, 3, [x, i % 2 === 0 ? 740 : 640], [x + 190, i % 2 === 0 ? 660 : 560]);
     await expect(page.locator('[data-testid="passage-chip"][data-kind="region"]')).toHaveCount(4);
     await runMenuAccelerator(app, 'tutor.attachRegion');
     await expect(page.getByTestId('basket-refused')).toHaveText('질문 하나에 그림은 4장까지 붙습니다');

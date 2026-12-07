@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
@@ -91,4 +92,45 @@ export function keepMainLog(child: LoggedProcess, file: string): void {
     err.end();
     close();
   });
+}
+
+/** Runs a command on its own, given up after `timeoutMs`; `done` gets its stdout (empty when it failed). */
+export type Runner = (cmd: string, args: string[], timeoutMs: number, done: (stdout: string) => void) => void;
+
+const runDetached: Runner = (cmd, args, timeoutMs, done) => {
+  try {
+    execFile(cmd, args, { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 }, (_error, stdout) => done(String(stdout ?? '')));
+  } catch {
+    done('');
+  }
+};
+
+/**
+ * macOS: a close still going after `afterMs` leaves what it looked like beside the launch's main log — the process list
+ * (<log>.close-ps.txt, each line cut at 300 characters) and a 2 s sample of the main process's threads (<log>.close-sample.txt).
+ * On Mac run 47799817672, from 12:28:58 on, every app lived until about 15 s after its start whatever its test did, and its
+ * log said nothing after the close began; a close past the wait now shows where main stood. Nothing waits for the commands,
+ * and each is given up after its timeout. Elsewhere, or without a pid, nothing is done. Returns the cancel for a close that ended.
+ */
+export function watchSlowClose(pid: number | undefined, logFile: string, o: { afterMs: number; platform?: NodeJS.Platform; run?: Runner }): () => void {
+  if ((o.platform ?? process.platform) !== 'darwin' || pid === undefined) return () => {};
+  const run = o.run ?? runDetached;
+  const base = logFile.replace(/\.log$/, '');
+  const timer = setTimeout(() => {
+    run('ps', ['-axo', 'pid,ppid,pgid,stat,etime,pcpu,rss,command'], 10_000, (stdout) => {
+      try {
+        fs.writeFileSync(`${base}.close-ps.txt`, stdout.split('\n').map((line) => line.slice(0, 300)).join('\n'));
+      } catch {
+        // The evidence is given up quietly, as the log is.
+      }
+    });
+    run('/usr/bin/sample', [String(pid), '2', '-mayDie', '-file', `${base}.close-sample.txt`], 15_000, () => {});
+  }, o.afterMs);
+  timer.unref?.();
+  return () => clearTimeout(timer);
+}
+
+/** The main log's last line: how long the close took and how the process ended. */
+export function closedLine(ms: number, code: number | null, signal: string | null, at: Date = new Date()): string {
+  return `${at.toISOString()} --- closed after ${ms} ms: exit code ${code ?? 'none'}, signal ${signal ?? 'none'}\n`;
 }

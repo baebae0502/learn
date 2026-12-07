@@ -24,6 +24,8 @@ import {
 } from '../e2e/helpers';
 import { consentAndChoose, nextFakeScript } from '../e2e/tutor-helpers';
 import { EVIDENCE_ROOT, IS_MAC, focusApp, movePointer, nativeWindowShot, outFile, pageShot, record, writeJson } from './capture';
+import { decodePng } from './png';
+import { materialPoint, windowPixel } from './scroll-track';
 
 const TAG = { tag: '@m8b' };
 const LECTURE = path.join(FIXTURES, 'lecture-60s.mp4');
@@ -202,7 +204,7 @@ async function scrollTrackShot(s: Session, theme: Theme, kind: string): Promise<
   const geometry = await page.evaluate(() => {
     const el = document.querySelector<HTMLElement>('[data-testid="transcript"]')!;
     const r = el.getBoundingClientRect();
-    return { gutter: el.offsetWidth - el.clientWidth, overflow: el.scrollHeight - el.clientHeight, left: r.left, right: r.right, top: r.top, height: r.height, w: innerWidth, h: innerHeight };
+    return { gutter: el.offsetWidth - el.clientWidth, overflow: el.scrollHeight - el.clientHeight, left: r.left, right: r.right, top: r.top, height: r.height, w: innerWidth, h: innerHeight, scale: devicePixelRatio };
   });
   expect(geometry.overflow, 'the transcript overflows, so its bar is drawn').toBeGreaterThan(0);
   expect(geometry.gutter, 'a classic scroll bar is drawn (the gutter is not 0)').toBeGreaterThan(0);
@@ -214,45 +216,26 @@ async function scrollTrackShot(s: Session, theme: Theme, kind: string): Promise<
   const file = await shoot(s, theme, { name: `${kind}-transcript-scrollbar`, what: `the long transcript with its classic scroll bar over the sidebar material (the track must be transparent; gutter ${geometry.gutter} px)`, subjects: [['the transcript', page.getByTestId('transcript')]] });
   const entry: Record<string, unknown> = { ...geometry, window: file };
   if (file !== null) {
-    // The material point is one the page shot shows as material (alpha 0), looked for in the strip left of the list (the sidebar's padding), at
-    // the sampled height; the window shot is read at the same point through its frame offset (its scale is the display's, its margin what is
-    // left of its width), and a point read as [0, 0, 0] is no sample of the material: it is asserted not to be (the positive control).
-    const probe = { rel: `data:image/png;base64,${fs.readFileSync(path.join(EVIDENCE_ROOT, file)).toString('base64')}`, pageRel: lastPageShot === null ? null : `data:image/png;base64,${fs.readFileSync(path.join(EVIDENCE_ROOT, lastPageShot)).toString('base64')}`, g: geometry };
-    const sampled = await page.evaluate(async ({ rel, pageRel, g }) => {
-      const load = async (src: string) => {
-        const img = new Image();
-        img.src = src;
-        await img.decode();
-        const c = document.createElement('canvas');
-        c.width = img.naturalWidth;
-        c.height = img.naturalHeight;
-        const ctx = c.getContext('2d')!;
-        ctx.drawImage(img, 0, 0);
-        return { img, ctx };
-      };
-      const win = await load(rel);
-      const scale = devicePixelRatio;
-      const marginX = Math.max(0, (win.img.naturalWidth - g.w * scale) / 2);
-      const top = win.img.naturalHeight - g.h * scale - marginX;
-      const at = (x: number, y: number) => [...win.ctx.getImageData(Math.round(marginX + x * scale), Math.round(top + y * scale), 1, 1).data.slice(0, 3)];
-      const y = g.top + g.height * 0.85;
-      let materialAt: number | null = null;
-      if (pageRel !== null) {
-        const shown = await load(pageRel);
-        for (let x = Math.floor(g.left) - 1; x >= 1; x--) {
-          if (shown.ctx.getImageData(Math.round(x * scale), Math.round(y * scale), 1, 1).data[3] === 0) {
-            materialAt = x;
-            break;
-          }
-        }
-      }
-      return { track: at(g.right - g.gutter / 2, y), material: at(materialAt ?? g.left - 5, y), materialAt, scale, marginX };
-    }, probe);
+    // The material point is one the page shot shows as material (alpha 0), looked for inside the list's box from its left edge (the list
+    // starts at the sidebar's edge and its 8 px inset is its own padding: scroll-track.ts), at the sampled height; the window shot is read
+    // at the same point through its frame offset, and a point read as [0, 0, 0] is no sample of the material: it is asserted not to be
+    // (the positive control).
+    const y = geometry.top + geometry.height * 0.85;
+    const win = decodePng(fs.readFileSync(path.join(EVIDENCE_ROOT, file)));
+    const shown = lastPageShot === null ? null : decodePng(fs.readFileSync(path.join(EVIDENCE_ROOT, lastPageShot)));
+    const materialAt = shown === null ? null : materialPoint(shown, { left: geometry.left, right: geometry.right, gutter: geometry.gutter, y }, geometry.scale);
+    const sampled = {
+      track: windowPixel(win, { x: geometry.right - geometry.gutter / 2, y }, geometry, geometry.scale),
+      material: windowPixel(win, { x: materialAt ?? geometry.left + 1, y }, geometry, geometry.scale),
+      materialAt,
+      scale: geometry.scale,
+    };
     // The positive control fails with its reason when it has nothing to look at: a window shot with no page shot beside it, or a page shot with no
-    // transparent point in the strip left of the list, is no control (Task 20 part A's review; it was skipped silently).
+    // transparent point inside the list, is no control (Task 20 part A's review; it was skipped silently). It looked left of the list's box at
+    // first, where nothing is: the box starts at x 0 (Mac run 47799817672).
     expect(
       sampled.materialAt,
-      probe.pageRel === null ? 'the control needs a page shot beside the window shot, and none was taken' : 'the control found no transparent point (the material) in the strip left of the list in the page shot',
+      shown === null ? 'the control needs a page shot beside the window shot, and none was taken' : 'the control found no transparent point (the material) inside the list, left of its gutter, in the page shot',
     ).not.toBeNull();
     expect(sampled.material, 'the material beside the list is sampled where the page shot shows it (not [0, 0, 0])').not.toEqual([0, 0, 0]);
     const distance = Math.max(...sampled.track.map((v: number, i: number) => Math.abs(v - sampled.material[i]!)));

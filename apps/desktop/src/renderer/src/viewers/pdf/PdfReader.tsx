@@ -74,6 +74,8 @@ export function PdfReader({ item }: { item: LibraryItem }) {
   const toolbarRef = useRef<HTMLDivElement>(null);
   const trashed = useReader((s) => s.noPages.host === 'trashed');
   const annotTool = useAnnotate((s) => s.tool);
+  /** The stage's keyboard selection (R-D21), made once per viewer: it keeps the end that ⇧ and an arrow move. (A hook: above the early returns.) */
+  const picked = useRef<{ viewer: unknown; selection: StageSelection } | null>(null);
   const fold = useToolbarFold(toolbarRef, shown && !locked && !broken);
   // The tab's annotations are read once it is open (spec 7.1); the page's layers draw from the store as it fills.
   useEffect(() => {
@@ -245,8 +247,6 @@ export function PdfReader({ item }: { item: LibraryItem }) {
   if (open.status === 'failed' || viewFailed) return <PdfErrorNotice item={item} />;
   if (open.status === 'password') return <PasswordPrompt item={item} wrong={open.wrong} checking={open.checking} onSubmit={open.submit} />;
 
-  /** The stage's keyboard selection (R-D21), made once per viewer: it keeps the end that ⇧ and an arrow move. */
-  const picked = useRef<{ viewer: unknown; selection: StageSelection } | null>(null);
   const stageSelection = (): StageSelection | null => {
     const doc = handle?.document() ?? null;
     const viewer = handle?.viewer() ?? null;

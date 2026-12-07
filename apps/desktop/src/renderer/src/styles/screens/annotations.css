@@ -92,15 +92,16 @@
   }
 
   /* The tools' cursors (spec 5.4): a text cursor for the two that follow the text, a cross for the note and the pen, and the eraser's 12 px ring
-     (an SVG data URL, drawn inside the app: no request leaves). The page's own text, links and marks keep what they show. */
-  .pdf-stage:is([data-annot-tool='highlight'], [data-annot-tool='underline']) .pdfViewer .page {
+     (an SVG data URL, drawn inside the app: no request leaves). On the page and everything in it, as region mode does (reader.css), so the
+     text layer's own 'cursor: text' and the '.selecting' cover's 'default' do not win over a word. */
+  .pdf-stage:is([data-annot-tool='highlight'], [data-annot-tool='underline']) .pdfViewer :is(.page, .page *) {
     cursor: text;
   }
-  .pdf-stage:is([data-annot-tool='note'], [data-annot-tool='pen']) .pdfViewer .page {
+  .pdf-stage:is([data-annot-tool='note'], [data-annot-tool='pen']) .pdfViewer :is(.page, .page *) {
     cursor: crosshair;
   }
-  .pdf-stage[data-annot-tool='eraser'] .pdfViewer .page {
-    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Ccircle cx='8' cy='8' r='6' fill='none' stroke='white' stroke-width='3'/%3E%3Ccircle cx='8' cy='8' r='6' fill='none' stroke='black' stroke-width='1.5'/%3E%3C/svg%3E") 8 8, crosshair; /* local: spec 5.4 — a 12 px ring, white under black so it reads on a dark page */
+  .pdf-stage[data-annot-tool='eraser'] .pdfViewer :is(.page, .page *) {
+    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Ccircle cx='8' cy='8' r='6' fill='white' fill-opacity='.18' stroke='white' stroke-width='4'/%3E%3Ccircle cx='8' cy='8' r='6' fill='none' stroke='black' stroke-width='1.5'/%3E%3C/svg%3E") 8 8, crosshair; /* local: spec 5.4 — a 12 px ring, white under black so it reads on a dark page */
   }
   /* Under the note, the pen and the eraser a drag draws: it must not also select text (and open the pop-up or fill the basket). */
   .pdf-stage:is([data-annot-tool='note'], [data-annot-tool='pen'], [data-annot-tool='eraser']) .pdfViewer .page,

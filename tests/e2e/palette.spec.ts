@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import { FIXTURES, closeSheet, drag, dropSource, expectTooltipText, expectWindow, hoverLikeUser, importPaths, launch, mainWindow, menuItemEnabled, openDialogCalls, openItem, readerTab, runMenuCommand, stubOpenDialog } from './helpers';
+import { FIXTURES, closeProbeWindow, closeSheet, drag, dropSource, expectTooltipText, expectWindow, hoverLikeUser, importPaths, launch, mainWindow, menuItemEnabled, openDialogCalls, openItem, readerTab, runMenuCommand, stubOpenDialog } from './helpers';
 
 const PDF = path.join(FIXTURES, 'sample.pdf');
 const IS_MAC = process.platform === 'darwin';
@@ -422,7 +422,7 @@ test('the palette stays open in an inactive window; its cursor row turns neutral
     const launcher = page.getByTestId('launcher');
     await expect.poll(() => launcher.locator('.placeholder').evaluate((el) => getComputedStyle(el).color)).toBe(await tokenValue(page, 'color', '--text-inactive'));
     expect(await launcher.locator('.icon').evaluate((el) => getComputedStyle(el).opacity)).toBe('0.3');
-    await app.evaluate(() => (globalThis as { __probeWindow?: { close(): void } }).__probeWindow?.close());
+    await closeProbeWindow(app);
     await (await mainWindow(app)).evaluate((w) => w.focus());
     await expect(page.locator('html')).not.toHaveAttribute('data-window-inactive', '');
     await expect(page.getByTestId('palette')).toBeVisible();

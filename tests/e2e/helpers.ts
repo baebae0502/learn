@@ -199,6 +199,28 @@ export function mainWindow(app: ElectronApplication) {
 }
 
 /**
+ * Closes the probe window a test opened in main as `globalThis.__probeWindow` (another window of ours with the key) and waits for its
+ * 'closed'. Electron's BrowserWindow re-reads itself on show, hide, minimize, maximize and restore (its visibilityChanged calls
+ * isVisible()), and macOS can deliver one of those for a window closed right after it came up once the window is destroyed: the
+ * "Object has been destroyed" TypeError is uncaught in main, and the error box it opens holds main until someone answers it (Mac run
+ * 47799817672: organize.evidence.ts:245 closed its probe 50 ms after showing it, and main answered nothing for the test's 3 min). The
+ * probe's page needs no visibility state, so those listeners go before the close.
+ */
+export async function closeProbeWindow(app: ElectronApplication): Promise<void> {
+  await app.evaluate(async () => {
+    type Probe = { isDestroyed(): boolean; removeAllListeners(event: string): void; once(event: 'closed', listener: () => void): void; close(): void };
+    const g = globalThis as { __probeWindow?: Probe };
+    const w = g.__probeWindow;
+    delete g.__probeWindow;
+    if (!w || w.isDestroyed()) return;
+    for (const event of ['show', 'hide', 'minimize', 'maximize', 'restore']) w.removeAllListeners(event);
+    const closed = new Promise<boolean>((resolve) => w.once('closed', () => resolve(true)));
+    w.close();
+    if (!(await Promise.race([closed, new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 5_000))]))) throw new Error('the probe window did not close in 5 s');
+  });
+}
+
+/**
  * Every window by its `?window=` kind, sorted, with " (hidden)" after one not on screen — e.g. ['main', 'settings (hidden)']:
  * the settings window main prepares ahead of ⌘, is there from launch on. The ⌘/ sheet window main keeps prepared, hidden,
  * is left out: it comes and goes a second after each ⌘/ sheet closes and is made again at a main window's first idle, so no

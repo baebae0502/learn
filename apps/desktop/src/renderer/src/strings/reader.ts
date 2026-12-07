@@ -30,7 +30,7 @@ export const reader = {
   spreadMode: '펼침',
   pdfStage: 'PDF 쪽',
   /** The stage's accessible description: the keys that pick text there (R-D21). */
-  pdfStageKeys: '↩ 가운데 줄 고르기, ⇧와 화살표 고른 글 넓히기, esc 고르기 풀기',
+  pdfStageKeys: '가운데 줄 고르기 ↩, 고른 글 넓히기 ⇧ 화살표, 고르기 풀기 esc',
   lockedTitle: '암호로 보호된 PDF입니다',
   lockedBody: '암호를 입력하면 엽니다. 암호는 저장하지 않으므로 다음에 열 때 다시 묻습니다.',
   password: '암호',

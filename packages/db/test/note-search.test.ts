@@ -17,7 +17,7 @@ const write = (itemId: string, ...ops: AnnotationOp[]) => repo.apply(itemId, new
 const find = (query: string): string[] => {
   const words = bodyQueryWords(query);
   const ids = words.fts.length > 0 ? noteItemIds(db, words) : [...noteLikeChunks(db, words.like)].flat();
-  return [...new Set(ids)];
+  return [...new Set(ids)].sort();
 };
 const idOf = (op: AnnotationOp): string => (op.op === 'create' ? op.annotation.id : op.id);
 

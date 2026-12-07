@@ -18,6 +18,7 @@ const PRESS_ROLES: ReadonlySet<string> = new Set(['button', 'link', 'menuitem', 
 const ARROW_ROLES: ReadonlySet<string> = new Set(['slider', 'tab', 'radio', 'menuitem', 'menuitemradio', 'menuitemcheckbox', 'treeitem', 'row', 'gridcell', 'spinbutton']);
 const PRESS_KEYS: ReadonlySet<string> = new Set(['Space', 'Enter']);
 const MOVE_KEYS: ReadonlySet<string> = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']);
+const TYPEAHEAD_ROLES: ReadonlySet<string> = new Set(['row', 'treeitem', 'gridcell']);
 /** A list box moves along its list only: left and right are not its keys. */
 const LIST_KEYS: ReadonlySet<string> = new Set(['ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']);
 
@@ -30,6 +31,8 @@ export function focusOwnsKey(target: EventTarget | null, code: string): boolean 
     if (role === 'option') return LIST_KEYS.has(code);
     return ARROW_ROLES.has(role) || (tag === 'input' && target.getAttribute('type') === 'range');
   }
+  // A tree's or grid's own typeahead: a letter typed on a row finds the row, so the single-letter commands (H U N P E) stay out of it.
+  if (code.startsWith('Key') && TYPEAHEAD_ROLES.has(role)) return true;
   if (code === 'Escape') {
     for (let el: Focused | null = target; el; el = el.parentElement) {
       const r = el.getAttribute('role');

@@ -138,3 +138,13 @@ describe('a held annotation key acts once per press (review fix 1)', () => {
     }
   });
 });
+
+describe('the tool letters H U N P E yield to a tree row that types ahead', () => {
+  it('with the focus owning the letter the tool key is left to it; otherwise it is the tool', () => {
+    const k = (code: string): KeyLike => ({ code, key: code.slice(3).toLowerCase(), shiftKey: false, altKey: false, ctrlKey: false, metaKey: false } as KeyLike);
+    for (const [code, id] of [['KeyH', 'annotate.highlight'], ['KeyU', 'annotate.underline'], ['KeyN', 'annotate.note'], ['KeyP', 'annotate.pen'], ['KeyE', 'annotate.eraser']] as const) {
+      expect(keyCommands(k(code), false, COMMANDS, () => true), code).toEqual([]);
+      expect(keyCommands(k(code), false, COMMANDS, () => false), code).toEqual([id]);
+    }
+  });
+});

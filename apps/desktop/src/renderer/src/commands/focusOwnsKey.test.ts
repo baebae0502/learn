@@ -67,6 +67,18 @@ describe('focusOwnsKey (the focused control keeps its own keys, M8a spec 6.3)', 
   });
 });
 
+describe('focusOwnsKey: a tree row keeps its letters for typeahead (the P of "Part 3" is not the pen)', () => {
+  it('a row, a tree item and a grid cell own the letter keys; a plain stage and a button do not', () => {
+    for (const role of ['row', 'treeitem', 'gridcell']) {
+      expect(owns(el('div', { role }), 'KeyP'), role).toBe(true);
+      expect(owns(el('div', { role }), 'KeyH'), role).toBe(true);
+    }
+    expect(owns(el('div', { role: 'row' }), 'Digit3')).toBe(false);
+    expect(owns(el('div', { tabindex: '0' }), 'KeyP')).toBe(false);
+    expect(owns(el('button'), 'KeyP')).toBe(false);
+  });
+});
+
 describe('inOpenPopup (typeahead of an open menu or list keeps its letters)', () => {
   it('is true inside a react-aria popover and false anywhere else', () => {
     const popover = el('div', { 'data-trigger': 'MenuTrigger' });

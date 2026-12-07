@@ -116,6 +116,10 @@ describe('toFrameShare and fromFrameShare', () => {
     expect(toFrameShare(-20, 9999, box)).toEqual([0, 1]);
     expect(toFrameShare(100 + 800 / 3, 50 + 450 / 7, box)).toEqual([0.3333, 0.1429]);
   });
+  it('never returns NaN: a missing input or a box of no size reads as 0', () => {
+    expect(toFrameShare(Number.NaN, 5, box)).toEqual([0, expect.any(Number)]);
+    expect(toFrameShare(5, 5, { left: 0, top: 0, width: 0, height: 0 })).toEqual([0, 0]);
+  });
   it('comes back to the stage within a thousandth of a pixel for a share of four digits', () => {
     const [x, y] = fromFrameShare(0.25, 0.75, box);
     expect([x, y]).toEqual([300, 387.5]);

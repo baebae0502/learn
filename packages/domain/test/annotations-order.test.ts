@@ -114,6 +114,10 @@ describe('paneGroups', () => {
     const rs = [rec('frame', { ...at(7000), frame: { atMs: 7000, width: 10, height: 10 } } as SourceAnchor, { id: 'f' }), rec('memo', at(2000), { id: 'm' })];
     expect(paneGroups(rs)).toEqual([{ pageIndex: null, rows: [{ kind: 'one', id: 'm' }, { kind: 'one', id: 'f' }] }]);
   });
+  it('a mixed list puts the pages first and the time group last', () => {
+    const rs = [rec('memo', at(1), { id: 'm' }), rec('note', pdf(0, box(1, 1, 2, 2)), { id: 'n' })];
+    expect(paneGroups(rs).map((g) => g.pageIndex)).toEqual([0, null]);
+  });
   it('nothing is no groups', () => {
     expect(paneGroups([])).toEqual([]);
   });

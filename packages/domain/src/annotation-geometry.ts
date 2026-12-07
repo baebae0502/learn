@@ -11,7 +11,7 @@ function distanceToSegment(x: number, y: number, ax: number, ay: number, bx: num
 
 /**
  * Ramer-Douglas-Peucker over a flat [x0, y0, x1, y1, …] list: the first and the last point stay, and no dropped point is farther than
- * `tolerance` from the line that replaces it. A single point becomes the same point twice (a dot). Iterative, so 4,000 points do not recurse.
+ * `tolerance` from the line that replaces it. An odd trailing coordinate is ignored. A single point becomes the same point twice (a dot). Iterative, so 4,000 points do not recurse.
  */
 export function simplifyPoints(points: readonly number[], tolerance: number): number[] {
   const n = Math.floor(points.length / 2);
@@ -55,7 +55,7 @@ export function pointQuad(x: number, y: number): Quad {
 
 /**
  * The box of a stroke grown by half its width, cut to the page box `[x0, y0, x1, y1]`, as a quad in the page's unrotated space
- * (upper left, upper right, lower left, lower right; y grows upward).
+ * (upper left, upper right, lower left, lower right; y grows upward). Needs at least one point; the caller's body schema guarantees four numbers.
  */
 export function inkQuad(points: readonly number[], sizePt: number, pageBox: readonly [number, number, number, number]): Quad {
   let minX = Infinity;
@@ -121,7 +121,8 @@ export function frameBox(stage: { width: number; height: number }, video: { widt
   return { left: (stage.width - width) / 2, top: (stage.height - height) / 2, width, height };
 }
 
-const share = (v: number) => Math.round(Math.max(0, Math.min(1, v)) * 10_000) / 10_000;
+/** Not finite (NaN, or a division by a box of no size) reads as 0. */
+const share = (v: number) => !Number.isFinite(v) ? 0 : Math.round(Math.max(0, Math.min(1, v)) * 10_000) / 10_000;
 
 /** A stage point as a share (0-1, four digits, clamped) of the frame box. */
 export function toFrameShare(x: number, y: number, box: FrameBox): [number, number] {

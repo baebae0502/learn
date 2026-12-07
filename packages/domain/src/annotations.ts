@@ -11,6 +11,9 @@ export type AnnotationColor = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 export type InkSize = 1 | 2 | 3;
 export const annotationColorSchema: z.ZodType<AnnotationColor> = z.literal([1, 2, 3, 4, 5, 6, 7, 8]);
 export const inkSizeSchema: z.ZodType<InkSize> = z.literal([1, 2, 3]);
+/** What an unset `annotations.color` and `annotations.inkSize` read as (spec 3.3); every consumer uses these, none hardcodes them. */
+export const DEFAULT_ANNOTATION_COLOR: AnnotationColor = 1;
+export const DEFAULT_INK_SIZE: InkSize = 2;
 
 export const ANNOTATION_LIMITS = {
   textChars: 4_000, quoteChars: 12_000, inkPoints: 4_000,
@@ -54,7 +57,7 @@ const highlightBody = z.object({ comment: text(0, ANNOTATION_LIMITS.textChars) }
 const memoBody = z.object({ text: text(1, ANNOTATION_LIMITS.textChars) }).strict();
 const noteBody = z.object({
   text: text(1, ANNOTATION_LIMITS.textChars),
-  para: z.object({ index: z.number().int().min(0).max(399), from: z.number().int().min(0), to: z.number().int(), head: text(1, 16) }).strict()
+  para: z.object({ index: z.number().int().min(0).max(399), from: z.number().int().min(0), to: z.number().int(), head: text(1, 16) /* zod counts code points: 16 astral characters pass */ }).strict()
     .refine((p) => p.to > p.from, { message: 'to must be after from' }).optional(),
 }).strict();
 const inkBody = z.object({
@@ -75,7 +78,12 @@ const BODY_SCHEMAS: { [T in AnnotationType]: z.ZodType<AnnotationBodies[T], unkn
   highlight: highlightBody, underline: highlightBody, note: noteBody, ink: inkBody, memo: memoBody, frame: frameBody,
 };
 
-const COORDINATE_LIMIT = 12_000;
+/**
+ * Most quads a span anchor may carry: one per line of a page's text is ~100, a selection of a whole page of tiny words stays far below this. The
+ * same number as the longest page text (`quoteChars`) so a quad per character still fits. `anchors.locator_json` has no CHECK of its own, so this bound
+ * (with the three quote caps) is what keeps a stored anchor to a few MB at most (R-X4).
+ */
+const QUAD_LIMIT = 12_000;
 /** The anchor each type may have (spec 3.4), bounded at this door because `anchors.locator_json` has no CHECK of its own (R-X4). */
 function anchorReason(type: AnnotationType, anchor: SourceAnchor): string | null {
   switch (type) {
@@ -84,7 +92,7 @@ function anchorReason(type: AnnotationType, anchor: SourceAnchor): string | null
       const r = pdfSpanAnchor.safeParse(anchor);
       if (!r.success) return 'a highlight or underline sits on a span of text';
       const q = r.data.text.quote;
-      if (r.data.quads.length > COORDINATE_LIMIT) return 'too many quads';
+      if (r.data.quads.length > QUAD_LIMIT) return 'too many quads';
       if (q.exact.length > ANNOTATION_LIMITS.quoteChars || q.prefix.length > ANNOTATION_LIMITS.quoteChars || q.suffix.length > ANNOTATION_LIMITS.quoteChars) return 'the quoted text is too long';
       return null;
     }
@@ -117,6 +125,7 @@ export function annotationShape<T extends AnnotationType>(type: T, anchor: Sourc
     const i = r.error.issues[0];
     return { ok: false, reason: i ? `${i.path.join('.') || 'body'}: ${i.message}` : 'body' };
   }
+  // JSON.stringify().length counts UTF-16 units, which is what the table's length(body_json) CHECK counts too (despite the name `bodyBytes`).
   if (JSON.stringify(r.data).length > ANNOTATION_LIMITS.bodyBytes) return { ok: false, reason: 'the body is too large' };
   return { ok: true, body: r.data };
 }
@@ -169,6 +178,7 @@ const recordSchema = z.object({
 }).strict().refine((r) => annotationShape(r.type, r.anchor, r.body).ok, { message: 'the annotation does not fit its type' });
 
 /** The file "임시 내보내기" writes when saving failed (spec 7.4): a record for a person to read, with no way back in. */
+export const UNSAVED_EXPORT_MAX_CHARS = 32 * 1024 * 1024;
 export const unsavedExportSchema = z.object({
   format: z.literal('learn-unsaved-annotations'),
   formatVersion: z.literal(1),
@@ -176,7 +186,19 @@ export const unsavedExportSchema = z.object({
   item: z.object({ id: z.uuid(), title: z.string().max(1_000) }).strict(),
   ops: z.array(annotationOpSchema).max(50_000),
   annotations: z.array(recordSchema).max(ANNOTATION_LIMITS.perItem),
-}).strict();
+}).strict().superRefine((file, ctx) => {
+  // Every create is checked as a live one is (its body and anchor caps); an update has no type here, so only its body's size is. The whole file is capped.
+  file.ops.forEach((op, i) => {
+    if (op.op === 'create') {
+      const r = annotationShape(op.annotation.type, op.annotation.anchor, op.annotation.body);
+      if (!r.ok) ctx.addIssue({ code: 'custom', path: ['ops', i], message: r.reason });
+    } else if (op.op === 'update' && op.body !== undefined) {
+      const len = JSON.stringify(op.body)?.length ?? 0;
+      if (len > ANNOTATION_LIMITS.bodyBytes) ctx.addIssue({ code: 'custom', path: ['ops', i, 'body'], message: 'the body is too large' });
+    }
+  });
+  if (ctx.issues.length === 0 && JSON.stringify(file).length > UNSAVED_EXPORT_MAX_CHARS) ctx.addIssue({ code: 'custom', message: 'the file is too large' });
+});
 export const annotationsExportUnsavedInput = z.object({ itemId: z.uuid(), payload: unsavedExportSchema }).strict();
 
 export interface AnnotationsList { annotations: AnnotationRecord[]; cards: CardRecord[] }

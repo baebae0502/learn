@@ -3,7 +3,7 @@ import { newId } from '../src/ids';
 import { parseSetting } from '../src/settings';
 import type { Quad, SourceAnchor } from '../src/anchors';
 import {
-  ANNOTATION_LIMITS, ANNOTATION_TYPES, INK_SIZES, ITEM_TYPES_OF, annotationColorSchema, annotationOpSchema, annotationShape, annotationsApplyInput,
+  ANNOTATION_LIMITS, ANNOTATION_TYPES, DEFAULT_ANNOTATION_COLOR, DEFAULT_INK_SIZE, INK_SIZES, ITEM_TYPES_OF, annotationColorSchema, annotationOpSchema, annotationShape, annotationsApplyInput,
   annotationsExportUnsavedInput, annotationsImageInput, annotationsListInput, inkSizeSchema, searchTextOf, unsavedExportSchema,
   type AnnotationType,
 } from '../src/annotations';
@@ -38,6 +38,7 @@ describe('constants', () => {
     for (const c of [0, 9, 1.5, '1', null]) expect(annotationColorSchema.safeParse(c).success, String(c)).toBe(false);
     for (const s of [1, 2, 3]) expect(inkSizeSchema.safeParse(s).success).toBe(true);
     for (const s of [0, 4, '2']) expect(inkSizeSchema.safeParse(s).success, String(s)).toBe(false);
+    expect([DEFAULT_ANNOTATION_COLOR, DEFAULT_INK_SIZE]).toEqual([1, 2]);
     expect(parseSetting('annotations.color', 5)).toBe(5);
     expect(parseSetting('annotations.inkSize', 3)).toBe(3);
     expect(() => parseSetting('annotations.color', 9)).toThrow();
@@ -92,6 +93,14 @@ describe('annotationShape: note', () => {
     bad('note', region(), { text: 'x'.repeat(4001) });
     bad('note', region(), { text: 'a', color: 1 });
     expect(ok('note', region(), { text: '한' })).toEqual({ ok: true, body: { text: '한' } });
+  });
+  it('para.head counts code points after NFC: 16 astral characters pass, 17 fail, an NFD head equals its NFC text', () => {
+    const h = (head: string) => ok('note', page, { text: 'a', para: { index: 0, from: 0, to: 5, head } });
+    expect(h('\u{1F600}'.repeat(16)).ok).toBe(true);
+    expect(h('\u{1F600}'.repeat(17)).ok).toBe(false);
+    expect(h('\u1112\u1161\u11ab'.repeat(16))).toEqual({ ok: true, body: { text: 'a', para: { index: 0, from: 0, to: 5, head: '\ud55c'.repeat(16) } } });
+    expect(h('\u1112\u1161\u11ab'.repeat(17)).ok).toBe(false);
+    expect(h('').ok).toBe(false);
   });
   it('para (M9b): index 0-399, from >= 0, to > from, head 1-16', () => {
     const p = (o: Record<string, unknown>) => ({ text: 'a', para: { index: 0, from: 0, to: 5, head: 'Intro', ...o } });
@@ -255,5 +264,33 @@ describe('the IPC inputs', () => {
     const rec = { id, itemId: id, type: 'memo', color: 1, anchorId: id, anchor: time(), body: { text: 'a' }, version: 1, createdAt: 'a', updatedAt: 'b', originMessageId: null, image: null };
     expect(unsavedExportSchema.safeParse({ ...payload, annotations: [rec] }).success).toBe(true);
     expect(unsavedExportSchema.safeParse({ ...payload, annotations: [{ ...rec, body: { text: '' } }] }).success).toBe(false);
+  });
+  describe('the unsaved export is bounded like live operations (R-X4)', () => {
+    const base = { format: 'learn-unsaved-annotations', formatVersion: 1, exportedAt: '2026-11-27T15:12:00.000Z', item: { id, title: 't' }, annotations: [] };
+    const mk = (annotation: Record<string, unknown>) => ({ op: 'create', annotation: { id: newId(), type: 'highlight', color: 1, anchor: span(), body: { comment: 'c' }, ...annotation } });
+    it('a realistic file passes: creates of several types, an update, a delete', () => {
+      const ops = [mk({}), mk({ type: 'note', anchor: region(), body: { text: 'n' } }), mk({ type: 'ink', anchor: region(), body: { size: 2, points: pts(400) } }),
+        { op: 'update', id, expectedVersion: 2, body: { comment: 'x' } }, { op: 'delete', id, expectedVersion: 3 }];
+      expect(unsavedExportSchema.safeParse({ ...base, ops }).success).toBe(true);
+    });
+    it('a create whose body is oversized is refused', () => {
+      expect(unsavedExportSchema.safeParse({ ...base, ops: [mk({ body: { comment: 'x'.repeat(4001) } })] }).success).toBe(false);
+      expect(unsavedExportSchema.safeParse({ ...base, ops: [mk({ type: 'ink', anchor: region(), body: { size: 1, points: pts(8002) } })] }).success).toBe(false);
+    });
+    it('a create whose anchor is uncapped is refused', () => {
+      expect(unsavedExportSchema.safeParse({ ...base, ops: [mk({ anchor: span({ quads: Array.from({ length: 12_001 }, () => Q) }) })] }).success).toBe(false);
+      expect(unsavedExportSchema.safeParse({ ...base, ops: [mk({ anchor: span({}, { prefix: 'p'.repeat(12_001) }) })] }).success).toBe(false);
+      expect(unsavedExportSchema.safeParse({ ...base, ops: [mk({ type: 'memo', anchor: region(), body: { text: 'a' } })] }).success).toBe(false);
+    });
+    it('an update whose body is over the stored limit is refused', () => {
+      expect(unsavedExportSchema.safeParse({ ...base, ops: [{ op: 'update', id, expectedVersion: 1, body: { text: 'x'.repeat(262_200) } }] }).success).toBe(false);
+    });
+    it('a file over 32 MB in all is refused, though each part is in range', () => {
+      const one = { op: 'update', id, expectedVersion: 1, body: { text: 'x'.repeat(200_000) } };
+      const ops = Array.from({ length: 200 }, () => one);
+      expect(JSON.stringify(ops).length).toBeGreaterThan(32 * 1024 * 1024 - 1);
+      expect(unsavedExportSchema.safeParse({ ...base, ops }).success).toBe(false);
+      expect(unsavedExportSchema.safeParse({ ...base, ops: ops.slice(0, 100) }).success).toBe(true);
+    });
   });
 });

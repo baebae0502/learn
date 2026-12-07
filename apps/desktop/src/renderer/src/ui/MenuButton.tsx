@@ -13,6 +13,12 @@ export interface MenuButtonItem<K extends string> {
   id: K;
   label: string;
   accelerator?: string;
+  /** The shortcut as text where an accelerator cannot say it ("H", "esc"): drawn like one, at the row's end. */
+  keys?: string;
+  /** A colour dot before the label (a CSS colour value, a token): the tag colours of the annotation menus. */
+  swatch?: string;
+  /** A line preview at the row's end, this many px thick (the pen sizes). */
+  stroke?: number;
   testId?: string;
   isDisabled?: boolean;
   /**
@@ -89,6 +95,7 @@ function Item<K extends string>({ item, platform }: { item: MenuButtonItem<K>; p
       <span className="check" aria-hidden="true">
         {(item.checked || item.marked) && <Icon icon={Check} size="sm" />}
       </span>
+      {item.swatch !== undefined && <span className="swatch" aria-hidden="true" style={{ '--swatch': item.swatch } as CSSProperties} />}
       {item.description === undefined ? (
         <span className="mi-label">{item.label}</span>
       ) : (
@@ -102,7 +109,8 @@ function Item<K extends string>({ item, platform }: { item: MenuButtonItem<K>; p
           </Text>
         </span>
       )}
-      {item.accelerator && <span className="shortcut">{acceleratorLabel(item.accelerator, platform)}</span>}
+      {item.accelerator ? <span className="shortcut">{acceleratorLabel(item.accelerator, platform)}</span> : item.keys !== undefined && <span className="shortcut">{item.keys}</span>}
+      {item.stroke !== undefined && <span className="stroke-preview" aria-hidden="true" style={{ '--stroke': `${item.stroke}px` } as CSSProperties} />}
     </MenuItem>
   );
 }

@@ -27,11 +27,13 @@ import { PdfDocumentView } from './PdfDocumentView';
 import { RegionTool } from './RegionTool';
 import { keepsPendingJump, useReader, type PendingJump } from './readerStore';
 import { canGoBack, canGoForward } from './history';
-import { useReaderScope, useReaderShown } from '../readerScope';
+import { useAnnotate, useReaderScope, useReaderShown } from '../readerScope';
 import { pageStepAction, SCREEN_STEP, stageKeyAction } from './stageKeys';
 import { spreadStep } from './spread';
 import { usePdfDocument } from './usePdfDocument';
 import { SepiaFilter } from './SepiaFilter';
+import { AnnotationTools } from './AnnotationTools';
+import { useToolbarFold } from './useToolbarFold';
 import { ViewMenu } from './ViewMenu';
 import { ZoomField } from './ZoomField';
 import { clampZoom } from './zoom';
@@ -66,6 +68,11 @@ export function PdfReader({ item }: { item: LibraryItem }) {
   const locked = open.status === 'password';
   const broken = open.status === 'failed' || viewFailed;
   const noPages = locked ? 'locked' : broken ? 'none' : null;
+  // The annotation tools: usable once the pages are drawn and the item is outside the trash (the same rule as the keys' context); the bar folds the group when it is narrow.
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const trashed = useReader((s) => s.noPages.host === 'trashed');
+  const annotTool = useAnnotate((s) => s.tool);
+  const fold = useToolbarFold(toolbarRef, shown && !locked && !broken);
   // The tab's annotations are read once it is open (spec 7.1); the page's layers draw from the store as it fills.
   useEffect(() => {
     void annotationsStore.getState().load(item.id);
@@ -287,7 +294,7 @@ export function PdfReader({ item }: { item: LibraryItem }) {
     <div className="reader">
       <SepiaFilter />
       <TranslationStatus />
-      <div className="reader-toolbar" role="toolbar" aria-label={t.reader.pdfTools} data-testid="reader-toolbar">
+      <div ref={toolbarRef} className="reader-toolbar" role="toolbar" aria-label={t.reader.pdfTools} data-testid="reader-toolbar">
         {/* Back and forward join the page group at its start: the places a link, the outline, a thumbnail or the page field left. */}
         <div className="history-nav">
           <IconButton
@@ -317,25 +324,29 @@ export function PdfReader({ item }: { item: LibraryItem }) {
           </span>
         </span>
         {/* Pages run top to bottom: up/down chevrons, never the toolbar's back chevron. */}
-        <IconButton
-          icon={ChevronUp}
-          label={t.reader.prevPage}
-          testId="pdf-prev"
-          isDisabled={!hasPrevious}
-          disabledReason={page === null ? t.reader.opening : t.reader.firstPage}
-          onPress={() => handle?.previous()}
-        />
-        <IconButton
-          icon={ChevronDown}
-          label={t.reader.nextPage}
-          testId="pdf-next"
-          isDisabled={!hasNext}
-          disabledReason={page === null ? t.reader.opening : t.reader.lastPage}
-          onPress={() => handle?.next()}
-        />
+        <span className="page-turns">
+          <IconButton
+            icon={ChevronUp}
+            label={t.reader.prevPage}
+            testId="pdf-prev"
+            isDisabled={!hasPrevious}
+            disabledReason={page === null ? t.reader.opening : t.reader.firstPage}
+            onPress={() => handle?.previous()}
+          />
+          <IconButton
+            icon={ChevronDown}
+            label={t.reader.nextPage}
+            testId="pdf-next"
+            isDisabled={!hasNext}
+            disabledReason={page === null ? t.reader.opening : t.reader.lastPage}
+            onPress={() => handle?.next()}
+          />
+        </span>
         <span className="spacer" />
         <ZoomField onEscape={() => stageRef.current?.focus()} />
         <span className="spacer" />
+        <AnnotationTools itemId={item.id} usable={ready && !trashed} reason={ready ? undefined : t.reader.opening} folded={fold === 1} />
+        {fold === 0 && <span className="toolbar-sep" role="separator" aria-orientation="vertical" data-annot-sep="" />}
         <IconButton
           icon={Search}
           label={commandLabel(commandById('library.find'), currentPlatform(), { view: 'viewer' })}
@@ -351,7 +362,7 @@ export function PdfReader({ item }: { item: LibraryItem }) {
         <InspectorToggle pending={!ready} />
       </div>
       {/* A named, focusable scroll area (keyboard scrolling) is a region: aria-label on a plain div names nothing. */}
-      <div ref={stageRef} className="pdf-stage" role="region" tabIndex={0} aria-label={t.reader.pdfStage} data-testid="pdf-stage" onKeyDown={onStageKey} onMouseDown={onStageMouseDown} onMouseUp={onStageMouseUp}>
+      <div ref={stageRef} className="pdf-stage" role="region" tabIndex={0} aria-label={t.reader.pdfStage} data-testid="pdf-stage" data-annot-tool={annotTool} onKeyDown={onStageKey} onMouseDown={onStageMouseDown} onMouseUp={onStageMouseUp}>
         {findOpen && ready && <FindBar onClose={closeFind} />}
         {ready && <SelectionPopup stageRef={stageRef} />}
         {ready && <RegionTool revisionId={item.revisionId} stage={stageRef.current} />}

@@ -26,3 +26,28 @@ export function ladderStep(minContent: readonly [number, number], readerWidth: n
   if (current === 1 && readerWidth < minContent[0] + LADDER_HYSTERESIS) return 1;
   return 0;
 }
+
+/** One child of the bar as the layout gave it: its width, and whether it is a flexible spacer (no min-content of its own) or not drawn. */
+export interface BarPart {
+  width: number;
+  spacer: boolean;
+  hidden: boolean;
+}
+
+/**
+ * The bar's min-content from its parts: every drawn part at its own width (a part cannot be narrower than its content), the spacers at 0,
+ * and one gap between each pair of drawn parts, with the bar's padding. Measured so, a bar wider than it needs gives its need and not its width.
+ */
+export function barMinContent(parts: readonly BarPart[], gap: number, padding: number): number {
+  const drawn = parts.filter((p) => !p.hidden);
+  return padding + drawn.reduce((sum, p) => sum + (p.spacer ? 0 : p.width), 0) + gap * Math.max(0, drawn.length - 1);
+}
+
+/** The folded button's width (spec 5.3 step 1: an icon and a caret). */
+export const FOLDED_BUTTON = 44;
+
+/**
+ * The step-0 need from the step-1 measure: the folded button gives way to the group and its separator. `swap` is what the group and the
+ * separator took at step 0 beyond the folded button (its width and the gap beside it), remembered from the last step-0 measure.
+ */
+export const unfoldedNeed = (foldedMeasure: number, swap: number): number => foldedMeasure + swap;

@@ -6,9 +6,16 @@
     flex-direction: column;
     container-type: inline-size; /* the toolbar answers to the reader's own width, not the window's */
   }
-  /* A reader narrower than 480 drops the page field's "/ N" so the toolbar fits 440 at 15 pt (the window's smallest with the panel open). */
-  @container (max-width: 479px) { /* local: the approved mockup's breakpoint */
+  /* The fold's second rungs (spec 5.3, measured by tutor-layout.spec at 13–15 pt): with the tools folded into 필기 ▾ the bar needs 517 with the
+     page field's "/ N" and 479 without it, so a reader under 520 drops the count, and one under 480 the page chevrons too (the page field, the
+     scroll and the keys turn pages as well), which brings the bar under the 440 the narrowest reader gives it. */
+  @container (max-width: 519px) { /* local: the measured bar with the count, 13–15 pt */
     .reader .reader-toolbar .page-count-slot {
+      display: none;
+    }
+  }
+  @container (max-width: 479px) { /* local: the measured bar without the count, 13–15 pt */
+    .reader .reader-toolbar .page-turns {
       display: none;
     }
   }

@@ -380,8 +380,12 @@
     text-align: center;
   }
   /* The reader toolbar's two menus are one width (an image's 보기 ▾ shares the rule): the mockup's 232, whatever the shortcut glyphs take. */
-  :is(.zoom-menu, .view-menu) .menu {
+  :is(.zoom-menu, .view-menu, .annot-menu) .menu {
     min-width: 232px; /* local: the reader menus' width (design-spec 7.3 mockup) */
+  }
+  /* The fold measures the bar's parts at their own widths, so a field never gives way to a narrow bar: the bar folds its tools instead (spec 5.3). */
+  .reader-toolbar :is(.page-field, .zoom-input) {
+    flex: none;
   }
   .reader-toolbar .zoom-input:focus-visible {
     outline: var(--focus-ring-width) solid var(--focus);
@@ -394,6 +398,12 @@
   }
   /* The count takes its text's width (the mockup's "/ 17") but at least the width of "/ 000" (tabular figures), so a document of
      another page count does not move the chevrons or the zoom field; only four digits widen it. */
+  /* The two page chevrons, a pair 4 apart as the bar's gap has them; they go together under the fold's last rung (reader.css). */
+  .reader-toolbar .page-turns {
+    display: flex;
+    flex: none;
+    gap: var(--space-4);
+  }
   .reader-toolbar .page-count-slot {
     display: inline-grid;
     flex: none;

@@ -170,10 +170,11 @@ export const colors = {
   findMatch: { light: 'oklch(72% 0.12 190 / 0.3)', dark: 'oklch(72% 0.12 190 / 0.32)' },
   findMatchCurrent: { light: 'oklch(68% 0.11 190 / 0.6)', dark: 'oklch(70% 0.11 190 / 0.62)' },
   /**
-   * The current find hit on the dark page: the fill sits over the drawn glyphs, which are light there, so the usual teal at .62 left the
-   * hit's text at 2:1. A deeper teal keeps it 5:1 (tokens.test.ts); both themes, since the page's colour and not the app's decides.
+   * The current find hit on the dark page: the fill is on the text layer, above the drawn glyphs, so it is laid over the word it marks and
+   * a deep one hid it (1.5:1). A light, thin teal keeps the word 6:1 (tokens.test.ts composites it over the glyph and over the paper); the
+   * ring (--page-ring) marks the current match. Both themes: the page's colour, not the app's, decides.
    */
-  findMatchCurrentOnDarkPage: { light: 'oklch(48% 0.08 190 / 0.85)', dark: 'oklch(48% 0.08 190 / 0.85)' },
+  findMatchCurrentOnDarkPage: { light: 'oklch(66% 0.11 190 / 0.3)', dark: 'oklch(66% 0.11 190 / 0.3)' },
   /** Letterbox around video in both themes. */
   videoStage: { light: 'oklch(14% 0.003 250)', dark: 'oklch(12% 0.003 250)' },
   /**

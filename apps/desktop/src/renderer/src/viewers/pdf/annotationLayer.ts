@@ -31,7 +31,11 @@ export interface StrokeShape { id: string; color: AnnotationColor; points: Point
 export interface MarkShape { id: string; color: AnnotationColor; at: Point }
 /** A tail stands on a corner of the last line and is pushed on along the reading direction (a unit vector on the viewport). */
 export interface TailShape extends MarkShape { dir: Point }
-export interface RingShape { id: string; flash: boolean; box: PageShare }
+/** A ring: the box it hugs (shares of the page) and how far it stands out of it in CSS px, across and along the text apart: 2 px along a line (the mockup's), only 0.5 px across it, so at a PDF's leading its edge never reaches the neighbouring line's letters. */
+export interface RingShape { id: string; flash: boolean; box: PageShare; pad: [number, number] }
+/** The ring's outset in CSS px: [along x, along y]. */
+export const RING_OUT_PX = 2;
+export const RING_ACROSS_PX = 0.5;
 export interface PageShapes { wash: WashShape[]; lines: LineShape[]; strokes: StrokeShape[]; notes: MarkShape[]; tails: TailShape[]; rings: RingShape[] }
 
 /** The mark's size and how far inside the page's box it is kept (spec 4.2). */
@@ -72,7 +76,7 @@ function corners(q: Quad, base: MarkViewport, pageRotate: number): [Point, Point
 }
 
 /** The boxes of a highlight's lines: quads that stand on one line (their extents across the text agree within 2 pt, the gap along it no more than a line high) are one run. */
-function lineRuns(quads: ReadonlyArray<readonly [Point, Point, Point, Point]>): Array<{ x0: number; y0: number; x1: number; y1: number }> {
+function lineRuns(quads: ReadonlyArray<readonly [Point, Point, Point, Point]>): Array<{ x0: number; y0: number; x1: number; y1: number; horizontal: boolean }> {
   const boxes = quads.map((c) => {
     const xs = c.map((p) => p[0]);
     const ys = c.map((p) => p[1]);
@@ -99,8 +103,8 @@ function lineRuns(quads: ReadonlyArray<readonly [Point, Point, Point, Point]>): 
 export function pageShapes(records: readonly AnnotationRecord[], base: MarkViewport, opts: LayerOptions): PageShapes {
   const out: PageShapes = { wash: [], lines: [], strokes: [], notes: [], tails: [], rings: [] };
   const share = (p: Point): Point => [p[0] / base.width, p[1] / base.height];
-  const ringBox = (id: string, b: { x0: number; y0: number; x1: number; y1: number }) =>
-    out.rings.push({ id, flash: opts.flash.has(id), box: { left: b.x0 / base.width, top: b.y0 / base.height, width: (b.x1 - b.x0) / base.width, height: (b.y1 - b.y0) / base.height } });
+  const ringBox = (id: string, b: { x0: number; y0: number; x1: number; y1: number }, pad: [number, number] = [RING_OUT_PX, RING_OUT_PX]) =>
+    out.rings.push({ id, flash: opts.flash.has(id), pad, box: { left: b.x0 / base.width, top: b.y0 / base.height, width: (b.x1 - b.x0) / base.width, height: (b.y1 - b.y0) / base.height } });
   const rotate = opts.pageRotate ?? 0;
   for (const r of records) {
     if (opts.hidden.has(r.id)) continue;
@@ -118,7 +122,7 @@ export function pageShapes(records: readonly AnnotationRecord[], base: MarkViewp
           out.lines.push({ id: r.id, color: r.color, x1: ll[0] + (dx * width) / 2, y1: ll[1] + (dy * width) / 2, x2: lr[0] + (dx * width) / 2, y2: lr[1] + (dy * width) / 2, width });
         }
       }
-      if (r.id === opts.selected || opts.flash.has(r.id)) for (const run of lineRuns(quads)) ringBox(r.id, run);
+      if (r.id === opts.selected || opts.flash.has(r.id)) for (const run of lineRuns(quads)) ringBox(r.id, run, run.horizontal ? [RING_OUT_PX, RING_ACROSS_PX] : [RING_ACROSS_PX, RING_OUT_PX]);
       const last = quads[quads.length - 1];
       if (r.body.comment !== '' && last) {
         const [dx, dy] = [last[1][0] - last[0][0], last[1][1] - last[0][1]];
@@ -144,7 +148,7 @@ export function pageShapes(records: readonly AnnotationRecord[], base: MarkViewp
       const p = base.convertToViewportPoint(q[0], q[1]);
       const at = share([p[0]!, p[1]!]);
       out.notes.push({ id: r.id, color: r.color, at });
-      if (r.id === opts.selected || opts.flash.has(r.id)) out.rings.push({ id: r.id, flash: opts.flash.has(r.id), box: { left: at[0], top: at[1], width: 0, height: 0 } });
+      if (r.id === opts.selected || opts.flash.has(r.id)) out.rings.push({ id: r.id, flash: opts.flash.has(r.id), pad: [RING_OUT_PX, RING_OUT_PX], box: { left: at[0], top: at[1], width: 0, height: 0 } });
     }
   }
   return out;
@@ -256,10 +260,12 @@ export function drawPageAnnotations(pageDiv: HTMLElement, records: readonly Anno
       if (r.box.width === 0 && r.box.height === 0 && typeOf.get(r.id) === 'note') continue; // the note's ring is its own outline
       const el = document.createElement('div');
       el.className = r.flash ? 'annot-ring is-flash' : 'annot-ring';
-      el.style.left = percent(r.box.left);
-      el.style.top = percent(r.box.top);
-      el.style.width = percent(r.box.width);
-      el.style.height = percent(r.box.height);
+      // The box grown by the ring's outset (the outline itself stands 0 out of it): 2 px along the text, 0.5 px across.
+      const [px, py] = r.pad;
+      el.style.left = `calc(${percent(r.box.left)} - ${px}px)`;
+      el.style.top = `calc(${percent(r.box.top)} - ${py}px)`;
+      el.style.width = `calc(${percent(r.box.width)} + ${2 * px}px)`;
+      el.style.height = `calc(${percent(r.box.height)} + ${2 * py}px)`;
       tag(el, r.id, typeOf.get(r.id) ?? 'highlight');
       marks.append(el);
     }

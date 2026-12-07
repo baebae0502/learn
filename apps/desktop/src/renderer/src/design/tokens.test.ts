@@ -424,9 +424,12 @@ describe('annotation inks (spec 3.2)', () => {
     }
   });
 
-  it('the current find hit on the dark page keeps the page\'s text 4.5:1 (the fill sits over the glyphs)', () => {
-    const hit = composite(parseColor(colors.findMatchCurrentOnDarkPage.dark), parseColor(pageThemes.dark.bg));
-    expectContrast('dark text on the current hit', parseColor(pageThemes.dark.text), hit, 4.5);
+  it('the current find hit on the dark page keeps its own word readable: the fill lies over the drawn glyphs (the text layer is above the canvas), so the glyph and the ground are both seen through it', () => {
+    const fill = parseColor(colors.findMatchCurrentOnDarkPage.dark);
+    // In the real stacking order: the canvas draws a light glyph on the dark paper, the fill is composited over each.
+    const glyph = composite(fill, parseColor(pageThemes.dark.text));
+    const ground = composite(fill, parseColor(pageThemes.dark.bg));
+    expectContrast('the matched word on the dark page', glyph, ground, 4.5);
   });
 
   it('the selection ring of each page colour is 5:1 on its paper (page-scoped, so it holds in either app theme)', () => {

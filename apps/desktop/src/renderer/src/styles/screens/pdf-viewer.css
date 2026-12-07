@@ -268,7 +268,7 @@
     background-color: var(--find-match-current);
     scroll-margin-top: 50px; /* local: pdf.js keeps the current match clear of the stage's edge */
   }
-  /* The glyphs under the hit are light on the dark page: a deeper fill keeps them 5:1 (the usual one left 2:1). */
+  /* The fill lies over the light glyphs of the dark page: a thin one keeps the word 6:1, and the ring below marks the current match. */
   .pdfViewer[data-page-color='dark'] .textLayer .highlight.selected {
     background-color: var(--find-match-current-on-dark-page);
   }
@@ -483,5 +483,8 @@
   }
   .textLayer .highlight.selected {
     box-shadow: 0 0 0 1.5px var(--accent); /* local: the mockup's ring on the current match */
+  }
+  .pdfViewer[data-page-color='dark'] .textLayer .highlight.selected {
+    box-shadow: 0 0 0 1.5px var(--page-ring); /* local: the page's own ring, 6:1 on the dark page (the accent is about 3:1 there) */
   }
 }

@@ -67,7 +67,9 @@
     outline: 1.5px solid var(--page-ring); /* local: spec 4.2 — the ring's 1.5 px */
     outline-offset: 2px; /* local: spec 4.2 */
   }
+  /* A ring is sized by annotationLayer.ts to stand 2 px out along the text and 0.5 across it, so the outline itself sits on that box. */
   .pdfViewer .annot-ring {
+    outline-offset: 0;
     position: absolute;
     pointer-events: none;
     border-radius: 2px; /* local: the washes' corner (.attached) */

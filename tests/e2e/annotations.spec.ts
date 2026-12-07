@@ -141,7 +141,7 @@ test('the planted annotations are drawn on their page in the three layers, in th
       { type: 'highlight', color: 1, words: [0, 3] },
       { type: 'highlight', color: 3, words: [12, 15], comment: '꼬리표가 붙는 노트' },
       { type: 'underline', color: 4, words: [24, 27] },
-      { type: 'note', color: 2, at: [box.width * 0.7, 120] },
+      { type: 'note', color: 2, at: [box.width - 34, 120] }, // in the right margin, not over a word
       { type: 'ink', color: 5, size: 3, points: [[200, 300], [240, 320], [280, 310], [320, 350]] },
     ]);
     await expect.poll(async () => (await drawn(page)).length).toBe(5);
@@ -155,7 +155,7 @@ test('the planted annotations are drawn on their page in the three layers, in th
     const stroke = found.find((d) => d.id === ids[4])!;
     expect(stroke.points).toHaveLength(4);
     const mark = found.find((d) => d.id === ids[3])!;
-    near(mark.mark![0], box.width * 0.7, 1);
+    near(mark.mark![0], box.width - 34, 1);
     near(mark.mark![1], 120, 1);
     // The three layers and the marks, in the order of the spec among the page's children.
     const order = await page.evaluate(() => [...document.querySelector('.pdfViewer .page[data-page-number="1"]')!.children].map((c) => c.getAttribute('class')!.split(' ')[0]));
@@ -509,6 +509,11 @@ test('screens for the design critique: the eight colours on the three page colou
     await page.keyboard.press('Enter');
     await expect(page.locator('.textLayer .highlight').first()).toBeVisible();
     await shot(page, 'find-over-mark');
+    // The same hit on the dark page: the current match keeps its word (6:1) and its ring is the page's own.
+    await setPageColor(app, 'Dark');
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-page-color', 'dark');
+    await expect(page.locator('.textLayer .highlight.selected').first()).toBeVisible();
+    await shot(page, 'find-over-mark-dark-page');
   } finally {
     await app.close();
   }
@@ -533,16 +538,20 @@ test('screens for the design critique: rings (a highlight over two lines, a note
     };
     const flashed = (id: string) => () => page.evaluate((i) => (window as unknown as ReaderWin).__learnReader.getState().handle.flashAnnotation(i), id);
     const mine = (id: string) => found.find((d) => d.id === id)!;
+    const settled = () => expect(page.locator('.annot-ring.is-flash, .annot-note.is-flash'), 'the flash has ended').toHaveCount(0, { timeout: 4_000 });
     await shot(page, 'flash', flashed(hl!));
+    await settled();
     await press(mine(hl!).box.right - 20, mine(hl!).box.top + 3);
     await expect.poll(() => stateOf(page, itemId).then((s) => s.selected)).toBe(hl);
     await shot(page, 'ring-highlight');
     await press(...mine(note!).mark!);
+    await settled();
     await shot(page, 'ring-note');
     await press(mine(pen!).points![1]![0], mine(pen!).points![1]![1]);
     await shot(page, 'ring-pen');
     await press(mine(note!).mark![0], mine(note!).mark![1]);
     await shot(page, 'flash-note', flashed(note!));
+    await settled();
     // The dark app theme over the original page, the ring on white.
     await setPageColor(app, 'Original');
     await press(mine(hl!).box.right - 20, mine(hl!).box.top + 3);

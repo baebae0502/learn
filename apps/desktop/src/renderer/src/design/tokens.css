@@ -57,7 +57,7 @@
     --success-soft: light-dark(oklch(60% 0.14 150 / 0.12), oklch(70% 0.14 150 / 0.16));
     --find-match: light-dark(oklch(72% 0.12 190 / 0.3), oklch(72% 0.12 190 / 0.32));
     --find-match-current: light-dark(oklch(68% 0.11 190 / 0.6), oklch(70% 0.11 190 / 0.62));
-    --find-match-current-on-dark-page: light-dark(oklch(48% 0.08 190 / 0.85), oklch(48% 0.08 190 / 0.85));
+    --find-match-current-on-dark-page: light-dark(oklch(66% 0.11 190 / 0.3), oklch(66% 0.11 190 / 0.3));
     --video-stage: light-dark(oklch(14% 0.003 250), oklch(12% 0.003 250));
     --video-chrome-bg: light-dark(oklch(0% 0 0 / 0.86), oklch(0% 0 0 / 0.86));
     --video-chrome-scrim: light-dark(oklch(0% 0 0 / 0.5), oklch(0% 0 0 / 0.5));

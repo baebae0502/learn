@@ -1298,8 +1298,8 @@ describe('the annotation tool commands (M9a Task 11)', () => {
   const FRAME = { ...VIEWER, frameDrawing: true };
   it('are six palette commands of the annotate context, keyed H U N P E and esc (esc yields to a menu)', () => {
     const keys = { 'annotate.highlight': 'KeyH', 'annotate.underline': 'KeyU', 'annotate.note': 'KeyN', 'annotate.pen': 'KeyP', 'annotate.eraser': 'KeyE' } as const;
-    for (const [id, code] of Object.entries(keys)) expect(commandById(id as CommandId), id).toMatchObject({ contexts: ['annotate'], key: { code } });
-    expect(commandById('annotate.select')).toMatchObject({ label: '선택 도구', key: { code: 'Escape', yields: true }, contexts: ['annotate'] });
+    for (const [id, code] of Object.entries(keys)) expect(commandById(id as CommandId), id).toMatchObject({ contexts: ['annotate'], key: { code, noRepeat: true } });
+    expect(commandById('annotate.select')).toMatchObject({ label: '선택 도구', key: { code: 'Escape', yields: true, noRepeat: true }, contexts: ['annotate'] });
     expect(COMMANDS.filter((c) => c.id.startsWith('annotate.')).map((c) => [c.id, c.label, c.palette !== false, c.accelerator, c.menu])).toEqual([
       ['annotate.highlight', '하이라이트', true, undefined, undefined], ['annotate.underline', '밑줄', true, undefined, undefined], ['annotate.note', '노트', true, undefined, undefined],
       ['annotate.pen', '펜', true, undefined, undefined], ['annotate.eraser', '지우개', true, undefined, undefined], ['annotate.select', '선택 도구', true, undefined, undefined],

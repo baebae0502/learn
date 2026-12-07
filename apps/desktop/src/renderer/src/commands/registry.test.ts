@@ -213,8 +213,10 @@ describe('renderer command registry', () => {
       expect(runCommand('annotate.select', e)).toBe(true);
       expect(e.endFrameDrawing).toHaveBeenCalledTimes(1);
     });
-    it('a tab that is gone leaves a key alone', () => {
-      expect(runCommand('annotate.pen', env({ view: 'viewer', pdfOpen: true, pdfAnnotatable: true }))).toBe(true); // available; there is no store to change
+    it('with no tab store the key is available and changes nothing (no throw)', () => {
+      const tab = createAnnotateTab();
+      expect(runCommand('annotate.pen', env({ view: 'viewer', pdfOpen: true, pdfAnnotatable: true }))).toBe(true);
+      expect(tab.getState().tool).toBe('select');
     });
   });
   it('has a handler for every registry command and nothing else (no fake controls)', () => {

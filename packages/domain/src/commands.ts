@@ -755,12 +755,12 @@ export const COMMANDS: readonly CommandSpec[] = [
   { id: 'video.exitFullScreen', label: '전체 화면 끝내기', key: { code: 'Escape', yields: true }, contexts: ['video'], palette: false },
   // The annotation tools (M9a spec 5.4): a single key of the PDF reader, in no menu (a letter is no menu accelerator) and in the palette. esc is the stage's
   // too (video.exitFullScreen above): the keymap tries every command of a key and runs the first one available.
-  { id: 'annotate.highlight', label: '하이라이트', key: { code: 'KeyH' }, contexts: ['annotate'], keywords: ['필기', '형광펜', '강조', 'highlight'] },
-  { id: 'annotate.underline', label: '밑줄', key: { code: 'KeyU' }, contexts: ['annotate'], keywords: ['필기', '줄', 'underline'] },
-  { id: 'annotate.note', label: '노트', key: { code: 'KeyN' }, contexts: ['annotate'], keywords: ['필기', '메모', '노트', 'note'] },
-  { id: 'annotate.pen', label: '펜', key: { code: 'KeyP' }, contexts: ['annotate'], keywords: ['필기', '그리기', '손글씨', 'pen', 'draw'] },
-  { id: 'annotate.eraser', label: '지우개', key: { code: 'KeyE' }, contexts: ['annotate'], keywords: ['필기', '지우기', 'eraser'] },
-  { id: 'annotate.select', label: '선택 도구', key: { code: 'Escape', yields: true }, contexts: ['annotate'], keywords: ['필기', '선택', '도구', 'select', 'esc'] },
+  { id: 'annotate.highlight', label: '하이라이트', key: { code: 'KeyH', noRepeat: true }, contexts: ['annotate'], keywords: ['필기', '형광펜', '강조', 'highlight'] },
+  { id: 'annotate.underline', label: '밑줄', key: { code: 'KeyU', noRepeat: true }, contexts: ['annotate'], keywords: ['필기', '줄', 'underline'] },
+  { id: 'annotate.note', label: '노트', key: { code: 'KeyN', noRepeat: true }, contexts: ['annotate'], keywords: ['필기', '메모', '노트', 'note'] },
+  { id: 'annotate.pen', label: '펜', key: { code: 'KeyP', noRepeat: true }, contexts: ['annotate'], keywords: ['필기', '그리기', '손글씨', 'pen', 'draw'] },
+  { id: 'annotate.eraser', label: '지우개', key: { code: 'KeyE', noRepeat: true }, contexts: ['annotate'], keywords: ['필기', '지우기', 'eraser'] },
+  { id: 'annotate.select', label: '선택 도구', key: { code: 'Escape', yields: true, noRepeat: true }, contexts: ['annotate'], keywords: ['필기', '선택', '도구', 'select', 'esc'] },
   // F6 / ⇧F6 (design-spec 8.3): the renderer keymap moves the focus between panes, also out of a text field. No menu
   // item and not in the palette; the ⌘/ sheet lists them under 앱.
   { id: 'view.nextPane', label: '다음 패널로 이동', key: { code: 'F6', inText: true }, contexts: ['app'], palette: false, duringWork: true },

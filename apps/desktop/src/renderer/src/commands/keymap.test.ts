@@ -129,3 +129,12 @@ describe('a key that two commands share (P-6): every match comes back, in regist
     expect(keyCommands(k({ code: 'Space', key: ' ', keyCode: 32 }), false, two)).toEqual(['video.playPause', 'video.slower']);
   });
 });
+
+describe('a held annotation key acts once per press (review fix 1)', () => {
+  it('H U N P E and esc are held toggles: a repeat is swallowed, the first press is not', () => {
+    for (const code of ['KeyH', 'KeyU', 'KeyN', 'KeyP', 'KeyE', 'Escape']) {
+      expect(heldToggle(k({ code, key: code, repeat: true })), `${code} held`).toBe(true);
+      expect(heldToggle(k({ code, key: code, repeat: false })), `${code} first`).toBe(false);
+    }
+  });
+});

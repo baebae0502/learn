@@ -77,14 +77,17 @@
   .pdfViewer {
     --page-attach-wash: var(--page-original-attach-wash);
     --page-attach-bar: var(--page-original-attach-bar);
+    --page-ring: var(--page-original-ring);
   }
   .pdfViewer[data-page-color='sepia'] {
     --page-attach-wash: var(--page-sepia-attach-wash);
     --page-attach-bar: var(--page-sepia-attach-bar);
+    --page-ring: var(--page-sepia-ring);
   }
   .pdfViewer[data-page-color='dark'] {
     --page-attach-wash: var(--page-dark-attach-wash);
     --page-attach-bar: var(--page-dark-attach-bar);
+    --page-ring: var(--page-dark-ring);
   }
   .pdfViewer .attached-layer {
     position: absolute;
@@ -264,6 +267,10 @@
   .textLayer .highlight.selected {
     background-color: var(--find-match-current);
     scroll-margin-top: 50px; /* local: pdf.js keeps the current match clear of the stage's edge */
+  }
+  /* The glyphs under the hit are light on the dark page: a deeper fill keeps them 5:1 (the usual one left 2:1). */
+  .pdfViewer[data-page-color='dark'] .textLayer .highlight.selected {
+    background-color: var(--find-match-current-on-dark-page);
   }
   .textLayer ::selection {
     background: color-mix(in srgb, var(--focus) 28%, transparent); /* local: a tint over the page image */

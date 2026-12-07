@@ -181,7 +181,7 @@ test('the planted annotations are drawn on their page in the three layers, in th
   }
 });
 
-test('the face of a highlight is the tag colour multiplied at .4 on the original and the sepia page, and the wash colour as it is at .26 on the dark one; lines and strokes take the page colour\'s ink', async ({}, testInfo) => {
+test('the face of a highlight is the tag colour multiplied at .4 on the original and the sepia page, and the wash colour screened at .32 on the dark one; lines and strokes take the page colour\'s ink', async ({}, testInfo) => {
   const { app, page, itemId, revisionId } = await open(testInfo);
   try {
     await plant(page, itemId, revisionId, [{ type: 'highlight', color: 4, words: [0, 3] }, { type: 'underline', color: 2, words: [10, 13] }, { type: 'ink', color: 6, points: [[200, 300], [300, 340]] }]);
@@ -224,9 +224,9 @@ test('the face of a highlight is the tag colour multiplied at .4 on the original
     expect(sepia).toMatchObject({ blend: 'multiply', opacity: '0.4', fill: sepia.want.tag, line: sepia.want.line[1], path: sepia.want.path[1] });
     await setPageColor(page, '어둡게');
     await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-page-color', 'dark');
-    await expect.poll(async () => (await paint()).blend).toBe('normal');
+    await expect.poll(async () => (await paint()).blend).toBe('screen');
     const dark = await paint();
-    expect(dark).toMatchObject({ opacity: '0.26', fill: dark.want.washDark, line: dark.want.line[2], path: dark.want.path[2] });
+    expect(dark).toMatchObject({ opacity: '0.32', fill: dark.want.washDark, line: dark.want.line[2], path: dark.want.path[2] });
     expect(new Set([original.line, sepia.line, dark.line]).size, 'the underline has a value for each page colour').toBe(3);
   } finally {
     await app.close();

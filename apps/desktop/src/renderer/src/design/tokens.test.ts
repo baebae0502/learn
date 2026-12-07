@@ -408,6 +408,31 @@ describe('generated files', () => {
 });
 
 describe('annotation inks (spec 3.2)', () => {
+  /** OKLab distance of two colours (×1). */
+  const deltaE = (a: Rgba, b: Rgba): number => {
+    const [x, y] = [toOklch(a), toOklch(b)];
+    const [ax, ay, bx, by] = [x.c * Math.cos((x.h * Math.PI) / 180), x.c * Math.sin((x.h * Math.PI) / 180), y.c * Math.cos((y.h * Math.PI) / 180), y.c * Math.sin((y.h * Math.PI) / 180)];
+    return Math.hypot(x.l - y.l, ax - bx, ay - by);
+  };
+  const onDark = () => annotationInks.map((i) => composite({ ...parseColor(i.washDark), a: highlightAlpha.dark }, parseColor(pageThemes.dark.bg)));
+
+  it('the eight washes on the dark page stay eight colours: pairwise ΔE_OK ≥ .035 over the page, and the page\'s text is 4.5:1 on each', () => {
+    const over = onDark();
+    for (let i = 0; i < 8; i++) {
+      expectContrast(`dark text on wash ${i + 1}`, parseColor(pageThemes.dark.text), over[i]!, 4.5);
+      for (let j = i + 1; j < 8; j++) expect(deltaE(over[i]!, over[j]!), `washes ${i + 1} and ${j + 1}`).toBeGreaterThanOrEqual(0.035);
+    }
+  });
+
+  it('the current find hit on the dark page keeps the page\'s text 4.5:1 (the fill sits over the glyphs)', () => {
+    const hit = composite(parseColor(colors.findMatchCurrentOnDarkPage.dark), parseColor(pageThemes.dark.bg));
+    expectContrast('dark text on the current hit', parseColor(pageThemes.dark.text), hit, 4.5);
+  });
+
+  it('the selection ring of each page colour is 5:1 on its paper (page-scoped, so it holds in either app theme)', () => {
+    for (const page of ['original', 'sepia', 'dark'] as const) expectContrast(`ring on ${page}`, parseColor(pageThemes[page].ring), parseColor(pageThemes[page].bg), 5);
+  });
+
   const PAPER = { original: pageThemes.original.bg, sepia: pageThemes.sepia.bg, dark: pageThemes.dark.bg } as const;
   const INK = { original: 'inkOriginal', sepia: 'inkSepia', dark: 'inkDark' } as const;
 
@@ -446,12 +471,12 @@ describe('annotation inks (spec 3.2)', () => {
     }
   });
 
-  it('the dark-page wash is L 88 % inside the gamut, in the tag colour\'s hue', () => {
+  it('the dark-page wash is L 75 % inside the gamut, in the tag colour\'s hue', () => {
     for (const ink of annotationInks) {
       const rgba = parseColor(ink.washDark);
       expect(rgba.clamped).toBe(false);
       const back = toOklch(rgba);
-      expect(back.l).toBeCloseTo(0.88, 2);
+      expect(back.l).toBeCloseTo(0.75, 2);
       const tagHue = toOklch(parseColor(tagColors[ink.position - 1]!.hex));
       if (tagHue.c > 0.02) expect(Math.abs(back.h - tagHue.h)).toBeLessThan(2);
     }
@@ -461,8 +486,8 @@ describe('annotation inks (spec 3.2)', () => {
     for (const t of tagColors) expectContrast(`icon on ${t.id}`, parseColor('oklch(20% 0 0)'), parseColor(t.hex), 4.5);
   });
 
-  it('the dark page\'s highlight opacity is .26 (P-22) and the light pages stay .4', () => {
-    expect(highlightAlpha).toEqual({ original: 0.4, sepia: 0.4, dark: 0.26 });
+  it('the dark page\'s highlight opacity is .32 (P-22 as amended) and the light pages stay .4', () => {
+    expect(highlightAlpha).toEqual({ original: 0.4, sepia: 0.4, dark: 0.32 });
   });
 
   it('tokens.css carries the 8 x 4 values', () => {

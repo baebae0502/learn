@@ -169,6 +169,11 @@ export const colors = {
   /** Find-in-document matches (teal, so they never read as a yellow highlight annotation). */
   findMatch: { light: 'oklch(72% 0.12 190 / 0.3)', dark: 'oklch(72% 0.12 190 / 0.32)' },
   findMatchCurrent: { light: 'oklch(68% 0.11 190 / 0.6)', dark: 'oklch(70% 0.11 190 / 0.62)' },
+  /**
+   * The current find hit on the dark page: the fill sits over the drawn glyphs, which are light there, so the usual teal at .62 left the
+   * hit's text at 2:1. A deeper teal keeps it 5:1 (tokens.test.ts); both themes, since the page's colour and not the app's decides.
+   */
+  findMatchCurrentOnDarkPage: { light: 'oklch(48% 0.08 190 / 0.85)', dark: 'oklch(48% 0.08 190 / 0.85)' },
   /** Letterbox around video in both themes. */
   videoStage: { light: 'oklch(14% 0.003 250)', dark: 'oklch(12% 0.003 250)' },
   /**
@@ -249,38 +254,38 @@ export const tagColors = [
 ] as const;
 
 /**
- * Reader page themes (independent of the app theme; default follows the app theme). `attachWash` and `attachBar`: the mark of the
+ * Reader page themes (independent of the app theme; default follows the app theme). `ring`: the selection ring of an annotation, 5:1 on that page's paper in either app theme. `attachWash` and `attachBar`: the mark of the
  * passage attached to a tutor question — a neutral wash over its lines and a bar in the margin (3:1 on the page, tokens.test.ts) —
  * which follows the page's colour, never the app theme's.
  */
 export const pageThemes = {
-  original: { bg: '#ffffff', text: '#1b1d20', muted: '#5f646b', rule: '#d9dce1', attachWash: 'oklch(0% 0 0 / 0.08)', attachBar: 'oklch(53% 0.088 190)' },
+  original: { bg: '#ffffff', text: '#1b1d20', muted: '#5f646b', rule: '#d9dce1', attachWash: 'oklch(0% 0 0 / 0.08)', attachBar: 'oklch(53% 0.088 190)', ring: 'oklch(53% 0.088 190)' },
   sepia: {
-    bg: 'oklch(95.2% 0.028 85)', text: 'oklch(34% 0.035 60)', muted: 'oklch(50% 0.035 65)', rule: 'oklch(85% 0.03 80)', attachWash: 'oklch(35% 0.04 70 / 0.1)', attachBar: 'oklch(50% 0.088 190)',
+    bg: 'oklch(95.2% 0.028 85)', text: 'oklch(34% 0.035 60)', muted: 'oklch(50% 0.035 65)', rule: 'oklch(85% 0.03 80)', attachWash: 'oklch(35% 0.04 70 / 0.1)', attachBar: 'oklch(50% 0.088 190)', ring: 'oklch(49% 0.088 190)',
   },
   dark: {
-    bg: 'oklch(24% 0.004 250)', text: 'oklch(88% 0.004 250)', muted: 'oklch(70% 0.006 250)', rule: 'oklch(36% 0.005 250)', attachWash: 'oklch(100% 0 0 / 0.12)', attachBar: 'oklch(72% 0.1 190)',
+    bg: 'oklch(24% 0.004 250)', text: 'oklch(88% 0.004 250)', muted: 'oklch(70% 0.006 250)', rule: 'oklch(36% 0.005 250)', attachWash: 'oklch(100% 0 0 / 0.12)', attachBar: 'oklch(72% 0.1 190)', ring: 'oklch(66% 0.11 190)',
   },
 } as const;
 
-/** Highlight opacity per page theme (highlights blend with `multiply` on light pages; on the dark page they are `normal` over the lighter wash, P-22). */
-export const highlightAlpha = { original: 0.4, sepia: 0.4, dark: 0.26 } as const;
+/** Highlight opacity per page theme (highlights blend with `multiply` on light pages; on the dark page they are `screen` over a lighter wash at .32, P-22 as amended: the approved mockup's colours, which an L 88 wash cannot keep in gamut). */
+export const highlightAlpha = { original: 0.4, sepia: 0.4, dark: 0.32 } as const;
 
 /**
  * What an annotation is drawn with on each page colour (spec 3.2), by the tag colour's position. `washDark`: the tag colour's hue and chroma (chroma
- * lowered into the gamut) at L 88 %, for a highlight on the dark page. `ink*`: the same hue and chroma with only L moved (chroma lowered into the
+ * lowered into the gamut) at L 75 %, for a highlight on the dark page (the approved mockup's composites; L 88 loses red, orange and grey to one colour). `ink*`: the same hue and chroma with only L moved (chroma lowered into the
  * gamut) to the first value that reads 3:1 on that page's paper — the lightest on original and sepia, the darkest on dark (the tag colour itself
  * where it already does). Written out because this module has no imports; tokens.test.ts keeps them to 3:1 and to that first step.
  */
 export const annotationInks: ReadonlyArray<{ position: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8; washDark: string; inkOriginal: string; inkSepia: string; inkDark: string }> = [
-  { position: 1, washDark: 'oklch(88% 0.18 94)', inkOriginal: 'oklch(66.9% 0.137 94)', inkSepia: 'oklch(63.3% 0.129 94)', inkDark: 'oklch(88.1% 0.18 94)' },
-  { position: 2, washDark: 'oklch(88% 0.063 23.2)', inkOriginal: 'oklch(69.1% 0.187 23.2)', inkSepia: 'oklch(65.6% 0.187 23.2)', inkDark: 'oklch(70.4% 0.187 23.2)' },
-  { position: 3, washDark: 'oklch(88% 0.177 137.2)', inkOriginal: 'oklch(65.3% 0.177 137.2)', inkSepia: 'oklch(61.8% 0.177 137.2)', inkDark: 'oklch(68.6% 0.177 137.2)' },
-  { position: 4, washDark: 'oklch(88% 0.068 236.2)', inkOriginal: 'oklch(66.3% 0.135 236.2)', inkSepia: 'oklch(62.8% 0.135 236.2)', inkDark: 'oklch(69.4% 0.135 236.2)' },
-  { position: 5, washDark: 'oklch(88% 0.065 294.8)', inkOriginal: 'oklch(68% 0.132 294.8)', inkSepia: 'oklch(64.4% 0.132 294.8)', inkDark: 'oklch(69.2% 0.132 294.8)' },
-  { position: 6, washDark: 'oklch(88% 0.107 324.7)', inkOriginal: 'oklch(69.6% 0.211 324.7)', inkSepia: 'oklch(66% 0.211 324.7)', inkDark: 'oklch(72.4% 0.211 324.7)' },
-  { position: 7, washDark: 'oklch(88% 0.082 63.5)', inkOriginal: 'oklch(67.9% 0.15 63.5)', inkSepia: 'oklch(64.3% 0.146 63.5)', inkDark: 'oklch(75.5% 0.15 63.5)' },
-  { position: 8, washDark: 'oklch(88% 0 0)', inkOriginal: 'oklch(66.9% 0 0)', inkSepia: 'oklch(63.3% 0 0)', inkDark: 'oklch(73.8% 0 0)' },
+  { position: 1, washDark: 'oklch(75% 0.153 94)', inkOriginal: 'oklch(66.9% 0.137 94)', inkSepia: 'oklch(63.3% 0.129 94)', inkDark: 'oklch(88.1% 0.18 94)' },
+  { position: 2, washDark: 'oklch(75% 0.15 23.2)', inkOriginal: 'oklch(69.1% 0.187 23.2)', inkSepia: 'oklch(65.6% 0.187 23.2)', inkDark: 'oklch(70.4% 0.187 23.2)' },
+  { position: 3, washDark: 'oklch(75% 0.178 137.2)', inkOriginal: 'oklch(65.3% 0.177 137.2)', inkSepia: 'oklch(61.8% 0.177 137.2)', inkDark: 'oklch(68.6% 0.177 137.2)' },
+  { position: 4, washDark: 'oklch(75% 0.136 236.2)', inkOriginal: 'oklch(66.3% 0.135 236.2)', inkSepia: 'oklch(62.8% 0.135 236.2)', inkDark: 'oklch(69.4% 0.135 236.2)' },
+  { position: 5, washDark: 'oklch(75% 0.132 294.8)', inkOriginal: 'oklch(68% 0.132 294.8)', inkSepia: 'oklch(64.4% 0.132 294.8)', inkDark: 'oklch(69.2% 0.132 294.8)' },
+  { position: 6, washDark: 'oklch(75% 0.212 324.7)', inkOriginal: 'oklch(69.6% 0.211 324.7)', inkSepia: 'oklch(66% 0.211 324.7)', inkDark: 'oklch(72.4% 0.211 324.7)' },
+  { position: 7, washDark: 'oklch(75% 0.151 63.5)', inkOriginal: 'oklch(67.9% 0.15 63.5)', inkSepia: 'oklch(64.3% 0.146 63.5)', inkDark: 'oklch(75.5% 0.15 63.5)' },
+  { position: 8, washDark: 'oklch(75% 0 0)', inkOriginal: 'oklch(66.9% 0 0)', inkSepia: 'oklch(63.3% 0 0)', inkDark: 'oklch(73.8% 0 0)' },
 ];
 
 

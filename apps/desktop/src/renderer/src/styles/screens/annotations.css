@@ -11,7 +11,7 @@
     overflow: visible;
     pointer-events: none;
   }
-  /* The face of a highlight: the tag colour, multiplied, on the light pages (the text stays black); on the dark page the wash colour, as it is. */
+  /* The face of a highlight: the tag colour, multiplied, on the light pages (the text stays black); on the dark page the wash colour, screened. */
   .pdfViewer .learn-annot-wash {
     mix-blend-mode: multiply;
     opacity: var(--page-original-highlight-alpha);
@@ -19,8 +19,9 @@
   .pdfViewer .learn-annot-wash[data-page-color='sepia'] {
     opacity: var(--page-sepia-highlight-alpha);
   }
+  /* Screen is to a dark page what multiply is to a light one: the glyphs under a wash keep their colour (spec 3.2 as amended). */
   .pdfViewer .learn-annot-wash[data-page-color='dark'] {
-    mix-blend-mode: normal;
+    mix-blend-mode: screen;
     opacity: var(--page-dark-highlight-alpha);
   }
   .pdfViewer .learn-annot-ink line {
@@ -58,11 +59,12 @@
     height: 12px; /* local: spec 4.2 */
     border-radius: var(--radius-xs);
   }
-  /* The selected annotation: a 1.5 px ring in the accent, 2 px out; a flash is the same ring in the lighter one. */
+  /* The selected annotation: a 1.5 px ring in the page's own ring colour (5:1 on every page colour, in either app theme), 2 px out. A flash is the
+     same ring with the mockup's halo (4 px, 5 px round a note), so it never reads as a selection. */
   .pdfViewer .annot-ring,
   .pdfViewer .annot-note.is-selected,
   .pdfViewer .annot-note.is-flash {
-    outline: 1.5px solid var(--accent); /* local: spec 4.2 — the ring's 1.5 px */
+    outline: 1.5px solid var(--page-ring); /* local: spec 4.2 — the ring's 1.5 px */
     outline-offset: 2px; /* local: spec 4.2 */
   }
   .pdfViewer .annot-ring {
@@ -70,8 +72,12 @@
     pointer-events: none;
     border-radius: 2px; /* local: the washes' corner (.attached) */
   }
-  .pdfViewer .annot-ring.is-flash,
+  .pdfViewer .annot-ring.is-flash {
+    box-shadow: 0 0 0 4px color-mix(in oklch, var(--page-ring) 22%, transparent); /* local: the mockup's flash halo */
+  }
   .pdfViewer .annot-note.is-flash {
-    outline-color: var(--accent-ring);
+    box-shadow:
+      inset 0 0 0 0.5px oklch(0% 0 0 / 0.25),
+      0 0 0 5px color-mix(in oklch, var(--page-ring) 22%, transparent); /* local: the mockup's flash halo round a note */
   }
 }

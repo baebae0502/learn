@@ -496,3 +496,27 @@ test('a refused close answers at once even when the page runs no frames (invalid
     await app.close().catch(() => {});
   }
 });
+
+test('⌘Z as the menu command in a text field undoes that field once, and ⇧⌘Z brings the text back (ui:nativeEdit, P-7)', async ({}, testInfo) => {
+  const { app, page } = await launch(...dirs(testInfo));
+  try {
+    await importPaths(page, [PDF]);
+    await showItemPanel(app, page);
+    await selectRows(page, ['sample']);
+    await page.getByTestId('info-edit').click();
+    const title = field(page, 'title');
+    await expect(title).toBeFocused();
+    // Two separate edits: one undo takes back the second only (R-D31: the menu hook, as the accelerator would run it).
+    await title.fill('첫 고침');
+    await title.fill('둘째 고침');
+    await runMenuCommand(app, 'edit.undo');
+    await expect(title).toHaveValue('첫 고침');
+    await runMenuCommand(app, 'edit.redo');
+    await expect(title).toHaveValue('둘째 고침');
+    // The key itself is the field's as before (CDP's key reaches the field's own editing).
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
+    await expect(title).toHaveValue('첫 고침');
+  } finally {
+    await app.close();
+  }
+});

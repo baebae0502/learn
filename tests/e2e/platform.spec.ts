@@ -318,13 +318,14 @@ test('menu: the reported context carries the library count and no selection yet;
   }
 });
 
-// No text input exists in M2, so the native edit roles can only be checked in the menu JSON.
+// The native edit roles can be checked in the menu JSON; ⌘Z and ⇧⌘Z are registry commands since M9a.
 test('menu: 편집 carries the native edit roles with Korean labels', async ({}, testInfo) => {
   const { app } = await session(testInfo);
   try {
     expect(entries(topMenu(await menuSnapshot(app), '편집'))).toEqual([
-      ['undo', '실행 취소'],
-      ['redo', '실행 복귀'],
+      // ⌘Z and ⇧⌘Z are the registry's (M9a, P-7): no role, the page undoes a field's text or the item's annotations.
+      [null, '실행 취소'],
+      [null, '실행 복귀'],
       ['-', ''],
       ['cut', '오려두기'],
       ['copy', '복사하기'],

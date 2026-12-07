@@ -8,7 +8,7 @@ import { expect, test } from '@playwright/test';
 import type { AnnotationOp } from '../../packages/domain/src/annotations';
 import type { SourceAnchor } from '../../packages/domain/src/anchors';
 import { annotationImage, annotationSaves, annotationRows, annotationTexts, applyOps, cardRows, failAnnotationSaves, seedAnnotations, waitSaved } from './annotation-helpers';
-import { FIXTURES, importPaths, launch, saveDialogLog, stubSaveDialog } from './helpers';
+import { FIXTURES, importPaths, launch, openItem, runMenuCommand, saveDialogLog, stubSaveDialog } from './helpers';
 
 const dirs = (i: { outputPath(...p: string[]): string }) => [i.outputPath('library'), i.outputPath('userdata')] as const;
 const fixture = (name: string): string => path.join(FIXTURES, name);
@@ -162,6 +162,72 @@ test('the temporary export writes the JSON it was given', async ({}, testInfo) =
     expect(path.basename(asked!.defaultPath!)).toMatch(/ 저장하지 못한 필기 \d{4}-\d{2}-\d{2} \d{4}\.json$/);
     await stubSaveDialog(s.app, null);
     expect(await s.page.evaluate((input) => window.learn.annotations.exportUnsaved(input as Parameters<typeof window.learn.annotations.exportUnsaved>[0]), { itemId: item.id, payload })).toEqual({ ok: true, data: null });
+  } finally {
+    await s.app.close();
+  }
+});
+
+/** What the page's E2E hook (window.__learnAnnotations, annotations/annotationStore.ts) offers a test. */
+interface AnnStore {
+  getState(): {
+    load(itemId: string): Promise<void>;
+    act(itemId: string, ops: unknown[], opts: { when: 'now' | 'debounce'; undo: boolean }): void;
+    items: Record<string, { records: Map<string, unknown> } | undefined>;
+  };
+}
+
+/** Opens the PDF's reader tab and reads its annotations into this window's store (the screens that do so come later). */
+async function openedPdf(s: Awaited<ReturnType<typeof launch>>) {
+  const item = await pdfItem(s);
+  await openItem(s.page, item.title);
+  await expect(s.page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
+  await s.page.evaluate((id) => (window as unknown as { __learnAnnotations: AnnStore }).__learnAnnotations.getState().load(id), item.id);
+  return item;
+}
+
+test('⌘Z and ⇧⌘Z away from a text field undo and redo the shown item\'s newest annotation step, and save it (R-D31: through the menu hook)', async ({}, testInfo) => {
+  const s = await launch(...dirs(testInfo));
+  try {
+    const item = await openedPdf(s);
+    const id = randomUUID();
+    // Nothing to undo yet: the command is on and does nothing.
+    await runMenuCommand(s.app, 'edit.undo');
+    expect(await annotationRows(s.app, item.id)).toHaveLength(0);
+    let since = (await annotationSaves(s.app)).ok;
+    await s.page.evaluate(([itemId, annotationId, revisionId]) => {
+      (window as unknown as { __learnAnnotations: AnnStore }).__learnAnnotations.getState().act(itemId!, [{ kind: 'create', record: {
+        id: annotationId!, itemId: itemId!, type: 'note', color: 1, anchorId: '', version: 0, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), originMessageId: null, image: null,
+        anchor: { kind: 'pdf', revisionId: revisionId!, precision: 'region', pageIndex: 0, quads: [[0, 0, 10, 0, 0, 10, 10, 10]], coordinateSpace: 'pdf-user-space' }, body: { text: '되돌릴 노트' },
+      } as never }], { when: 'now', undo: true });
+    }, [item.id, id, item.revisionId]);
+    await waitSaved(s.page, s.app, since);
+    expect((await annotationRows(s.app, item.id)).filter((r) => r.deletedAt === null)).toHaveLength(1);
+    since = (await annotationSaves(s.app)).ok;
+    await runMenuCommand(s.app, 'edit.undo');
+    await waitSaved(s.page, s.app, since);
+    expect((await annotationRows(s.app, item.id)).filter((r) => r.deletedAt === null)).toHaveLength(0);
+    since = (await annotationSaves(s.app)).ok;
+    await runMenuCommand(s.app, 'edit.redo');
+    await waitSaved(s.page, s.app, since);
+    expect((await annotationRows(s.app, item.id)).filter((r) => r.deletedAt === null && r.id === id)).toHaveLength(1);
+  } finally {
+    await s.app.close();
+  }
+});
+
+test('the context reports a PDF that takes marks with the select tool, and the annotation events reach the store: a save made elsewhere shows here', async ({}, testInfo) => {
+  const s = await launch(...dirs(testInfo));
+  try {
+    const item = await openedPdf(s);
+    await expect.poll(() => s.app.evaluate(() => (globalThis as { __learnMenuContext?: unknown }).__learnMenuContext ?? null)).toMatchObject({ view: 'viewer', pdfOpen: true, pdfAnnotatable: true });
+    expect(await s.app.evaluate(() => (globalThis as { __learnMenuContext?: object }).__learnMenuContext)).not.toHaveProperty('annotationTool');
+    expect(await s.page.evaluate((id) => (window as unknown as { __learnAnnotations: AnnStore }).__learnAnnotations.getState().items[id]?.records.size, item.id)).toBe(0);
+    // Another window's save: rows written without this window's own call, then main's notice to the window (origin is the other sender's).
+    await seedAnnotations(s.app, item.id, { highlights: 2, pages: 3 });
+    await s.app.evaluate(({ BrowserWindow }, itemId) => {
+      for (const w of BrowserWindow.getAllWindows()) w.webContents.send('evt:annotations-changed', { itemId, reason: 'saved', origin: -1 });
+    }, item.id);
+    await expect.poll(() => s.page.evaluate((id) => (window as unknown as { __learnAnnotations: AnnStore }).__learnAnnotations.getState().items[id]?.records.size, item.id)).toBe(2);
   } finally {
     await s.app.close();
   }

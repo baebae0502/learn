@@ -148,6 +148,12 @@ const M8B_COMMANDS: readonly CommandId[] = ['tutor.attach'];
 const T1B_COMMANDS: readonly CommandId[] = ['tutor.attachRegion', 'tutor.addMaterial'];
 
 /**
+ * M9a's commands. ⌘Z and ⇧⌘Z (spec 7.6, P-7) are 편집 menu items, enabled in both views and while blocked: the loops above run each from the menu bar
+ * (a text field's undo, the item's annotations, and nothing to undo, are annotation-save.spec's and the field specs' cases). Later M9a tasks add theirs.
+ */
+const M9A_COMMANDS: readonly CommandId[] = ['edit.undo', 'edit.redo'];
+
+/**
  * Enabled in the library with one row selected, but running them here would trash the one sample the rest of the loop
  * (and the reader pass) needs: ⌘⌫ is 휴지통으로 이동. Their test is the COVERED_ELSEWHERE entry of the same id.
  */
@@ -1088,6 +1094,10 @@ test('every registry command runs without a page error (library and reader menus
     expect(T1B_COMMANDS.filter((id) => !all.includes(id)), 'T1b commands gone from the registry').toEqual([]);
     expect(T1B_COMMANDS.filter((id) => !ran.has(id)), 'T1b commands this test did not run itself').toEqual([]);
     expect(Object.keys(COVERED_ELSEWHERE).filter((id) => T1B_COMMANDS.includes(id as CommandId)), 'T1b commands left to another test').toEqual([]);
+    expect(M9A_COMMANDS.filter((id) => !all.includes(id)), 'M9a commands gone from the registry').toEqual([]);
+    expect(M9A_COMMANDS.filter((id) => !ran.has(id)), 'M9a commands this test did not run itself from the menu bar').toEqual([]);
+    expect(Object.keys(COVERED_ELSEWHERE).filter((id) => M9A_COMMANDS.includes(id as CommandId)), 'M9a commands left to another test').toEqual([]);
+    expect(all.filter((id) => id.startsWith('edit.')).sort(), 'the 편집 commands in the registry').toEqual([...M9A_COMMANDS].sort());
     expect(all.filter((id) => id.startsWith('tutor.attach')).sort(), 'the attach commands in the registry').toEqual([...M8B_COMMANDS, ...T1B_COMMANDS.filter((id) => id.startsWith('tutor.attach'))].sort());
     expect(sessionWay, 'item.trash ran its session way (세션 삭제) from a session row\'s menu').toBe(true);
     // The M7a commands: each ran here or is named in COVERED_ELSEWHERE with the test that runs it. The reader's and the translation's commands

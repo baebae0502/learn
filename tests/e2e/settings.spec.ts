@@ -557,3 +557,27 @@ test('every settings group has the dense metrics (rows 36 px, groups 16 px apart
     await app.close();
   }
 });
+
+test('⌘Z and ⇧⌘Z with the settings window focused are that window\'s own: main undoes its focused field (P-7)', async ({}, testInfo) => {
+  const { app } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+  try {
+    const settings = await expectWindow(app, 'settings', () => runMenuCommand(app, 'app.settings'));
+    // The window has no text field of its own: one is put in, focused, and given two separate edits.
+    await settings.evaluate(() => {
+      const input = document.createElement('input');
+      input.id = 'undo-probe';
+      document.body.append(input);
+      input.focus();
+    });
+    const probe = settings.locator('#undo-probe');
+    await probe.fill('첫 고침');
+    await probe.fill('둘째 고침');
+    await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getFocusedWindow()?.webContents.getURL().includes('window=settings') ?? false)).toBe(true);
+    await runMenuCommand(app, 'edit.undo');
+    await expect(probe).toHaveValue('첫 고침');
+    await runMenuCommand(app, 'edit.redo');
+    await expect(probe).toHaveValue('둘째 고침');
+  } finally {
+    await app.close();
+  }
+});

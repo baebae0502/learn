@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { PdfSpanAnchor } from '@learn/domain';
-import { selectionStep } from './fromSelection';
+import { commitStep, noticeToast, selectionStep } from './fromSelection';
 import { ITEM, highlight } from './testkit';
 
 const span = (pageIndex: number, exact: string): { pageIndex: number; anchor: PdfSpanAnchor } => ({
@@ -36,5 +36,50 @@ describe('a selection as annotations (N14a)', () => {
     const r = selectionStep({ ...base, spans: [span(0, 'a'.repeat(13_000))], type: 'highlight' });
     expect(r.forward).toEqual([]);
     expect(r.skipped).toBe(1);
+  });
+});
+
+describe('what a step does at the limits (spec 6.1, the 20,000 of an item)', () => {
+  const step = (n: number, skipped = 0) => ({ ...selectionStep({ ...base, spans: Array.from({ length: n }, (_, i) => span(i, 'x')), type: 'highlight' }), skipped });
+  const run = (held: number, s: ReturnType<typeof step>) => {
+    const act = vi.fn();
+    const notify = vi.fn();
+    return { made: commitStep({ step: s, held, act, notify }), act, notify };
+  };
+  it('acts on a step that lands exactly on the 20,000th annotation, with no notice', () => {
+    const r = run(19_998, step(2));
+    expect(r.made).toBe(true);
+    expect(r.act).toHaveBeenCalledTimes(1);
+    expect(r.notify).not.toHaveBeenCalled();
+  });
+  it('makes none of a step that would pass 20,000, says the item is full, and answers false so the selection stays', () => {
+    const r = run(19_999, step(2));
+    expect(r.made).toBe(false);
+    expect(r.act).not.toHaveBeenCalled();
+    expect(r.notify).toHaveBeenCalledExactlyOnceWith('itemFull');
+    const full = run(20_000, step(1));
+    expect(full.made).toBe(false);
+    expect(full.notify).toHaveBeenCalledWith('itemFull');
+  });
+  it('says a part was too long and still makes the others; with nothing left it makes nothing', () => {
+    const some = run(0, step(1, 1));
+    expect(some.made).toBe(true);
+    expect(some.notify).toHaveBeenCalledExactlyOnceWith('quoteTooLong');
+    const none = run(0, step(0, 1));
+    expect(none.made).toBe(false);
+    expect(none.act).not.toHaveBeenCalled();
+    expect(none.notify).toHaveBeenCalledExactlyOnceWith('quoteTooLong');
+  });
+  it('hands the step\'s ops and its focus to act', () => {
+    const s = step(2);
+    const r = run(5, s);
+    expect(r.act).toHaveBeenCalledWith(s.forward, s.focus);
+  });
+});
+
+describe('the notices\' words (spec 17)', () => {
+  it('say what is wrong in the spec\'s own sentences, with the binding spaces', () => {
+    expect(noticeToast('itemFull')).toEqual({ title: '이\u00a0자료에는 필기를 더 남길 수 없습니다(2만\u00a0개까지)', testId: 'annotation-notice-limit' });
+    expect(noticeToast('quoteTooLong')).toEqual({ title: '한\u00a0쪽에서 12,000자까지 하이라이트할 수 있습니다', testId: 'annotation-quote-too-long' });
   });
 });

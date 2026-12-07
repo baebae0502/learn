@@ -1,4 +1,4 @@
-import { ANNOTATION_LIMITS, type AnnotationColor } from '@learn/domain';
+import { type AnnotationColor } from '@learn/domain';
 import { queryClient } from '../data/query-client';
 import { keys } from '../data/queries';
 import { t } from '../strings';
@@ -7,7 +7,7 @@ import { selectionSpans } from '../viewers/pdf/selectionAnchor';
 import type { ReaderScope } from '../viewers/readerScope';
 import { drawColorNow } from './drawSettings';
 import { annotationsStore } from './annotationStore';
-import { selectionStep } from './fromSelection';
+import { commitStep, noticeToast, selectionStep } from './fromSelection';
 
 /** What the selection of the reader's text was made into: `none` when nothing could be made of it (no selection, a page not drawn, the item's limit, a quote too long). */
 export type SelectionMade = 'made' | 'none';
@@ -47,14 +47,13 @@ export async function annotateSelection(scope: ReaderScope, type: 'highlight' | 
   const spans = await selectionSpans({ doc, viewer, revisionId, range });
   if (spans.length === 0) return 'none';
   const step = selectionStep({ itemId: scope.id, spans, type, color: o.color ?? drawColorNow(), newId: () => crypto.randomUUID(), now: new Date().toISOString() });
-  if (step.skipped > 0) showToast({ kind: 'info', title: t.toast.annotationQuoteTooLong, testId: 'annotation-quote-too-long' });
-  if (step.forward.length === 0) return 'none';
-  const held = annotationsStore.getState().items[scope.id]?.records.size ?? 0;
-  if (held + step.forward.length > ANNOTATION_LIMITS.perItem) {
-    showToast({ kind: 'info', title: t.toast.annotationsLimit, testId: 'annotation-notice-limit' });
-    return 'none';
-  }
-  annotationsStore.getState().act(scope.id, step.forward, { when: 'now', undo: true, focus: step.focus });
+  const made = commitStep({
+    step,
+    held: annotationsStore.getState().items[scope.id]?.records.size ?? 0,
+    act: (ops, focus) => annotationsStore.getState().act(scope.id, ops, { when: 'now', undo: true, focus }),
+    notify: (n) => showToast({ kind: 'info', ...noticeToast(n) }),
+  });
+  if (!made) return 'none';
   releaseSelection(scope);
   return 'made';
 }

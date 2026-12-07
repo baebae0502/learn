@@ -1,4 +1,5 @@
 import { ANNOTATION_LIMITS, type AnnotationColor, type PdfSpanAnchor } from '@learn/domain';
+import { t } from '../strings';
 import type { PendingOp } from './saveQueue';
 import type { UndoStep } from './undo';
 
@@ -33,3 +34,30 @@ export function selectionStep(o: {
   const firstSpan = o.spans.find((s) => s.anchor.text.quote.exact.length <= ANNOTATION_LIMITS.quoteChars);
   return { forward, focus: { id: first?.kind === 'create' ? first.record.id : '', pageIndex: firstSpan?.pageIndex ?? null, atMs: null }, skipped };
 }
+
+export type SelectionNotice = 'quoteTooLong' | 'itemFull';
+
+/**
+ * What is done with a step (spec 6.1): a part over 12,000 characters says so; nothing to make is left (false); an item that would pass its 20,000
+ * annotations makes none of the step and says so (false, the selection stays for the user to go on with); otherwise the step is acted on, one undo
+ * step, and true is answered. `held`: the annotations the item has now.
+ */
+export function commitStep(o: {
+  step: { forward: PendingOp[]; focus: UndoStep['focus']; skipped: number };
+  held: number;
+  act(ops: PendingOp[], focus: UndoStep['focus']): void;
+  notify(notice: SelectionNotice): void;
+}): boolean {
+  if (o.step.skipped > 0) o.notify('quoteTooLong');
+  if (o.step.forward.length === 0) return false;
+  if (o.held + o.step.forward.length > ANNOTATION_LIMITS.perItem) {
+    o.notify('itemFull');
+    return false;
+  }
+  o.act(o.step.forward, o.step.focus);
+  return true;
+}
+
+/** The toast of each notice (spec 17): its words and the id the E2E finds it by. */
+export const noticeToast = (n: SelectionNotice): { title: string; testId: string } =>
+  n === 'quoteTooLong' ? { title: t.toast.annotationQuoteTooLong, testId: 'annotation-quote-too-long' } : { title: t.toast.annotationsLimit, testId: 'annotation-notice-limit' };

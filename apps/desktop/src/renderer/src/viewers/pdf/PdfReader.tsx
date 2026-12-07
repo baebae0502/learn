@@ -75,6 +75,15 @@ export function PdfReader({ item }: { item: LibraryItem }) {
   const trashed = useReader((s) => s.noPages.host === 'trashed');
   const annotTool = useAnnotate((s) => s.tool);
   /** The stage's keyboard selection (R-D21), made once per viewer: it keeps the end that ⇧ and an arrow move. (A hook: above the early returns.) */
+  /** What the stage's polite live region says now (the keyboard's pick, a mark made); an alternating tail lets the same words be said twice. */
+  const [said, setSaid] = useState('');
+  useEffect(() => {
+    let flip = false;
+    scope.say.current = (text) => setSaid(text + ((flip = !flip) ? '' : '\u00a0'));
+    return () => {
+      scope.say.current = null;
+    };
+  }, [scope]);
   const picked = useRef<{ viewer: unknown; selection: StageSelection } | null>(null);
   const fold = useToolbarFold(toolbarRef, shown && !locked && !broken);
   // The tab's annotations are read once it is open (spec 7.1); the page's layers draw from the store as it fills.
@@ -278,7 +287,7 @@ export function PdfReader({ item }: { item: LibraryItem }) {
       const held = pick?.heldRange() ?? null;
       if (held === null) {
         scope.contextPress.end(); // a context press whose release the native menu swallowed: this pick is the user's own
-        void pick?.selectLine();
+        void pick?.selectLine().then((ok) => scope.say.current?.(ok ? t.annotations.said.picked : t.annotations.said.noTextInView));
       }
       // A second ↩ on a pick that is still held: under the highlight and the underline tool it makes the mark (and lets the pick go); with no tool on, the pick stays.
       else if (tool !== 'select') void annotateSelection(scope, tool, { range: held.cloneRange() }).then((made) => (made === 'made' ? pick?.clear() : undefined));
@@ -410,6 +419,7 @@ export function PdfReader({ item }: { item: LibraryItem }) {
         <InspectorToggle pending={!ready} />
       </div>
       {/* A named, focusable scroll area (keyboard scrolling) is a region: aria-label on a plain div names nothing. */}
+      <div className="visually-hidden" role="status" aria-live="polite" data-testid="pdf-said">{said}</div>
       <div ref={stageRef} className="pdf-stage" role="region" tabIndex={0} aria-label={t.reader.pdfStage} aria-description={t.reader.pdfStageKeys} data-testid="pdf-stage" data-annotation-keys="" data-annot-tool={annotTool} onKeyDown={onStageKey} onMouseDown={onStageMouseDown} onMouseUp={onStageMouseUp}>
         {findOpen && ready && <FindBar onClose={closeFind} />}
         {ready && <SelectionPopup stageRef={stageRef} />}

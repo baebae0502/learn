@@ -37,5 +37,7 @@ export const toast = {
   annotationsReloaded: '다른\u00a0곳에서 바뀐 필기를 다시 불러왔습니다',
   /** A highlight or underline over 12,000 characters of one page is not made (spec 6.1). */
   annotationQuoteTooLong: '한\u00a0쪽에서 12,000자까지 하이라이트할 수 있습니다',
+  /** A highlight or underline of a selection that holds no text of a drawn page (a space, a page not drawn). */
+  annotationNoText: '선택한 곳에 글이 없습니다',
   annotationsLimit: '이\u00a0자료에는 필기를 더 남길 수 없습니다(2만\u00a0개까지)',
 } as const;

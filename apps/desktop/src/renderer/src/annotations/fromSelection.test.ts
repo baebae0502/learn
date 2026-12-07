@@ -70,6 +70,12 @@ describe('what a step does at the limits (spec 6.1, the 20,000 of an item)', () 
     expect(none.act).not.toHaveBeenCalled();
     expect(none.notify).toHaveBeenCalledExactlyOnceWith('quoteTooLong');
   });
+  it('says there is no text when the selection held none of a drawn page (an empty selectionSpans), and does not when a part was only too long', () => {
+    const empty = run(0, step(0));
+    expect(empty.made).toBe(false);
+    expect(empty.act).not.toHaveBeenCalled();
+    expect(empty.notify).toHaveBeenCalledExactlyOnceWith('noText');
+  });
   it('hands the step\'s ops and its focus to act', () => {
     const s = step(2);
     const r = run(5, s);
@@ -81,5 +87,6 @@ describe('the notices\' words (spec 17)', () => {
   it('say what is wrong in the spec\'s own sentences, with the binding spaces', () => {
     expect(noticeToast('itemFull')).toEqual({ title: '이\u00a0자료에는 필기를 더 남길 수 없습니다(2만\u00a0개까지)', testId: 'annotation-notice-limit' });
     expect(noticeToast('quoteTooLong')).toEqual({ title: '한\u00a0쪽에서 12,000자까지 하이라이트할 수 있습니다', testId: 'annotation-quote-too-long' });
+    expect(noticeToast('noText')).toEqual({ title: '선택한 곳에 글이 없습니다', testId: 'annotation-no-text' });
   });
 });

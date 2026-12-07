@@ -35,7 +35,7 @@ export function selectionStep(o: {
   return { forward, focus: { id: first?.kind === 'create' ? first.record.id : '', pageIndex: firstSpan?.pageIndex ?? null, atMs: null }, skipped };
 }
 
-export type SelectionNotice = 'quoteTooLong' | 'itemFull';
+export type SelectionNotice = 'quoteTooLong' | 'itemFull' | 'noText';
 
 /**
  * What is done with a step (spec 6.1): a part over 12,000 characters says so; nothing to make is left (false); an item that would pass its 20,000
@@ -49,7 +49,10 @@ export function commitStep(o: {
   notify(notice: SelectionNotice): void;
 }): boolean {
   if (o.step.skipped > 0) o.notify('quoteTooLong');
-  if (o.step.forward.length === 0) return false;
+  if (o.step.forward.length === 0) {
+    if (o.step.skipped === 0) o.notify('noText'); // a selection with no text of a drawn page in it: not a silent nothing
+    return false;
+  }
   if (o.held + o.step.forward.length > ANNOTATION_LIMITS.perItem) {
     o.notify('itemFull');
     return false;
@@ -60,4 +63,4 @@ export function commitStep(o: {
 
 /** The toast of each notice (spec 17): its words and the id the E2E finds it by. */
 export const noticeToast = (n: SelectionNotice): { title: string; testId: string } =>
-  n === 'quoteTooLong' ? { title: t.toast.annotationQuoteTooLong, testId: 'annotation-quote-too-long' } : { title: t.toast.annotationsLimit, testId: 'annotation-notice-limit' };
+  n === 'quoteTooLong' ? { title: t.toast.annotationQuoteTooLong, testId: 'annotation-quote-too-long' } : n === 'noText' ? { title: t.toast.annotationNoText, testId: 'annotation-no-text' } : { title: t.toast.annotationsLimit, testId: 'annotation-notice-limit' };

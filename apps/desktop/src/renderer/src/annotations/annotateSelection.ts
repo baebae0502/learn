@@ -45,7 +45,6 @@ export async function annotateSelection(scope: ReaderScope, type: 'highlight' | 
   const revisionId = queryClient.getQueryData<{ revisionId: string }>(keys.item(scope.id))?.revisionId;
   if (doc === null || viewer === null || range === null || revisionId === undefined) return 'none';
   const spans = await selectionSpans({ doc, viewer, revisionId, range });
-  if (spans.length === 0) return 'none';
   const step = selectionStep({ itemId: scope.id, spans, type, color: o.color ?? drawColorNow(), newId: () => crypto.randomUUID(), now: new Date().toISOString() });
   const made = commitStep({
     step,
@@ -54,6 +53,7 @@ export async function annotateSelection(scope: ReaderScope, type: 'highlight' | 
     notify: (n) => showToast({ kind: 'info', ...noticeToast(n) }),
   });
   if (!made) return 'none';
+  scope.say.current?.(type === 'highlight' ? t.annotations.said.highlighted : t.annotations.said.underlined);
   releaseSelection(scope);
   return 'made';
 }

@@ -31,6 +31,8 @@ export interface ReaderScope {
   readonly pick: { current: Range | null };
   /** The context press (a right-click, on the Mac ctrl+click) that is live, so the word the system selects under it is not read for the basket or made a mark. */
   readonly contextPress: SecondaryPress;
+  /** Says a short sentence politely to a screen reader (the PDF stage's live region), set while that reader is mounted. */
+  readonly say: { current: ((text: string) => void) | null };
   readonly pageField: { current: HTMLInputElement | null };
   /** The picture point at the image stage's centre (0–1), kept by the image reader as it moves; not state, so a scroll re-renders nothing. */
   readonly imageCentre: { current: { cx: number; cy: number } | null };
@@ -40,7 +42,7 @@ export interface ReaderScope {
 
 export function createReaderScope(id: string): ReaderScope {
   return {
-    id, reader: createReaderStore(), find: createFindStore(), video: createVideoStore(), selection: createSelectionStore(), translation: createTranslationStore(), tutor: createTutorTabStore(id), annotate: createAnnotateTab(), pick: { current: null }, contextPress: createSecondaryPress(), pageField: { current: null }, imageCentre: { current: null }, videoProbe: { current: null },
+    id, reader: createReaderStore(), find: createFindStore(), video: createVideoStore(), selection: createSelectionStore(), translation: createTranslationStore(), tutor: createTutorTabStore(id), annotate: createAnnotateTab(), pick: { current: null }, contextPress: createSecondaryPress(), say: { current: null }, pageField: { current: null }, imageCentre: { current: null }, videoProbe: { current: null },
   };
 }
 

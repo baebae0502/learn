@@ -144,10 +144,14 @@ export function createStageSelection(o: { doc: PDFDocumentProxy; viewer: PDFView
     r.setStart(node, Math.max(0, end.offset - 1));
     r.setEnd(node, end.offset);
     const box = r.getBoundingClientRect();
-    const view = o.scroller.getBoundingClientRect();
+    const at = o.scroller.getBoundingClientRect();
+    // What is visible is the scroller less its scroll bars (clientWidth, clientHeight).
+    const view = { left: at.left, top: at.top, right: at.left + o.scroller.clientWidth, bottom: at.top + o.scroller.clientHeight };
     if (box.height === 0) return;
-    if (box.bottom > view.bottom - 24) o.scroller.scrollBy({ top: box.bottom - (view.bottom - 24) });
-    else if (box.top < view.top + 24) o.scroller.scrollBy({ top: box.top - (view.top + 24) });
+    const by = (lo: number, hi: number, from: number, to: number): number => (hi > to - 24 ? hi - (to - 24) : lo < from + 24 ? lo - (from + 24) : 0);
+    const top = by(box.top, box.bottom, view.top, view.bottom);
+    const left = by(box.left, box.right, view.left, view.right);
+    if (top !== 0 || left !== 0) o.scroller.scrollBy({ top, left });
   };
 
   const release = (): void => {

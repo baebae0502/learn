@@ -12,4 +12,6 @@ export const annotations = {
   pressAgain: '다시 누르면 선택 도구로',
   /** The select row of the folded menu. */
   select: '선택',
+  /** Said politely to a screen reader (the stage's live region) as the keyboard picks and marks. */
+  said: { picked: '줄을 골랐습니다', noTextInView: '화면에 고를 글이 없습니다', highlighted: '하이라이트했습니다', underlined: '밑줄을 그었습니다' },
 } as const;

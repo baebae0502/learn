@@ -1376,6 +1376,9 @@ test('the keyboard picks text on the stage (R-D21): F6 to the page field, Tab to
     await page.keyboard.press('Enter');
     await expect.poll(async () => (await range())?.text.position.end ?? -1).toBeGreaterThan(0);
     const line = (await range())!.text.position;
+    await expect(page.getByTestId('pdf-said'), 'a screen reader is told the line was picked').toHaveText(/줄을 골랐습니다/);
+    await expect(page.getByTestId('pdf-said')).toHaveAttribute('aria-live', 'polite');
+    await expect(page.getByTestId('pdf-stage'), 'the second ↩ is named').toHaveAttribute('aria-description', /다시 ↩ 긋기/);
     const text = await page.evaluate(() => window.__learnPdf!.pageText(0));
     expect(text.slice(line.start, line.end).trim().length, 'a line of the page').toBeGreaterThan(10);
     expect(text.slice(line.start, line.end), 'one line only').not.toContain('\n');
@@ -1411,6 +1414,7 @@ test('the keyboard picks text on the stage (R-D21): F6 to the page field, Tab to
     await page.keyboard.press('h');
     await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(1);
     expect((await madeOf(page, itemId))[0]).toMatchObject({ type: 'highlight', pageIndex: 0, start: line.start, end });
+    await expect(page.getByTestId('pdf-said'), 'and that the mark was made').toHaveText(/하이라이트했습니다/);
     expect(await selectedString(page)).toBe('');
     expect(await toolOf(page, itemId)).toBe('select');
     // Without a pick the arrows with ⇧ do nothing and the plain arrows still turn the page.
@@ -1881,6 +1885,36 @@ test('on the Mac a ctrl+click is the other context click: the word the system se
     // A key pressed while nothing is live changes nothing, and a plain drag still marks (the control).
     await dragWords(page);
     await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(1);
+  } finally {
+    await app.close();
+  }
+});
+
+test('at 150 % the pick\'s moving end is kept in view across as well as down: after ⇧↓ to a line\'s end the scroller moved sideways and the end is inside it', async ({}, testInfo) => {
+  const { app, page } = await open(testInfo);
+  try {
+    await setPdfZoom(page, 1.5);
+    const scroller = page.locator('.pdf-scroll').first();
+    expect(await scroller.evaluate((el) => el.scrollWidth - el.clientWidth), 'the page is wider than the stage at 150 %').toBeGreaterThan(40);
+    await page.getByTestId('pdf-stage').focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => selectedString(page).then((s) => s.length)).toBeGreaterThan(10);
+    await page.keyboard.press('Shift+ArrowDown');
+    await expect.poll(async () => scroller.evaluate((el) => el.scrollLeft), 'the stage followed the end sideways').toBeGreaterThan(10);
+    await page.waitForTimeout(300);
+    const where = await page.evaluate(() => {
+      const sel = window.getSelection()!;
+      const r = document.createRange();
+      r.setStart(sel.focusNode!, Math.max(0, sel.focusOffset - 1));
+      r.setEnd(sel.focusNode!, sel.focusOffset);
+      const b = r.getBoundingClientRect();
+      const s = document.querySelector('.pdf-scroll') as HTMLElement;
+      const v = s.getBoundingClientRect();
+      return { left: b.left - v.left, right: v.left + s.clientWidth - b.right, bottom: v.top + s.clientHeight - b.bottom };
+    });
+    expect(where.right, 'the end is not past the right edge (the scroll bar excluded)').toBeGreaterThanOrEqual(0);
+    expect(where.left).toBeGreaterThanOrEqual(0);
+    expect(where.bottom).toBeGreaterThanOrEqual(0);
   } finally {
     await app.close();
   }

@@ -51,6 +51,16 @@ async function setTheme(page: Page, theme: Theme): Promise<void> {
 }
 
 const blur = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+
+/**
+ * After ↩ closed a passage's panel: the chip's body takes the focus back a frame later (PassageChips' close), a keyboard focus whose
+ * tooltip opens at once, and the focus is let go only once it is there. A blur sent before that frame found nothing to blur, and the
+ * focus that came after it kept the chip's tooltip open in every later picture (Mac run 47842265195, ② and ⑨).
+ */
+async function blurChipBody(page: Page, body: Locator): Promise<void> {
+  await expect(body).toBeFocused();
+  await blur(page);
+}
 const nextFrame = (page: Page) => page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
 
 /** The pointer (Playwright's, which is the page's hover) in the window's bottom-right corner, over nothing that hovers. */
@@ -379,7 +389,7 @@ test('T1b ①: the basket — chips, the question panel and its counter, the chi
     await shootBoth(s, { name: 'question-count', what: '① the question panel at 185 of 200 characters, its counter', subjects: [['the panel', panel]], park: false });
     await page.keyboard.press('Enter');
     await expect(panel).toHaveCount(0);
-    await blur(page);
+    await blurChipBody(page, chips(page).nth(1).getByTestId('passage-chip-body'));
     await shootBoth(s, { name: 'chips-with-question', what: '① a chip that asks (its icon and its question for a label) beside one that does not', subjects: [['the chips', chips(page)]] });
 
     // Eight chips with long labels: four rows and more, the area scrolls (the fade shows while more is below); the ninth is refused with its line.
@@ -554,7 +564,7 @@ test('T1b ②: the region tool — the button, its tooltip, the bar, a drag, the
     await page.keyboard.insertText('이 펌프는 어떻게 일하나요?');
     await page.keyboard.press('Enter');
     await expect(chips(page)).toContainText('‘이 펌프는 어떻게 일하나요?’');
-    await blur(page);
+    await blurChipBody(page, chips(page).first().getByTestId('passage-chip-body'));
     await shootHoverBoth(s, { name: 'region-chip-tooltip-asked', what: '② the tooltip of a region chip that asks: the words in it and the question', subjects: [['the chips', chips(page)]] }, () => chips(page).first().getByTestId('passage-chip-body'));
     await emptyBasket(page);
     await goToPage(page, 2);
@@ -996,7 +1006,7 @@ test('T1b ⑨: a video\'s transcript — rows marked beside the current one, the
     await page.keyboard.insertText('이 대목은 왜 이렇게 설명하나요?');
     await page.keyboard.press('Enter');
     await expect(body).toContainText('‘이 대목은 왜 이렇게 설명하나요?’');
-    await blur(page);
+    await blurChipBody(page, body);
     await shootBoth(s, { name: 'cues-chip-asked', what: '⑨ the chip of a run that asks', subjects: [['the chip', chips(page)]] });
 
     // The bar is off while an answer comes, with its reason.

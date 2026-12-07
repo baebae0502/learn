@@ -322,3 +322,74 @@ describe('a purge sweeps the anchors the purged sessions\' passages made (P-9)',
     expect(exists('items', other.itemId)).toBe(true);
   });
 });
+
+describe('a purge takes the item\'s annotations, cards, texts, pictures and their anchors, and leaves a twin item\'s (M9a Task 5)', () => {
+  const T = '2026-10-31T00:00:00.000Z';
+  const put = (itemId: string, revisionId: string, type: 'highlight' | 'ink' | 'memo' | 'frame') => {
+    const anchorId = newId();
+    const id = newId();
+    db.prepare(`INSERT INTO anchors (id, revision_id, kind, locator_json, schema_version) VALUES (?, ?, 'pdf', '{}', 1)`).run(anchorId, revisionId);
+    db.prepare(`INSERT INTO annotations (id, item_id, anchor_id, type, color, body_json, operation_id, created_at, updated_at) VALUES (?, ?, ?, ?, 1, '{}', ?, ?, ?)`).run(id, itemId, anchorId, type, newId(), T, T);
+    db.prepare(`INSERT INTO annotation_texts (annotation_id, text) VALUES (?, ?)`).run(id, `note text ${id}`);
+    if (type === 'frame') db.prepare(`INSERT INTO annotation_images (annotation_id, mime, width, height, bytes, sha256, created_at) VALUES (?, 'image/jpeg', 2, 2, x'ff', ?, ?)`).run(id, 'a'.repeat(64), T);
+    return { id, anchorId };
+  };
+  const card = (itemId: string, revisionId: string) => {
+    const anchorId = newId();
+    const id = newId();
+    db.prepare(`INSERT INTO anchors (id, revision_id, kind, locator_json, schema_version) VALUES (?, ?, 'pdf', '{}', 1)`).run(anchorId, revisionId);
+    db.prepare(`INSERT INTO cards (id, item_id, anchor_id, kind, question, answer, operation_id, created_at, updated_at) VALUES (?, ?, ?, 'check', 'q', 'a', ?, ?, ?)`).run(id, itemId, anchorId, newId(), T, T);
+    return { id, anchorId };
+  };
+  const ftsRows = () => count(`SELECT COUNT(*) AS n FROM annotation_texts_fts WHERE annotation_texts_fts MATCH '"note text"'`);
+
+  for (const type of ['highlight', 'ink', 'memo', 'frame'] as const) {
+    it(`a purged item's ${type}, its text, picture and anchor are gone; its twin's stay`, () => {
+      const a = seedItem(db);
+      const b = seedItem(db, { reuseAsset: a.asset }); // the same file: both items' notes hang off one revision
+      const mine = put(a.itemId, a.revisionId, type);
+      const twin = put(b.itemId, b.revisionId, type);
+      repo.trash([a.itemId]);
+      purgeTrash(db, { itemIds: [a.itemId], collectionIds: [] });
+      expect(exists('annotations', mine.id)).toBe(false);
+      expect(exists('anchors', mine.anchorId)).toBe(false);
+      expect(count('SELECT COUNT(*) AS n FROM annotation_texts WHERE annotation_id = ?', mine.id)).toBe(0);
+      expect(count('SELECT COUNT(*) AS n FROM annotation_images WHERE annotation_id = ?', mine.id)).toBe(0);
+      expect(exists('annotations', twin.id)).toBe(true);
+      expect(exists('anchors', twin.anchorId)).toBe(true);
+      expect(count('SELECT COUNT(*) AS n FROM annotation_texts WHERE annotation_id = ?', twin.id)).toBe(1);
+      expect(count('SELECT COUNT(*) AS n FROM annotation_images WHERE annotation_id = ?', twin.id)).toBe(type === 'frame' ? 1 : 0);
+      expect(ftsRows()).toBe(1);
+    });
+  }
+
+  it('a purged item\'s card and anchor go, and so do the last asset\'s (an asset no item uses any more)', () => {
+    const a = seedItem(db);
+    const b = seedItem(db, { reuseAsset: a.asset });
+    const mine = card(a.itemId, a.revisionId);
+    const twin = card(b.itemId, b.revisionId);
+    repo.trash([a.itemId]);
+    purgeTrash(db, { itemIds: [a.itemId], collectionIds: [] });
+    expect(exists('cards', mine.id) || exists('anchors', mine.anchorId)).toBe(false);
+    expect(exists('cards', twin.id) && exists('anchors', twin.anchorId)).toBe(true);
+    repo.trash([b.itemId]);
+    purgeTrash(db, { itemIds: [b.itemId], collectionIds: [] });
+    expect(exists('cards', twin.id) || exists('anchors', twin.anchorId)).toBe(false);
+  });
+
+  it('an anchor another session cites or a proposal points at stays; the proposal\'s link to the purged annotation clears', () => {
+    const a = seedItem(db);
+    const b = seedItem(db, { reuseAsset: a.asset });
+    const note = put(a.itemId, a.revisionId, 'memo');
+    const conv = new ConversationsRepository(db);
+    const home = seedItem(db);
+    const t = conv.beginTurn({ conversationId: null, itemId: home.itemId, revisionId: home.revisionId, agent: 'fake', openedAt: { kind: 'page', pageIndex: 0 }, materials: [], user: { kind: 'question', text: 'q', sent: { selection: 0, replayedTurns: 0, preamble: true }, passages: [] }, now: '2026-10-31T01:00:00.000Z' });
+    db.prepare(`INSERT INTO message_proposals (message_id, ordinal, kind, anchor_id, place_json, label, body_json, state, annotation_id, created_at, decided_at) VALUES (?, 0, 'note', ?, '{}', 'x', '{}', 'accepted', ?, ?, ?)`).run(t.userMessageId, note.anchorId, note.id, T, T);
+    repo.trash([a.itemId]);
+    purgeTrash(db, { itemIds: [a.itemId], collectionIds: [] });
+    expect(exists('annotations', note.id)).toBe(false);
+    expect(exists('anchors', note.anchorId)).toBe(true); // the proposal still points at it
+    expect(db.prepare('SELECT annotation_id FROM message_proposals').pluck().get()).toBeNull();
+    expect(b.itemId).toBeTruthy();
+  });
+});

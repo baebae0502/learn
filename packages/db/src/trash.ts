@@ -121,7 +121,7 @@ function removeCollectionRows(db: Db, ids: readonly string[]): string[] {
 }
 
 /** Removes the asked items that are in the trash (cascading their memberships, tags, position); the assets they used. */
-function removeItems(db: Db, ids: readonly string[]): { itemIds: string[]; assetIds: Set<string>; conversationIds: string[]; sessionAnchors: string[] } {
+function removeItems(db: Db, ids: readonly string[]): { itemIds: string[]; assetIds: Set<string>; conversationIds: string[]; sessionAnchors: string[]; noteAnchors: string[] } {
   const sessionsOf = db.prepare('SELECT id FROM conversations WHERE item_id = ?').pluck();
   const assetsOf = db.prepare('SELECT asset_id FROM item_assets WHERE item_id = ?').pluck();
   const del = db.prepare('DELETE FROM items WHERE id = ? AND deleted_at IS NOT NULL');
@@ -129,18 +129,24 @@ function removeItems(db: Db, ids: readonly string[]): { itemIds: string[]; asset
   const assetIds = new Set<string>();
   const conversationIds: string[] = [];
   const sessionAnchors: string[] = [];
+  const noteAnchors: string[] = [];
+  const noteAnchorsOf = db
+    .prepare('SELECT anchor_id FROM annotations WHERE item_id = ? UNION SELECT anchor_id FROM cards WHERE item_id = ?')
+    .pluck();
   for (const id of new Set(ids)) {
     const used = assetsOf.all(id) as string[];
     const sessions = sessionsOf.all(id) as string[];
     // Read before the delete: the sessions' rows go with the item, and what their passages made in another material's revision stays behind.
     const anchors = attachedAnchorsOf(db, sessions);
+    const notes = noteAnchorsOf.all(id, id) as string[]; // the rows go with the item; their own anchors are swept after
     if (del.run(id).changes === 0) continue;
     itemIds.push(id);
     conversationIds.push(...sessions);
     sessionAnchors.push(...anchors);
+    noteAnchors.push(...notes);
     for (const assetId of used) assetIds.add(assetId);
   }
-  return { itemIds, assetIds, conversationIds, sessionAnchors };
+  return { itemIds, assetIds, conversationIds, sessionAnchors, noteAnchors };
 }
 
 interface AssetFacts { id: string; sha256: string; storage_mode: StorageMode; relative_path: string | null; size: number }
@@ -155,6 +161,8 @@ export function removeUnusedAssets(db: Db, assetIds: ReadonlySet<string>): Purge
   const factsOf = db.prepare('SELECT id, sha256, storage_mode, relative_path, size FROM assets WHERE id = ?');
   const delAnnotations = db.prepare(`DELETE FROM annotations WHERE anchor_id IN
                                        (SELECT a.id FROM anchors a JOIN source_revisions r ON r.id = a.revision_id WHERE r.asset_id = ?)`);
+  const delCards = db.prepare(`DELETE FROM cards WHERE anchor_id IN
+                                 (SELECT a.id FROM anchors a JOIN source_revisions r ON r.id = a.revision_id WHERE r.asset_id = ?)`);
   const delAnchors = db.prepare('DELETE FROM anchors WHERE revision_id IN (SELECT id FROM source_revisions WHERE asset_id = ?)');
   const delRevisions = db.prepare('DELETE FROM source_revisions WHERE asset_id = ?');
   const delAsset = db.prepare('DELETE FROM assets WHERE id = ?');
@@ -164,6 +172,7 @@ export function removeUnusedAssets(db: Db, assetIds: ReadonlySet<string>): Purge
     const facts = factsOf.get(id) as AssetFacts | undefined;
     if (!facts) continue;
     delAnnotations.run(id);
+    delCards.run(id);
     delAnchors.run(id);
     delRevisions.run(id);
     delAsset.run(id);
@@ -200,9 +209,10 @@ export function removeUnusedAssets(db: Db, assetIds: ReadonlySet<string>): Purge
 export function purgeTrash(db: Db, asked: { itemIds: readonly string[]; collectionIds: readonly string[] }): PurgeResult {
   return db.transaction((): PurgeResult => {
     const collectionIds = removeCollectionRows(db, asked.collectionIds);
-    const { itemIds, assetIds, conversationIds, sessionAnchors } = removeItems(db, asked.itemIds);
+    const { itemIds, assetIds, conversationIds, sessionAnchors, noteAnchors } = removeItems(db, asked.itemIds);
     const assets = removeUnusedAssets(db, assetIds);
     sweepAnchors(db, sessionAnchors);
+    sweepAnchors(db, noteAnchors);
     return { itemIds, collectionIds, assets, conversationIds };
   })();
 }

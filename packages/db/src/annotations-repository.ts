@@ -4,6 +4,7 @@ import {
   type SourceAnchor,
 } from '@learn/domain';
 import type { Db } from './connection';
+import { sweepAnchors } from './anchor-sweep';
 import { anchorOfRow, insertAnchor, type AnchorDbRow } from './anchors-repository';
 
 /** A frame's picture that main has already checked (`checkImage`: the header and size agree with the JPEG's own). */
@@ -87,6 +88,27 @@ export class AnnotationsRepository {
   image(annotationId: string): { bytes: Buffer; width: number; height: number } | null {
     const row = this.db.prepare('SELECT bytes, width, height FROM annotation_images WHERE annotation_id = ?').get(annotationId) as { bytes: Buffer; width: number; height: number } | undefined;
     return row ? { bytes: Buffer.from(row.bytes), width: row.width, height: row.height } : null;
+  }
+
+  /**
+   * Removes the annotations and cards deleted before `before` (at most `limit`, annotations first), with their texts and pictures (cascade),
+   * and the anchors nothing else points at; a proposal's link to one is cleared. One transaction; returns the rows removed, 0 once none is left.
+   */
+  sweepDeleted(before: string, limit = 10_000): number {
+    return this.db.transaction((): number => {
+      const pick = (table: 'annotations' | 'cards', max: number) =>
+        this.db.prepare(`SELECT id, anchor_id AS anchorId FROM ${table} WHERE deleted_at IS NOT NULL AND deleted_at < ? ORDER BY deleted_at, rowid LIMIT ?`).all(before, max) as Array<{ id: string; anchorId: string }>;
+      const notes = pick('annotations', limit);
+      const cards = pick('cards', limit - notes.length);
+      const drop = (table: 'annotations' | 'cards', rows: Array<{ id: string }>) => {
+        const del = this.db.prepare(`DELETE FROM ${table} WHERE id = ?`);
+        for (const r of rows) del.run(r.id);
+      };
+      drop('annotations', notes);
+      drop('cards', cards);
+      sweepAnchors(this.db, [...notes, ...cards].map((r) => r.anchorId));
+      return notes.length + cards.length;
+    })();
   }
 
   apply(itemId: string, operationId: string, ops: readonly AnnotationOp[], now: string, images?: ReadonlyMap<string, CheckedFrameImage>): AnnotationsApplied {

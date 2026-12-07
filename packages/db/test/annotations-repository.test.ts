@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ANNOTATION_LIMITS, newId, type AnnotationOp, type AnnotationType, type SourceAnchor } from '@learn/domain';
-import { AnnotationsRepository, pageAnchorIn, type CheckedFrameImage, type Db } from '../src/index';
+import { AnnotationsRepository, ConversationsRepository, pageAnchorIn, type CheckedFrameImage, type Db } from '../src/index';
 import { expectLearnError, freshDb, seedItem } from './fixtures';
 
 const NOW = '2026-12-02T09:00:00.000Z';
@@ -400,5 +400,49 @@ describe('AnnotationsRepository.list and exportRows', () => {
     const first = create('note', region(r.revisionId, 0, 0), { text: 'p0' });
     apply(r, [low, high, first]);
     expect(r.repo.exportRows(r.itemId).annotations.map((x) => x.id)).toEqual([idOf(first), idOf(high), idOf(low)]);
+  });
+});
+
+describe('AnnotationsRepository.sweepDeleted (M9a Task 5)', () => {
+  const T0 = '2026-12-02T08:00:00.000Z';
+  const BEFORE = '2026-12-02T09:00:00.000Z';
+  const AFTER = '2026-12-02T09:30:00.000Z';
+  const frameOp = (rev: string, id: string): AnnotationOp => create('frame', frameAt(rev), { text: '화면', strokes: [] }, id);
+
+  it('removes the rows deleted before the line with anchors, texts, pictures; a proposal result becomes NULL; later and live rows stay (P-10)', () => {
+    const r = setup('video');
+    const [old, late, live, fr] = [newId(), newId(), newId(), newId()];
+    apply(r, [create('memo', at('video', r.revisionId, 1000), { text: '옛 메모' }, old), create('memo', at('video', r.revisionId, 2000), { text: '늦은 메모' }, late), create('memo', at('video', r.revisionId, 3000), { text: '산 메모' }, live), frameOp(r.revisionId, fr)], newId(), T0, new Map([[fr, JPEG()]]));
+    const anchorOf = (id: string) => r.db.prepare('SELECT anchor_id FROM annotations WHERE id = ?').pluck().get(id) as string;
+    const [oldAnchor, lateAnchor, liveAnchor, frAnchor] = [old, late, live, fr].map(anchorOf) as [string, string, string, string];
+    apply(r, [del(old, 1), del(fr, 1)], newId(), T0);
+    apply(r, [del(late, 1)], newId(), AFTER);
+    const conv = new ConversationsRepository(r.db);
+    const home = seedItem(r.db);
+    const t = conv.beginTurn({ conversationId: null, itemId: home.itemId, revisionId: home.revisionId, agent: 'fake', openedAt: { kind: 'page', pageIndex: 0 }, materials: [], user: { kind: 'question', text: 'q', sent: { selection: 0, replayedTurns: 0, preamble: true }, passages: [] }, now: T0 });
+    r.db.prepare(`INSERT INTO message_proposals (message_id, ordinal, kind, anchor_id, place_json, label, body_json, state, annotation_id, created_at, decided_at) VALUES (?, 0, 'note', NULL, '{}', 'x', '{}', 'accepted', ?, ?, ?)`).run(t.userMessageId, old, T0, T0);
+
+    expect(r.repo.sweepDeleted(BEFORE)).toBe(2);
+    const has = (table: string, col: string, id: string) => count(r.db, `SELECT COUNT(*) FROM ${table} WHERE ${col} = ?`, id);
+    for (const [id, anchor] of [[old, oldAnchor], [fr, frAnchor]] as const) {
+      expect(has('annotations', 'id', id) + has('anchors', 'id', anchor) + has('annotation_texts', 'annotation_id', id) + has('annotation_images', 'annotation_id', id)).toBe(0);
+    }
+    expect(r.db.prepare('SELECT annotation_id FROM message_proposals').pluck().get()).toBeNull();
+    expect(has('annotations', 'id', late) + has('anchors', 'id', lateAnchor) + has('annotations', 'id', live) + has('anchors', 'id', liveAnchor)).toBe(4);
+    expect(r.repo.sweepDeleted(BEFORE)).toBe(0); // idempotent
+  });
+
+  it('is bounded by its limit and runs to zero in rounds; deleted cards go too', () => {
+    const r = setup();
+    const ids = [newId(), newId(), newId()];
+    apply(r, ids.map((id, i) => ink(r.revisionId, 2, id, i * 20)), newId(), T0);
+    apply(r, ids.map((id) => del(id, 1)), newId(), T0);
+    const cardAnchor = newId();
+    r.db.prepare(`INSERT INTO anchors (id, revision_id, kind, locator_json, schema_version) VALUES (?, ?, 'pdf', '{}', 1)`).run(cardAnchor, r.revisionId);
+    r.db.prepare(`INSERT INTO cards (id, item_id, anchor_id, kind, question, answer, operation_id, created_at, updated_at, deleted_at) VALUES (?, ?, ?, 'check', 'q', 'a', ?, ?, ?, ?)`).run(newId(), r.itemId, cardAnchor, newId(), T0, T0, T0);
+    expect(r.repo.sweepDeleted(BEFORE, 2)).toBe(2);
+    expect(r.repo.sweepDeleted(BEFORE, 2)).toBe(2);
+    expect(r.repo.sweepDeleted(BEFORE, 2)).toBe(0);
+    expect(count(r.db, 'SELECT COUNT(*) FROM annotations') + count(r.db, 'SELECT COUNT(*) FROM cards') + count(r.db, 'SELECT COUNT(*) FROM anchors WHERE id = ?', cardAnchor)).toBe(0);
   });
 });

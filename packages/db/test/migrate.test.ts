@@ -1248,6 +1248,58 @@ describe('migration v9 (annotations)', () => {
     expect(hits()).toBe(0);
   });
 
+  it('the copy keeps what it can: bad or over-long JSON becomes {}, an odd colour becomes 1, a deleted row stays deleted, a shared asset goes to the earliest item', () => {
+    const { db, file } = tempDb();
+    migrate(db, { dbFile: file, migrations: v8 });
+    const seeded = seedV8(db);
+    const assetId = db.prepare(`SELECT asset_id FROM item_assets WHERE item_id = ? AND role = 'original'`).pluck().get(seeded.pdf.itemId) as string;
+    // A second item on the same original asset, created long before the first.
+    db.prepare(`INSERT INTO items (id, type, title, metadata_json, created_at, updated_at) VALUES ('older', 'pdf', 'older', '{}', '2000-01-01T00:00:00.000Z', '2000-01-01T00:00:00.000Z')`).run();
+    db.prepare(`INSERT INTO item_assets (item_id, asset_id, role) VALUES ('older', ?, 'original')`).run(assetId);
+    for (const id of ['an-bad', 'an-long', 'an-col10', 'an-colx', 'an-col0', 'an-del', 'an-shared']) {
+      db.prepare(`INSERT INTO anchors (id, revision_id, kind, locator_json, schema_version, precision) VALUES (?, ?, 'pdf', '{}', 2, 'span')`).run(id, seeded.pdf.revisionId);
+    }
+    const ann = db.prepare(`INSERT INTO annotations (id, anchor_id, type, body_json, color, version, operation_id, created_at, updated_at, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    ann.run('bad', 'an-bad', 'note', '{not json', '2', 1, 'op-bad', NOW, NOW, null);
+    ann.run('long', 'an-long', 'note', JSON.stringify({ t: 'x'.repeat(262_144) }), '2', 1, 'op-long', NOW, NOW, null);
+    ann.run('col10', 'an-col10', 'highlight', '{"k":1}', '10', 1, 'op-c10', NOW, NOW, null);
+    ann.run('colx', 'an-colx', 'highlight', '{"k":1}', 'x', 1, 'op-cx', NOW, NOW, null);
+    ann.run('col0', 'an-col0', 'highlight', '{"k":1}', '0', 1, 'op-c0', NOW, NOW, null);
+    ann.run('del', 'an-del', 'highlight', '{"k":1}', '8', 4, 'op-del', NOW, '2026-11-21T00:00:00.000Z', '2026-11-22T00:00:00.000Z');
+    ann.run('shared', 'an-shared', 'note', '{"k":1}', '5', 1, 'op-sh', NOW, NOW, null);
+    migrate(db, { dbFile: file });
+    const got = Object.fromEntries((db.prepare(`SELECT id, item_id, type, color, body_json, version, updated_at, deleted_at FROM annotations`).all() as Array<Record<string, unknown> & { id: string }>).map((r) => [r.id, r]));
+    expect(got.bad).toMatchObject({ body_json: '{}', color: 2, type: 'note' });
+    expect(got.long).toMatchObject({ body_json: '{}', color: 2 });
+    expect(got.col10).toMatchObject({ color: 1, body_json: '{"k":1}' });
+    expect(got.colx).toMatchObject({ color: 1 });
+    expect(got.col0).toMatchObject({ color: 1 });
+    expect(got.del).toMatchObject({ color: 8, version: 4, updated_at: '2026-11-21T00:00:00.000Z', deleted_at: '2026-11-22T00:00:00.000Z' });
+    expect(got.shared).toMatchObject({ item_id: 'older', color: 5 });
+    expect(Object.keys(got)).toHaveLength(9); // h1, s1 and the seven above; the orphan is the only one dropped
+    expect(db.pragma('foreign_key_check')).toEqual([]);
+  });
+
+  it('a failure after the DROP and RENAME rolls the whole migration back to v8', () => {
+    const { db, file } = tempDb();
+    migrate(db, { dbFile: file, migrations: v8 });
+    seedV8(db);
+    const real = MIGRATIONS.find((m) => m.version === 9)!;
+    // The real 009 runs to its end (rebuilt and renamed annotations, all new tables), then fails on the last statement.
+    const broken = [...v8, { version: 9, name: 'late-failure', sql: `${real.sql}\nCREATE TABLE cards (x);` }];
+    expect(() => migrate(db, { dbFile: file, migrations: broken })).toThrow(/^v9 업데이트에 실패했습니다\. 데이터베이스는 v8 상태입니다\./);
+    expect(currentVersion(db)).toBe(8);
+    expect(db.prepare(`SELECT id, type, color FROM annotations ORDER BY id`).all()).toEqual([
+      { id: 'h1', type: 'highlight', color: '3' }, { id: 'o1', type: 'note', color: null }, { id: 's1', type: 'stroke', color: null },
+    ]);
+    expect(db.prepare(`SELECT name FROM pragma_table_info('annotations')`).pluck().all()).not.toContain('item_id');
+    for (const t of ['annotations_v9', 'cards', 'annotation_texts', 'annotation_images', 'message_proposals', 'annotation_texts_fts']) expect(tables(db), t).not.toContain(t);
+    expect(db.prepare(`SELECT name FROM sqlite_master WHERE name LIKE 'annotation_texts%' OR name LIKE 'cards%'`).all()).toEqual([]);
+    expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
+    // and the library still migrates cleanly afterwards
+    expect(migrate(db, { dbFile: file })).toMatchObject({ from: 8, to: 9 });
+  });
+
   it('a failing 009 leaves v8 and keeps the rows', () => {
     const { db, file } = tempDb();
     migrate(db, { dbFile: file, migrations: v8 });

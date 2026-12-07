@@ -427,5 +427,13 @@ describe('migration v9 (annotations)', () => {
     console.log('[measure] migrate-009', ms);
     expect(ms).toBeLessThan(2000);
     expect(rows(db, 'annotations')).toEqual([10_000]);
+    // content, not only the count: every row has its own item, the converted type and colour, and its operation
+    for (const i of [0, 1, 4_999, 5_000, 9_998, 9_999]) {
+      expect(db.prepare('SELECT item_id, anchor_id, type, color, body_json, operation_id FROM annotations WHERE id = ?').get(`n${i}`), `n${i}`).toEqual({
+        item_id: `it${i}`, anchor_id: `an${i}`, type: i % 2 ? 'ink' : 'highlight', color: (i % 8) + 1, body_json: '{}', operation_id: `op${i}`,
+      });
+    }
+    expect(db.prepare(`SELECT COUNT(*) FROM annotations WHERE type = 'ink'`).pluck().get()).toBe(5_000);
+    expect(db.prepare('SELECT COUNT(DISTINCT item_id) FROM annotations').pluck().get()).toBe(10_000);
   });
 });

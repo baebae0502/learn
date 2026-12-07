@@ -34,6 +34,7 @@ import './screens/check.css';
 import './screens/restore.css';
 import './screens/reader.css';
 import './screens/pdf-viewer.css';
+import './screens/annotations.css';
 import './screens/image-viewer.css';
 import './screens/video.css';
 import './screens/audio.css';

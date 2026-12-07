@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Search } from 'lucide-react';
 import type { LibraryItem } from '@learn/domain';
+import { annotationsStore } from '../../annotations/annotationStore';
 import { useCommands } from '../../commands/CommandProvider';
 import { usePrefs } from '../../data/queries';
 import { isEditing } from '../../commands/keymap';
@@ -65,6 +66,10 @@ export function PdfReader({ item }: { item: LibraryItem }) {
   const locked = open.status === 'password';
   const broken = open.status === 'failed' || viewFailed;
   const noPages = locked ? 'locked' : broken ? 'none' : null;
+  // The tab's annotations are read once it is open (spec 7.1); the page's layers draw from the store as it fills.
+  useEffect(() => {
+    void annotationsStore.getState().load(item.id);
+  }, [item.id]);
   // The sidebar has no pages to list while the password is asked for or the document cannot be shown.
   useEffect(() => {
     scope.reader.getState().setNoPages('reader', noPages);

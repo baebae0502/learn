@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { createPortal } from 'react-dom';
 import { FileX } from 'lucide-react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import type { Quad, ScrollModeName, SpreadModeName } from '@learn/domain';
+import type { AnnotationRecord, Quad, ScrollModeName, SpreadModeName } from '@learn/domain';
 import { t } from '../../strings';
 import { Icon } from '../../ui/Icon';
 import { pdfViewerModule, pdfjs } from '../pdfjs';
@@ -12,6 +12,9 @@ import { CITE_FLASH_MS, INITIAL_PDF, useReader, type ParagraphMark, type PdfPlac
 import { drawAttached, type MarkViewport } from './attachedMark';
 import { drawRegionRing, drawRegions } from './regionMark';
 import { drawParagraph, mapParagraph, paragraphScroll } from './paragraphMark';
+import { drawPageAnnotations } from './annotationLayer';
+import { annotationsStore } from '../../annotations/annotationStore';
+import { hitAnnotation } from '../../annotations/hitTest';
 import { layerModel, pageTextOf, rangeOf, textRects, type PageView } from './selectionAnchor';
 import { dropOutline } from './outlineCache';
 import { goBack, goForward, recordJump } from './history';
@@ -54,6 +57,11 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
   const pdf = useReader((s) => s.pdf);
   const { resolved: pageColor } = usePageColor();
   usePinchZoom(scrollRef);
+  /** The page colour the annotations are drawn for, read by the viewer's callbacks; a change draws the pages' annotations again. */
+  const pageColorRef = useRef(pageColor);
+  pageColorRef.current = pageColor;
+  const redrawAnnotations = useRef<(() => void) | null>(null);
+  useEffect(() => redrawAnnotations.current?.(), [pageColor]);
   /** The saved place is applied (PdfReader): until then a change of the stage's size is the stage settling, not a reason to fit again. */
   const restoredRef = useRef(restored);
   restoredRef.current = restored;
@@ -433,6 +441,7 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
             div.classList.add('cite-page');
             flashed = { div, timer: setTimeout(unflash, CITE_FLASH_MS) };
           },
+          flashAnnotation: (id) => flashAnnotation(id),
           flashRegion: (pageIndex, quad: Quad) => {
             unring();
             const view = viewer.getPageView(pageIndex) as { div?: HTMLElement; viewport?: MarkViewport } | undefined;
@@ -588,14 +597,116 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
         const basketKey = () => basketKeyOf(scope.tutor.getState().conversationId, scope.id);
         const spansHere = (pageIndex: number) => spansOnPage(basketStore.getState().baskets[basketKey()] ?? [], scope.id, revisionId, pageIndex);
         const regionsOf = (pageIndex: number) => regionsOnPage(basketStore.getState().baskets[basketKey()] ?? [], scope.id, revisionId, pageIndex);
-        /** The page's marks, one for each span of the basket on it, drawn for its viewport now, or taken off a page none is on. */
+        type AnnotatedView = { div?: HTMLElement; viewport?: MarkViewport & { clone(o: { scale: number }): MarkViewport; convertToPdfPoint(x: number, y: number): number[] }; renderingState?: number };
+        /** The annotations the store holds for this item that stand on page `pageIndex`, in the order they were made. */
+        const recordsOn = (it: { records: ReadonlyMap<string, AnnotationRecord>; byPage: ReadonlyMap<number, string[]> } | undefined, pageIndex: number): AnnotationRecord[] =>
+          (it?.byPage.get(pageIndex) ?? []).flatMap((id) => {
+            const r = it?.records.get(id);
+            return r ? [r] : [];
+          });
+        /** The annotation ringed for a moment (an undo's), and the timer that takes its ring off. */
+        let flashId: string | null = null;
+        let flashTimer: ReturnType<typeof setTimeout> | null = null;
+        const NONE: ReadonlySet<string> = new Set();
+        /** The page's annotations in its three layers, for the page at scale 1 in its present rotation (spec 4.1). */
+        const drawAnnotations = (pageIndex: number, view: AnnotatedView) => {
+          if (!view.div || !view.viewport) return;
+          drawPageAnnotations(view.div, recordsOn(annotationsStore.getState().items[scope.id], pageIndex), view.viewport.clone({ scale: 1 }), {
+            pageColor: pageColorRef.current,
+            selected: scope.annotate.getState().selected,
+            flash: flashId === null ? NONE : new Set([flashId]),
+            hidden: NONE,
+          });
+        };
+        /** The page's marks, one for each span of the basket on it, drawn for its viewport now, or taken off a page none is on; and its annotations. */
         const markPage = (pageIndex: number) => {
-          const view = viewer.getPageView(pageIndex) as { div?: HTMLElement; viewport?: MarkViewport } | undefined;
+          const view = viewer.getPageView(pageIndex) as AnnotatedView | undefined;
           if (!view?.div || !view.viewport) return;
           drawAttached(view.div, null, view.viewport);
           for (const sel of spansHere(pageIndex)) drawAttached(view.div, sel.anchor, view.viewport, sel.margin);
           drawRegions(view.div, regionsOf(pageIndex), view.viewport);
+          drawAnnotations(pageIndex, view);
         };
+        /** A page already drawn (a page not drawn yet gets its annotations with pagerender). */
+        const redrawAnnotationsOn = (pageIndex: number) => {
+          const view = viewer.getPageView(pageIndex) as AnnotatedView | undefined;
+          if (view?.div && view.viewport && view.renderingState !== 0) drawAnnotations(pageIndex, view);
+        };
+        const redrawAllAnnotations = () => {
+          for (let i = 0; i < viewer.pagesCount; i++) redrawAnnotationsOn(i);
+        };
+        redrawAnnotations.current = redrawAllAnnotations;
+        // A page's layers are built again only when its own annotations changed (each one compared by identity: an edit makes a new record).
+        const stopAnnotations = annotationsStore.subscribe((now, before) => {
+          const [a, b] = [now.items[scope.id], before.items[scope.id]];
+          if (a === b || (a?.records === b?.records && a?.byPage === b?.byPage)) return;
+          const pages = new Set([...(a?.byPage.keys() ?? []), ...(b?.byPage.keys() ?? [])]);
+          for (const page of pages) {
+            const [x, y] = [recordsOn(a, page), recordsOn(b, page)];
+            if (x.length !== y.length || x.some((r, i) => r !== y[i])) redrawAnnotationsOn(page);
+          }
+        });
+        // The ring of the selected annotation follows the tab's selection.
+        const stopSelection = scope.annotate.subscribe((now, before) => {
+          if (now.selected === before.selected) return;
+          const it = annotationsStore.getState().items[scope.id];
+          for (const id of [now.selected, before.selected]) {
+            const page = id === null ? undefined : it?.records.get(id);
+            if (page?.anchor.kind === 'pdf') redrawAnnotationsOn(page.anchor.pageIndex);
+          }
+        });
+        const unflashAnnotation = () => {
+          if (flashTimer !== null) clearTimeout(flashTimer);
+          flashTimer = null;
+          const was = flashId;
+          flashId = null;
+          const rec = was === null ? undefined : annotationsStore.getState().items[scope.id]?.records.get(was);
+          if (rec?.anchor.kind === 'pdf') redrawAnnotationsOn(rec.anchor.pageIndex);
+        };
+        const flashAnnotation = (id: string) => {
+          unflashAnnotation();
+          const rec = annotationsStore.getState().items[scope.id]?.records.get(id);
+          if (rec?.anchor.kind !== 'pdf') return;
+          flashId = id;
+          redrawAnnotationsOn(rec.anchor.pageIndex);
+          flashTimer = setTimeout(unflashAnnotation, CITE_FLASH_MS);
+        };
+        // A press with the select tool on an annotation selects it (spec 4.3): the page's own pointerup, left button, little travel, no text selected;
+        // a link takes its press first. The text layer is above the annotations, so they never get the event themselves.
+        let pressed: { x: number; y: number } | null = null;
+        const onPressDown = (e: PointerEvent) => {
+          pressed = e.button === 0 ? { x: e.clientX, y: e.clientY } : null;
+        };
+        const onPressUp = (e: PointerEvent) => {
+          const down = pressed;
+          pressed = null;
+          if (!down || e.button !== 0 || Math.hypot(e.clientX - down.x, e.clientY - down.y) >= 4) return;
+          if (scope.annotate.getState().tool !== 'select' || scope.reader.getState().regionMode) return;
+          if (!window.getSelection()?.isCollapsed) return;
+          const target = e.target as Element | null;
+          if (target?.closest('a, .annotationLayer section')) return;
+          const pageDiv = target?.closest<HTMLElement>('.page[data-page-number]');
+          if (!pageDiv) return;
+          const pageIndex = Number(pageDiv.dataset['pageNumber']) - 1;
+          const view = viewer.getPageView(pageIndex) as AnnotatedView | undefined;
+          const it = annotationsStore.getState().items[scope.id];
+          if (!view?.viewport || !it) return;
+          const box = pageDiv.getBoundingClientRect();
+          if (box.width === 0 || box.height === 0) return;
+          // The page's box is a few pixels off the viewport's size where the page is rounded: measure in the page's own box.
+          const [x, y] = view.viewport.convertToPdfPoint(((e.clientX - box.left) * view.viewport.width) / box.width, ((e.clientY - box.top) * view.viewport.height) / box.height) as [number, number];
+          const onMark = (id: string): boolean => {
+            for (const el of pageDiv.querySelectorAll(`[data-annot-mark="${CSS.escape(id)}"]`)) {
+              const r = el.getBoundingClientRect();
+              if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) return true;
+            }
+            return false;
+          };
+          const hit = hitAnnotation(recordsOn(it, pageIndex), { x, y }, 6 / view.viewport.scale, onMark);
+          if (hit !== null || scope.annotate.getState().selected !== null) scope.annotate.getState().patch({ selected: hit });
+        };
+        viewerEl.addEventListener('pointerdown', onPressDown);
+        viewerEl.addEventListener('pointerup', onPressUp);
         // A span of another revision cannot go with a question about this one.
         const inBasket = basketStore.getState().baskets[basketKey()] ?? [];
         for (const p of inBasket) {
@@ -633,10 +744,14 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
         // E2E only: the spike's selection and anchor hooks (the window's address carries e2e=1 only in an unpackaged test run).
         // Loaded on demand, so the product's bundle does not hold them.
         let removeProbe: ((() => void) & { claim(): void }) | null = null;
+        let removeAnnotationProbe: ((() => void) & { claim(): void }) | null = null;
         if (readWindowParams(window.location.search).e2e) {
           void import('./drawFaults').then(({ default: installFaults }) => (cancelled ? undefined : installFaults(doc)));
           void import('./anchorProbe').then(({ default: installProbe }) => {
             if (!cancelled) removeProbe = installProbe({ doc, viewer, revisionId });
+          });
+          void import('./annotationProbe').then(({ default: installAnnotationProbe }) => {
+            if (!cancelled) removeAnnotationProbe = installAnnotationProbe({ viewer });
           });
         }
         // A fit mode (auto, page width, whole page) follows the stage when it changes size (the item panel, the window, full screen);
@@ -684,6 +799,7 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
           container.scrollTop = scrolled.top;
           container.scrollLeft = scrolled.left;
           removeProbe?.claim();
+          removeAnnotationProbe?.claim();
           const mode = fitWhenShown;
           fitWhenShown = null;
           if (mode) fitTo(mode);
@@ -702,11 +818,18 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
           onShown.current = null;
           unflash();
           unring();
+          unflashAnnotation();
+          stopAnnotations();
+          stopSelection();
+          viewerEl.removeEventListener('pointerdown', onPressDown);
+          viewerEl.removeEventListener('pointerup', onPressUp);
+          redrawAnnotations.current = null;
           container.removeEventListener('scroll', onScroll);
           // Before the viewer lets go of the document: a fit scheduled for the next frame would draw pages of a document that is going away.
           stageObserver.disconnect();
           cancelAnimationFrame(fitFrame);
           removeProbe?.();
+          removeAnnotationProbe?.();
           stopWatchingDisplay();
           // A render the queue still has scheduled would draw a page whose document is going away ("pdfPage is not loaded").
           viewer.renderingQueue!.renderView = () => false;

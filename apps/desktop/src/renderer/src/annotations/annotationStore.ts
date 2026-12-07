@@ -6,6 +6,7 @@ import {
 } from '@learn/domain';
 import { unwrap } from '../api';
 import { readWindowParams } from '../ui/platform';
+import type { LearnAnnotationsProbe } from '../viewers/pdf/annotationProbe';
 import { mergePending, opId, toWireOps, type PendingOp } from './saveQueue';
 import { EMPTY_STACKS, inverseOf, popRedo, popUndo, pushStep, type UndoStacks, type UndoStep } from './undo';
 
@@ -519,7 +520,7 @@ export function useItemAnnotations<T>(itemId: string, select: (s: ItemAnnotation
 declare global {
   interface Window {
     /** E2E only (the page's address carries e2e=1 in an unpackaged test run): this window's annotation store. */
-    __learnAnnotations?: StoreApi<AnnotationsState>;
+    __learnAnnotations?: StoreApi<AnnotationsState> & Partial<LearnAnnotationsProbe>;
   }
 }
 if (typeof window !== 'undefined' && readWindowParams(window.location.search).e2e) window.__learnAnnotations = annotationsStore;

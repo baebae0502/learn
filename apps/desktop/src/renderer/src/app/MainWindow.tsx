@@ -714,14 +714,18 @@ export function MainWindow(_props: { info: AppInfo }) {
     annotationUndo: (action) => {
       const shown = useShell.getState().view;
       if (shown.kind !== 'reader') return;
+      const pdf = useReader.getState();
+      // An item in the trash takes no annotation step either way — the check pdfAnnotatable makes (Task 9's review).
+      if (pdf.noPages.host === 'trashed') return;
       const focus = annotationsStore.getState()[action](shown.itemId);
       if (!focus) return;
-      const pdf = useReader.getState();
       const video = useVideo.getState();
       followUndo(focus, {
         ...(pdf.handle ? { pageNumber: pdf.pdf?.pageNumber ?? 0, jumpToPage: (n: number) => pdf.handle!.jumpToPage(n) } : {}),
         ...(video.handle ? { timeMs: video.timeMs, seekTo: (ms: number) => video.handle!.seekTo(ms) } : {}),
       });
+      // The annotation rings for a moment where the step left it (spec 7.5).
+      if (pdf.handle && focus.id) pdf.handle.flashAnnotation(focus.id);
     },
     modal,
   }), [viewKind, blocked, held, pdfOpen, pdfAnnotatable, annotationTool, annotationSelected, frameDrawing, imageDrawn, videoReady, audioReady, videoPlaying, videoMuted, videoStage, videoCaptions, videoCaptionsOn, attachTarget, regionMode, pdfScroll, historyBack, historyForward, pdfSelection, translationOff, sidebarHidden, showsInspector, inspectorHidden, inspectorMode, tutorConsented, tutorHasMessages, tutorStreaming, sessionFocused, textSize, count, imports, importRunning, backupRunning, startBackup, restoreRunning, startRestore, selectTab, openItems, openAt, revealInLibrary, tabCount, closedOpenable, relink, exportCopy, toggleSidebar, toggleInspector, showShortcuts, checkLibrary, setTextSize, modal, selection.count, selection.available, selection.relinkable, sharedTagPositions, scopeKind, collectionCount, duplicateGroupCount, tagPositions, tagCount, searching, sort.column, sort.direction, columnsShown, trashCount, setSort]);

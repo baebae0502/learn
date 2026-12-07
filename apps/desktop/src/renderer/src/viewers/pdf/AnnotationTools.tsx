@@ -6,7 +6,7 @@ import { IconButton } from '../../ui/Button';
 import { currentPlatform } from '../../ui/platform';
 import { useAnnotate, useReaderScope } from '../readerScope';
 import { AnnotationsMenu } from './AnnotationsMenu';
-import { TOOL_BUTTONS, toolTip } from './annotationTools';
+import { TOOL_BUTTONS, toolTip } from './annotationToolDefs';
 
 /**
  * The annotation tools of the PDF toolbar (spec 5.1): five 28 px tool buttons and the colour button in one `toolbar` group (arrows move

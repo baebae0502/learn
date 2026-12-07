@@ -7,7 +7,7 @@ import { useDisabledReason } from '../ui/disabledReason';
 import { Icon } from '../ui/Icon';
 import { MENU_SEPARATOR, MenuList, type MenuEntry } from '../ui/MenuButton';
 import { Tooltip } from '../ui/Tooltip';
-import { colorEntries, sizeEntries } from '../viewers/pdf/annotationTools';
+import { colorEntries, sizeEntries } from '../viewers/pdf/annotationToolDefs';
 import { useReaderScope } from '../viewers/readerScope';
 import { chooseColor } from './chooseColor';
 import { setInkSize, useDrawColor, useInkSize } from './drawSettings';

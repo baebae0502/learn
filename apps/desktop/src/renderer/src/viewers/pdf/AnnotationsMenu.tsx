@@ -11,7 +11,7 @@ import { MenuList } from '../../ui/MenuButton';
 import { currentPlatform } from '../../ui/platform';
 import { Tooltip } from '../../ui/Tooltip';
 import { useReaderScope } from '../readerScope';
-import { foldedEntries, foldedIcon, foldedKeys } from './annotationTools';
+import { foldedEntries, foldedIcon, foldedKeys } from './annotationToolDefs';
 
 /**
  * 필기 ▾ (spec 5.3, step 1 of the fold): the group's five tools in one 44 px button of the tool in force and a caret. "필기" is its name and

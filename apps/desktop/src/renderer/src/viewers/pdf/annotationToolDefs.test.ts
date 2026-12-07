@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { colorEntries, foldedEntries, sizeEntries, toolTip, TOOL_BUTTONS } from './annotationTools';
+import { colorEntries, foldedEntries, sizeEntries, toolTip, TOOL_BUTTONS } from './annotationToolDefs';
 
 describe('the annotation tools as data', () => {
   it('has the five tool buttons in the group order, each with its command and its key', () => {

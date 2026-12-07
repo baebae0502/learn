@@ -170,7 +170,7 @@ export const annotationsImageInput = z.object({ annotationId: z.uuid() }).strict
 export const annotationsApplyInput = z.object({
   itemId: z.uuid(), operationId: z.uuid(), ops: z.array(annotationOpSchema).min(1).max(ANNOTATION_LIMITS.opsPerApply),
 }).strict();
-export type AnnotationsApplyInput = { itemId: string; operationId: string; ops: AnnotationOp[] };
+export type AnnotationsApplyInput = z.infer<typeof annotationsApplyInput>;
 
 const recordSchema = z.object({
   id: z.uuid(), itemId: z.uuid(), type: z.enum(ANNOTATION_TYPES), color: annotationColorSchema, anchorId: z.uuid(), anchor: sourceAnchor, body: z.unknown(),

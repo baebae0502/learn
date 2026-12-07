@@ -390,6 +390,24 @@ describe('undo and redo', () => {
     expect(kinds(t.applied[1]!)).toEqual(['delete']);
   });
 
+  it('a step whose rows are gone is skipped: undo takes the next one, and the gone one is not moved to redo', async () => {
+    const a = highlight({ version: 1 });
+    const b = highlight({ version: 1 });
+    const t = setup([a, b]);
+    await t.store.getState().load(ITEM);
+    t.store.getState().act(ITEM, [{ kind: 'update', id: a.id, color: 2 }], { ...NOW, undo: true, focus: focusOf(a) });
+    t.store.getState().act(ITEM, [{ kind: 'update', id: b.id, color: 2 }], { ...NOW, undo: true, focus: focusOf(b) });
+    await flushMicro();
+    t.state.records = [{ ...a, color: 2, version: 2 }];
+    await t.store.getState().reload(ITEM);
+    expect(t.get().records.has(b.id)).toBe(false);
+    const focus = t.store.getState().undo(ITEM);
+    expect(focus?.id).toBe(a.id);
+    expect(t.get().records.get(a.id)?.color).toBe(1);
+    expect(t.get().stacks.redo).toHaveLength(1);
+    expect(t.store.getState().undo(ITEM)).toBeNull();
+  });
+
   it('the stack is 200 deep per item', async () => {
     const h = highlight({ version: 1 });
     const t = setup([h]);
@@ -450,6 +468,39 @@ describe('reading and events', () => {
     t.gates.shift()!.resolve();
     await flushMicro();
     expect(t.state.lists).toBe(2);
+  });
+
+  it('a list answer that started before a local change cannot overwrite it: it is dropped and the item is read again', async () => {
+    const h = highlight({ version: 1 });
+    const t = setup([h]);
+    await t.store.getState().load(ITEM);
+    let answerStale!: (l: AnnotationsList) => void;
+    vi.mocked(t.deps.list).mockImplementationOnce(() => new Promise((resolve) => { answerStale = resolve; }));
+    const reading = t.store.getState().reload(ITEM);
+    t.store.getState().act(ITEM, [{ kind: 'update', id: h.id, color: 2 }], { ...NOW, focus: focusOf(h) });
+    await flushMicro();
+    expect(t.applied).toHaveLength(1);
+    t.state.records = [{ ...h, color: 2, version: 2 }];
+    answerStale({ annotations: [h], cards: [] });
+    await reading;
+    await flushMicro();
+    expect(t.get().records.get(h.id)?.color).toBe(2);
+    expect(t.state.lists).toBe(2);
+  });
+
+  it('of two reads the later one wins, however they are answered', async () => {
+    const h = highlight({ version: 1 });
+    const t = setup([h]);
+    await t.store.getState().load(ITEM);
+    const answers: Array<(l: AnnotationsList) => void> = [];
+    vi.mocked(t.deps.list).mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }));
+    const first = t.store.getState().reload(ITEM);
+    const second = t.store.getState().reload(ITEM);
+    answers[1]!({ annotations: [{ ...h, color: 3, version: 3 }], cards: [] });
+    await second;
+    answers[0]!({ annotations: [{ ...h, color: 2, version: 2 }], cards: [] });
+    await first;
+    expect(t.get().records.get(h.id)?.color).toBe(3);
   });
 
   it('a dropped item is forgotten with its timers: nothing is sent later', async () => {

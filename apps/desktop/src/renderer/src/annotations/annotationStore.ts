@@ -83,6 +83,9 @@ interface Runtime {
   retryTimer: unknown;
   waiters: Array<(r: 'saved' | 'unsaved') => void>;
   reloadAfter: boolean;
+  /** Counts the reads started and the local changes made: an answer is kept only if neither moved since it was asked for. */
+  readGen: number;
+  localGen: number;
   loading: Promise<void> | null;
 }
 
@@ -125,7 +128,7 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
     const ensure = (id: string): Runtime => {
       let rt = runtimes.get(id);
       if (!rt) {
-        rt = { sending: false, batch: null, debounce: null, nowQueued: false, retryTimer: null, waiters: [], reloadAfter: false, loading: null };
+        rt = { sending: false, batch: null, debounce: null, nowQueued: false, retryTimer: null, waiters: [], reloadAfter: false, readGen: 0, localGen: 0, loading: null };
         runtimes.set(id, rt);
       }
       if (!get().items[id]) {
@@ -158,9 +161,14 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
     async function read(id: string): Promise<void> {
       const rt = ensure(id);
       if (busy(id)) { rt.reloadAfter = true; return; }
+      const mine = ++rt.readGen;
+      const local = rt.localGen;
       const list = await deps.list(id);
       if (runtimes.get(id) !== rt) return;
-      if (busy(id)) { rt.reloadAfter = true; return; }
+      // A later read will answer for this one.
+      if (rt.readGen !== mine) return;
+      // The answer is older than a change made here: it is read again once there is nothing unsaved, so it cannot overwrite newer memory.
+      if (rt.localGen !== local || busy(id)) { rt.reloadAfter = true; readAgainIfAsked(id, rt); return; }
       const records = new Map(list.annotations.map((r) => [r.id, r] as const));
       patch(id, (it) => {
         const stash = new Map([...it.stash].filter(([k]) => !records.has(k)));
@@ -351,6 +359,7 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
         records: m.records, stash: m.stash, ...(m.reindex ? indexOf(m.records) : {}), pending,
         save: { ...cur.save, touched: true, unsaved: unsavedOf(pending, cur.inFlight) },
       }));
+      rt.localGen += 1;
       schedule(id, rt, when);
       return { forward: m.sent, inverse: m.inverse };
     }
@@ -362,6 +371,20 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
       const r = first?.kind === 'create' ? first.record : it?.records.get(rid) ?? it?.stash.get(rid);
       const place = r ? readingPlace(r.anchor) : null;
       return { id: rid, pageIndex: place?.pageIndex ?? null, atMs: place?.atMs ?? null };
+    };
+
+    /** Runs the next step of a stack; a step whose rows are gone changes nothing and is dropped, not moved to the other stack. */
+    const step = (id: string, which: 'forward' | 'inverse', pop: (s: UndoStacks) => { stacks: UndoStacks; step: UndoStep } | null): UndoStep['focus'] | null => {
+      let stacks = item(id)!.stacks;
+      for (;;) {
+        const popped = pop(stacks);
+        if (!popped) { patch(id, () => ({ stacks })); return null; }
+        if (apply(id, popped.step[which], 'now')) {
+          patch(id, () => ({ stacks: popped.stacks }));
+          return popped.step.focus;
+        }
+        stacks = which === 'inverse' ? { undo: popped.stacks.undo, redo: stacks.redo } : { undo: stacks.undo, redo: popped.stacks.redo };
+      }
     };
 
     return {
@@ -406,21 +429,13 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
       undo(id) {
         const it = item(id);
         if (!it) return null;
-        const popped = popUndo(it.stacks);
-        if (!popped) return null;
-        patch(id, () => ({ stacks: popped.stacks }));
-        apply(id, popped.step.inverse, 'now');
-        return popped.step.focus;
+        return step(id, 'inverse', popUndo);
       },
 
       redo(id) {
         const it = item(id);
         if (!it) return null;
-        const popped = popRedo(it.stacks);
-        if (!popped) return null;
-        patch(id, () => ({ stacks: popped.stacks }));
-        apply(id, popped.step.forward, 'now');
-        return popped.step.focus;
+        return step(id, 'forward', popRedo);
       },
 
       flushItem(id, timeoutMs = 3_000) {
@@ -435,7 +450,11 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
             resolve(r);
           };
           rt.waiters.push(done);
-          timer = deps.setTimer(() => done('unsaved'), timeoutMs);
+          timer = deps.setTimer(() => {
+            const at = rt.waiters.indexOf(done);
+            if (at >= 0) rt.waiters.splice(at, 1);
+            done('unsaved');
+          }, timeoutMs);
           if (rt.debounce !== null) { deps.clearTimer(rt.debounce); rt.debounce = null; }
           pump(id, true);
         });

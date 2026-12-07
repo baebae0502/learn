@@ -1,5 +1,6 @@
 import { useEffect, type RefObject } from 'react';
 import { createStore, type StoreApi } from 'zustand/vanilla';
+import { currentPlatform } from '../ui/platform';
 import { annotateSelection } from '../annotations/annotateSelection';
 import { currentScope, useReaderScope, type ReaderScope } from '../viewers/readerScope';
 import type { TranslationView } from './store';
@@ -113,18 +114,17 @@ export function useSelectionText(stageRef: RefObject<HTMLElement | null>, active
       scope.selection.setState({ lastText: text, text, open: true });
       scope.translation.getState().select(text);
     };
-    /** The last press was not the primary button: a right-click's selection (the Mac selects the word under it) is not one the user made to read or mark. */
-    let secondary = false;
+    // A context press (a right-click; on the Mac also ctrl+click) is live until its release: the word the system selects under it is not one the user made to read or mark.
+    const press = scope.contextPress;
     const onSelectionChange = () => {
       clearTimeout(timer);
-      if (pointerDown || secondary) return;
+      if (pointerDown || press.isLive()) return;
       timer = setTimeout(read, KEYBOARD_SETTLE_MS);
     };
     const onPointerDown = (e: PointerEvent) => {
       if (e.target instanceof Element && e.target.closest('.sel-popup')) return;
       // Only the primary button selects for reading or marking; any other closes the pop-up and its release does not read (critique 7).
-      secondary = e.button !== 0;
-      if (secondary) {
+      if (press.down(e, currentPlatform())) {
         pointerDown = false;
         clearTimeout(timer);
         dismissPopup(scope);
@@ -136,14 +136,13 @@ export function useSelectionText(stageRef: RefObject<HTMLElement | null>, active
       dismissPopup(scope);
     };
     const onPointerUp = (e: PointerEvent) => {
-      if ((e.type === 'pointerup' && e.button !== 0) || !pointerDown) return;
+      if (press.up() || !pointerDown) return;
       pointerDown = false;
       clearTimeout(timer);
       upTimer = setTimeout(read, 0);
     };
     // esc with the focus on the page (or nowhere): the pop-up goes. Focus in the stage is the reader's own handler, which runs first.
     const onKeyDown = (e: KeyboardEvent) => {
-      secondary = false; // a keyboard selection after a right-click is the user's again
       if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || !popupVisible(scope)) return;
       if (e.target !== document.body && !stage.contains(e.target as Node)) return;
       e.preventDefault();

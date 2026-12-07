@@ -5,6 +5,7 @@ import { createReaderStore, type ImageState, type ReaderStore } from './pdf/read
 import { createVideoStore, type VideoProbe, type VideoStore } from './video/videoStore';
 import { readWindowParams } from '../ui/platform';
 import { createSelectionStore, type SelectionStore } from '../translation/useSelectionText';
+import { createSecondaryPress, type SecondaryPress } from '../translation/secondaryPress';
 import { createTranslationStore, type TranslationStore } from '../translation/store';
 import { basketKeyOf, basketStore } from '../tutor/basketStore';
 import { createAnnotateTab, type AnnotateTabStore } from '../annotations/annotateTab';
@@ -28,6 +29,8 @@ export interface ReaderScope {
   readonly annotate: AnnotateTabStore;
   /** The range a keyboard pick on the PDF stage holds (↩ and the ⇧ arrows), until a second ↩ or esc: not a pointer's selection, so no 300 ms read makes a mark of it. */
   readonly pick: { current: Range | null };
+  /** The context press (a right-click, on the Mac ctrl+click) that is live, so the word the system selects under it is not read for the basket or made a mark. */
+  readonly contextPress: SecondaryPress;
   readonly pageField: { current: HTMLInputElement | null };
   /** The picture point at the image stage's centre (0–1), kept by the image reader as it moves; not state, so a scroll re-renders nothing. */
   readonly imageCentre: { current: { cx: number; cy: number } | null };
@@ -37,7 +40,7 @@ export interface ReaderScope {
 
 export function createReaderScope(id: string): ReaderScope {
   return {
-    id, reader: createReaderStore(), find: createFindStore(), video: createVideoStore(), selection: createSelectionStore(), translation: createTranslationStore(), tutor: createTutorTabStore(id), annotate: createAnnotateTab(), pick: { current: null }, pageField: { current: null }, imageCentre: { current: null }, videoProbe: { current: null },
+    id, reader: createReaderStore(), find: createFindStore(), video: createVideoStore(), selection: createSelectionStore(), translation: createTranslationStore(), tutor: createTutorTabStore(id), annotate: createAnnotateTab(), pick: { current: null }, contextPress: createSecondaryPress(), pageField: { current: null }, imageCentre: { current: null }, videoProbe: { current: null },
   };
 }
 

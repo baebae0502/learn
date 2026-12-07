@@ -1841,3 +1841,47 @@ test('screens for the design critique (T12, round 1): a highlight of the tool be
     await app.close();
   }
 });
+
+test('on the Mac a ctrl+click is the other context click: the word the system selects under it reaches neither the basket nor a mark, under the select tool and under the highlight tool', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo, true);
+  try {
+    await expect(page.getByTestId('tutor-empty')).toBeVisible();
+    await page.evaluate(() => {
+      document.documentElement.dataset['platform'] = 'darwin';
+      document.addEventListener('mousedown', (e) => {
+        if (e.button !== 2 && !(e.button === 0 && e.ctrlKey)) return;
+        const [x, y] = [e.clientX, e.clientY];
+        // After the press's own default action (a ctrl+click here places a caret), as the system's word is selected on the Mac.
+        setTimeout(() => {
+          const r = document.caretRangeFromPoint(x, y);
+          if (!r) return;
+          const sel = window.getSelection()!;
+          sel.removeAllRanges();
+          sel.addRange(r);
+          sel.modify('move', 'backward', 'word');
+          sel.modify('extend', 'forward', 'word');
+        }, 0);
+      });
+    });
+    const plain = (await page.locator('.pdfViewer .page[data-page-number="1"] .textLayer span:not(.markedContent)').filter({ hasText: /\S{6}/ }).nth(3).boundingBox())!;
+    const ctrlClick = async () => {
+      await page.keyboard.down('Control');
+      await page.mouse.click(plain.x + 20, plain.y + plain.height / 2);
+      await page.keyboard.up('Control');
+    };
+    await ctrlClick();
+    await expect.poll(async () => (await selectedString(page)).length, 'the system did select the word').toBeGreaterThan(0);
+    await page.waitForTimeout(700);
+    await expect(chipsOf(page), 'select tool: not read for the basket').toHaveCount(0);
+    await expect(page.locator('.sel-popup')).toHaveCount(0);
+    await toolBtn(page, 'highlight').click();
+    await ctrlClick();
+    await page.waitForTimeout(700);
+    expect(await madeOf(page, itemId), 'highlight tool: not made a mark').toEqual([]);
+    // A key pressed while nothing is live changes nothing, and a plain drag still marks (the control).
+    await dragWords(page);
+    await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(1);
+  } finally {
+    await app.close();
+  }
+});

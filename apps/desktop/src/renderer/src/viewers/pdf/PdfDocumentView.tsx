@@ -6,7 +6,8 @@ import type { AnnotationRecord, Quad, ShowContextMenuInput, ScrollModeName, Spre
 import { t } from '../../strings';
 import { Icon } from '../../ui/Icon';
 import { pdfViewerModule, pdfjs } from '../pdfjs';
-import { readWindowParams } from '../../ui/platform';
+import { currentPlatform, readWindowParams } from '../../ui/platform';
+import { isContextPress } from '../../translation/secondaryPress';
 import { watchDevicePixelRatio } from './displayChange';
 import { CITE_FLASH_MS, INITIAL_PDF, useReader, type ParagraphMark, type PdfPlace, type PdfViewHandle, type ZoomValue } from './readerStore';
 import { drawAttached, type MarkViewport } from './attachedMark';
@@ -736,7 +737,7 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
         };
         const sameRange = (a: Range, b: Range) => a.compareBoundaryPoints(Range.START_TO_START, b) === 0 && a.compareBoundaryPoints(Range.END_TO_END, b) === 0;
         const onContextPress = (e: PointerEvent) => {
-          if (e.button !== 2 && !(e.button === 0 && e.ctrlKey)) return;
+          if (!isContextPress(e, currentPlatform())) return;
           const before = liveRange();
           const inside = before !== null && [...before.getClientRects()].some((r) => e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom);
           ctxPress = { before: before?.cloneRange() ?? null, inside };

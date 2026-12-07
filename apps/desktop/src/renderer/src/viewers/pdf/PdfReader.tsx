@@ -276,7 +276,10 @@ export function PdfReader({ item }: { item: LibraryItem }) {
       if (e.repeat) return true;
       const pick = stageSelection();
       const held = pick?.heldRange() ?? null;
-      if (held === null) void pick?.selectLine();
+      if (held === null) {
+        scope.contextPress.end(); // a context press whose release the native menu swallowed: this pick is the user's own
+        void pick?.selectLine();
+      }
       // A second ↩ on a pick that is still held: under the highlight and the underline tool it makes the mark (and lets the pick go); with no tool on, the pick stays.
       else if (tool !== 'select') void annotateSelection(scope, tool, { range: held.cloneRange() }).then((made) => (made === 'made' ? pick?.clear() : undefined));
       return true;

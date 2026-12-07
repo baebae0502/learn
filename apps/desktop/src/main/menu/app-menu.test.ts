@@ -78,8 +78,9 @@ const FILE = (platform: NodeJS.Platform): Shape => ({
 });
 const EDIT: Shape = {
   id: 'menu.edit', label: '편집', submenu: [
-    { label: '실행 취소', role: 'undo' },
-    { label: '실행 복귀', role: 'redo' },
+    // ⌘Z and ⇧⌘Z are registry commands (M9a, P-7): main sends them to the page, which undoes a field's text or the item's annotations.
+    { id: 'edit.undo', label: '실행 취소', accelerator: 'CmdOrCtrl+Z' },
+    { id: 'edit.redo', label: '실행 복귀', accelerator: 'Shift+CmdOrCtrl+Z' },
     SEP,
     { label: '오려두기', role: 'cut' },
     { label: '복사하기', role: 'copy' },
@@ -334,6 +335,17 @@ describe('buildAppMenu', () => {
     expect(go.map((i) => i.label ?? i.type)).toEqual(['하나', '둘', 'separator', '셋']);
     const edit = shape(menu.find((m) => m.id === 'menu.edit')!.submenu as MenuItemConstructorOptions[]);
     expect(edit.slice(-2).map((i) => i.label ?? i.type)).toEqual(['separator', '편집 명령']);
+    // Group 0 of the registry comes before the system's items, groups 1 and up after them; no undo or redo role remains.
+    const mixed: CommandSpec[] = [
+      { id: 'edit.redo', label: '복귀', menu: { menu: 'edit', group: 0, order: 2 }, contexts: ['app'] },
+      { id: 'edit.undo', label: '취소', menu: { menu: 'edit', group: 0, order: 1 }, contexts: ['app'] },
+      { id: 'item.open', label: '편집 명령', menu: { menu: 'edit', group: 1, order: 1 }, contexts: ['library'] },
+      { id: 'item.trash', label: '다른 묶음', menu: { menu: 'edit', group: 3, order: 1 }, contexts: ['library'] },
+    ];
+    const menu2 = buildAppMenu({ isDev: false, platform: 'linux', commands: mixed, enabled: new Set(mixed.map((c) => c.id)), onCommand: vi.fn() });
+    const edit2 = shape(menu2.find((m) => m.id === 'menu.edit')!.submenu as MenuItemConstructorOptions[]);
+    expect(edit2.map((i) => i.label ?? i.type)).toEqual(['취소', '복귀', 'separator', '오려두기', '복사하기', '붙여넣기', '모두 선택', 'separator', '편집 명령', 'separator', '다른 묶음']);
+    expect(edit2.some((i) => i.role === 'undo' || i.role === 'redo')).toBe(false);
     // No registry items → the file menu has no leading separator.
     const file = shape(menu.find((m) => m.id === 'menu.file')!.submenu as MenuItemConstructorOptions[]);
     expect(file).toEqual([{ label: '창 닫기', role: 'close', accelerator: 'Shift+CmdOrCtrl+W' }]);

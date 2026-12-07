@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { COMMANDS, NO_LIBRARY_VIEW, SESSION_TARGET, type CommandId, type CommandTargetInfo } from '@learn/domain';
 import { COMMAND_HANDLERS, contextOf, isCommandEnabled, menuTarget, reportedContext, runCommand, runPicked, yieldsToText, type CommandEnv, type CommandTarget } from './registry';
 
@@ -92,6 +92,7 @@ const env = (over: Partial<CommandEnv> = {}): CommandEnv => ({
   openSession: vi.fn(),
   currentSession: () => null,
   focusedSession: () => null,
+  annotationUndo: vi.fn(),
   modal: false,
   ...over,
 });
@@ -108,6 +109,61 @@ describe('renderer command registry', () => {
     for (const off of [env({ view: 'viewer', historyBack: true }), env({ pdfOpen: true, historyBack: true }), env({ view: 'viewer', pdfOpen: true })]) expect(runCommand('nav.historyBack', off)).toBe(false);
     expect(contextOf(e)).toMatchObject({ historyBack: true });
     expect(contextOf(env({ view: 'viewer', pdfOpen: true }))).not.toHaveProperty('historyBack');
+  });
+  describe('⌘Z and ⇧⌘Z (P-7)', () => {
+    /** The page the handler asks: `document.activeElement` and the preload's nativeEdit, in a node run. */
+    const page = (editing: boolean) => {
+      class El { isContentEditable = false; getAttribute(): null { return null; } }
+      class Input extends El {}
+      vi.stubGlobal('HTMLElement', El);
+      vi.stubGlobal('HTMLInputElement', Input);
+      vi.stubGlobal('HTMLTextAreaElement', class extends El {});
+      vi.stubGlobal('HTMLSelectElement', class extends El {});
+      vi.stubGlobal('document', { activeElement: editing ? new Input() : new El() });
+      const nativeEdit = vi.fn(() => Promise.resolve({ ok: true }));
+      vi.stubGlobal('window', { learn: { ui: { nativeEdit } } });
+      return nativeEdit;
+    };
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('a text field has the focus: the field undoes (ui.nativeEdit), the annotations stay', () => {
+      const nativeEdit = page(true);
+      const e = env({ view: 'viewer' });
+      expect(runCommand('edit.undo', e)).toBe(true);
+      expect(runCommand('edit.redo', e)).toBe(true);
+      expect(nativeEdit.mock.calls).toEqual([[{ action: 'undo' }], [{ action: 'redo' }]]);
+      expect(e.annotationUndo).not.toHaveBeenCalled();
+    });
+    it('anything else has the focus: the shown item\'s annotations undo or redo', () => {
+      const nativeEdit = page(false);
+      const e = env({ view: 'viewer' });
+      runCommand('edit.undo', e);
+      runCommand('edit.redo', e);
+      expect((e.annotationUndo as ReturnType<typeof vi.fn>).mock.calls).toEqual([['undo'], ['redo']]);
+      expect(nativeEdit).not.toHaveBeenCalled();
+    });
+    it('they are available in either view and while blocked, but a held or modal window or an import leaves the annotations alone', () => {
+      page(false);
+      for (const e of [env(), env({ view: 'viewer' }), env({ blocked: true }), env({ modal: true })]) expect(isCommandEnabled('edit.undo', e)).toBe(true);
+      for (const over of [{ blocked: true }, { modal: true }, { held: true }] as const) {
+        const e = env({ view: 'viewer', ...over });
+        runCommand('edit.undo', e);
+        expect(e.annotationUndo, JSON.stringify(over)).not.toHaveBeenCalled();
+      }
+    });
+    it('an open palette keeps its field: a text field undoes under a modal surface too', () => {
+      const nativeEdit = page(true);
+      runCommand('edit.undo', env({ view: 'viewer', modal: true }));
+      expect(nativeEdit).toHaveBeenCalledWith({ action: 'undo' });
+    });
+    it('reports the annotation fields only with a PDF that takes marks, and only the non-default ones', () => {
+      expect(contextOf(env({ view: 'viewer', pdfOpen: true }))).not.toHaveProperty('pdfAnnotatable');
+      const base = contextOf(env({ view: 'viewer', pdfOpen: true, pdfAnnotatable: true }));
+      expect(base).toMatchObject({ pdfAnnotatable: true });
+      for (const k of ['annotationTool', 'annotationSelected', 'frameDrawing']) expect(base).not.toHaveProperty(k);
+      expect(contextOf(env({ view: 'viewer', pdfOpen: true, pdfAnnotatable: true, annotationTool: 'pen', annotationSelected: true, frameDrawing: true }))).toMatchObject({ annotationTool: 'pen', annotationSelected: true, frameDrawing: true });
+      expect(contextOf(env({ view: 'viewer', annotationTool: 'pen', annotationSelected: true }))).not.toHaveProperty('annotationTool');
+    });
   });
   it('has a handler for every registry command and nothing else (no fake controls)', () => {
     expect(Object.keys(COMMAND_HANDLERS).sort()).toEqual(COMMANDS.map((c) => c.id).sort());

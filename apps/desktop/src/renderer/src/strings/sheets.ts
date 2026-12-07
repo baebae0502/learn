@@ -36,6 +36,8 @@ export const sheets = {
     speed: '재생 속도 느리게 / 빠르게',
     history: '뒤로 / 앞으로',
     inspectorModes: '정보 / 튜터 보기',
+    /** ⌘Z / ⇧⌘Z (design-spec 7.4): the menu's own names. */
+    undoRedo: '실행 취소 / 실행 복귀',
   },
   tabNumbersTo: '부터 ',
   /** The keys the ⌘K palette and every sheet understand (design-spec 7.4); sheets/shortcuts.ts spells them per platform. */

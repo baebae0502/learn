@@ -106,6 +106,7 @@ const PAIRS: readonly PairSpec[] = [
   pair('video.toggleFullScreen', 'video.exitFullScreen', () => t.sheets.pairs.stage),
   pair('video.slower', 'video.faster', () => t.sheets.pairs.speed),
   pair('nav.historyBack', 'nav.historyForward', () => t.sheets.pairs.history),
+  pair('edit.undo', 'edit.redo', () => t.sheets.pairs.undoRedo),
   // ⌃⌘1 / ⌃⌘2 is one line of the design-spec 7.4 table: the two modes of the reader's right panel.
   pair('view.inspectorInfo', 'view.inspectorTutor', () => t.sheets.pairs.inspectorModes),
   // ⌘1 is the library tab, ⌘2…⌘8 the numbered ones, ⌘9 the last: "⌘1…⌘8 / ⌘9" (the chords below are spelled by tabNumbersRow).
@@ -193,8 +194,10 @@ export function shortcutGroups(platform: string, shown?: 'library' | 'viewer' | 
   if (timed && reader >= 0 && playback >= 0 && app >= 0) {
     const panelLines = new Set<string>([t.sheets.pairs.inspectorModes, t.sheets.pairs.timeNav]);
     const moved = groups[reader]!.rows.filter((r) => panelLines.has(r.label));
-    groups[playback] = { ...groups[playback]!, rows: [...groups[playback]!.rows, ...groups[reader]!.rows.filter((r) => !panelLines.has(r.label))] };
-    groups[app] = { ...groups[app]!, rows: [...groups[app]!.rows.slice(0, SHEET_ORDER.length), ...moved, ...groups[app]!.rows.slice(SHEET_ORDER.length)] };
+    // ⌘Z / ⇧⌘Z stands with the playback keys on a time reader's sheet (R-X19): in 앱 the video's would be 801, over the 774 room.
+    const undoRow = groups[app]!.rows.filter((r) => r.label === t.sheets.pairs.undoRedo);
+    groups[playback] = { ...groups[playback]!, rows: [...groups[playback]!.rows, ...groups[reader]!.rows.filter((r) => !panelLines.has(r.label)), ...undoRow] };
+    groups[app] = { ...groups[app]!, rows: [...groups[app]!.rows.filter((r) => r.label !== t.sheets.pairs.undoRedo).slice(0, SHEET_ORDER.length), ...moved, ...groups[app]!.rows.filter((r) => r.label !== t.sheets.pairs.undoRedo).slice(SHEET_ORDER.length)] };
     groups.splice(reader, 1);
   }
   // A PDF's sheet gains 영역 붙이기 and keeps within the 774 room (R-D34b): the panel modes line (정보 / 튜터) stands in 앱 after ⌃⌘S, as the time readers' does.

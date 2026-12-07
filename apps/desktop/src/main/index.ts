@@ -365,7 +365,8 @@ const isSettingsWindow = (sender: WebContents): boolean => {
 
 /**
  * Menu clicks and accelerators act on the main window (also when a settings or sheet window is focused), except the
- * main-owned 설정…, which main runs itself: it works even when the library failed to open or no main window exists.
+ * main-owned 설정…, which main runs itself: it works even when the library failed to open or no main window exists. ⌘Z and ⇧⌘Z go to
+ * the focused window itself when it is not the main one.
  */
 function dispatchMenuCommand(commandId: CommandId, args?: CommandArgs, byKey?: true): void {
   if (commandId === 'app.settings') {
@@ -380,6 +381,15 @@ function dispatchMenuCommand(commandId: CommandId, args?: CommandArgs, byKey?: t
     const focused = BrowserWindow.getFocusedWindow();
     if (focused && focused !== target) {
       focused.close();
+      return;
+    }
+  }
+  // ⌘Z and ⇧⌘Z in the settings window or a sheet are that window's own (P-7): its page has no registry, and `ui:nativeEdit` is the main window's.
+  if (commandId === 'edit.undo' || commandId === 'edit.redo') {
+    const focused = BrowserWindow.getFocusedWindow();
+    if (focused && focused !== target && !focused.isDestroyed()) {
+      if (commandId === 'edit.undo') focused.webContents.undo();
+      else focused.webContents.redo();
       return;
     }
   }

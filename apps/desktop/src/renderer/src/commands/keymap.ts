@@ -4,6 +4,7 @@ import { COMMANDS, type CommandId, type CommandSpec, type KeySpec } from '@learn
 import { isComposingKey } from '../ui/ime';
 import { noteKey } from '../ui/inputModality';
 import { focusOwnsKey, inOpenPopup } from './focusOwnsKey';
+import { isEditing } from './isEditing';
 import { isCommandEnabled, menuTarget, runCommand, type CommandEnv } from './registry';
 
 export type KeyLike = Pick<KeyboardEvent, 'code' | 'key' | 'shiftKey' | 'altKey' | 'ctrlKey' | 'metaKey' | 'isComposing' | 'keyCode'> & { repeat?: boolean };
@@ -36,13 +37,7 @@ export function heldToggle(e: KeyLike, commands: readonly CommandSpec[] = COMMAN
   return commands.some((c) => [c.key, c.alsoKey].some((k) => k?.noRepeat === true && k.code === code && Boolean(k.shift) === e.shiftKey));
 }
 
-export function isEditing(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  if (target.isContentEditable) return true;
-  if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return true;
-  const role = target.getAttribute('role');
-  return role === 'textbox' || role === 'combobox' || role === 'searchbox';
-}
+export { isEditing };
 
 /**
  * Window-level keydown → registry, in the capture phase on window: ahead of react-aria's LandmarkManager, a document

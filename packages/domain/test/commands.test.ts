@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { acceleratorKeys, acceleratorLabel, keySpecKeys } from '../src/accelerator';
 import {
-  ACCELERATOR_SYNTAX, COMMANDS, IMAGE_BACKGROUNDS, COMMAND_IDS, CONTEXT_MENU_KINDS, MAIN_OWNED_COMMANDS, NO_LIBRARY_VIEW, SUBMENUS, availableMenuCommands, commandById, commandLabel, commandMention, inPalette, isCommandAvailable, paletteLabel,
+  ACCELERATOR_SYNTAX, COMMANDS, commandAvailable, IMAGE_BACKGROUNDS, COMMAND_IDS, CONTEXT_MENU_KINDS, MAIN_OWNED_COMMANDS, NO_LIBRARY_VIEW, SUBMENUS, availableMenuCommands, commandById, commandLabel, commandMention, inPalette, isCommandAvailable, paletteLabel,
   READER_NAVS, SESSION_TARGET, TRASH_TARGET, sameCommandContext, selectionTargets, submenuProblems, type CommandContextState, type CommandId, type CommandSpec, type CommandTargetInfo, type ItemTargetInfo,
 } from '../src/commands';
+import { commandContextInput } from '../src/ipc';
 import { Channels } from '../src/ipc-channels';
 import { EventChannels } from '../src/event-channels';
 import { TAG_COLORS } from '../src/tag-colors';
@@ -159,7 +160,7 @@ describe('command registry', () => {
   });
   it('defines the registry commands with the design-spec labels and keys', () => {
     expect(COMMANDS.map((c) => c.id).sort()).toEqual([
-      'app.palette', 'app.settings', 'app.shortcuts', 'collection.addItems', 'collection.delete', 'collection.importInto', 'collection.new', 'collection.newChild', 'collection.removeItems', 'collection.rename', 'duplicates.keepOne', 'duplicates.keepOneAll', 'file.backup', 'file.cancelImport', 'file.checkLibrary', 'file.importLinked', 'file.importManaged',
+      'app.palette', 'app.settings', 'app.shortcuts', 'collection.addItems', 'collection.delete', 'collection.importInto', 'collection.new', 'collection.newChild', 'collection.removeItems', 'collection.rename', 'duplicates.keepOne', 'duplicates.keepOneAll', 'edit.redo', 'edit.undo', 'file.backup', 'file.cancelImport', 'file.checkLibrary', 'file.importLinked', 'file.importManaged',
       'file.restore', 'item.editInfo', 'item.exportCopy', 'item.open', 'item.openExternally', 'item.openInBackground', 'item.relink', 'item.restore', 'item.showInFolder', 'item.trash', 'library.find', 'library.findEverywhere', 'library.sortBy', 'nav.back', 'nav.historyBack', 'nav.historyForward',
       'reader.findNext', 'reader.findPrevious', 'reader.findSelection', 'reader.goToPage', 'reader.imageBackgroundChecker', 'reader.imageBackgroundDark', 'reader.imageBackgroundLight', 'reader.pageColorAuto', 'reader.pageColorDark', 'reader.pageColorOriginal', 'reader.pageColorSepia', 'reader.rotateCcw', 'reader.rotateCw', 'reader.scrollHorizontal', 'reader.scrollPage', 'reader.scrollVertical', 'reader.showOutline', 'reader.showSessions', 'reader.showThumbnails', 'reader.spreadEven', 'reader.spreadNone', 'reader.spreadOdd', 'reader.zoomAuto', 'reader.zoomPageFit', 'reader.zoomPageWidth',
       'session.rename', 'tab.close', 'tab.closeOthers', 'tab.goTo2', 'tab.goTo3', 'tab.goTo4', 'tab.goTo5', 'tab.goTo6', 'tab.goTo7', 'tab.goTo8', 'tab.last', 'tab.moveLeft', 'tab.moveRight', 'tab.next', 'tab.previous', 'tab.reopenClosed', 'tab.revealInLibrary',
@@ -309,15 +310,15 @@ describe('availability (one predicate for the menu bar, palette, toolbar and con
     expect(availableMenuCommands({ ...one, blocked: true })).not.toContain('item.exportCopy');
   });
   it('lists the menu-bar commands of a view (the item commands only with a selection)', () => {
-    expect(availableMenuCommands(LIB)).toEqual(['file.importManaged', 'file.importLinked', 'collection.new', 'file.checkLibrary', 'file.restore', 'tab.close', 'view.toggleSidebar', 'app.shortcuts', 'app.settings', 'view.textBigger', 'view.textSmaller', 'app.palette']);
-    expect(availableMenuCommands(VIEWER)).toEqual(['file.checkLibrary', 'file.restore', 'nav.back', 'tab.close', 'view.toggleSidebar', 'app.shortcuts', 'app.settings', 'app.palette']);
+    expect(availableMenuCommands(LIB)).toEqual(['file.importManaged', 'file.importLinked', 'collection.new', 'file.checkLibrary', 'file.restore', 'edit.undo', 'edit.redo', 'tab.close', 'view.toggleSidebar', 'app.shortcuts', 'app.settings', 'view.textBigger', 'view.textSmaller', 'app.palette']);
+    expect(availableMenuCommands(VIEWER)).toEqual(['file.checkLibrary', 'file.restore', 'edit.undo', 'edit.redo', 'nav.back', 'tab.close', 'view.toggleSidebar', 'app.shortcuts', 'app.settings', 'app.palette']);
     // Blocked: only the main-owned 설정… and ⌘W (a tab or the window closes whatever holds the window).
-    expect(availableMenuCommands({ ...LIB, blocked: true })).toEqual(['tab.close', 'app.settings']);
+    expect(availableMenuCommands({ ...LIB, blocked: true })).toEqual(['edit.undo', 'edit.redo', 'tab.close', 'app.settings']);
   });
   it("the 파일 menu's item commands follow the reported selection: exactly one item, and its file is there", () => {
     const one: CommandContextState = { ...LIB, libraryCount: 3, selectionCount: 1, selectionAvailable: 1 };
     expect(availableMenuCommands(one)).toEqual([
-      'file.importManaged', 'file.importLinked', 'collection.new', 'file.checkLibrary', 'file.backup', 'file.restore', 'library.find', 'item.openInBackground', 'tab.close', 'item.showInFolder', 'item.openExternally', 'item.exportCopy', 'collection.addItems', 'item.trash', 'tag.color1', 'tag.color2', 'tag.color3', 'tag.color4', 'tag.color5', 'tag.color6', 'tag.color7', 'tag.color8', 'view.toggleSidebar', 'view.toggleInspector', 'library.sortBy', 'app.shortcuts', 'app.settings', 'view.textBigger', 'view.textSmaller', 'app.palette',
+      'file.importManaged', 'file.importLinked', 'collection.new', 'file.checkLibrary', 'file.backup', 'file.restore', 'edit.undo', 'edit.redo', 'library.find', 'item.openInBackground', 'tab.close', 'item.showInFolder', 'item.openExternally', 'item.exportCopy', 'collection.addItems', 'item.trash', 'tag.color1', 'tag.color2', 'tag.color3', 'tag.color4', 'tag.color5', 'tag.color6', 'tag.color7', 'tag.color8', 'view.toggleSidebar', 'view.toggleInspector', 'library.sortBy', 'app.shortcuts', 'app.settings', 'view.textBigger', 'view.textSmaller', 'app.palette',
     ]);
     const refused: CommandContextState[] = [
       LIB, // nothing selected
@@ -1260,5 +1261,32 @@ describe('the tutor beside a time reader (M8b spec 6.1, 12)', () => {
     expect(isCommandAvailable('session.rename', { ...VIDEO, videoStage: true, sessionFocused: true }, [SESSION_TARGET])).toBe(false);
     expect(isCommandAvailable('session.rename', { ...VIDEO, sessionFocused: true }, [SESSION_TARGET])).toBe(true);
     expect(isCommandAvailable('session.rename', { ...LIB, libraryCount: 3, sessionFocused: true, videoStage: true }, [SESSION_TARGET])).toBe(true);
+  });
+});
+
+describe('⌘Z and ⇧⌘Z (M9a, P-7)', () => {
+  it('are main-owned registry commands in 편집 group 0, named as the menu names them, and not in the palette', () => {
+    expect(commandById('edit.undo')).toMatchObject({ label: '실행 취소', accelerator: 'CmdOrCtrl+Z', menu: { menu: 'edit', group: 0, order: 1 }, contexts: ['app'], palette: false });
+    expect(commandById('edit.redo')).toMatchObject({ label: '실행 복귀', accelerator: 'Shift+CmdOrCtrl+Z', menu: { menu: 'edit', group: 0, order: 2 }, contexts: ['app'], palette: false });
+    expect(MAIN_OWNED_COMMANDS.has('edit.undo') && MAIN_OWNED_COMMANDS.has('edit.redo')).toBe(true);
+  });
+  it('are on in both views and while blocked', () => {
+    for (const id of ['edit.undo', 'edit.redo'] as const) {
+      for (const ctx of [LIB, VIEWER, { ...LIB, blocked: true }, { ...VIEWER, blocked: true }]) expect(isCommandAvailable(id, ctx), id).toBe(true);
+    }
+  });
+  it("an 'annotate' command is judged in the reader only (its rule says more)", () => {
+    const probe: CommandSpec = { id: 'app.shortcuts', label: 'x', contexts: ['annotate'] };
+    expect(commandAvailable(probe, LIB)).toBe(false);
+    expect(commandAvailable(probe, VIEWER)).toBe(true);
+    expect(commandAvailable(probe, { ...VIEWER, blocked: true })).toBe(false);
+  });
+  it('the four annotation context fields are reported strictly and take part in sameCommandContext', () => {
+    const ctx = { ...VIEWER, pdfOpen: true, pdfAnnotatable: true, annotationTool: 'pen' as const, annotationSelected: true, frameDrawing: true };
+    expect(commandContextInput.parse(ctx)).toEqual(ctx);
+    expect(commandContextInput.safeParse({ ...VIEWER, annotationTool: 'laser' }).success).toBe(false);
+    expect(commandContextInput.safeParse({ ...VIEWER, editableFocus: true }).success).toBe(false);
+    expect(sameCommandContext(ctx, { ...ctx, annotationTool: 'eraser' })).toBe(false);
+    expect(sameCommandContext(ctx, { ...ctx })).toBe(true);
   });
 });

@@ -1,5 +1,7 @@
 import { COMMANDS, isCommandAvailable, type CommandArgs, type CommandContextState, type CommandId, type CommandTargetInfo, type PickedCommand } from '@learn/domain/commands';
 import type { ImageBackground, PageColor, ScrollModeName, SpreadModeName, StorageMode } from '@learn/domain';
+import { api } from '../api';
+import { isEditing } from './isEditing';
 import type { TextSize, TextSizeUpdate } from '../settings/textSize';
 import type { PendingJump, ReaderNav, ZoomValue } from '../viewers/pdf/readerStore';
 
@@ -125,6 +127,11 @@ export interface CommandEnv extends CommandContextState {
   purge(rows: TrashRows): void;
   /** 휴지통 비우기… (spec 4.5): the sheet, then the delete. */
   emptyTrash(): void;
+  /**
+   * ⌘Z and ⇧⌘Z away from a text field (spec 7.6, P-7): the shown reader tab's item undoes or redoes its newest annotation step and the reader goes to
+   * where it was (the page or the time). Nothing when no step is left.
+   */
+  annotationUndo(action: 'undo' | 'redo'): void;
   /** ⌘, (Task 10; main-owned: main opens the window, also from the palette). */
   openSettings(): void;
   /** ⌘+ / ⌘− / ⌘0 (Task 10): the UI text size pref, as a step from the newest size (settings/textSize.ts). */
@@ -229,8 +236,24 @@ const sessionOf = (env: CommandEnv, target: CommandTarget, orCurrent: boolean): 
 /** A colour key: the tag at the slot goes on the items handed over (the table selection), or off them when all have it. */
 const colorAt = (slot: number): Handler => (env, t) => env.toggleTagPosition(slot, t.itemIds ?? []);
 
+/**
+ * ⌘Z / ⇧⌘Z (P-7): a text field undoes its own text, through main (`ui:nativeEdit` acts on the page's webContents); anything else undoes the
+ * shown item's annotations. A window that is held, blocked by work or under a modal surface leaves the annotations alone (main-owned commands
+ * are available there, for the field).
+ */
+const editHandler = (action: 'undo' | 'redo'): Handler => (env) => {
+  if (isEditing(document.activeElement)) {
+    void api().ui.nativeEdit({ action });
+    return;
+  }
+  if (env.blocked || env.modal || env.held) return;
+  env.annotationUndo(action);
+};
+
 /** Renderer side of the registry: exactly one handler per command id (menus can only show handled commands). */
 export const COMMAND_HANDLERS: Record<CommandId, Handler> = {
+  'edit.undo': editHandler('undo'),
+  'edit.redo': editHandler('redo'),
   'file.importManaged': (env) => env.importFiles('managed'),
   'file.importLinked': (env) => env.importFiles('linked'),
   'file.checkLibrary': (env) => env.checkLibrary(),
@@ -397,6 +420,7 @@ export function contextOf(env: CommandEnv): CommandContextState {
     ...(env.videoOpen && env.attachTarget ? { attachTarget: env.attachTarget } : {}),
     ...(env.pdfOpen && env.regionMode ? { regionMode: true } : {}),
     ...(env.pdfOpen && env.pdfScroll ? { pdfScroll: env.pdfScroll } : {}),
+    ...(env.pdfOpen && env.pdfAnnotatable ? { pdfAnnotatable: true, ...(env.annotationTool && env.annotationTool !== 'select' ? { annotationTool: env.annotationTool } : {}), ...(env.annotationSelected ? { annotationSelected: true } : {}), ...(env.frameDrawing ? { frameDrawing: true } : {}) } : {}),
     ...(env.historyBack ? { historyBack: true } : {}),
     ...(env.historyForward ? { historyForward: true } : {}),
     ...(env.pdfSelection ? { pdfSelection: true } : {}),

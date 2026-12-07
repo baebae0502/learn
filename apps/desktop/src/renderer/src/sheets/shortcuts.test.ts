@@ -66,7 +66,8 @@ describe('shortcut sheet content (design-spec 7.4 from the registry)', () => {
     const height = (view?: 'library' | 'viewer' | 'video' | 'audio') => Math.max(...shortcutColumns(shortcutGroups('darwin', view)).map((c) => c.reduce((h, g, i) => h + 31 + 29 * g.rows.length + (i > 0 ? 16 : 0), 0)));
     expect(height()).toBe(height('library'));
     expect(height('library') + 136).toBe(772);
-    expect(height('viewer') + 136).toBe(754);
+    // ⌘Z / ⇧⌘Z (M9a, R-X19) stands in 앱 here: 754 + 29 + the cut's 11 = 772 (the line is design-spec 7.4's, so it is no mockup scene).
+    expect(height('viewer') + 136).toBe(772);
     // It lists only the keys a video uses (the PDF's and the picture's rows are left out). The panel modes and the sidebar's lists stand in 앱,
     // ⌘F ends its own group, and F with esc share a line: 772, two pixels of room, and ⇧⌘A (T15) is in it already, so a row more needs the cut (R-D13).
     expect(height('video') + 136).toBe(772);
@@ -90,6 +91,8 @@ describe('shortcut sheet content (design-spec 7.4 from the registry)', () => {
       { label: '전체 화면 / 끝내기', keys: ['F'], pairKeys: ['esc'], spoken: 'F / esc' },
       { label: '찾기', keys: ['⌘', 'F'], spoken: '⌘F' },
       { label: '붙이기', keys: ['⇧', '⌘', 'A'], spoken: '⇧⌘A' },
+      // ⌘Z / ⇧⌘Z closes the playback group of a time reader's sheet (R-X19).
+      { label: '실행 취소 / 실행 복귀', keys: ['⌘', 'Z'], pairKeys: ['⇧', '⌘', 'Z'], spoken: '⌘Z / ⇧⌘Z' },
     ]);
     // 앱 holds the panel modes and the sidebar's lists right after ⌃⌘S, where design-spec 7.4 has them.
     const app = shortcutGroups('darwin', 'video').find((g) => g.title === '앱')!.rows.map((r) => r.label);
@@ -167,7 +170,7 @@ describe('shortcut sheet content (design-spec 7.4 from the registry)', () => {
   });
   it('lists the app commands in design-spec 7.4 order (⌘, ⌘K ⌘/ ⌃⌘S), whatever the registry order (R-10), then F6 / ⇧F6 (8.3)', () => {
     const app = shortcutGroups('darwin')[0]!;
-    expect(app.rows.map((r) => r.label)).toEqual(['설정…', '명령 팔레트…', '단축키 도움말', '사이드바 보기/가리기', '다음 / 이전 패널로 이동', '전체 화면']);
+    expect(app.rows.map((r) => r.label)).toEqual(['설정…', '명령 팔레트…', '단축키 도움말', '사이드바 보기/가리기', '실행 취소 / 실행 복귀', '다음 / 이전 패널로 이동', '전체 화면']);
     expect(app.rows.at(-2)).toEqual({ label: '다음 / 이전 패널로 이동', keys: ['F6'], pairKeys: ['⇧', 'F6'], spoken: 'F6 / ⇧F6' });
     const linux = shortcutGroups('linux')[0]!.rows;
     expect(linux.at(-2)).toEqual({ label: '다음 / 이전 패널로 이동', keys: ['F6'], pairKeys: ['Shift', 'F6'], spoken: 'F6 / Shift+F6' });
@@ -175,6 +178,17 @@ describe('shortcut sheet content (design-spec 7.4 from the registry)', () => {
     expect(linux.at(-1)).toEqual({ label: '전체 화면', keys: ['F11'], spoken: 'F11', system: true });
     expect(app.rows[0]).toEqual({ label: '설정…', keys: ['⌘', ','], spoken: '⌘,' });
     expect(app.rows[1]).toEqual({ label: '명령 팔레트…', keys: ['⌘', 'K'], spoken: '⌘K' });
+  });
+  it('⌘Z / ⇧⌘Z is one pair line named as the menu names it: in 앱 on the library and PDF sheets, with the playback keys on a video\'s and an audio\'s (R-X19)', () => {
+    const line = { label: '실행 취소 / 실행 복귀', keys: ['⌘', 'Z'], pairKeys: ['⇧', '⌘', 'Z'], spoken: '⌘Z / ⇧⌘Z' };
+    const rowsOf = (view: 'library' | 'viewer' | 'video' | 'audio' | undefined, title: string) => shortcutGroups('darwin', view).find((g) => g.title === title)?.rows ?? [];
+    expect(rowsOf(undefined, '앱')).toContainEqual(line);
+    expect(rowsOf('viewer', '앱')).toContainEqual(line);
+    expect(rowsOf('video', '동영상')).toContainEqual(line);
+    expect(rowsOf('audio', '오디오')).toContainEqual(line);
+    expect(rowsOf('video', '앱')).not.toContainEqual(line);
+    expect(rowsOf('audio', '앱')).not.toContainEqual(line);
+    expect(shortcutGroups('linux').flatMap((g) => g.rows).find((r) => r.label === line.label)).toMatchObject({ keys: ['Ctrl', 'Z'], pairKeys: ['Ctrl', 'Shift', 'Z'], spoken: 'Ctrl+Z / Ctrl+Shift+Z' });
   });
   it('lists ⌘+ / ⌘− / ⌘0 under 라이브러리 (design-spec 7.4), after the import commands', () => {
     const library = shortcutGroups('darwin')[1]!;

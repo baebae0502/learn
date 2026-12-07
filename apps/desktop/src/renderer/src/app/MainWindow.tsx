@@ -104,7 +104,9 @@ import { useReader, type PendingJump } from '../viewers/pdf/readerStore';
 import { canGoBack, canGoForward } from '../viewers/pdf/history';
 import { reopenSelection, useSelection } from '../translation/useSelectionText';
 import { ReaderTabs } from '../viewers/ReaderTabs';
-import { currentScope, readerScopes } from '../viewers/readerScope';
+import { currentScope, readerScopes, useAnnotate } from '../viewers/readerScope';
+import { annotationsStore, setAnnotationNoticeHandler, startAnnotationEvents } from '../annotations/annotationStore';
+import { followUndo } from '../annotations/followUndo';
 import { attachTargetOf } from '../viewers/video/transcriptMarks';
 import { addMaterial, shownComposerInput } from '../tutor/addMaterial';
 import { toggleRegionMode } from '../tutor/attachRegion';
@@ -417,6 +419,12 @@ export function MainWindow(_props: { info: AppInfo }) {
   const pdfScroll = useReader((s) => s.pdf?.scroll);
   // The shown PDF tab's region mode (spec 4.2): the menu draws ✓ on 영역 붙이기 while it is on.
   const regionMode = useReader((s) => s.regionMode);
+  // A PDF with its pages whose item is outside the trash takes marks (M9): the annotation commands need it. Its tab's tool, selection and card drawn on are the
+  // tab's own (annotations/annotateTab.ts).
+  const pdfAnnotatable = useReader((s) => s.pdf?.ready === true && s.noPages.host !== 'trashed');
+  const annotationTool = useAnnotate((s) => s.tool);
+  const annotationSelected = useAnnotate((s) => s.selected !== null);
+  const frameDrawing = useAnnotate((s) => s.frameDrawing !== null);
   const historyBack = useReader((s) => canGoBack(s.history));
   const historyForward = useReader((s) => canGoForward(s.history));
   // A PDF that is still opening keeps the item panel's place, width and fold, its translation section disabled (R39, design-spec 6:
@@ -521,6 +529,7 @@ export function MainWindow(_props: { info: AppInfo }) {
     restoreRunning,
     held,
     ...(pdfOpen ? { pdfOpen: true } : {}),
+    ...(pdfOpen && pdfAnnotatable ? { pdfAnnotatable: true, annotationTool, annotationSelected, frameDrawing } : {}),
     ...(imageDrawn && viewKind === 'reader' ? { imageOpen: true } : {}),
     // Named by the stage too (전체 화면으로 보기 / 끝내기): reported as true or false while a video is open, and as true alone when it is not.
     ...(videoReady && viewKind === 'reader' ? { videoOpen: true, ...(audioReady ? { audioOpen: true } : {}), videoPlaying, videoMuted, videoStage, videoCaptions, videoCaptionsOn, ...(attachTarget ? { attachTarget } : {}) } : videoStage ? { videoStage: true } : {}),
@@ -701,10 +710,34 @@ export function MainWindow(_props: { info: AppInfo }) {
       const next = sortFromArgs(sortRef.current, args);
       if (next) setSort(next);
     },
+    // ⌘Z / ⇧⌘Z away from a text field: the shown tab's item undoes its newest annotation step, and the reader goes to its page or time (spec 7.6).
+    annotationUndo: (action) => {
+      const shown = useShell.getState().view;
+      if (shown.kind !== 'reader') return;
+      const focus = annotationsStore.getState()[action](shown.itemId);
+      if (!focus) return;
+      const pdf = useReader.getState();
+      const video = useVideo.getState();
+      followUndo(focus, {
+        ...(pdf.handle ? { pageNumber: pdf.pdf?.pageNumber ?? 0, jumpToPage: (n: number) => pdf.handle!.jumpToPage(n) } : {}),
+        ...(video.handle ? { timeMs: video.timeMs, seekTo: (ms: number) => video.handle!.seekTo(ms) } : {}),
+      });
+    },
     modal,
-  }), [viewKind, blocked, held, pdfOpen, imageDrawn, videoReady, audioReady, videoPlaying, videoMuted, videoStage, videoCaptions, videoCaptionsOn, attachTarget, regionMode, pdfScroll, historyBack, historyForward, pdfSelection, translationOff, sidebarHidden, showsInspector, inspectorHidden, inspectorMode, tutorConsented, tutorHasMessages, tutorStreaming, sessionFocused, textSize, count, imports, importRunning, backupRunning, startBackup, restoreRunning, startRestore, selectTab, openItems, openAt, revealInLibrary, tabCount, closedOpenable, relink, exportCopy, toggleSidebar, toggleInspector, showShortcuts, checkLibrary, setTextSize, modal, selection.count, selection.available, selection.relinkable, sharedTagPositions, scopeKind, collectionCount, duplicateGroupCount, tagPositions, tagCount, searching, sort.column, sort.direction, columnsShown, trashCount, setSort]);
+  }), [viewKind, blocked, held, pdfOpen, pdfAnnotatable, annotationTool, annotationSelected, frameDrawing, imageDrawn, videoReady, audioReady, videoPlaying, videoMuted, videoStage, videoCaptions, videoCaptionsOn, attachTarget, regionMode, pdfScroll, historyBack, historyForward, pdfSelection, translationOff, sidebarHidden, showsInspector, inspectorHidden, inspectorMode, tutorConsented, tutorHasMessages, tutorStreaming, sessionFocused, textSize, count, imports, importRunning, backupRunning, startBackup, restoreRunning, startRestore, selectTab, openItems, openAt, revealInLibrary, tabCount, closedOpenable, relink, exportCopy, toggleSidebar, toggleInspector, showShortcuts, checkLibrary, setTextSize, modal, selection.count, selection.available, selection.relinkable, sharedTagPositions, scopeKind, collectionCount, duplicateGroupCount, tagPositions, tagCount, searching, sort.column, sort.direction, columnsShown, trashCount, setSort]);
   useStageLeaves(videoStage, videoReady && viewKind === 'reader' ? (view.kind === 'reader' ? view.itemId : null) : null);
   useMenuCommands(env);
+  // What main and the library say about annotations reaches this window's store (another window's save, a restore, a purge); its notices are toasts.
+  useEffect(() => {
+    const stop = startAnnotationEvents();
+    setAnnotationNoticeHandler((_itemId, notice) =>
+      showToast({ kind: 'info', title: notice === 'reloaded' ? t.toast.annotationsReloaded : t.toast.annotationsLimit, testId: `annotation-notice-${notice}` }),
+    );
+    return () => {
+      stop();
+      setAnnotationNoticeHandler(() => undefined);
+    };
+  }, []);
   useReportContext(env);
   useKeymap(env, !modal);
   const envRef = useRef(env);

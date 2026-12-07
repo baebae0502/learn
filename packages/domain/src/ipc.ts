@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type {
   AnnotationImage, AnnotationsApplied, AnnotationsList, annotationsApplyInput, annotationsExportUnsavedInput, annotationsImageInput, annotationsListInput,
 } from './annotations';
-import { COMMAND_IDS, type CommandContextState, type PickedCommand } from './commands';
+import { ANNOTATION_TOOLS, COMMAND_IDS, type CommandContextState, type PickedCommand } from './commands';
 import type { BackupInfo } from './backup';
 import type { BodyMatches } from './body-search';
 import type { LearnEventMap, WindowState } from './events';
@@ -198,6 +198,14 @@ export const commandContextInput = z
     videoCaptionsOn: z.boolean().optional(),
     /** How the open PDF scrolls: the spread commands are off while horizontal; absent otherwise. */
     pdfScroll: z.enum(SCROLL_MODES).optional(),
+    /** A PDF with its pages is shown and its item is outside the trash (M9): the annotation commands need it; absent otherwise. */
+    pdfAnnotatable: z.boolean().optional(),
+    /** The shown tab's annotation tool; absent while it is the select tool. */
+    annotationTool: z.enum(ANNOTATION_TOOLS).optional(),
+    /** An annotation is selected in the shown tab; absent otherwise. */
+    annotationSelected: z.boolean().optional(),
+    /** A still-frame card is being drawn on in the shown tab; absent otherwise. */
+    frameDrawing: z.boolean().optional(),
     /** The open PDF can go back / forward in its history (⌘[ ⌘]); absent otherwise. */
     historyBack: z.boolean().optional(),
     historyForward: z.boolean().optional(),

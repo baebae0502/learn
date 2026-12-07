@@ -22,6 +22,8 @@ export type CommandId =
   | 'file.restore'
   | 'file.checkLibrary'
   | 'file.cancelImport'
+  | 'edit.undo'
+  | 'edit.redo'
   | 'library.find'
   | 'library.findEverywhere'
   | 'nav.back'
@@ -158,8 +160,9 @@ export type AnnotationTool = (typeof ANNOTATION_TOOLS)[number];
  * view's rows (P-10): a command that lists it takes trash rows in the trash view, and its other kind elsewhere (⌘⌫). `session`:
  * a tutor session row of the sidebar — taken first, in any view, when one has the focus or is handed in (its context menu).
  * `video`: the video reader's own commands — in the viewer view, then the command's rule says whether a playable video is shown.
+ * `annotate`: the annotation commands (M9) — in the viewer view, then the command's rule says whether the shown material takes marks.
  */
-export type CommandContext = 'app' | 'library' | 'viewer' | 'item' | 'collection' | 'tag' | 'trash' | 'session' | 'video';
+export type CommandContext = 'app' | 'library' | 'viewer' | 'item' | 'collection' | 'tag' | 'trash' | 'session' | 'video' | 'annotate';
 /** What a video command's name follows (stateLabels.video): the reported state that flips it. */
 export type VideoLabelField = 'videoPlaying' | 'videoMuted' | 'videoStage' | 'videoCaptionsOn';
 /** `app` is the macOS application menu (Linux/Windows put those items at the end of 파일); `help` is 도움말. */
@@ -333,6 +336,10 @@ export const COMMANDS: readonly CommandSpec[] = [
     id: 'file.restore', label: '백업에서 복원…', menu: { menu: 'file', group: 3, order: 3 }, contexts: ['app'],
     keywords: ['복원', '백업', '되돌리기', '불러오기', 'restore'],
   },
+  // ⌘Z / ⇧⌘Z (spec 7.6, P-7): main-owned, as the menu's own roles were — a text field undoes its text, anything else undoes the shown
+  // item's annotations. The names are the menu's (P-26); not in the palette (⌘Z there is the field's).
+  { id: 'edit.undo', label: '실행 취소', accelerator: 'CmdOrCtrl+Z', menu: { menu: 'edit', group: 0, order: 1 }, contexts: ['app'], palette: false },
+  { id: 'edit.redo', label: '실행 복귀', accelerator: 'Shift+CmdOrCtrl+Z', menu: { menu: 'edit', group: 0, order: 2 }, contexts: ['app'], palette: false },
   // ⌘F (design-spec 7.4 라이브러리, 7.1: instead of type-ahead): the toolbar's quick search field takes the focus with
   // its text selected. 편집 › after the system's items; the empty library has no field, so nothing to find there.
   {
@@ -817,7 +824,7 @@ export function commandMention(c: CommandSpec, platform: string, state: LabelSta
 }
 
 /** Commands main runs itself: always available, even before (or without) a renderer. */
-export const MAIN_OWNED_COMMANDS: ReadonlySet<CommandId> = new Set<CommandId>(['app.settings']);
+export const MAIN_OWNED_COMMANDS: ReadonlySet<CommandId> = new Set<CommandId>(['app.settings', 'edit.undo', 'edit.redo']);
 
 /** What availability depends on. The main window's renderer owns it and reports it (ui:reportContext). */
 export interface CommandContextState {
@@ -897,6 +904,14 @@ export interface CommandContextState {
   videoCaptionsOn?: boolean;
   /** How the open PDF scrolls: 펼침 is off while it is 'horizontal'. Absent with no PDF open. */
   pdfScroll?: ScrollModeName;
+  /** A PDF with its pages is shown and its item is not in the trash: the annotation commands need it. Absent otherwise. */
+  pdfAnnotatable?: boolean;
+  /** The shown tab's annotation tool (the PDF's bar); absent while it is the select tool. */
+  annotationTool?: AnnotationTool;
+  /** An annotation is selected in the shown tab. Absent otherwise. */
+  annotationSelected?: boolean;
+  /** A still-frame card is being drawn on in the shown tab. Absent otherwise. */
+  frameDrawing?: boolean;
   /** The open PDF has a place to go back to / forward to (⌘[ ⌘]): absent otherwise. */
   historyBack?: boolean;
   historyForward?: boolean;
@@ -1248,7 +1263,7 @@ export function commandAvailable(spec: CommandSpec, ctx: CommandContextState, ta
   if ((spec.duringWork && surface !== undefined) ? surface.modal : ctx.blocked) return false;
   const t = targetsByKind(targets);
   const needed = neededTargets(spec, ctx, t);
-  const inContext = needed ? needed.length > 0 : spec.contexts.includes('app') || spec.contexts.includes(ctx.view) || (spec.contexts.includes('video') && ctx.view === 'viewer');
+  const inContext = needed ? needed.length > 0 : spec.contexts.includes('app') || spec.contexts.includes(ctx.view) || ((spec.contexts.includes('video') || spec.contexts.includes('annotate')) && ctx.view === 'viewer');
   return inContext && (RULES[spec.id]?.(ctx, t) ?? true);
 }
 

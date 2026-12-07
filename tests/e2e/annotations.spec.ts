@@ -1247,7 +1247,7 @@ test('a selection over two pages becomes one annotation per page under one undo 
   }
 });
 
-test('the selection menu: right-clicking selected text shows 하이라이트 ▸ with the eight colours, 밑줄 and 복사하기 — not the page\'s edit menu — and a row marks the selection', async ({}, testInfo) => {
+test('the selection menu: right-clicking selected text shows 하이라이트 ▸ with the eight colours, 밑줄 and 복사하기 — not the page edit menu — and a row marks the selection', async ({}, testInfo) => {
   const { app, page, itemId } = await open(testInfo);
   try {
     await stubContextMenu(app, ['하이라이트', '초록']);

@@ -148,6 +148,9 @@ export type ReaderNav = (typeof READER_NAVS)[number];
 /** What a video's or an audio's sidebar lists (settings 'video.nav'): the transcript or this item's tutor sessions. */
 export const VIDEO_NAVS = ['transcript', 'sessions'] as const;
 export type VideoNav = (typeof VIDEO_NAVS)[number];
+/** The tools of a PDF's annotation bar (M9): select, the three marks, the pen and its eraser. */
+export const ANNOTATION_TOOLS = ['select', 'highlight', 'underline', 'note', 'pen', 'eraser'] as const;
+export type AnnotationTool = (typeof ANNOTATION_TOOLS)[number];
 
 /**
  * `app`: anywhere in the main window; `library` / `viewer`: the current view; `item` / `collection` / `tag` / `trash`: needs a

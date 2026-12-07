@@ -1,5 +1,6 @@
 import { useEffect, type RefObject } from 'react';
 import { createStore, type StoreApi } from 'zustand/vanilla';
+import { annotateSelection } from '../annotations/annotateSelection';
 import { currentScope, useReaderScope, type ReaderScope } from '../viewers/readerScope';
 import type { TranslationView } from './store';
 
@@ -79,6 +80,8 @@ export function useSelectionText(stageRef: RefObject<HTMLElement | null>, active
     let timer: ReturnType<typeof setTimeout> | undefined;
     let pointerDown = false;
     let upTimer: ReturnType<typeof setTimeout> | undefined;
+    /** A highlight or underline is being made of the selection: it is not read again meanwhile (a keyboard selection's second dwell). */
+    let marking = false;
     const read = () => {
       // A field has the focus (the palette, the panel's original): the selection is in it, and what was selected stays.
       if (typing(document.activeElement)) return;
@@ -92,6 +95,15 @@ export function useSelectionText(stageRef: RefObject<HTMLElement | null>, active
       // Moved out of the page's text (the panel's result box): the held selection is gone, and so is the command's context.
       if (!inTextLayer(range.startContainer, stage) || !inTextLayer(range.endContainer, stage)) {
         clearSelection(scope);
+        return;
+      }
+      // Under the highlight and the underline tool a selection belongs to the tool (R-X25): its release, or the 300 ms of a keyboard's, makes the
+      // annotation and lets the selection go, so neither the tutor's basket nor this pop-up ever sees it.
+      const tool = scope.annotate.getState().tool;
+      if (tool === 'highlight' || tool === 'underline') {
+        if (marking) return;
+        marking = true;
+        void annotateSelection(scope, tool, { range: range.cloneRange() }).finally(() => (marking = false));
         return;
       }
       scope.selection.setState({ range: range.cloneRange() });

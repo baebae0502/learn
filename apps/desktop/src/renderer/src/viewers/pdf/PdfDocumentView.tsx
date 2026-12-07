@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { createPortal } from 'react-dom';
 import { FileX } from 'lucide-react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import type { AnnotationRecord, Quad, ScrollModeName, SpreadModeName } from '@learn/domain';
+import type { AnnotationRecord, Quad, ShowContextMenuInput, ScrollModeName, SpreadModeName } from '@learn/domain';
 import { t } from '../../strings';
 import { Icon } from '../../ui/Icon';
 import { pdfViewerModule, pdfjs } from '../pdfjs';
@@ -22,6 +22,10 @@ import { linkHistory } from './historyAdapter';
 import { usePageColor } from './usePageColor';
 import { usePinchZoom } from './usePinchZoom';
 import { useReaderScope, useReaderShown } from '../readerScope';
+import { useCommands } from '../../commands/CommandProvider';
+import { runPicked } from '../../commands/registry';
+import { api, unwrap } from '../../api';
+import { showToast } from '../../ui/toasts';
 import { basketKeyOf, basketStore, regionsOnPage, spansOnPage } from '../../tutor/basketStore';
 import { fitScale, tallestHeight, widestPage, type FitLayout, type FitMode } from './fit';
 import { roomAfterJump } from './placement';
@@ -55,6 +59,10 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
   const [rendered, setRendered] = useState(0);
   const scope = useReaderScope();
   const pdf = useReader((s) => s.pdf);
+  // The command environment the native menus' picks run in (the selection menu and the annotation menu, spec 5.5).
+  const { env } = useCommands();
+  const envRef = useRef(env);
+  envRef.current = env;
   const { resolved: pageColor } = usePageColor();
   usePinchZoom(scrollRef);
   /** The page colour the annotations are drawn for, read by the viewer's callbacks; a change draws the pages' annotations again. */
@@ -678,36 +686,71 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
         const onPressDown = (e: PointerEvent) => {
           pressed = e.button === 0 ? { x: e.clientX, y: e.clientY } : null;
         };
+        /**
+         * The annotation under a point of a page (spec 4.3): the first the hit test finds — a mark, a stroke, an underline, a highlight —, null when
+         * there is none there, undefined when the point is not for the marks (no page, a link). The press and the right-click both ask.
+         */
+        const annotationAt = (target: Element | null, clientX: number, clientY: number): string | null | undefined => {
+          if (target?.closest('a, .annotationLayer section')) return undefined;
+          const pageDiv = target?.closest<HTMLElement>('.page[data-page-number]');
+          if (!pageDiv) return undefined;
+          const pageIndex = Number(pageDiv.dataset['pageNumber']) - 1;
+          const view = viewer.getPageView(pageIndex) as AnnotatedView | undefined;
+          const it = annotationsStore.getState().items[scope.id];
+          if (!view?.viewport || !it) return undefined;
+          const box = pageDiv.getBoundingClientRect();
+          if (box.width === 0 || box.height === 0) return undefined;
+          // The page's box is a few pixels off the viewport's size where the page is rounded: measure in the page's own box.
+          const [x, y] = view.viewport.convertToPdfPoint(((clientX - box.left) * view.viewport.width) / box.width, ((clientY - box.top) * view.viewport.height) / box.height) as [number, number];
+          const onMark = (id: string): boolean => {
+            for (const el of pageDiv.querySelectorAll(`[data-annot-mark="${CSS.escape(id)}"]`)) {
+              const r = el.getBoundingClientRect();
+              if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) return true;
+            }
+            return false;
+          };
+          return hitAnnotation(recordsOn(it, pageIndex), { x, y }, 6 / view.viewport.scale, onMark);
+        };
         const onPressUp = (e: PointerEvent) => {
           const down = pressed;
           pressed = null;
           if (!down || e.button !== 0 || Math.hypot(e.clientX - down.x, e.clientY - down.y) >= 4) return;
           if (scope.annotate.getState().tool !== 'select' || scope.reader.getState().regionMode) return;
           if (!window.getSelection()?.isCollapsed) return;
-          const target = e.target as Element | null;
-          if (target?.closest('a, .annotationLayer section')) return;
-          const pageDiv = target?.closest<HTMLElement>('.page[data-page-number]');
-          if (!pageDiv) return;
-          const pageIndex = Number(pageDiv.dataset['pageNumber']) - 1;
-          const view = viewer.getPageView(pageIndex) as AnnotatedView | undefined;
-          const it = annotationsStore.getState().items[scope.id];
-          if (!view?.viewport || !it) return;
-          const box = pageDiv.getBoundingClientRect();
-          if (box.width === 0 || box.height === 0) return;
-          // The page's box is a few pixels off the viewport's size where the page is rounded: measure in the page's own box.
-          const [x, y] = view.viewport.convertToPdfPoint(((e.clientX - box.left) * view.viewport.width) / box.width, ((e.clientY - box.top) * view.viewport.height) / box.height) as [number, number];
-          const onMark = (id: string): boolean => {
-            for (const el of pageDiv.querySelectorAll(`[data-annot-mark="${CSS.escape(id)}"]`)) {
-              const r = el.getBoundingClientRect();
-              if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) return true;
-            }
-            return false;
-          };
-          const hit = hitAnnotation(recordsOn(it, pageIndex), { x, y }, 6 / view.viewport.scale, onMark);
+          const hit = annotationAt(e.target as Element | null, e.clientX, e.clientY);
+          if (hit === undefined) return;
           if (hit !== null || scope.annotate.getState().selected !== null) scope.annotate.getState().patch({ selected: hit });
+        };
+        // The native menus (spec 5.5): with text selected in a page's text, the selection menu (the page's own edit menu does not show); else, with the select
+        // tool, a right-click on an annotation selects it and shows the annotation menu. Anywhere else the right button is the page's.
+        const onContextMenu = (e: MouseEvent) => {
+          if (scope.reader.getState().regionMode) return;
+          const target = e.target as Element | null;
+          if (!target?.closest('.page[data-page-number]') || target.closest('a')) return;
+          const live = window.getSelection();
+          const asked = (input: ShowContextMenuInput) =>
+            unwrap(api().ui.showContextMenu(input)).then(
+              (picked) => {
+                if (picked) runPicked(picked, envRef.current, {});
+              },
+              (err: unknown) => showToast({ kind: 'error', title: t.toast.actionFailed, body: (err as Error).message, testId: 'action-error' }),
+            );
+          if (live && !live.isCollapsed && target.closest('.textLayer') && live.getRangeAt(0).intersectsNode(target.closest('.textLayer')!)) {
+            e.preventDefault();
+            void asked({ kind: 'pdfSelection', x: e.clientX, y: e.clientY });
+            return;
+          }
+          if (scope.annotate.getState().tool !== 'select') return;
+          const hit = annotationAt(target, e.clientX, e.clientY);
+          const rec = hit == null ? undefined : annotationsStore.getState().items[scope.id]?.records.get(hit);
+          if (!rec) return;
+          e.preventDefault();
+          if (scope.annotate.getState().selected !== rec.id) scope.annotate.getState().patch({ selected: rec.id });
+          void asked({ kind: 'annotation', annotationId: rec.id, color: rec.color, type: rec.type, x: e.clientX, y: e.clientY });
         };
         viewerEl.addEventListener('pointerdown', onPressDown);
         viewerEl.addEventListener('pointerup', onPressUp);
+        viewerEl.addEventListener('contextmenu', onContextMenu);
         // A span of another revision cannot go with a question about this one.
         const inBasket = basketStore.getState().baskets[basketKey()] ?? [];
         for (const p of inBasket) {
@@ -824,6 +867,7 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
           stopSelection();
           viewerEl.removeEventListener('pointerdown', onPressDown);
           viewerEl.removeEventListener('pointerup', onPressUp);
+          viewerEl.removeEventListener('contextmenu', onContextMenu);
           redrawAnnotations.current = null;
           container.removeEventListener('scroll', onScroll);
           // Before the viewer lets go of the document: a fit scheduled for the next frame would draw pages of a document that is going away.

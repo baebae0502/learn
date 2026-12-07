@@ -33,6 +33,8 @@ import { spreadStep } from './spread';
 import { usePdfDocument } from './usePdfDocument';
 import { SepiaFilter } from './SepiaFilter';
 import { AnnotationTools } from './AnnotationTools';
+import { liveTextSelection } from '../../annotations/annotateSelection';
+import { createStageSelection, type FocusMove, type StageSelection } from './stageSelection';
 import { useToolbarFold } from './useToolbarFold';
 import { ViewMenu } from './ViewMenu';
 import { ZoomField } from './ZoomField';
@@ -243,6 +245,43 @@ export function PdfReader({ item }: { item: LibraryItem }) {
   if (open.status === 'failed' || viewFailed) return <PdfErrorNotice item={item} />;
   if (open.status === 'password') return <PasswordPrompt item={item} wrong={open.wrong} checking={open.checking} onSubmit={open.submit} />;
 
+  /** The stage's keyboard selection (R-D21), made once per viewer: it keeps the end that ⇧ and an arrow move. */
+  const picked = useRef<{ viewer: unknown; selection: StageSelection } | null>(null);
+  const stageSelection = (): StageSelection | null => {
+    const doc = handle?.document() ?? null;
+    const viewer = handle?.viewer() ?? null;
+    const scroller = stageRef.current?.querySelector<HTMLElement>('.pdf-scroll') ?? null;
+    if (!doc || !viewer || !scroller) return null;
+    if (picked.current?.viewer !== viewer) picked.current = { viewer, selection: createStageSelection({ doc, viewer, scroller }) };
+    return picked.current.selection;
+  };
+  /**
+   * ↩ picks the line nearest the centre of the stage, ⇧→ ⇧← move the end of the pick by a word, ⇧↓ ⇧↑ by a line, esc lets go of it (R-D21). Only where the text
+   * is the tool's: the select, the highlight and the underline tool (the note tool's ↩ is its own, the pen and the eraser take no text), and only with the focus on
+   * the page itself, not on a link or a control inside the stage. Returns whether the key was taken.
+   */
+  const keyboardSelection = (e: KeyboardEvent<HTMLDivElement>): boolean => {
+    if (isComposingKey(e.nativeEvent) || e.altKey || e.ctrlKey || e.metaKey || isEditing(e.target as Element)) return false;
+    const tool = scope.annotate.getState().tool;
+    if (tool !== 'select' && tool !== 'highlight' && tool !== 'underline') return false;
+    if ((e.target as Element).closest('a, button, input, textarea, select, [contenteditable], [role="button"], [role="slider"]')) return false;
+    if (e.key === 'Escape') {
+      if (!liveTextSelection()) return false;
+      e.preventDefault();
+      stageSelection()?.clear() ?? window.getSelection()?.removeAllRanges();
+      return true;
+    }
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      if (!e.repeat) void stageSelection()?.selectLine();
+      return true;
+    }
+    const move: FocusMove | null = !e.shiftKey ? null : e.key === 'ArrowRight' ? 'wordForward' : e.key === 'ArrowLeft' ? 'wordBack' : e.key === 'ArrowDown' ? 'lineDown' : e.key === 'ArrowUp' ? 'lineUp' : null;
+    if (move === null) return false;
+    e.preventDefault();
+    void stageSelection()?.extend(move);
+    return true;
+  };
   const onStageKey = (e: KeyboardEvent<HTMLDivElement>) => {
     // esc closes the pop-up first; the find bar keeps its own esc for the next press.
     if (e.key === 'Escape' && popupShown && !isComposingKey(e.nativeEvent)) {
@@ -256,6 +295,7 @@ export function PdfReader({ item }: { item: LibraryItem }) {
       return;
     }
     if (!handle) return;
+    if (keyboardSelection(e)) return;
     const action = stageKeyAction(e.nativeEvent, isEditing(e.target as Element), pdf?.scroll);
     if (!action) return;
     e.preventDefault();
@@ -362,7 +402,7 @@ export function PdfReader({ item }: { item: LibraryItem }) {
         <InspectorToggle pending={!ready} />
       </div>
       {/* A named, focusable scroll area (keyboard scrolling) is a region: aria-label on a plain div names nothing. */}
-      <div ref={stageRef} className="pdf-stage" role="region" tabIndex={0} aria-label={t.reader.pdfStage} data-testid="pdf-stage" data-annot-tool={annotTool} onKeyDown={onStageKey} onMouseDown={onStageMouseDown} onMouseUp={onStageMouseUp}>
+      <div ref={stageRef} className="pdf-stage" role="region" tabIndex={0} aria-label={t.reader.pdfStage} data-testid="pdf-stage" data-annotation-keys="" data-annot-tool={annotTool} onKeyDown={onStageKey} onMouseDown={onStageMouseDown} onMouseUp={onStageMouseUp}>
         {findOpen && ready && <FindBar onClose={closeFind} />}
         {ready && <SelectionPopup stageRef={stageRef} />}
         {ready && <RegionTool revisionId={item.revisionId} stage={stageRef.current} />}

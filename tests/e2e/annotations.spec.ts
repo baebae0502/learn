@@ -3,7 +3,7 @@
 // a press with the select tool picks one; an undo rings it. The shots for the design critique are written only when LEARN_T10_SHOTS names a folder.
 import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import { FIXTURES, expectTooltipText, hoverLikeUser, importPaths, launch, mainWindow, openItem, paragraphs, runMenuAccelerator, runMenuCommand, setPdfZoom, textExtraction, textIdle, trashItems } from './helpers';
+import { FIXTURES, expectTooltipText, hoverLikeUser, importPaths, launch, mainWindow, openItem, paragraphs, readerTab, recordedPopups, runMenuAccelerator, runMenuCommand, setPdfZoom, stubContextMenu, textExtraction, textIdle, trashItems } from './helpers';
 import { consentAndChoose, shaOf } from './tutor-helpers';
 
 const PARAGRAPHS = path.join(FIXTURES, 'paragraphs.pdf');
@@ -1077,6 +1077,376 @@ test('while the document opens the group is disabled with its reason, and neithe
     await expect(toolBtn(page, 'pen')).not.toHaveAttribute('aria-disabled', 'true');
     await page.keyboard.press('p');
     expect(await toolOf(page, itemId)).toBe('pen');
+  } finally {
+    await app.close();
+  }
+});
+
+
+// ---- M9a Task 12 (spec 5.4, 5.5, 6.1, 6.6; R-D21, R-X24, R-X25): highlight and underline of a selection, the two native menus, ⌫, the keys on the stage ----
+
+const T12_SHOTS = process.env['LEARN_T12_SHOTS'];
+interface Made { id: string; type: string; color: number; pageIndex: number; exact: string; start: number; end: number }
+/** The annotations the window's store holds for the item, in the order they were made. */
+const madeOf = (page: Page, itemId: string): Promise<Made[]> =>
+  page.evaluate(
+    (id) =>
+      [...((window as unknown as { __learnAnnotations: { getState(): { items: Record<string, { records: Map<string, { id: string; type: string; color: number; anchor: { pageIndex: number; text?: { quote: { exact: string }; position: { start: number; end: number } } } }> }> } } }).__learnAnnotations.getState().items[id]?.records.values() ?? [])].map((r) => ({
+        id: r.id, type: r.type, color: r.color, pageIndex: r.anchor.pageIndex, exact: r.anchor.text?.quote.exact ?? '', start: r.anchor.text?.position.start ?? -1, end: r.anchor.text?.position.end ?? -1,
+      })),
+    itemId,
+  );
+const selectedString = (page: Page) => page.evaluate(() => window.getSelection()?.toString() ?? '');
+const chipsOf = (page: Page) => page.getByTestId('passage-chip');
+/** Selects page text from offset `from` to `to` as the reader's probe does, with no element focused. */
+async function pick(page: Page, pageIndex: number, from: number, to: number): Promise<void> {
+  await page.evaluate(async ([p, f, t]) => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    await window.__learnPdf!.selectText(p!, f!, t!);
+  }, [pageIndex, from, to] as const);
+}
+/** A drag over the first line's first words with the real mouse, from the left edge of the page's first span with text to the right edge of its second. */
+async function dragWords(page: Page, line = 0): Promise<void> {
+  const spans = page.locator('.pdfViewer .page[data-page-number="1"] .textLayer span:not(.markedContent)').filter({ hasText: /\S{6}/ });
+  const box = (await spans.nth(line).boundingBox())!;
+  await page.mouse.move(box.x + 4, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + Math.min(box.width - 4, 150), box.y + box.height / 2, { steps: 6 });
+  await page.mouse.up();
+}
+/** The centre of the middle of a drawn annotation, in window coordinates. */
+async function centreOf(page: Page, id: string): Promise<{ x: number; y: number }> {
+  const d = (await drawn(page)).find((x) => x.id === id)!;
+  const b = (await pageBox(page))!;
+  // An underline's own box is its line, 0.7 pt under the text: a press on the text above it is what picks it.
+  return { x: b.x + (d.box.left + d.box.right) / 2, y: b.y + (d.type === 'underline' ? d.box.top - 5 : (d.box.top + d.box.bottom) / 2) };
+}
+const labelsOf = (items: Array<{ label: string; type: string }>) => items.map((i) => (i.type === 'separator' ? '-' : i.label));
+
+test('H and U over selected text mark it once in the colour in force and leave the tool; with nothing selected they are the tool\'s key; one ⌘Z takes the mark back (N13)', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo);
+  try {
+    const a = await spanOf(page, 0, [2, 5]);
+    const text = await page.evaluate(() => window.__learnPdf!.pageText(0));
+    await pick(page, 0, a.from, a.to);
+    await page.keyboard.press('h');
+    await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(1);
+    const [hl] = await madeOf(page, itemId);
+    expect(hl).toMatchObject({ type: 'highlight', color: 1, pageIndex: 0, start: a.from, end: a.to });
+    expect(hl!.exact).toBe(text.slice(a.from, a.to));
+    expect(await toolOf(page, itemId), 'the tool stays').toBe('select');
+    expect(await selectedString(page), 'the selection is let go').toBe('');
+    // U, on another selection, in the colour in force.
+    await page.getByTestId('annot-color').click();
+    await page.getByTestId('annot-color-list').getByRole('menuitemradio', { name: '파랑' }).click();
+    await expect(page.getByTestId('annot-color-list')).toHaveCount(0);
+    const b = await spanOf(page, 0, [20, 23]);
+    await pick(page, 0, b.from, b.to);
+    await page.keyboard.press('u');
+    await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(2);
+    expect((await madeOf(page, itemId))[1]).toMatchObject({ type: 'underline', color: 4, start: b.from, end: b.to });
+    expect(await toolOf(page, itemId)).toBe('select');
+    // One undo step each.
+    await runMenuCommand(app, 'edit.undo');
+    await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(1);
+    await runMenuCommand(app, 'edit.undo');
+    await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(0);
+    // With nothing selected the keys are the tools'.
+    await page.getByTestId('pdf-stage').focus();
+    await page.keyboard.press('h');
+    expect(await toolOf(page, itemId)).toBe('highlight');
+    await page.keyboard.press('u');
+    expect(await toolOf(page, itemId)).toBe('underline');
+    expect(await madeOf(page, itemId)).toEqual([]);
+  } finally {
+    await app.close();
+  }
+});
+
+test('under the highlight and the underline tool, the release of a drag makes the mark and lets the selection go, and neither the tutor\'s basket nor the translation pop-up sees it; under the select tool the same drag attaches (R-X25)', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo, true);
+  try {
+    await expect(page.getByTestId('tutor-empty')).toBeVisible();
+    await toolBtn(page, 'highlight').click();
+    await dragWords(page);
+    await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(1);
+    expect((await madeOf(page, itemId))[0]).toMatchObject({ type: 'highlight', color: 1, pageIndex: 0 });
+    expect((await madeOf(page, itemId))[0]!.exact.length).toBeGreaterThan(3);
+    expect(await selectedString(page)).toBe('');
+    await page.waitForTimeout(600); // past the 300 ms a keyboard selection is read after: nothing was taken meanwhile
+    await expect(chipsOf(page)).toHaveCount(0);
+    await expect(page.locator('.sel-popup')).toHaveCount(0);
+    await toolBtn(page, 'underline').click();
+    await dragWords(page, 1);
+    await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(2);
+    expect((await madeOf(page, itemId))[1]).toMatchObject({ type: 'underline' });
+    await page.waitForTimeout(600);
+    await expect(chipsOf(page)).toHaveCount(0);
+    // The control: the select tool's drag attaches the passage, as it did before the tools.
+    await toolBtn(page, 'underline').click();
+    expect(await toolOf(page, itemId)).toBe('select');
+    await dragWords(page, 2);
+    await expect(chipsOf(page)).toHaveCount(1);
+    expect(await madeOf(page, itemId)).toHaveLength(2);
+    // H over that selection marks it and the passage stays in the basket.
+    await page.keyboard.press('h');
+    await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(3);
+    await expect(chipsOf(page)).toHaveCount(1);
+  } finally {
+    await app.close();
+  }
+});
+
+test('a selection over two pages becomes one annotation per page under one undo step; ⌘Z takes both, ⇧⌘Z gives both back', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo);
+  try {
+    await setPdfZoom(page, 0.4);
+    await expect.poll(() => page.locator('.pdfViewer .page[data-page-number="2"] .textLayer span:not(.markedContent)').count()).toBeGreaterThan(2);
+    await page.evaluate(() => {
+      const spans = (n: number) => [...document.querySelectorAll<HTMLElement>(`.pdfViewer .page[data-page-number="${n}"] .textLayer span:not(.markedContent)`)].filter((s) => (s.textContent ?? '').trim().length > 3);
+      const a = spans(1)[spans(1).length - 2]!.firstChild!;
+      const b = spans(2)[1]!.firstChild!;
+      const range = document.createRange();
+      range.setStart(a, 1);
+      range.setEnd(b, 6);
+      const sel = window.getSelection()!;
+      sel.removeAllRanges();
+      sel.addRange(range);
+    });
+    await page.keyboard.press('u');
+    await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(2);
+    const [one, two] = await madeOf(page, itemId);
+    expect([one!.pageIndex, two!.pageIndex]).toEqual([0, 1]);
+    expect(one!.type).toBe('underline');
+    expect(one!.exact.length).toBeGreaterThan(0);
+    expect(two!.exact.length).toBeGreaterThan(0);
+    expect(await stateOf(page, itemId)).toMatchObject({ undo: 1 });
+    await runMenuCommand(app, 'edit.undo');
+    await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(0);
+    await runMenuCommand(app, 'edit.redo');
+    await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(2);
+  } finally {
+    await app.close();
+  }
+});
+
+test('the selection menu: right-clicking selected text shows 하이라이트 ▸ with the eight colours, 밑줄 and 복사하기 — not the page\'s edit menu — and a row marks the selection', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo);
+  try {
+    await stubContextMenu(app, ['하이라이트', '초록']);
+    const w = await spanOf(page, 0, [2, 5]);
+    await pick(page, 0, w.from, w.to);
+    const at = await page.evaluate(() => {
+      const r = window.getSelection()!.getRangeAt(0).getClientRects()[0]!;
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    });
+    await page.mouse.click(at.x, at.y, { button: 'right' });
+    await expect.poll(async () => (await recordedPopups(app)).length).toBe(1);
+    const [menu] = await recordedPopups(app);
+    expect(labelsOf(menu!)).toEqual(['하이라이트', '밑줄', '-', '복사하기']);
+    expect(menu![0]!.submenu!.map((r) => r.label)).toEqual(['노랑', '빨강', '초록', '파랑', '보라', '자홍', '주황', '회색']);
+    expect(menu!.every((i) => i.type === 'separator' || i.enabled)).toBe(true);
+    await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(1);
+    expect((await madeOf(page, itemId))[0]).toMatchObject({ type: 'highlight', color: 3, start: w.from, end: w.to });
+    expect(await selectedString(page)).toBe('');
+    // 밑줄 takes the colour in force.
+    await stubContextMenu(app, '밑줄');
+    const v = await spanOf(page, 0, [20, 23]);
+    await pick(page, 0, v.from, v.to);
+    const at2 = await page.evaluate(() => {
+      const r = window.getSelection()!.getRangeAt(0).getClientRects()[0]!;
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    });
+    await page.mouse.click(at2.x, at2.y, { button: 'right' });
+    await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(2);
+    expect((await madeOf(page, itemId))[1]).toMatchObject({ type: 'underline', color: 1, start: v.from, end: v.to });
+    // With no selection the right button is the page's (no menu of ours).
+    await page.mouse.click(at2.x, at2.y + 200, { button: 'right' });
+    await page.waitForTimeout(300);
+    expect((await recordedPopups(app)).length, 'no second menu of ours (the record began with 밑줄)').toBe(1);
+  } finally {
+    await app.close();
+  }
+});
+
+test('the annotation menu: right-clicking a mark selects it and shows 색 ▸ with its colour on and 필기 삭제 ⌫; a colour row recolours it in one undo step, 필기 삭제 deletes it, ⌘Z brings it back', async ({}, testInfo) => {
+  const { app, page, itemId, revisionId } = await open(testInfo);
+  try {
+    const [hl] = await plant(page, itemId, revisionId, [{ type: 'highlight', color: 2, words: [0, 3] }]);
+    await expect.poll(async () => (await drawn(page)).length).toBe(1);
+    await stubContextMenu(app, ['색', '파랑']);
+    const at = await centreOf(page, hl!);
+    await page.mouse.click(at.x, at.y, { button: 'right' });
+    await expect.poll(async () => (await recordedPopups(app)).length).toBe(1);
+    const [menu] = await recordedPopups(app);
+    expect(labelsOf(menu!)).toEqual(['색', '-', '필기 삭제']);
+    expect(menu![0]!.submenu!.filter((r) => r.checked).map((r) => r.label), 'its own colour is on').toEqual(['빨강']);
+    expect(menu![0]!.submenu!.every((r) => r.type === 'radio')).toBe(true);
+    expect((await stateOf(page, itemId)).selected, 'the right-click selected it').toBe(hl);
+    await expect.poll(async () => (await madeOf(page, itemId))[0]!.color).toBe(4);
+    expect(await stateOf(page, itemId)).toMatchObject({ undo: 2 }); // the planted one and the recolour: one step each
+    expect(await toolOf(page, itemId)).toBe('select');
+    await runMenuCommand(app, 'edit.undo');
+    await expect.poll(async () => (await madeOf(page, itemId))[0]!.color).toBe(2);
+    // 필기 삭제.
+    await stubContextMenu(app, '필기 삭제');
+    await page.mouse.click(at.x, at.y, { button: 'right' });
+    await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(0);
+    expect((await stateOf(page, itemId)).selected).toBeNull();
+    await runMenuCommand(app, 'edit.undo');
+    await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(1);
+  } finally {
+    await app.close();
+  }
+});
+
+test('⌫ and Delete delete the selected mark in one undo step with no sheet and no toast; the focused tab and the tag chips keep their own keys', async ({}, testInfo) => {
+  const { app, page, itemId, revisionId } = await open(testInfo);
+  try {
+    const [a, b] = await plant(page, itemId, revisionId, [{ type: 'highlight', color: 1, words: [0, 3] }, { type: 'underline', color: 3, words: [12, 15] }]);
+    await expect.poll(async () => (await drawn(page)).length).toBe(2);
+    const select = async (id: string) => {
+      const at = await centreOf(page, id);
+      await page.mouse.click(at.x, at.y);
+      await expect.poll(async () => (await stateOf(page, itemId)).selected).toBe(id);
+    };
+    await select(a!);
+    await page.keyboard.press('Backspace');
+    await expect.poll(async () => (await madeOf(page, itemId)).map((m) => m.id)).toEqual([b]);
+    expect((await stateOf(page, itemId)).selected).toBeNull();
+    await expect(page.getByTestId('toast')).toHaveCount(0);
+    await runMenuCommand(app, 'edit.undo');
+    await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(2);
+    await select(b!);
+    await page.keyboard.press('Delete');
+    await expect.poll(async () => (await madeOf(page, itemId)).map((m) => m.id)).toEqual([a]);
+    // Nothing selected: ⌫ does nothing. A text field keeps its own ⌫.
+    await page.keyboard.press('Backspace');
+    expect(await madeOf(page, itemId)).toHaveLength(1);
+    await runMenuCommand(app, 'edit.undo');
+    await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(2);
+    await select(a!);
+    await page.getByTestId('pdf-page-field').focus();
+    await page.keyboard.press('Backspace');
+    expect(await madeOf(page, itemId), 'the page field edits its own text').toHaveLength(2);
+    // The shown tab, focused with the mark still selected, closes on ⌫ and the mark is not deleted.
+    await readerTab(page, itemId).focus();
+    await page.keyboard.press('Backspace');
+    await expect(readerTab(page, itemId)).toHaveCount(0);
+    const kept = await page.evaluate((id) => [...(window as unknown as { __learnAnnotations: { getState(): { items: Record<string, { records: Map<string, unknown> }> } } }).__learnAnnotations.getState().items[id]!.records.keys()].length, itemId);
+    expect(kept, 'the tab took the key, the mark was kept').toBe(2);
+  } finally {
+    await app.close();
+  }
+});
+
+test('the keyboard picks text on the stage (R-D21): F6 to the page field, Tab to the stage, ↩ the line at the centre, ⇧→ ⇧→ two words more, ⇧↓ ⇧↑ ⇧←, H highlights exactly that range, esc lets go', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo);
+  try {
+    // At 150 % the centre of the stage is a line with text after it. The probe reads anchors of a page it has read the text of through selectText: one selection and let go of, before the keys.
+    await setPdfZoom(page, 1.5);
+    await pick(page, 0, 0, 1);
+    await page.evaluate(() => window.getSelection()?.removeAllRanges());
+    // F6 goes round the panes (the sidebar first); the content pane's first stop is the page field.
+    for (let i = 0; i < 4 && !(await page.getByTestId('pdf-page-field').evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press('F6');
+    await expect(page.getByTestId('pdf-page-field')).toBeFocused();
+    for (let i = 0; i < 40 && !(await page.getByTestId('pdf-stage').evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press('Tab');
+    await expect(page.getByTestId('pdf-stage')).toBeFocused();
+    const range = () => page.evaluate(() => window.__learnPdf!.anchorOfSelection() as { text: { position: { start: number; end: number } } } | null);
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => (await range())?.text.position.end ?? -1).toBeGreaterThan(0);
+    const line = (await range())!.text.position;
+    const text = await page.evaluate(() => window.__learnPdf!.pageText(0));
+    expect(text.slice(line.start, line.end).trim().length, 'a line of the page').toBeGreaterThan(10);
+    expect(text.slice(line.start, line.end), 'one line only').not.toContain('\n');
+    // Two words more by the arrows: the range ends where the second word after the line ends.
+    await page.keyboard.press('Shift+ArrowRight');
+    await page.keyboard.press('Shift+ArrowRight');
+    const word = /\s*\S+/y;
+    let end = line.end;
+    for (let i = 0; i < 2; i++) {
+      word.lastIndex = end;
+      end += word.exec(text)![0].length;
+    }
+    await expect.poll(async () => (await range())?.text.position.end).toBe(end);
+    expect((await range())!.text.position.start).toBe(line.start);
+    // A line more by ⇧↓ and one back by ⇧↑.
+    await page.keyboard.press('Shift+ArrowDown');
+    await expect.poll(async () => (await range())!.text.position.end).toBeGreaterThan(end);
+    await page.keyboard.press('Shift+ArrowUp');
+    await expect.poll(async () => (await range())!.text.position.end).toBeLessThanOrEqual(end + 120);
+    // ⇧← takes a word back off.
+    const longer = (await range())!.text.position.end;
+    await page.keyboard.press('Shift+ArrowLeft');
+    await expect.poll(async () => (await range())!.text.position.end).toBeLessThan(longer);
+    // Start over with ↩ and the two arrows for the check.
+    await page.keyboard.press('Escape');
+    expect(await selectedString(page), 'esc lets go').toBe('');
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => (await range())?.text.position.end).toBe(line.end);
+    await page.keyboard.press('Shift+ArrowRight');
+    await page.keyboard.press('Shift+ArrowRight');
+    await expect.poll(async () => (await range())?.text.position.end).toBe(end);
+    // H marks exactly that range and the pick is let go.
+    await page.keyboard.press('h');
+    await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(1);
+    expect((await madeOf(page, itemId))[0]).toMatchObject({ type: 'highlight', pageIndex: 0, start: line.start, end });
+    expect(await selectedString(page)).toBe('');
+    expect(await toolOf(page, itemId)).toBe('select');
+    // Without a pick the arrows with ⇧ do nothing and the plain arrows still turn the page.
+    await page.keyboard.press('Shift+ArrowRight');
+    expect(await selectedString(page)).toBe('');
+  } finally {
+    await app.close();
+  }
+});
+
+test('while region mode is on its crosshair is the cursor at a word, whatever annotation tool is on (carry-over 13)', async ({}, testInfo) => {
+  const { app, page } = await open(testInfo, true);
+  try {
+    await expect(page.getByTestId('tutor-empty')).toBeVisible();
+    const cursorAtWord = () => page.evaluate(() => {
+      const span = [...document.querySelectorAll<HTMLElement>('.pdfViewer .textLayer span')].find((s) => (s.textContent ?? '').trim().length > 3)!;
+      const r = span.getBoundingClientRect();
+      return getComputedStyle(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)!).cursor;
+    });
+    await page.getByTestId('pdf-stage').focus();
+    await toolBtn(page, 'highlight').click();
+    expect(await cursorAtWord(), 'the control: without region mode the tool\'s own').toBe('text');
+    await runMenuAccelerator(app, 'tutor.attachRegion');
+    await expect(page.locator('.pdf-stage.is-region')).toHaveCount(1);
+    expect(await cursorAtWord(), 'highlight').toBe('crosshair');
+    for (const id of ['underline', 'eraser'] as const) {
+      await toolBtn(page, id).click();
+      await expect(page.getByTestId('pdf-stage')).toHaveAttribute('data-annot-tool', id);
+      expect(await cursorAtWord(), id).toBe('crosshair');
+    }
+  } finally {
+    await app.close();
+  }
+});
+
+test('a keyboard pick goes to the tutor\'s basket after 300 ms like a pointer\'s, H over it marks it and the passage stays; under the highlight tool the pick becomes the mark after the 300 ms and never enters the basket (R-X25)', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo, true);
+  try {
+    await expect(page.getByTestId('tutor-empty')).toBeVisible();
+    await page.getByTestId('pdf-stage').focus();
+    await page.keyboard.press('Enter');
+    await expect(chipsOf(page)).toHaveCount(1);
+    await page.keyboard.press('h');
+    await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(1);
+    await expect(chipsOf(page)).toHaveCount(1);
+    expect(await selectedString(page)).toBe('');
+    // Under the highlight tool: ↩ picks a line, and 300 ms later it is the mark.
+    await page.keyboard.press('h');
+    expect(await toolOf(page, itemId)).toBe('highlight');
+    await page.keyboard.press('ArrowDown'); // scroll nothing in particular: the centre line is whatever is there
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(2);
+    expect((await madeOf(page, itemId))[1]).toMatchObject({ type: 'highlight' });
+    await page.waitForTimeout(500);
+    await expect(chipsOf(page)).toHaveCount(1);
+    expect(await selectedString(page)).toBe('');
   } finally {
     await app.close();
   }

@@ -644,6 +644,9 @@ async function t11shot(page: Page, name: string, before?: () => Promise<void>): 
       await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
     });
     await before?.();
+    // A menu's enter and exit animations are over before the capture (critique 8): the page text must not show through it.
+    await expect.poll(() => page.evaluate(() => document.querySelectorAll('[data-entering], [data-exiting]').length)).toBe(0);
+    await page.waitForTimeout(500);
     await page.screenshot({ path: path.join(T11_SHOTS, `${name}-${theme}.png`) });
   }
   await page.evaluate(() => window.learn.prefs.set({ theme: 'light' }));
@@ -679,7 +682,7 @@ test('the tool group: five buttons and the colour button in a toolbar named 필�
     // The tooltip of a pressed tool names the way back.
     await toolBtn(page, 'pen').click();
     await hoverLikeUser(page, 'annot-tool-pen');
-    await expectTooltipText(page, /^펜P — 다시 누르면 선택 도구로$/, 'annot-tool-pen');
+    await expectTooltipText(page, /^펜P— 다시 누르면 선택 도구로$/, 'annot-tool-pen');
     await t11shot(page, 'tools-tip-pressed', async () => { await hoverLikeUser(page, 'annot-tool-pen'); await expectTooltipText(page, /^펜/, 'annot-tool-pen'); });
     await page.mouse.move(700, 700);
     await toolBtn(page, 'highlight').hover();
@@ -691,6 +694,13 @@ test('the tool group: five buttons and the colour button in a toolbar named 필�
     await expect(toolBtn(page, 'underline')).toBeFocused();
     await page.keyboard.press('End');
     await expect(page.getByTestId('annot-color')).toBeFocused();
+    // The ring inside the group (one toolbar, the focus on its last button) and the colour button's tooltip.
+    await page.mouse.move(700, 700);
+    await t11shot(page, 'tools-focus-color');
+    await page.getByTestId('annot-color').evaluate((el) => (el as HTMLElement).blur());
+    await hoverLikeUser(page, 'annot-color');
+    await expectTooltipText(page, /^필기\s색/, 'annot-color');
+    await t11shot(page, 'tools-tip-color', async () => { await hoverLikeUser(page, 'annot-color'); await expectTooltipText(page, /^필기\s색/, 'annot-color'); });
   } finally {
     await app.close();
   }
@@ -752,7 +762,20 @@ test('the keys H U N P E and esc act with the stage or a button focused, by thei
 test('the cursors: text for the highlight and the underline, a cross for the note and the pen, the eraser\'s 12 px ring as an app-local SVG; the note, the pen and the eraser take no text selection', async ({}, testInfo) => {
   const { app, page } = await open(testInfo);
   try {
-    const css = () => page.evaluate(() => { const el = document.querySelector<HTMLElement>('.pdfViewer .page')!; const span = document.querySelector<HTMLElement>('.pdfViewer .textLayer span')!; return { cursor: getComputedStyle(el).cursor, select: getComputedStyle(span).userSelect }; });
+    // What the pointer shows is the computed cursor of the element under it: over a word that is the text layer's span (critique 11, major 1), and while a press
+    // is held on text (pdf.js's `.selecting`) the end-of-content cover, not the page.
+    const css = () => page.evaluate(() => {
+      const el = document.querySelector<HTMLElement>('.pdfViewer .page')!;
+      const span = [...document.querySelectorAll<HTMLElement>('.pdfViewer .textLayer span')].find((s) => (s.textContent ?? '').trim().length > 3)!;
+      const r = span.getBoundingClientRect();
+      const under = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)!;
+      const layer = span.closest<HTMLElement>('.textLayer')!;
+      layer.classList.add('selecting');
+      const cover = layer.querySelector<HTMLElement>('.endOfContent');
+      const cursorOfCover = cover === null ? 'no cover' : getComputedStyle(cover).cursor;
+      layer.classList.remove('selecting');
+      return { cursor: getComputedStyle(el).cursor, word: getComputedStyle(under).cursor, underIsSpan: under === span, cover: cursorOfCover, select: getComputedStyle(span).userSelect };
+    });
     // The text layer selects (pdf.js's own `text`) until a tool that draws is on.
     expect(await css()).toMatchObject({ select: 'text' });
     const expectations: Array<[(typeof TOOL_IDS)[number], RegExp, string]> = [
@@ -761,7 +784,10 @@ test('the cursors: text for the highlight and the underline, a cross for the not
     for (const [id, cursor, select] of expectations) {
       await toolBtn(page, id).click();
       const now = await css();
-      expect(now.cursor, id).toMatch(cursor);
+      expect(now.cursor, `${id}: the page`).toMatch(cursor);
+      expect(now.underIsSpan, `${id}: a word is what the pointer is over`).toBe(true);
+      expect(now.word, `${id}: over a word`).toMatch(cursor);
+      expect(now.cover, `${id}: while a press is held on text`).toMatch(cursor);
       expect(now.select, id).toBe(select);
     }
     // The ring is 12 px across, inside the app: no request leaves for it.
@@ -773,23 +799,44 @@ test('the cursors: text for the highlight and the underline, a cross for the not
     expect((await css()).select).toBe('text');
     // A drag selects text again under the select tool (the control for the rule above).
     if (T11_SHOTS !== undefined) {
-      // A screenshot has no pointer: the cursors are drawn as a sheet, the eraser's from the page's own CSS value, the other two as the system's.
-      await toolBtn(page, 'eraser').click();
-      const eraser = decodeURIComponent((await css()).cursor.match(/data:image\/svg\+xml,([^"]+)/)![1]!);
-      await toolBtn(page, 'eraser').click();
+      // A screenshot has no pointer, so the shot lays what the page's own CSS gives (read at a word with the tool on) over the real page text at 1x, and each
+      // cursor at 1x and 4x on the three page colours in its own cell.
+      const cursorOf = async (id: (typeof TOOL_IDS)[number]) => { await toolBtn(page, id).click(); const c = (await css()).word; await toolBtn(page, id).click(); return c; };
+      const eraserCss = await cursorOf('eraser');
+      const eraser = decodeURIComponent(eraserCss.match(/data:image\/svg\+xml,([^"]+)/)![1]!);
       await page.evaluate((svg) => {
+        const img = (inner: string, w: number, h: number) => `<svg width='${w}' height='${h}' viewBox='0 0 ${w} ${h}'>${inner}</svg>`;
+        const ibeam = (c: string) => img(`<path d='M2 1h4M4 1v14M2 15h4' stroke='${c}' stroke-width='1' fill='none'/>`, 8, 16);
+        const cross = (c: string) => img(`<path d='M8 1v14M1 8h14' stroke='${c}' stroke-width='1' fill='none'/>`, 16, 16);
+        const ring = `<img alt='' width='16' height='16' src="data:image/svg+xml,${encodeURIComponent(svg).replace(/'/g, '%27')}">`;
+        // Over the page's own words: the first three lines of text, one cursor on each.
+        const spans = [...document.querySelectorAll<HTMLElement>('.pdfViewer .textLayer span')].filter((s) => (s.textContent ?? '').trim().length > 12).slice(0, 3);
+        const over = document.createElement('div');
+        over.id = 'cursor-over';
+        const onDark = matchMedia('(prefers-color-scheme: dark)').matches;
+        const glyphs = [ibeam(onDark ? 'white' : 'black'), cross(onDark ? 'white' : 'black'), ring];
+        spans.forEach((s, i) => {
+          const r = s.getBoundingClientRect();
+          const g = document.createElement('div');
+          g.style.cssText = `position:fixed;left:${r.left + 60 + i * 40}px;top:${r.top + r.height / 2 - 8}px;z-index:99999;pointer-events:none`;
+          g.innerHTML = glyphs[i]!;
+          over.append(g);
+        });
+        document.body.append(over);
         const sheet = document.createElement('div');
         sheet.id = 'cursor-sheet';
-        sheet.style.cssText = 'position:fixed;left:520px;top:140px;z-index:99999;display:flex;gap:24px;padding:16px;border-radius:10px;background:var(--bg-raised);color:var(--text-primary);box-shadow:var(--shadow-e1);font:13px sans-serif';
-        const cell = (label: string, glyph: string) => `<div style="display:grid;gap:8px;justify-items:center;width:96px"><div style="height:48px;display:grid;place-items:center">${glyph}</div><span>${label}</span></div>`;
-        const ibeam = "<svg width='24' height='32' viewBox='0 0 24 32'><path d='M8 4h8M12 4v24M8 28h8' stroke='currentColor' stroke-width='2' fill='none'/></svg>";
-        const cross = "<svg width='32' height='32' viewBox='0 0 32 32'><path d='M16 4v24M4 16h24' stroke='currentColor' stroke-width='2' fill='none'/></svg>";
-        const ring = `<div style="width:48px;height:48px;background:center/contain no-repeat url(data:image/svg+xml,${encodeURIComponent(svg).replace(/'/g, '%27')});transform:scale(3);image-rendering:pixelated"></div>`;
-        sheet.innerHTML = cell('하이라이트 · 밑줄', ibeam) + cell('노트 · 펜', cross) + cell('지우개', ring);
+        sheet.style.cssText = 'position:fixed;left:520px;top:130px;z-index:99999;display:grid;grid-template-columns:auto repeat(3,150px);gap:8px 12px;padding:14px;border-radius:10px;background:var(--bg-raised);color:var(--text-primary);box-shadow:var(--shadow-e1);font:12px sans-serif;align-items:center';
+        const pages: Array<[string, string, string]> = [['원본', '#ffffff', 'black'], ['세피아', '#f1e7d0', 'black'], ['어둡게', '#1b1b1b', 'white']];
+        let html = '<span></span><b>하이라이트 · 밑줄</b><b>노트 · 펜</b><b>지우개</b>';
+        for (const [name, bg, ink] of pages) {
+          const pair = (one: string, big: string) => `<div style="background:${bg};border-radius:6px;padding:8px;display:flex;gap:44px;align-items:center;justify-content:center;height:64px"><span>${one}</span><span style="display:block;transform:scale(4);transform-origin:center">${big}</span></div>`;
+          html += `<span>${name}</span>` + pair(ibeam(ink), ibeam(ink)) + pair(cross(ink), cross(ink)) + pair(ring, ring);
+        }
+        sheet.innerHTML = html;
         document.body.append(sheet);
       }, eraser);
       await t11shot(page, 'cursors');
-      await page.evaluate(() => document.getElementById('cursor-sheet')?.remove());
+      await page.evaluate(() => { document.getElementById('cursor-sheet')?.remove(); document.getElementById('cursor-over')?.remove(); });
     }
     await toolBtn(page, 'pen').click();
     const box = (await pageBox(page))!;
@@ -826,6 +873,11 @@ test('the colour menu: 필기 색 with the eight colours and 굵기 with three s
     // The dots are the tag colours; the previews are 1, 2 and 4 px.
     expect(await menu.locator('.swatch').evaluateAll((els) => els.map((e) => getComputedStyle(e).backgroundColor).length)).toBe(8);
     expect(await menu.locator('.stroke-preview').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height))).toEqual([1, 2, 4]);
+    // The size rows' labels stand on the colour names' column, the previews are 32 wide, the button's dot is 12 (critique 3, 11).
+    const labelX = (name: string) => menu.getByRole('menuitemradio', { name }).locator('.mi-label').evaluate((e) => e.getBoundingClientRect().left);
+    expect(Math.abs((await labelX('보통')) - (await labelX('노랑')))).toBeLessThanOrEqual(1);
+    expect(await menu.locator('.stroke-preview').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().width))).toEqual([32, 32, 32]);
+    expect(await page.getByTestId('annot-color').locator('.swatch-dot').evaluate((e) => [e.getBoundingClientRect().width, e.getBoundingClientRect().height])).toEqual([12, 12]);
     await t11shot(page, 'color-menu');
     await menu.getByRole('menuitemradio', { name: '파랑' }).click();
     await expect(menu).toHaveCount(0);
@@ -917,7 +969,24 @@ test('a narrow reader folds the group into 필기 ▾: an icon button of 44 with
     await rows.nth(3).click();
     expect(await toolOf(page, itemId)).toBe('pen');
     await expect(folded(page)).toHaveAttribute('data-on', '');
+    // A tool on is the accent glyph and no fill; only the open menu takes the pressed fill (critique 2).
+    await page.mouse.move(700, 700);
+    await expect(menu).toHaveCount(0);
+    const look = () => folded(page).evaluate((el) => {
+      const probe = document.createElement('i');
+      probe.style.color = 'var(--accent-text)';
+      document.body.append(probe);
+      const accent = getComputedStyle(probe).color;
+      probe.remove();
+      return { color: getComputedStyle(el).color, accent, fill: getComputedStyle(el).backgroundColor };
+    });
+    const on = await look();
+    expect(on.color).toBe(on.accent);
+    expect(on.fill).toMatch(/rgba\(0, 0, 0, 0\)|transparent/);
+    await t11shot(page, 'folded-pen-w1024');
     await folded(page).click();
+    await expect(menu).toBeVisible();
+    expect((await look()).fill, 'the open menu keeps the pressed fill').not.toMatch(/rgba\(0, 0, 0, 0\)|transparent/);
     await expect(menu.getByRole('menuitemradio', { name: '펜' })).toHaveAttribute('aria-checked', 'true');
     // The same row again is a choice, not a toggle.
     await menu.getByRole('menuitemradio', { name: '펜' }).click();
@@ -939,7 +1008,7 @@ test('a narrow reader folds the group into 필기 ▾: an icon button of 44 with
     // The tooltip names the five tools with their keys.
     await page.mouse.move(700, 700);
     await hoverLikeUser(page, 'annot-folded');
-    await expectTooltipText(page, /^필기하이라이트 H · 밑줄 U · 노트 N · 펜 P · 지우개 E$/, 'annot-folded');
+    await expectTooltipText(page, /^필기— 하이라이트 H · 밑줄 U · 노트 N · 펜 P · 지우개 E$/, 'annot-folded');
     // 960 folds the tutor: the reader is 720, under the bar's need with the chip's slot, so it stays folded; the menu opens there too.
     await setWidth(app, 960);
     await expect(folded(page)).toBeVisible();
@@ -947,7 +1016,32 @@ test('a narrow reader folds the group into 필기 ▾: an icon button of 44 with
     await expect(menu).toBeVisible();
     await t11shot(page, 'folded-open-w960');
     await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(folded(page)).toBeFocused();
+    await folded(page).evaluate((el) => (el as HTMLElement).blur());
+    await page.mouse.move(700, 700);
     await t11shot(page, 'folded-w960');
+    // 960 with the tutor shown on demand: the sidebar folds and the reader is 580, the count still shown (mockup folded-open-w960-open).
+    await page.locator('.reader-toolbar [aria-controls="inspector"]').click();
+    await expect.poll(async () => (await page.locator('.reader').first().boundingBox())!.width).toBeLessThan(640);
+    await expect(page.getByTestId('pdf-page-count')).toBeVisible();
+    await t11shot(page, 'folded-w960-tutor');
+    await folded(page).click();
+    await expect(menu).toBeVisible();
+    await t11shot(page, 'folded-open-w960-tutor');
+    await page.keyboard.press('Escape');
+    // 15 pt at 1024, the tightest folded bar.
+    await setWidth(app, 1024);
+    const was = (await page.evaluate(() => document.documentElement.dataset['fontSize'])) ?? '14';
+    await page.evaluate(() => window.learn.prefs.set({ fontSize: 15 }));
+    await expect.poll(() => page.evaluate(() => document.documentElement.dataset['fontSize'])).toBe('15');
+    const tight = await page.getByTestId('reader-toolbar').evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+    expect(tight.scroll, 'the folded bar fits at 15 pt').toBeLessThanOrEqual(tight.client);
+    await expect(menu).toHaveCount(0);
+    await folded(page).evaluate((el) => (el as HTMLElement).blur());
+    await page.mouse.move(700, 700);
+    await t11shot(page, 'folded-w1024-15pt');
+    await page.evaluate((fontSize) => window.learn.prefs.set({ fontSize: Number(fontSize) as 12 | 13 | 14 | 15 }), was);
     // Wide again: the five buttons are back, the tool in force still the pen.
     await setWidth(app, 1440);
     await expect(tools(page)).toBeVisible();
@@ -977,7 +1071,8 @@ test('while the document opens the group is disabled with its reason, and neithe
     expect(await toolOf(page, itemId)).toBe('select');
     await hoverLikeUser(page, 'annot-tool-pen');
     await expectTooltipText(page, /^펜PDF를 여는 중입니다$/, 'annot-tool-pen');
-    await t11shot(page, 'tools-disabled', async () => { await hoverLikeUser(page, 'annot-tool-pen'); await expectTooltipText(page, /^펜/, 'annot-tool-pen'); });
+    // Shot with the focus on the pen (the soft-disabled ring), not on the stage.
+    await t11shot(page, 'tools-disabled', async () => { await page.getByTestId('pdf-stage').evaluate((el) => (el as HTMLElement).blur()); await toolBtn(page, 'pen').focus(); await hoverLikeUser(page, 'annot-tool-pen'); await expectTooltipText(page, /^펜/, 'annot-tool-pen'); });
     await page.evaluate(() => (window as unknown as { __learnReader: { getState(): { setPdf(p: { ready: boolean }): void } } }).__learnReader.getState().setPdf({ ready: true }));
     await expect(toolBtn(page, 'pen')).not.toHaveAttribute('aria-disabled', 'true');
     await page.keyboard.press('p');

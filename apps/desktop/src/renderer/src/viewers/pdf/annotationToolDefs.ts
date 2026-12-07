@@ -64,5 +64,6 @@ export function foldedEntries(now: { tool: AnnotationTool; color: AnnotationColo
   ];
 }
 
-/** The folded button's tooltip line (spec 17): the five tools with their keys. */
-export const foldedHint = (platform: string): string => '— ' + TOOL_BUTTONS.map((b) => `${commandById(b.command).label} ${keyOf(b.command, platform)}`).join(' · ');
+/** The folded button's tooltip line (spec 17): the five tools with their keys. A tool, its key and the dot after it are bound (U+00A0), so a line that must break does it after a dot and none begins with one. */
+export const foldedHint = (platform: string): string =>
+  '— ' + TOOL_BUTTONS.map((b, i) => `${commandById(b.command).label}\u00a0${keyOf(b.command, platform)}${i < TOOL_BUTTONS.length - 1 ? '\u00a0·' : ''}`).join(' ');

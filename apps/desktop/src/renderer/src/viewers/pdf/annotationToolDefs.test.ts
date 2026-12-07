@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { colorEntries, foldedEntries, sizeEntries, toolTip, TOOL_BUTTONS } from './annotationToolDefs';
+import { colorEntries, foldedHint, foldedEntries, sizeEntries, toolTip, TOOL_BUTTONS } from './annotationToolDefs';
 
 describe('the annotation tools as data', () => {
   it('has the five tool buttons in the group order, each with its command and its key', () => {
@@ -37,5 +37,14 @@ describe('the annotation tools as data', () => {
     expect(color).toMatchObject({ submenu: true, label: '필기\u00a0색' });
     expect(size).toMatchObject({ submenu: true, label: '굵기' });
     expect(entries).toHaveLength(4);
+  });
+});
+
+describe('the folded button\'s tooltip line (spec 17, carry-over 12)', () => {
+  it('says the five tools with their keys, and can break only after a dot: a tool, its key and its dot are bound, so no line begins with a dot', () => {
+    const line = foldedHint('darwin');
+    expect(line.replace(/\u00a0/g, ' ')).toBe('— 하이라이트 H · 밑줄 U · 노트 N · 펜 P · 지우개 E');
+    // The only plain spaces are the one after the dash and the ones after each dot: the places a line may end.
+    expect(line.split(' ').slice(1).map((p) => p.endsWith('\u00a0·') || p === line.split(' ').at(-1))).toEqual([true, true, true, true, true]);
   });
 });

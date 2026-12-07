@@ -22,10 +22,17 @@
   }
   /* The name and shortcut never shrink or break mid-word; a long reason wraps inside its own column. */
   .tooltip-label,
-  .tooltip-shortcut,
-  .tooltip-hint {
+  .tooltip-shortcut {
     flex: none;
     white-space: nowrap;
+  }
+  /* Words after the shortcut may be a list (필기 ▾'s five tools at 14 and 15 pt are wider than the 280): they stay on one line while they fit and, when they do not,
+     wrap inside the box on two balanced lines. */
+  .tooltip-hint {
+    flex: 0 1 auto;
+    min-width: 0;
+    white-space: normal;
+    text-wrap: balance;
   }
   /* A label alone may be a sentence (a status chip's explanation, spec 13): it wraps inside the 280 instead of running past the box. */
   .tooltip-label:only-child {

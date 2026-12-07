@@ -253,4 +253,10 @@ describe('shortcut sheet content (design-spec 7.4 from the registry)', () => {
     expect(shortcutGroups('darwin', 'viewer').flatMap((g) => g.rows).find((r) => r.spoken === '⌘+ / ⌘− / ⌘0')).toEqual({ label: '확대 / 축소 / 실제 크기', keys: ['⌘', '+'], pairKeys: ['⌘', '−'], moreKeys: [['⌘', '0']], spoken: '⌘+ / ⌘− / ⌘0' });
     expect(shortcutGroups('linux', 'viewer').flatMap((g) => g.rows).find((r) => r.label === '확대 / 축소 / 실제 크기')).toMatchObject({ keys: ['Ctrl', '+'], moreKeys: [['Ctrl', '0']], spoken: 'Ctrl++ / Ctrl+− / Ctrl+0' });
   });
+  it('⌫ and Delete (필기 삭제) are no row of any sheet: no task owns the heights (R-X19)', () => {
+    for (const view of [undefined, 'library', 'viewer', 'video', 'audio'] as const) {
+      const rows = shortcutGroups('darwin', view).flatMap((g) => g.rows);
+      expect(rows.filter((r) => r.label === '필기 삭제' || r.keys.length === 1 && /^(⌫|Delete|Backspace)$/.test(r.keys[0]!)), `${view}`).toEqual([]);
+    }
+  });
 });

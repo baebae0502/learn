@@ -3,7 +3,7 @@
 // a press with the select tool picks one; an undo rings it. The shots for the design critique are written only when LEARN_T10_SHOTS names a folder.
 import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import { FIXTURES, expectTooltipText, hoverLikeUser, importPaths, launch, mainWindow, openItem, paragraphs, readerTab, recordedPopups, runMenuAccelerator, runMenuCommand, setPdfZoom, stubContextMenu, textExtraction, textIdle, trashItems } from './helpers';
+import { FIXTURES, expectTooltipText, hoverLikeUser, importPaths, launch, mainWindow, openItem, paragraphs, readerTab, recordedPopups, runMenuAccelerator, runMenuCommand, runPalette, setPdfZoom, stubContextMenu, textExtraction, textIdle, trashItems } from './helpers';
 import { consentAndChoose, shaOf } from './tutor-helpers';
 
 const PARAGRAPHS = path.join(FIXTURES, 'paragraphs.pdf');
@@ -1008,7 +1008,7 @@ test('a narrow reader folds the group into 필기 ▾: an icon button of 44 with
     // The tooltip names the five tools with their keys.
     await page.mouse.move(700, 700);
     await hoverLikeUser(page, 'annot-folded');
-    await expectTooltipText(page, /^필기— 하이라이트 H · 밑줄 U · 노트 N · 펜 P · 지우개 E$/, 'annot-folded');
+    await expectTooltipText(page, /^필기— 하이라이트\sH\s· 밑줄\sU\s· 노트\sN\s· 펜\sP\s· 지우개\sE$/, 'annot-folded');
     // 960 folds the tutor: the reader is 720, under the bar's need with the chip's slot, so it stays folded; the menu opens there too.
     await setWidth(app, 960);
     await expect(folded(page)).toBeVisible();
@@ -1120,6 +1120,23 @@ async function centreOf(page: Page, id: string): Promise<{ x: number; y: number 
   const b = (await pageBox(page))!;
   // An underline's own box is its line, 0.7 pt under the text: a press on the text above it is what picks it.
   return { x: b.x + (d.box.left + d.box.right) / 2, y: b.y + (d.type === 'underline' ? d.box.top - 5 : (d.box.top + d.box.bottom) / 2) };
+}
+/** Screens for the design critique at 1440 × 900, light and dark; written only when LEARN_T12_SHOTS names a folder, never a check. */
+async function t12shot(page: Page, name: string, before?: () => Promise<void>): Promise<void> {
+  if (T12_SHOTS === undefined) return;
+  for (const theme of ['light', 'dark'] as const) {
+    await page.evaluate((t) => window.learn.prefs.set({ theme: t }), theme);
+    await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(theme === 'dark');
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+    });
+    await before?.();
+    await expect.poll(() => page.evaluate(() => document.querySelectorAll('[data-entering], [data-exiting]').length)).toBe(0);
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: path.join(T12_SHOTS, `${name}-${theme}.png`) });
+  }
+  await page.evaluate(() => window.learn.prefs.set({ theme: 'light' }));
 }
 const labelsOf = (items: Array<{ label: string; type: string }>) => items.map((i) => (i.type === 'separator' ? '-' : i.label));
 
@@ -1447,6 +1464,165 @@ test('a keyboard pick goes to the tutor\'s basket after 300 ms like a pointer\'s
     await page.waitForTimeout(500);
     await expect(chipsOf(page)).toHaveCount(1);
     expect(await selectedString(page)).toBe('');
+  } finally {
+    await app.close();
+  }
+});
+
+test('the 필기 ▾ tooltip stays inside its 280 px box at 14 and 15 pt, its words wrapped on two lines when they do not fit on one (carry-over 12)', async ({}, testInfo) => {
+  const { app, page } = await open(testInfo);
+  try {
+    await setWidth(app, 1024);
+    await expect(folded(page)).toBeVisible();
+    const sizes: Record<string, { width: number; scroll: number; client: number; lines: number }> = {};
+    for (const size of [14, 15] as const) {
+      await page.evaluate((fontSize) => window.learn.prefs.set({ fontSize }), size);
+      await expect.poll(() => page.evaluate(() => document.documentElement.dataset['fontSize'])).toBe(String(size));
+      await page.mouse.move(700, 700);
+      await hoverLikeUser(page, 'annot-folded');
+      await expectTooltipText(page, /^필기— 하이라이트\sH\s· 밑줄\sU\s· 노트\sN\s· 펜\sP\s· 지우개\sE$/, 'annot-folded');
+      sizes[size] = await page.locator('.tooltip').last().evaluate((el) => {
+        const lineHeight = parseFloat(getComputedStyle(el).lineHeight) || 1;
+        const r = el.getBoundingClientRect();
+        // A tooltip is as wide as its words (flex, no wrap) or as the box allows: compare the content, not the box.
+        return { width: r.width, scroll: el.scrollWidth, client: el.clientWidth, lines: Math.round((r.height - 2 * parseFloat(getComputedStyle(el).paddingTop)) / lineHeight) };
+      });
+      expect(sizes[size]!.width, `${size} pt: the box`).toBeLessThanOrEqual(280.5);
+      expect(sizes[size]!.scroll, `${size} pt: nothing runs past the box`).toBeLessThanOrEqual(sizes[size]!.client + 1);
+      expect(sizes[size]!.lines, `${size} pt: one line or two balanced ones`).toBeLessThanOrEqual(2);
+      if (T12_SHOTS !== undefined && size === 15) await t12shot(page, 'tooltip-folded-15pt');
+    }
+    await page.evaluate(() => window.learn.prefs.set({ fontSize: 14 }));
+  } finally {
+    await app.close();
+  }
+});
+
+test('the palette offers 필기 삭제 only while a mark is selected, and it deletes that mark in one undo step', async ({}, testInfo) => {
+  const { app, page, itemId, revisionId } = await open(testInfo);
+  try {
+    const [hl] = await plant(page, itemId, revisionId, [{ type: 'highlight', color: 1, words: [0, 3] }]);
+    await expect.poll(async () => (await drawn(page)).length).toBe(1);
+    await runMenuCommand(app, 'app.palette');
+    await page.getByTestId('palette-input').fill('필기 삭제');
+    await expect(page.getByTestId('palette-input')).toHaveValue('필기 삭제');
+    await page.waitForTimeout(300); // the list is filtered by now
+    await expect(page.locator('[data-testid="palette-item"][data-command-id="annotation.delete"]'), 'nothing selected: not listed').toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await page.getByTestId('pdf-stage').focus();
+    const at = await centreOf(page, hl!);
+    await page.mouse.click(at.x, at.y);
+    await expect.poll(async () => (await stateOf(page, itemId)).selected).toBe(hl);
+    await runPalette(page, app, '필기 삭제', 'annotation.delete');
+    await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(0);
+    await runMenuCommand(app, 'edit.undo');
+    await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(1);
+  } finally {
+    await app.close();
+  }
+});
+
+/**
+ * A native menu is drawn by the system and a screenshot of the page does not hold it: the shot lays the rows the stubbed popup recorded (the menu main built) over the
+ * page in the system menu's shape, a colour list opened beside it. A stand-in for the critique only; the rows are the real ones.
+ */
+async function standIn(page: Page, at: { x: number; y: number }, rows: Array<{ label: string; type: string; checked: boolean; enabled: boolean; submenu?: Array<{ label: string; checked: boolean }> }>, open?: string): Promise<void> {
+  await page.evaluate(([at, rows, open]) => {
+    document.getElementById('menu-stand-in')?.remove();
+    const colours = ['#fcd34d', '#f87171', '#4ade80', '#38bdf8', '#a78bfa', '#e879f9', '#fb923c', '#9ca3af'];
+    const box = (x: number, y: number) => {
+      const el = document.createElement('div');
+      el.style.cssText = `position:fixed;left:${x}px;top:${y}px;z-index:99999;min-width:190px;padding:5px;border-radius:8px;background:var(--bg-raised);box-shadow:var(--shadow-e2);border:1px solid var(--border-subtle);font:13px/1.4 var(--font-ui, sans-serif);color:var(--text-primary)`;
+      return el;
+    };
+    const root = box(at.x + 2, at.y + 2);
+    root.id = 'menu-stand-in';
+    let subAt = 0;
+    for (const r of rows) {
+      const row = document.createElement('div');
+      if (r.type === 'separator') {
+        row.style.cssText = 'height:1px;margin:5px 6px;background:var(--border-subtle)';
+        root.append(row);
+        continue;
+      }
+      row.style.cssText = `display:flex;justify-content:space-between;gap:24px;padding:5px 10px;border-radius:5px;${r.label === open ? 'background:var(--accent);color:var(--on-accent, #fff)' : ''}`;
+      row.textContent = r.label;
+      if (r.submenu) row.append(Object.assign(document.createElement('span'), { textContent: '›' }));
+      if (r.label === '필기 삭제') row.append(Object.assign(document.createElement('span'), { textContent: '⌫', style: 'opacity:.6' }));
+      root.append(row);
+      if (r.label === open) subAt = root.children.length - 1;
+    }
+    document.body.append(root);
+    const sub = rows.find((r) => r.label === open)?.submenu;
+    if (sub) {
+      const rb = root.getBoundingClientRect();
+      const list = box(rb.right + 2, rb.top);
+      list.id = 'menu-stand-in-sub';
+      sub.forEach((c, i) => {
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:5px 10px;border-radius:5px';
+        row.innerHTML = `<span style="width:12px;text-align:center">${c.checked ? '✓' : ''}</span><i style="width:12px;height:12px;border-radius:50%;background:${colours[i]}"></i><span>${c.label}</span>`;
+        list.append(row);
+      });
+      document.body.append(list);
+      void subAt;
+    }
+  }, [at, rows, open ?? ''] as const);
+}
+const dropStandIn = (page: Page) => page.evaluate(() => document.querySelectorAll('#menu-stand-in, #menu-stand-in-sub').forEach((e) => e.remove()));
+
+test('screens for the design critique (T12): the selection menu with the tutor\'s attach, the annotation menu, a recolour, ⌫ and its undo, a highlight beside an attached span', async ({}, testInfo) => {
+  test.skip(T12_SHOTS === undefined, 'written only for the critique (LEARN_T12_SHOTS)');
+  const { app, page, itemId, revisionId } = await open(testInfo, true);
+  try {
+    await expect(page.getByTestId('tutor-empty')).toBeVisible();
+    // 1. Text is selected: the tutor holds it as a passage (T1b's attach) and the selection menu is over it.
+    const w = await spanOf(page, 0, [3, 9]);
+    await pick(page, 0, w.from, w.to);
+    await expect(chipsOf(page)).toHaveCount(1);
+    await stubContextMenu(app, null);
+    const r = await page.evaluate(() => { const b = window.getSelection()!.getRangeAt(0).getClientRects()[0]!; return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; });
+    await page.mouse.click(r.x, r.y, { button: 'right' });
+    await expect.poll(async () => (await recordedPopups(app)).length).toBe(1);
+    const [menu] = await recordedPopups(app);
+    await page.waitForTimeout(400);
+    await t12shot(page, 'selection-menu', () => standIn(page, { x: r.x, y: r.y }, menu!, '하이라이트'));
+    await dropStandIn(page);
+    await t12shot(page, 'selection-attached');
+    // 2. A highlight made of it by the menu; beside it, the attached passage stays.
+    await page.evaluate(() => window.getSelection()?.removeAllRanges());
+    const words = await spanOf(page, 0, [12, 15]);
+    await pick(page, 0, words.from, words.to);
+    await expect(chipsOf(page)).toHaveCount(2);
+    await page.keyboard.press('h');
+    await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(1);
+    await page.mouse.move(1439, 899);
+    await t12shot(page, 'highlight-beside-attached');
+    // 3. The annotation menu on the highlight, then a recolour, then ⌫ and the undo.
+    const [mark] = await madeOf(page, itemId);
+    await stubContextMenu(app, null);
+    const at = await centreOf(page, mark!.id);
+    await page.mouse.click(at.x, at.y, { button: 'right' });
+    await expect.poll(async () => (await recordedPopups(app)).length).toBe(1);
+    const [amenu] = await recordedPopups(app);
+    await page.waitForTimeout(400);
+    await t12shot(page, 'annotation-menu', () => standIn(page, at, amenu!, '색'));
+    await dropStandIn(page);
+    await stubContextMenu(app, ['색', '보라']);
+    await page.mouse.click(at.x, at.y, { button: 'right' });
+    await expect.poll(async () => (await madeOf(page, itemId))[0]!.color).toBe(5);
+    await page.mouse.move(1439, 899);
+    await t12shot(page, 'recoloured');
+    await page.getByTestId('pdf-stage').focus();
+    await page.keyboard.press('Backspace');
+    await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(0);
+    await page.mouse.move(1439, 899);
+    await t12shot(page, 'deleted');
+    await runMenuCommand(app, 'edit.undo');
+    await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(1);
+    await page.mouse.move(1439, 899);
+    await t12shot(page, 'delete-undone');
+    void revisionId;
   } finally {
     await app.close();
   }

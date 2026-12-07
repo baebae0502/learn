@@ -132,6 +132,13 @@ export const CHANNEL_KINDS: Readonly<Record<Channel, readonly WindowKind[]>> = {
   'ui:showColumnMenu': MAIN,
   'ui:reportIdle': MAIN,
   'ui:stage': MAIN,
+  // The page's own undo and redo: main only (P-7 has main undo a focused settings window or sheet itself, so neither calls this).
+  'ui:nativeEdit': MAIN,
+
+  'annotations:list': MAIN,
+  'annotations:apply': MAIN,
+  'annotations:image': MAIN,
+  'annotations:exportUnsaved': MAIN,
 
   'sheet:payload': SHEET,
   'sheet:resolve': SHEET,

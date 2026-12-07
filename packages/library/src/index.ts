@@ -1,5 +1,6 @@
 export * from './availability';
 export * from './backup';
+export * from './atomic-write';
 export * from './fsync';
 export * from './hash';
 export * from './importer';

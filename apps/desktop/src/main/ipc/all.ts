@@ -1,3 +1,4 @@
+import { registerAnnotationsIpc } from './annotations';
 import { registerAppIpc } from './app';
 import { registerBackupIpc } from './backup';
 import { registerCheckIpc } from './check';
@@ -17,7 +18,7 @@ import { registerTutorIpc } from './tutor';
 import { registerUiIpc } from './ui';
 
 /** Every IPC module. all.test.ts checks that together they register exactly the channels in `Channels`. */
-const MODULES = [registerAppIpc, registerLibraryIpc, registerOrganizeIpc, registerSettingsIpc, registerReaderIpc, registerSearchIpc, registerUiIpc, registerSheetIpc, registerTrashIpc, registerEditedCopiesIpc, registerCheckIpc, registerBackupIpc, registerTranslationIpc, registerTutorIpc, registerSessionsIpc, registerSubtitlesIpc] as const;
+const MODULES = [registerAppIpc, registerLibraryIpc, registerOrganizeIpc, registerSettingsIpc, registerReaderIpc, registerSearchIpc, registerUiIpc, registerSheetIpc, registerTrashIpc, registerEditedCopiesIpc, registerCheckIpc, registerBackupIpc, registerTranslationIpc, registerTutorIpc, registerSessionsIpc, registerSubtitlesIpc, registerAnnotationsIpc] as const;
 
 export function registerAllIpc(handle: Handle, deps: IpcDeps): void {
   for (const register of MODULES) register(handle, deps);

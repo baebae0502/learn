@@ -2,7 +2,7 @@ import { BrowserWindow, dialog, type MessageBoxOptions, type WebContents } from 
 import { readOrganizeSnapshot } from '@learn/db';
 import {
   COMMANDS, Channels, LearnError, SESSION_TARGET, SUBMENUS, TRASH_TARGET, commandContextInput, confirmInput, confirmPurgeInput, emptyInput, itemTarget, showColumnMenuInput, showContextMenuInput, stageInput,
-  themeShownInput, toLearnError,
+  themeShownInput, toLearnError, uiNativeEditInput,
   type CommandTargetInfo,
 } from '@learn/domain';
 import { refreshItemAvailability } from '../item-availability';
@@ -123,6 +123,13 @@ export function registerUiIpc(handle: Handle, deps: IpcDeps): void {
     const stage = window && !window.isDestroyed() ? stageControllerOf(window) : undefined;
     if (!stage) throw new LearnError('NOT_FOUND', mainStrings.windowGone);
     stage.request(action);
+  });
+
+  // ⌘Z and ⇧⌘Z while a text field has the focus (spec 7.6): the field's own undo, not the note's. Main window only (D5): main undoes a
+  // focused settings window or sheet itself, so neither calls this.
+  handle(Channels.ui.nativeEdit, uiNativeEditInput, ({ action }, event) => {
+    if (action === 'undo') event.sender.undo();
+    else event.sender.redo();
   });
 
   // Sheets hang over the main window only: a sheet (or the settings window) cannot open one over itself.

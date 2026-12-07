@@ -1,5 +1,6 @@
 import type { JobProgress } from './backup';
 import type { CommandArgs, CommandId } from './commands';
+import type { AnnotationsChanged } from './annotations';
 import type { ImportQueueState, ImportReport } from './library';
 import type { Prefs } from './settings';
 import type { SessionsChanged, TutorTurnEvent } from './tutor';
@@ -78,4 +79,6 @@ export interface LearnEventMap {
   'sessions:changed': SessionsChanged;
   /** A video's subtitles changed (attached, removed, brought back): the open reader and the item panel read them again. */
   'subtitles:changed': { itemId: string };
+  /** Annotations were saved in one window: every other window of the app reads that item's again (P-5). */
+  'annotations:changed': AnnotationsChanged;
 }

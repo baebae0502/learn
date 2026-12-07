@@ -1,0 +1,103 @@
+import path from 'node:path';
+import { performance } from 'node:perf_hooks';
+import { app, BrowserWindow, dialog, type SaveDialogOptions } from 'electron';
+import type { AnnotationsRepository, CheckedFrameImage } from '@learn/db';
+import { Channels, LearnError, annotationsApplyInput, annotationsExportUnsavedInput, annotationsImageInput, annotationsListInput, nowIso, toLearnError, type AnnotationsApplied } from '@learn/domain';
+import { safeBaseName, writeFileAtomic } from '@learn/library';
+import { sendEvent } from '../events';
+import { mainStrings } from '../strings';
+import { checkImage } from '../tutor/image';
+import { exportError } from './library';
+import type { Handle, IpcDeps } from './register';
+
+/** The unsaved export is refused above this many characters of JSON (spec 16: 16 MiB). */
+const EXPORT_MAX_CHARS = 16 * 1024 * 1024;
+
+/** E2E only (test-hooks.ts failAnnotationSaves): the next `n` applies fail as SQLite fails, with this code of the three the user can meet. */
+interface AnnotationFailures { n: number; code: 'DISK_FULL' | 'PERMISSION_DENIED' | 'INTERNAL' }
+const SQLITE_CODE = { DISK_FULL: 'SQLITE_FULL', PERMISSION_DENIED: 'SQLITE_READONLY', INTERNAL: 'SQLITE_IOERR' } as const;
+function injectedFailure(): void {
+  const fails = (globalThis as { __learnAnnotationFails?: AnnotationFailures }).__learnAnnotationFails;
+  if (!fails || fails.n <= 0) return;
+  fails.n -= 1;
+  // What better-sqlite3 throws: toLearnError reads `.code` (SQLITE_FULL → DISK_FULL, SQLITE_READONLY → PERMISSION_DENIED, the rest INTERNAL).
+  throw Object.assign(new Error('injected annotation save failure'), { code: SQLITE_CODE[fails.code] });
+}
+
+/** `2026-12-02 0912`: the local time in the default name of an export. */
+function stamp(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}${p(d.getMinutes())}`;
+}
+
+/**
+ * The reader's notes (spec 16): the main window only. The log line holds counts, a code and a time — never a note's text or a picture.
+ */
+export function registerAnnotationsIpc(handle: Handle, deps: IpcDeps): void {
+  const repo = (): AnnotationsRepository => deps.getContext().annotations;
+
+  handle(Channels.annotations.list, annotationsListInput, ({ itemId }) => repo().list(itemId));
+
+  handle(Channels.annotations.apply, annotationsApplyInput, (input, event) => {
+    const started = performance.now();
+    const count = input.ops.length;
+    let applied: AnnotationsApplied;
+    try {
+      injectedFailure();
+      // The renderer sends a picture's size and bytes only: main reads the header, and the digest is of the bytes main holds.
+      const images = new Map<string, CheckedFrameImage>();
+      for (const op of input.ops) {
+        if (op.op !== 'create') continue;
+        const { id, type, image } = op.annotation;
+        if (image === undefined) continue;
+        const checked = type === 'frame' ? checkImage(image) : null;
+        if (!checked) throw new LearnError('VALIDATION_FAILED', mainStrings.badRequest);
+        images.set(id, { bytes: checked.bytes, sha256: checked.sha256, width: image.width, height: image.height });
+      }
+      applied = repo().apply(input.itemId, input.operationId, input.ops, nowIso(), images);
+    } catch (e) {
+      console.log(`[annotations] apply failed code=${toLearnError(e).code} ops=${count}`);
+      throw e;
+    }
+    console.log(`[annotations] apply ok ops=${count} bytes=${JSON.stringify(input.ops).length} ms=${Math.round(performance.now() - started)}`);
+    // After the commit: every other window reads again; the one that wrote knows (its own answer carries the versions).
+    const changed = { itemId: input.itemId, reason: 'saved', ids: applied.versions.map((v) => v.id), origin: event.sender.id } as const;
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed() && win.webContents.id !== event.sender.id) sendEvent(win.webContents, 'annotations:changed', changed);
+    }
+    return applied;
+  });
+
+  handle(Channels.annotations.image, annotationsImageInput, ({ annotationId }) => {
+    const image = repo().image(annotationId);
+    if (!image) throw new LearnError('NOT_FOUND', mainStrings.imageMissing);
+    return { mime: 'image/jpeg' as const, data: Buffer.from(image.bytes).toString('base64'), width: image.width, height: image.height };
+  });
+
+  // 임시 내보내기 (spec 7.4): the notes the page could not save, as a file for a person to read. The title is the stored one; the
+  // library is read again after the panel (the item may have been purged while it was up).
+  handle(Channels.annotations.exportUnsaved, annotationsExportUnsavedInput, async ({ itemId, payload }, event) => {
+    if (payload.item.id !== itemId || JSON.stringify(payload).length > EXPORT_MAX_CHARS) throw new LearnError('VALIDATION_FAILED', mainStrings.badRequest);
+    const title = deps.getContext().repo.getItem(itemId)?.title;
+    if (title === undefined) throw new LearnError('NOT_FOUND', mainStrings.itemFile.noItem);
+    const words = mainStrings.unsavedExport;
+    const options: SaveDialogOptions = {
+      title: words.title,
+      defaultPath: path.join(app.getPath('downloads'), `${safeBaseName(title)} ${words.nameTail} ${stamp(new Date())}.json`),
+      properties: ['createDirectory', 'showOverwriteConfirmation'],
+      filters: [{ name: words.filterName, extensions: ['json'] }],
+    };
+    const win = BrowserWindow.fromWebContents(event.sender);
+    const res = win ? await deps.windows.asSheet(win, () => dialog.showSaveDialog(win, options)) : await dialog.showSaveDialog(options);
+    if (res.canceled || !res.filePath) return null;
+    // The panel may have been up a long time: the item must still be there to be written about.
+    if (!deps.getContext().repo.getItem(itemId)) throw new LearnError('NOT_FOUND', mainStrings.itemFile.noItem);
+    try {
+      await writeFileAtomic(res.filePath, JSON.stringify(payload, null, 2));
+    } catch (e) {
+      throw exportError(e);
+    }
+    return { path: res.filePath };
+  });
+}
+

@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import type {
+  AnnotationImage, AnnotationsApplied, AnnotationsList, annotationsApplyInput, annotationsExportUnsavedInput, annotationsImageInput, annotationsListInput,
+} from './annotations';
 import { COMMAND_IDS, type CommandContextState, type PickedCommand } from './commands';
 import type { BackupInfo } from './backup';
 import type { BodyMatches } from './body-search';
@@ -306,6 +309,9 @@ export type SettingGetInput = z.input<typeof settingGetInput>;
 export type SettingSetInput = z.input<typeof settingSetInput>;
 export type PrefsSetInput = z.input<typeof prefsSetInput>;
 export type ThemeShownInput = z.input<typeof themeShownInput>;
+/** ui.nativeEdit: the focused text field's own undo or redo (the menu's ⌘Z and ⇧⌘Z while a field has the focus). */
+export const uiNativeEditInput = z.object({ action: z.enum(['undo', 'redo']) }).strict();
+export type UiNativeEditInput = z.input<typeof uiNativeEditInput>;
 export type StageInput = z.input<typeof stageInput>;
 export type SubtitlesItemInput = z.input<typeof subtitlesItemInput>;
 export type SubtitlesTrackInput = z.input<typeof subtitlesTrackInput>;
@@ -495,6 +501,8 @@ export interface LearnApi {
      * last request winning, and reports the stage in windowState.stage — the page follows that, never this answer.
      */
     stage(input: StageInput): Promise<Result<void>>;
+    /** The undo or redo of the text field the focus is in, done by the page's own webContents (the main window only). */
+    nativeEdit(input: UiNativeEditInput): Promise<Result<void>>;
   };
   /** A video's subtitle tracks (spec 11): the main window only; a change is announced as subtitles:changed. */
   subtitles: {
@@ -546,6 +554,16 @@ export interface LearnApi {
     removeMaterial(input: SessionsRemoveMaterialInput): Promise<Result<void>>;
     /** Sessions whose name or first question holds the words, newest first (spec 12). */
     search(input: SessionsSearchInput): Promise<Result<SessionHit[]>>;
+  };
+  /** A reader's notes (spec 3, 7): the main window only; a save is announced to the other windows as annotations:changed. */
+  annotations: {
+    list(input: z.input<typeof annotationsListInput>): Promise<Result<AnnotationsList>>;
+    /** One batch in one transaction; the same operationId twice writes once; VERSION_CONFLICT rolls it all back. */
+    apply(input: z.input<typeof annotationsApplyInput>): Promise<Result<AnnotationsApplied>>;
+    /** A card's still frame as base64; NOT_FOUND when the annotation has none. */
+    image(input: z.input<typeof annotationsImageInput>): Promise<Result<AnnotationImage>>;
+    /** The save panel, then the unsaved notes written atomically; null when the panel was cancelled. */
+    exportUnsaved(input: z.input<typeof annotationsExportUnsavedInput>): Promise<Result<{ path: string } | null>>;
   };
   /** Only callable from an open sheet window. */
   sheet: {

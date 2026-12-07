@@ -363,7 +363,7 @@ describe('a purge takes the item\'s annotations, cards, texts, pictures and thei
     });
   }
 
-  it('a purged item\'s card and anchor go, and so do the last asset\'s (an asset no item uses any more)', () => {
+  it('a purged item\'s card and anchor go, and a twin item\'s stay until the twin is purged too', () => {
     const a = seedItem(db);
     const b = seedItem(db, { reuseAsset: a.asset });
     const mine = card(a.itemId, a.revisionId);
@@ -379,8 +379,10 @@ describe('a purge takes the item\'s annotations, cards, texts, pictures and thei
 
   it('an anchor another session cites or a proposal points at stays; the proposal\'s link to the purged annotation clears', () => {
     const a = seedItem(db);
-    const b = seedItem(db, { reuseAsset: a.asset });
+    // The twin keeps the asset, so only a proposal can keep the anchor: the control annotation, with none, loses its anchor.
+    seedItem(db, { reuseAsset: a.asset });
     const note = put(a.itemId, a.revisionId, 'memo');
+    const control = put(a.itemId, a.revisionId, 'memo');
     const conv = new ConversationsRepository(db);
     const home = seedItem(db);
     const t = conv.beginTurn({ conversationId: null, itemId: home.itemId, revisionId: home.revisionId, agent: 'fake', openedAt: { kind: 'page', pageIndex: 0 }, materials: [], user: { kind: 'question', text: 'q', sent: { selection: 0, replayedTurns: 0, preamble: true }, passages: [] }, now: '2026-10-31T01:00:00.000Z' });
@@ -389,7 +391,7 @@ describe('a purge takes the item\'s annotations, cards, texts, pictures and thei
     purgeTrash(db, { itemIds: [a.itemId], collectionIds: [] });
     expect(exists('annotations', note.id)).toBe(false);
     expect(exists('anchors', note.anchorId)).toBe(true); // the proposal still points at it
+    expect(exists('anchors', control.anchorId)).toBe(false);
     expect(db.prepare('SELECT annotation_id FROM message_proposals').pluck().get()).toBeNull();
-    expect(b.itemId).toBeTruthy();
   });
 });

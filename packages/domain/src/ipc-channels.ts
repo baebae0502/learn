@@ -31,7 +31,7 @@ export const Channels = {
   ui: {
     showContextMenu: 'ui:showContextMenu', windowState: 'ui:windowState', reportContext: 'ui:reportContext', confirm: 'ui:confirm', confirmPurge: 'ui:confirmPurge',
     showShortcuts: 'ui:showShortcuts', openSettings: 'ui:openSettings', themeShown: 'ui:themeShown', reportIdle: 'ui:reportIdle', showColumnMenu: 'ui:showColumnMenu',
-    stage: 'ui:stage',
+    stage: 'ui:stage', nativeEdit: 'ui:nativeEdit',
   },
   subtitles: { list: 'subtitles:list', cues: 'subtitles:cues', pick: 'subtitles:pick', attach: 'subtitles:attach', remove: 'subtitles:remove', restore: 'subtitles:restore' },
   translation: { translate: 'translation:translate', cancel: 'translation:cancel' },
@@ -40,5 +40,6 @@ export const Channels = {
     stop: 'tutor:stop', resend: 'tutor:resend', reground: 'tutor:reground',
   },
   sessions: { list: 'sessions:list', recent: 'sessions:recent', get: 'sessions:get', rename: 'sessions:rename', delete: 'sessions:delete', restore: 'sessions:restore', image: 'sessions:image', addMaterial: 'sessions:addMaterial', removeMaterial: 'sessions:removeMaterial', search: 'sessions:search' },
+  annotations: { list: 'annotations:list', apply: 'annotations:apply', image: 'annotations:image', exportUnsaved: 'annotations:exportUnsaved' },
   sheet: { payload: 'sheet:payload', resolve: 'sheet:resolve', act: 'sheet:act' },
 } as const;

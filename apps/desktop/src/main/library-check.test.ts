@@ -7,7 +7,7 @@ import type { CheckAction, ImportReport, LibraryCheck, LibraryCheckPayload, Shee
 import type { PurgedAsset } from '@learn/db';
 import { attachSubtitleFiles, managedRelativePath, removePurgedFiles, resolveAssetPath } from '@learn/library';
 import type { ImportBatch } from './jobs/import-queue';
-import { AUTO_POLL_MS, LAST_SHOWN, autoShowDue, checkPayload, clearToShow, createCheckSheets, importAndWait, runCheck, startLibraryCheck, type AutoGate, type CheckSheetsDeps } from './library-check';
+import { AUTO_POLL_MS, LAST_SHOWN, SWEEP_ROUNDS_PER_LAUNCH, autoShowDue, checkPayload, clearToShow, createCheckSheets, importAndWait, runCheck, startLibraryCheck, type AutoGate, type CheckSheetsDeps } from './library-check';
 import { openLibraryContext, type LibraryContext } from './library-context';
 
 const dirs: string[] = [];
@@ -330,6 +330,25 @@ describe('the deleted annotations at startup (M9a Task 5)', () => {
     await runCheck(fake, () => {}, { startup: true });
     expect(sweepDeleted).not.toHaveBeenCalled();
     linked.mockRestore();
+  });
+
+  it('stops after SWEEP_ROUNDS_PER_LAUNCH rounds when the backlog is bigger, says so in the log, and leaves the rest for the next launch', async () => {
+    const ctx = await library();
+    const sweepDeleted = vi.fn(() => 10_000);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const fake = { ...ctx, annotations: { sweepDeleted } as never } as typeof ctx;
+    await runCheck(fake, () => {}, { startup: true, annotationsBefore: BEFORE });
+    expect(SWEEP_ROUNDS_PER_LAUNCH).toBe(50);
+    expect(sweepDeleted).toHaveBeenCalledTimes(SWEEP_ROUNDS_PER_LAUNCH);
+    expect(warn).toHaveBeenCalledWith('[check] the deleted annotations are swept in part: 50 rounds, the rest at the next start');
+    // A backlog that ends exactly on the last round is not "in part".
+    warn.mockClear();
+    sweepDeleted.mockClear();
+    let left = SWEEP_ROUNDS_PER_LAUNCH - 1;
+    sweepDeleted.mockImplementation(() => (left-- > 0 ? 10_000 : 0));
+    await runCheck(fake, () => {}, { startup: true, annotationsBefore: BEFORE });
+    expect(sweepDeleted).toHaveBeenCalledTimes(SWEEP_ROUNDS_PER_LAUNCH);
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it('removes the deleted rows of the open library for real, twice over without harm, and records only the code when the sweep throws', async () => {

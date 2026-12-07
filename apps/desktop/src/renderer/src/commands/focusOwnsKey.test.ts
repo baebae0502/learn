@@ -73,9 +73,18 @@ describe('focusOwnsKey: a tree row keeps its letters for typeahead (the P of "Pa
       expect(owns(el('div', { role }), 'KeyP'), role).toBe(true);
       expect(owns(el('div', { role }), 'KeyH'), role).toBe(true);
     }
+    expect(owns(el('div', { role: 'option' }), 'KeyP'), 'a listbox option').toBe(true);
     expect(owns(el('div', { role: 'row' }), 'Digit3')).toBe(false);
     expect(owns(el('div', { tabindex: '0' }), 'KeyP')).toBe(false);
     expect(owns(el('button'), 'KeyP')).toBe(false);
+  });
+  it('anything inside a listbox or a tree keeps its letters too (a row\'s own child, the list itself)', () => {
+    const list = el('div', { role: 'listbox' });
+    expect(owns(el('div', { tabindex: '0' }, list), 'KeyN')).toBe(true);
+    expect(owns(list, 'KeyN')).toBe(true);
+    const tree = el('div', { role: 'treegrid' });
+    expect(owns(el('span', {}, el('div', { role: 'row' }, tree)), 'KeyE')).toBe(true);
+    expect(owns(el('div', { tabindex: '0' }, el('div', { role: 'region' })), 'KeyN')).toBe(false);
   });
 });
 

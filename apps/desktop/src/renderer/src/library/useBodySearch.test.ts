@@ -120,8 +120,17 @@ describe('splitMatches: what search:matches answers, as page rows and time rows'
         { kind: 'time', startMs: 19_000, snippet: 'b', track: 'asset-en' },
       ],
       total: 34,
+      noteTotal: 0,
     });
     expect(answer).toEqual({ pages: [], times: [{ startMs: 19_000, snippet: 'a', track: null }, { startMs: 19_000, snippet: 'b', track: 'asset-en' }], total: 34 });
-    expect(splitMatches({ matches: [{ kind: 'page', pageIndex: 2, snippet: 's' }], total: 1 })).toEqual({ pages: [{ pageIndex: 2, snippet: 's' }], times: [], total: 1 });
+    expect(splitMatches({ matches: [{ kind: 'page', pageIndex: 2, snippet: 's' }], total: 1, noteTotal: 0 })).toEqual({ pages: [{ pageIndex: 2, snippet: 's' }], times: [], total: 1 });
+  });
+
+  it('leaves note rows out and counts without them, until the item panel draws notes', () => {
+    const note = { kind: 'note' as const, annotationId: 'n1', type: 'note' as const, pageIndex: 2, atMs: null, snippet: 'x' };
+    expect(splitMatches({ matches: [{ kind: 'page', pageIndex: 1, snippet: 'a' }, note, { kind: 'page', pageIndex: 5, snippet: 'b' }], total: 5, noteTotal: 3 })).toEqual({
+      pages: [{ pageIndex: 1, snippet: 'a' }, { pageIndex: 5, snippet: 'b' }], times: [], total: 2,
+    });
+    expect(splitMatches({ matches: [note], total: 1, noteTotal: 1 })).toEqual({ pages: [], times: [], total: 0 });
   });
 });

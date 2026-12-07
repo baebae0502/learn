@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { LearnError, MARK_START, newId, nowIso } from '@learn/domain';
-import { LibraryRepository, SubtitlesRepository, migrate, openDatabase, type AssetRow, type Db } from '@learn/db';
+import { LearnError, MARK_START, newId, nowIso, type AnnotationOp, type AnnotationType, type SourceAnchor } from '@learn/domain';
+import { AnnotationsRepository, LibraryRepository, SubtitlesRepository, migrate, openDatabase, type AssetRow, type Db } from '@learn/db';
 import { searchBody, searchMatches } from './search';
 
 let db: Db;
@@ -159,25 +159,130 @@ describe('searchMatches', () => {
     expect(r.matches.map((m) => (m.kind === 'page' ? m.pageIndex : -1))).toEqual([1, 4]);
     expect(r.matches[0]!.snippet).toContain(MARK_START);
     expect(searchMatches(db, a.itemId, 'earlier').matches).toHaveLength(1);
-    expect(searchMatches(db, a.itemId, '형')).toEqual({ matches: [], total: 0 });
+    expect(searchMatches(db, a.itemId, '형')).toEqual({ matches: [], total: 0, noteTotal: 0 });
     repo.trash([a.itemId]);
-    expect(searchMatches(db, a.itemId, '형광')).toEqual({ matches: [], total: 0 });
+    expect(searchMatches(db, a.itemId, '형광')).toEqual({ matches: [], total: 0, noteTotal: 0 });
   });
 
   it('gives a video its cues as time rows, with the track set only for two or more tracks', () => {
     const v = item('video');
     put(v.sha, 0, '형광'); // a page text of the video file itself is not a match
     const first = cuesOf(v.itemId, ['앞', '형광 현미경']);
-    expect(searchMatches(db, v.itemId, '현미경')).toEqual({ matches: [{ kind: 'time', startMs: 1000, snippet: expect.stringContaining(MARK_START) as string, track: null }], total: 1 });
+    expect(searchMatches(db, v.itemId, '현미경')).toEqual({ matches: [{ kind: 'time', startMs: 1000, snippet: expect.stringContaining(MARK_START) as string, track: null }], total: 1, noteTotal: 0 });
     cuesOf(v.itemId, ['형광 현미경'], 1);
     const r = searchMatches(db, v.itemId, '현미경');
     expect(r.total).toBe(2);
     expect(r.matches.map((m) => m.kind === 'time' && m.track)).toContain(first);
     repo.trash([v.itemId]);
-    expect(searchMatches(db, v.itemId, '현미경')).toEqual({ matches: [], total: 0 });
+    expect(searchMatches(db, v.itemId, '현미경')).toEqual({ matches: [], total: 0, noteTotal: 0 });
   });
 
   it('an item that does not exist is NOT_FOUND', () => {
     expect(() => searchMatches(db, newId(), '형광')).toThrow(expect.objectContaining({ code: 'NOT_FOUND' }));
+  });
+});
+
+// --- notes (Task 7) ---
+const revisionOf = (itemId: string): string =>
+  db.prepare("SELECT r.id FROM source_revisions r JOIN item_assets ia ON ia.asset_id = r.asset_id AND ia.role = 'original' WHERE ia.item_id = ?").pluck().get(itemId) as string;
+const region = (revisionId: string, pageIndex: number, y = 0): SourceAnchor => ({ kind: 'pdf', revisionId, precision: 'region', pageIndex, quads: [[0, y, 10, y, 0, y + 10, 10, y + 10]], coordinateSpace: 'pdf-user-space' });
+const note = (itemId: string, anchor: (rev: string) => SourceAnchor, text: string, type: AnnotationType = 'note'): string => {
+  const id = newId();
+  const op: AnnotationOp = { op: 'create', annotation: { id, type, color: 1, anchor: anchor(revisionOf(itemId)), body: { text } } };
+  new AnnotationsRepository(db).apply(itemId, newId(), [op], nowIso());
+  return id;
+};
+const kinds = (r: ReturnType<typeof searchMatches>): string[] => r.matches.map((m) => (m.kind === 'page' ? `p${m.pageIndex}` : m.kind === 'note' ? `n${m.pageIndex ?? m.atMs}` : `t${m.startMs}`));
+
+describe('searchBody: notes are the third source', () => {
+  it('finds an item by a note, by the index and by the scan, and wants every word in one note', async () => {
+    const a = item();
+    const b = item();
+    note(a.itemId, (r) => region(r, 0), '세포막 형광');
+    note(b.itemId, (r) => region(r, 0), '세포막');
+    note(b.itemId, (r) => region(r, 1), 'transduction');
+    expect((await searchBody(db, '세포막', live())).itemIds.sort()).toEqual([a.itemId, b.itemId].sort());
+    expect((await searchBody(db, '형광', live())).itemIds).toEqual([a.itemId]); // the scan
+    expect((await searchBody(db, '세포막 transduction', live())).itemIds).toEqual([]); // two notes of one item are not one note
+    expect(await searchBody(db, '형광', live(), 1)).toEqual({ itemIds: [a.itemId], searched: true }); // chunked scan
+  });
+
+  it('unions the sources: a page, a cue and a note of different items', async () => {
+    const p = item();
+    const n = item();
+    put(p.sha, 0, '현미경 관찰');
+    note(n.itemId, (r) => region(r, 0), '현미경 메모');
+    expect((await searchBody(db, '현미경', live())).itemIds.sort()).toEqual([p.itemId, n.itemId].sort());
+    expect((await searchBody(db, '관찰', live())).itemIds).toEqual([p.itemId]);
+  });
+
+  it('a deleted note and a trashed item are not found', async () => {
+    const a = item();
+    const id = note(a.itemId, (r) => region(r, 0), '현미경 형광');
+    expect((await searchBody(db, '현미경', live())).itemIds).toEqual([a.itemId]);
+    new AnnotationsRepository(db).apply(a.itemId, newId(), [{ op: 'delete', id, expectedVersion: 1 }], nowIso());
+    expect((await searchBody(db, '현미경', live())).itemIds).toEqual([]);
+    expect((await searchBody(db, '형광', live())).itemIds).toEqual([]);
+  });
+});
+
+describe('searchMatches: notes among the rows', () => {
+  it('mixes a PDF page rows and note rows by page, a page row first on the same page', () => {
+    const a = item();
+    put(a.sha, 1, '형광 둘째 쪽');
+    put(a.sha, 4, '형광 다섯째 쪽');
+    note(a.itemId, (r) => region(r, 1, 100), '형광 필기 하나');
+    note(a.itemId, (r) => region(r, 2, 0), '형광 필기 둘');
+    const r = searchMatches(db, a.itemId, '형광');
+    expect(kinds(r)).toEqual(['p1', 'n1', 'n2', 'p4']);
+    expect(r.total).toBe(4);
+    expect(r.noteTotal).toBe(2);
+  });
+
+  it('puts a note on page two between the page rows of pages one and five', () => {
+    const a = item();
+    put(a.sha, 1, '형광 쪽');
+    put(a.sha, 4, '형광 쪽');
+    note(a.itemId, (r) => region(r, 2), '형광 필기');
+    expect(kinds(searchMatches(db, a.itemId, '형광'))).toEqual(['p1', 'n2', 'p4']);
+  });
+
+  it('cuts 21 matches to 20 rows, with the total of all and the number of notes', () => {
+    const a = item();
+    for (let i = 0; i < 21; i += 1) note(a.itemId, (r) => region(r, i), `형광 ${i}`);
+    const r = searchMatches(db, a.itemId, '형광');
+    expect(r.matches).toHaveLength(20);
+    expect(r.total).toBe(21);
+    expect(r.noteTotal).toBe(21);
+    expect(r.matches.every((m) => m.kind === 'note')).toBe(true);
+    // a page row and 20 notes: the 20 rows are the first twenty by place
+    const b = item();
+    put(b.sha, 30, '형광 쪽');
+    for (let i = 0; i < 20; i += 1) note(b.itemId, (rv) => region(rv, i), `형광 ${i}`);
+    const rb = searchMatches(db, b.itemId, '형광');
+    expect(rb.matches).toHaveLength(20);
+    expect(rb.total).toBe(21);
+    expect(rb.noteTotal).toBe(20);
+    expect(rb.matches.some((m) => m.kind === 'page')).toBe(false);
+  });
+
+  it('gives a video its cues and notes by time, a cue first at the same time', () => {
+    const v = item('video');
+    cuesOf(v.itemId, ['앞', '형광 현미경']); // the cue at 1000
+    note(v.itemId, (r) => ({ kind: 'video', revisionId: r, startMs: 500, endMs: 500 }), '형광 메모', 'memo');
+    note(v.itemId, (r) => ({ kind: 'video', revisionId: r, startMs: 1000, endMs: 1000 }), '형광 메모 둘', 'memo');
+    note(v.itemId, (r) => ({ kind: 'video', revisionId: r, startMs: 7000, endMs: 7000 }), '형광 메모 셋', 'memo');
+    const r = searchMatches(db, v.itemId, '형광');
+    expect(kinds(r)).toEqual(['n500', 't1000', 'n1000', 'n7000']);
+    expect(r.noteTotal).toBe(3);
+    expect(r.total).toBe(4);
+  });
+
+  it('a trashed item has no matches, notes included', () => {
+    const a = item();
+    note(a.itemId, (r) => region(r, 0), '형광');
+    expect(searchMatches(db, a.itemId, '형광').noteTotal).toBe(1);
+    repo.trash([a.itemId]);
+    expect(searchMatches(db, a.itemId, '형광')).toEqual({ matches: [], total: 0, noteTotal: 0 });
   });
 });

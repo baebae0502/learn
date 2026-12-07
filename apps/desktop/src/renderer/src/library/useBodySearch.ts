@@ -146,15 +146,19 @@ export interface BodyPages {
   total: number;
 }
 
-/** The answer's rows by kind: an item has only one kind, so one of the two lists is empty. */
-export function splitMatches({ matches, total }: BodyMatches): BodyPages {
+/**
+ * The answer's rows by kind: an item has only one of the two, so one of the lists is empty. Note rows are not drawn yet (the notes list
+ * of the item panel comes with the notes pane): they are left out, and the total is without them, so the panel's count and its "more"
+ * line count only what it shows.
+ */
+export function splitMatches({ matches, total, noteTotal }: BodyMatches): BodyPages {
   const pages: BodyPages['pages'] = [];
   const times: BodyPages['times'] = [];
   for (const m of matches) {
     if (m.kind === 'page') pages.push({ pageIndex: m.pageIndex, snippet: m.snippet });
-    else times.push({ startMs: m.startMs, snippet: m.snippet, track: m.track });
+    else if (m.kind === 'time') times.push({ startMs: m.startMs, snippet: m.snippet, track: m.track });
   }
-  return { pages, times, total };
+  return { pages, times, total: total - noteTotal };
 }
 
 /** search:matches for one item and query: the app's IPC, or a stub in a test. */

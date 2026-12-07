@@ -888,6 +888,10 @@ if (!app.requestSingleInstanceLock()) {
           const c = getContext();
           return { db: c.db, subtitles: c.subtitles, layout: c.layout };
         },
+        annotations: () => {
+          const c = getContext();
+          return { db: c.db, repo: c.repo, annotations: c.annotations };
+        },
         stage: () => {
           const win = liveMainWindow();
           const stage = win ? stageControllerOf(win) : undefined;

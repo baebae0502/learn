@@ -446,3 +446,20 @@ describe('AnnotationsRepository.sweepDeleted (M9a Task 5)', () => {
     expect(count(r.db, 'SELECT COUNT(*) FROM annotations') + count(r.db, 'SELECT COUNT(*) FROM cards') + count(r.db, 'SELECT COUNT(*) FROM anchors WHERE id = ?', cardAnchor)).toBe(0);
   });
 });
+
+describe('AnnotationsRepository.withDeleted (the E2E hooks\' view)', () => {
+  it('lists the deleted rows too, each with its operation id and deletion time; list still hides them', () => {
+    const r = setup();
+    const a = note(r.revisionId);
+    const b = note(r.revisionId);
+    const op1 = newId();
+    apply(r, [a, b], op1);
+    const op2 = newId();
+    apply(r, [del(idOf(b), 1)], op2, LATER);
+    const all = r.repo.withDeleted(r.itemId);
+    expect(all.annotations.map((x) => [x.id, x.operationId, x.deletedAt, x.version])).toEqual([[idOf(a), op1, null, 1], [idOf(b), op2, LATER, 2]]);
+    expect(all.annotations[0]).toMatchObject({ type: 'note', body: { text: '세포막' } });
+    expect(r.repo.list(r.itemId).annotations.map((x) => x.id)).toEqual([idOf(a)]);
+    expect(all.cards).toEqual([]);
+  });
+});

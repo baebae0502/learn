@@ -1,0 +1,149 @@
+// The notes' save path through the real app, before any screen draws them (M9a, spec 7.3, 7.4, 16): annotations:apply from the
+// page's window.learn, what the hooks read back from the library, the checked frame picture, the failure hook, and the temporary
+// export written through the stubbed save panel. No screen: the API and the test hooks.
+import fs from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import path from 'node:path';
+import { expect, test } from '@playwright/test';
+import type { AnnotationOp } from '../../packages/domain/src/annotations';
+import type { SourceAnchor } from '../../packages/domain/src/anchors';
+import { annotationImage, annotationRows, annotationTexts, applyOps, cardRows, failAnnotationSaves, seedAnnotations } from './annotation-helpers';
+import { FIXTURES, importPaths, launch, saveDialogLog, stubSaveDialog } from './helpers';
+
+const dirs = (i: { outputPath(...p: string[]): string }) => [i.outputPath('library'), i.outputPath('userdata')] as const;
+const fixture = (name: string): string => path.join(FIXTURES, name);
+
+test.beforeAll(() => {
+  for (const name of ['korean.pdf', 'lecture-60s.mp4', 'frame-1280x720.jpg']) {
+    if (!fs.existsSync(fixture(name))) throw new Error(`fixture missing: ${name} — run \`pnpm fixtures\``);
+  }
+});
+
+const region = (revisionId: string): SourceAnchor => ({ kind: 'pdf', revisionId, precision: 'region', pageIndex: 0, quads: [[0, 0, 10, 0, 0, 10, 10, 10]], coordinateSpace: 'pdf-user-space' });
+const note = (revisionId: string, text: string, id: string = randomUUID()): AnnotationOp => ({ op: 'create', annotation: { id, type: 'note', color: 1, anchor: region(revisionId), body: { text } } });
+const frame = (revisionId: string, id: string, data: string, width = 1280, height = 720): AnnotationOp => ({
+  op: 'create',
+  annotation: {
+    id, type: 'frame', color: 1, anchor: { kind: 'video', revisionId, startMs: 5000, endMs: 5000, frame: { atMs: 5000, width: 1920, height: 1080 } },
+    body: { text: '표', strokes: [] }, image: { width, height, data },
+  },
+});
+
+async function pdfItem(s: Awaited<ReturnType<typeof launch>>) {
+  const [item] = await importPaths(s.page, [fixture('korean.pdf')]);
+  return item!;
+}
+
+test('the same operationId twice makes one row', async ({}, testInfo) => {
+  const s = await launch(...dirs(testInfo));
+  try {
+    const item = await pdfItem(s);
+    const op = note(item.revisionId, '세포막은 선택적 투과성입니다');
+    const operationId = randomUUID();
+    const first = await applyOps(s.page, item.id, [op], operationId);
+    const again = await applyOps(s.page, item.id, [op], operationId);
+    expect(first).toMatchObject({ ok: true, data: { versions: [{ version: 1 }] } });
+    expect(again).toEqual(first);
+    const rows = await annotationRows(s.app, item.id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ type: 'note', version: 1, operationId, deletedAt: null, body: { text: '세포막은 선택적 투과성입니다' } });
+    expect(await annotationTexts(s.app, item.id)).toEqual([{ annotationId: rows[0]!.id, text: '세포막은 선택적 투과성입니다' }]);
+  } finally {
+    await s.app.close();
+  }
+});
+
+test('a stale version rolls the whole batch back', async ({}, testInfo) => {
+  const s = await launch(...dirs(testInfo));
+  try {
+    const item = await pdfItem(s);
+    const a = note(item.revisionId, '처음');
+    if (a.op !== 'create') throw new Error('unreachable');
+    expect(await applyOps(s.page, item.id, [a])).toMatchObject({ ok: true });
+    const b = note(item.revisionId, '같이 가야 할 새 노트');
+    const stale = await applyOps(s.page, item.id, [b, { op: 'update', id: a.annotation.id, expectedVersion: 7, body: { text: '낡은 판' } }]);
+    expect(stale).toMatchObject({ ok: false, code: 'VERSION_CONFLICT' });
+    const rows = await annotationRows(s.app, item.id);
+    expect(rows.map((r) => [r.id, r.version, (r.body as { text: string }).text])).toEqual([[a.annotation.id, 1, '처음']]);
+    expect(await annotationTexts(s.app, item.id)).toHaveLength(1);
+  } finally {
+    await s.app.close();
+  }
+});
+
+test('a frame with a broken JPEG is refused, and one main has checked is kept with its own digest', async ({}, testInfo) => {
+  const s = await launch(...dirs(testInfo));
+  try {
+    const [video] = await importPaths(s.page, [fixture('lecture-60s.mp4')]);
+    const id = randomUUID();
+    const broken = await applyOps(s.page, video!.id, [frame(video!.revisionId, id, Buffer.from('this is not a jpeg').toString('base64'))]);
+    expect(broken).toMatchObject({ ok: false, code: 'VALIDATION_FAILED' });
+    const wrongSize = await applyOps(s.page, video!.id, [frame(video!.revisionId, id, fs.readFileSync(fixture('frame-1280x720.jpg')).toString('base64'), 1279, 720)]);
+    expect(wrongSize).toMatchObject({ ok: false, code: 'VALIDATION_FAILED' });
+    expect(await annotationRows(s.app, video!.id)).toEqual([]);
+    expect(await annotationImage(s.app, id)).toBeNull();
+
+    const bytes = fs.readFileSync(fixture('frame-1280x720.jpg'));
+    const ok = await applyOps(s.page, video!.id, [frame(video!.revisionId, id, bytes.toString('base64'))]);
+    expect(ok).toMatchObject({ ok: true });
+    expect(await annotationImage(s.app, id)).toEqual({ sha256: createHash('sha256').update(bytes).digest('hex'), width: 1280, height: 720, bytes: bytes.length });
+    const back = await s.page.evaluate((annotationId) => window.learn.annotations.image({ annotationId }), id);
+    expect(back).toEqual({ ok: true, data: { mime: 'image/jpeg', data: bytes.toString('base64'), width: 1280, height: 720 } });
+    expect(await cardRows(s.app, video!.id)).toEqual([]);
+  } finally {
+    await s.app.close();
+  }
+});
+
+test('the failure hook fails the next saves with the code SQLite\'s error maps to, writes nothing, and then the saves work', async ({}, testInfo) => {
+  const s = await launch(...dirs(testInfo));
+  try {
+    const item = await pdfItem(s);
+    for (const code of ['DISK_FULL', 'PERMISSION_DENIED', 'INTERNAL'] as const) {
+      await failAnnotationSaves(s.app, 1, code);
+      expect(await applyOps(s.page, item.id, [note(item.revisionId, code)])).toMatchObject({ ok: false, code });
+    }
+    expect(await annotationRows(s.app, item.id)).toEqual([]);
+    expect(await applyOps(s.page, item.id, [note(item.revisionId, '이제 된다')])).toMatchObject({ ok: true });
+    expect(await annotationRows(s.app, item.id)).toHaveLength(1);
+  } finally {
+    await s.app.close();
+  }
+});
+
+test('the seeding hook writes real notes in batches, and the page lists them', async ({}, testInfo) => {
+  const s = await launch(...dirs(testInfo));
+  try {
+    const item = await pdfItem(s);
+    const { ids } = await seedAnnotations(s.app, item.id, { highlights: 520, notes: 3, ink: { strokes: 2, points: 20 }, pages: 4 });
+    expect(ids).toHaveLength(525);
+    const listed = await s.page.evaluate((itemId) => window.learn.annotations.list({ itemId }), item.id);
+    expect(listed.ok && listed.data.annotations.length).toBe(525);
+  } finally {
+    await s.app.close();
+  }
+});
+
+test('the temporary export writes the JSON it was given', async ({}, testInfo) => {
+  const s = await launch(...dirs(testInfo));
+  try {
+    const item = await pdfItem(s);
+    const out = testInfo.outputPath('unsaved.json');
+    await stubSaveDialog(s.app, out);
+    const payload = {
+      format: 'learn-unsaved-annotations' as const, formatVersion: 1 as const, exportedAt: new Date().toISOString(), item: { id: item.id, title: item.title },
+      ops: [note(item.revisionId, '저장하지 못한 노트')], annotations: [],
+    };
+    const r = await s.page.evaluate((input) => window.learn.annotations.exportUnsaved(input as Parameters<typeof window.learn.annotations.exportUnsaved>[0]), { itemId: item.id, payload });
+    expect(r).toEqual({ ok: true, data: { path: out } });
+    expect(JSON.parse(fs.readFileSync(out, 'utf8'))).toEqual(payload);
+    expect(fs.readdirSync(path.dirname(out)).filter((n) => n.includes('.part'))).toEqual([]);
+    const [asked] = await saveDialogLog(s.app);
+    expect(asked).toMatchObject({ title: '저장하지 못한 필기 내보내기', extensions: ['json'] });
+    expect(path.basename(asked!.defaultPath!)).toMatch(/ 저장하지 못한 필기 \d{4}-\d{2}-\d{2} \d{4}\.json$/);
+    await stubSaveDialog(s.app, null);
+    expect(await s.page.evaluate((input) => window.learn.annotations.exportUnsaved(input as Parameters<typeof window.learn.annotations.exportUnsaved>[0]), { itemId: item.id, payload })).toEqual({ ok: true, data: null });
+  } finally {
+    await s.app.close();
+  }
+});

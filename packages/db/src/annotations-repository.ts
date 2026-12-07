@@ -79,6 +79,15 @@ export class AnnotationsRepository {
     return { annotations, cards };
   }
 
+  /** E2E hooks only: every row of the item, the deleted too, each with its operation id and the time it was deleted. */
+  withDeleted(itemId: string): { annotations: Array<AnnotationRecord & { operationId: string; deletedAt: string | null }>; cards: Array<CardRecord & { operationId: string; deletedAt: string | null }> } {
+    const annotations = (this.db.prepare(`${ANNOTATION_SELECT} WHERE n.item_id = ? ORDER BY n.rowid`).all(itemId) as AnnotationDbRow[])
+      .flatMap((r) => { const rec = toAnnotation(r); return rec ? [{ ...rec, operationId: r.operation_id, deletedAt: r.deleted_at }] : []; });
+    const cards = (this.db.prepare(`${CARD_SELECT} WHERE c.item_id = ? ORDER BY c.rowid`).all(itemId) as CardDbRow[])
+      .flatMap((r) => { const rec = toCard(r); return rec ? [{ ...rec, operationId: r.operation_id, deletedAt: r.deleted_at }] : []; });
+    return { annotations, cards };
+  }
+
   /** The list in reading order, which is the order of the exported file (spec 12.2). */
   exportRows(itemId: string): AnnotationsList {
     const { annotations, cards } = this.list(itemId);

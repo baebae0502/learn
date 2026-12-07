@@ -4,10 +4,10 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import {
   PDF_TEXT_EXTRACTOR_V1, SUBTITLE_MIMES, TEXT_LIMITS, TUTOR_LIMITS, citeToken, extractKey, newId, nowIso, type ImportQueueState, type JobProgress, type LibraryCheck, type ImportReport, type LearnEventMap, type StorageMode,
-  type AgentId, type SessionMaterial, type TagColorId,
+  type AgentId, type AnnotationColor, type AnnotationOp, type AnnotationRecord, type CardRecord, type SessionMaterial, type SourceAnchor, type TagColorId,
 } from '@learn/domain';
 import {
-  SqliteError, type CollectionsRepository, type ConversationsRepository, type Db, type LibraryRepository, type SubtitlesRepository, type TagsRepository, type TextRepository, type ToolReadInput,
+  SqliteError, type AnnotationsRepository, type CollectionsRepository, type ConversationsRepository, type Db, type LibraryRepository, type SubtitlesRepository, type TagsRepository, type TextRepository, type ToolReadInput,
 } from '@learn/db';
 import { fsyncDir, fsyncFile, managedRelativePath, type ImportHooks, type Importer, type LibraryLayout } from '@learn/library';
 import type { BackupJob } from './jobs/backup-job';
@@ -466,6 +466,80 @@ export function seedSessions(deps: SessionSeedDeps, input: SeedSessionsInput): {
   })();
 }
 
+export interface AnnotationHookDeps extends AnnotationSeedDeps {
+  db: Db;
+  annotations: Pick<AnnotationsRepository, 'apply' | 'withDeleted'>;
+}
+export interface SeedAnnotationsInput {
+  itemId: string;
+  /** PDF: highlights, notes and pen strokes, on pages `i % pages` (a quad of their own on each). */
+  highlights?: number;
+  notes?: number;
+  ink?: { strokes: number; points: number };
+  /** Video or audio: memos spread evenly over `durationMs`. */
+  memos?: number;
+  /** The pages the PDF's notes go round (10 by default). */
+  pages?: number;
+  /** The length of the recording the memos are spread over (10 minutes by default; main does not read it from the file). */
+  durationMs?: number;
+}
+export interface AnnotationSeedDeps {
+  repo: Pick<LibraryRepository, 'getItem'>;
+  annotations: Pick<AnnotationsRepository, 'apply'>;
+}
+const SEED_BATCH = 500;
+
+/**
+ * The annotations fixture (spec 16; the performance and limit cases): real anchors on the item's original revision, written through the
+ * repository 500 operations to a transaction, so every rule it keeps holds for them too. E2E only.
+ */
+export function seedAnnotations(deps: AnnotationSeedDeps, input: SeedAnnotationsInput): { ids: string[] } {
+  const whole = (name: string, n: number | undefined, min = 0): number => {
+    if (n === undefined) return min;
+    if (!Number.isInteger(n) || n < min) throw new Error(`seedAnnotations: ${name} is a whole number of ${min} or more`);
+    return n;
+  };
+  const highlights = whole('highlights', input.highlights);
+  const notes = whole('notes', input.notes);
+  const strokes = whole('ink.strokes', input.ink?.strokes);
+  const strokePoints = input.ink ? whole('ink.points', input.ink.points, 2) : 0;
+  const memos = whole('memos', input.memos);
+  const pages = whole('pages', input.pages ?? 10, 1);
+  const durationMs = whole('durationMs', input.durationMs ?? 600_000, 1);
+  const item = deps.repo.getItem(input.itemId);
+  if (!item) throw new Error('seedAnnotations: no such item');
+  const timed = item.type === 'video' || item.type === 'audio';
+  if (item.type !== 'pdf' && !timed) throw new Error('seedAnnotations: the item must be a pdf, a video or an audio');
+  if (timed && highlights + notes + strokes > 0) throw new Error('seedAnnotations: highlights, notes and ink go on a pdf');
+  if (!timed && memos > 0) throw new Error('seedAnnotations: memos go on a video or an audio');
+  const colorOf = (i: number) => ((i % 8) + 1) as AnnotationColor;
+  const ops: AnnotationOp[] = [];
+  const quadAt = (i: number): [number, number, number, number, number, number, number, number] => {
+    const x = 50 + (i % 5) * 100;
+    const y = 80 + (Math.floor(i / 5) % 30) * 20;
+    return [x, y, x + 90, y, x, y + 12, x + 90, y + 12];
+  };
+  const pdf = (i: number, precision: 'span' | 'region', text?: string): SourceAnchor => ({
+    kind: 'pdf', revisionId: item.revisionId, precision, pageIndex: i % pages, quads: [quadAt(i)], coordinateSpace: 'pdf-user-space',
+    ...(text === undefined ? {} : { text: { quote: { exact: text, prefix: '', suffix: '' } } }),
+  }) as SourceAnchor;
+  const add = (type: 'highlight' | 'note' | 'ink' | 'memo', i: number, anchor: SourceAnchor, body: unknown) =>
+    ops.push({ op: 'create', annotation: { id: newId(), type, color: colorOf(i), anchor, body } });
+  for (let i = 0; i < highlights; i += 1) add('highlight', i, pdf(i, 'span', `seed highlight ${i}`), { comment: '' });
+  for (let i = 0; i < notes; i += 1) add('note', i, pdf(i, 'region'), { text: `seed note ${i}` });
+  for (let i = 0; i < strokes; i += 1) {
+    const points = Array.from({ length: strokePoints * 2 }, (_, k) => (k % 2 === 0 ? 50 + (k / 2) % 90 : 80 + (i % 30) * 20 + ((k / 2) % 12)));
+    add('ink', i, pdf(i, 'region'), { size: 2, points });
+  }
+  for (let i = 0; i < memos; i += 1) {
+    const atMs = Math.floor((i * durationMs) / memos);
+    add('memo', i, { kind: item.type as 'video' | 'audio', revisionId: item.revisionId, startMs: atMs, endMs: atMs } as SourceAnchor, { text: `seed memo ${i}` });
+  }
+  const now = nowIso();
+  for (let from = 0; from < ops.length; from += SEED_BATCH) deps.annotations.apply(item.id, newId(), ops.slice(from, from + SEED_BATCH), now);
+  return { ids: ops.map((o) => (o.op === 'create' ? o.annotation.id : o.id)) };
+}
+
 /** The fake agents' log (LEARN_FAKE_AGENT_LOG): one entry a line; a line still being written is left for the next read. */
 export function readFakeLog(file: string): FakeLogEntry[] {
   let text: string;
@@ -494,6 +568,18 @@ export interface TutorHooksDeps {
 }
 
 export interface LearnTestHooks {
+  /** Every annotation of an item, the deleted ones too, with its operation id and the time it was deleted (null: live). */
+  annotations(itemId: string): Array<AnnotationRecord & { operationId: string; deletedAt: string | null }>;
+  /** A frame's stored picture: its sha256, size and byte count (not the bytes), or null. */
+  annotationImage(id: string): { sha256: string; width: number; height: number; bytes: number } | null;
+  /** The text rows the body search reads, for the item's annotations. */
+  annotationTexts(itemId: string): Array<{ annotationId: string; text: string }>;
+  /** The item's cards, the deleted too. */
+  cards(itemId: string): Array<CardRecord & { operationId: string; deletedAt: string | null }>;
+  /** The next `n` annotations:apply calls fail as SQLite fails (a full disk, a read-only library, any other I/O error); 0 ends it. */
+  failAnnotationSaves(input: { n: number; code: 'DISK_FULL' | 'PERMISSION_DENIED' | 'INTERNAL' }): void;
+  /** Seed-only: annotations on an item's original revision through the repository, 500 to a transaction (see seedAnnotations). */
+  seedAnnotations(input: SeedAnnotationsInput): { ids: string[] };
   /** How many cue texts are stored for an item's subtitle files, or for one file content. */
   cueTextCount(input: { itemId: string } | { sha256: string }): number;
   /** The subtitle assets in the library: how many items link each, and whether its managed copy is on disk. */
@@ -680,6 +766,8 @@ export function installTestHooks(deps: {
   tutor?: TutorHooksDeps;
   /** The main window's stage (index.ts); absent in tests that do not use it. */
   stage?: () => StageHookState;
+  /** The open library's annotations (index.ts); absent in tests that do not use them. */
+  annotations?: () => AnnotationHookDeps;
   /** The open library's subtitles (index.ts); absent in tests that do not use them. */
   subtitles?: () => { db: Db; subtitles: Pick<SubtitlesRepository, 'cueTextCount'>; layout: LibraryLayout };
 }): void {
@@ -728,11 +816,29 @@ export function installTestHooks(deps: {
     if (!deps.subtitles) throw new Error(`${hook}: no subtitles (the library is not open)`);
     return deps.subtitles();
   };
+  const annotationsOf = (hook: string): AnnotationHookDeps => {
+    if (!deps.annotations) throw new Error(`${hook}: no annotations (the library is not open)`);
+    return deps.annotations();
+  };
   const tutor = (hook: string): TutorHooksDeps => {
     if (!deps.tutor) throw new Error(`${hook}: no tutor (the library is not open)`);
     return deps.tutor;
   };
   (globalThis as { __learnTest?: LearnTestHooks }).__learnTest = {
+    annotations: (itemId) => annotationsOf('annotations').annotations.withDeleted(itemId).annotations,
+    annotationImage(id) {
+      const row = annotationsOf('annotationImage').db.prepare('SELECT sha256, width, height, length(bytes) AS bytes FROM annotation_images WHERE annotation_id = ?').get(id) as { sha256: string; width: number; height: number; bytes: number } | undefined;
+      return row ?? null;
+    },
+    annotationTexts: (itemId) =>
+      annotationsOf('annotationTexts').db.prepare('SELECT t.annotation_id AS annotationId, t.text FROM annotation_texts t JOIN annotations n ON n.id = t.annotation_id WHERE n.item_id = ? ORDER BY n.rowid').all(itemId) as Array<{ annotationId: string; text: string }>,
+    cards: (itemId) => annotationsOf('cards').annotations.withDeleted(itemId).cards,
+    failAnnotationSaves({ n, code }) {
+      if (!Number.isInteger(n) || n < 0) throw new Error('failAnnotationSaves: n is a whole number of 0 or more');
+      if (code !== 'DISK_FULL' && code !== 'PERMISSION_DENIED' && code !== 'INTERNAL') throw new Error('failAnnotationSaves: code is DISK_FULL, PERMISSION_DENIED or INTERNAL');
+      (globalThis as { __learnAnnotationFails?: unknown }).__learnAnnotationFails = { n, code };
+    },
+    seedAnnotations: (input) => seedAnnotations(annotationsOf('seedAnnotations'), input),
     cueTextCount: (input) => subtitlesOf('cueTextCount').subtitles.cueTextCount(input),
     subtitleAssets() {
       const { db, layout } = subtitlesOf('subtitleAssets');

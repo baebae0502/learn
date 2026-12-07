@@ -4,10 +4,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ERROR_COPY, IDLE_BACKUP_PROGRESS, IDLE_IMPORT_STATE, IDLE_RESTORE_PROGRESS, itemMetadataSchema, newId, nowIso, toLearnError, type ImportReport, type LibraryItem, type SessionMaterial } from '@learn/domain';
-import { CollectionsRepository, ConversationsRepository, LibraryRepository, SubtitlesRepository, TagsRepository, TextRepository, migrate, openDatabase, readOrganizeSnapshot, type Db } from '@learn/db';
+import { AnnotationsRepository, CollectionsRepository, ConversationsRepository, LibraryRepository, SubtitlesRepository, TagsRepository, TextRepository, migrate, openDatabase, readOrganizeSnapshot, type Db } from '@learn/db';
 import { checkLibrary, ensureLayout, libraryLayout, managedRelativePath, refreshLinkedAvailability, type BackupHooks } from '@learn/library';
 import {
-  createImportPause, fsyncProbe, installTestHooks, readFakeLog, seedAssets, seedItems, seedOrganize, seedSessions, stageCommitFailures,
+  createImportPause, fsyncProbe, installTestHooks, readFakeLog, seedAnnotations, seedAssets, seedItems, seedOrganize, seedSessions, stageCommitFailures,
   type LearnTestHooks, type OrganizeSeedDeps, type SeedAssetsInput, type SeedAssetsResult, type SeedOrganizeInput, type SeedRepo, type SeedRow, type TutorHooksDeps,
 } from './test-hooks';
 import type { TextScheduler } from './text/scheduler';
@@ -878,5 +878,97 @@ describe('seedSessions (spec 15: the sessions fixture)', () => {
     expect(() => seedSessions(deps, { itemId: newId(), sessions: 1, messagesPerSession: 2, citationsPerAnswer: 1 })).toThrow(/PDF/);
     expect(db.prepare('SELECT COUNT(*) FROM conversations').pluck().get()).toBe(0);
     expect(db.prepare('SELECT COUNT(*) FROM messages').pluck().get()).toBe(0);
+  });
+});
+
+describe('the annotation hooks (spec 16)', () => {
+  const g = globalThis as { __learnTest?: LearnTestHooks; __learnIpcCalls?: unknown; __learnIpcDelays?: unknown; __learnAnnotationFails?: { n: number; code: string } };
+  function typed(type: 'pdf' | 'video' | 'audio') {
+    const db = openDatabase(':memory:');
+    migrate(db, { dbFile: null });
+    const repo = new LibraryRepository(db);
+    const now = nowIso();
+    const itemId = newId();
+    const revisionId = newId();
+    repo.insertImported({
+      item: { id: itemId, type, title: 'seed', createdAt: now },
+      asset: { id: newId(), sha256: 'c'.repeat(64), storageMode: 'managed', relativePath: 'assets/cc/cccc', externalPath: null, originalName: 'x', mime: type === 'pdf' ? 'application/pdf' : `${type}/mp4`, size: 1, availability: 'available', createdAt: now, checkedAt: now },
+      assetIsNew: true, revision: { id: revisionId, createdAt: now }, job: null,
+    });
+    const annotations = new AnnotationsRepository(db);
+    return { db, deps: { db, repo, annotations }, itemId, revisionId, annotations };
+  }
+  afterEach(() => {
+    delete g.__learnTest;
+    delete g.__learnIpcCalls;
+    delete g.__learnIpcDelays;
+    delete g.__learnAnnotationFails;
+  });
+  const install = (annotations?: ReturnType<typeof typed>['deps']) =>
+    installTestHooks({ importCommits: () => ({}) as never, repo: () => ({}) as never, organize: () => { throw new Error('not used'); }, broadcast: vi.fn(), ...(annotations ? { annotations: () => annotations } : {}) });
+
+  it('seeds PDF notes on real anchors: highlights and notes on pages i % pages, ink strokes of the given points, in batches of 500', () => {
+    const { deps, itemId, annotations } = typed('pdf');
+    const apply = vi.spyOn(annotations, 'apply');
+    const { ids } = seedAnnotations(deps, { itemId, highlights: 600, notes: 4, ink: { strokes: 3, points: 50 }, pages: 3 });
+    expect(ids).toHaveLength(607);
+    expect(apply.mock.calls.map((c) => c[2].length)).toEqual([500, 107]);
+    expect(new Set(apply.mock.calls.map((c) => c[1])).size).toBe(2); // an operation id of its own for each batch
+    const all = annotations.list(itemId).annotations;
+    expect(all.map((a) => a.id).sort()).toEqual([...ids].sort());
+    const count = (t: string) => all.filter((a) => a.type === t).length;
+    expect([count('highlight'), count('note'), count('ink')]).toEqual([600, 4, 3]);
+    const pages = all.filter((a) => a.type === 'highlight').map((a) => (a.anchor as { pageIndex: number }).pageIndex);
+    expect(new Set(pages)).toEqual(new Set([0, 1, 2]));
+    expect(pages.filter((p) => p === 0)).toHaveLength(200);
+    for (const a of all.filter((x) => x.type === 'ink')) expect((a.body as { points: number[] }).points).toHaveLength(100);
+    expect(new Set(all.map((a) => a.anchorId)).size).toBe(607); // an anchor each
+  });
+
+  it('seeds memos along the length of a recording, and refuses what its kind does not take', () => {
+    const v = typed('video');
+    const { ids } = seedAnnotations(v.deps, { itemId: v.itemId, memos: 5, durationMs: 100_000 });
+    const at = v.annotations.list(v.itemId).annotations.map((a) => (a.anchor as { startMs: number }).startMs);
+    expect(ids).toHaveLength(5);
+    expect(at).toEqual([0, 20_000, 40_000, 60_000, 80_000]);
+    expect(() => seedAnnotations(v.deps, { itemId: v.itemId, highlights: 1 })).toThrow(/pdf/);
+    const p = typed('pdf');
+    expect(() => seedAnnotations(p.deps, { itemId: p.itemId, memos: 1 })).toThrow(/video or an audio/);
+    expect(() => seedAnnotations(p.deps, { itemId: newId(), highlights: 1 })).toThrow(/no such item/);
+    expect(() => seedAnnotations(p.deps, { itemId: p.itemId, highlights: -1 })).toThrow(/whole number/);
+    const a = typed('audio');
+    expect(seedAnnotations(a.deps, { itemId: a.itemId, memos: 2 }).ids).toHaveLength(2);
+  });
+
+  it('reads every row back, the deleted too; the texts, the cards and a frame\'s picture', () => {
+    const { deps, itemId, annotations } = typed('pdf');
+    const { ids } = seedAnnotations(deps, { itemId, notes: 2 });
+    annotations.apply(itemId, newId(), [{ op: 'delete', id: ids[0]!, expectedVersion: 1 }], nowIso());
+    install(deps);
+    const h = g.__learnTest!;
+    expect(h.annotations(itemId).map((a) => [a.id, a.deletedAt === null, typeof a.operationId])).toEqual([[ids[0], false, 'string'], [ids[1], true, 'string']]);
+    expect(h.annotationTexts(itemId).map((t) => t.annotationId).sort()).toEqual([...ids].sort());
+    expect(h.cards(itemId)).toEqual([]);
+    expect(h.annotationImage(ids[0]!)).toBeNull();
+  });
+
+  it('say there is no library when it is not open', () => {
+    install();
+    const h = g.__learnTest!;
+    for (const [name, run] of [
+      ['annotations', () => h.annotations('x')], ['annotationImage', () => h.annotationImage('x')], ['annotationTexts', () => h.annotationTexts('x')], ['cards', () => h.cards('x')],
+      ['seedAnnotations', () => h.seedAnnotations({ itemId: 'x' })],
+    ] as const) expect(run, name).toThrow(`${name}: no annotations (the library is not open)`);
+  });
+
+  it('failAnnotationSaves arms the counter the apply channel reads, and refuses a count or a code it does not know', () => {
+    install();
+    const h = g.__learnTest!;
+    h.failAnnotationSaves({ n: 2, code: 'DISK_FULL' });
+    expect(g.__learnAnnotationFails).toEqual({ n: 2, code: 'DISK_FULL' });
+    h.failAnnotationSaves({ n: 0, code: 'INTERNAL' });
+    expect(g.__learnAnnotationFails).toEqual({ n: 0, code: 'INTERNAL' });
+    expect(() => h.failAnnotationSaves({ n: -1, code: 'INTERNAL' })).toThrow(/whole number/);
+    expect(() => h.failAnnotationSaves({ n: 1, code: 'SQLITE_FULL' as never })).toThrow(/code/);
   });
 });

@@ -514,7 +514,7 @@ test('⌘Z as the menu command in a text field undoes that field once, and ⇧�
     await runMenuCommand(app, 'edit.redo');
     await expect(title).toHaveValue('둘째 고침');
     // The key itself is the field's as before (CDP's key reaches the field's own editing).
-    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
+    await page.keyboard.press('ControlOrMeta+z');
     await expect(title).toHaveValue('첫 고침');
   } finally {
     await app.close();

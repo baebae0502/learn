@@ -108,7 +108,7 @@ import { currentScope, readerScopes, useAnnotate } from '../viewers/readerScope'
 import { annotationsStore, setAnnotationNoticeHandler, startAnnotationEvents } from '../annotations/annotationStore';
 import { followUndo } from '../annotations/followUndo';
 import { runAnnotationUndo } from '../annotations/undoShown';
-import { annotateSelection, liveTextSelection } from '../annotations/annotateSelection';
+import { annotateSelection, cancelPick, liveTextSelection } from '../annotations/annotateSelection';
 import { deleteSelected, recolorSelected } from '../annotations/selectedActions';
 import { attachTargetOf } from '../viewers/video/transcriptMarks';
 import { addMaterial, shownComposerInput } from '../tutor/addMaterial';
@@ -717,6 +717,7 @@ export function MainWindow(_props: { info: AppInfo }) {
     // H U N P E and esc act on the shown tab's annotating.
     annotateStore: () => currentScope().annotate,
     hasTextSelection: liveTextSelection,
+    cancelKeyboardPick: () => cancelPick(currentScope()),
     annotateSelection: (type, color) => void annotateSelection(currentScope(), type, color === undefined ? {} : { color: color as AnnotationColor }),
     setAnnotationColor: (color) => {
       const scope = currentScope();

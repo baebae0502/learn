@@ -33,7 +33,7 @@ import { spreadStep } from './spread';
 import { usePdfDocument } from './usePdfDocument';
 import { SepiaFilter } from './SepiaFilter';
 import { AnnotationTools } from './AnnotationTools';
-import { liveTextSelection } from '../../annotations/annotateSelection';
+import { annotateSelection, liveTextSelection } from '../../annotations/annotateSelection';
 import { createStageSelection, type FocusMove, type StageSelection } from './stageSelection';
 import { useToolbarFold } from './useToolbarFold';
 import { ViewMenu } from './ViewMenu';
@@ -252,7 +252,7 @@ export function PdfReader({ item }: { item: LibraryItem }) {
     const viewer = handle?.viewer() ?? null;
     const scroller = stageRef.current?.querySelector<HTMLElement>('.pdf-scroll') ?? null;
     if (!doc || !viewer || !scroller) return null;
-    if (picked.current?.viewer !== viewer) picked.current = { viewer, selection: createStageSelection({ doc, viewer, scroller }) };
+    if (picked.current?.viewer !== viewer) picked.current = { viewer, selection: createStageSelection({ doc, viewer, scroller, onHold: (range) => (scope.pick.current = range) }) };
     return picked.current.selection;
   };
   /**
@@ -273,7 +273,12 @@ export function PdfReader({ item }: { item: LibraryItem }) {
     }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      if (!e.repeat) void stageSelection()?.selectLine();
+      if (e.repeat) return true;
+      const pick = stageSelection();
+      const held = pick?.heldRange() ?? null;
+      if (held === null) void pick?.selectLine();
+      // A second ↩ on a pick that is still held: under the highlight and the underline tool it makes the mark (and lets the pick go); with no tool on, the pick stays.
+      else if (tool !== 'select') void annotateSelection(scope, tool, { range: held.cloneRange() }).then((made) => (made === 'made' ? pick?.clear() : undefined));
       return true;
     }
     const move: FocusMove | null = !e.shiftKey ? null : e.key === 'ArrowRight' ? 'wordForward' : e.key === 'ArrowLeft' ? 'wordBack' : e.key === 'ArrowDown' ? 'lineDown' : e.key === 'ArrowUp' ? 'lineUp' : null;

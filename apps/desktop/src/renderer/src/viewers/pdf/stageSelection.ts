@@ -86,6 +86,8 @@ interface Held {
 }
 
 export interface StageSelection {
+  /** The pick this stage still holds and the page still shows, or null (somebody selected something else since, or it was let go). */
+  heldRange(): Range | null;
   /** ↩: the line nearest the centre of the visible stage; false when there is no text in view. */
   selectLine(): Promise<boolean>;
   /** ⇧ and an arrow: the held selection's moving end; false when no selection of this was made (or it was changed since). */
@@ -97,7 +99,7 @@ export interface StageSelection {
 const sameRange = (a: Range, b: Range): boolean =>
   a.compareBoundaryPoints(Range.START_TO_START, b) === 0 && a.compareBoundaryPoints(Range.END_TO_END, b) === 0;
 
-export function createStageSelection(o: { doc: PDFDocumentProxy; viewer: PDFViewer; scroller: HTMLElement }): StageSelection {
+export function createStageSelection(o: { doc: PDFDocumentProxy; viewer: PDFViewer; scroller: HTMLElement; /** Told whenever the held pick changes (null: let go), so the 300 ms read of a pointer's selection knows a keyboard's pick is not its own. */ onHold?(range: Range | null): void }): StageSelection {
   let held: Held | null = null;
   /** One key at a time: a held ⇧→ asks again before the last answer came, and each move starts from where the one before ended. */
   let chain: Promise<unknown> = Promise.resolve();
@@ -129,9 +131,36 @@ export function createStageSelection(o: { doc: PDFDocumentProxy; viewer: PDFView
     const sel = window.getSelection()!;
     sel.setBaseAndExtent(m.spans[a.item]!.firstChild!, a.offset, m.spans[f.item]!.firstChild!, f.offset);
     held = { pageIndex, anchor, focus, range: sel.getRangeAt(0).cloneRange() };
+    o.onHold?.(held.range);
+    scrollToFocus(m, focus);
+  };
+
+  /** The moving end of the pick is kept in view inside the scroller, 24 px from its edge (a text field's caret does the same). */
+  const scrollToFocus = (m: PageModel, focus: number): void => {
+    const end = place(m, focus, 'end');
+    const node = m.spans[end.item]?.firstChild;
+    if (!node) return;
+    const r = document.createRange();
+    r.setStart(node, Math.max(0, end.offset - 1));
+    r.setEnd(node, end.offset);
+    const box = r.getBoundingClientRect();
+    const view = o.scroller.getBoundingClientRect();
+    if (box.height === 0) return;
+    if (box.bottom > view.bottom - 24) o.scroller.scrollBy({ top: box.bottom - (view.bottom - 24) });
+    else if (box.top < view.top + 24) o.scroller.scrollBy({ top: box.top - (view.top + 24) });
+  };
+
+  const release = (): void => {
+    held = null;
+    o.onHold?.(null);
   };
 
   return {
+    heldRange() {
+      const sel = window.getSelection();
+      if (!held || !sel || sel.rangeCount === 0 || sel.isCollapsed || !sameRange(sel.getRangeAt(0), held.range)) return null;
+      return held.range;
+    },
     selectLine: () => queued(async () => {
       const at = o.scroller.getBoundingClientRect();
       let best: { pageIndex: number; span: HTMLElement; away: number } | null = null;
@@ -161,7 +190,7 @@ export function createStageSelection(o: { doc: PDFDocumentProxy; viewer: PDFView
     extend: (move) => queued(async () => {
       const sel = window.getSelection();
       if (!held || !sel || sel.rangeCount === 0 || !sameRange(sel.getRangeAt(0), held.range)) {
-        held = null;
+        release();
         return false;
       }
       const now = held;
@@ -176,7 +205,7 @@ export function createStageSelection(o: { doc: PDFDocumentProxy; viewer: PDFView
       const sel = window.getSelection();
       const had = sel !== null && !sel.isCollapsed;
       sel?.removeAllRanges();
-      held = null;
+      release();
       return had;
     },
   };

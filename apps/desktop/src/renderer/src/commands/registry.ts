@@ -143,6 +143,8 @@ export interface CommandEnv extends CommandContextState {
   setAnnotationColor(color: number): void;
   /** ⌫ and the menu's 필기 삭제: the selected annotation is deleted, in one undo step, with no sheet and no toast (spec 6.6). */
   deleteAnnotation(): void;
+  /** esc with a keyboard pick held on the stage (↩ and the ⇧ arrows): the pick is let go, and nothing else happens in that press. False when none is held. */
+  cancelKeyboardPick(): boolean;
   /** esc on a card being drawn on, once nothing else was left to let go of: the drawing ends (Task 18; absent before). */
   endFrameDrawing?(): void;
   /** ⌘, (Task 10; main-owned: main opens the window, also from the palette). */
@@ -293,6 +295,7 @@ export const COMMAND_HANDLERS: Record<CommandId, Handler> = {
   },
   'annotation.delete': (env) => env.deleteAnnotation(),
   'annotate.select': (env) => {
+    if (env.cancelKeyboardPick()) return;
     const tab = env.annotateStore();
     if (tab && escapeStep(tab) === 'frame') env.endFrameDrawing?.();
   },

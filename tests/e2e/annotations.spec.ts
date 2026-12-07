@@ -1443,25 +1443,20 @@ test('while region mode is on its crosshair is the cursor at a word, whatever an
   }
 });
 
-test('a keyboard pick goes to the tutor\'s basket after 300 ms like a pointer\'s, H over it marks it and the passage stays; under the highlight tool the pick becomes the mark after the 300 ms and never enters the basket (R-X25)', async ({}, testInfo) => {
+test('a keyboard pick goes to the tutor\'s basket after 300 ms like a pointer\'s, H over it marks it and the passage stays; a keyboard pick under no tool stays after a second ↩', async ({}, testInfo) => {
   const { app, page, itemId } = await open(testInfo, true);
   try {
     await expect(page.getByTestId('tutor-empty')).toBeVisible();
     await page.getByTestId('pdf-stage').focus();
     await page.keyboard.press('Enter');
     await expect(chipsOf(page)).toHaveCount(1);
+    // A second ↩ with no tool on keeps the pick as it is.
+    const picked = await selectedString(page);
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(400);
+    expect(await selectedString(page)).toBe(picked);
     await page.keyboard.press('h');
     await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(1);
-    await expect(chipsOf(page)).toHaveCount(1);
-    expect(await selectedString(page)).toBe('');
-    // Under the highlight tool: ↩ picks a line, and 300 ms later it is the mark.
-    await page.keyboard.press('h');
-    expect(await toolOf(page, itemId)).toBe('highlight');
-    await page.keyboard.press('ArrowDown'); // scroll nothing in particular: the centre line is whatever is there
-    await page.keyboard.press('Enter');
-    await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(2);
-    expect((await madeOf(page, itemId))[1]).toMatchObject({ type: 'highlight' });
-    await page.waitForTimeout(500);
     await expect(chipsOf(page)).toHaveCount(1);
     expect(await selectedString(page)).toBe('');
   } finally {
@@ -1623,6 +1618,55 @@ test('screens for the design critique (T12): the selection menu with the tutor\'
     await page.mouse.move(1439, 899);
     await t12shot(page, 'delete-undone');
     void revisionId;
+  } finally {
+    await app.close();
+  }
+});
+
+test('under the highlight tool a keyboard pick is held, not timed: ↩ and a pause make no mark, ⇧→ after a pause still extends it, a second ↩ marks exactly that pick, and esc cancels one', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo, true);
+  try {
+    await expect(page.getByTestId('tutor-empty')).toBeVisible();
+    await setPdfZoom(page, 1.5);
+    await pick(page, 0, 0, 1);
+    await expect(chipsOf(page)).toHaveCount(1);
+    await page.evaluate(() => window.getSelection()?.removeAllRanges());
+    await page.getByTestId('pdf-stage').focus();
+    await page.keyboard.press('h');
+    expect(await toolOf(page, itemId)).toBe('highlight');
+    const range = () => page.evaluate(() => window.__learnPdf!.anchorOfSelection() as { text: { position: { start: number; end: number } } } | null);
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => (await range())?.text.position.end ?? -1).toBeGreaterThan(0);
+    const line = (await range())!.text.position;
+    await page.waitForTimeout(700); // twice the 300 ms of a pointer's selection
+    expect(await madeOf(page, itemId), 'no mark from the timer').toEqual([]);
+    expect((await range())!.text.position, 'the pick is still there').toEqual(line);
+    const text = await page.evaluate(() => window.__learnPdf!.pageText(0));
+    const word = /\s*\S+/y;
+    let end = line.end;
+    for (let i = 0; i < 2; i++) {
+      await page.keyboard.press('Shift+ArrowRight');
+      await page.waitForTimeout(500);
+      word.lastIndex = end;
+      end += word.exec(text)![0].length;
+      await expect.poll(async () => (await range())?.text.position.end).toBe(end);
+    }
+    await page.waitForTimeout(700);
+    expect(await madeOf(page, itemId)).toEqual([]);
+    await expect(chipsOf(page), 'the tool\'s pick never enters the basket').toHaveCount(1);
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(1);
+    expect((await madeOf(page, itemId))[0]).toMatchObject({ type: 'highlight', start: line.start, end });
+    expect(await selectedString(page)).toBe('');
+    // A new pick, then esc: nothing is made.
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => (await selectedString(page)).length).toBeGreaterThan(0);
+    await page.keyboard.press('Escape');
+    expect(await selectedString(page)).toBe('');
+    await page.waitForTimeout(700);
+    expect(await madeOf(page, itemId)).toHaveLength(1);
+    expect(await toolOf(page, itemId), 'esc let go of the pick only').toBe('highlight');
+    await expect(chipsOf(page)).toHaveCount(1);
   } finally {
     await app.close();
   }

@@ -101,7 +101,9 @@ export function useSelectionText(stageRef: RefObject<HTMLElement | null>, active
       // annotation and lets the selection go, so neither the tutor's basket nor this pop-up ever sees it.
       const tool = scope.annotate.getState().tool;
       if (tool === 'highlight' || tool === 'underline') {
-        if (marking) return;
+        // A keyboard pick held on the stage is the user's to extend: a second ↩ makes the mark, esc lets go; the timer never does.
+        const held = scope.pick.current;
+        if (marking || (held !== null && held.compareBoundaryPoints(Range.START_TO_START, range) === 0 && held.compareBoundaryPoints(Range.END_TO_END, range) === 0)) return;
         marking = true;
         void annotateSelection(scope, tool, { range: range.cloneRange() }).finally(() => (marking = false));
         return;

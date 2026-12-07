@@ -96,6 +96,7 @@ const env = (over: Partial<CommandEnv> = {}): CommandEnv => ({
   annotationUndo: vi.fn(),
   annotateStore: () => null,
   hasTextSelection: () => false,
+  cancelKeyboardPick: () => false,
   annotateSelection: vi.fn(),
   setAnnotationColor: vi.fn(),
   deleteAnnotation: vi.fn(),
@@ -217,6 +218,14 @@ describe('renderer command registry', () => {
       expect(runCommand('annotation.delete', on.e)).toBe(true);
       expect(on.e.deleteAnnotation).toHaveBeenCalledTimes(1);
       expect(runCommand('annotation.delete', pdf().e)).toBe(false);
+    });
+    it('esc lets go of a held keyboard pick first, and the tool stays; the next esc is the tool\'s', () => {
+      const { tab, e } = pdf({ annotationTool: 'highlight', cancelKeyboardPick: vi.fn().mockReturnValueOnce(true).mockReturnValue(false) });
+      tab.getState().patch({ tool: 'highlight' });
+      runCommand('annotate.select', e);
+      expect(tab.getState().tool).toBe('highlight');
+      runCommand('annotate.select', e);
+      expect(tab.getState().tool).toBe('select');
     });
     it('another tool replaces the one on', () => {
       const { tab, e } = pdf();

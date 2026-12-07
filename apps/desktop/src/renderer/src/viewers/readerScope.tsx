@@ -26,6 +26,8 @@ export interface ReaderScope {
   readonly tutor: StoreApi<TutorTabStore>;
   /** This tab's annotating: the tool, the selection, the popover, the card drawn on (never saved). */
   readonly annotate: AnnotateTabStore;
+  /** The range a keyboard pick on the PDF stage holds (↩ and the ⇧ arrows), until a second ↩ or esc: not a pointer's selection, so no 300 ms read makes a mark of it. */
+  readonly pick: { current: Range | null };
   readonly pageField: { current: HTMLInputElement | null };
   /** The picture point at the image stage's centre (0–1), kept by the image reader as it moves; not state, so a scroll re-renders nothing. */
   readonly imageCentre: { current: { cx: number; cy: number } | null };
@@ -35,7 +37,7 @@ export interface ReaderScope {
 
 export function createReaderScope(id: string): ReaderScope {
   return {
-    id, reader: createReaderStore(), find: createFindStore(), video: createVideoStore(), selection: createSelectionStore(), translation: createTranslationStore(), tutor: createTutorTabStore(id), annotate: createAnnotateTab(), pageField: { current: null }, imageCentre: { current: null }, videoProbe: { current: null },
+    id, reader: createReaderStore(), find: createFindStore(), video: createVideoStore(), selection: createSelectionStore(), translation: createTranslationStore(), tutor: createTutorTabStore(id), annotate: createAnnotateTab(), pick: { current: null }, pageField: { current: null }, imageCentre: { current: null }, videoProbe: { current: null },
   };
 }
 

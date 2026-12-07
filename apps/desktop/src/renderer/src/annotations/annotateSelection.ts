@@ -16,6 +16,19 @@ export type SelectionMade = 'made' | 'none';
 export function releaseSelection(scope: ReaderScope): void {
   window.getSelection()?.removeAllRanges();
   scope.selection.setState({ range: null, text: '', open: false, lastText: '' });
+  scope.pick.current = null;
+}
+
+/** esc over a keyboard pick the stage still holds: the pick is let go and true is answered; a pick somebody replaced since, or none, answers false. */
+export function cancelPick(scope: ReaderScope): boolean {
+  const held = scope.pick.current;
+  if (held === null) return false;
+  const live = window.getSelection();
+  const same = live !== null && live.rangeCount > 0 && !live.isCollapsed && live.getRangeAt(0).compareBoundaryPoints(Range.START_TO_START, held) === 0 && live.getRangeAt(0).compareBoundaryPoints(Range.END_TO_END, held) === 0;
+  scope.pick.current = null;
+  if (!same) return false;
+  live.removeAllRanges();
+  return true;
 }
 
 /**

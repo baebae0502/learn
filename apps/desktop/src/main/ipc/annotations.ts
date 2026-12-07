@@ -3,7 +3,7 @@ import { performance } from 'node:perf_hooks';
 import { app, BrowserWindow, dialog, type SaveDialogOptions } from 'electron';
 import type { AnnotationsRepository, CheckedFrameImage } from '@learn/db';
 import { Channels, LearnError, annotationsApplyInput, annotationsExportUnsavedInput, annotationsImageInput, annotationsListInput, nowIso, toLearnError, type AnnotationsApplied } from '@learn/domain';
-import { safeBaseName, writeFileAtomic } from '@learn/library';
+import { exportDestinationRefusal, safeBaseName, writeFileAtomic } from '@learn/library';
 import { sendEvent } from '../events';
 import { mainStrings } from '../strings';
 import { checkImage } from '../tutor/image';
@@ -93,6 +93,10 @@ export function registerAnnotationsIpc(handle: Handle, deps: IpcDeps): void {
     // The panel may have been up a long time: the item must still be there to be written about.
     if (!deps.getContext().repo.getItem(itemId)) throw new LearnError('NOT_FOUND', mainStrings.itemFile.noItem);
     try {
+      // Never into the library (the root, assets/, staging/): a stored copy could be replaced, and the check lists strays under assets/.
+      // The helper compares a source with the destination; the library's own folder stands in for it, so only "inside the library" answers.
+      const root = deps.getContext().layout.root;
+      if ((await exportDestinationRefusal(root, res.filePath, root)) !== null) throw new LearnError('VALIDATION_FAILED', mainStrings.exportCopy.inLibrary);
       await writeFileAtomic(res.filePath, JSON.stringify(payload, null, 2));
     } catch (e) {
       throw exportError(e);

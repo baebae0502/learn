@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AnnotationsRepository, LibraryRepository, type Db } from '@learn/db';
 import { LearnError, newId, type Result, type SourceAnchor } from '@learn/domain';
 import { freshDb, seedItem } from '../../../../../packages/db/test/fixtures';
+import { mainStrings } from '../strings';
 import type { LibraryContext } from '../library-context';
 import { fakeSender, stubDeps } from './test-deps';
 
@@ -37,6 +38,7 @@ let repo: AnnotationsRepository;
 let ctx: LibraryContext;
 let item: ReturnType<typeof seedItem>;
 let tmp: string;
+let libraryRoot: string;
 registerAnnotationsIpc(createHandle(null), stubDeps({ getContext: () => ctx }));
 const MAIN_PAGE = fakeSender(SENDER, 'main');
 const SETTINGS_PAGE = fakeSender(64, 'settings');
@@ -53,13 +55,17 @@ const frameOp = (id: string, image: { width: number; height: number; data: strin
 beforeEach(() => {
   db = freshDb();
   repo = new AnnotationsRepository(db);
-  ctx = { db, repo: new LibraryRepository(db), annotations: repo } as unknown as LibraryContext;
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'learn-annotations-ipc-'));
+  libraryRoot = path.join(tmp, 'library');
+  fs.mkdirSync(path.join(libraryRoot, 'assets', 'ab'), { recursive: true });
+  fs.mkdirSync(path.join(libraryRoot, 'staging'));
+  fs.mkdirSync(path.join(tmp, 'out'));
+  ctx = { db, repo: new LibraryRepository(db), annotations: repo, layout: { root: libraryRoot } } as unknown as LibraryContext;
   item = seedItem(db, { title: '세포/신호: 개요' });
   sent.length = 0;
   panel.answer = null;
   panel.calls.length = 0;
   panel.hold = null;
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'learn-annotations-ipc-'));
   delete (globalThis as { __learnAnnotationFails?: unknown }).__learnAnnotationFails;
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.spyOn(console, 'debug').mockImplementation(() => {});
@@ -178,7 +184,7 @@ describe('annotations:exportUnsaved', () => {
     const r = await call('annotations:exportUnsaved', { itemId: item.itemId, payload: input });
     expect(r).toEqual({ ok: true, data: { path: panel.answer } });
     expect(JSON.parse(fs.readFileSync(panel.answer, 'utf8'))).toEqual(input);
-    expect(fs.readdirSync(tmp)).toEqual(['out.json']);
+    expect(fs.readdirSync(tmp).sort()).toEqual(['library', 'out', 'out.json']);
     expect(panel.calls).toHaveLength(1);
     expect(panel.calls[0]!.parent).toBe('MAIN');
     expect(panel.calls[0]!.options.title).toBe('저장하지 못한 필기 내보내기');
@@ -189,7 +195,7 @@ describe('annotations:exportUnsaved', () => {
 
   it('a cancelled panel answers null and writes nothing', async () => {
     expect(await call('annotations:exportUnsaved', { itemId: item.itemId, payload: payload() })).toEqual({ ok: true, data: null });
-    expect(fs.readdirSync(tmp)).toEqual([]);
+    expect(fs.readdirSync(tmp).sort()).toEqual(['library', 'out']);
   });
 
   it('refuses before any panel a file over 16 MiB, or one of another item', async () => {
@@ -215,13 +221,32 @@ describe('annotations:exportUnsaved', () => {
     db.prepare('DELETE FROM items WHERE id = ?').run(item.itemId);
     panel.hold();
     expect(await pending).toMatchObject({ ok: false, code: 'NOT_FOUND' });
-    expect(fs.readdirSync(tmp)).toEqual([]);
+    expect(fs.existsSync(panel.answer)).toBe(false);
   });
 
   it('a folder that refuses the write answers in the export\'s words and leaves nothing', async () => {
     panel.answer = path.join(tmp, 'gone', 'out.json');
     expect(await call('annotations:exportUnsaved', { itemId: item.itemId, payload: payload() })).toMatchObject({ ok: false, code: 'NOT_FOUND' });
-    expect(fs.readdirSync(tmp)).toEqual([]);
+    expect(fs.readdirSync(tmp).sort()).toEqual(['library', 'out']);
+  });
+
+  it('refuses a destination inside the library (its root, assets/<shard>/, staging/) as the copy export does, and writes nothing; one outside is written', async () => {
+    const inside = [path.join(libraryRoot, 'x.json'), path.join(libraryRoot, 'assets', 'ab', 'abcd.json'), path.join(libraryRoot, 'staging', 'x.json')];
+    for (const dst of inside) {
+      panel.answer = dst;
+      expect(await call('annotations:exportUnsaved', { itemId: item.itemId, payload: payload() }), dst).toMatchObject({ ok: false, code: 'VALIDATION_FAILED', message: mainStrings.exportCopy.inLibrary });
+      expect(fs.existsSync(dst)).toBe(false);
+    }
+    // A name that is already a stored file is not replaced either.
+    const stored = path.join(libraryRoot, 'assets', 'ab', 'stored');
+    fs.writeFileSync(stored, 'asset');
+    panel.answer = stored;
+    expect(await call('annotations:exportUnsaved', { itemId: item.itemId, payload: payload() })).toMatchObject({ ok: false, code: 'VALIDATION_FAILED' });
+    expect(fs.readFileSync(stored, 'utf8')).toBe('asset');
+    expect(fs.readdirSync(path.join(libraryRoot, 'assets', 'ab'))).toEqual(['stored']);
+    panel.answer = path.join(tmp, 'out', 'ok.json');
+    expect(await call('annotations:exportUnsaved', { itemId: item.itemId, payload: payload() })).toEqual({ ok: true, data: { path: panel.answer } });
+    expect(fs.existsSync(panel.answer)).toBe(true);
   });
 });
 

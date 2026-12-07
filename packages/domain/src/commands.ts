@@ -1116,7 +1116,8 @@ const RULES: Partial<Record<CommandId, Rule>> = {
   'annotate.pen': (c, t) => pdfAnnotatable(c, t) || frameDrawing(c, t),
   'annotate.eraser': (c, t) => pdfAnnotatable(c, t) || frameDrawing(c, t),
   // esc: a card being drawn on, or a PDF with a tool on or a mark selected. Otherwise esc is the reader's own (the pop-up, the find bar).
-  'annotate.select': (c, t) => frameDrawing(c, t) || (pdfAnnotatable(c, t) && ((c.annotationTool ?? 'select') !== 'select' || c.annotationSelected === true)),
+  // Region mode's guide bar promises its own esc, so it leaves first and the tool goes on the next press.
+  'annotate.select': (c, t) => frameDrawing(c, t) || (pdfAnnotatable(c, t) && c.regionMode !== true && ((c.annotationTool ?? 'select') !== 'select' || c.annotationSelected === true)),
   // A video's ⌘F goes to its transcript search, which exists once the video has a subtitle track; the stage hides the sidebar it is in.
   'library.find': (c) => (c.view === 'viewer' ? c.pdfOpen === true || (c.videoOpen === true && c.videoCaptions === true && c.videoStage !== true) : c.libraryCount > 0),
   'reader.findNext': pdfOpen,

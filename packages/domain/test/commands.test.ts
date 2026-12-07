@@ -1328,6 +1328,11 @@ describe('the annotation tool commands (M9a Task 11)', () => {
     expect(isCommandAvailable('annotate.select', { ...PDF, pdfAnnotatable: false, annotationTool: 'pen' })).toBe(false);
     expect(isCommandAvailable('annotate.select', { ...LIB, frameDrawing: true })).toBe(false);
   });
+  it('region mode keeps its own esc: it leaves first, then the tool (X22)', () => {
+    expect(isCommandAvailable('annotate.select', { ...PDF, annotationTool: 'pen', regionMode: true })).toBe(false);
+    expect(isCommandAvailable('annotate.select', { ...PDF, annotationSelected: true, regionMode: true })).toBe(false);
+    expect(isCommandAvailable('annotate.select', { ...PDF, annotationTool: 'pen' })).toBe(true);
+  });
   it('esc is two commands: the stage of a video and the tools share it, and a video reader has no tool to leave', () => {
     expect(COMMANDS.filter((c) => c.key?.code === 'Escape').map((c) => c.id)).toEqual(['video.exitFullScreen', 'annotate.select']);
     expect(isCommandAvailable('annotate.select', { ...VIEWER, videoOpen: true, videoStage: true })).toBe(false);

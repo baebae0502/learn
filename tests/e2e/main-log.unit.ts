@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LINE_MAX, keepMainLog, lineStamper, nextLogFile } from './main-log';
+import { LINE_MAX, closedLine, keepMainLog, lineStamper, nextLogFile, watchSlowClose } from './main-log';
 
 let dir: string;
 beforeEach(() => {
@@ -107,5 +107,60 @@ describe('keepMainLog', () => {
     expect(() => keepMainLog(child, path.join(blocker, 'main.log'))).not.toThrow();
     child.stdout.write('x\n');
     child.emit('close');
+  });
+});
+
+describe('watchSlowClose', () => {
+  it('on macOS, a close still going after the wait writes the process list and a sample of main beside the log; one that ends first writes nothing', () => {
+    vi.useFakeTimers();
+    try {
+      const log = path.join(dir, 'main-2.log');
+      const runs: Array<{ cmd: string; args: string[]; timeoutMs: number }> = [];
+      const run = (cmd: string, args: string[], timeoutMs: number, done: (stdout: string) => void) => {
+        runs.push({ cmd, args, timeoutMs });
+        if (cmd === 'ps') done(`  PID  PPID COMMAND\n  42     1 ${'x'.repeat(400)}\n`);
+      };
+      const slow = watchSlowClose(42, log, { afterMs: 5_000, platform: 'darwin', run });
+      vi.advanceTimersByTime(4_999);
+      expect(runs).toEqual([]);
+      vi.advanceTimersByTime(1);
+      expect(runs.map((r) => r.cmd)).toEqual(['ps', '/usr/bin/sample']);
+      expect(runs[0]!.args).toEqual(['-axo', 'pid,ppid,pgid,stat,etime,pcpu,rss,command']);
+      expect(runs[1]!.args).toEqual(['42', '2', '-mayDie', '-file', path.join(dir, 'main-2.close-sample.txt')]);
+      expect(runs.every((r) => r.timeoutMs > 0)).toBe(true);
+      const ps = fs.readFileSync(path.join(dir, 'main-2.close-ps.txt'), 'utf8').split('\n');
+      expect(ps[0]).toBe('  PID  PPID COMMAND');
+      expect(ps[1]).toHaveLength(300); // a long command line is cut
+      slow();
+
+      runs.length = 0;
+      const quick = watchSlowClose(43, path.join(dir, 'main.log'), { afterMs: 5_000, platform: 'darwin', run });
+      quick();
+      vi.advanceTimersByTime(10_000);
+      expect(runs).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does nothing off macOS or without a pid', () => {
+    vi.useFakeTimers();
+    try {
+      const runs: string[] = [];
+      const run = (cmd: string) => void runs.push(cmd);
+      watchSlowClose(42, path.join(dir, 'main.log'), { afterMs: 10, platform: 'linux', run });
+      watchSlowClose(undefined, path.join(dir, 'main.log'), { afterMs: 10, platform: 'darwin', run });
+      vi.advanceTimersByTime(100);
+      expect(runs).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('closedLine', () => {
+  it('says how long the close took and how the process ended', () => {
+    expect(closedLine(12_345, 0, null, AT)).toBe('2026-11-10T01:02:03.004Z --- closed after 12345 ms: exit code 0, signal none\n');
+    expect(closedLine(10_002, null, 'SIGKILL', AT)).toBe('2026-11-10T01:02:03.004Z --- closed after 10002 ms: exit code none, signal SIGKILL\n');
   });
 });

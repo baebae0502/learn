@@ -12,7 +12,7 @@ import { settingsContentHeight } from '../../apps/desktop/src/main/settings-geom
 import type { FsyncProbeInput, FsyncProbeResult, LearnTestHooks, SeedAssetsInput, SeedAssetsResult, SeedSessionsInput } from '../../apps/desktop/src/main/test-hooks';
 import type { FakeScript } from '../../apps/desktop/src/main/tutor/fake-agent/fake-agent';
 import type { SeedBodyTextInput } from '../../apps/desktop/src/main/text/seed-body-text';
-import { keepMainLog, nextLogFile } from './main-log';
+import { closedLine, keepMainLog, nextLogFile, watchSlowClose } from './main-log';
 import { compareShots, isTranslucent, sidebarFallback, type Pixels } from './shot-compare';
 import { describeTextState, jobCounts, type TextStateSnapshot } from './text-state';
 
@@ -139,14 +139,26 @@ export async function launch(libraryDir: string | null, userDataDir: string | nu
   // The app refuses to quit while an edited field is invalid, so a test that failed in that state would wait on close()
   // until the worker's teardown timeout and take the rest of the run with it. A close that has not finished by then is
   // killed, so the test's own failure is what gets reported.
+  // A close still going after half the grace leaves the process list and a sample of main beside its log (macOS), and every close
+  // ends the log with how long it took and how the process ended (main-log.ts).
   const close = app.close.bind(app);
   app.close = async () => {
     const child = app.process();
+    const started = Date.now();
     const timer = setTimeout(() => child.kill('SIGKILL'), CLOSE_GRACE_MS);
+    const slow = logFile === null ? () => {} : watchSlowClose(child.pid, logFile, { afterMs: CLOSE_GRACE_MS / 2 });
     try {
       await close();
     } finally {
       clearTimeout(timer);
+      slow();
+      if (logFile !== null) {
+        try {
+          fs.appendFileSync(logFile, closedLine(Date.now() - started, child.exitCode, child.signalCode));
+        } catch {
+          // The log is evidence, never a reason for a test to fail.
+        }
+      }
     }
   };
   try {

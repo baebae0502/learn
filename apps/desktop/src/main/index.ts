@@ -16,6 +16,7 @@ import { aboutPanelOptions } from './about';
 import { createActivateGate } from './activate-gate';
 import { APP_SCHEME, handleAppProtocol, registerAppScheme } from './app-protocol';
 import { isDemoOverlay } from './demo';
+import { registerQuitTrail } from './quit-trail';
 import { registerUncaughtLog } from './uncaught-log';
 import { DETERMINISTIC_SWITCHES, isDeterministic, isE2E, isTranslationNetIntercept } from './deterministic';
 import { createFlushGate } from './edit-flush';
@@ -964,6 +965,8 @@ if (!app.requestSingleInstanceLock()) {
   // A quit that goes ahead stops the tutor's agent first, so the database closes after it; nothing of the tutor starts again.
   const tutorQuit = createTutorQuitGate({ tutor: () => tutor, quit: () => app.quit(), maxMs: TUTOR_TIMEOUTS.quitMs });
   app.on('before-quit', (event) => tutorQuit.onBeforeQuit(event));
+  // E2E: the quit's steps in the test's main.log, after every before-quit handler above (quit-trail.ts).
+  registerQuitTrail(isE2E(app.isPackaged, process.env), app, process, (line) => void process.stderr.write(line));
 
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit();

@@ -1600,12 +1600,13 @@ test('screens for the design critique (T12): the selection menu with the tutor\'
     // 2. A highlight made of it by the menu; beside it, the attached passage stays.
     await page.evaluate(() => window.getSelection()?.removeAllRanges());
     const words = await spanOf(page, 0, [12, 15]);
+    await page.keyboard.press('Shift'); // a key after the right-click: the next selection is the user's again (a primary press does the same)
     await pick(page, 0, words.from, words.to);
     await expect(chipsOf(page)).toHaveCount(2);
     await page.keyboard.press('h');
     await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(1);
     await page.mouse.move(1439, 899);
-    await t12shot(page, 'highlight-beside-attached');
+    await t12shot(page, 'highlight-inside-attached');
     // 3. The annotation menu on the highlight, then a recolour, then ⌫ and the undo.
     const [mark] = await madeOf(page, itemId);
     await stubContextMenu(app, null);
@@ -1792,6 +1793,50 @@ test('⇧↓ carries the pick\'s moving end down a long page and the stage follo
     });
     expect(where.top, 'the end is not above the scroller').toBeGreaterThanOrEqual(0);
     expect(where.bottom, 'the end is not below it').toBeGreaterThanOrEqual(0);
+  } finally {
+    await app.close();
+  }
+});
+
+test('screens for the design critique (T12, round 1): a highlight of the tool beside an attached span, and the keyboard pick', async ({}, testInfo) => {
+  test.skip(T12_SHOTS === undefined, 'written only for the critique (LEARN_T12_SHOTS)');
+  const { app, page, itemId } = await open(testInfo, true);
+  try {
+    await expect(page.getByTestId('tutor-empty')).toBeVisible();
+    // A plain highlight (made by the tool's drag, so it is not attached) beside a span that is.
+    const w = await spanOf(page, 0, [3, 9]);
+    await pick(page, 0, w.from, w.to);
+    await expect(chipsOf(page)).toHaveCount(1);
+    await page.evaluate(() => window.getSelection()?.removeAllRanges());
+    await toolBtn(page, 'highlight').click();
+    await dragWords(page, 1);
+    await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(1);
+    await page.waitForTimeout(500);
+    await expect(chipsOf(page)).toHaveCount(1);
+    await toolBtn(page, 'highlight').click();
+    await page.mouse.move(1439, 899);
+    await t12shot(page, 'highlight-beside-attached');
+    // The keyboard pick on the 150 % page: ↩, then three more keys, then the same under the highlight tool.
+    await page.evaluate(() => window.getSelection()?.removeAllRanges());
+    await setPdfZoom(page, 1.5);
+    await page.getByTestId('pdf-stage').focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => (await selectedString(page)).length).toBeGreaterThan(10);
+    await page.waitForTimeout(500);
+    await t12shot(page, 'keyboard-pick');
+    for (const key of ['Shift+ArrowRight', 'Shift+ArrowRight', 'Shift+ArrowDown']) await page.keyboard.press(key);
+    await page.waitForTimeout(700);
+    await t12shot(page, 'keyboard-pick-extended');
+    await page.keyboard.press('Escape'); // the translation pop-up first, as always
+    await page.keyboard.press('Escape'); // then the pick
+    await expect.poll(async () => (await selectedString(page)).length).toBe(0);
+    await page.keyboard.press('h');
+    expect(await toolOf(page, itemId)).toBe('highlight');
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => (await selectedString(page)).length).toBeGreaterThan(10);
+    await page.keyboard.press('Shift+ArrowDown');
+    await page.waitForTimeout(700);
+    await t12shot(page, 'keyboard-pick-highlight-tool');
   } finally {
     await app.close();
   }

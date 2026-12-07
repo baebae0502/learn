@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { pointQuad, type AnnotationRecord, type Quad } from '@learn/domain';
-import { noteMarkCentre, pageShapes, type LayerOptions } from './annotationLayer';
+import { TAIL_OFFSET_PX, noteMarkCentre, pageShapes, type LayerOptions } from './annotationLayer';
+
+type Point = [number, number];
 
 /** A 200 × 100 pt page at scale 1, turned by `rotation` (pdf.js's viewport: y runs up on the page and down on the screen). */
 function viewportAt(rotation: 0 | 90 | 180 | 270) {
@@ -35,14 +37,14 @@ describe('pageShapes: the three layers of a page from its records (spec 4.2)', (
     expect(s.wash[0]!.points).toEqual([[60, 10], [60, 110], [40, 110], [40, 10]]);
   });
 
-  it('an underline is the lower edge, as thick as the larger of 0.75 pt and 7 % of the quad height, stepped down by half of that', () => {
+  it('an underline is the lower edge, as thick as the larger of 1 pt and 7 % of the quad height, stepped down by half of that', () => {
     const tall = pageShapes([highlight('u', [box(10, 40, 110, 60)], '', 'underline')], viewportAt(0), opts()).lines[0]!; // height 20: 1.4
     expect(tall.width).toBeCloseTo(1.4, 6);
     expect([tall.x1, tall.x2]).toEqual([10, 110]);
     expect(tall.y1).toBeCloseTo(60 + 0.7, 6);
     expect(tall.y2).toBeCloseTo(60 + 0.7, 6);
-    const thin = pageShapes([highlight('u', [box(10, 40, 110, 50)], '', 'underline')], viewportAt(0), opts()).lines[0]!; // height 10: 0.7 < 0.75
-    expect(thin.width).toBe(0.75);
+    const thin = pageShapes([highlight('u', [box(10, 40, 110, 50)], '', 'underline')], viewportAt(0), opts()).lines[0]!; // height 10: 0.7 < 1
+    expect(thin.width).toBe(1);
   });
 
   it('an underline on a page turned a quarter steps off its text the same way, along the turned lower edge', () => {
@@ -64,7 +66,7 @@ describe('pageShapes: the three layers of a page from its records (spec 4.2)', (
   it('a note is a mark at the point of its quad as shares of the page; a highlight with a note has a tail at the last quad\'s upper end corner', () => {
     const s = pageShapes([note('n', 50, 25), highlight('h', [box(10, 40, 110, 60), box(10, 20, 80, 38)], 'a comment')], viewportAt(0), opts());
     expect(s.notes).toEqual([{ id: 'n', color: 3, at: [0.25, 0.75] }]);
-    expect(s.tails).toEqual([{ id: 'h', color: 3, at: [0.4, 0.62] }]);
+    expect(s.tails).toEqual([{ id: 'h', color: 3, at: [0.4, 0.62], dir: [1, 0] }]);
   });
 
   it('the tail\'s corner follows a quarter turn', () => {
@@ -72,6 +74,20 @@ describe('pageShapes: the three layers of a page from its records (spec 4.2)', (
     const s = pageShapes([highlight('h', [box(10, 40, 110, 60), box(10, 20, 80, 38)], 'c')], viewportAt(90), opts());
     expect(s.tails[0]!.at[0]).toBeCloseTo(38 / 100, 6);
     expect(s.tails[0]!.at[1]).toBeCloseTo(80 / 200, 6);
+    // Reading on down the column: the tail is pushed +7 px down (TAIL_OFFSET_PX along dir), not across.
+    expect(s.tails[0]!.dir).toEqual([0, 1]);
+  });
+
+  it('the tail stands 7 px past the line\'s end along the reading direction (half its 12 px and 1 px), at 0° and 90°', () => {
+    expect(TAIL_OFFSET_PX).toBe(7);
+    for (const rotation of [0, 90] as const) {
+      const t = pageShapes([highlight('h', [box(10, 40, 110, 60)], 'c')], viewportAt(rotation), opts()).tails[0]!;
+      expect(Math.hypot(...t.dir)).toBeCloseTo(1, 9);
+      // The offset applied (CSS px) moves the centre only along the direction the text runs: its component across is nil.
+      const across: Point = [-t.dir[1], t.dir[0]];
+      expect(across[0] * (t.dir[0] * TAIL_OFFSET_PX) + across[1] * (t.dir[1] * TAIL_OFFSET_PX)).toBeCloseTo(0, 9);
+      expect(t.dir).toEqual(rotation === 0 ? [1, 0] : [0, 1]);
+    }
   });
 
   it('no tail for an empty comment, none for an underline-less note; the eraser\'s hidden ones are left out', () => {
@@ -81,14 +97,77 @@ describe('pageShapes: the three layers of a page from its records (spec 4.2)', (
     expect([hid.wash, hid.strokes, hid.notes]).toEqual([[], [], []]);
   });
 
-  it('rings: the selected one and the flashing ones, each around what it is — the quads\' box, a stroke\'s box, a note\'s mark', () => {
+  it('rings: the selected one and the flashing ones, each around what it is — a ring for each line of a highlight, a stroke\'s box, a note\'s mark', () => {
     const records = [highlight('h', [box(10, 40, 110, 60), box(10, 20, 80, 38)]), ink('s', [10, 10, 20, 10], 2), note('n', 50, 25)];
     const s = pageShapes(records, viewportAt(0), opts({ selected: 'h', flash: new Set(['s', 'n']) }));
-    expect(s.rings.map((r) => [r.id, r.flash])).toEqual([['h', false], ['s', true], ['n', true]]);
-    const stroke = s.rings[1]!.box; // the stroke's quad box(0,0,10,10): x 0-10, y 90-100 of the 200 × 100 page
-    expect([stroke.left, stroke.top, stroke.width, stroke.height].map((v) => +v.toFixed(4))).toEqual([0, 0.9, 0.05, 0.1]);
-    const h = s.rings[0]!.box;
-    expect([h.left, h.top, h.width, h.height].map((v) => +v.toFixed(4))).toEqual([0.05, 0.4, 0.5, 0.4]);
+    expect(s.rings.map((r) => [r.id, r.flash])).toEqual([['h', false], ['h', false], ['s', true], ['n', true]]);
+    const boxes = (id: string) => s.rings.filter((r) => r.id === id).map((r) => [r.box.left, r.box.top, r.box.width, r.box.height].map((v) => +v.toFixed(4)));
+    // Line one: x 10–110, y 40–60 of the 200 × 100 page; line two: x 10–80, y 62–80 — two boxes, not their bounding box (x 10–110, y 40–80).
+    expect(boxes('h')).toEqual([[0.05, 0.4, 0.5, 0.2], [0.05, 0.62, 0.35, 0.18]]);
+    expect(boxes('s')).toEqual([[0, 0.9, 0.05, 0.1]]); // the stroke's quad box(0,0,10,10): x 0-10, y 90-100
+  });
+
+  it('quads on one line are one run, however many pieces: a ring for each line, not for each quad', () => {
+    const pieces = highlight('h', [box(10, 40, 50, 60), box(52, 40, 110, 60), box(10, 20, 80, 38)]);
+    const s = pageShapes([pieces], viewportAt(0), opts({ selected: 'h' }));
+    expect(s.rings).toHaveLength(2);
+    expect(s.rings[0]!.box.width).toBeCloseTo(0.5, 6); // x 10–110
+  });
+
+  it('a column of text on a turned page is run by its own direction: the same count of runs', () => {
+    const s = pageShapes([highlight('h', [box(10, 40, 110, 60), box(10, 20, 80, 38)])], viewportAt(90), opts({ selected: 'h' }));
+    expect(s.rings).toHaveLength(2);
+  });
+});
+
+describe('pageShapes on a page with its own /Rotate: corners are named in the frame that makes its text upright', () => {
+  // A word whose page-space box is x 40–52 (the line\'s height) by y 10–60 (along the text) on a 200 × 100 page /Rotate-ed: the lines run along y.
+  const word = (rotate: 0 | 90 | 180 | 270, quad: Quad) => pageShapes([highlight('u', [quad], 'c', 'underline')], viewportAt(rotate), opts({ pageRotate: rotate }));
+
+  it('/Rotate 90: the underline runs along the text\'s lower side at the normal width, and the tail stands at the text\'s end', () => {
+    const s = word(90, box(40, 10, 52, 60));
+    const line = s.lines[0]!;
+    expect(line.width).toBe(1);
+    expect(line.x1).toBeCloseTo(10, 6);
+    expect(line.x2).toBeCloseTo(60, 6);
+    expect(line.y1).toBeCloseTo(52.5, 6);
+    expect(line.y2).toBeCloseTo(52.5, 6);
+    expect(s.tails[0]!.at[0]).toBeCloseTo(60 / 100, 6);
+    expect(s.tails[0]!.at[1]).toBeCloseTo(40 / 200, 6);
+    expect(s.tails[0]!.dir).toEqual([1, 0]);
+  });
+
+  it('without the page\'s own turn the same quad would be a bar across the word\'s end (what this fixes)', () => {
+    const wrong = pageShapes([highlight('u', [box(40, 10, 52, 60)], 'c', 'underline')], viewportAt(90), opts());
+    expect(wrong.lines[0]!.width).toBeGreaterThan(3);
+  });
+
+  it('/Rotate 180: lower side below the text, the end to the right', () => {
+    const s = word(180, box(100, 30, 150, 42));
+    const line = s.lines[0]!;
+    expect([line.x1, line.x2]).toEqual([50, 100]);
+    expect(line.y1).toBeCloseTo(42.5, 6);
+    expect(line.width).toBe(1);
+    expect(s.tails[0]!.at).toEqual([100 / 200, 30 / 100]);
+    expect(s.tails[0]!.dir).toEqual([1, 0]);
+  });
+
+  it('/Rotate 270', () => {
+    const s = word(270, box(40, 10, 52, 60));
+    const line = s.lines[0]!;
+    expect([line.x1, line.x2]).toEqual([40, 90]);
+    expect(line.y1).toBeCloseTo(160.5, 6);
+    expect(line.width).toBe(1);
+    expect(s.tails[0]!.at[0]).toBeCloseTo(90 / 100, 6);
+    expect(s.tails[0]!.at[1]).toBeCloseTo(148 / 200, 6);
+    expect(s.tails[0]!.dir).toEqual([1, 0]);
+  });
+
+  it('the reader\'s own turn on top of /Rotate moves the drawing with the page: /Rotate 90 and a quarter more is the 180° picture of the same text', () => {
+    const turned = pageShapes([highlight('u', [box(40, 10, 52, 60)], 'c', 'underline')], viewportAt(180), opts({ pageRotate: 90 }));
+    // Upright text at the page\'s 90 now reads upside down at 180: its lower side is the screen\'s upper one — the underline is above the text.
+    const upright = word(90, box(40, 10, 52, 60)).lines[0]!;
+    expect(turned.lines[0]!.width).toBe(upright.width);
   });
 });
 

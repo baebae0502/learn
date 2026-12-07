@@ -597,7 +597,7 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
         const basketKey = () => basketKeyOf(scope.tutor.getState().conversationId, scope.id);
         const spansHere = (pageIndex: number) => spansOnPage(basketStore.getState().baskets[basketKey()] ?? [], scope.id, revisionId, pageIndex);
         const regionsOf = (pageIndex: number) => regionsOnPage(basketStore.getState().baskets[basketKey()] ?? [], scope.id, revisionId, pageIndex);
-        type AnnotatedView = { div?: HTMLElement; viewport?: MarkViewport & { clone(o: { scale: number }): MarkViewport; convertToPdfPoint(x: number, y: number): number[] }; renderingState?: number };
+        type AnnotatedView = { div?: HTMLElement; viewport?: MarkViewport & { clone(o: { scale: number }): MarkViewport; convertToPdfPoint(x: number, y: number): number[] }; renderingState?: number; pdfPage?: { rotate: number } };
         /** The annotations the store holds for this item that stand on page `pageIndex`, in the order they were made. */
         const recordsOn = (it: { records: ReadonlyMap<string, AnnotationRecord>; byPage: ReadonlyMap<number, string[]> } | undefined, pageIndex: number): AnnotationRecord[] =>
           (it?.byPage.get(pageIndex) ?? []).flatMap((id) => {
@@ -616,6 +616,7 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
             selected: scope.annotate.getState().selected,
             flash: flashId === null ? NONE : new Set([flashId]),
             hidden: NONE,
+            pageRotate: view.pdfPage?.rotate ?? 0,
           });
         };
         /** The page's marks, one for each span of the basket on it, drawn for its viewport now, or taken off a page none is on; and its annotations. */

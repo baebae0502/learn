@@ -19,6 +19,8 @@ export interface LayerOptions {
   flash: ReadonlySet<string>;
   /** The ones the eraser has under its stroke, left out (Task 14). */
   hidden: ReadonlySet<string>;
+  /** The page's own /Rotate (`pdfPage.rotate`), which makes its text upright: the quads' corners are named in that frame. Left out, 0. */
+  pageRotate?: number;
 }
 
 type Point = [number, number];
@@ -27,44 +29,85 @@ export interface LineShape { id: string; color: AnnotationColor; x1: number; y1:
 export interface StrokeShape { id: string; color: AnnotationColor; points: Point[]; width: number }
 /** A mark at a share of the page (0–1 across, 0–1 down). */
 export interface MarkShape { id: string; color: AnnotationColor; at: Point }
+/** A tail stands on a corner of the last line and is pushed on along the reading direction (a unit vector on the viewport). */
+export interface TailShape extends MarkShape { dir: Point }
 export interface RingShape { id: string; flash: boolean; box: PageShare }
-export interface PageShapes { wash: WashShape[]; lines: LineShape[]; strokes: StrokeShape[]; notes: MarkShape[]; tails: MarkShape[]; rings: RingShape[] }
+export interface PageShapes { wash: WashShape[]; lines: LineShape[]; strokes: StrokeShape[]; notes: MarkShape[]; tails: TailShape[]; rings: RingShape[] }
 
 /** The mark's size and how far inside the page's box it is kept (spec 4.2). */
 export const NOTE_MARK_PX = 20;
 export const MARK_INSET_PX = 4;
+/** The tail's centre is this far past the line's end (half its 12 px and 1 px): it hangs beside the last letter, never on it (the mockup's left: 1px). */
 export const TAIL_PX = 12;
-const MIN_UNDERLINE_PT = 0.75;
+export const TAIL_OFFSET_PX = TAIL_PX / 2 + 1;
+/** 1 pt (1.33 px at 100 %, near the mockup's 1.4): a thinner line lost half its contrast on a 1x display. */
+const MIN_UNDERLINE_PT = 1;
 const UNDERLINE_SHARE = 0.07;
 
 const pdfOf = (r: AnnotationRecord): PdfAnchor | null => (r.anchor.kind === 'pdf' ? (r.anchor as PdfAnchor) : null);
 
-/** A quad's corners in the viewport: upper left, upper right, lower right, lower left (the quad stores upper left, upper right, lower left, lower right). */
-function corners(q: Quad, base: MarkViewport): [Point, Point, Point, Point] {
-  const at = (i: number): Point => {
-    const p = base.convertToViewportPoint(q[i]!, q[i + 1]!);
-    return [p[0]!, p[1]!];
+/** Where a page-space point stands in the page's own upright frame (its /Rotate, no turn of the reader's), up to an offset: only order matters. */
+const UPRIGHT: Record<number, (x: number, y: number) => Point> = {
+  0: (x, y) => [x, -y],
+  90: (x, y) => [y, x],
+  180: (x, y) => [-x, y],
+  270: (x, y) => [-y, -x],
+};
+
+/**
+ * A quad's corners in the viewport, upper left, upper right, lower right, lower left of the text as the page's own /Rotate makes it upright
+ * (the quad stores them in page space, where a /Rotate 90 page's lines run along y): the four points are ordered in that frame, then mapped
+ * through the viewport, so a turn by the reader moves them with the page and an underline stays on the text's lower side.
+ */
+function corners(q: Quad, base: MarkViewport, pageRotate: number): [Point, Point, Point, Point] {
+  const up = UPRIGHT[((pageRotate % 360) + 360) % 360] ?? UPRIGHT[0]!;
+  const pts = [0, 2, 4, 6].map((i) => ({ x: q[i]!, y: q[i + 1]!, u: up(q[i]!, q[i + 1]!) }));
+  pts.sort((a, b) => a.u[1] - b.u[1] || a.u[0] - b.u[0]);
+  const [top, bottom] = [pts.slice(0, 2).sort((a, b) => a.u[0] - b.u[0]), pts.slice(2).sort((a, b) => a.u[0] - b.u[0])];
+  const at = (p: { x: number; y: number }): Point => {
+    const v = base.convertToViewportPoint(p.x, p.y);
+    return [v[0]!, v[1]!];
   };
-  return [at(0), at(2), at(6), at(4)];
+  return [at(top[0]!), at(top[1]!), at(bottom[1]!), at(bottom[0]!)];
+}
+
+/** The boxes of a highlight's lines: quads that stand on one line (their extents across the text agree within 2 pt, the gap along it no more than a line high) are one run. */
+function lineRuns(quads: ReadonlyArray<readonly [Point, Point, Point, Point]>): Array<{ x0: number; y0: number; x1: number; y1: number }> {
+  const boxes = quads.map((c) => {
+    const xs = c.map((p) => p[0]);
+    const ys = c.map((p) => p[1]);
+    return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys), horizontal: Math.abs(c[1][0] - c[0][0]) >= Math.abs(c[1][1] - c[0][1]) };
+  });
+  const runs: Array<{ x0: number; y0: number; x1: number; y1: number; horizontal: boolean }> = [];
+  for (const b of boxes) {
+    const run = runs.find((r) => {
+      if (r.horizontal !== b.horizontal) return false;
+      const [across0, across1, a0, a1, high] = b.horizontal ? [b.y0 - r.y0, b.y1 - r.y1, b.x0 - r.x1, r.x0 - b.x1, b.y1 - b.y0] : [b.x0 - r.x0, b.x1 - r.x1, b.y0 - r.y1, r.y0 - b.y1, b.x1 - b.x0];
+      return Math.abs(across0) <= 2 && Math.abs(across1) <= 2 && Math.max(a0, a1) <= high;
+    });
+    if (run) {
+      run.x0 = Math.min(run.x0, b.x0);
+      run.y0 = Math.min(run.y0, b.y0);
+      run.x1 = Math.max(run.x1, b.x1);
+      run.y1 = Math.max(run.y1, b.y1);
+    } else runs.push({ ...b });
+  }
+  return runs;
 }
 
 /** The page's annotations as shapes, from its records; the viewport is the page at scale 1 in its present rotation. */
 export function pageShapes(records: readonly AnnotationRecord[], base: MarkViewport, opts: LayerOptions): PageShapes {
   const out: PageShapes = { wash: [], lines: [], strokes: [], notes: [], tails: [], rings: [] };
   const share = (p: Point): Point => [p[0] / base.width, p[1] / base.height];
-  const ring = (id: string, points: Point[]) => {
-    if (id !== opts.selected && !opts.flash.has(id)) return;
-    const xs = points.map((p) => p[0]);
-    const ys = points.map((p) => p[1]);
-    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-    out.rings.push({ id, flash: opts.flash.has(id), box: { left: x0 / base.width, top: y0 / base.height, width: (x1 - x0) / base.width, height: (y1 - y0) / base.height } });
-  };
+  const ringBox = (id: string, b: { x0: number; y0: number; x1: number; y1: number }) =>
+    out.rings.push({ id, flash: opts.flash.has(id), box: { left: b.x0 / base.width, top: b.y0 / base.height, width: (b.x1 - b.x0) / base.width, height: (b.y1 - b.y0) / base.height } });
+  const rotate = opts.pageRotate ?? 0;
   for (const r of records) {
     if (opts.hidden.has(r.id)) continue;
     const anchor = pdfOf(r);
     if (anchor === null) continue;
     if (r.type === 'highlight' || r.type === 'underline') {
-      const quads = anchor.quads.map((q) => corners(q, base));
+      const quads = anchor.quads.map((q) => corners(q, base, rotate));
       for (const [ul, ur, lr, ll] of quads) {
         if (r.type === 'highlight') out.wash.push({ id: r.id, color: r.color, points: [ul, ur, lr, ll] });
         else {
@@ -75,9 +118,13 @@ export function pageShapes(records: readonly AnnotationRecord[], base: MarkViewp
           out.lines.push({ id: r.id, color: r.color, x1: ll[0] + (dx * width) / 2, y1: ll[1] + (dy * width) / 2, x2: lr[0] + (dx * width) / 2, y2: lr[1] + (dy * width) / 2, width });
         }
       }
-      ring(r.id, quads.flat());
+      if (r.id === opts.selected || opts.flash.has(r.id)) for (const run of lineRuns(quads)) ringBox(r.id, run);
       const last = quads[quads.length - 1];
-      if (r.body.comment !== '' && last) out.tails.push({ id: r.id, color: r.color, at: share(last[1]) });
+      if (r.body.comment !== '' && last) {
+        const [dx, dy] = [last[1][0] - last[0][0], last[1][1] - last[0][1]];
+        const len = Math.hypot(dx, dy);
+        out.tails.push({ id: r.id, color: r.color, at: share(last[1]), dir: len > 0 ? [dx / len, dy / len] : [1, 0] });
+      }
     } else if (r.type === 'ink') {
       const pts: Point[] = [];
       for (let i = 0; i + 1 < r.body.points.length; i += 2) {
@@ -86,7 +133,11 @@ export function pageShapes(records: readonly AnnotationRecord[], base: MarkViewp
       }
       out.strokes.push({ id: r.id, color: r.color, points: pts, width: INK_SIZES.pdfPt[r.body.size - 1]! });
       const first = anchor.quads[0];
-      if (first) ring(r.id, corners(first, base));
+      if (first && (r.id === opts.selected || opts.flash.has(r.id))) {
+        const c = corners(first, base, rotate);
+        const [xs, ys] = [c.map((p) => p[0]), c.map((p) => p[1])];
+        ringBox(r.id, { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) });
+      }
     } else if (r.type === 'note') {
       const q = anchor.quads[0];
       if (!q) continue;
@@ -192,9 +243,10 @@ export function drawPageAnnotations(pageDiv: HTMLElement, records: readonly Anno
       const el = document.createElement('div');
       el.className = 'annot-tail';
       el.style.background = `var(--tag-${t.color})`;
-      // The tail sits on the corner and may touch the page's edge by 2 px.
-      el.style.left = `clamp(${TAIL_PX / 2}px, ${percent(t.at[0])}, calc(100% - ${TAIL_PX / 2}px))`;
-      el.style.top = `clamp(${TAIL_PX / 2}px, ${percent(t.at[1])}, calc(100% - ${TAIL_PX / 2}px))`;
+      // The tail stands 7 px along the reading direction from the line's end corner; it may touch the page's edge.
+      const [ox, oy] = [t.dir[0] * TAIL_OFFSET_PX, t.dir[1] * TAIL_OFFSET_PX];
+      el.style.left = `clamp(${TAIL_PX / 2}px, calc(${percent(t.at[0])} + ${num(ox)}px), calc(100% - ${TAIL_PX / 2}px))`;
+      el.style.top = `clamp(${TAIL_PX / 2}px, calc(${percent(t.at[1])} + ${num(oy)}px), calc(100% - ${TAIL_PX / 2}px))`;
       el.dataset['annotMark'] = t.id;
       tag(el, t.id, typeOf.get(t.id) ?? 'highlight');
       el.append(iconElement(MESSAGE_SQUARE, 10));

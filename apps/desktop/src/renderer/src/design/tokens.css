@@ -80,6 +80,39 @@
     --tag-6: #e56eee;
     --tag-7: #f19837;
     --tag-8: #aaaaaa;
+    /* Annotation inks and the dark-page wash (positions 1–8; spec 3.2) */
+    --annot-1-wash-dark: oklch(88% 0.18 94);
+    --annot-1-ink-original: oklch(66.9% 0.137 94);
+    --annot-1-ink-sepia: oklch(63.3% 0.129 94);
+    --annot-1-ink-dark: oklch(88.1% 0.18 94);
+    --annot-2-wash-dark: oklch(88% 0.063 23.2);
+    --annot-2-ink-original: oklch(69.1% 0.187 23.2);
+    --annot-2-ink-sepia: oklch(65.6% 0.187 23.2);
+    --annot-2-ink-dark: oklch(70.4% 0.187 23.2);
+    --annot-3-wash-dark: oklch(88% 0.177 137.2);
+    --annot-3-ink-original: oklch(65.3% 0.177 137.2);
+    --annot-3-ink-sepia: oklch(61.8% 0.177 137.2);
+    --annot-3-ink-dark: oklch(68.6% 0.177 137.2);
+    --annot-4-wash-dark: oklch(88% 0.068 236.2);
+    --annot-4-ink-original: oklch(66.3% 0.135 236.2);
+    --annot-4-ink-sepia: oklch(62.8% 0.135 236.2);
+    --annot-4-ink-dark: oklch(69.4% 0.135 236.2);
+    --annot-5-wash-dark: oklch(88% 0.065 294.8);
+    --annot-5-ink-original: oklch(68% 0.132 294.8);
+    --annot-5-ink-sepia: oklch(64.4% 0.132 294.8);
+    --annot-5-ink-dark: oklch(69.2% 0.132 294.8);
+    --annot-6-wash-dark: oklch(88% 0.107 324.7);
+    --annot-6-ink-original: oklch(69.6% 0.211 324.7);
+    --annot-6-ink-sepia: oklch(66% 0.211 324.7);
+    --annot-6-ink-dark: oklch(72.4% 0.211 324.7);
+    --annot-7-wash-dark: oklch(88% 0.082 63.5);
+    --annot-7-ink-original: oklch(67.9% 0.15 63.5);
+    --annot-7-ink-sepia: oklch(64.3% 0.146 63.5);
+    --annot-7-ink-dark: oklch(75.5% 0.15 63.5);
+    --annot-8-wash-dark: oklch(88% 0 0);
+    --annot-8-ink-original: oklch(66.9% 0 0);
+    --annot-8-ink-sepia: oklch(63.3% 0 0);
+    --annot-8-ink-dark: oklch(73.8% 0 0);
     /* Reader page themes */
     --page-original-bg: #ffffff;
     --page-original-text: #1b1d20;
@@ -101,7 +134,7 @@
     --page-dark-rule: oklch(36% 0.005 250);
     --page-dark-attach-wash: oklch(100% 0 0 / 0.12);
     --page-dark-attach-bar: oklch(72% 0.1 190);
-    --page-dark-highlight-alpha: 0.32;
+    --page-dark-highlight-alpha: 0.26;
     /* Elevation */
     --shadow-e1: 0 0 0 0.5px light-dark(oklch(20% 0.01 250 / 0.14), oklch(100% 0 0 / 0.12)), inset 0 0.5px 0 0 light-dark(oklch(100% 0 0 / 0), oklch(100% 0 0 / 0.07)), 0 4px 12px 0 light-dark(oklch(20% 0.01 250 / 0.08), oklch(0% 0 0 / 0.32)), 0 12px 32px -4px light-dark(oklch(20% 0.01 250 / 0.1), oklch(0% 0 0 / 0.36));
     --shadow-e2: 0 0 0 0.5px light-dark(oklch(20% 0.01 250 / 0.16), oklch(100% 0 0 / 0.14)), inset 0 0.5px 0 0 light-dark(oklch(100% 0 0 / 0), oklch(100% 0 0 / 0.08)), 0 8px 24px 0 light-dark(oklch(20% 0.01 250 / 0.12), oklch(0% 0 0 / 0.4)), 0 24px 64px -8px light-dark(oklch(20% 0.01 250 / 0.18), oklch(0% 0 0 / 0.5));

@@ -2,12 +2,14 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { composite, contrast, parseColor, type Rgba } from './color';
+import { composite, contrast, oklchToRgba, parseColor, toOklch, type Rgba } from './color';
 import {
   colors,
   colorsContrastMore,
   colorsVibrancySidebar,
   colorsVibrancySidebarContrastMore,
+  annotationInks,
+  highlightAlpha,
   defaultUiTextSize,
   density,
   inactiveOpacity,
@@ -402,5 +404,73 @@ describe('generated files', () => {
     expect(() =>
       execFileSync(process.execPath, ['--experimental-strip-types', '--no-warnings', script, '--check'], { stdio: 'pipe' }),
     ).not.toThrow();
+  });
+});
+
+describe('annotation inks (spec 3.2)', () => {
+  const PAPER = { original: pageThemes.original.bg, sepia: pageThemes.sepia.bg, dark: pageThemes.dark.bg } as const;
+  const INK = { original: 'inkOriginal', sepia: 'inkSepia', dark: 'inkDark' } as const;
+
+  it('toOklch inverts oklchToRgba and reads a grey as chroma 0', () => {
+    for (const [l, c, h] of [[0.7, 0.1, 40], [0.5, 0.08, 250], [0.88, 0.12, 95]] as const) {
+      const back = toOklch(oklchToRgba(l, c, h));
+      expect(back.l).toBeCloseTo(l, 3);
+      expect(back.c).toBeCloseTo(c, 3);
+      expect(back.h).toBeCloseTo(h, 0);
+    }
+    expect(toOklch(parseColor('#aaaaaa')).c).toBeLessThan(1e-3);
+  });
+
+  it('has the eight positions, and every ink is 3:1 on its page colour, and the lightest (darkest on dark) that is', () => {
+    expect(annotationInks.map((i) => i.position)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    for (const ink of annotationInks) {
+      const tag = tagColors[ink.position - 1]!;
+      const own = toOklch(parseColor(tag.hex));
+      for (const page of ['original', 'sepia', 'dark'] as const) {
+        const paper = parseColor(PAPER[page]);
+        const value = ink[INK[page]];
+        const rgba = parseColor(value);
+        expect(rgba.clamped, `${ink.position} ${page} gamut`).toBe(false);
+        expectContrast(`ink ${ink.position} on ${page}`, rgba, paper, 3);
+        const lNow = Number(/oklch\(([\d.]+)%/.exec(value)![1]) / 100;
+        const same = Math.abs(lNow - own.l) < 0.006; // already 3:1: the tag colour itself
+        if (!same) {
+          // One step on from the chosen L (the page's own side) must fall under 3:1.
+          const step = page === 'dark' ? -0.002 : 0.002;
+          const hue = Number(/ ([\d.]+)\)$/.exec(value)![1]);
+          const chroma = Number(/ ([\d.]+) [\d.]+\)$/.exec(value)![1]);
+          const next = oklchToRgba(lNow + step, chroma, hue);
+          expect(contrast(next, paper), `${ink.position} ${page} is the lightest (darkest on dark) that reads 3:1`).toBeLessThan(3);
+        }
+      }
+    }
+  });
+
+  it('the dark-page wash is L 88 % inside the gamut, in the tag colour\'s hue', () => {
+    for (const ink of annotationInks) {
+      const rgba = parseColor(ink.washDark);
+      expect(rgba.clamped).toBe(false);
+      const back = toOklch(rgba);
+      expect(back.l).toBeCloseTo(0.88, 2);
+      const tagHue = toOklch(parseColor(tagColors[ink.position - 1]!.hex));
+      if (tagHue.c > 0.02) expect(Math.abs(back.h - tagHue.h)).toBeLessThan(2);
+    }
+  });
+
+  it('the note mark\'s icon (oklch(20% 0 0)) reads 4.5:1 on every tag colour (spec 20.1)', () => {
+    for (const t of tagColors) expectContrast(`icon on ${t.id}`, parseColor('oklch(20% 0 0)'), parseColor(t.hex), 4.5);
+  });
+
+  it('the dark page\'s highlight opacity is .26 (P-22) and the light pages stay .4', () => {
+    expect(highlightAlpha).toEqual({ original: 0.4, sepia: 0.4, dark: 0.26 });
+  });
+
+  it('tokens.css carries the 8 x 4 values', () => {
+    const css = fs.readFileSync(path.join(import.meta.dirname, 'tokens.css'), 'utf8');
+    for (const ink of annotationInks) {
+      for (const [key, name] of [['washDark', 'wash-dark'], ['inkOriginal', 'ink-original'], ['inkSepia', 'ink-sepia'], ['inkDark', 'ink-dark']] as const) {
+        expect(css).toContain(`--annot-${ink.position}-${name}: ${ink[key]};`);
+      }
+    }
   });
 });

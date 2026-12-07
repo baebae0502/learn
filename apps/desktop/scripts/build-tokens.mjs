@@ -41,6 +41,13 @@ export function renderCss() {
   }
   section('Tag and annotation colours (positions 1–8, same in both themes)');
   for (const t of tokens.tagColors) decl(`tag-${t.position}`, t.hex);
+  section('Annotation inks and the dark-page wash (positions 1–8; spec 3.2)');
+  for (const ink of tokens.annotationInks) {
+    for (const [key, name] of [['washDark', 'wash-dark'], ['inkOriginal', 'ink-original'], ['inkSepia', 'ink-sepia'], ['inkDark', 'ink-dark']]) {
+      assertInGamut(`annotationInks.${ink.position}.${key}`, ink[key]);
+      decl(`annot-${ink.position}-${name}`, ink[key]);
+    }
+  }
   section('Reader page themes');
   for (const [theme, values] of Object.entries(tokens.pageThemes)) {
     for (const [k, v] of Object.entries(values)) decl(`page-${theme}-${kebab(k)}`, v);

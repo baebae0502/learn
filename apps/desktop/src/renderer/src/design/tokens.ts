@@ -263,8 +263,26 @@ export const pageThemes = {
   },
 } as const;
 
-/** Highlight opacity per page theme (highlights blend with `multiply` on light pages). */
-export const highlightAlpha = { original: 0.4, sepia: 0.4, dark: 0.32 } as const;
+/** Highlight opacity per page theme (highlights blend with `multiply` on light pages; on the dark page they are `normal` over the lighter wash, P-22). */
+export const highlightAlpha = { original: 0.4, sepia: 0.4, dark: 0.26 } as const;
+
+/**
+ * What an annotation is drawn with on each page colour (spec 3.2), by the tag colour's position. `washDark`: the tag colour's hue and chroma (chroma
+ * lowered into the gamut) at L 88 %, for a highlight on the dark page. `ink*`: the same hue and chroma with only L moved (chroma lowered into the
+ * gamut) to the first value that reads 3:1 on that page's paper — the lightest on original and sepia, the darkest on dark (the tag colour itself
+ * where it already does). Written out because this module has no imports; tokens.test.ts keeps them to 3:1 and to that first step.
+ */
+export const annotationInks: ReadonlyArray<{ position: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8; washDark: string; inkOriginal: string; inkSepia: string; inkDark: string }> = [
+  { position: 1, washDark: 'oklch(88% 0.18 94)', inkOriginal: 'oklch(66.9% 0.137 94)', inkSepia: 'oklch(63.3% 0.129 94)', inkDark: 'oklch(88.1% 0.18 94)' },
+  { position: 2, washDark: 'oklch(88% 0.063 23.2)', inkOriginal: 'oklch(69.1% 0.187 23.2)', inkSepia: 'oklch(65.6% 0.187 23.2)', inkDark: 'oklch(70.4% 0.187 23.2)' },
+  { position: 3, washDark: 'oklch(88% 0.177 137.2)', inkOriginal: 'oklch(65.3% 0.177 137.2)', inkSepia: 'oklch(61.8% 0.177 137.2)', inkDark: 'oklch(68.6% 0.177 137.2)' },
+  { position: 4, washDark: 'oklch(88% 0.068 236.2)', inkOriginal: 'oklch(66.3% 0.135 236.2)', inkSepia: 'oklch(62.8% 0.135 236.2)', inkDark: 'oklch(69.4% 0.135 236.2)' },
+  { position: 5, washDark: 'oklch(88% 0.065 294.8)', inkOriginal: 'oklch(68% 0.132 294.8)', inkSepia: 'oklch(64.4% 0.132 294.8)', inkDark: 'oklch(69.2% 0.132 294.8)' },
+  { position: 6, washDark: 'oklch(88% 0.107 324.7)', inkOriginal: 'oklch(69.6% 0.211 324.7)', inkSepia: 'oklch(66% 0.211 324.7)', inkDark: 'oklch(72.4% 0.211 324.7)' },
+  { position: 7, washDark: 'oklch(88% 0.082 63.5)', inkOriginal: 'oklch(67.9% 0.15 63.5)', inkSepia: 'oklch(64.3% 0.146 63.5)', inkDark: 'oklch(75.5% 0.15 63.5)' },
+  { position: 8, washDark: 'oklch(88% 0 0)', inkOriginal: 'oklch(66.9% 0 0)', inkSepia: 'oklch(63.3% 0 0)', inkDark: 'oklch(73.8% 0 0)' },
+];
+
 
 /** 4 px grid. Names are the pixel value: `--space-12` is 12 px. */
 export const space = [2, 4, 6, 8, 12, 16, 20, 24, 32, 40, 48] as const;

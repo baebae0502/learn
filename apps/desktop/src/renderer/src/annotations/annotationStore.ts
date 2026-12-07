@@ -1,0 +1,497 @@
+import { useStore } from 'zustand';
+import { createStore, type StoreApi } from 'zustand/vanilla';
+import {
+  ANNOTATION_LIMITS, ERROR_CODES, readingPlace, type AnnotationOp, type AnnotationRecord, type AnnotationsApplied, type AnnotationsApplyInput,
+  type AnnotationsList, type CardRecord, type ErrorCode, type LearnApi,
+} from '@learn/domain';
+import { unwrap } from '../api';
+import { mergePending, opId, toWireOps, type PendingOp } from './saveQueue';
+import { EMPTY_STACKS, inverseOf, popRedo, popUndo, pushStep, type UndoStacks, type UndoStep } from './undo';
+
+export interface SaveState {
+  state: 'idle' | 'saving' | 'saved' | 'failed';
+  /** When `state` last changed (ms, `nowMs`). */
+  since: number;
+  savedAt: string | null;
+  code: ErrorCode | null;
+  /** The annotations the unsent and the sent-but-unanswered changes touch. */
+  unsaved: number;
+  /** Anything was changed in this window since the item was read: the chip shows "saved" only then. */
+  touched: boolean;
+}
+
+export interface ItemAnnotations {
+  itemId: string;
+  loaded: boolean;
+  records: Map<string, AnnotationRecord>;
+  /** Deleted records, kept so an undo can bring them back. */
+  stash: Map<string, AnnotationRecord>;
+  cards: CardRecord[];
+  byPage: Map<number, string[]>;
+  byTime: string[];
+  pending: PendingOp[];
+  inFlight: PendingOp[];
+  stacks: UndoStacks;
+  save: SaveState;
+  failures: number;
+}
+
+export type AnnotationNotice = 'reloaded' | 'limit';
+
+export interface AnnotationsDeps {
+  list(itemId: string): Promise<AnnotationsList>;
+  apply(input: AnnotationsApplyInput): Promise<AnnotationsApplied>;
+  newId(): string;
+  nowIso(): string;
+  nowMs(): number;
+  setTimer(fn: () => void, ms: number): unknown;
+  clearTimer(t: unknown): void;
+  notice(itemId: string, n: AnnotationNotice): void;
+}
+
+export interface ActOptions {
+  when: 'now' | 'debounce';
+  undo: boolean;
+  /** Where undo and redo take the reader. Left out, it is read from the first changed annotation. */
+  focus?: UndoStep['focus'];
+  key?: string;
+  /** For a step whose undo is not `inverseOf(forward)`: a long stroke's last update undoes as a delete. */
+  inverse?: PendingOp[];
+}
+
+export interface AnnotationsState {
+  items: Record<string, ItemAnnotations>;
+  load(itemId: string): Promise<void>;
+  /** Reads a loaded item again (another save, a restore from the trash); held back while this window has unsaved changes. */
+  reload(itemId: string): Promise<void>;
+  drop(itemId: string): void;
+  act(itemId: string, forward: PendingOp[], opts: ActOptions): void;
+  undo(itemId: string): UndoStep['focus'] | null;
+  redo(itemId: string): UndoStep['focus'] | null;
+  flushItem(itemId: string, timeoutMs?: number): Promise<'saved' | 'unsaved'>;
+  retry(itemId: string): void;
+  unsavedOps(itemId: string): AnnotationOp[];
+}
+
+/** What the queue keeps for one item outside the state: timers, the call that is out, and who waits for it. */
+interface Runtime {
+  sending: boolean;
+  /** The call being sent, or to be sent again, exactly as it was first built: its id and its ops are never changed (R-X9). */
+  batch: { operationId: string; wire: AnnotationOp[]; ops: PendingOp[] } | null;
+  debounce: unknown;
+  nowQueued: boolean;
+  retryTimer: unknown;
+  waiters: Array<(r: 'saved' | 'unsaved') => void>;
+  reloadAfter: boolean;
+  loading: Promise<void> | null;
+}
+
+const freshSave = (nowMs: number): SaveState => ({ state: 'idle', since: nowMs, savedAt: null, code: null, unsaved: 0, touched: false });
+const idsOf = (ops: readonly PendingOp[]): Set<string> => new Set(ops.map(opId));
+const errorCodeOf = (e: unknown): ErrorCode => {
+  const code = e && typeof e === 'object' ? (e as { code?: unknown }).code : undefined;
+  return typeof code === 'string' && (ERROR_CODES as readonly string[]).includes(code) ? (code as ErrorCode) : 'INTERNAL';
+};
+
+/** The page index of a PDF's note and the start of a time's, by the order each list is read in. */
+function indexOf(records: ReadonlyMap<string, AnnotationRecord>): { byPage: Map<number, string[]>; byTime: string[] } {
+  const byPage = new Map<number, string[]>();
+  const timed: Array<{ id: string; atMs: number; createdAt: string }> = [];
+  for (const r of records.values()) {
+    const place = readingPlace(r.anchor);
+    if (place.pageIndex !== null) {
+      const list = byPage.get(place.pageIndex);
+      if (list) list.push(r.id);
+      else byPage.set(place.pageIndex, [r.id]);
+    } else if (place.atMs !== null) timed.push({ id: r.id, atMs: place.atMs, createdAt: r.createdAt });
+  }
+  timed.sort((a, b) => a.atMs - b.atMs || (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0) || (a.id < b.id ? -1 : 1));
+  return { byPage, byTime: timed.map((t) => t.id) };
+}
+
+export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<AnnotationsState> {
+  const runtimes = new Map<string, Runtime>();
+  const store = createStore<AnnotationsState>()((set, get) => {
+    const item = (id: string): ItemAnnotations | undefined => get().items[id];
+    const patch = (id: string, fn: (it: ItemAnnotations) => Partial<ItemAnnotations>): void => {
+      set((s) => {
+        const it = s.items[id];
+        return it ? { items: { ...s.items, [id]: { ...it, ...fn(it) } } } : s;
+      });
+    };
+    const setSave = (id: string, p: Partial<SaveState>): void =>
+      patch(id, (it) => ({ save: { ...it.save, ...p, since: p.state !== undefined && p.state !== it.save.state ? deps.nowMs() : it.save.since } }));
+    const unsavedOf = (pending: readonly PendingOp[], inFlight: readonly PendingOp[]): number => new Set([...pending, ...inFlight].map(opId)).size;
+    const ensure = (id: string): Runtime => {
+      let rt = runtimes.get(id);
+      if (!rt) {
+        rt = { sending: false, batch: null, debounce: null, nowQueued: false, retryTimer: null, waiters: [], reloadAfter: false, loading: null };
+        runtimes.set(id, rt);
+      }
+      if (!get().items[id]) {
+        const empty: ItemAnnotations = {
+          itemId: id, loaded: false, records: new Map(), stash: new Map(), cards: [], byPage: new Map(), byTime: [], pending: [], inFlight: [], stacks: EMPTY_STACKS,
+          save: freshSave(deps.nowMs()), failures: 0,
+        };
+        set((s) => ({ items: { ...s.items, [id]: empty } }));
+      }
+      return rt;
+    };
+    const clearTimers = (rt: Runtime): void => {
+      if (rt.debounce !== null) deps.clearTimer(rt.debounce);
+      if (rt.retryTimer !== null) deps.clearTimer(rt.retryTimer);
+      rt.debounce = null;
+      rt.retryTimer = null;
+    };
+    const settle = (rt: Runtime, r: 'saved' | 'unsaved'): void => {
+      const ws = rt.waiters.splice(0);
+      for (const w of ws) w(r);
+    };
+    const versionOf = (it: ItemAnnotations) => (id: string): number => it.records.get(id)?.version ?? it.stash.get(id)?.version ?? 0;
+    const busy = (id: string): boolean => {
+      const it = item(id);
+      const rt = runtimes.get(id);
+      return !!it && !!rt && (it.pending.length > 0 || it.inFlight.length > 0 || rt.sending || rt.batch !== null);
+    };
+
+    /** Reads the item and replaces memory with it; held back while unsaved changes would be wiped by it. */
+    async function read(id: string): Promise<void> {
+      const rt = ensure(id);
+      if (busy(id)) { rt.reloadAfter = true; return; }
+      const list = await deps.list(id);
+      if (runtimes.get(id) !== rt) return;
+      if (busy(id)) { rt.reloadAfter = true; return; }
+      const records = new Map(list.annotations.map((r) => [r.id, r] as const));
+      patch(id, (it) => {
+        const stash = new Map([...it.stash].filter(([k]) => !records.has(k)));
+        return { loaded: true, records, stash, cards: list.cards, ...indexOf(records) };
+      });
+    }
+    const readAgainIfAsked = (id: string, rt: Runtime): void => {
+      if (!rt.reloadAfter || busy(id)) return;
+      rt.reloadAfter = false;
+      void read(id).catch(() => undefined);
+    };
+
+    /** Drops what was not written and reads the item again (a version that moved, or a limit that was met). */
+    async function resetAfter(id: string, rt: Runtime, notice: AnnotationNotice): Promise<void> {
+      clearTimers(rt);
+      rt.batch = null;
+      rt.sending = false;
+      rt.reloadAfter = false;
+      patch(id, (it) => ({ pending: [], inFlight: [], stacks: EMPTY_STACKS, failures: 0, save: { ...it.save, state: 'idle', since: deps.nowMs(), code: null, unsaved: 0 } }));
+      settle(rt, 'unsaved');
+      try {
+        await read(id);
+      } catch {
+        // The notice still says the unsaved changes were dropped; a failed read leaves what memory had.
+      }
+      if (runtimes.get(id) === rt) deps.notice(id, notice);
+    }
+
+    function pump(id: string, force: boolean): void {
+      const it = item(id);
+      const rt = runtimes.get(id);
+      if (!it || !rt || rt.sending) return;
+      if (force) {
+        if (rt.retryTimer !== null) { deps.clearTimer(rt.retryTimer); rt.retryTimer = null; }
+      } else if (rt.retryTimer !== null || it.save.state === 'failed') return;
+      if (!rt.batch) {
+        if (it.pending.length === 0) { settle(rt, 'saved'); return; }
+        const ops = it.pending.slice(0, ANNOTATION_LIMITS.opsPerApply);
+        rt.batch = { operationId: deps.newId(), wire: toWireOps(ops, versionOf(it)), ops };
+        patch(id, () => ({ inFlight: ops, pending: it.pending.slice(ops.length) }));
+      }
+      void send(id, rt);
+    }
+
+    async function send(id: string, rt: Runtime): Promise<void> {
+      const batch = rt.batch!;
+      rt.sending = true;
+      setSave(id, { state: 'saving' });
+      let applied: AnnotationsApplied;
+      try {
+        applied = await deps.apply({ itemId: id, operationId: batch.operationId, ops: batch.wire });
+      } catch (e) {
+        if (runtimes.get(id) !== rt) return;
+        rt.sending = false;
+        const code = errorCodeOf(e);
+        if (code === 'VERSION_CONFLICT' || code === 'LIMIT_REACHED') {
+          await resetAfter(id, rt, code === 'VERSION_CONFLICT' ? 'reloaded' : 'limit');
+          return;
+        }
+        const failures = (item(id)?.failures ?? 0) + 1;
+        patch(id, () => ({ failures }));
+        if (failures === 1) {
+          rt.retryTimer = deps.setTimer(() => {
+            rt.retryTimer = null;
+            pump(id, false);
+          }, ANNOTATION_LIMITS.retryMs);
+        } else {
+          setSave(id, { state: 'failed', code });
+          settle(rt, 'unsaved');
+        }
+        return;
+      }
+      if (runtimes.get(id) !== rt) return;
+      rt.sending = false;
+      rt.batch = null;
+      const versions = new Map(applied.versions.map((v) => [v.id, v.version] as const));
+      patch(id, (it) => {
+        const bump = (m: Map<string, AnnotationRecord>): Map<string, AnnotationRecord> => {
+          let out = m;
+          for (const [k, r] of m) {
+            const v = versions.get(k);
+            if (v !== undefined && v !== r.version) {
+              if (out === m) out = new Map(m);
+              out.set(k, { ...r, version: v });
+            }
+          }
+          return out;
+        };
+        const inFlight: PendingOp[] = [];
+        return { records: bump(it.records), stash: bump(it.stash), inFlight, failures: 0, save: { ...it.save, unsaved: unsavedOf(it.pending, inFlight) } };
+      });
+      const it = item(id)!;
+      if (it.pending.length > 0 && rt.debounce === null) {
+        setSave(id, { state: 'saving' });
+        pump(id, false);
+        return;
+      }
+      setSave(id, { state: 'saved', code: null, savedAt: deps.nowIso() });
+      if (it.pending.length === 0) settle(rt, 'saved');
+      readAgainIfAsked(id, rt);
+    }
+
+    /** Puts the sending off to the next microtask (`now`) or 500 ms after the last change (`debounce`). */
+    function schedule(id: string, rt: Runtime, when: 'now' | 'debounce'): void {
+      if (when === 'now') {
+        if (rt.debounce !== null) { deps.clearTimer(rt.debounce); rt.debounce = null; }
+        if (rt.nowQueued) return;
+        rt.nowQueued = true;
+        queueMicrotask(() => {
+          rt.nowQueued = false;
+          if (runtimes.get(id) === rt) pump(id, false);
+        });
+        return;
+      }
+      if (rt.nowQueued) return;
+      if (rt.debounce !== null) deps.clearTimer(rt.debounce);
+      rt.debounce = deps.setTimer(() => {
+        rt.debounce = null;
+        pump(id, false);
+      }, ANNOTATION_LIMITS.saveDebounceMs);
+    }
+
+    /** Changes memory by `ops` and returns what must be written, and what undoes each. Does not queue anything. */
+    function changeMemory(it: ItemAnnotations, rt: Runtime, ops: readonly PendingOp[]): { sent: PendingOp[]; inverse: PendingOp[]; records: Map<string, AnnotationRecord>; stash: Map<string, AnnotationRecord>; reindex: boolean } {
+      const records = new Map(it.records);
+      const stash = new Map(it.stash);
+      const sent: PendingOp[] = [];
+      const inverse: PendingOp[] = [];
+      let reindex = false;
+      const known = (r: AnnotationRecord): boolean =>
+        r.version > 0 || [...it.inFlight, ...(rt.batch?.ops ?? [])].some((o) => o.kind === 'create' && o.record.id === r.id);
+      const run = (op: PendingOp): void => {
+        const id = opId(op);
+        const before = records.get(id) ?? stash.get(id);
+        switch (op.kind) {
+          case 'create': {
+            const back = stash.get(id);
+            if (back) { run({ kind: 'restore', id }); return; }
+            inverse.push(inverseOf(op, undefined));
+            records.set(id, { ...op.record, version: 0 });
+            sent.push(op);
+            reindex = true;
+            return;
+          }
+          case 'delete': {
+            const r = records.get(id);
+            if (!r) return;
+            inverse.push(inverseOf(op, r));
+            records.delete(id);
+            stash.set(id, r);
+            sent.push(op);
+            reindex = true;
+            return;
+          }
+          case 'restore': {
+            const r = stash.get(id);
+            if (!r) return;
+            inverse.push(inverseOf(op, r));
+            stash.delete(id);
+            records.set(id, r);
+            // A row that never reached the database comes back as a create, not as a restore of nothing.
+            sent.push(known(r) ? op : { kind: 'create', record: r });
+            reindex = true;
+            return;
+          }
+          case 'update': {
+            const r = records.get(id);
+            if (!r) return;
+            inverse.push(inverseOf(op, before));
+            records.set(id, { ...r, ...(op.color !== undefined ? { color: op.color } : {}), ...(op.body !== undefined ? { body: op.body } : {}), updatedAt: deps.nowIso() } as AnnotationRecord);
+            sent.push(op);
+            return;
+          }
+        }
+      };
+      for (const op of ops) run(op);
+      return { sent, inverse: inverse.reverse(), records, stash, reindex };
+    }
+
+    function apply(id: string, ops: readonly PendingOp[], when: 'now' | 'debounce'): { forward: PendingOp[]; inverse: PendingOp[] } | null {
+      const rt = ensure(id);
+      const it = item(id)!;
+      const m = changeMemory(it, rt, ops);
+      if (m.sent.length === 0) return null;
+      let pending = it.pending;
+      for (const op of m.sent) pending = mergePending(pending, op);
+      patch(id, (cur) => ({
+        records: m.records, stash: m.stash, ...(m.reindex ? indexOf(m.records) : {}), pending,
+        save: { ...cur.save, touched: true, unsaved: unsavedOf(pending, cur.inFlight) },
+      }));
+      schedule(id, rt, when);
+      return { forward: m.sent, inverse: m.inverse };
+    }
+
+    const focusFor = (id: string, ops: readonly PendingOp[]): UndoStep['focus'] => {
+      const it = item(id);
+      const first = ops[0];
+      const rid = first ? opId(first) : '';
+      const r = first?.kind === 'create' ? first.record : it?.records.get(rid) ?? it?.stash.get(rid);
+      const place = r ? readingPlace(r.anchor) : null;
+      return { id: rid, pageIndex: place?.pageIndex ?? null, atMs: place?.atMs ?? null };
+    };
+
+    return {
+      items: {},
+
+      load(id) {
+        const rt = ensure(id);
+        if (item(id)!.loaded) return Promise.resolve();
+        if (!rt.loading) {
+          rt.loading = read(id).finally(() => { if (runtimes.get(id) === rt) rt.loading = null; });
+        }
+        return rt.loading;
+      },
+
+      reload(id) {
+        if (!item(id)?.loaded) return Promise.resolve();
+        return read(id).catch(() => undefined);
+      },
+
+      drop(id) {
+        const rt = runtimes.get(id);
+        if (rt) { clearTimers(rt); settle(rt, 'unsaved'); }
+        runtimes.delete(id);
+        set((s) => {
+          if (!(id in s.items)) return s;
+          const items = { ...s.items };
+          delete items[id];
+          return { items };
+        });
+      },
+
+      act(id, forward, opts) {
+        const focus = opts.focus ?? focusFor(id, forward);
+        ensure(id);
+        const done = apply(id, forward, opts.when);
+        if (!done || !opts.undo) return;
+        const inverse = opts.inverse ?? done.inverse;
+        const step: UndoStep = { forward: done.forward, inverse, focus, ...(opts.key !== undefined ? { key: opts.key } : {}) };
+        patch(id, (it) => ({ stacks: pushStep(it.stacks, step) }));
+      },
+
+      undo(id) {
+        const it = item(id);
+        if (!it) return null;
+        const popped = popUndo(it.stacks);
+        if (!popped) return null;
+        patch(id, () => ({ stacks: popped.stacks }));
+        apply(id, popped.step.inverse, 'now');
+        return popped.step.focus;
+      },
+
+      redo(id) {
+        const it = item(id);
+        if (!it) return null;
+        const popped = popRedo(it.stacks);
+        if (!popped) return null;
+        patch(id, () => ({ stacks: popped.stacks }));
+        apply(id, popped.step.forward, 'now');
+        return popped.step.focus;
+      },
+
+      flushItem(id, timeoutMs = 3_000) {
+        const it = item(id);
+        const rt = runtimes.get(id);
+        if (!it || !rt) return Promise.resolve('saved');
+        if (it.pending.length === 0 && !rt.batch) return Promise.resolve('saved');
+        return new Promise((resolve) => {
+          let timer: unknown = null;
+          const done = (r: 'saved' | 'unsaved'): void => {
+            if (timer !== null) deps.clearTimer(timer);
+            resolve(r);
+          };
+          rt.waiters.push(done);
+          timer = deps.setTimer(() => done('unsaved'), timeoutMs);
+          if (rt.debounce !== null) { deps.clearTimer(rt.debounce); rt.debounce = null; }
+          pump(id, true);
+        });
+      },
+
+      retry(id) {
+        pump(id, true);
+      },
+
+      unsavedOps(id) {
+        const it = item(id);
+        const rt = runtimes.get(id);
+        if (!it) return [];
+        return [...(rt?.batch?.wire ?? []), ...toWireOps(it.pending, versionOf(it))];
+      },
+    };
+  });
+  return store;
+}
+
+/** Tells the store what main and the library say: another save of an item read here, an item gone for good, an item back from the trash (P-5). */
+export function bindAnnotationEvents(store: StoreApi<AnnotationsState>, on: LearnApi['on']): () => void {
+  const offChanged = on('annotations:changed', (p) => void store.getState().reload(p.itemId));
+  const offLibrary = on('libraryChanged', (p) => {
+    if (p.reason === 'purge') for (const id of p.itemIds ?? []) store.getState().drop(id);
+    else if (p.reason === 'restore') for (const id of p.itemIds ?? Object.keys(store.getState().items)) void store.getState().reload(id);
+  });
+  return () => {
+    offChanged();
+    offLibrary();
+  };
+}
+
+let noticeHandler: (itemId: string, n: AnnotationNotice) => void = () => undefined;
+/** Task 15 sets the toast; until then a notice is dropped. */
+export function setAnnotationNoticeHandler(fn: (itemId: string, n: AnnotationNotice) => void): void {
+  noticeHandler = fn;
+}
+
+/** This window's store: `window.learn` is read at each call, so it may be made before the preload's api is there. */
+export const annotationsStore: StoreApi<AnnotationsState> = createAnnotationsStore({
+  list: (itemId) => unwrap(window.learn.annotations.list({ itemId })),
+  apply: (input) => unwrap(window.learn.annotations.apply(input)),
+  newId: () => crypto.randomUUID(),
+  nowIso: () => new Date().toISOString(),
+  nowMs: () => Date.now(),
+  setTimer: (fn, ms) => setTimeout(fn, ms),
+  clearTimer: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
+  notice: (itemId, n) => noticeHandler(itemId, n),
+});
+
+/** Starts listening to main's events for this window; the caller keeps the stop function (the app's start). */
+export function startAnnotationEvents(): () => void {
+  return bindAnnotationEvents(annotationsStore, window.learn.on);
+}
+
+export function useItemAnnotations<T>(itemId: string, select: (s: ItemAnnotations | undefined) => T): T {
+  return useStore(annotationsStore, (s) => select(s.items[itemId]));
+}

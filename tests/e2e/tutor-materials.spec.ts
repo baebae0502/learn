@@ -7,7 +7,7 @@ import { expectNoSeriousA11y } from './a11y';
 import { holdReplies } from './dnd-helpers';
 import type { FakeLogEntry } from '../../apps/desktop/src/main/tutor/fake-agent/fake-agent';
 import type { MenuNode } from './helpers';
-import { expectDisabledReason, expectTooltipText, importPaths, launch, libraryTab, mainWindow, openItem, readClipboard, readerTab, menuSnapshot, runMenuAccelerator, runMenuCommand, seedSessions, sessionMaterials, stubContextMenu, textExtraction, textIdle, trashItems, tutorFakeLog, tutorFakeScript, tutorProcesses } from './helpers';
+import { expectDisabledReason, expectTooltipText, importPaths, launch, libraryTab, mainWindow, openItem, readClipboard, readerTab, menuSnapshot, runMenuAccelerator, runMenuCommand, seedSessions, sessionMaterials, stubContextMenu, textExtraction, textIdle, trashItems, tutorFakeLog, tutorFakeScript, tutorProcesses, videoReady } from './helpers';
 import { READER_100, askViaApi, attachPassage, consentAndChoose, holdAnswerAfter, importRecording, nextFakeScript, settled, turnEnded } from './tutor-helpers';
 import {
   LECTURE, LECTURE_KO, PAPER, PARAGRAPHS, SAMPLE, TITLES, UNSET, askInComposer, atMaterials, chipOf, chipStates, clearComposer, composer, cursorTo, hoverTip, nb, optionOf, options, picker, sessionWithLecture, shot,
@@ -830,6 +830,8 @@ test('screen: an answer across materials — the out-of-scope read is refused; B
 
     // Copied, the keys stay with the cites that name another material, and the legend names each cited material once (the letters mean nothing outside the app).
     await answer.getByTestId('tutor-copy').click();
+    // The copy lands a moment after the click (navigator.clipboard.writeText answers later): a read at once got the macOS pasteboard of an earlier test (Mac run 47799817672).
+    await expect.poll(async () => nb(await readClipboard(app)), { message: 'the answer copied' }).toContain('(B: 2쪽 ¶1)');
     const copied = nb(await readClipboard(app));
     expect(copied).toContain('(B: 2쪽 ¶1)');
     expect(copied).toContain('(C: 0:11)');
@@ -969,6 +971,9 @@ test('screen: the 세션 lists are by active material — a session is under eac
     await readerTab(page, ids.home).click();
     await chipOf(page, 'C').getByTestId('material-chip-body').click();
     await expect(readerTab(page, ids.lecture)).toHaveAttribute('aria-selected', 'true');
+    // ⌥⌘5 is on once the recording has drawn its first frame (videoOpen): until then the menu item is off, and on the macOS runner that
+    // took longer than the menu wait's 5 s (Mac run 47799817672).
+    await videoReady(page);
     await runMenuCommand(app, 'reader.showSessions');
     await expect(rows('reader-sessions')).toHaveCount(2);
     await expect(rowIn('reader-sessions', t!)).toHaveAttribute('data-icon', 'messages-square');

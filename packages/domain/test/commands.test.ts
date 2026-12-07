@@ -161,7 +161,7 @@ describe('command registry', () => {
   });
   it('defines the registry commands with the design-spec labels and keys', () => {
     expect(COMMANDS.map((c) => c.id).sort()).toEqual([
-      'annotate.eraser', 'annotate.highlight', 'annotate.note', 'annotate.pen', 'annotate.select', 'annotate.underline',
+      'annotate.eraser', 'annotate.highlight', 'annotate.highlightSelection', 'annotate.note', 'annotate.pen', 'annotate.select', 'annotate.underline', 'annotate.underlineSelection', 'annotation.delete', 'annotation.setColor',
       'app.palette', 'app.settings', 'app.shortcuts', 'collection.addItems', 'collection.delete', 'collection.importInto', 'collection.new', 'collection.newChild', 'collection.removeItems', 'collection.rename', 'duplicates.keepOne', 'duplicates.keepOneAll', 'edit.redo', 'edit.undo', 'file.backup', 'file.cancelImport', 'file.checkLibrary', 'file.importLinked', 'file.importManaged',
       'file.restore', 'item.editInfo', 'item.exportCopy', 'item.open', 'item.openExternally', 'item.openInBackground', 'item.relink', 'item.restore', 'item.showInFolder', 'item.trash', 'library.find', 'library.findEverywhere', 'library.sortBy', 'nav.back', 'nav.historyBack', 'nav.historyForward',
       'reader.findNext', 'reader.findPrevious', 'reader.findSelection', 'reader.goToPage', 'reader.imageBackgroundChecker', 'reader.imageBackgroundDark', 'reader.imageBackgroundLight', 'reader.pageColorAuto', 'reader.pageColorDark', 'reader.pageColorOriginal', 'reader.pageColorSepia', 'reader.rotateCcw', 'reader.rotateCw', 'reader.scrollHorizontal', 'reader.scrollPage', 'reader.scrollVertical', 'reader.showOutline', 'reader.showSessions', 'reader.showThumbnails', 'reader.spreadEven', 'reader.spreadNone', 'reader.spreadOdd', 'reader.zoomAuto', 'reader.zoomPageFit', 'reader.zoomPageWidth',
@@ -1300,7 +1300,7 @@ describe('the annotation tool commands (M9a Task 11)', () => {
     const keys = { 'annotate.highlight': 'KeyH', 'annotate.underline': 'KeyU', 'annotate.note': 'KeyN', 'annotate.pen': 'KeyP', 'annotate.eraser': 'KeyE' } as const;
     for (const [id, code] of Object.entries(keys)) expect(commandById(id as CommandId), id).toMatchObject({ contexts: ['annotate'], key: { code, noRepeat: true } });
     expect(commandById('annotate.select')).toMatchObject({ label: '선택 도구', key: { code: 'Escape', yields: true, noRepeat: true }, contexts: ['annotate'] });
-    expect(COMMANDS.filter((c) => c.id.startsWith('annotate.')).map((c) => [c.id, c.label, c.palette !== false, c.accelerator, c.menu])).toEqual([
+    expect(COMMANDS.filter((c) => c.id.startsWith('annotate.') && !c.id.endsWith('Selection')).map((c) => [c.id, c.label, c.palette !== false, c.accelerator, c.menu])).toEqual([
       ['annotate.highlight', '하이라이트', true, undefined, undefined], ['annotate.underline', '밑줄', true, undefined, undefined], ['annotate.note', '노트', true, undefined, undefined],
       ['annotate.pen', '펜', true, undefined, undefined], ['annotate.eraser', '지우개', true, undefined, undefined], ['annotate.select', '선택 도구', true, undefined, undefined],
     ]);
@@ -1337,5 +1337,28 @@ describe('the annotation tool commands (M9a Task 11)', () => {
     expect(COMMANDS.filter((c) => c.key?.code === 'Escape').map((c) => c.id)).toEqual(['video.exitFullScreen', 'annotate.select']);
     expect(isCommandAvailable('annotate.select', { ...VIEWER, videoOpen: true, videoStage: true })).toBe(false);
     expect(isCommandAvailable('video.exitFullScreen', { ...PDF, annotationTool: 'pen' })).toBe(false);
+  });
+});
+
+describe('the selection menu and the annotation menu (M9a spec 5.5, 15)', () => {
+  const PDFX: CommandContextState = { ...VIEWER, pdfOpen: true, pdfAnnotatable: true };
+  it('the kinds, the rows and their places', () => {
+    expect(CONTEXT_MENU_KINDS).toEqual(expect.arrayContaining(['pdfSelection', 'annotation']));
+    expect(commandById('annotate.highlightSelection')).toMatchObject({ label: '하이라이트', submenu: 'annotationColors', palette: false, contexts: ['annotate'], contextMenu: { kinds: ['pdfSelection'], group: 1, order: 1 } });
+    expect(commandById('annotate.underlineSelection')).toMatchObject({ label: '밑줄', contextMenu: { kinds: ['pdfSelection'], group: 1, order: 2 } });
+    expect(commandById('annotation.setColor')).toMatchObject({ label: '색', submenu: 'annotationColors', contextMenu: { kinds: ['annotation'], group: 1, order: 1 } });
+    expect(commandById('annotation.delete')).toMatchObject({ label: '필기 삭제', key: { code: 'Backspace', yields: true }, alsoKey: { code: 'Delete', yields: true }, contextMenu: { kinds: ['annotation'], group: 2, order: 1 } });
+    expect(submenuProblems(COMMANDS, SUBMENUS)).toEqual([]);
+  });
+  it('the selection rows need a selected text of an annotatable PDF, the annotation rows a selected mark; ⌫ has no other key with it', () => {
+    for (const id of ['annotate.highlightSelection', 'annotate.underlineSelection'] as const) {
+      expect(isCommandAvailable(id, { ...PDFX, pdfSelection: true }), id).toBe(true);
+      expect(isCommandAvailable(id, PDFX), id).toBe(false);
+    }
+    for (const id of ['annotation.setColor', 'annotation.delete'] as const) {
+      expect(isCommandAvailable(id, { ...PDFX, annotationSelected: true }), id).toBe(true);
+      expect(isCommandAvailable(id, PDFX), id).toBe(false);
+    }
+    expect(COMMANDS.filter((c) => c.key?.code === 'Backspace' || c.alsoKey?.code === 'Delete').map((c) => c.id)).toEqual(['annotation.delete']);
   });
 });

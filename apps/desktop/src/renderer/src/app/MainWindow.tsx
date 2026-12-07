@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { columnsMask, commandById, commandLabel, commandMention, tagPositionsMask, type AppInfo, type LibraryItem, type Prefs, type Result, type StorageMode } from '@learn/domain';
+import { columnsMask, commandById, commandLabel, commandMention, tagPositionsMask, type AnnotationColor, type AppInfo, type LibraryItem, type Prefs, type Result, type StorageMode } from '@learn/domain';
 import { ApiError, api, unwrap } from '../api';
 import { CommandProvider } from '../commands/CommandProvider';
 import { useKeymap } from '../commands/keymap';
@@ -108,6 +108,8 @@ import { currentScope, readerScopes, useAnnotate } from '../viewers/readerScope'
 import { annotationsStore, setAnnotationNoticeHandler, startAnnotationEvents } from '../annotations/annotationStore';
 import { followUndo } from '../annotations/followUndo';
 import { runAnnotationUndo } from '../annotations/undoShown';
+import { annotateSelection, liveTextSelection } from '../annotations/annotateSelection';
+import { deleteSelected, recolorSelected } from '../annotations/selectedActions';
 import { attachTargetOf } from '../viewers/video/transcriptMarks';
 import { addMaterial, shownComposerInput } from '../tutor/addMaterial';
 import { toggleRegionMode } from '../tutor/attachRegion';
@@ -714,6 +716,16 @@ export function MainWindow(_props: { info: AppInfo }) {
     // ⌘Z / ⇧⌘Z away from a text field: the shown tab's item undoes its newest annotation step, and the reader goes to its page or time (spec 7.6).
     // H U N P E and esc act on the shown tab's annotating.
     annotateStore: () => currentScope().annotate,
+    hasTextSelection: liveTextSelection,
+    annotateSelection: (type, color) => void annotateSelection(currentScope(), type, color === undefined ? {} : { color: color as AnnotationColor }),
+    setAnnotationColor: (color) => {
+      const scope = currentScope();
+      recolorSelected(scope.id, scope.annotate, annotationsStore.getState(), color as AnnotationColor);
+    },
+    deleteAnnotation: () => {
+      const scope = currentScope();
+      deleteSelected(scope.id, scope.annotate, annotationsStore.getState());
+    },
     annotationUndo: (action) => {
       const shown = useShell.getState().view;
       const pdf = useReader.getState();

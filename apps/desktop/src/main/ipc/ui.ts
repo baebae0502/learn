@@ -21,6 +21,15 @@ export function registerUiIpc(handle: Handle, deps: IpcDeps): void {
     if (!window) return null;
     // A kind no registry command lists has no menu: answered before anything is read.
     if (!kindHasMenu(input.kind, COMMANDS, SUBMENUS)) return null;
+    // The selection menu and the annotation menu are judged on what they ask about, not on the last reported context, which the renderer's
+    // own click (it selects the mark and asks at once) is ahead of (R-X24; the session row's precedent). Nothing is read from the library.
+    if (input.kind === 'pdfSelection' || input.kind === 'annotation') {
+      const base = { ...deps.uiContext.current(), view: 'viewer' as const, pdfOpen: true, pdfAnnotatable: true };
+      const asked = input.kind === 'pdfSelection' ? { ...base, pdfSelection: true } : { ...base, annotationSelected: true };
+      const entries = contextMenuEntries(input.kind, COMMANDS, asked, [], process.platform, input.kind === 'annotation' ? { color: input.color, type: input.type } : {});
+      if (entries.length === 0) return null;
+      return popupCommandMenu(entries, { window, x: input.x, y: input.y });
+    }
     const ctx = deps.getContext();
     // The context the menu is judged in: a session row's menu is that of the row with the focus (⌘⌫ is 세션 삭제 there).
     let menuContext = deps.uiContext.current();

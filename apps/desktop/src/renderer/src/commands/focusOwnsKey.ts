@@ -22,8 +22,22 @@ const TYPEAHEAD_ROLES: ReadonlySet<string> = new Set(['row', 'treeitem', 'gridce
 /** A list box moves along its list only: left and right are not its keys. */
 const LIST_KEYS: ReadonlySet<string> = new Set(['ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']);
 
+/**
+ * ⌫ and Delete are the annotation command's (annotation.delete) only where the marks are: the reader's stage and the fields of notes and
+ * memos, which carry `data-annotation-keys`, and the document's body. Anywhere else the focus keeps them: the tab strip closes its tab, a
+ * tag chip takes its tag off, and a control that deletes with them keeps doing it.
+ */
+const DELETE_KEYS: ReadonlySet<string> = new Set(['Backspace', 'Delete']);
+function ownsDelete(target: Focused): boolean {
+  const tag = target.tagName.toLowerCase();
+  if (tag === 'body' || tag === 'html') return false;
+  for (let el: Focused | null = target; el; el = el.parentElement) if (el.hasAttribute('data-annotation-keys')) return false;
+  return true;
+}
+
 export function focusOwnsKey(target: EventTarget | null, code: string): boolean {
   if (!isElement(target)) return false;
+  if (DELETE_KEYS.has(code)) return ownsDelete(target);
   const role = target.getAttribute('role') ?? '';
   const tag = target.tagName.toLowerCase();
   if (PRESS_KEYS.has(code)) return tag === 'button' || (tag === 'a' && target.hasAttribute('href')) || PRESS_ROLES.has(role);

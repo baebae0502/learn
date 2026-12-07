@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clipAttached, foldAttached, pageLines } from './selectionAnchor';
+import { clipAttached, foldAttached, pageLines, pagesBetween, trimSpan } from './selectionAnchor';
 
 describe('the passage a question carries (spec 8.4)', () => {
   it('keeps the first 4,000 characters of a longer one and says it was cut', () => {
@@ -65,5 +65,21 @@ describe('the page\'s lines, in reading order, as the page mark\'s runs read the
     expect(lines).toEqual([{ start: 50, end: 250, base: -100, h: 10 }]);
     expect(lineOfItem).toEqual([0, 0]);
     expect(pageLines([item(40, 700, true, 50, 0)], 90).lineOfItem).toEqual([-1]);
+  });
+});
+
+describe('a selection split by page (selectionSpans, N14a)', () => {
+  it('takes every page from the start page to the end page, and every page when an end is not on a page', () => {
+    expect(pagesBetween(2, 4, 10)).toEqual([2, 3, 4]);
+    expect(pagesBetween(4, 2, 10)).toEqual([2, 3, 4]);
+    expect(pagesBetween(3, 3, 10)).toEqual([3]);
+    expect(pagesBetween(null, 4, 6)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(pagesBetween(1, null, 3)).toEqual([0, 1, 2]);
+  });
+  it('drops the white space at both ends of a page part, moving its offsets, and nothing of a part that is only white space', () => {
+    expect(trimSpan('  hello world \n', 0, 15)).toEqual({ start: 2, end: 13 });
+    expect(trimSpan('abc def', 1, 6)).toEqual({ start: 1, end: 6 });
+    expect(trimSpan('ab   cd', 2, 5)).toBeNull();
+    expect(trimSpan('abc', 2, 2)).toBeNull();
   });
 });

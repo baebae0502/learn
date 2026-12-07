@@ -308,3 +308,56 @@ export async function attachableSelection(o: { doc: PDFDocumentProxy; viewer: PD
   const margin = marginFor(text.items, place(m, start, 'start').item, place(m, stop, 'end').item, anchor.quads, view.pdfPage.view);
   return { anchor, text: kept.text, pageIndex, multipage, long: kept.long, margin };
 }
+
+/** The pages a selection may touch, in order: from its start page to its end page, or all `count` of them when an end is not on a page (it stands in the viewer's own element). */
+export function pagesBetween(startPage: number | null, endPage: number | null, count: number): number[] {
+  const from = startPage !== null && endPage !== null ? Math.min(startPage, endPage) : 0;
+  const to = startPage !== null && endPage !== null ? Math.max(startPage, endPage) : count - 1;
+  return Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => from + i);
+}
+
+/** `start`..`end` of the page text without the white space at its ends; null when nothing else is in it. */
+export function trimSpan(text: string, start: number, end: number): { start: number; end: number } | null {
+  let a = start;
+  let b = end;
+  while (a < b && SPACE.test(text[a]!)) a++;
+  while (b > a && SPACE.test(text[b - 1]!)) b--;
+  return b > a ? { start: a, end: b } : null;
+}
+
+const pageNumberOf = (node: Node): number | null => {
+  const n = elementOf(node)?.closest<HTMLElement>('.page[data-page-number]')?.dataset['pageNumber'];
+  return n === undefined ? null : Number(n) - 1;
+};
+
+/**
+ * The selection as a span anchor for each page it touches, in page order (spec 6.1, N14a): a page's part runs from where the selection starts
+ * (or the page's first text) to where it ends (or the page's last), its white space at the ends dropped, its quads those of that part. A page that is
+ * not drawn (a virtual page between the two ends) or whose layer is being laid out has no part. `chars` is the length of the part in page text.
+ */
+export async function selectionSpans(o: { doc: PDFDocumentProxy; viewer: PDFViewer; revisionId: string; range: Range }): Promise<Array<{ pageIndex: number; anchor: PdfSpanAnchor; chars: number }>> {
+  const { range } = o;
+  const pages = pagesBetween(pageNumberOf(range.startContainer), pageNumberOf(range.endContainer), o.viewer.pagesCount);
+  const out: Array<{ pageIndex: number; anchor: PdfSpanAnchor; chars: number }> = [];
+  for (const pageIndex of pages) {
+    const view = o.viewer.getPageView(pageIndex) as PageView | undefined;
+    if (!view?.textLayer || !range.intersectsNode(view.div)) continue;
+    const text = await pageTextOf(o.doc, pageIndex);
+    // The layer may have been drawn again meanwhile (a zoom): the selection's nodes went with it.
+    if (!range.startContainer.isConnected || view.textLayer === null) return out;
+    let m: PageModel;
+    try {
+      m = layerModel(view, text);
+    } catch {
+      continue;
+    }
+    const start = offsetOf(m, range.startContainer, range.startOffset, 'start');
+    const end = offsetOf(m, range.endContainer, range.endOffset, 'end');
+    if (start === null || end === null) continue;
+    const part = trimSpan(m.page.text, start, end);
+    if (part === null) continue;
+    const anchor = spanAnchor(m, rangeOf(m, part.start, part.end), { ...part, revisionId: o.revisionId, pageIndex });
+    if (anchor !== null) out.push({ pageIndex, anchor, chars: part.end - part.start });
+  }
+  return out;
+}

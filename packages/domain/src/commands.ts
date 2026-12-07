@@ -28,6 +28,10 @@ export type CommandId =
   | 'annotate.pen'
   | 'annotate.eraser'
   | 'annotate.select'
+  | 'annotate.highlightSelection'
+  | 'annotate.underlineSelection'
+  | 'annotation.setColor'
+  | 'annotation.delete'
   | 'edit.undo'
   | 'edit.redo'
   | 'library.find'
@@ -173,8 +177,8 @@ export type CommandContext = 'app' | 'library' | 'viewer' | 'item' | 'collection
 export type VideoLabelField = 'videoPlaying' | 'videoMuted' | 'videoStage' | 'videoCaptionsOn';
 /** `app` is the macOS application menu (Linux/Windows put those items at the end of 파일); `help` is 도움말. */
 export type MenuName = 'app' | 'file' | 'edit' | 'view' | 'go' | 'window' | 'help';
-export const CONTEXT_MENU_KINDS = ['item', 'collection', 'tag', 'column', 'trash', 'tab', 'session'] as const;
-/** Native context menus (ADR-0005 §4): items, collections, tags, table column headers, the trash's rows, a reader tab and a tutor session row. */
+export const CONTEXT_MENU_KINDS = ['item', 'collection', 'tag', 'column', 'trash', 'tab', 'session', 'pdfSelection', 'annotation'] as const;
+/** Native context menus (ADR-0005 §4): items, collections, tags, table column headers, the trash's rows, a reader tab, a tutor session row, a selection of a PDF's text and an annotation. */
 export type ContextMenuKind = (typeof CONTEXT_MENU_KINDS)[number];
 
 /**
@@ -184,7 +188,7 @@ export type ContextMenuKind = (typeof CONTEXT_MENU_KINDS)[number];
 export interface CommandArgs {
   /** collection.addItems: the collection to file the selection into. */
   collectionId?: string;
-  /** tag.setColor: the colour slot 1–8 (colour N = slot N = key N). */
+  /** tag.setColor and annotation.setColor / annotate.highlightSelection: the colour slot 1–8 (colour N = slot N = key N). */
   position?: number;
   /** library.sortBy: the column and/or the direction. */
   column?: LibrarySortColumn;
@@ -761,6 +765,12 @@ export const COMMANDS: readonly CommandSpec[] = [
   { id: 'annotate.pen', label: '펜', key: { code: 'KeyP', yields: true, noRepeat: true }, contexts: ['annotate'], keywords: ['필기', '그리기', '손글씨', 'pen', 'draw'] },
   { id: 'annotate.eraser', label: '지우개', key: { code: 'KeyE', yields: true, noRepeat: true }, contexts: ['annotate'], keywords: ['필기', '지우기', 'eraser'] },
   { id: 'annotate.select', label: '선택 도구', key: { code: 'Escape', yields: true, noRepeat: true }, contexts: ['annotate'], keywords: ['필기', '선택', '도구', 'select', 'esc'] },
+  // The selection menu and the annotation menu (M9a spec 5.5, 15): rows of native menus only, so no palette. The colour row's value is `args.position`.
+  { id: 'annotate.highlightSelection', label: '하이라이트', submenu: 'annotationColors', palette: false, contexts: ['annotate'], contextMenu: { kinds: ['pdfSelection'], group: 1, order: 1 } },
+  { id: 'annotate.underlineSelection', label: '밑줄', palette: false, contexts: ['annotate'], contextMenu: { kinds: ['pdfSelection'], group: 1, order: 2 } },
+  { id: 'annotation.setColor', label: '색', submenu: 'annotationColors', palette: false, contexts: ['annotate'], contextMenu: { kinds: ['annotation'], group: 1, order: 1 } },
+  // ⌫ and Delete give way to the focus that owns them (a tab, a tag chip: focusOwnsKey). In the palette it is the selected mark's delete.
+  { id: 'annotation.delete', label: '필기 삭제', key: { code: 'Backspace', yields: true }, alsoKey: { code: 'Delete', yields: true }, contexts: ['annotate'], contextMenu: { kinds: ['annotation'], group: 2, order: 1 }, keywords: ['필기', '지우기', '삭제', 'delete'] },
   // F6 / ⇧F6 (design-spec 8.3): the renderer keymap moves the focus between panes, also out of a text field. No menu
   // item and not in the palette; the ⌘/ sheet lists them under 앱.
   { id: 'view.nextPane', label: '다음 패널로 이동', key: { code: 'F6', inText: true }, contexts: ['app'], palette: false, duringWork: true },
@@ -1117,6 +1127,10 @@ const RULES: Partial<Record<CommandId, Rule>> = {
   'annotate.eraser': (c, t) => pdfAnnotatable(c, t) || frameDrawing(c, t),
   // esc: a card being drawn on, or a PDF with a tool on or a mark selected. Otherwise esc is the reader's own (the pop-up, the find bar).
   // Region mode's guide bar promises its own esc, so it leaves first and the tool goes on the next press.
+  'annotate.highlightSelection': (c, t) => pdfAnnotatable(c, t) && c.pdfSelection === true,
+  'annotate.underlineSelection': (c, t) => pdfAnnotatable(c, t) && c.pdfSelection === true,
+  'annotation.setColor': (c, t) => pdfAnnotatable(c, t) && c.annotationSelected === true,
+  'annotation.delete': (c, t) => pdfAnnotatable(c, t) && c.annotationSelected === true,
   'annotate.select': (c, t) => frameDrawing(c, t) || (pdfAnnotatable(c, t) && c.regionMode !== true && ((c.annotationTool ?? 'select') !== 'select' || c.annotationSelected === true)),
   // A video's ⌘F goes to its transcript search, which exists once the video has a subtitle track; the stage hides the sidebar it is in.
   'library.find': (c) => (c.view === 'viewer' ? c.pdfOpen === true || (c.videoOpen === true && c.videoCaptions === true && c.videoStage !== true) : c.libraryCount > 0),

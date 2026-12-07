@@ -95,6 +95,10 @@ const env = (over: Partial<CommandEnv> = {}): CommandEnv => ({
   focusedSession: () => null,
   annotationUndo: vi.fn(),
   annotateStore: () => null,
+  hasTextSelection: () => false,
+  annotateSelection: vi.fn(),
+  setAnnotationColor: vi.fn(),
+  deleteAnnotation: vi.fn(),
   modal: false,
   ...over,
 });
@@ -182,6 +186,37 @@ describe('renderer command registry', () => {
         expect(runCommand(id, { ...e, annotationTool: tool }), id).toBe(true);
         expect(tab.getState().tool, id).toBe('select');
       }
+    });
+    it('H and U over selected text mark it once in the colour in force and leave the tool; with none they are the tool\'s key (N13)', () => {
+      for (const [id, type] of [['annotate.highlight', 'highlight'], ['annotate.underline', 'underline']] as const) {
+        const over = pdf({ hasTextSelection: () => true, annotateSelection: vi.fn() });
+        expect(runCommand(id, over.e), id).toBe(true);
+        expect(over.e.annotateSelection).toHaveBeenCalledWith(type);
+        expect(over.tab.getState().tool, id).toBe('select');
+        const none = pdf({ annotateSelection: vi.fn() });
+        runCommand(id, none.e);
+        expect(none.e.annotateSelection).not.toHaveBeenCalled();
+        expect(none.tab.getState().tool, id).toBe(type);
+      }
+    });
+    it('the selection menu\'s rows mark the selection: 하이라이트 ▸ with the row\'s colour, 밑줄 with the colour in force; the annotation menu\'s rows recolour and delete', () => {
+      const { e } = pdf({ pdfSelection: true, annotationSelected: true, annotateSelection: vi.fn(), setAnnotationColor: vi.fn(), deleteAnnotation: vi.fn() });
+      expect(runPicked({ commandId: 'annotate.highlightSelection', args: { position: 4 } }, e, {})).toBe(true);
+      expect(e.annotateSelection).toHaveBeenCalledWith('highlight', 4);
+      runPicked({ commandId: 'annotate.underlineSelection' }, e, {});
+      expect(e.annotateSelection).toHaveBeenLastCalledWith('underline');
+      runPicked({ commandId: 'annotation.setColor', args: { position: 6 } }, e, {});
+      expect(e.setAnnotationColor).toHaveBeenCalledWith(6);
+      runPicked({ commandId: 'annotation.setColor' }, e, {});
+      expect(e.setAnnotationColor).toHaveBeenCalledTimes(1); // a head with no value is no row
+      runPicked({ commandId: 'annotation.delete' }, e, {});
+      expect(e.deleteAnnotation).toHaveBeenCalledTimes(1);
+    });
+    it('⌫ is annotation.delete while a mark is selected, and not a command otherwise', () => {
+      const on = pdf({ annotationSelected: true, deleteAnnotation: vi.fn() });
+      expect(runCommand('annotation.delete', on.e)).toBe(true);
+      expect(on.e.deleteAnnotation).toHaveBeenCalledTimes(1);
+      expect(runCommand('annotation.delete', pdf().e)).toBe(false);
     });
     it('another tool replaces the one on', () => {
       const { tab, e } = pdf();

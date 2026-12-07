@@ -1,5 +1,6 @@
-import { SUBMENUS, commandAvailable, commandLabel, platformAccelerator, type CommandContextState, type CommandSpec, type CommandTargetInfo, type ContextMenuKind, type OrganizeSnapshot, type SubmenuSpec } from '@learn/domain';
+import { SUBMENUS, commandAvailable, commandLabel, platformAccelerator, type AnnotationColor, type AnnotationType, type CommandContextState, type CommandSpec, type CommandTargetInfo, type ContextMenuKind, type OrganizeSnapshot, type SubmenuSpec } from '@learn/domain';
 import type { ContextEntry, MenuEntries } from './entries';
+import { mainStrings } from '../strings';
 import { groupEntry, valueRows } from './submenus';
 
 // The entries of a native context menu, without the native part (context-menu.ts pops them up): nothing here imports Electron, so
@@ -15,6 +16,9 @@ export interface MenuExtras {
   tagId?: string;
   /** The grouped submenus; the registry's by default. */
   submenus?: readonly SubmenuSpec[];
+  /** The annotation menu: the colour of the mark (its row is ✓) and its type, both from the renderer's store (a mark just made may not be saved yet, P-28). */
+  color?: AnnotationColor;
+  type?: AnnotationType;
   /** A tab menu opened on the shown tab names the keys of its commands; on another tab it shows none (spec 3.4). */
   activeTab?: boolean;
 }
@@ -48,6 +52,7 @@ export function contextMenuEntries(
     organize: extras.organize ?? null,
     itemIds: extras.itemIds ?? [],
     ...(extras.tagId !== undefined ? { tagId: extras.tagId } : {}),
+    ...(extras.color !== undefined ? { color: extras.color } : {}),
     context: ctx,
     enabledOf: (c: CommandSpec) => commandAvailable(c, ctx, targets),
   };
@@ -60,7 +65,8 @@ export function contextMenuEntries(
     const label = commandLabel(c, platform, kind === 'item' ? { ...ctx, selectionCount: targets.length } : ctx);
     // The shown tab's menu names its keys, and a session row's its ⌘⌫ (the key works on the focused row).
     const keyed = (kind === 'tab' && extras.activeTab === true) || kind === 'session';
-    const hint = keyed && c.accelerator !== undefined ? { hint: platformAccelerator(c.accelerator, platform) } : {};
+    // 필기 삭제 names its key (⌫: the key works while the mark is selected).
+    const hint = keyed && c.accelerator !== undefined ? { hint: platformAccelerator(c.accelerator, platform) } : kind === 'annotation' && c.key?.code === 'Backspace' ? { hint: 'Backspace' } : {};
     if (c.submenu === undefined) return [{ group: at.group, order: at.order, entry: { id: c.id, label, enabled, ...hint } }];
     const rows = valueRows(c, input, enabled);
     return [{ group: at.group, order: at.order, entry: rows.length === 0 ? null : { label, enabled, submenu: rows } }];
@@ -78,5 +84,7 @@ export function contextMenuEntries(
     group = p.group;
     out.push(p.entry);
   }
+  // 복사 ⌘C of the selected text: Electron's role, after its own separator (what the page's edit menu gave a selection, P-27).
+  if (kind === 'pdfSelection') out.push('separator', { role: 'copy', label: mainStrings.menu.edit.copy, enabled: true });
   return out;
 }

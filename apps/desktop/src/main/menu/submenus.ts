@@ -1,6 +1,6 @@
 import {
   LIBRARY_COLUMNS, TAG_COLORS, columnsOfMask, hasTagPosition,
-  type CommandArgs, type CommandContextState, type CommandId, type CommandSpec, type ContextMenuKind, type OrganizeSnapshot, type SubmenuSource, type SubmenuSpec,
+  type AnnotationColor, type CommandArgs, type CommandContextState, type CommandId, type CommandSpec, type ContextMenuKind, type OrganizeSnapshot, type SubmenuSource, type SubmenuSpec,
 } from '@learn/domain';
 import { mainStrings } from '../strings';
 import type { CommandEntry, ContextEntry, MenuEntries, SubmenuEntry } from './entries';
@@ -16,6 +16,8 @@ export interface SubmenuInput {
   itemIds: readonly string[];
   /** The tag a tag menu is for. */
   tagId?: string;
+  /** The colour of the annotation an annotation menu is for (the row that is ✓); left out in the selection menu, which marks none. */
+  color?: AnnotationColor;
   /** The reported context: the sort and the columns drawn. */
   context: CommandContextState;
   /** Whether a command can run now: each member of a group is judged on its own. */
@@ -102,6 +104,14 @@ export function tagColorRows(id: CommandId, organize: OrganizeSnapshot, tagId: s
   });
 }
 
+/** 색 ▸ and 하이라이트 ▸ of the selection and annotation menus: a dot and the name of each of the eight colours; the annotation's own is ✓. */
+export function annotationColorRows(id: CommandId, color: AnnotationColor | undefined, enabled: boolean): MenuEntries {
+  return TAG_COLORS.map((c, i): CommandEntry => ({
+    id, label: c.label, enabled, args: { position: i + 1 }, dot: c.hex,
+    ...(color !== undefined ? { type: 'radio' as const, checked: color === i + 1 } : {}),
+  }));
+}
+
 /** The slot a colour command stands for: the digit its id ends with (tag.color3). */
 const slotOf = (id: string): number | null => {
   const m = /(\d)$/.exec(id);
@@ -170,6 +180,8 @@ export function valueRows(command: CommandSpec, input: SubmenuInput, rowsEnabled
       return sortColumnRows(command.id, input.context, rowsEnabled);
     case 'collections':
       return input.organize ? collectionRows(command.id, input.organize, input.itemIds, rowsEnabled) : [];
+    case 'annotationColors':
+      return annotationColorRows(command.id, input.color, rowsEnabled);
     case 'tagColors':
       return input.organize && input.tagId !== undefined ? tagColorRows(command.id, input.organize, input.tagId, rowsEnabled) : [];
     default:

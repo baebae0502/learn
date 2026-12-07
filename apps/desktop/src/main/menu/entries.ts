@@ -24,10 +24,24 @@ export interface SubmenuEntry {
   submenu: MenuEntries;
   dot?: string;
 }
-export type ContextEntry = CommandEntry | SubmenuEntry;
+/** A row of Electron's own role (복사 in the selection menu): the focused page copies its selection itself, so no command answers it. */
+export interface RoleEntry {
+  role: 'copy';
+  label: string;
+  enabled: boolean;
+  // Never set: the fields a command row has, so a reader of a row may ask for them without telling the two apart.
+  id?: never;
+  args?: never;
+  type?: never;
+  checked?: never;
+  hint?: never;
+  dot?: never;
+}
+export type ContextEntry = CommandEntry | SubmenuEntry | RoleEntry;
 export type MenuEntries = ReadonlyArray<ContextEntry | 'separator'>;
 
 export const isSubmenu = (entry: ContextEntry): entry is SubmenuEntry => 'submenu' in entry;
+export const isRole = (entry: ContextEntry): entry is RoleEntry => 'role' in entry;
 /** The menu item id of a command row (menuItemId: the command's, with its value). */
 export const entryItemId = (entry: CommandEntry): string => menuItemId(entry.id, entry.args);
 
@@ -47,6 +61,7 @@ export interface TemplateOptions {
 export function entriesToTemplate(entries: MenuEntries, pick: (picked: PickedCommand | null) => void, opts: TemplateOptions = {}): MenuItemConstructorOptions[] {
   return entries.map((entry): MenuItemConstructorOptions => {
     if (entry === 'separator') return { type: 'separator' };
+    if (isRole(entry)) return { role: entry.role, label: entry.label, enabled: entry.enabled };
     const icon = entry.dot !== undefined && opts.dotIcon ? { icon: opts.dotIcon(entry.dot) } : {};
     if (isSubmenu(entry)) {
       return { ...(entry.id ? { id: entry.id } : {}), label: entry.label, enabled: entry.enabled, submenu: entriesToTemplate(entry.submenu, pick, opts), ...icon };

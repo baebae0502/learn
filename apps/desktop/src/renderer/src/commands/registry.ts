@@ -135,6 +135,14 @@ export interface CommandEnv extends CommandContextState {
   annotationUndo(action: 'undo' | 'redo'): void;
   /** The shown reader tab's annotating (its tool, selection, popover, card drawn on), or null with no reader shown: H U N P E and esc act on it. */
   annotateStore(): AnnotateTabStore | null;
+  /** Text of the shown PDF is selected in its page (the live selection, not the 300 ms read): H and U then mark it instead of changing the tool (spec 5.4, N13). */
+  hasTextSelection(): boolean;
+  /** Highlights or underlines the live selection, in the colour in force or the one a menu row names: one annotation a page, one undo step (spec 6.1). */
+  annotateSelection(type: 'highlight' | 'underline', color?: number): void;
+  /** 색 ▸ of the annotation menu: the selected annotation takes this colour, in one undo step; the colour of the next one stays. */
+  setAnnotationColor(color: number): void;
+  /** ⌫ and the menu's 필기 삭제: the selected annotation is deleted, in one undo step, with no sheet and no toast (spec 6.6). */
+  deleteAnnotation(): void;
   /** esc on a card being drawn on, once nothing else was left to let go of: the drawing ends (Task 18; absent before). */
   endFrameDrawing?(): void;
   /** ⌘, (Task 10; main-owned: main opens the window, also from the palette). */
@@ -261,16 +269,29 @@ const toolHandler = (tool: AnnotationTool): Handler => (env) => {
   if (tab) pressTool(tab, tool);
 };
 
+/** H and U (N13): over a selection of text they draw on it once, in the colour in force, and the tool stays; with none they are the tool's key. */
+const markHandler = (tool: 'highlight' | 'underline'): Handler => (env) => {
+  if (env.hasTextSelection()) env.annotateSelection(tool);
+  else toolHandler(tool)(env, {});
+};
+
 /** Renderer side of the registry: exactly one handler per command id (menus can only show handled commands). */
 export const COMMAND_HANDLERS: Record<CommandId, Handler> = {
   'edit.undo': editHandler('undo'),
   'edit.redo': editHandler('redo'),
-  'annotate.highlight': toolHandler('highlight'),
-  'annotate.underline': toolHandler('underline'),
+  'annotate.highlight': markHandler('highlight'),
+  'annotate.underline': markHandler('underline'),
   'annotate.note': toolHandler('note'),
   'annotate.pen': toolHandler('pen'),
   'annotate.eraser': toolHandler('eraser'),
   // esc: the popover closes, else the selected mark lets go, else the select tool, else the card's drawing ends: one of them per press.
+  // The selection menu's rows: the colour of 하이라이트 ▸ comes as the row's value; 밑줄 has none and takes the colour in force.
+  'annotate.highlightSelection': (env, t) => env.annotateSelection('highlight', t.args?.position),
+  'annotate.underlineSelection': (env) => env.annotateSelection('underline'),
+  'annotation.setColor': (env, t) => {
+    if (t.args?.position !== undefined) env.setAnnotationColor(t.args.position);
+  },
+  'annotation.delete': (env) => env.deleteAnnotation(),
   'annotate.select': (env) => {
     const tab = env.annotateStore();
     if (tab && escapeStep(tab) === 'frame') env.endFrameDrawing?.();

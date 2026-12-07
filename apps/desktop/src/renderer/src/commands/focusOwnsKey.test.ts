@@ -18,6 +18,33 @@ const el = (tagName: string, attrs: Record<string, string> = {}, parent: FakeEl 
 });
 const owns = (target: FakeEl | null, code: string) => focusOwnsKey(target as unknown as EventTarget | null, code);
 
+describe('⌫ and Delete: the annotation command\'s on the reader\'s stage and in the note fields, the focus\'s everywhere else (M9a spec 6.6)', () => {
+  it('a tab of the strip and a tag chip keep their own ⌫ and Delete', () => {
+    for (const code of ['Backspace', 'Delete']) {
+      expect(owns(el('div', { role: 'tab' }), code), code).toBe(true);
+      expect(owns(el('button', { 'data-testid': 'tag-chip' }), code), code).toBe(true);
+      expect(owns(el('div', { tabindex: '0' }, el('div', {})), code), code).toBe(true);
+    }
+  });
+  it('the stage, a note field and anything inside them leave the keys to the command', () => {
+    const stage = el('div', { 'data-annotation-keys': '', tabindex: '0' }, el('body'));
+    const field = el('div', { 'data-annotation-keys': '' });
+    for (const code of ['Backspace', 'Delete']) {
+      expect(owns(stage, code), code).toBe(false);
+      expect(owns(el('div', { class: 'textLayer' }, stage), code), code).toBe(false);
+      expect(owns(el('button', {}, field), code), code).toBe(false);
+    }
+  });
+  it('the body of the document owns neither', () => {
+    expect(owns(el('body'), 'Backspace')).toBe(false);
+    expect(owns(el('html'), 'Delete')).toBe(false);
+  });
+  it('the other keys are not touched by it', () => {
+    expect(owns(el('div', { 'data-annotation-keys': '' }), 'Space')).toBe(false);
+    expect(owns(el('div', { role: 'tab' }), 'Space')).toBe(true);
+  });
+});
+
 describe('focusOwnsKey (the focused control keeps its own keys, M8a spec 6.3)', () => {
   it('a button owns Space and Enter; the stage (a tabindex div) owns nothing', () => {
     expect(owns(el('button'), 'Space')).toBe(true);

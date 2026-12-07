@@ -35,5 +35,7 @@ export const toast = {
   exportFailedBody: '내보내는 중에 문제가 생겼습니다. 잠시 뒤에 다시 내보내 보세요.',
   /** The annotation store's notices (spec 7.4): a save met another version, or the item's limit. */
   annotationsReloaded: '다른\u00a0곳에서 바뀐 필기를 다시 불러왔습니다',
+  /** A highlight or underline over 12,000 characters of one page is not made (spec 6.1). */
+  annotationQuoteTooLong: '한\u00a0쪽에서 12,000자까지 하이라이트할 수 있습니다',
   annotationsLimit: '이\u00a0자료에는 필기를 더 남길 수 없습니다(2만\u00a0개까지)',
 } as const;

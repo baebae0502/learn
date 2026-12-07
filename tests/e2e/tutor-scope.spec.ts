@@ -444,7 +444,9 @@ test('quitting with an agent running stops it, then quits: the app exits on its 
     const exited = new Promise<true>((resolve) => proc.once('exit', () => resolve(true)));
     const asked = Date.now();
     void app.evaluate(({ app: electronApp }) => electronApp.quit()).catch(() => {});
-    closed = await Promise.race([exited, new Promise<false>((resolve) => setTimeout(() => resolve(false), 30_000))]);
+    let wait: ReturnType<typeof setTimeout> | undefined;
+    closed = await Promise.race([exited, new Promise<false>((resolve) => void (wait = setTimeout(() => resolve(false), 30_000)))]);
+    clearTimeout(wait);
     testInfo.annotations.push({ type: 'quit', description: `exited ${Date.now() - asked} ms after the quit` });
     expect(closed, 'the app exits within 30 s of the quit').toBe(true);
     // A clean exit, not a SIGKILL; the quit waited for the agent's group to exit.

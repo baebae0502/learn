@@ -277,9 +277,16 @@ async function hoverOver(page: Page, target: Locator): Promise<void> {
   }).toPass({ timeout: 10_000 });
 }
 
+/**
+ * A question sent from the composer, and its own answer once it has ended. The answers already drawn are counted first: until this
+ * question's rows are read again and drawn, the last answer on screen is the one before it, ended, and a wait on `.last()` would return
+ * while this answer still comes.
+ */
 async function ask(page: Page, text: string): Promise<Locator> {
+  await expect(composerInput(page)).toBeEditable();
+  const before = await page.getByTestId('tutor-answer').count();
   await sendFromComposer(page, text);
-  const answer = page.getByTestId('tutor-answer').last();
+  const answer = page.getByTestId('tutor-answer').nth(before);
   await expect(answer).toHaveAttribute('data-status', 'complete');
   return answer;
 }
@@ -516,6 +523,9 @@ test('a list the user opens under the last question is brought into view; the lo
   const { app, page } = await atTutor(testInfo, 'lecture-60s.mp4');
   try {
     for (const q of ['첫 질문', '둘째 질문', '셋째 질문']) await ask(page, q);
+    // Each answer has ended before the list opens, so its rows are final: an answer's end adds 읽은 대본 at the list's foot, below a list
+    // that was brought into view mid-answer, and the log holds the place the user opened (it does not follow the list as it grows).
+    expect(await page.getByTestId('tutor-answer').evaluateAll((els) => els.map((e) => e.getAttribute('data-status')))).toEqual(['complete', 'complete', 'complete']);
     const log = page.getByTestId('tutor-log');
     const near = () => log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
     // Control: the log overflows and was held at its bottom while the answers came.

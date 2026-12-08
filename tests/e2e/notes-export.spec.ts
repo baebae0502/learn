@@ -154,12 +154,12 @@ const SHOTS = process.env['LEARN_T19_SHOTS'];
 for (const theme of ['light', 'dark'] as const) {
   test(`shots (${theme}): the export's success toast with its Finder action, and the failure toast`, async ({}, testInfo) => {
     test.skip(!SHOTS, 'critique shots only');
-    const s = await launch(...dirs(testInfo));
+    const s = await launch(...dirs(testInfo), { env: { LEARN_E2E_SETTINGS: '' }, colorScheme: null });
     try {
       await (await mainWindow(s.app)).evaluate((win) => win.setContentSize(1440, 900));
+      const [item] = await importPaths(s.page, [fixture('korean.pdf')]);
       await s.app.evaluate(({ nativeTheme }, t) => void (nativeTheme.themeSource = t), theme);
       await expect.poll(() => s.page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(theme === 'dark');
-      const [item] = await importPaths(s.page, [fixture('korean.pdf')]);
       expect(await applyOps(s.page, item!.id, [highlight(item!.revisionId, 41, '세포막은 인지질 이중층이다.', '꼭 외울 것')])).toMatchObject({ ok: true });
       const dir = testInfo.outputPath('내보냄');
       fs.mkdirSync(dir, { recursive: true });
@@ -169,6 +169,7 @@ for (const theme of ['light', 'dark'] as const) {
       await runMenuCommand(s.app, 'item.exportNotes');
       await expect(s.page.getByTestId('export-notes-done')).toBeVisible();
       await s.page.mouse.move(700, 700);
+      await s.page.waitForTimeout(700); // the toast's entrance is over
       await fs.promises.mkdir(SHOTS!, { recursive: true });
       await s.page.screenshot({ path: path.join(SHOTS!, `export-success-${theme}.png`) });
       await s.page.getByTestId('export-notes-done').getByRole('button').first().click().catch(() => undefined);
@@ -180,6 +181,7 @@ for (const theme of ['light', 'dark'] as const) {
       await runMenuCommand(s.app, 'item.exportNotes');
       await expect(s.page.getByTestId('export-notes-failed')).toBeVisible();
       await s.page.mouse.move(700, 700);
+      await s.page.waitForTimeout(700);
       await s.page.screenshot({ path: path.join(SHOTS!, `export-failure-${theme}.png`) });
       fs.chmodSync(locked, 0o700);
     } finally {

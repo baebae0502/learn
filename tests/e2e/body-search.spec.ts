@@ -1480,13 +1480,14 @@ const LONG_NOTE = '긴필기낱말 — 신호가 단계마다 증폭되는 까�
 for (const theme of ['light', 'dark'] as const) {
   test(`shots (${theme}): body search with note rows for a PDF and a video, a focused note row, the PDF still being indexed, a long note, and the jumps that land with their flash`, async ({}, testInfo) => {
     test.skip(!SHOTS, 'critique shots only');
-    const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+    const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'), { env: { LEARN_E2E_SETTINGS: '' }, colorScheme: null });
     try {
       await (await mainWindow(app)).evaluate((win) => win.setContentSize(1440, 900));
-      await app.evaluate(({ nativeTheme }, t) => void (nativeTheme.themeSource = t), theme);
-      await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(theme === 'dark');
       const [korean] = await importPaths(page, [pdf('korean.pdf')]);
       const video = await subtitleLibrary(page, [KO]);
+      // The theme once the window has settled (an earlier one is put back by the stored setting).
+      await app.evaluate(({ nativeTheme }, t) => void (nativeTheme.themeSource = t), theme);
+      await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(theme === 'dark');
       const frame = fs.readFileSync(pdf('frame-1280x720.jpg')).toString('base64');
       const [h2, h3] = [randomUUID(), randomUUID()];
       expect(
@@ -1513,7 +1514,7 @@ for (const theme of ['light', 'dark'] as const) {
       await noteRows(page).first().focus();
       await page.keyboard.press('ArrowDown');
       await shotPng(page, 'pdf-row-focus', theme);
-      await field(page).fill('긴필기낱말');
+      await panelFor(app, page, '긴필기낱말', korean!.title);
       await expect(matches(page).getByTestId('matches-count')).toHaveText('필기 1개');
       await shotPng(page, 'long-note', theme);
 

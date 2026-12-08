@@ -96,6 +96,31 @@ test('⇧⌘M while the video plays: the draft stands at the playhead with the f
   }
 });
 
+test('a blank draft ended with esc leaves no focus behind for a later fold: the sidebar toggle has no ring (positive control: a launcher the fold takes goes to the toolbar\'s)', async ({}, testInfo) => {
+  const { app, page } = await open(testInfo);
+  try {
+    await runMenuAccelerator(app, 'video.addMemo');
+    await expect(fieldOf(page)).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(draft(page)).toHaveCount(0);
+    // The sidebar folds with no element of it holding the focus: nothing is rescued onto a toggle (the draft's field left with ⎋, not with the fold).
+    await runMenuCommand(app, 'view.toggleSidebar');
+    await expect(page.getByTestId('shell')).toHaveAttribute('data-sidebar', 'hidden');
+    expect(await page.evaluate(() => document.activeElement === document.body), 'the focus is where it was: nowhere').toBe(true);
+    await runMenuCommand(app, 'view.toggleSidebar');
+    await expect(page.getByTestId('shell')).toHaveAttribute('data-sidebar', 'shown');
+    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+    // Control: a keyboard user's focus on the sidebar's launcher goes with the fold to the toolbar's.
+    await page.locator('.sidebar-inner .launcher').focus();
+    await page.keyboard.press('Shift');
+    await runMenuCommand(app, 'view.toggleSidebar');
+    await expect(page.getByTestId('shell')).toHaveAttribute('data-sidebar', 'hidden');
+    await expect(page.locator('.titlebar .launcher')).toBeFocused();
+  } finally {
+    await app.close();
+  }
+});
+
 test('the 시간 메모 button does the same, with its tooltip; the same instant takes two memos in the order made', async ({}, testInfo) => {
   const { app, page, itemId } = await open(testInfo);
   try {

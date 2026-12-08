@@ -76,8 +76,13 @@ export function useToggleSidebar(): () => void {
 const takenByFold = (el: Element): boolean =>
   el.closest('.sidebar-inner, .pane-separator') !== null || el.id === TOGGLE_IDS.toolbar || (el.matches('.launcher') && el.closest('.titlebar') !== null);
 
-/** Gone from the page, or under an inert ancestor: nothing can hold the focus there. */
-const takenAway = (el: Element): boolean => !el.isConnected || el.closest('[inert]') !== null;
+/**
+ * Taken away by a fold: under an inert ancestor, or one of the three things a fold unmounts (the toolbar's toggle, a launcher, the separator). Any other element
+ * that is gone left for its own reasons — a blank draft ended with ⎋ — and a fold that comes later must not take its focus to a toggle (T17 critique: a ring on the
+ * sidebar toggle at 960 px beside the tutor).
+ */
+const takenAway = (el: Element): boolean =>
+  el.isConnected ? el.closest('[inert]') !== null : el.id === TOGGLE_IDS.toolbar || el.matches('.launcher, .pane-separator');
 
 /**
  * Whatever folds or shows the sidebar — ⌃⌘S, a drag, or the window (or the zoom) changing its width so that it folds or

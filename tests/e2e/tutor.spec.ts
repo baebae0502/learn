@@ -13,7 +13,7 @@ import type { PdfAnchor } from '../../packages/domain/src/anchors';
 import type { TutorAskInput } from '../../packages/domain/src/tutor';
 import {
   FIXTURES, assignTag, backFromReader, clickToCloseSheet, closeSheet, createCollection, createTag, distinctPdfs, dragSidebarTo, expectDisabledReason, expectNoteInsideSidebar, expectTooltipText, expectWindow, hoverLikeUser, importPaths, ipcCalls, launch, mainWindow, menuItemEnabled,
-  menuSnapshot, openItem, readClipboard, readerTab, recordedPopups, renderCounts, rowByTitle, runMenuAccelerator, runMenuCommand, runPalette, seedSessions, setPdfZoom, specialRow, stubContextMenu,
+  menuSnapshot, openItem, quiet, readClipboard, readerTab, recordedPopups, renderCounts, rowByTitle, runMenuAccelerator, runMenuCommand, runPalette, seedSessions, setPdfZoom, specialRow, stubContextMenu,
   stubFolderPicker, stubFolderPicks, textExtraction, textIdle, trashItems, tutorFailAgents, tutorFakeLog, tutorFakeScript, tutorProcesses, watchRenders, windowReach, type MenuNode, type Session,
 } from './helpers';
 import { READER_100, askViaApi, consentAndChoose, installFakeAgents, nextFakeScript, promptText, turnEnded } from './tutor-helpers';
@@ -885,6 +885,86 @@ test('a conversation: the empty session, then a question\'s tool chips and its a
     await expect(next.page.getByTestId('tutor-answer')).toHaveCount(0);
   } finally {
     await next.app.close();
+  }
+});
+
+/**
+ * The text of page `pageNumber` (pdf.js getTextContent, which a paragraph chip maps its paragraph with) waits for releasePageText, as a
+ * worker slowed by other work gives it. The page proxies share one prototype: its method is wrapped for that page only.
+ */
+async function holdPageText(page: Page, pageNumber: number): Promise<void> {
+  await page.evaluate(async (n) => {
+    type PageProxy = { pageNumber: number; getTextContent(...a: unknown[]): Promise<unknown> };
+    type Doc = { getPage(n: number): Promise<PageProxy> };
+    const w = window as unknown as { __learnReader: { getState(): { handle: { document(): Doc } } }; heldText: () => number; releaseText: () => Promise<void> };
+    const proto = Object.getPrototypeOf(await w.__learnReader.getState().handle.document().getPage(n)) as PageProxy;
+    const original = proto.getTextContent;
+    const held: Promise<unknown>[] = [];
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    proto.getTextContent = function (this: PageProxy, ...a: unknown[]) {
+      if (this.pageNumber !== n) return original.apply(this, a);
+      const text = gate.then(() => original.apply(this, a));
+      held.push(text);
+      return text;
+    };
+    w.heldText = () => held.length;
+    w.releaseText = async () => {
+      proto.getTextContent = original;
+      open();
+      await Promise.allSettled(held);
+    };
+  }, pageNumber);
+}
+
+/** Lets the held text through once a paragraph has asked for it; resolves when it has reached the page and the stage is quiet after. */
+async function releasePageText(page: Page): Promise<void> {
+  await expect.poll(() => page.evaluate(() => (window as unknown as { heldText: () => number }).heldText()), { message: 'the paragraph asked for its page\'s text' }).toBeGreaterThan(0);
+  await page.evaluate(() => (window as unknown as { releaseText: () => Promise<void> }).releaseText());
+  await quiet(page);
+}
+
+test('a paragraph chip whose page text comes late: back before it comes keeps the reader back, unmarked — the late mark does not take it to the paragraph; let through on the chip\'s page, it marks the paragraph', async ({}, testInfo) => {
+  const { app, page, itemId } = await atSession(testInfo);
+  try {
+    const asked = await ask(page, { itemId, conversationId: null, text: '이 장은 무엇을 다루나요?', reader: READER_41 });
+    await turnEnded(page, asked.conversationId, asked.tutorMessageId);
+    const chip = page.getByTestId('tutor-answer').getByTestId('cite-chip').first();
+    await expect(chip).toHaveText('41쪽 ¶1');
+    const field = page.getByTestId('pdf-page-field');
+    const stage = page.getByTestId('pdf-scroll');
+    const marks = page.getByTestId('cite-para');
+    // Page 41 drawn with its text layer, so the late text finds it at once (as in CI 47986700431, where the mark did land).
+    const layer41 = page.locator('.pdfViewer .page[data-page-number="41"] .textLayer .endOfContent');
+    await expect(field).toHaveValue('1');
+
+    // The positive control: held, then let through with the reader still on the chip's page — the paragraph is marked.
+    await holdPageText(page, 41);
+    await chip.click();
+    await expect(field).toHaveValue('41');
+    await expect(layer41).toBeAttached();
+    await expect(marks).toHaveCount(0);
+    await releasePageText(page);
+    await expect(marks.first()).toBeVisible();
+    await expect(field).toHaveValue('41');
+    await runMenuCommand(app, 'nav.historyBack');
+    await expect(field).toHaveValue('1');
+    await expect(marks).toHaveCount(0, { timeout: 8_000 }); // its 3 s are over
+
+    // Back while the text is held: the reader stays on page 1 and nothing is marked once it comes.
+    await holdPageText(page, 41);
+    await chip.click();
+    await expect(field).toHaveValue('41');
+    await expect(layer41).toBeAttached();
+    await runMenuCommand(app, 'nav.historyBack');
+    await expect(field).toHaveValue('1');
+    const top = await stage.evaluate((el) => el.scrollTop);
+    await releasePageText(page);
+    await expect(field).toHaveValue('1');
+    expect(await stage.evaluate((el) => el.scrollTop)).toBe(top);
+    await expect(marks).toHaveCount(0);
+  } finally {
+    await app.close();
   }
 });
 

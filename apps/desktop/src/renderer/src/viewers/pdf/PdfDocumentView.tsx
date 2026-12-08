@@ -288,6 +288,9 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
           if (linkTarget !== null) abandoned.add(linkTarget);
           linkTarget = null;
           jumped = null;
+          // A chip's paragraph still on its way (its page's text comes from the worker) is left too: drawn late, it scrolled the reader
+          // back to the paragraph after back, forward or another jump had taken it elsewhere (CI 47986700431: back to page 1, then 41).
+          markTurn += 1;
         };
         eventBus.on('textlayerrendered', (e: { pageNumber: number }) => {
           // The last scroll event can be older than the stage: a scroll set in the task this notice came in is reported next frame.

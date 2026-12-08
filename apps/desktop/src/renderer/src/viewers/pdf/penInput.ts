@@ -1,4 +1,4 @@
-import { INK_SIZES, ANNOTATION_LIMITS, inkQuad, roundPoints, simplifyPoints, type AnnotationColor, type AnnotationRecord, type InkBody, type InkSize, type Quad } from '@learn/domain';
+import { INK_SIZES, ANNOTATION_LIMITS, inkQuad, roundPoints, simplifyPoints, toFrameShare, type AnnotationColor, type AnnotationRecord, type FrameBody, type FrameBox, type FrameStroke, type InkBody, type InkSize, type Quad } from '@learn/domain';
 import { annotationsStore } from '../../annotations/annotationStore';
 import type { MarkViewport } from './attachedMark';
 import { placeLayer } from './pageLayers';
@@ -295,6 +295,258 @@ export function attachPen(pageDiv: HTMLElement, deps: PenDeps): () => void {
   pageDiv.addEventListener('pointerdown', onDown);
   return () => {
     pageDiv.removeEventListener('pointerdown', onDown);
+    finish();
+  };
+}
+
+
+// ---- the pen on a still frame (M9a spec 10.3): the same pen, with the frame box in place of the page ----
+
+/** The tolerance of a frame stroke's simplification in CSS px of the box: the quarter px that 0.2 pt is at 100 %. */
+export const FRAME_SIMPLIFY_PX = 0.25;
+
+/**
+ * A stroke on a still frame as the card keeps it: every point (px of the surface) is cut to the frame box, simplified at a quarter px, and written as a share of
+ * the box (0-1, four decimals). One point is the same point twice. Colour and size are the ones at the press.
+ */
+export function frameStrokeOf(points: readonly number[], box: FrameBox, size: InkSize, color: AnnotationColor): FrameStroke {
+  const cut: number[] = [];
+  for (let i = 0; i + 1 < points.length; i += 2) cut.push(clamp(points[i]!, box.left, box.left + box.width), clamp(points[i + 1]!, box.top, box.top + box.height));
+  const shares: number[] = [];
+  for (const [x, y] of pairs(simplifyPoints(cut, FRAME_SIMPLIFY_PX))) shares.push(...toFrameShare(x, y, box));
+  return { color, size, points: shares };
+}
+
+function* pairs(points: readonly number[]): Generator<[number, number]> {
+  for (let i = 0; i + 1 < points.length; i += 2) yield [points[i]!, points[i + 1]!];
+}
+
+/** Why a card cannot take a stroke of `points` points more: it has 200 strokes already, or the stroke would take it past 16,000 points; null when it can. */
+export function cardRoom(strokes: readonly FrameStroke[], points: number): 'strokes' | 'points' | null {
+  if (strokes.length >= ANNOTATION_LIMITS.frameStrokes) return 'strokes';
+  const have = strokes.reduce((n, s) => n + s.points.length / 2, 0);
+  return have + points > ANNOTATION_LIMITS.framePoints ? 'points' : null;
+}
+
+export interface FramePenDeps {
+  itemId: string;
+  /** The card the strokes are drawn on. */
+  cardId: string;
+  /** The frame box in px of the surface's own box (the surface's upper left is 0, 0): the whole surface when it is the box itself. Null while the stage has no size. */
+  box(): FrameBox | null;
+  settings(): { color: AnnotationColor; size: InkSize };
+  /** Whether this press starts a stroke: the pen tool, the primary button, no context press. */
+  active(e: PointerEvent): boolean;
+  /** The card's body now, or null when the card is gone: a save writes its words as they are at that moment. */
+  body(): FrameBody | null;
+  /** The stroke (by index on the card) the live canvas is showing and the overlay leaves out; null when none. */
+  hide(index: number | null): void;
+  /** Said once when the card has no room for the stroke. */
+  refuse(why: 'strokes' | 'points'): void;
+  /** The ink colour as the surface paints it: a CSS colour. */
+  color(color: AnnotationColor): string;
+}
+
+/**
+ * The pen on the surface over a still frame (spec 10.3): points are drawn on a canvas each frame, kept as shares of the frame box, and saved as updates of the card —
+ * every 500 ms for a long stroke (no undo step), and the lift as the one step, which undoes to the strokes the card had at the press. A press outside the frame box does
+ * nothing; the stroke ends at the lift, at 4,000 points, when the card is full, 2 s outside the box, or when the surface changes size under the pen (the next stroke
+ * is drawn on the new box). Returns what takes the pen off again.
+ */
+export function attachFramePen(surface: HTMLElement, deps: FramePenDeps): () => void {
+  let live: {
+    pointerId: number;
+    canvas: HTMLCanvasElement;
+    ctx: CanvasRenderingContext2D;
+    /** The surface's size and the frame box when the stroke began: its points are px of that surface, whatever it is now. */
+    width: number;
+    height: number;
+    box: FrameBox;
+    size: InkSize;
+    color: AnnotationColor;
+    /** The card's strokes and words at the press: what the lift's undo goes back to. */
+    base: FrameBody;
+    points: number[];
+    drawn: number;
+    stamps: number[];
+    frame: number;
+    tick: ReturnType<typeof setTimeout> | null;
+    outside: ReturnType<typeof setTimeout> | null;
+    saved: number;
+    ended: boolean;
+    refused: boolean;
+  } | null = null;
+
+  const rect = () => surface.getBoundingClientRect();
+  const local = (e: { clientX: number; clientY: number }, r: DOMRect, box: FrameBox) => {
+    const [x, y] = [e.clientX - r.left, e.clientY - r.top];
+    return {
+      x: clamp(x, box.left, box.left + box.width), y: clamp(y, box.top, box.top + box.height),
+      inside: x >= box.left && y >= box.top && x <= box.left + box.width && y <= box.top + box.height,
+    };
+  };
+
+  const paint = (ts: number) => {
+    const l = live;
+    if (!l) return;
+    l.frame = 0;
+    const { ctx } = l;
+    const n = l.points.length / 2;
+    if (l.drawn >= n) return;
+    ctx.beginPath();
+    if (l.drawn === 0) {
+      ctx.arc(l.points[0]!, l.points[1]!, ctx.lineWidth / 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+    }
+    const from = Math.max(l.drawn - 1, 0);
+    ctx.moveTo(l.points[2 * from]!, l.points[2 * from + 1]!);
+    for (let i = from + 1; i < n; i++) ctx.lineTo(l.points[2 * i]!, l.points[2 * i + 1]!);
+    ctx.stroke();
+    l.drawn = n;
+    if (logging) {
+      for (const eventMs of l.stamps) latencyLog.push({ eventMs, frameMs: ts });
+      if (latencyLog.length > LATENCY_CAP) latencyLog.splice(0, latencyLog.length - LATENCY_CAP);
+    }
+    l.stamps = [];
+  };
+
+  const save = (l: NonNullable<typeof live>, final: boolean) => {
+    if (l.refused) return;
+    const plan = final ? 'update' : tickPlan({ created: l.saved > 0, saved: l.saved, points: l.points.length });
+    if (plan === 'none') return;
+    const card = deps.body();
+    if (!card) return;
+    const why = cardRoom(l.base.strokes, l.points.length / 2);
+    if (why !== null) {
+      l.refused = true;
+      deps.refuse(why);
+      return;
+    }
+    const first = l.saved === 0;
+    l.saved = l.points.length;
+    const body: FrameBody = { text: card.text, strokes: [...l.base.strokes, frameStrokeOf(l.points, l.box, l.size, l.color)] };
+    const store = annotationsStore.getState();
+    if (!final) {
+      store.act(deps.itemId, [{ kind: 'update', id: deps.cardId, body }], { when: 'now', undo: false });
+      if (first) deps.hide(l.base.strokes.length);
+      return;
+    }
+    // The card exists, so the step is its update; its undo goes back to the card before the stroke, not to the half saved at 500 ms.
+    store.act(deps.itemId, [{ kind: 'update', id: deps.cardId, body }], { when: 'now', undo: true, inverse: [{ kind: 'update', id: deps.cardId, body: l.base }] });
+  };
+
+  const schedule = () => {
+    const l = live;
+    if (!l) return;
+    l.tick = setTimeout(() => {
+      if (live !== l) return;
+      save(l, false);
+      schedule();
+    }, STROKE_SAVE_MS);
+  };
+
+  const finish = () => {
+    const l = live;
+    if (!l || l.ended) return;
+    l.ended = true;
+    if (l.tick !== null) clearTimeout(l.tick);
+    if (l.outside !== null) clearTimeout(l.outside);
+    cancelAnimationFrame(l.frame);
+    surface.removeEventListener('pointermove', onMove);
+    surface.removeEventListener('pointerup', onUp);
+    surface.removeEventListener('pointercancel', onUp);
+    surface.removeEventListener('lostpointercapture', onUp);
+    try {
+      surface.releasePointerCapture(l.pointerId);
+    } catch {
+      // The capture was already gone.
+    }
+    live = null;
+    save(l, true);
+    l.canvas.remove();
+    deps.hide(null);
+  };
+
+  function onMove(e: PointerEvent) {
+    const l = live;
+    if (!l || e.pointerId !== l.pointerId) return;
+    const r = rect();
+    // The surface changed size under the pen (the window was resized): the points no longer stand where they were drawn.
+    if (Math.abs(r.width - l.width) > 0.5 || Math.abs(r.height - l.height) > 0.5) {
+      finish();
+      return;
+    }
+    const events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [];
+    const list = events.length > 0 ? events : [e];
+    let inside = true;
+    for (const ev of list) {
+      const p = local(ev, r, l.box);
+      inside = p.inside;
+      l.points.push(p.x, p.y);
+      l.stamps.push(ev.timeStamp);
+    }
+    if (inside) {
+      if (l.outside !== null) clearTimeout(l.outside);
+      l.outside = null;
+    } else if (l.outside === null) l.outside = setTimeout(finish, OUTSIDE_PAGE_MS);
+    const have = l.base.strokes.reduce((n, s) => n + s.points.length / 2, 0);
+    if (l.points.length / 2 >= ANNOTATION_LIMITS.inkPoints || have + l.points.length / 2 >= ANNOTATION_LIMITS.framePoints) {
+      finish();
+      return;
+    }
+    if (l.frame === 0) l.frame = requestAnimationFrame(paint);
+  }
+
+  function onUp(e: PointerEvent) {
+    if (live && e.pointerId === live.pointerId) finish();
+  }
+
+  const onDown = (e: PointerEvent) => {
+    if (live || !deps.active(e)) return;
+    const r = rect();
+    const box = deps.box();
+    const base = deps.body();
+    if (r.width === 0 || r.height === 0 || !box || box.width <= 0 || box.height <= 0 || !base) return;
+    const p = local(e, r, box);
+    if (!p.inside) return;
+    const { size, color } = deps.settings();
+    const canvas = document.createElement('canvas');
+    canvas.className = 'learn-frame-live';
+    canvas.setAttribute('aria-hidden', 'true');
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.max(1, Math.round(r.width * dpr));
+    canvas.height = Math.max(1, Math.round(r.height * dpr));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.scale(dpr, dpr);
+    const paintColor = deps.color(color);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = INK_SIZES.frameShare[size - 1]! * box.height;
+    ctx.strokeStyle = paintColor;
+    ctx.fillStyle = paintColor;
+    surface.appendChild(canvas);
+    live = {
+      pointerId: e.pointerId, canvas, ctx, width: r.width, height: r.height, box, size, color, base: { text: base.text, strokes: base.strokes }, points: [p.x, p.y],
+      drawn: 0, stamps: [e.timeStamp], frame: 0, tick: null, outside: null, saved: 0, ended: false, refused: false,
+    };
+    try {
+      surface.setPointerCapture(e.pointerId);
+    } catch {
+      // A pointer that is gone cannot be captured; the stroke is the press alone.
+    }
+    surface.addEventListener('pointermove', onMove);
+    surface.addEventListener('pointerup', onUp);
+    surface.addEventListener('pointercancel', onUp);
+    surface.addEventListener('lostpointercapture', onUp);
+    live.frame = requestAnimationFrame(paint);
+    schedule();
+  };
+
+  surface.addEventListener('pointerdown', onDown);
+  return () => {
+    surface.removeEventListener('pointerdown', onDown);
     finish();
   };
 }

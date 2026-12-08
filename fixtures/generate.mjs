@@ -588,6 +588,18 @@ if (need('sample-h264-aac.mp4')) {
     path.join(out, 'sample-h264-aac.mp4'),
   ]);
 }
+// Frame cards (M9a spec 10, AC04): a picture wider and one taller than the reader's stage, so the frame box is letterboxed and pillarboxed. The wide one is
+// cut by `frameSize` to 1280 x 540 inside the image limit; the portrait one (720 x 1280) is already inside it.
+const stillVideo = (file, size, seconds) => {
+  if (!need(file)) return;
+  ffmpeg([
+    '-f', 'lavfi', '-i', `testsrc2=size=${size}:rate=30`, '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', String(seconds),
+    '-c:v', 'libx264', '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-g', '60', '-b:v', '600k', '-c:a', 'aac', '-b:a', '64k', '-movflags', '+faststart',
+    path.join(out, file),
+  ]);
+};
+stillVideo('wide-21x9.mp4', '2560x1080', 10);
+stillVideo('portrait-9x16.mp4', '720x1280', 5);
 // A large photo for the image reader's open time (4032 × 3024, a phone camera's size): one frame of the test pattern.
 if (need('photo-4032.jpg')) {
   ffmpeg(['-f', 'lavfi', '-i', 'testsrc2=size=4032x3024', '-frames:v', '1', '-q:v', '3', path.join(out, 'photo-4032.jpg')]);

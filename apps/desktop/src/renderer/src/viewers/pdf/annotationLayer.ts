@@ -114,17 +114,23 @@ export function pageShapes(records: readonly AnnotationRecord[], base: MarkViewp
     if (anchor === null) continue;
     if (r.type === 'highlight' || r.type === 'underline') {
       const quads = anchor.quads.map((q) => corners(q, base, rotate));
+      /** What the ring goes round: an underline's line stands below its quad, so the ring's lower edge is let down past it (the line is drawn whole inside the ring). */
+      const ringQuads: Array<readonly [Point, Point, Point, Point]> = [];
       for (const [ul, ur, lr, ll] of quads) {
-        if (r.type === 'highlight') out.wash.push({ id: r.id, color: r.color, points: [ul, ur, lr, ll] });
-        else {
+        if (r.type === 'highlight') {
+          out.wash.push({ id: r.id, color: r.color, points: [ul, ur, lr, ll] });
+          ringQuads.push([ul, ur, lr, ll]);
+        } else {
           // The line stands on the quad's lower edge, stepped down (away from its upper edge) by half its width so it does not cut the letters.
           const height = Math.hypot(ll[0] - ul[0], ll[1] - ul[1]);
           const width = Math.max(MIN_UNDERLINE_PT, height * UNDERLINE_SHARE);
           const [dx, dy] = height > 0 ? [(ll[0] - ul[0]) / height, (ll[1] - ul[1]) / height] : [0, 1];
+          const drop = width + RING_ACROSS_PX;
+          ringQuads.push([ul, ur, [lr[0] + dx * drop, lr[1] + dy * drop], [ll[0] + dx * drop, ll[1] + dy * drop]]);
           out.lines.push({ id: r.id, color: r.color, x1: ll[0] + (dx * width) / 2, y1: ll[1] + (dy * width) / 2, x2: lr[0] + (dx * width) / 2, y2: lr[1] + (dy * width) / 2, width });
         }
       }
-      if (r.id === opts.selected || opts.flash.has(r.id)) for (const run of lineRuns(quads)) ringBox(r.id, run, run.horizontal ? [RING_ALONG_PX, RING_ACROSS_PX] : [RING_ACROSS_PX, RING_ALONG_PX]);
+      if (r.id === opts.selected || opts.flash.has(r.id)) for (const run of lineRuns(ringQuads)) ringBox(r.id, run, run.horizontal ? [RING_ALONG_PX, RING_ACROSS_PX] : [RING_ACROSS_PX, RING_ALONG_PX]);
       const last = quads[quads.length - 1];
       if (r.body.comment !== '' && last) {
         const [dx, dy] = [last[1][0] - last[0][0], last[1][1] - last[0][1]];
@@ -142,7 +148,9 @@ export function pageShapes(records: readonly AnnotationRecord[], base: MarkViewp
       if (first && (r.id === opts.selected || opts.flash.has(r.id))) {
         const c = corners(first, base, rotate);
         const [xs, ys] = [c.map((p) => p[0]), c.map((p) => p[1])];
-        ringBox(r.id, { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) });
+        // The round ends reach half the stroke's width past its points: the ring stands clear of them.
+        const half = INK_SIZES.pdfPt[r.body.size - 1]! / 2;
+        ringBox(r.id, { x0: Math.min(...xs) - half, y0: Math.min(...ys) - half, x1: Math.max(...xs) + half, y1: Math.max(...ys) + half });
       }
     } else if (r.type === 'note') {
       const q = anchor.quads[0];

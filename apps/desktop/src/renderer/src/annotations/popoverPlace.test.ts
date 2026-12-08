@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { popoverPlace } from './popoverPlace';
+import { GAP_TEXT, popoverPlace } from './popoverPlace';
 
 const room = { width: 1000, height: 700 };
 const size = { width: 280 as const, height: 160 };
@@ -17,9 +17,21 @@ describe('popoverPlace: under the annotation, over it when there is no room, nul
   });
   it('with room on neither side it takes the side with more and stays inside', () => {
     const p = popoverPlace({ left: 400, top: 100, right: 600, bottom: 600 }, { width: 1000, height: 700 }, { width: 280, height: 300 });
-    expect(p).not.toBeNull();
-    expect(p!.top).toBeGreaterThanOrEqual(8);
-    expect(p!.top + 300).toBeLessThanOrEqual(692);
+    // 84 of room under the box and 84 over it: equal rooms go under it, pushed inside.
+    expect(p).toEqual({ left: 360, top: 392, flipped: false });
+    // With more room over the box than under it, it goes over, pushed inside.
+    expect(popoverPlace({ left: 400, top: 250, right: 600, bottom: 690 }, { width: 1000, height: 700 }, { width: 280, height: 300 })).toEqual({ left: 360, top: 8, flipped: true });
+  });
+  it('a mark of text asks for a gap of 4 (just outside its ring), under it and over it', () => {
+    expect(popoverPlace({ left: 400, top: 100, right: 600, bottom: 120 }, room, size, GAP_TEXT)).toEqual({ left: 360, top: 124, flipped: false });
+    expect(popoverPlace({ left: 400, top: 560, right: 600, bottom: 580 }, room, size, GAP_TEXT)).toEqual({ left: 360, top: 396, flipped: true });
+  });
+  it('the room is the scroll port: a mark at its right edge keeps the pop-over 8 inside it, so it never covers a scroll bar 15 px wide', () => {
+    const port = { width: 1000 - 15, height: 700 - 15 };
+    const p = popoverPlace({ left: 960, top: 100, right: 980, bottom: 120 }, port, size)!;
+    expect(p.left + 280).toBeLessThanOrEqual(port.width - 8);
+    const low = popoverPlace({ left: 400, top: 650, right: 600, bottom: 670 }, port, size)!;
+    expect(low.flipped).toBe(true);
   });
   it('null when the annotation is wholly above, below or beside the room', () => {
     expect(popoverPlace({ left: 400, top: -50, right: 600, bottom: -2 }, room, size)).toBeNull();

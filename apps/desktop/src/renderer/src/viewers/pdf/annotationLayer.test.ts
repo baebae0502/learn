@@ -104,7 +104,7 @@ describe('pageShapes: the three layers of a page from its records (spec 4.2)', (
     const boxes = (id: string) => s.rings.filter((r) => r.id === id).map((r) => [r.box.left, r.box.top, r.box.width, r.box.height].map((v) => +v.toFixed(4)));
     // Line one: x 10–110, y 40–60 of the 200 × 100 page; line two: x 10–80, y 62–80 — two boxes, not their bounding box (x 10–110, y 40–80).
     expect(boxes('h')).toEqual([[0.05, 0.4, 0.5, 0.2], [0.05, 0.62, 0.35, 0.18]]);
-    expect(boxes('s')).toEqual([[0, 0.9, 0.05, 0.1]]); // the stroke's quad box(0,0,10,10): x 0-10, y 90-100
+    expect(boxes('s')).toEqual([[-0.005, 0.89, 0.06, 0.12]]); // the stroke's quad box(0,0,10,10): x 0-10, y 90-100, and half its 2 pt width (1) on every side: the round ends stand inside the ring
   });
 
   it('quads on one line are one run, however many pieces: a ring for each line, not for each quad', () => {
@@ -121,6 +121,25 @@ describe('pageShapes: the three layers of a page from its records (spec 4.2)', (
     const column = pageShapes([highlight('h', [box(10, 40, 110, 60)])], viewportAt(90), opts({ selected: 'h' })).rings[0]!;
     expect(column.pad).toEqual([0.5, 1]);
     expect(pageShapes([ink('s', [10, 10, 20, 10], 2)], viewportAt(0), opts({ selected: 's' })).rings[0]!.pad).toEqual([2, 2]);
+  });
+
+  it('a selected underline is rung whole: the ring\'s lower edge is below the line\'s lower edge (the line stands under the quad, stepped down by half its width)', () => {
+    const line = pageShapes([highlight('u', [box(10, 40, 110, 60)], '', 'underline')], viewportAt(0), opts({ selected: 'u' }));
+    const ring = line.rings[0]!;
+    const under = line.lines[0]!;
+    const ringBottom = (ring.box.top + ring.box.height) * 100; // page units, 100 high
+    expect(ringBottom).toBeGreaterThanOrEqual(under.y1 + under.width / 2);
+    expect(ringBottom).toBeCloseTo(60 + under.width + 0.5, 6); // down to the quad's bottom (y 40 of 100 from the top) and the line's width and 0.5 more
+    // A highlight keeps its box as it was.
+    expect(pageShapes([highlight('h', [box(10, 40, 110, 60)])], viewportAt(0), opts({ selected: 'h' })).rings[0]!.box.height).toBeCloseTo(0.2, 6);
+  });
+
+  it('a stroke\'s ring contains every point and half the stroke\'s width round it', () => {
+    const s = pageShapes([ink('s', [10, 10, 40, 30], 3)], viewportAt(0), opts({ selected: 's' }));
+    const r = s.rings[0]!;
+    const half = 2; // size 3 is 4 pt
+    expect(r.box.left * 200).toBeLessThanOrEqual(0 - half + 1e-6);
+    expect((r.box.left + r.box.width) * 200).toBeGreaterThanOrEqual(10 + half - 1e-6);
   });
 
   it('a column of text on a turned page is run by its own direction: the same count of runs', () => {

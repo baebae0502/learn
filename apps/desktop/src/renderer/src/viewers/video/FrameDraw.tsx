@@ -112,7 +112,7 @@ export function FrameDraw({ stage, video, itemId }: { stage: RefObject<HTMLDivEl
   // The ends of the drawing: it is over when the picture is no longer the frame the card stands on, or no longer ours to draw on.
   const gone = drawing && card === undefined && records !== undefined;
   useEffect(() => {
-    if (drawing && (playing || staged || !shown || gone)) endFrameDrawing(tab);
+    if (drawing && (playing || staged || !shown || gone)) endFrameDrawing(tab, () => !gone);
   }, [drawing, playing, staged, shown, gone, tab]);
   useEffect(() => {
     const v = video.current;
@@ -138,7 +138,7 @@ export function FrameDraw({ stage, video, itemId }: { stage: RefObject<HTMLDivEl
   }, [drawing, shown, stage]);
   useEffect(
     () => () => {
-      if (tab.getState().frameDrawing !== null) endFrameDrawing(tab);
+      if (tab.getState().frameDrawing !== null) endFrameDrawing(tab, () => false);
     },
     [tab],
   );

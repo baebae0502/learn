@@ -101,7 +101,7 @@ export function MemosPane() {
   };
   const menuOpenedAt = useRef<number | null>(null);
   const openMenu = async (row: Extract<MemoLine, { id: string }>, at: { x: number; y: number }) => {
-    scope.annotate.getState().patch({ selected: row.id });
+    if (scope.annotate.getState().frameDrawing !== row.id) scope.annotate.getState().patch({ selected: row.id });
     setCursor(row.id);
     try {
       const picked = await unwrap(api().ui.showContextMenu({ kind: 'annotation', annotationId: row.id, color: row.color, type: row.kind, x: at.x, y: at.y }));
@@ -250,9 +250,12 @@ function MemoRow({ line, id, field, stop, flash, selected, color: rowColor, item
   const scope = useReaderScope();
   const text = line.kind === 'draft' ? '' : line.text;
   const drawn = useAnnotate((st) => st.frameDrawing === id);
-  const select = () => scope.annotate.getState().patch({ selected: id });
+  // The card being drawn on is not selected by a press on its row (its dot, its pencil, its words): a selection would add a step to esc, which is tool, then drawing.
+  const select = () => {
+    if (scope.annotate.getState().frameDrawing !== id) scope.annotate.getState().patch({ selected: id });
+  };
   const edit = () => {
-    scope.annotate.getState().patch({ selected: id });
+    select();
     patchMemos(scope.video, { editing: id });
     focusSoon(() => document.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(id)}"] textarea`));
   };

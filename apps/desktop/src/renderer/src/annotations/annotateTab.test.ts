@@ -15,11 +15,19 @@ describe('annotateTab', () => {
     expect(a.getState()).toMatchObject({ tool: 'pen', selected: 'x', popover: null, frameDrawing: 'card-1' });
     expect(b.getState()).toMatchObject({ tool: 'select', selected: null });
   });
-  it('endFrameDrawing puts the pen down and lets the card go, and leaves the card selected', () => {
+  it('endFrameDrawing puts the pen down, lets the card go and selects the card it ended', () => {
     const a = createAnnotateTab();
-    a.getState().patch({ tool: 'eraser', selected: 'card-1', frameDrawing: 'card-1' });
+    a.getState().patch({ tool: 'eraser', selected: null, frameDrawing: 'card-1' });
     endFrameDrawing(a);
     expect(a.getState()).toMatchObject({ tool: 'select', selected: 'card-1', frameDrawing: null });
+  });
+  it('a card that is gone is not selected, and a tab with no drawing selects nothing', () => {
+    const a = createAnnotateTab();
+    a.getState().patch({ tool: 'pen', frameDrawing: 'card-1', selected: 'other' });
+    endFrameDrawing(a, () => false);
+    expect(a.getState()).toMatchObject({ tool: 'select', selected: 'other', frameDrawing: null });
+    endFrameDrawing(a);
+    expect(a.getState().selected).toBe('other');
   });
   it('every reader scope has one, never saved with the tab', () => {
     const scope = createReaderScope('t');

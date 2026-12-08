@@ -1413,6 +1413,24 @@ test('a PDF still being indexed shows its note rows with the state line where it
   }
 });
 
+test('when a PDF\'s index is done its page rows come at once, not a second later: the section is never the notes alone after the state line goes (critique minor 10)', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+  try {
+    const [korean] = await importPaths(page, [pdf('korean.pdf')]);
+    expect(await applyOps(page, korean!.id, [hlOp(korean!.revisionId, 1, '메커니즘은 색인 전후')])).toMatchObject({ ok: true });
+    await chooseScope(page, '정보와 본문');
+    await panelFor(app, page, '메커니즘은', korean!.title);
+    await expect(matchStatus(page)).toHaveText('본문을 색인하는 중입니다.');
+    await textExtraction(app, 'now');
+    await textIdle(app);
+    // The batched refetch waits a second (BODY_READ_GAP_MS); the item's own answers are read at once.
+    await expect(matchList(page).locator('[data-testid="match-row"]')).toHaveCount(3, { timeout: 700 });
+    await expect(matches(page).getByTestId('matches-count')).toHaveText('쪽 3개 · 필기 1개');
+  } finally {
+    await app.close();
+  }
+});
+
 test('본문 일치 of a video lists its memos and frame cards among the sentences ("문장 2개 · 필기 2개"); a press stands the video paused at that time with the memo row chosen and flashing, and no transcript search', async ({}, testInfo) => {
   const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
   try {
@@ -1477,6 +1495,34 @@ test('본문 일치 of an audio lists its memos among the sentences, and a press
     expect((await videoAt(page))!.paused).toBe(true);
     await expect(page.locator(`[data-testid="memo-row"][data-row-id="${m}"]`)).toHaveClass(/is-selected/);
     await expect.poll(() => pendingJump(page)).toBeNull();
+  } finally {
+    await app.close();
+  }
+});
+
+test('a note whose text is emptied leaves 본문 일치 (re-review: the optimistic edit hides the old text from the save)', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+  try {
+    const [korean] = await importPaths(page, [pdf('korean.pdf')]);
+    const a = randomUUID();
+    const b = randomUUID();
+    expect(await applyOps(page, korean!.id, [hlOp(korean!.revisionId, 1, '비울말 하나', a), hlOp(korean!.revisionId, 2, '비울말 둘', b)])).toMatchObject({ ok: true });
+    await chooseScope(page, '정보와 본문');
+    await panelFor(app, page, '비울말', korean!.title);
+    await expect(matches(page).getByTestId('matches-count')).toHaveText('필기 2개');
+    const emptied = await page.evaluate(
+      async (arg) => {
+        const st = (window as unknown as { __learnAnnotations: { getState(): { load(i: string): Promise<void>; act(i: string, ops: unknown[], o: unknown): void; flushItem(i: string): Promise<string> } } }).__learnAnnotations.getState();
+        await st.load(arg.itemId);
+        st.act(arg.itemId, [{ kind: 'update', id: arg.id, body: { comment: '' } }], { when: 'now', undo: true });
+        return st.flushItem(arg.itemId);
+      },
+      { itemId: korean!.id, id: a },
+    );
+    expect(emptied).toBe('saved');
+    await expect(matches(page).getByTestId('matches-count')).toHaveText('필기 1개');
+    await expect(noteRows(page)).toHaveCount(1);
+    await expect(noteRows(page)).toHaveAccessibleName(/^3쪽 · 필기, /);
   } finally {
     await app.close();
   }
@@ -1691,11 +1737,16 @@ for (const theme of ['light', 'dark'] as const) {
       await runMenuCommand(app, 'view.toggleInspector');
       await shotPng(page, 'jump-frame', theme);
       await libraryTab(page).click();
+      // The reader is opened first so the press lands in a placed reader, and nothing is toggled after the press.
+      await panelFor(app, page, '메커니즘은', korean!.title);
+      await openItem(page, korean!.title);
+      await expect(page.getByTestId('pdf-scroll')).toHaveAttribute('data-restored', '');
+      // The shot is the landing itself: nothing is toggled after the press, so the page is not re-fitted (the right panel comes back with the tab, as it opens).
+      await libraryTab(page).click();
       await panelFor(app, page, '메커니즘은', korean!.title);
       await noteRows(page).nth(1).click();
       await expect.poll(() => readerPage(page)).toBe(3);
       await expect(page.locator('.page[data-page-number="3"] .annot-ring.is-flash')).not.toHaveCount(0);
-      await runMenuCommand(app, 'view.toggleInspector');
       await shotPng(page, 'jump-highlight', theme);
     } finally {
       await app.close();

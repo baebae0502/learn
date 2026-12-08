@@ -14,8 +14,10 @@ export function touchesSearchText(ops: readonly AnnotationOp[], recordOf: (id: s
     if (op.op === 'create') return searchTextOf(op.annotation.type, op.annotation.body as AnnotationBodies[AnnotationType]) !== null;
     if (op.op === 'update') {
       if (op.body === undefined) return false;
+      // The store has applied the edit by the time the save is sent, so the record may already hold the emptied body: whether the old text was empty
+      // cannot be told. Any body change of a type that carries text counts (a stroke's points have no text).
       const r = recordOf(op.id);
-      return r === undefined || textOf(r) !== null || searchTextOf(r.type, op.body as AnnotationBodies[AnnotationType]) !== null;
+      return r === undefined || r.type !== 'ink';
     }
     if (op.op === 'delete' || op.op === 'restore') {
       const r = recordOf(op.id);

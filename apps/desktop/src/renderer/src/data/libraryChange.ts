@@ -24,6 +24,8 @@ export interface ChangeDeps {
   invalidateDetail(itemId: string): void;
   /** The 읽기 section's cache of these items (null: all of them): a position or an open moved it, and the section is not mounted to hear it while a reader is shown. */
   invalidateReading(itemIds: string[] | null): void;
+  /** One item's 본문 일치 answers (['search','pages', id]): the panel's page rows and its state line must follow the item's index at once, not a second later. */
+  invalidateMatches(itemId: string): void;
   /** The body search results (['search']): they are not under ['library']. */
   invalidateBody(): void;
   /** The tutor's sessions (['sessions']): a trashed item's are not shown, a restored one's are again, a purged one's are gone (spec 6.2, 12). */
@@ -162,7 +164,10 @@ export function createChangeHandler(d: ChangeDeps): ChangeHandler {
       if (reason === 'position' || reason === 'opened') d.invalidateReading(ids.length === 0 ? null : ids);
       // Body text moved on: the panel's state changes now, the body matches once in a while (a job ends every few seconds).
       if (reason === 'text') {
-        for (const id of ids) d.invalidateDetail(id);
+        for (const id of ids) {
+          d.invalidateDetail(id);
+          d.invalidateMatches(id);
+        }
         bodyLater();
         return;
       }

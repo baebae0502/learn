@@ -10,7 +10,7 @@ const item = (id: string, over: Partial<LibraryItem> = {}): LibraryItem => ({
 const LIST = [item('a'), item('b'), item('c')];
 
 function setup(over: { list?: LibraryItem[] | undefined; refetching?: boolean; fresh?: (ids: string[]) => Promise<LibraryItem[]> } = {}) {
-  const calls = { all: 0, organize: 0, trash: 0, texts: 0, sessions: 0, detail: [] as string[], body: 0, reading: [] as Array<string[] | null>, items: [] as string[], put: [] as (readonly LibraryItem[])[], getItems: [] as string[][] };
+  const calls = { all: 0, organize: 0, trash: 0, texts: 0, sessions: 0, detail: [] as string[], matches: [] as string[], body: 0, reading: [] as Array<string[] | null>, items: [] as string[], put: [] as (readonly LibraryItem[])[], getItems: [] as string[][] };
   let list: readonly LibraryItem[] | undefined = 'list' in over ? over.list : LIST;
   // A clock, timers and idle callbacks that the test runs by hand.
   const clock = { t: 0 };
@@ -34,6 +34,7 @@ function setup(over: { list?: LibraryItem[] | undefined; refetching?: boolean; f
     invalidateItem: (id) => void calls.items.push(id),
     invalidateTexts: () => void (calls.texts += 1),
     invalidateDetail: (id) => void calls.detail.push(id),
+    invalidateMatches: (id) => void calls.matches.push(id),
     invalidateBody: () => void (calls.body += 1),
     invalidateSessions: () => void (calls.sessions += 1),
     invalidateReading: (ids) => void calls.reading.push(ids),
@@ -84,6 +85,14 @@ describe('the library list after a change notice (spec 10.3)', () => {
     handle({ reason: 'text' });
     time.advance(BODY_READ_GAP_MS);
     expect(calls).toMatchObject({ detail: ['a', 'b'], body: 2, all: 0 });
+  });
+
+  it('a text notice reads each item\'s match answers at once, so the state line and the page rows follow the done index without the second\'s wait (critique minor 10)', async () => {
+    const { handle, calls } = setup();
+    handle({ reason: 'text', itemIds: ['a', 'b', 'a'] });
+    await settle();
+    expect(calls.matches).toEqual(['a', 'b']);
+    expect(calls.body).toBe(0);
   });
 
   it('a run of text notices reads the body search once, a second after the first', () => {

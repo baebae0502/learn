@@ -8,6 +8,9 @@ const known: Record<string, ReturnType<typeof rec>> = {
   note1: rec('note', { text: '글' }),
   hl1: rec('highlight', { comment: '' }),
   hl2: rec('highlight', { comment: '주석' }),
+  // The store has applied the edit before the save is sent: the record already holds the emptied body (the pre-edit text is gone).
+  emptied: rec('note', { text: '' }),
+  emptiedHl: rec('highlight', { comment: '' }),
 };
 const recordOf = (id: string) => known[id];
 const create = (type: AnnotationType, body: unknown): AnnotationOp => ({ op: 'create', annotation: { id: 'x', type, color: 1, anchor: {} as never, body } });
@@ -24,6 +27,9 @@ describe('which saves can change what the body search finds (review I2)', () => 
     expect(touchesSearchText([create('note', { text: '새 글' })], recordOf)).toBe(true);
     expect(touchesSearchText([{ op: 'update', id: 'note1', expectedVersion: 1, body: { text: '고침' } }], recordOf)).toBe(true);
     expect(touchesSearchText([{ op: 'update', id: 'hl2', expectedVersion: 1, body: { comment: '' } }], recordOf)).toBe(true);
+    // Emptied: the record is read after the optimistic edit, so old and new bodies are both empty and the update still counts.
+    expect(touchesSearchText([{ op: 'update', id: 'emptied', expectedVersion: 1, body: { text: '' } }], recordOf)).toBe(true);
+    expect(touchesSearchText([{ op: 'update', id: 'emptiedHl', expectedVersion: 1, body: { comment: '' } }], recordOf)).toBe(true);
     expect(touchesSearchText([{ op: 'delete', id: 'note1', expectedVersion: 1 }], recordOf)).toBe(true);
     expect(touchesSearchText([{ op: 'restore', id: 'hl2', expectedVersion: 2 }], recordOf)).toBe(true);
     expect(touchesSearchText([{ op: 'delete', id: 'unknown', expectedVersion: 1 }], recordOf)).toBe(true);

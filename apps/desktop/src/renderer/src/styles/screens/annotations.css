@@ -137,7 +137,7 @@
     z-index: 15; /* local: above the page layers and the selection pop-up (10), under the find bar (20) */
     box-sizing: border-box;
     width: 280px; /* local: spec 6.5 */
-    padding: var(--space-12) var(--space-16);
+    padding: var(--space-12);
     border-radius: var(--radius-lg);
     background: var(--bg-raised);
     box-shadow: var(--shadow-e2);

@@ -5,7 +5,9 @@ import type { CommandEnv } from '../../commands/registry';
 import { saveSetting } from '../../data/saveSetting';
 import { unfoldSidebar } from '../pdf/readerActions';
 import { annotationsStore } from '../../annotations/annotationStore';
+import { queryClient } from '../../data/query-client';
 import { currentScope } from '../readerScope';
+import { imageBlob, imageKey } from './frameThumb';
 import { makeFrameCard } from './frameCard';
 import { useVideo } from './videoStore';
 
@@ -49,6 +51,7 @@ export const videoActions: Pick<CommandEnv, 'video'> = {
         void makeFrameCard({
           scope: currentScope(),
           act: (...a) => annotationsStore.getState().act(...a),
+          seedImage: (id, image) => queryClient.setQueryData(imageKey(id), imageBlob(image.data, 'image/jpeg')),
           color: drawColorNow,
           newId: () => crypto.randomUUID(),
           now: () => new Date().toISOString(),

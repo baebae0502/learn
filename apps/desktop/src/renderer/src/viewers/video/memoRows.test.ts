@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AnnotationRecord } from '@learn/domain';
-import { memoLines } from './memoRows';
+import { memoLines, pressPlan } from './memoRows';
 
 let n = 0;
 const memo = (atMs: number, text: string, createdAt = `2026-12-01T00:00:${String(n++).padStart(2, '0')}Z`, color: 1 | 2 | 3 = 1, type: 'memo' | 'frame' = 'memo', kind: 'video' | 'audio' = 'video'): AnnotationRecord =>
@@ -42,5 +42,16 @@ describe('memoLines (spec 9.4)', () => {
   it('leaves out what is not a time memo (a PDF mark)', () => {
     const pdf = { ...memo(1, 'x'), type: 'note', anchor: { kind: 'pdf', revisionId: 'r', pageIndex: 0, precision: 'page' } } as unknown as AnnotationRecord;
     expect(memoLines([pdf], null)).toEqual([]);
+  });
+});
+
+describe('pressPlan: what a press on a row does to the video and the selection (spec 10.3, 10.2.4)', () => {
+  it('a memo seeks and leaves the playing; a card pauses then seeks', () => {
+    expect(pressPlan('memo', 'a', null)).toEqual({ select: true, pause: false, seek: true });
+    expect(pressPlan('frame', 'a', null)).toEqual({ select: true, pause: true, seek: true });
+    expect(pressPlan('frame', 'a', 'other')).toEqual({ select: true, pause: true, seek: true });
+  });
+  it('the card being drawn on moves nothing and is not selected: the press is how its words are written', () => {
+    expect(pressPlan('frame', 'a', 'a')).toEqual({ select: false, pause: false, seek: false });
   });
 });

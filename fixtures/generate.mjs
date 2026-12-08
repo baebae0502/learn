@@ -600,6 +600,16 @@ const stillVideo = (file, size, seconds) => {
 };
 stillVideo('wide-21x9.mp4', '2560x1080', 10);
 stillVideo('portrait-9x16.mp4', '720x1280', 5);
+// A slide-like picture (a light page, a dark title band, a few blocks): where a stroke's edge, a thumbnail's hairline and its width can be judged, unlike on the test pattern.
+if (need('slide-16x9.mp4')) {
+  const box = (x, y, w, h, color) => `drawbox=x=${x}:y=${y}:w=${w}:h=${h}:color=${color}:t=fill`;
+  ffmpeg([
+    '-f', 'lavfi', '-i', 'color=c=0xF4F5F0:size=1280x720:rate=30', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '8',
+    '-vf', [box(0, 0, 1280, 130, '0x1D6F6B'), box(96, 200, 700, 40, '0x222222'), box(96, 280, 560, 24, '0x888888'), box(96, 330, 620, 24, '0x888888'), box(96, 380, 480, 24, '0x888888'), box(840, 220, 340, 260, '0xE8DCC4'), box(96, 560, 1088, 80, '0xFFFFFF')].join(','),
+    '-c:v', 'libx264', '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-g', '60', '-b:v', '600k', '-c:a', 'aac', '-b:a', '64k', '-movflags', '+faststart',
+    path.join(out, 'slide-16x9.mp4'),
+  ]);
+}
 // A large photo for the image reader's open time (4032 × 3024, a phone camera's size): one frame of the test pattern.
 if (need('photo-4032.jpg')) {
   ffmpeg(['-f', 'lavfi', '-i', 'testsrc2=size=4032x3024', '-frames:v', '1', '-q:v', '3', path.join(out, 'photo-4032.jpg')]);

@@ -11,3 +11,10 @@ describe('colorChange: a colour row with a mark selected', () => {
     expect(colorChange('a1', { color: 4 }, 4)).toEqual([]);
   });
 });
+
+describe('colorChange while drawing on a frame (spec 3.1, 10.3)', () => {
+  it('the bar\'s colour is the next stroke\'s only: a selected annotation is not recoloured', () => {
+    expect(colorChange('a', { color: 1 }, 2, false)).toEqual([]);
+    expect(colorChange('a', { color: 1 }, 2)).toEqual([{ kind: 'update', id: 'a', color: 2 }]);
+  });
+});

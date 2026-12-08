@@ -12,6 +12,8 @@ export interface FrameCardDeps {
   /** The shown video's own stores: the item's id, the video's handle and revision, and the tab's annotating. */
   scope: { id: string; video: StoreApi<VideoStore>; annotate: AnnotateTabStore };
   act: AnnotationsState['act'];
+  /** The card's picture goes to the renderer's cache under its id, so its row shows it at once and asks the library for nothing. */
+  seedImage(id: string, image: { width: number; height: number; data: string }): void;
   /** The colour in force (spec 3.3). */
   color(): AnnotationColor;
   newId(): string;
@@ -80,9 +82,11 @@ export async function makeFrameCard(deps: FrameCardDeps): Promise<string | null>
       body: { text: '', strokes: [] },
     } as AnnotationRecord;
     deps.act(scope.id, [{ kind: 'create', record, image: frame.image }], { when: 'now', undo: true });
+    deps.seedImage(id, frame.image);
     deps.unfold();
     deps.showNav();
-    scope.annotate.getState().patch({ selected: id, popover: null, popoverFocus: false, frameDrawing: id, tool: 'pen' });
+    // Drawn on, not selected: the bar's colour is the next stroke's, and a selected card would take it as its own (spec 3.1, 10.3).
+    scope.annotate.getState().patch({ selected: null, popover: null, popoverFocus: false, frameDrawing: id, tool: 'pen' });
     return id;
   } finally {
     making.delete(scope.id);

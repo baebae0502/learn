@@ -18,11 +18,11 @@ export function colorMenuEntries(color: AnnotationColor, size: InkSize): MenuEnt
 }
 
 /** What a row of the colour or size lists does (ids `color:N`, `size:N`); false for a row that is neither. */
-export function useChooseRow(itemId: string): (id: string) => boolean {
+export function useChooseRow(itemId: string, recolor = true): (id: string) => boolean {
   const tab = useReaderScope().annotate;
   return (id) => {
     const [kind, n] = id.split(':');
-    if (kind === 'color') chooseColor(itemId, tab, Number(n) as AnnotationColor);
+    if (kind === 'color') chooseColor(itemId, tab, Number(n) as AnnotationColor, recolor);
     else if (kind === 'size') setInkSize(Number(n) as InkSize);
     else return false;
     return true;
@@ -33,10 +33,10 @@ export function useChooseRow(itemId: string): (id: string) => boolean {
  * The 필기 색 button of the tool group (spec 5.1, 5.2): the colour in force as a dot and a ▾; its web pop-up is 232 wide. It is the group's last
  * button, so it takes the group's arrow keys and its disabled state.
  */
-export function ColorMenu({ itemId, isDisabled, disabledReason, excludeFromTabOrder }: { itemId: string; isDisabled: boolean; disabledReason?: string | undefined; excludeFromTabOrder?: boolean }) {
+export function ColorMenu({ itemId, isDisabled, disabledReason, excludeFromTabOrder, recolor = true }: { itemId: string; isDisabled: boolean; disabledReason?: string | undefined; excludeFromTabOrder?: boolean; recolor?: boolean }) {
   const color = useDrawColor();
   const size = useInkSize();
-  const choose = useChooseRow(itemId);
+  const choose = useChooseRow(itemId, recolor);
   const reason = useDisabledReason(isDisabled, disabledReason);
   const [isOpen, setOpen] = useState(false);
   const name = TAG_COLORS[color - 1]!.label;

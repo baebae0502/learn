@@ -17,7 +17,7 @@ import { Tooltip } from '../../ui/Tooltip';
 import { showToast } from '../../ui/toasts';
 import { colorEntries } from '../pdf/annotationToolDefs';
 import { useAnnotate, useReaderScope } from '../readerScope';
-import { memoLines, timedRecords, type MemoLine } from './memoRows';
+import { memoLines, pressPlan, timedRecords, type MemoLine } from './memoRows';
 import { FrameThumb } from './FrameThumb';
 import { closeCard, closeMemo, revertCard, revertMemo, typeCard, typeMemo } from './memoText';
 import { patchMemos, useVideo } from './videoStore';
@@ -76,11 +76,12 @@ export function MemosPane() {
   }, [drawingId, lines.length]);
   const press = (id: string, atMs: number, kind: 'memo' | 'frame' = 'memo') => {
     setCursor(id);
-    scope.annotate.getState().patch({ selected: id });
+    const plan = pressPlan(kind, id, scope.annotate.getState().frameDrawing);
+    if (plan.select) scope.annotate.getState().patch({ selected: id });
     const handle = store.getState().handle;
     // A card stands still on its time (spec 10.4): the picture it was drawn on is under its strokes. A memo leaves the playing as it is.
-    if (kind === 'frame') handle?.pause();
-    handle?.seekTo(atMs);
+    if (plan.pause) handle?.pause();
+    if (plan.seek) handle?.seekTo(atMs);
   };
   const moveTo = (index: number) => {
     const to = rows[Math.max(0, Math.min(rows.length - 1, index))];
@@ -248,6 +249,7 @@ interface RowProps {
 function MemoRow({ line, id, field, stop, flash, selected, color: rowColor, itemId, onColor }: RowProps) {
   const scope = useReaderScope();
   const text = line.kind === 'draft' ? '' : line.text;
+  const drawn = useAnnotate((st) => st.frameDrawing === id);
   const select = () => scope.annotate.getState().patch({ selected: id });
   const edit = () => {
     scope.annotate.getState().patch({ selected: id });
@@ -259,7 +261,7 @@ function MemoRow({ line, id, field, stop, flash, selected, color: rowColor, item
       role="listitem"
       aria-current={selected ? 'true' : undefined}
       tabIndex={stop && !field ? 0 : -1}
-      className={cx('memo-row', line.kind === 'frame' && 'frame-row', field && 'is-field', line.kind === 'draft' && 'is-draft', selected && 'is-selected', flash && 'is-flash')}
+      className={cx('memo-row', line.kind === 'frame' && 'frame-row', drawn && 'is-drawn', field && 'is-field', line.kind === 'draft' && 'is-draft', selected && 'is-selected', flash && 'is-flash')}
       data-testid={line.kind === 'draft' ? 'memo-draft' : 'memo-row'}
       data-row-id={id}
       data-at={line.atMs}

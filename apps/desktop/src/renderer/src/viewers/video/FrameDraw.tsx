@@ -9,6 +9,7 @@ import { saveSetting } from '../../data/saveSetting';
 import { t } from '../../strings';
 import { Button, IconButton } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
+import { Tooltip } from '../../ui/Tooltip';
 import { currentPlatform, readWindowParams } from '../../ui/platform';
 import { showToast } from '../../ui/toasts';
 import { isContextPress } from '../../translation/secondaryPress';
@@ -119,6 +120,21 @@ export function FrameDraw({ stage, video, itemId }: { stage: RefObject<HTMLDivEl
     v.addEventListener('seeking', seeking);
     return () => v.removeEventListener('seeking', seeking);
   }, [drawing, video, tab]);
+  // The bar's own button is gone when the drawing ends, and the focus with it: it goes back to the camera button, or to the stage when that is not there
+  // (spec 10.2.4 keeps it on the stage while drawing). A focus that is somewhere else (a play button, a row) stays where it is.
+  const wasDrawing = useRef(false);
+  useEffect(() => {
+    const ended = wasDrawing.current && !drawing;
+    wasDrawing.current = drawing;
+    if (!ended || !shown) return;
+    const frame = requestAnimationFrame(() => {
+      const now = document.activeElement;
+      if (now && now !== document.body) return;
+      const camera = stage.current?.closest('.video-reader')?.querySelector<HTMLElement>('[data-testid="video-frame-memo"]:not([disabled]):not([aria-disabled="true"])');
+      (camera ?? stage.current)?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [drawing, shown, stage]);
   useEffect(
     () => () => {
       if (tab.getState().frameDrawing !== null) endFrameDrawing(tab);
@@ -270,7 +286,7 @@ export function FrameDraw({ stage, video, itemId }: { stage: RefObject<HTMLDivEl
       {drawing && box && <div ref={setSurface} className="frame-surface" style={rect} data-testid="frame-surface" />}
       {drawing && card?.type === 'frame' && <FrameBar itemId={itemId} card={card} clock={memoClock(card.anchor.kind === 'video' ? card.anchor.startMs : 0, durationMs)} tool={tool} />}
       {note !== null && (
-        <div className="frame-note" role="status" data-testid="frame-note">
+        <div className="frame-note" role="status" data-testid="frame-note" style={{ top: (box ? box.top : 0) + 8 }}>
           <Icon icon={CircleAlert} size="md" />
           {note}
         </div>
@@ -287,7 +303,6 @@ function FrameBar({ itemId, card, clock, tool }: { itemId: string; card: Card; c
     unfoldSidebar();
     saveSetting('video.nav', 'memos');
     patchMemos(scope.video, { editing: card.id });
-    scope.annotate.getState().patch({ selected: card.id });
   };
   const pen = toolTip('pen', tool as never, platform);
   const eraser = toolTip('eraser', tool as never, platform);
@@ -300,15 +315,19 @@ function FrameBar({ itemId, card, clock, tool }: { itemId: string; card: Card; c
         <IconButton icon={PenLine} label={pen.label} keys={pen.keys} hint={pen.hint} isOn={tool === 'pen'} aria-pressed={tool === 'pen'} testId="frame-pen" onPress={() => pressTool(scope.annotate, 'pen')} />
         <IconButton icon={Eraser} label={eraser.label} keys={eraser.keys} hint={eraser.hint} isOn={tool === 'eraser'} aria-pressed={tool === 'eraser'} testId="frame-eraser" onPress={() => pressTool(scope.annotate, 'eraser')} />
         <span className="fb-sep" role="separator" aria-orientation="vertical" />
-        <ColorMenu itemId={itemId} isDisabled={false} />
+        <ColorMenu itemId={itemId} isDisabled={false} recolor={false} />
       </div>
       <div className="fb-right">
-        <Button size="small" testId="frame-write" onPress={write}>
-          {t.annotations.frame.write}
-        </Button>
-        <Button size="small" variant="primary" testId="frame-done" onPress={() => endFrameDrawing(scope.annotate)}>
-          {t.annotations.frame.done}
-        </Button>
+        <Tooltip label={t.annotations.frame.writeTip}>
+          <Button size="small" testId="frame-write" onPress={write}>
+            {t.annotations.frame.write}
+          </Button>
+        </Tooltip>
+        <Tooltip label={t.annotations.frame.doneTip} keys="esc">
+          <Button size="small" variant="primary" testId="frame-done" onPress={() => endFrameDrawing(scope.annotate)}>
+            {t.annotations.frame.done}
+          </Button>
+        </Tooltip>
       </div>
     </div>
   );

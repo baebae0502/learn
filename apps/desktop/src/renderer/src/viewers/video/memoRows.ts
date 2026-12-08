@@ -34,3 +34,12 @@ export function memoLines(records: readonly AnnotationRecord[], draft: { atMs: n
   lines.splice(at, 0, { kind: 'draft', atMs: draft.atMs, clock: memoClock(draft.atMs, durationMs) });
   return lines;
 }
+
+/**
+ * What a press on a row does (spec 9.4, 10.3): a memo selects and seeks, leaving the playing; a card pauses and seeks. The card being drawn on moves nothing and is
+ * not selected — it stands on its time already, and the press is how its words are written, which the drawing must survive.
+ */
+export function pressPlan(kind: 'memo' | 'frame', id: string, drawingId: string | null): { select: boolean; pause: boolean; seek: boolean } {
+  if (id === drawingId) return { select: false, pause: false, seek: false };
+  return { select: true, pause: kind === 'frame', seek: true };
+}

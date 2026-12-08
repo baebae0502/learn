@@ -24,6 +24,7 @@
 | `frame-1280x720.jpg` | ffmpeg `testsrc2=size=1280x720:rate=1` 한 프레임, `-q:v 3` | 튜터 실제 시험의 정지 화면 그림 블록(`acp.live.test.ts`) |
 | `sample-h264-aac.mp4` | ffmpeg `testsrc2` + `sine`, 1280×720 30fps 10초, H.264 High/AAC, GOP 60, faststart | 재생·seek 정확도(AC05) |
 | `wide-21x9.mp4` `portrait-9x16.mp4` | ffmpeg `testsrc2` + `sine`, 2560×1080 10초와 720×1280 5초, H.264 High/AAC, 600k | 정지 화면 카드의 letterbox · pillarbox(AC04, `frameSize`가 앞의 것을 1280×540으로 자른다) |
+| `slide-16x9.mp4` | ffmpeg `color` + `drawbox` + `sine`, 1280×720 8초 | 슬라이드 같은 밝은 그림 — 획의 가장자리 · 썸네일 테두리 · 굵기를 판단하는 비평 사진용 |
 | `sample-mpeg4part2.mp4` | ffmpeg `testsrc2`, MPEG-4 Part 2 | Chromium 미지원 코덱 안내 |
 | `sample-hevc.mp4` | ffmpeg `libx265`(있을 때만) | 플랫폼 의존 코덱 기록용(판정 기준 아님) |
 | `lecture-60s.mp3` | ffmpeg `sine` 440 Hz 44.1 kHz 60초, `libmp3lame` 128k, ID3v2.3 | MP3 판별·가져오기, 자막 짝(`lecture-60s.ko.srt`) |

@@ -115,13 +115,15 @@ test('AC04: a card is made at 0:12 and the arrow drawn on it stays on the subjec
     const atMs = await timeMs(page);
     await expect(rows(page)).toHaveCount(1);
     await expect(rows(page).first()).toHaveAttribute('data-kind', 'frame');
-    await expect(rows(page).first()).toHaveAttribute('aria-current', 'true');
+    // The card is drawn on, not selected (its colour is not the bar's), and its thumbnail has its picture on the first paint: seeded, not asked for.
+    await expect(rows(page).first()).not.toHaveAttribute('aria-current', 'true');
+    await expect(rows(page).first()).toHaveClass(/is-drawn/);
     await expect(page.getByTestId('reader-nav-memos')).toBeChecked();
     await expect(page.getByTestId('frame-title')).toHaveText(new RegExp(`^정지.화면 · 0:${String(Math.floor(atMs / 1000)).padStart(2, '0')} · 그리는 중$`));
     await expect(page.getByTestId('frame-pen')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId('video-frame-memo')).toBeDisabled();
     await expect(page.getByTestId('memo-text').first()).toHaveText(/^메모.쓰기$/);
-    await expect(page.getByTestId('frame-thumb').first()).toHaveAttribute('data-loaded', '');
+    await expect(page.getByTestId('frame-thumb').first()).toHaveAttribute('data-loaded', '', { timeout: 1_000 });
     expect(await cardRowsOf(app, itemId)).toHaveLength(1);
     // A press on the stage while drawing is not a play/pause; the bar's buttons are not either.
     // Draw the arrow: three points, one stroke saved when the pen lifts.
@@ -255,11 +257,13 @@ test('the end conditions: [완료], esc ×3, a seek, the stage mode and a tab ch
     await drag(page, ARROW);
     await expect.poll(async () => (await strokesOf(app, itemId)).length).toBe(1);
     // [완료]
-    await page.getByTestId('frame-done').click();
+    await page.getByTestId('frame-done').focus();
+    await page.keyboard.press('Enter');
     await expect(bar(page)).toHaveCount(0);
+    await expect(page.getByTestId('video-frame-memo')).toBeFocused();
     expect(await strokesOf(app, itemId)).toHaveLength(1);
     await expect(page.getByTestId('video-frame-memo')).toBeEnabled();
-    // esc ×3 (the card is selected and the pen is on): the selection, the tool, the drawing.
+    // esc: the card is not selected, so the ladder is two presses — the tool (pen put down), then the drawing; focus returns to the camera button.
     await seekTo(page, 6_000);
     await makeCard(page, app);
     await page.keyboard.press('p');
@@ -268,13 +272,11 @@ test('the end conditions: [완료], esc ×3, a seek, the stage mode and a tab ch
     await expect(page.getByTestId('frame-pen')).toHaveAttribute('aria-pressed', 'true');
     await page.getByTestId('video-stage').focus();
     await page.keyboard.press('Escape');
-    await expect(rows(page).nth(1)).not.toHaveAttribute('aria-current', 'true');
-    await expect(bar(page)).toBeVisible();
-    await page.keyboard.press('Escape');
     await expect(page.getByTestId('frame-pen')).toHaveAttribute('aria-pressed', 'false');
     await expect(bar(page)).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(bar(page)).toHaveCount(0);
+    await expect(page.getByTestId('video-stage'), 'the focus was on the stage and stays there, not on the page').toBeFocused();
     // A seek (the scrubber's key), K and the stage mode.
     await seekTo(page, 7_000);
     await makeCard(page, app);
@@ -362,6 +364,52 @@ test('a capture that fails says one line for 3 s over the stage and makes nothin
   }
 });
 
+test('the bar\'s colour is the next stroke\'s only: the card keeps its colour and ⌘Z takes back a stroke, not a recolour; 완료 says esc', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo, LECTURE);
+  try {
+    await seekTo(page, 5_000);
+    await makeCard(page, app);
+    const [before] = await cardRowsOf(app, itemId);
+    await page.getByTestId('annot-color').click();
+    await page.getByTestId('annot-color-list').getByRole('menuitemradio', { name: '파랑' }).click();
+    await expect(page.locator('.menu-popover')).toHaveCount(0);
+    await drag(page, ARROW);
+    await expect.poll(async () => (await strokesOf(app, itemId)).length).toBe(1);
+    expect((await strokesOf(app, itemId))[0]!.color).toBe(4);
+    const [after] = await cardRowsOf(app, itemId);
+    expect(after!.color, 'the card keeps the colour it was made in').toBe(before!.color);
+    expect(after!.version, 'a stroke is the only write').toBeGreaterThan(before!.version);
+    await runMenuCommand(app, 'edit.undo');
+    await expect.poll(async () => (await strokesOf(app, itemId)).length).toBe(0);
+    expect((await cardRowsOf(app, itemId))[0]!.color).toBe(before!.color);
+    await page.getByTestId('frame-done').hover();
+    await expect(page.getByRole('tooltip')).toContainText(/esc/i);
+  } finally {
+    await app.close();
+  }
+});
+
+test('a press on the card\'s own row while drawing writes its words and neither seeks nor ends the drawing; a stroke after it still lands', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo, LECTURE);
+  try {
+    await seekTo(page, 5_000);
+    await makeCard(page, app);
+    const at = await timeMs(page);
+    await rows(page).first().getByTestId('memo-text').click();
+    await expect(page.getByTestId('memo-field')).toBeFocused();
+    await expect(bar(page)).toBeVisible();
+    expect(await timeMs(page)).toBe(at);
+    await page.keyboard.insertText('칠판');
+    await page.keyboard.press('Enter');
+    await expect(bar(page)).toBeVisible();
+    await drag(page, ARROW);
+    await expect.poll(async () => (await strokesOf(app, itemId)).length).toBe(1);
+    await expect.poll(async () => ((await cardRowsOf(app, itemId))[0]!.body as { text: string }).text).toBe('칠판');
+  } finally {
+    await app.close();
+  }
+});
+
 test('⌘Z in the drawing takes back one stroke of the card, not the card; a second takes the card; the bar and the pane have no serious a11y findings', async ({}, testInfo) => {
   const { app, page, itemId } = await open(testInfo, LECTURE);
   try {
@@ -396,56 +444,99 @@ const setTheme = async (app: ElectronApplication, page: Page, theme: 'light' | '
   await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(theme === 'dark');
 };
 
+const SLIDE = path.join(FIXTURES, 'slide-16x9.mp4');
+/** No flash of an undo is left on a row: a shot never catches one. */
+const calm = (page: Page) => expect(page.locator('.memo-row.is-flash')).toHaveCount(0, { timeout: 4_000 });
+const pick = async (page: Page, kind: string) => {
+  await page.getByTestId('annot-color').click();
+  await page.getByTestId('annot-color-list').getByRole('menuitemradio', { name: kind }).click();
+  await expect(page.locator('.menu-popover')).toHaveCount(0);
+};
+
 for (const theme of ['light', 'dark'] as const) {
-  test(`shots (${theme}): the bar, the pen sizes, the eraser ghost, the letterbox and the pillarbox, the card row, the overlay, the failure, an end`, async ({}, testInfo) => {
+  test(`shots (${theme}): the bar, the pen sizes, the pen and the eraser at work, the card row, the overlay, the ends, the failure`, async ({}, testInfo) => {
     test.skip(!SHOTS, 'critique shots only');
     const { app, page, itemId } = await open(testInfo, LECTURE);
     try {
       await setTheme(app, page, theme);
       await runMenuCommand(app, 'view.toggleInspector');
       await seekTo(page, 12_000);
-      await page.mouse.move(10, 10);
+      await page.getByTestId('video-frame-memo').hover();
+      await expect(page.getByRole('tooltip')).toBeVisible();
+      await shot(page, 'tip-camera', theme);
       await makeCard(page, app);
       await page.mouse.move(700, 700);
       await shot(page, 'bar', theme);
-      await drag(page, [[0.2, 0.3], [0.55, 0.6], [0.82, 0.35]]);
+      await drag(page, ARROW);
       await expect.poll(async () => (await strokesOf(app, itemId)).length).toBe(1);
-      // Three sizes in three colours: the app's setting, through the bar's colour menu, a stroke at each.
       for (const [size, colour, points] of [['가늘게', '초록', [[0.12, 0.8], [0.4, 0.9], [0.6, 0.78]]], ['굵게', '파랑', [[0.62, 0.82], [0.8, 0.92], [0.9, 0.7]]]] as const) {
-        await page.getByTestId('annot-color').click();
-        await page.getByTestId('annot-color-list').getByRole('menuitemradio', { name: colour }).click();
+        await pick(page, colour);
         await page.getByTestId('annot-color').click();
         await page.getByTestId('annot-color-list').getByRole('menuitemradio', { name: size }).click();
         await expect(page.locator('.menu-popover')).toHaveCount(0);
         await drag(page, points as unknown as Array<[number, number]>);
       }
-      await shot(page, 'drawing', theme);
+      await expect.poll(async () => (await strokesOf(app, itemId)).length).toBe(3);
+      await page.getByTestId('annot-color').click();
+      await expect(page.getByTestId('annot-color-list')).toBeVisible();
+      await expect.poll(() => page.locator('.menu-popover').evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
+      await shot(page, 'colour-menu', theme);
+      await page.keyboard.press('Escape');
+      await expect(page.locator('.menu-popover')).toHaveCount(0);
       await page.mouse.move(700, 700);
-      await page.keyboard.press('e');
+      await shot(page, 'drawing', theme);
+      // The pen mid-stroke, then the eraser taking one.
       const sb = (await surface(page).boundingBox())!;
+      await page.mouse.move(sb.x + 0.2 * sb.width, sb.y + 0.15 * sb.height);
+      await page.mouse.down();
+      await page.mouse.move(sb.x + 0.35 * sb.width, sb.y + 0.12 * sb.height, { steps: 6 });
+      await page.mouse.move(sb.x + 0.5 * sb.width, sb.y + 0.2 * sb.height, { steps: 6 });
+      await shot(page, 'pen', theme);
+      await page.mouse.up();
+      await expect.poll(async () => (await strokesOf(app, itemId)).length).toBe(4);
+      await page.keyboard.press('e');
       await page.mouse.move(sb.x + 0.55 * sb.width, sb.y + 0.6 * sb.height);
       await page.mouse.down();
       await expect(page.getByTestId('frame-overlay').locator('path.is-going')).toHaveCount(1);
       await shot(page, 'eraser', theme);
       await page.mouse.up();
+      await expect.poll(async () => (await strokesOf(app, itemId)).length).toBe(3);
       await runMenuCommand(app, 'edit.undo');
-      await page.keyboard.press('p');
-      await page.getByTestId('frame-done').click();
+      await expect.poll(async () => (await strokesOf(app, itemId)).length).toBe(4);
+      await shot(page, 'undo-flash', theme);
+      await calm(page);
+      // 메모 쓰기 while drawing: the row's field opens and the bar stays.
+      await page.getByTestId('frame-write').click();
+      await expect(page.getByTestId('memo-field')).toBeFocused();
+      await page.keyboard.insertText('화살표가 굵어지는 만큼 신호가 커진다');
+      await page.mouse.move(700, 700);
+      await shot(page, 'write', theme);
+      await page.keyboard.press('Enter');
+      await page.getByTestId('frame-done').focus();
+      await shot(page, 'bar-focus', theme);
+      await page.keyboard.press('Enter');
+      await expect(bar(page)).toHaveCount(0);
+      await calm(page);
       await page.mouse.move(700, 700);
       await shot(page, 'row', theme);
-      await rows(page).first().click({ position: { x: 20, y: 8 } });
-      await expect.poll(async () => (await probe(page))!.strokes.length).toBe(3);
-      await page.mouse.move(700, 700);
-      await shot(page, 'overlay', theme);
-      // A play leaves the drawing: the bar is gone and the strokes with it.
-      await seekTo(page, 20_000);
-      await makeCard(page, app);
+      // Playing from the card's own time takes the strokes away; the card's row seeks back and brings them.
       await page.getByTestId('video-play').click();
-      await expect(bar(page)).toHaveCount(0);
+      await expect.poll(() => timeMs(page)).toBeGreaterThan(13_000);
       await page.mouse.move(700, 700);
       await shot(page, 'end-play', theme);
-      await page.getByTestId('video-play').click();
-      // The failure line.
+      await rows(page).first().click({ position: { x: 20, y: 8 } });
+      await expect.poll(async () => (await probe(page))!.strokes.length).toBe(4);
+      await page.mouse.move(700, 700);
+      await shot(page, 'overlay', theme);
+      const dot = page.locator('.scrubber .memo-mark').first();
+      const d = (await dot.boundingBox())!;
+      await page.mouse.move(d.x + d.width / 2, d.y - 40);
+      await page.mouse.move(d.x + d.width / 2, d.y + d.height / 2, { steps: 4 });
+      await expect(page.getByTestId('memo-tip')).toBeVisible();
+      await shot(page, 'tip-card-dot', theme);
+      await page.mouse.move(700, 700);
+      // Play from the card's time with a card made at 20 s: the line over the stage for a failure.
+      await seekTo(page, 20_000);
       await page.evaluate(() => {
         HTMLCanvasElement.prototype.toBlob = () => {
           throw new DOMException('tainted', 'SecurityError');
@@ -460,7 +551,31 @@ for (const theme of ['light', 'dark'] as const) {
     }
   });
 
-  for (const [name, file] of [['letterbox', WIDE], ['pillarbox', PORTRAIT]] as const) {
+  test(`shots (${theme}): the thumbnail that could not be read, and the bar with the tutor open at 1024`, async ({}, testInfo) => {
+    test.skip(!SHOTS, 'critique shots only');
+    const { app, page } = await open(testInfo, LECTURE, [1024, 768]);
+    try {
+      await setTheme(app, page, theme);
+      await seekTo(page, 12_000);
+      await makeCard(page, app);
+      await drag(page, ARROW);
+      await page.mouse.move(600, 600);
+      await shot(page, 'w1024-tutor', theme);
+      await page.evaluate(() => {
+        document.querySelector<HTMLImageElement>('[data-testid="frame-thumb"] img')?.dispatchEvent(new Event('error'));
+      });
+      await expect(page.locator('.frame-thumb.is-fail')).toBeVisible();
+      await shot(page, 'thumb-failed', theme);
+      await resize(app, 960, 800);
+      await expect(bar(page)).toBeVisible();
+      await page.mouse.move(600, 600);
+      await shot(page, 'w960', theme);
+    } finally {
+      await app.close();
+    }
+  });
+
+  for (const [name, file, edge] of [['letterbox', WIDE, true], ['pillarbox', PORTRAIT, true], ['slide', SLIDE, false]] as const) {
     test(`shots (${theme}): the ${name}`, async ({}, testInfo) => {
       test.skip(!SHOTS, 'critique shots only');
       const { app, page, itemId } = await open(testInfo, file);
@@ -469,10 +584,29 @@ for (const theme of ['light', 'dark'] as const) {
         await runMenuCommand(app, 'view.toggleInspector');
         await seekTo(page, 4_000);
         await makeCard(page, app);
-        await drag(page, [[0.2, 0.3], [0.55, 0.6], [0.82, 0.35]]);
+        await drag(page, ARROW);
         await expect.poll(async () => (await strokesOf(app, itemId)).length).toBe(1);
+        if (edge) {
+          // A thick stroke dragged out over the picture's edge, saved: it stays on the picture.
+          await pick(page, '자홍');
+          await page.getByTestId('annot-color').click();
+          await page.getByTestId('annot-color-list').getByRole('menuitemradio', { name: '굵게' }).click();
+          const b = (await probe(page))!.box;
+          await page.mouse.move(b.left + b.width * 0.15, b.top + b.height * 0.9);
+          await page.mouse.down();
+          await page.mouse.move(b.left - 40, b.top + b.height * 0.9, { steps: 6 });
+          await page.mouse.move(b.left - 40, b.top + b.height * 0.5, { steps: 6 });
+          await page.mouse.up();
+          await expect.poll(async () => (await strokesOf(app, itemId)).length).toBe(2);
+        }
         await page.mouse.move(700, 700);
         await shot(page, name, theme);
+        if (name === 'slide') {
+          await page.getByTestId('frame-done').click();
+          await calm(page);
+          await page.mouse.move(700, 700);
+          await shot(page, 'slide-row', theme);
+        }
       } finally {
         await app.close();
       }

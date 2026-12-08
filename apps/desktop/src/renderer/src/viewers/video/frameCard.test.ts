@@ -17,12 +17,13 @@ const setup = (o: { capture?: () => Promise<typeof CAPTURED>; revisionId?: strin
   const unfold = vi.fn(() => void order.push('unfold'));
   const nav = vi.fn(() => void order.push('nav'));
   const revoke = vi.fn();
+  const seed = vi.fn();
   const timers: Array<() => void> = [];
   const deps: FrameCardDeps = {
-    scope: { id: 'item-1', video, annotate }, act, color: () => o.color ?? 3, newId: () => 'card-1', now: () => '2026-12-08T00:00:00.000Z', unfold, showNav: nav, revoke,
+    scope: { id: 'item-1', video, annotate }, act, seedImage: seed, color: () => o.color ?? 3, newId: () => 'card-1', now: () => '2026-12-08T00:00:00.000Z', unfold, showNav: nav, revoke,
     setTimer: (fn) => { timers.push(fn); return timers.length; }, clearTimer: () => undefined,
   };
-  return { deps, video, annotate, order, pause, captureFrame, act, unfold, nav, revoke, timers };
+  return { seed, deps, video, annotate, order, pause, captureFrame, act, unfold, nav, revoke, timers };
 };
 
 describe('makeFrameCard: the frame under the playhead kept as a card (spec 10.2)', () => {
@@ -41,7 +42,9 @@ describe('makeFrameCard: the frame under the playhead kept as a card (spec 10.2)
       anchor: { kind: 'video', revisionId: 'rev-1', startMs: 18_234, endMs: 18_234, frame: { atMs: 18_234, width: 2560, height: 1080 } },
       body: { text: '', strokes: [] },
     });
-    expect(t.annotate.getState()).toMatchObject({ selected: 'card-1', frameDrawing: 'card-1', tool: 'pen', popover: null });
+    // The card is drawn on, not selected: the bar's colour is the next stroke's and never a recolour of the card (spec 3.1, 10.3).
+    expect(t.annotate.getState()).toMatchObject({ selected: null, frameDrawing: 'card-1', tool: 'pen', popover: null });
+    expect(t.seed).toHaveBeenCalledWith('card-1', CAPTURED.image);
   });
   it('the anchor carries the decoded size of the video (the cut picture is smaller), and the colour is the one in force', async () => {
     const t = setup({ color: 6 });

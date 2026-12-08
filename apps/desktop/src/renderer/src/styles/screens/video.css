@@ -730,6 +730,9 @@
     align-self: stretch;
     width: auto;
   }
+  .memo-row.is-drawn {
+    background: var(--fill-selected); /* the card being drawn on is not the selection (the bar's colour must not recolour it), but its row is the one in hand */
+  }
   .frame-thumb {
     position: relative;
     flex: none;
@@ -738,7 +741,15 @@
     border-radius: var(--radius-sm);
     background: var(--video-stage);
     overflow: hidden;
+  }
+  /* The hairline is drawn over the picture: under it, a light slide has no edge on the light pane. */
+  .frame-thumb::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
     box-shadow: inset 0 0 0 0.5px oklch(0% 0 0 / 0.25); /* local: the picture's hairline on a light page */
+    pointer-events: none;
   }
   .frame-thumb > img {
     position: absolute;
@@ -833,6 +844,7 @@
     z-index: 4;
   }
   .frame-surface {
+    box-shadow: 0 0 0 1px oklch(100% 0 0 / 0.28); /* local: the mockup's frame edge — where the pen works, outside the picture so a dark scene keeps its own edge */
     touch-action: none;
     user-select: none;
     cursor: crosshair;
@@ -853,7 +865,11 @@
   }
   .frame-overlay {
     pointer-events: none;
-    overflow: visible;
+    overflow: hidden; /* a stroke clamped to the edge keeps to the picture, as the live canvas does */
+  }
+  /* The stage's keyboard ring is drawn over the bar while drawing, so it is one closed ring and not a U under it. */
+  .video-stage.is-drawing:focus-visible::after {
+    z-index: 9;
   }
   .frame-overlay path {
     fill: none;
@@ -867,7 +883,6 @@
   .frame-note {
     position: absolute;
     z-index: 9;
-    top: var(--space-8);
     inset-inline: 0;
     margin-inline: auto;
     width: fit-content;
@@ -875,16 +890,15 @@
     display: flex;
     align-items: center;
     gap: var(--space-8);
-    padding: var(--space-6) var(--space-12);
+    height: 32px; /* local: the mockup's pill */
+    box-sizing: border-box;
+    padding: 0 var(--space-12);
     border-radius: var(--radius-lg);
-    background: var(--video-chrome-gap);
+    background: oklch(14% 0.003 250 / 0.92); /* local: the mockup's .frame-fail, lighter than the stage's black so the pill never melts into the band */
     color: var(--video-chrome-text);
     box-shadow: var(--shadow-e1);
     font: var(--type-body);
     pointer-events: none;
-  }
-  .video-stage.is-drawing .frame-note {
-    top: 48px; /* local: under the drawing bar (40) with the same 8 */
   }
   .frame-note .icon {
     flex: none;

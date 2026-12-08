@@ -39,5 +39,7 @@ export const toast = {
   annotationQuoteTooLong: '한\u00a0쪽에서 12,000자까지 하이라이트할 수 있습니다',
   /** A highlight or underline of a selection that holds no text of a drawn page (a space, a page not drawn). */
   annotationNoText: '선택한 곳에 글이 없습니다',
+  /** The pen's own limit (spec 6.3): 1,000,000 points of strokes in one item. */
+  annotationPenLimit: '이\u00a0자료에는 펜\u00a0필기를 더 남길 수 없습니다',
   annotationsLimit: '이\u00a0자료에는 필기를 더 남길 수 없습니다(2만\u00a0개까지)',
 } as const;

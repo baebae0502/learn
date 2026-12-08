@@ -1,6 +1,7 @@
 import type { AnnotationRecord } from '@learn/domain';
 import type { AnnotateTabStore } from './annotateTab';
 import type { AnnotationsState } from './annotationStore';
+import { t } from '../strings';
 import { draftStep } from './drafts';
 
 interface Ctx {
@@ -14,6 +15,8 @@ interface Ctx {
   /** Which opening of the pop-over this is: the text typed in one opening is one undo step. */
   openNo: number;
   text: string;
+  /** The stage's polite live region: a note's first save is said once. */
+  say?: ((text: string) => void) | null | undefined;
 }
 
 /** The body of the annotation with `text` in its note field: a highlight's comment, or a note's text with the rest of its body kept. */
@@ -36,6 +39,7 @@ export function editText(c: Ctx): void {
   if (step.op === 'create') {
     c.store.act(c.itemId, [{ kind: 'create', record: { ...c.rec, body: bodyWith(c.rec, c.text) } as AnnotationRecord }], opts);
     c.tab.getState().patch({ draft: null });
+    c.say?.(t.annotations.said.noteSaved);
   } else if (step.op === 'update') c.store.act(c.itemId, [{ kind: 'update', id: c.rec.id, body: bodyWith(c.rec, c.text) }], opts);
 }
 

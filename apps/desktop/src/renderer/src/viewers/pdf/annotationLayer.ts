@@ -144,10 +144,9 @@ export function pageShapes(records: readonly AnnotationRecord[], base: MarkViewp
         pts.push([p[0]!, p[1]!]);
       }
       out.strokes.push({ id: r.id, color: r.color, points: pts, width: INK_SIZES.pdfPt[r.body.size - 1]! });
-      const first = anchor.quads[0];
-      if (first && (r.id === opts.selected || opts.flash.has(r.id))) {
-        const c = corners(first, base, rotate);
-        const [xs, ys] = [c.map((p) => p[0]), c.map((p) => p[1])];
+      if (pts.length > 0 && (r.id === opts.selected || opts.flash.has(r.id))) {
+        // The ring goes round the points, not the anchor's box: a stroke saved while it was drawn (N15) was anchored on a box that holds it, not hugs it.
+        const [xs, ys] = [pts.map((p) => p[0]), pts.map((p) => p[1])];
         // The round ends reach half the stroke's width past its points: the ring stands clear of them.
         const half = INK_SIZES.pdfPt[r.body.size - 1]! / 2;
         ringBox(r.id, { x0: Math.min(...xs) - half, y0: Math.min(...ys) - half, x1: Math.max(...xs) + half, y1: Math.max(...ys) + half });

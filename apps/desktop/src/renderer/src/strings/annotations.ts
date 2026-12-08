@@ -13,10 +13,12 @@ export const annotations = {
   /** The select row of the folded menu. */
   select: '선택',
   /** Said politely to a screen reader (the stage's live region) as the keyboard picks and marks. */
-  said: { picked: '줄을 골랐습니다', noTextInView: '화면에 고를 글이 없습니다', highlighted: '하이라이트했습니다', underlined: '밑줄을 그었습니다' },
+  said: { picked: '줄을 골랐습니다', noTextInView: '화면에 고를 글이 없습니다', highlighted: '하이라이트했습니다', underlined: '밑줄을 그었습니다', noteSaved: '노트를 저장했습니다' },
   /** The pop-over of an annotation (spec 6.5, 17): the colour group, the note field's name and its placeholders, the count past 3,800, the delete button. */
   popover: {
     label: '필기',
+    /** The dialog's name is its mark's type (carry-over 13). */
+    labels: { highlight: '하이라이트', underline: '밑줄', note: '노트', ink: '펜' },
     colors: '필기\u00a0색',
     noteField: '노트',
     /** A highlight's or underline's field asks for a note; a note's own field is the note. */

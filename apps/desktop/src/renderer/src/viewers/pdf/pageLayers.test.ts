@@ -20,6 +20,11 @@ describe('layerSlot: where a page layer of Learn goes among the page div\'s chil
     expect(draw(canvas, ['region-layer', 'learn-annot-ink', 'attached-layer', 'learn-annot-wash', 'cite-para-layer'])).toEqual(want);
   });
 
+  it('the live canvas of a pen stroke stands after the ink and before the text layer', () => {
+    expect(PAGE_LAYER_ORDER.slice(-2)).toEqual(['learn-annot-ink', 'learn-annot-live']);
+    expect(draw(canvas, ['learn-annot-live', 'learn-annot-ink', 'learn-annot-wash'])).toEqual(['canvasWrapper', 'learn-annot-wash', 'learn-annot-ink', 'learn-annot-live', 'textLayer', 'annotationLayer']);
+  });
+
   it('a layer drawn again (the old one taken off first) lands in the same place: the order is stable across redraws', () => {
     const kids = [...canvas.map((c) => [...c])];
     for (const kind of PAGE_LAYER_ORDER) kids.splice(layerSlot(kids, kind), 0, [kind]);

@@ -28,6 +28,19 @@ describe('the pop-over\'s text (spec 6.5, 6.2, N14)', () => {
     expect(opts).toEqual({ when: 'debounce', undo: true, key: `pop:${ID}:3` });
     expect(tab.getState().draft).toBeNull();
   });
+  it('the note\'s first text says so politely, once: a later text and a highlight\'s comment say nothing', () => {
+    const say = vi.fn();
+    const { tab, store, ctx } = rig(note(''), false);
+    editText({ ...ctx, store, tab, text: '  ', say });
+    expect(say).not.toHaveBeenCalled();
+    editText({ ...ctx, store, tab, text: '증폭', say });
+    expect(say).toHaveBeenCalledExactlyOnceWith('노트를 저장했습니다');
+    const saved = rig(note('가', { version: 1 }), true);
+    editText({ ...saved.ctx, store: saved.store, tab: saved.tab, text: '가나', say });
+    const mark = rig(highlight({ id: ID }), true);
+    editText({ ...mark.ctx, store: mark.store, tab: mark.tab, text: '메모', say });
+    expect(say).toHaveBeenCalledTimes(1);
+  });
   it('the draft\'s colour is kept in the note it makes', () => {
     const { act, tab, store, ctx } = rig(note('', { color: 6 }), false);
     editText({ ...ctx, store, tab, text: 'a' });

@@ -59,6 +59,8 @@ export interface ActOptions {
   key?: string;
   /** For a step whose undo is not `inverseOf(forward)`: a long stroke's last update undoes as a delete. */
   inverse?: PendingOp[];
+  /** For a step whose redo is not what was sent: a long stroke's last update, after its undo deleted it, is redone as a restore and the update. */
+  forward?: PendingOp[];
 }
 
 export interface AnnotationsState {
@@ -424,7 +426,7 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
         const done = apply(id, forward, opts.when);
         if (!done || !opts.undo) return;
         const inverse = opts.inverse ?? done.inverse;
-        const step: UndoStep = { forward: done.forward, inverse, focus, ...(opts.key !== undefined ? { key: opts.key } : {}) };
+        const step: UndoStep = { forward: opts.forward ?? done.forward, inverse, focus, ...(opts.key !== undefined ? { key: opts.key } : {}) };
         patch(id, (it) => ({ stacks: pushStep(it.stacks, step) }));
       },
 

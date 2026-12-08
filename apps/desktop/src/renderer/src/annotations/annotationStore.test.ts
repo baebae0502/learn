@@ -390,6 +390,24 @@ describe('undo and redo', () => {
     expect(kinds(t.applied[1]!)).toEqual(['delete']);
   });
 
+  it('a long stroke redoes as it was drawn: its last save undoes as a delete and a given forward brings the stroke back with its points', async () => {
+    const t = setup();
+    await t.store.getState().load(ITEM);
+    const ink = highlight();
+    const f = focusOf(ink);
+    t.store.getState().act(ITEM, [{ kind: 'create', record: ink }], { when: 'now', undo: false, focus: f });
+    await flushMicro();
+    const body = { comment: 'final' };
+    t.store.getState().act(ITEM, [{ kind: 'update', id: ink.id, body }], { when: 'now', undo: true, focus: f, inverse: [{ kind: 'delete', id: ink.id }], forward: [{ kind: 'restore', id: ink.id }, { kind: 'update', id: ink.id, body }] });
+    await flushMicro();
+    t.store.getState().undo(ITEM);
+    expect(t.get().records.has(ink.id)).toBe(false);
+    await flushMicro();
+    t.store.getState().redo(ITEM);
+    expect(t.get().records.get(ink.id)?.body).toEqual(body);
+    expect(t.get().stacks.undo).toHaveLength(1);
+  });
+
   it('a step whose rows are gone is skipped: undo takes the next one, and the gone one is not moved to redo', async () => {
     const a = highlight({ version: 1 });
     const b = highlight({ version: 1 });

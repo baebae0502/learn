@@ -66,7 +66,7 @@ function PopoverBody({ rec, saved, stageRef, itemId }: { rec: AnnotationRecord; 
   const ctx = (value: string) => {
     const now = annotationsStore.getState();
     const record = now.items[itemId]?.records.get(id) ?? scope.annotate.getState().draft ?? rec;
-    return { store: now, tab: scope.annotate, itemId, rec: record, saved: now.items[itemId]?.records.has(id) === true, openNo, text: value };
+    return { store: now, tab: scope.annotate, itemId, rec: record, say: scope.say.current, saved: now.items[itemId]?.records.has(id) === true, openNo, text: value };
   };
   const finish = useRef(() => {});
   finish.current = () => {
@@ -215,7 +215,7 @@ function PopoverBody({ rec, saved, stageRef, itemId }: { rec: AnnotationRecord; 
       ref={ref}
       className="annot-pop"
       role="dialog"
-      aria-label={t.annotations.popover.label}
+      aria-label={t.annotations.popover.labels[rec.type as keyof typeof t.annotations.popover.labels] ?? t.annotations.popover.label}
       data-testid="annot-pop"
       data-annot-for={id}
       data-flipped={pos?.flipped ? '' : undefined}

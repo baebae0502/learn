@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { createPortal } from 'react-dom';
 import { FileX } from 'lucide-react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import type { AnnotationRecord, Quad, ShowContextMenuInput, ScrollModeName, SpreadModeName } from '@learn/domain';
+import { ANNOTATION_LIMITS, type AnnotationRecord, type Quad, type ShowContextMenuInput, type ScrollModeName, type SpreadModeName } from '@learn/domain';
 import { t } from '../../strings';
 import { Icon } from '../../ui/Icon';
 import { pdfViewerModule, pdfjs } from '../pdfjs';
@@ -14,6 +14,9 @@ import { drawAttached, type MarkViewport } from './attachedMark';
 import { drawRegionRing, drawRegions } from './regionMark';
 import { drawParagraph, mapParagraph, paragraphScroll } from './paragraphMark';
 import { drawPageAnnotations } from './annotationLayer';
+import { attachPen, type PenDeps } from './penInput';
+import { createEraserSession, deletesOf, type EraserSession } from './eraser';
+import { drawColorNow, inkSizeNow } from '../../annotations/drawSettings';
 import { annotationsStore } from '../../annotations/annotationStore';
 import { releaseSelection } from '../../annotations/annotateSelection';
 import { hitAnnotation } from '../../annotations/hitTest';
@@ -620,6 +623,10 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
         let flashId: string | null = null;
         let flashTimer: ReturnType<typeof setTimeout> | null = null;
         const NONE: ReadonlySet<string> = new Set();
+        /** The strokes the layer leaves out: the ones under the eraser, and the one the pen's live canvas is drawing (spec 6.3, 6.4). */
+        let eraserHidden: ReadonlySet<string> = NONE;
+        let penHidden: string | null = null;
+        const hiddenNow = (): ReadonlySet<string> => (penHidden === null ? eraserHidden : new Set([...eraserHidden, penHidden]));
         /** The page's annotations in its three layers, for the page at scale 1 in its present rotation (spec 4.1). */
         const drawAnnotations = (pageIndex: number, view: AnnotatedView) => {
           if (!view.div || !view.viewport) return;
@@ -631,7 +638,7 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
             pageColor: pageColorRef.current,
             selected: scope.annotate.getState().selected,
             flash: flashId === null ? NONE : new Set([flashId]),
-            hidden: NONE,
+            hidden: hiddenNow(),
             pageRotate: view.pdfPage?.rotate ?? 0,
           });
         };
@@ -803,6 +810,117 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
             void asked({ kind: 'pdfSelection', x: e.clientX, y: e.clientY });
           }
         };
+        // The pen and the eraser (spec 6.3, 6.4). Both start on the primary button only, with the tool in force, outside region mode and outside the trash.
+        const drawsWith = (e: PointerEvent, tool: 'pen' | 'eraser'): boolean =>
+          scope.annotate.getState().tool === tool && !scope.reader.getState().regionMode && scope.reader.getState().noPages.host !== 'trashed' && !isContextPress(e, currentPlatform())
+          && annotationsStore.getState().items[scope.id]?.loaded === true;
+        /** Another set of hidden strokes: the pages of those that were and are hidden are drawn again. */
+        const rehide = (ids: Iterable<string>) => {
+          const it = annotationsStore.getState().items[scope.id];
+          const pages = new Set<number>();
+          for (const id of ids) {
+            const a = (it?.records.get(id) ?? it?.stash.get(id))?.anchor;
+            if (a?.kind === 'pdf') pages.add((a as { pageIndex: number }).pageIndex);
+          }
+          for (const page of pages) redrawAnnotationsOn(page);
+        };
+        const inkColor = (color: number): string => {
+          const probe = document.createElement('span');
+          probe.style.color = `var(--annot-${color}-ink-${pageColorRef.current})`;
+          viewerEl.append(probe);
+          const css = getComputedStyle(probe).color;
+          probe.remove();
+          return css;
+        };
+        const stopPens: Array<() => void> = [];
+        eventBus.on('pagesinit', () => {
+          for (let i = 0; i < viewer.pagesCount; i++) {
+            const view = viewer.getPageView(i) as AnnotatedView | undefined;
+            if (!view?.div) continue;
+            const pageIndex = i;
+            stopPens.push(
+              attachPen(view.div, {
+                itemId: scope.id,
+                revisionId,
+                pageIndex,
+                viewport: () => (viewer.getPageView(pageIndex) as unknown as { viewport: { clone(o: { scale: number }): ReturnType<PenDeps['viewport']> } }).viewport.clone({ scale: 1 }),
+                settings: () => ({ color: drawColorNow(), size: inkSizeNow() }),
+                active: (e) => drawsWith(e, 'pen'),
+                hide: (id) => {
+                  const before = penHidden;
+                  penHidden = id;
+                  if (before !== id) redrawAnnotationsOn(pageIndex);
+                },
+                full: (points) => {
+                  const it = annotationsStore.getState().items[scope.id];
+                  if (!it) return null;
+                  if (it.records.size >= ANNOTATION_LIMITS.perItem) return 'items';
+                  let sum = points;
+                  for (const r of it.records.values()) if (r.type === 'ink') sum += r.body.points.length / 2;
+                  return sum > ANNOTATION_LIMITS.inkPointsPerItem ? 'pen' : null;
+                },
+                refuse: (why) => showToast(why === 'pen' ? { kind: 'info', title: t.toast.annotationPenLimit, testId: 'annotation-pen-limit' } : { kind: 'info', title: t.toast.annotationsLimit, testId: 'annotation-notice-limit' }),
+                color: inkColor,
+              }),
+            );
+          }
+        });
+        const host: HTMLElement = viewerEl;
+        let erasing: { pointerId: number; session: EraserSession } | null = null;
+        const eraserDeps = {
+          records: (pageIndex: number) => recordsOn(annotationsStore.getState().items[scope.id], pageIndex),
+          tolPt: (pageIndex: number) => 6 / ((viewer.getPageView(pageIndex) as AnnotatedView | undefined)?.viewport?.scale ?? 1),
+          hide: (ids: ReadonlySet<string>) => {
+            const before = eraserHidden;
+            eraserHidden = ids.size === 0 ? NONE : ids;
+            rehide([...before, ...ids]);
+          },
+          erase: (ids: string[]) => {
+            annotationsStore.getState().act(scope.id, deletesOf(ids), { when: 'now', undo: true });
+            const tab = scope.annotate.getState();
+            if (tab.selected !== null && ids.includes(tab.selected)) tab.patch({ selected: null, popover: null, popoverFocus: false });
+          },
+        };
+        const onEraseDown = (e: PointerEvent) => {
+          if (erasing || !drawsWith(e, 'eraser')) return;
+          const at = pagePoint(e.target as Element | null, e.clientX, e.clientY);
+          if (!at) return;
+          const session = createEraserSession(eraserDeps);
+          erasing = { pointerId: e.pointerId, session };
+          try {
+            host.setPointerCapture(e.pointerId);
+          } catch {
+            // A pointer that is gone cannot be captured; the press alone erases.
+          }
+          host.addEventListener('pointermove', onEraseMove);
+          host.addEventListener('pointerup', onEraseUp);
+          host.addEventListener('pointercancel', onEraseUp);
+          session.point(at.pageIndex, at.x, at.y);
+        };
+        function onEraseMove(e: PointerEvent) {
+          if (!erasing || e.pointerId !== erasing.pointerId) return;
+          const events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [];
+          for (const ev of events.length > 0 ? events : [e]) {
+            const at = pagePoint(document.elementFromPoint(ev.clientX, ev.clientY), ev.clientX, ev.clientY);
+            if (at) erasing.session.point(at.pageIndex, at.x, at.y);
+          }
+        }
+        function onEraseUp(e: PointerEvent) {
+          if (!erasing || e.pointerId !== erasing.pointerId) return;
+          const { session } = erasing;
+          erasing = null;
+          host.removeEventListener('pointermove', onEraseMove);
+          host.removeEventListener('pointerup', onEraseUp);
+          host.removeEventListener('pointercancel', onEraseUp);
+          try {
+            host.releasePointerCapture(e.pointerId);
+          } catch {
+            // Already released.
+          }
+          if (e.type === 'pointercancel') session.cancel();
+          else session.end();
+        }
+        viewerEl.addEventListener('pointerdown', onEraseDown);
         viewerEl.addEventListener('pointerdown', onPressDown);
         viewerEl.addEventListener('pointerup', onPressUp);
         viewerEl.addEventListener('pointerdown', onContextPress);
@@ -921,6 +1039,12 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
           unflashAnnotation();
           stopAnnotations();
           stopSelection();
+          for (const stop of stopPens) stop();
+          erasing?.session.cancel();
+          viewerEl.removeEventListener('pointerdown', onEraseDown);
+          viewerEl.removeEventListener('pointermove', onEraseMove);
+          viewerEl.removeEventListener('pointerup', onEraseUp);
+          viewerEl.removeEventListener('pointercancel', onEraseUp);
           viewerEl.removeEventListener('pointerdown', onPressDown);
           viewerEl.removeEventListener('pointerup', onPressUp);
           viewerEl.removeEventListener('pointerdown', onContextPress);

@@ -104,7 +104,7 @@ describe('pageShapes: the three layers of a page from its records (spec 4.2)', (
     const boxes = (id: string) => s.rings.filter((r) => r.id === id).map((r) => [r.box.left, r.box.top, r.box.width, r.box.height].map((v) => +v.toFixed(4)));
     // Line one: x 10–110, y 40–60 of the 200 × 100 page; line two: x 10–80, y 62–80 — two boxes, not their bounding box (x 10–110, y 40–80).
     expect(boxes('h')).toEqual([[0.05, 0.4, 0.5, 0.2], [0.05, 0.62, 0.35, 0.18]]);
-    expect(boxes('s')).toEqual([[-0.005, 0.89, 0.06, 0.12]]); // the stroke's quad box(0,0,10,10): x 0-10, y 90-100, and half its 2 pt width (1) on every side: the round ends stand inside the ring
+    expect(boxes('s')).toEqual([[0.045, 0.89, 0.06, 0.02]]); // the stroke's points x 10-20 on the line y 90 (from the top), and half its 2 pt width (1) on every side: the round ends stand inside the ring
   });
 
   it('quads on one line are one run, however many pieces: a ring for each line, not for each quad', () => {
@@ -134,12 +134,16 @@ describe('pageShapes: the three layers of a page from its records (spec 4.2)', (
     expect(pageShapes([highlight('h', [box(10, 40, 110, 60)])], viewportAt(0), opts({ selected: 'h' })).rings[0]!.box.height).toBeCloseTo(0.2, 6);
   });
 
-  it('a stroke\'s ring contains every point and half the stroke\'s width round it', () => {
+  it('a stroke\'s ring contains every point and half the stroke\'s width round it, whatever box its anchor holds (a long stroke is saved before it is finished)', () => {
+    // The box of `ink` is 0–10 square; the points go on past it.
     const s = pageShapes([ink('s', [10, 10, 40, 30], 3)], viewportAt(0), opts({ selected: 's' }));
     const r = s.rings[0]!;
     const half = 2; // size 3 is 4 pt
-    expect(r.box.left * 200).toBeLessThanOrEqual(0 - half + 1e-6);
-    expect((r.box.left + r.box.width) * 200).toBeGreaterThanOrEqual(10 + half - 1e-6);
+    expect(r.box.left * 200).toBeCloseTo(10 - half, 6);
+    expect((r.box.left + r.box.width) * 200).toBeCloseTo(40 + half, 6);
+    // The page is 100 high and the points are in the page's own space (y up): 10 and 30 are 90 and 70 from the top.
+    expect(r.box.top * 100).toBeCloseTo(70 - half, 6);
+    expect((r.box.top + r.box.height) * 100).toBeCloseTo(90 + half, 6);
   });
 
   it('a column of text on a turned page is run by its own direction: the same count of runs', () => {

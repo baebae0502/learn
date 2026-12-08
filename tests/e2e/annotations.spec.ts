@@ -5,6 +5,7 @@ import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { FIXTURES, expectTooltipText, hoverLikeUser, importPaths, launch, mainWindow, openItem, paragraphs, readerTab, recordedPopups, runMenuAccelerator, runMenuCommand, runPalette, setPdfZoom, stubContextMenu, textExtraction, textIdle, trashItems } from './helpers';
 import { consentAndChoose, shaOf } from './tutor-helpers';
+import { annotationRows } from './annotation-helpers';
 
 const PARAGRAPHS = path.join(FIXTURES, 'paragraphs.pdf');
 const UNSET = { LEARN_E2E_SETTINGS: '' };
@@ -2462,6 +2463,447 @@ test('esc and ⌘↩ close the pop-over from a colour dot and from 필기 삭제
     await popOf(page).getByRole('button', { name: '필기 삭제' }).click();
     await expect.poll(async () => (await recsOf(page, itemId)).length).toBe(0);
     await expect(stage).toBeFocused();
+  } finally {
+    await app.close();
+  }
+});
+
+// ---- M9a Task 14 (spec 6.3, 6.4; N10, N15): the pen, the eraser, and a long stroke saved while it is drawn ----
+
+const T14_SHOTS = process.env['LEARN_T14_SHOTS'];
+interface InkRec { id: string; type: string; body: { size?: number; points?: number[] } }
+const inks = async (page: Page, itemId: string) => (await recsOf(page, itemId)).filter((r) => r.type === 'ink') as unknown as InkRec[];
+const dbInks = async (app: ElectronApplication, itemId: string) => (await annotationRows(app, itemId)).filter((r) => r.type === 'ink' && r.deletedAt === null);
+const inkPointsOf = (r: { body: unknown }): number[] => (r.body as { points: number[] }).points;
+/** The pen tool with the stage focused: the key P, as a person would. */
+async function toolKey(page: Page, key: string): Promise<void> {
+  await page.getByTestId('pdf-stage').focus();
+  await page.keyboard.press(key);
+}
+/** The colour and the size in force, chosen from the colour menu as a person would (the setting's cache is the renderer's, so the library's write alone would not reach it). */
+async function penLook(page: Page, o: { color?: string; size?: string }): Promise<void> {
+  for (const name of [o.color, o.size]) {
+    if (name === undefined) continue;
+    await page.getByTestId('annot-color').click();
+    await page.getByTestId('annot-color-list').getByRole('menuitemradio', { name }).click();
+    await expect(page.getByTestId('annot-color-list')).toHaveCount(0);
+  }
+}
+/** A drag with the real mouse through window points: down at the first, a move to each of the rest, up at the last. */
+async function drag(page: Page, pts: Array<[number, number]>, o: { steps?: number; hold?: () => Promise<void>; release?: boolean } = {}): Promise<void> {
+  await page.mouse.move(pts[0]![0], pts[0]![1]);
+  await page.mouse.down();
+  for (const [x, y] of pts.slice(1)) {
+    await page.mouse.move(x, y, { steps: o.steps ?? 6 });
+    await o.hold?.();
+  }
+  if (o.release !== false) await page.mouse.up();
+}
+/** A wave across the page at window row `y`: every vertex is a turn, so the stroke keeps its points when it is simplified. */
+const wave = (x0: number, y: number, n: number, dx = 24, amp = 22): Array<[number, number]> => Array.from({ length: n }, (_, i) => [x0 + i * dx, y + (i % 2 === 0 ? -amp : amp)] as [number, number]);
+/** The window's own clock's view of what the pen drew (the probe's latency()). */
+const latencyOf = (page: Page) => page.evaluate(() => (window as unknown as { __learnAnnotations: { latency(): Array<{ eventMs: number; frameMs: number }> } }).__learnAnnotations.latency());
+
+test('the pen: a drag draws on a live canvas that is gone once the pen lifts, the stroke is saved in page points as one undo step, a stroke of the stage\'s own size and colour; ⌘Z takes it away and ⇧⌘Z gives it back', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo);
+  try {
+    const b = (await pageBox(page))!;
+    await toolKey(page, 'p');
+    expect(await toolOf(page, itemId)).toBe('pen');
+    const path = wave(b.x + 80, b.y + 220, 7);
+    await page.mouse.move(path[0]![0], path[0]![1]);
+    await page.mouse.down();
+    await page.mouse.move(path[1]![0], path[1]![1], { steps: 6 });
+    // While the pointer is down the stroke is on the canvas, not in the store: no annotation yet.
+    await expect(page.locator('.pdfViewer canvas.learn-annot-live')).toHaveCount(1);
+    expect(await inks(page, itemId)).toEqual([]);
+    const live = await page.locator('.pdfViewer canvas.learn-annot-live').evaluate((c: HTMLCanvasElement) => {
+      const px = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+      let n = 0;
+      for (let i = 3; i < px.length; i += 4) if (px[i]! > 0) n += 1;
+      return { n, w: c.width, h: c.height, css: c.getBoundingClientRect().width };
+    });
+    expect(live.n, 'something is drawn on it').toBeGreaterThan(50);
+    for (const [x, y] of path.slice(2)) await page.mouse.move(x, y, { steps: 6 });
+    await page.mouse.up();
+    await expect(page.locator('.pdfViewer canvas.learn-annot-live')).toHaveCount(0);
+    await expect.poll(async () => (await inks(page, itemId)).length).toBe(1);
+    const stroke = (await inks(page, itemId))[0]!;
+    expect(stroke.body.size, 'the size in force (2)').toBe(2);
+    const pts = inkPointsOf(stroke);
+    expect(pts.length, 'every turn of the wave is kept').toBe(14);
+    const toPdf = (x: number, y: number) => page.evaluate(([a, c]) => (window as unknown as AnnWin).__learnAnnotations!.toPdf!(0, a!, c!), [x, y] as const);
+    const first = await toPdf(path[0]![0] - b.x, path[0]![1] - b.y);
+    near(pts[0]!, first[0], 0.6);
+    near(pts[1]!, first[1], 0.6);
+    for (const v of pts) expect(Math.abs(v * 100 - Math.round(v * 100)), 'two decimals').toBeLessThan(1e-6);
+    const [d] = await drawn(page);
+    expect(d!.type).toBe('ink');
+    expect(d!.points!.length).toBe(7);
+    near(d!.points![0]![0], path[0]![0] - b.x, 1);
+    near(d!.points![0]![1], path[0]![1] - b.y, 1);
+    await savedAll(page, itemId);
+    const row = (await dbInks(app, itemId))[0]!;
+    expect(inkPointsOf(row)).toEqual(pts);
+    expect(await stateOf(page, itemId)).toMatchObject({ undo: 1, redo: 0, tool: 'pen' });
+    await runMenuCommand(app, 'edit.undo');
+    await expect.poll(async () => (await inks(page, itemId)).length).toBe(0);
+    await runMenuCommand(app, 'edit.redo');
+    await expect.poll(async () => (await inks(page, itemId)).length).toBe(1);
+    expect(inkPointsOf(((await inks(page, itemId))[0]!))).toEqual(pts);
+  } finally {
+    await app.close();
+  }
+});
+
+test('the pen: the size and the colour in force when the stroke starts are the stroke\'s, from the colour menu; a press with no move is a dot of two equal points; the right button never draws', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo);
+  try {
+    const b = (await pageBox(page))!;
+    await penLook(page, { color: '보라', size: '굵게' });
+    await expect.poll(() => setting(page, 'annotations.inkSize')).toBe(3);
+    await toolKey(page, 'p');
+    await page.mouse.click(b.x + 120, b.y + 150);
+    await expect.poll(async () => (await inks(page, itemId)).length).toBe(1);
+    const dot = (await inks(page, itemId))[0]!;
+    expect(inkPointsOf(dot)[0]).toBe(inkPointsOf(dot)[2]);
+    expect(inkPointsOf(dot)[1]).toBe(inkPointsOf(dot)[3]);
+    expect(dot.body.size).toBe(3);
+    expect((await recsOf(page, itemId))[0]!.color).toBe(5);
+    // The next stroke is drawn in the thin size, in the other colour: each stroke has the look in force when it began.
+    await penLook(page, { color: '빨강', size: '가늘게' });
+    await drag(page, [[b.x + 200, b.y + 300], [b.x + 260, b.y + 340], [b.x + 320, b.y + 300]]);
+    await expect.poll(async () => (await inks(page, itemId)).length).toBe(2);
+    expect((await inks(page, itemId))[1]!.body.size).toBe(1);
+    expect((await recsOf(page, itemId))[1]!.color).toBe(2);
+    expect((await recsOf(page, itemId))[0]!.color, 'the first keeps its own').toBe(5);
+    // The right button does not draw.
+    await page.mouse.move(b.x + 400, b.y + 300);
+    await page.mouse.down({ button: 'right' });
+    await page.mouse.move(b.x + 460, b.y + 340, { steps: 4 });
+    await expect(page.locator('.pdfViewer canvas.learn-annot-live')).toHaveCount(0);
+    await page.mouse.up({ button: 'right' });
+    expect((await inks(page, itemId)).length).toBe(2);
+  } finally {
+    await app.close();
+  }
+});
+
+test('the pen: a stroke that leaves the page is cut at its edge, and one held outside the page for two seconds ends there without the pointer lifting', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo);
+  try {
+    const b = (await pageBox(page))!;
+    await toolKey(page, 'p');
+    // Out through the left edge and back, and out through the right.
+    await drag(page, [[b.x + 60, b.y + 200], [b.x - 40, b.y + 230], [b.x + 80, b.y + 260], [b.x + b.width + 40, b.y + 290]]);
+    await expect.poll(async () => (await inks(page, itemId)).length).toBe(1);
+    const pts = inkPointsOf((await inks(page, itemId))[0]!);
+    const corner0 = await page.evaluate(([w, h]) => [(window as unknown as AnnWin).__learnAnnotations!.toPdf!(0, 0, 0), (window as unknown as AnnWin).__learnAnnotations!.toPdf!(0, w!, h!)], [b.width, b.height] as const);
+    const [x0, x1] = [Math.min(corner0[0]![0], corner0[1]![0]), Math.max(corner0[0]![0], corner0[1]![0])];
+    for (let i = 0; i < pts.length; i += 2) {
+      expect(pts[i]!, 'x inside the page').toBeGreaterThanOrEqual(x0 - 0.01);
+      expect(pts[i]!).toBeLessThanOrEqual(x1 + 0.01);
+    }
+    near(Math.min(...pts.filter((_, i) => i % 2 === 0)), x0, 0.01);
+    near(Math.max(...pts.filter((_, i) => i % 2 === 0)), x1, 0.01);
+    // Held outside: the stroke ends two seconds after the pointer left the page, the button still down.
+    const t0 = Date.now();
+    await page.mouse.move(b.x + 100, b.y + 400);
+    await page.mouse.down();
+    await page.mouse.move(b.x + 160, b.y + 440, { steps: 4 });
+    await page.mouse.move(b.x - 50, b.y + 470, { steps: 4 });
+    await page.waitForTimeout(1_200);
+    await expect(page.locator('.pdfViewer canvas.learn-annot-live'), 'not yet: less than two seconds outside').toHaveCount(1);
+    await expect(page.locator('.pdfViewer canvas.learn-annot-live')).toHaveCount(0, { timeout: 3_000 });
+    expect(Date.now() - t0).toBeGreaterThan(1_900);
+    // It was saved 500 ms in, as any held stroke is: two strokes now, the second whole.
+    await expect.poll(async () => (await inks(page, itemId)).length).toBe(2);
+    await expect.poll(async () => (await stateOf(page, itemId)).undo, { message: 'the end is one step' }).toBe(2);
+    await page.mouse.up();
+    expect((await inks(page, itemId)).length, 'the release after the end makes no second stroke').toBe(2);
+  } finally {
+    await app.close();
+  }
+});
+
+test('a long stroke: 500 ms in it is saved, every 500 ms after the row grows, and the pen lifting is one undo step that takes the whole stroke away and brings it back with its points (N15)', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo);
+  try {
+    const b = (await pageBox(page))!;
+    await toolKey(page, 'p');
+    const path = wave(b.x + 60, b.y + 260, 22, 26);
+    await page.mouse.move(path[0]![0], path[0]![1]);
+    await page.mouse.down();
+    await page.mouse.move(path[1]![0], path[1]![1], { steps: 3 });
+    // Before 500 ms nothing is in the library.
+    expect(await dbInks(app, itemId)).toEqual([]);
+    let at = 2;
+    const feed = async (until: number) => {
+      const t = Date.now();
+      while (Date.now() - t < until && at < path.length) {
+        await page.mouse.move(path[at]![0], path[at]![1], { steps: 2 });
+        at += 1;
+        await page.waitForTimeout(60);
+      }
+    };
+    await feed(700);
+    await expect.poll(async () => (await dbInks(app, itemId)).length, { timeout: 2_000 }).toBe(1);
+    const sizes: number[] = [inkPointsOf((await dbInks(app, itemId))[0]!).length];
+    await feed(600);
+    await expect.poll(async () => inkPointsOf((await dbInks(app, itemId))[0]!).length, { timeout: 2_000 }).toBeGreaterThan(sizes[0]!);
+    sizes.push(inkPointsOf((await dbInks(app, itemId))[0]!).length);
+    // Saving while drawing is not a step: nothing on the undo stack yet, and the stroke is still on the canvas.
+    expect(await stateOf(page, itemId)).toMatchObject({ undo: 0 });
+    await expect(page.locator('.pdfViewer canvas.learn-annot-live')).toHaveCount(1);
+    // The live stroke and the saved one are not drawn twice: the layer leaves the saved one out while the canvas has it.
+    expect((await drawn(page)).filter((d) => d.type === 'ink')).toHaveLength(0);
+    while (at < path.length) {
+      await page.mouse.move(path[at]![0], path[at]![1], { steps: 2 });
+      at += 1;
+    }
+    await page.mouse.up();
+    await expect.poll(async () => (await inks(page, itemId)).length).toBe(1);
+    await savedAll(page, itemId);
+    const final = inkPointsOf((await dbInks(app, itemId))[0]!);
+    expect(final.length).toBe(path.length * 2);
+    expect(sizes[1]!).toBeLessThan(final.length);
+    expect((await dbInks(app, itemId)).length, 'one row, updated, never a second').toBe(1);
+    expect(await stateOf(page, itemId)).toMatchObject({ undo: 1, redo: 0 });
+    expect((await drawn(page)).filter((d) => d.type === 'ink')).toHaveLength(1);
+    // One step takes the whole stroke away, and brings it back whole.
+    await runMenuCommand(app, 'edit.undo');
+    await expect.poll(async () => (await inks(page, itemId)).length).toBe(0);
+    expect(await stateOf(page, itemId)).toMatchObject({ undo: 0, redo: 1 });
+    await runMenuCommand(app, 'edit.redo');
+    await expect.poll(async () => (await inks(page, itemId)).length).toBe(1);
+    expect(inkPointsOf((await inks(page, itemId))[0]!)).toEqual(final);
+    await savedAll(page, itemId);
+    expect(inkPointsOf((await dbInks(app, itemId))[0]!)).toEqual(final);
+    // A stroke released before 500 ms is one create and one step.
+    await page.mouse.move(b.x + 100, b.y + 400);
+    await page.mouse.down();
+    await page.mouse.move(b.x + 160, b.y + 440, { steps: 3 });
+    await page.mouse.move(b.x + 220, b.y + 400, { steps: 3 });
+    await page.mouse.up();
+    await expect.poll(async () => (await inks(page, itemId)).length).toBe(2);
+    expect(await stateOf(page, itemId)).toMatchObject({ undo: 2 });
+    await runMenuCommand(app, 'edit.undo');
+    await expect.poll(async () => (await inks(page, itemId)).length).toBe(1);
+  } finally {
+    await app.close();
+  }
+});
+
+test('the pen\'s speed: each point the pen draws is logged with its event\'s time and the frame that drew it, for the input-latency probe (spec 19); numbers only, no limit here', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo);
+  try {
+    const b = (await pageBox(page))!;
+    await toolKey(page, 'p');
+    const before = (await latencyOf(page)).length;
+    await drag(page, wave(b.x + 80, b.y + 240, 8, 40), { steps: 12 });
+    await expect.poll(async () => (await inks(page, itemId)).length).toBe(1);
+    const log = (await latencyOf(page)).slice(before);
+    expect(log.length, 'a row for each point drawn').toBeGreaterThan(40);
+    for (const l of log) {
+      expect(Number.isFinite(l.eventMs) && Number.isFinite(l.frameMs)).toBe(true);
+    }
+    const lag = log.map((l) => l.frameMs - l.eventMs).sort((a, c) => a - c);
+    testInfo.annotations.push({ type: 'latency', description: `points ${log.length}, median ${lag[Math.floor(lag.length / 2)]!.toFixed(1)} ms, p95 ${lag[Math.floor(lag.length * 0.95)]!.toFixed(1)} ms, max ${lag[lag.length - 1]!.toFixed(1)} ms` });
+  } finally {
+    await app.close();
+  }
+});
+
+test('the eraser: strokes under the pointer are hidden at once and a lift deletes them all as one undo step; a highlight, an underline and a note under the same drag stay; a press alone takes the stroke under it', async ({}, testInfo) => {
+  const { app, page, itemId, revisionId } = await open(testInfo);
+  try {
+    const [a, c, hl, ul, nt] = await plant(page, itemId, revisionId, [
+      { type: 'ink', color: 2, size: 2, points: [[120, 300], [160, 340], [200, 300], [240, 340]] },
+      { type: 'ink', color: 3, size: 1, points: [[420, 300], [460, 340], [500, 300], [540, 340]] },
+      { type: 'highlight', color: 1, words: [6, 12] },
+      { type: 'underline', color: 4, words: [30, 36] },
+      { type: 'note', color: 5, at: [330, 320], text: '노트' },
+    ]);
+    await expect.poll(async () => (await drawn(page)).length).toBe(5);
+    const b = (await pageBox(page))!;
+    const undoBefore = (await stateOf(page, itemId)).undo;
+    await toolKey(page, 'e');
+    expect(await toolOf(page, itemId)).toBe('eraser');
+    // A drag across the page that passes both strokes, the note, and goes over the highlight and the underline too.
+    const hlBox = (await drawn(page)).find((d) => d.id === hl)!.box;
+    const ulBox = (await drawn(page)).find((d) => d.id === ul)!.box;
+    await page.mouse.move(b.x + 100, b.y + 320);
+    await page.mouse.down();
+    await page.mouse.move(b.x + 300, b.y + 320, { steps: 10 });
+    // Hidden at once, deleted not yet: the rows are in memory and the step is not on the stack.
+    await expect.poll(async () => (await drawn(page)).map((d) => d.id).includes(a!)).toBe(false);
+    expect((await inks(page, itemId)).map((r) => r.id)).toContain(a);
+    expect((await stateOf(page, itemId)).undo).toBe(undoBefore);
+    await page.mouse.move(b.x + (hlBox.left + hlBox.right) / 2, b.y + (hlBox.top + hlBox.bottom) / 2, { steps: 10 });
+    await page.mouse.move(b.x + (ulBox.left + ulBox.right) / 2, b.y + ulBox.top - 2, { steps: 10 });
+    await page.mouse.move(b.x + 380, b.y + 320, { steps: 10 });
+    await page.mouse.move(b.x + 560, b.y + 320, { steps: 14 });
+    await page.mouse.up();
+    await expect.poll(async () => (await inks(page, itemId)).length).toBe(0);
+    expect((await drawn(page)).map((d) => d.id).sort()).toEqual([hl, ul, nt].sort());
+    expect((await recsOf(page, itemId)).map((r) => r.type).sort(), 'the others are saved rows still').toEqual(['highlight', 'note', 'underline']);
+    expect((await stateOf(page, itemId)).undo, 'the whole drag is one step').toBe(undoBefore + 1);
+    await savedAll(page, itemId);
+    expect((await dbInks(app, itemId)).length, 'the library holds the strokes as deleted').toBe(0);
+    expect((await annotationRows(app, itemId)).filter((r) => r.type === 'ink' && r.deletedAt !== null), 'both rows are kept, deleted').toHaveLength(2);
+    await runMenuCommand(app, 'edit.undo');
+    await expect.poll(async () => (await inks(page, itemId)).map((r) => r.id).sort()).toEqual([a, c].sort());
+    // The same drag took the strokes and left the highlight, the underline and the note: that is the positive control of N10.
+    // A press alone with the eraser takes the stroke under it and no other.
+    await page.mouse.click(b.x + 160, b.y + 340);
+    await expect.poll(async () => (await inks(page, itemId)).map((r) => r.id)).toEqual([c]);
+    // A press on a highlight with nothing under it changes nothing.
+    await page.mouse.click(b.x + (hlBox.left + hlBox.right) / 2, b.y + (hlBox.top + hlBox.bottom) / 2);
+    await page.waitForTimeout(200);
+    expect((await recsOf(page, itemId)).length).toBe(4);
+    await runMenuCommand(app, 'edit.undo');
+    await expect.poll(async () => (await inks(page, itemId)).length).toBe(2);
+  } finally {
+    await app.close();
+  }
+});
+
+test('the eraser walks its path: a quick drag with two samples a long way apart still takes a thin stroke between them', async ({}, testInfo) => {
+  const { app, page, itemId, revisionId } = await open(testInfo);
+  try {
+    await plant(page, itemId, revisionId, [{ type: 'ink', color: 2, size: 1, points: [[300, 300], [300, 360]] }]);
+    await expect.poll(async () => (await drawn(page)).length).toBe(1);
+    const b = (await pageBox(page))!;
+    await toolKey(page, 'e');
+    // Two samples a long way apart with the stroke between them: the path is walked, not sampled.
+    await page.mouse.move(b.x + 200, b.y + 330);
+    await page.mouse.down();
+    await page.mouse.move(b.x + 400, b.y + 330);
+    await page.mouse.up();
+    await expect.poll(async () => (await inks(page, itemId)).length).toBe(0);
+  } finally {
+    await app.close();
+  }
+});
+
+test('carry-over 13: the pop-over dialog is named by its mark\'s type, and a note\'s first save is said in the stage\'s polite live region', async ({}, testInfo) => {
+  const { app, page, itemId, revisionId } = await open(testInfo);
+  try {
+    const [ink, hl, ul] = await plant(page, itemId, revisionId, [
+      { type: 'ink', color: 2, size: 3, points: [[200, 300], [240, 320], [280, 310], [320, 350]] },
+      { type: 'highlight', color: 1, words: [0, 3] },
+      { type: 'underline', color: 4, words: [12, 15] },
+    ]);
+    await expect.poll(async () => (await drawn(page)).length).toBe(3);
+    const b = (await pageBox(page))!;
+    const stroke = (await drawn(page)).find((d) => d.id === ink)!;
+    await page.mouse.click(b.x + stroke.points![1]![0], b.y + stroke.points![1]![1]);
+    await expect(page.getByRole('dialog', { name: '펜' })).toBeVisible();
+    await openPopOf(page, hl!);
+    await expect(page.getByRole('dialog', { name: '하이라이트' })).toBeVisible();
+    await page.getByTestId('pdf-stage').focus();
+    await page.keyboard.press('Escape');
+    await expect(popOf(page)).toHaveCount(0);
+    await openPopOf(page, ul!);
+    await expect(page.getByRole('dialog', { name: '밑줄' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.getByTestId('pdf-stage').focus();
+    await page.keyboard.press('n');
+    await page.mouse.click(b.x + b.width - 34, b.y + 120);
+    await expect(page.getByRole('dialog', { name: '노트' })).toBeVisible();
+    await expect(page.getByTestId('pdf-said')).toHaveText('');
+    await page.keyboard.type('첫 글자', { delay: 10 });
+    await expect(page.getByTestId('pdf-said')).toHaveText(/^노트를 저장했습니다/);
+    await page.keyboard.type(' 더', { delay: 10 });
+    await page.waitForTimeout(700);
+    await expect(page.getByTestId('pdf-said')).toHaveText(/^노트를 저장했습니다/);
+  } finally {
+    await app.close();
+  }
+});
+
+test('screens for the design critique (T14): a stroke being drawn, the stroke saved, the three sizes, the eraser over a stroke, a stroke erased and its undo, a long stroke saved while it is drawn', async ({}, testInfo) => {
+  test.skip(T14_SHOTS === undefined, 'written only for the critique (LEARN_T14_SHOTS)');
+  const { app, page, itemId } = await open(testInfo);
+  const shoot = async (name: string, before?: () => Promise<void>) => {
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate((t) => window.learn.prefs.set({ theme: t }), theme);
+      await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(theme === 'dark');
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+        await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+      });
+      await before?.();
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: path.join(T14_SHOTS!, `${name}-${theme}.png`) });
+    }
+    await page.evaluate(() => window.learn.prefs.set({ theme: 'light' }));
+  };
+  try {
+    const b = (await pageBox(page))!;
+    await toolKey(page, 'p');
+    // While drawing: the canvas holds the stroke, nothing is saved.
+    const live = wave(b.x + 90, b.y + 200, 10, 36, 26);
+    await page.mouse.move(live[0]![0], live[0]![1]);
+    await page.mouse.down();
+    for (const [x, y] of live.slice(1, 8)) await page.mouse.move(x, y, { steps: 5 });
+    await shoot('pen-drawing');
+    for (const [x, y] of live.slice(8)) await page.mouse.move(x, y, { steps: 5 });
+    await page.mouse.up();
+    await expect.poll(async () => (await inks(page, itemId)).length).toBe(1);
+    await page.mouse.move(1439, 899);
+    await shoot('pen-saved');
+    // The three sizes, three colours.
+    for (const [size, color, y] of [['가늘게', '빨강', 330], ['보통', '초록', 380], ['굵게', '자홍', 430]] as const) {
+      await penLook(page, { color, size });
+      await drag(page, wave(b.x + 90, b.y + y, 8, 30, 12));
+    }
+    await expect.poll(async () => (await inks(page, itemId)).length).toBe(4);
+    await page.mouse.move(1439, 899);
+    await shoot('pen-sizes');
+    // The eraser over a stroke, the button not down: its ring on the stroke it would take.
+    await toolKey(page, 'e');
+    await page.mouse.move(b.x + 150, b.y + 392);
+    await shoot('eraser-cursor');
+    // A drag erases the second and third stroke; the step, and its undo.
+    await page.mouse.move(b.x + 80, b.y + 385);
+    await page.mouse.down();
+    await page.mouse.move(b.x + 340, b.y + 395, { steps: 12 });
+    await page.mouse.move(b.x + 340, b.y + 440, { steps: 4 });
+    await page.mouse.move(b.x + 80, b.y + 440, { steps: 12 });
+    await page.mouse.up();
+    await expect.poll(async () => (await inks(page, itemId)).length).toBe(2);
+    await page.mouse.move(1439, 899);
+    await shoot('eraser-erased');
+    await runMenuCommand(app, 'edit.undo');
+    await expect.poll(async () => (await inks(page, itemId)).length).toBe(4);
+    await shoot('eraser-undone');
+    // A long stroke after its first saves: still on the canvas, saved in pieces.
+    await toolKey(page, 'p');
+    const long = wave(b.x + 90, b.y + 560, 24, 24, 24);
+    await page.mouse.move(long[0]![0], long[0]![1]);
+    await page.mouse.down();
+    let i = 1;
+    const t0 = Date.now();
+    while (Date.now() - t0 < 1_300 && i < long.length - 4) {
+      await page.mouse.move(long[i]![0], long[i]![1], { steps: 2 });
+      i += 1;
+      await page.waitForTimeout(60);
+    }
+    await expect.poll(async () => (await dbInks(app, itemId)).length, { timeout: 3_000 }).toBe(5);
+    await shoot('long-stroke-saving');
+    await page.mouse.up();
+    await savedAll(page, itemId);
+    await page.mouse.move(1439, 899);
+    await shoot('long-stroke-saved');
+    // The carry-over: the pop-over of a stroke named 펜.
+    await page.getByTestId('pdf-stage').focus();
+    await page.keyboard.press('Escape'); // back to the select tool
+    const stroke = (await drawn(page)).find((d) => d.type === 'ink')!;
+    await page.mouse.click(b.x + stroke.points![1]![0], b.y + stroke.points![1]![1]);
+    await expect(page.getByRole('dialog', { name: '펜' })).toBeVisible();
+    await page.mouse.move(1439, 899);
+    await shoot('pen-popover');
   } finally {
     await app.close();
   }

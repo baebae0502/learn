@@ -35,6 +35,11 @@ function ownsDelete(target: Focused): boolean {
   return true;
 }
 
+function inArrowGroup(target: Focused): boolean {
+  for (let el: Focused | null = target; el; el = el.parentElement) if (el.hasAttribute('data-arrow-group')) return true;
+  return false;
+}
+
 export function focusOwnsKey(target: EventTarget | null, code: string): boolean {
   if (!isElement(target)) return false;
   if (DELETE_KEYS.has(code)) return ownsDelete(target);
@@ -43,6 +48,8 @@ export function focusOwnsKey(target: EventTarget | null, code: string): boolean 
   if (PRESS_KEYS.has(code)) return tag === 'button' || (tag === 'a' && target.hasAttribute('href')) || PRESS_ROLES.has(role);
   if (MOVE_KEYS.has(code)) {
     if (role === 'option') return LIST_KEYS.has(code);
+    // A button of a tool group that moves along its buttons with the arrows (the PDF toolbar's tools, the drawing bar's pen, eraser and colour).
+    if (tag === 'button' && inArrowGroup(target)) return true;
     return ARROW_ROLES.has(role) || (tag === 'input' && target.getAttribute('type') === 'range');
   }
   // A tree's or grid's own typeahead: a letter typed on a row, an option or anything inside such a list finds the item, so the single-letter commands (H U N P E) stay out of it.

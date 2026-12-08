@@ -3,6 +3,7 @@ import { CircleAlert, Eraser, PenLine } from 'lucide-react';
 import type { AnnotationRecord, FrameBox } from '@learn/domain';
 import { annotationsStore, useItemAnnotations } from '../../annotations/annotationStore';
 import { endFrameDrawing, pressTool } from '../../annotations/annotateTab';
+import { useToolRoving } from '../../annotations/useToolRoving';
 import { ColorMenu } from '../../annotations/ColorMenu';
 import { drawColorNow, inkSizeNow } from '../../annotations/drawSettings';
 import { saveSetting } from '../../data/saveSetting';
@@ -304,6 +305,8 @@ function FrameBar({ itemId, card, clock, tool }: { itemId: string; card: Card; c
     saveSetting('video.nav', 'memos');
     patchMemos(scope.video, { editing: card.id });
   };
+  // The pen, the eraser and the colour are one group with one tab stop and the arrows between them, as the PDF toolbar's tools are.
+  const roving = useToolRoving();
   const pen = toolTip('pen', tool as never, platform);
   const eraser = toolTip('eraser', tool as never, platform);
   return (
@@ -311,11 +314,11 @@ function FrameBar({ itemId, card, clock, tool }: { itemId: string; card: Card; c
       <div className="fb-title" data-testid="frame-title">
         {t.annotations.frame.drawing(clock)}
       </div>
-      <div className="fb-mid">
-        <IconButton icon={PenLine} label={pen.label} keys={pen.keys} hint={pen.hint} isOn={tool === 'pen'} aria-pressed={tool === 'pen'} testId="frame-pen" onPress={() => pressTool(scope.annotate, 'pen')} />
-        <IconButton icon={Eraser} label={eraser.label} keys={eraser.keys} hint={eraser.hint} isOn={tool === 'eraser'} aria-pressed={tool === 'eraser'} testId="frame-eraser" onPress={() => pressTool(scope.annotate, 'eraser')} />
+      <div ref={roving.group} className="fb-mid" role="toolbar" aria-label={t.annotations.toolsGroup} data-arrow-group="" data-testid="frame-tools" onKeyDown={roving.onKeyDown} onFocus={roving.onFocus}>
+        <IconButton icon={PenLine} label={pen.label} keys={pen.keys} hint={pen.hint} isOn={tool === 'pen'} aria-pressed={tool === 'pen'} excludeFromTabOrder={!roving.tabbable(0)} testId="frame-pen" onPress={() => pressTool(scope.annotate, 'pen')} />
+        <IconButton icon={Eraser} label={eraser.label} keys={eraser.keys} hint={eraser.hint} isOn={tool === 'eraser'} aria-pressed={tool === 'eraser'} excludeFromTabOrder={!roving.tabbable(1)} testId="frame-eraser" onPress={() => pressTool(scope.annotate, 'eraser')} />
         <span className="fb-sep" role="separator" aria-orientation="vertical" />
-        <ColorMenu itemId={itemId} isDisabled={false} recolor={false} />
+        <ColorMenu itemId={itemId} isDisabled={false} recolor={false} excludeFromTabOrder={!roving.tabbable(2)} />
       </div>
       <div className="fb-right">
         <Tooltip label={t.annotations.frame.writeTip}>

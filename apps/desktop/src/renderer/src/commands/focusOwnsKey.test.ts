@@ -68,6 +68,15 @@ describe('focusOwnsKey (the focused control keeps its own keys, M8a spec 6.3)', 
     }
     expect(owns(el('input', { type: 'text' }), 'ArrowLeft')).toBe(false);
   });
+  it('a button inside a tool group that moves with the arrows owns them (the PDF toolbar\'s tools, the drawing bar\'s pen); a button elsewhere does not', () => {
+    const group = el('div', { role: 'toolbar', 'data-arrow-group': '' });
+    const inner = el('span', {}, group);
+    for (const code of ['ArrowLeft', 'ArrowRight', 'Home', 'End']) {
+      expect(owns(el('button', {}, group), code), code).toBe(true);
+      expect(owns(el('button', {}, inner), code), code).toBe(true);
+      expect(owns(el('button', {}, el('div', { role: 'toolbar' })), code), `${code} in a toolbar with no arrows of its own`).toBe(false);
+    }
+  });
   it('a tab, a radio, a menu item, a tree item, a row, a cell and a spin button own the arrows', () => {
     for (const role of ['tab', 'radio', 'menuitem', 'menuitemradio', 'menuitemcheckbox', 'treeitem', 'row', 'gridcell', 'spinbutton']) {
       expect(owns(el('div', { role }), 'ArrowLeft'), role).toBe(true);

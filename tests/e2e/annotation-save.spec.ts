@@ -10,7 +10,7 @@ import type { SourceAnchor } from '../../packages/domain/src/anchors';
 import { annotationImage, annotationSaves, annotationRows, annotationTexts, applyOps, cardRows, failAnnotationSaves, seedAnnotations, waitSaved } from './annotation-helpers';
 import { expectNoSeriousA11y } from './a11y';
 import { holdReplies } from './dnd-helpers';
-import { FIXTURES, clickToCloseSheet, expectTooltipText, expectWindow, hardKill, hoverLikeUser, importPaths, launch, mainWindow, openItem, runMenuCommand, saveDialogLog, stubSaveDialog } from './helpers';
+import { FIXTURES, backFromReader, clickToCloseSheet, rowByTitle, seedSessions, specialRow, trashItems, expectTooltipText, expectWindow, hardKill, hoverLikeUser, importPaths, launch, mainWindow, openItem, runMenuCommand, saveDialogLog, stubSaveDialog } from './helpers';
 
 const dirs = (i: { outputPath(...p: string[]): string }) => [i.outputPath('library'), i.outputPath('userdata')] as const;
 const fixture = (name: string): string => path.join(FIXTURES, name);
@@ -613,3 +613,161 @@ test('a tab waiting for its annotations is dimmed and busy, a second close of it
     await s.app.close().catch(() => {});
   }
 });
+
+// ---- Screens for the design critique (T15 part B): 1440 x 900, light and dark; written only when LEARN_T15_SHOTS names a folder, never a check ----
+
+const T15_SHOTS = process.env['LEARN_T15_SHOTS'];
+
+async function shotOf(page: Page, name: string, o: { clip?: boolean } = {}): Promise<void> {
+  for (const theme of ['light', 'dark'] as const) {
+    await page.evaluate((t) => window.learn.prefs.set({ theme: t }), theme);
+    await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(theme === 'dark');
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+    });
+    await expect.poll(() => page.evaluate(() => document.querySelectorAll('[data-entering], [data-exiting]').length)).toBe(0);
+    await page.waitForTimeout(400); // the repaint after the theme change; there is no state to wait on
+    await page.screenshot({ path: path.join(T15_SHOTS!, `${name}-${theme}.png`), ...(o.clip ? { clip: { x: 0, y: 0, width: 1440, height: 130 } } : {}) });
+  }
+  await page.evaluate(() => window.learn.prefs.set({ theme: 'light' }));
+}
+
+test('screens for the design critique (T15): the chip in each state, the pop-over and the failure panel by cause, the folded bar at 13 and 15 pt, the video toolbar, the sheet, the purge and check sentences, the tab waiting', async ({}, testInfo) => {
+  test.skip(T15_SHOTS === undefined, 'written only for the critique (LEARN_T15_SHOTS)');
+  test.setTimeout(300_000);
+  fs.mkdirSync(T15_SHOTS!, { recursive: true });
+  const [lib, ud] = dirs(testInfo);
+  const s = await launch(lib, ud, { env: { LEARN_E2E_SETTINGS: '' }, colorScheme: null });
+  try {
+    const item = await readerOf(s);
+    const make = (text: string, at: [number, number]) => act(s.page, item.id, [{ kind: 'create', record: noteRecord(item.id, item.revisionId, randomUUID(), text, at) }]);
+    await shotOf(s.page, 'chip-none');
+    // saving: a held save.
+    await holdReplies(s.app, ['annotations:apply'], 4_000);
+    await make('하나', [60, 700]);
+    await expect(chip(s.page)).toHaveAttribute('data-state', 'saving');
+    await shotOf(s.page, 'chip-saving');
+    await expect(chip(s.page)).toHaveAttribute('data-state', 'saved', { timeout: 10_000 });
+    await holdReplies(s.app, ['annotations:apply'], 0);
+    await hoverLikeUser(s.page, 'save-chip');
+    await expect(s.page.getByRole('tooltip')).toBeVisible();
+    await shotOf(s.page, 'chip-saved-tooltip');
+    await s.page.mouse.move(700, 600);
+    await shotOf(s.page, 'chip-saved');
+    // Failed, by cause: the chip, the pop-over, and the retry that brings 저장됨 back.
+    let at = 600;
+    for (const [code, name] of [['DISK_FULL', 'diskFull'], ['PERMISSION_DENIED', 'readOnly'], ['INTERNAL', 'other']] as const) {
+      await failAnnotationSaves(s.app, 2, code);
+      await make(`실패 ${name}`, [60, at]);
+      at -= 60;
+      await expect(chip(s.page)).toHaveAttribute('data-state', 'failed', { timeout: 10_000 });
+      await s.page.mouse.move(700, 600);
+      await shotOf(s.page, `chip-failed-${name}`);
+      await chip(s.page).click();
+      await expect(s.page.getByTestId('save-panel')).toBeVisible();
+      await expect.poll(() => s.page.evaluate(() => document.querySelectorAll('[data-entering], [data-exiting]').length)).toBe(0);
+      await shotOf(s.page, `popover-${name}`);
+      await s.page.getByTestId('save-retry').click();
+      await expect(chip(s.page)).toHaveAttribute('data-state', 'saved', { timeout: 10_000 });
+    }
+    // The folded bar (a 440 reader), 13 and 15 pt, saved and failed.
+    await (await mainWindow(s.app)).evaluate((w) => w.setContentSize(1000, 900));
+    await expect.poll(() => s.page.getByTestId('reader-toolbar').evaluate((bar) => (bar.querySelector('[data-testid="annot-folded"]') ? 1 : 0))).toBe(1);
+    for (const pt of [13, 15] as const) {
+      await s.page.evaluate((fontSize) => window.learn.prefs.set({ fontSize }), pt);
+      await expect.poll(() => s.page.evaluate(() => document.documentElement.dataset['fontSize'])).toBe(String(pt));
+      await s.page.mouse.move(700, 600);
+      await shotOf(s.page, `folded-saved-${pt}pt`);
+      await failAnnotationSaves(s.app, 2, 'DISK_FULL');
+      await make(`접힌 ${pt}`, [60, at]);
+      at -= 60;
+      await expect(chip(s.page)).toHaveAttribute('data-state', 'failed', { timeout: 10_000 });
+      await s.page.mouse.move(700, 600);
+      await shotOf(s.page, `folded-failed-${pt}pt`);
+      await chip(s.page).click();
+      await expect(s.page.getByTestId('save-panel')).toBeVisible();
+      await expect.poll(() => s.page.evaluate(() => document.querySelectorAll('[data-entering], [data-exiting]').length)).toBe(0);
+      await shotOf(s.page, `folded-popover-${pt}pt`);
+      await s.page.getByTestId('save-retry').click();
+      await expect(chip(s.page)).toHaveAttribute('data-state', 'saved', { timeout: 10_000 });
+    }
+    await s.page.evaluate(() => window.learn.prefs.set({ fontSize: 13 }));
+    await (await mainWindow(s.app)).evaluate((w) => w.setContentSize(1440, 900));
+    // The tab waiting for its flush.
+    await holdReplies(s.app, ['annotations:apply'], 3_000);
+    await make('닫는 중', [60, at]);
+    await expect.poll(() => unsavedOf(s.page, item.id)).toBe(1);
+    await runMenuCommand(s.app, 'tab.close');
+    await expect(s.page.locator('.tab-item[data-closing]')).toHaveCount(1);
+    await shotOf(s.page, 'tab-waiting', { clip: true });
+    await expect(s.page.getByTestId('pdf-viewer')).toHaveCount(0, { timeout: 10_000 });
+    await holdReplies(s.app, ['annotations:apply'], 0);
+    // The video toolbar.
+    const [video] = await importPaths(s.page, [fixture('lecture-60s.mp4')]);
+    await openItem(s.page, video!.title);
+    await s.page.evaluate((id) => (window as unknown as AnnPage).__learnAnnotations.getState().load(id), video!.id);
+    const memo = (text: string) => act(s.page, video!.id, [{ kind: 'create', record: {
+      id: randomUUID(), itemId: video!.id, type: 'memo', color: 1, anchorId: '', version: 0, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), originMessageId: null, image: null,
+      anchor: { kind: 'video', revisionId: video!.revisionId, startMs: 1000, endMs: 1000 }, body: { text } } }]);
+    await memo('시간 메모');
+    await expect(s.page.getByTestId('video-toolbar').getByTestId('save-chip')).toHaveAttribute('data-state', 'saved');
+    await s.page.mouse.move(700, 500);
+    await shotOf(s.page, 'video-saved');
+    await failAnnotationSaves(s.app, 2, 'DISK_FULL');
+    await memo('실패한 메모');
+    await expect(chip(s.page)).toHaveAttribute('data-state', 'failed', { timeout: 10_000 });
+    await shotOf(s.page, 'video-failed');
+    await chip(s.page).click();
+    await expect(s.page.getByTestId('save-panel')).toBeVisible();
+    await expect.poll(() => s.page.evaluate(() => document.querySelectorAll('[data-entering], [data-exiting]').length)).toBe(0);
+    await shotOf(s.page, 'video-popover');
+    await s.page.getByTestId('save-retry').click();
+    await expect(chip(s.page)).toHaveAttribute('data-state', 'saved', { timeout: 10_000 });
+    // The sheet for a quit with unsaved annotations (both themes: the sheet is its own window).
+    await failAnnotationSaves(s.app, 10, 'DISK_FULL');
+    await memo('끝낼 때의 메모');
+    await expect(chip(s.page)).toHaveAttribute('data-state', 'failed', { timeout: 10_000 });
+    for (const theme of ['light', 'dark'] as const) {
+      await s.page.evaluate((t) => window.learn.prefs.set({ theme: t }), theme);
+      const sheet = await expectWindow(s.app, 'sheet', () => s.app.evaluate(({ app }) => app.quit()));
+      await expect(sheet.getByTestId('unsaved-title')).toBeVisible();
+      await sheet.waitForTimeout(500); // the sheet's own paint; there is no state to wait on
+      await sheet.screenshot({ path: path.join(T15_SHOTS!, `sheet-unsaved-${theme}.png`) });
+      await clickToCloseSheet(sheet, sheet.getByTestId('unsaved-cancel'));
+    }
+    await failAnnotationSaves(s.app, 0, 'DISK_FULL');
+    await s.page.evaluate(() => window.learn.prefs.set({ theme: 'light' }));
+    // The purge and check sentences: a PDF with annotations and sessions, in the trash.
+    await backFromReader(s.page);
+    const [pdf] = await importPaths(s.page, [fixture('sample.pdf')]);
+    await seedAnnotations(s.app, pdf!.id, { highlights: 3, notes: 1, pages: 1 });
+    await seedSessions(s.app, { itemId: pdf!.id, sessions: 2, messagesPerSession: 2, citationsPerAnswer: 1 });
+    await trashItems(s.page, [pdf!.id]);
+    await specialRow(s.page, 'trash').click();
+    await rowByTitle(s.page, pdf!.title).click();
+    for (const theme of ['light', 'dark'] as const) {
+      await s.page.evaluate((t) => window.learn.prefs.set({ theme: t }), theme);
+      const purge = await expectWindow(s.app, 'sheet', () => runMenuCommand(s.app, 'item.trash'));
+      await expect(purge.getByTestId('purge-text')).toContainText('필기 4개와 세션 2개도 함께 지웁니다');
+      await purge.waitForTimeout(500);
+      await purge.screenshot({ path: path.join(T15_SHOTS!, `sheet-purge-${theme}.png`) });
+      await clickToCloseSheet(purge, purge.getByTestId('purge-cancel'));
+    }
+    for (const theme of ['light', 'dark'] as const) {
+      await s.page.evaluate((t) => window.learn.prefs.set({ theme: t }), theme);
+      const check = await expectWindow(s.app, 'sheet', () => runMenuCommand(s.app, 'file.checkLibrary'));
+      await expect(check.locator('[data-kind="records"] .ci-text')).toHaveText(/태그와 필기 \d+개가 그대로입니다\./);
+      await check.waitForTimeout(500);
+      await check.screenshot({ path: path.join(T15_SHOTS!, `sheet-check-${theme}.png`) });
+      await closeSheetByKey(check);
+    }
+  } finally {
+    await s.app.close().catch(() => {});
+  }
+});
+async function closeSheetByKey(sheet: Page): Promise<void> {
+  const closed = sheet.waitForEvent('close');
+  await sheet.keyboard.press('Enter').catch(() => {});
+  await closed;
+}

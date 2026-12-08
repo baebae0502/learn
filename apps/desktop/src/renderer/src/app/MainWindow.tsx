@@ -98,6 +98,7 @@ import { ReaderSidebar } from '../viewers/pdf/ReaderSidebar';
 import { readerActions } from '../viewers/pdf/readerActions';
 import { videoActions } from '../viewers/video/videoActions';
 import { useVideoSettings } from '../viewers/video/useVideoSettings';
+import { flashMemo } from '../viewers/video/memoFlash';
 import { patchMemos, useVideo } from '../viewers/video/videoStore';
 import { useVideoStage } from '../shell/videoStage';
 import { useReader, type PendingJump } from '../viewers/pdf/readerStore';
@@ -760,7 +761,7 @@ export function MainWindow(_props: { info: AppInfo }) {
             ...(pdf.handle ? { pageNumber: pdf.pdf?.pageNumber ?? 0, jumpToPage: (n: number) => pdf.handle!.jumpToPage(n) } : {}),
             ...(video.handle ? { timeMs: video.timeMs, seekTo: (ms: number) => video.handle!.seekTo(ms) } : {}),
           }),
-        flash: (ids) => pdf.handle?.flashAnnotation(ids),
+        flash: (ids) => (video.handle ? flashMemo(currentScope().video, currentScope().annotate, ids) : pdf.handle?.flashAnnotation(ids)),
       });
     },
     modal,

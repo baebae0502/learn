@@ -18,7 +18,7 @@ afterEach(() => {
 describe('⇧⌘M and the 시간 메모 button (spec 9.3)', () => {
   const shown = (timeMs: number) => {
     const scope: ReturnType<typeof createReaderScope> = createReaderScope('v');
-    scope.video.getState().patch({ timeMs, handle: { togglePlay: vi.fn(), nowMs: () => scope.video.getState().timeMs } as never });
+    scope.video.getState().patch({ revisionId: 'rev', timeMs, handle: { togglePlay: vi.fn(), nowMs: () => scope.video.getState().timeMs } as never });
     setActiveReaderScope(scope);
     return scope;
   };
@@ -31,6 +31,13 @@ describe('⇧⌘M and the 시간 메모 button (spec 9.3)', () => {
     expect(useVideo.getState().memos.draft).toMatchObject({ atMs: 18_234, color: 1 });
     expect(useVideo.getState().memos.draft?.id).toMatch(/^[0-9a-f-]{36}$/);
     expect(toggle).not.toHaveBeenCalled();
+  });
+  it('makes no draft before the item\'s revision is known (a field would take words that are never saved)', () => {
+    const scope = shown(1_000);
+    scope.video.getState().patch({ revisionId: null });
+    videoActions.video('addMemo');
+    expect(scope.video.getState().memos.draft).toBeNull();
+    expect(saved).toEqual([]);
   });
   it('a second press takes a new draft at the new time', () => {
     const scope = shown(1_000);

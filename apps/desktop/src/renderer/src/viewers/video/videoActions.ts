@@ -1,10 +1,10 @@
 import { VIDEO_TIMING } from '@learn/domain';
 import { api, unwrap } from '../../api';
+import { drawColorNow } from '../../annotations/drawSettings';
 import type { CommandEnv } from '../../commands/registry';
 import { saveSetting } from '../../data/saveSetting';
 import { unfoldSidebar } from '../pdf/readerActions';
 import { useVideo } from './videoStore';
-import { drawColorNow } from '../../annotations/drawSettings';
 
 /** What the video commands do to the shown video (the CommandEnv's video part): through its handle, so nothing runs without a player. */
 export const videoActions: Pick<CommandEnv, 'video'> = {
@@ -32,6 +32,8 @@ export const videoActions: Pick<CommandEnv, 'video'> = {
       // 시간 메모 (spec 9.3): the pane opens on the memos with a draft at the playhead; the playing goes on (N22). A draft already open takes the new time.
       case 'addMemo': {
         const store = useVideo.getState();
+        // A memo is anchored to the revision the reader mounted with: without it a field would take words that are never saved.
+        if (store.revisionId === null) return;
         unfoldSidebar();
         saveSetting('video.nav', 'memos');
         const atMs = h.nowMs();

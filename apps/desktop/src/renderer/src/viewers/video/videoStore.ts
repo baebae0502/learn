@@ -60,8 +60,10 @@ export interface TranscriptState {
 export interface MemosState {
   draft: { id: string; atMs: number; color: AnnotationColor } | null;
   editing: string | null;
+  /** The memo an undo or a redo just went to: its row rings for 1.5 s (spec 7.5). */
+  flash: string | null;
 }
-export const INITIAL_MEMOS: MemosState = { draft: null, editing: null };
+export const INITIAL_MEMOS: MemosState = { draft: null, editing: null, flash: null };
 
 export const INITIAL_TRANSCRIPT: TranscriptState = { follow: true, query: '', hits: [], hit: -1, arrived: false, cursor: -1, wrapped: false, marked: null, listFocused: false };
 

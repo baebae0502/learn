@@ -327,20 +327,123 @@ test('the sidebar has the three segments in the order 대본, 시간 메모, 세
   }
 });
 
-test('Task 10 carry: a memo deleted, then its item in the trash: ⌘Z does not bring it back until it is restored (the trash check reads the time reader\'s item)', async ({}, testInfo) => {
+/** The renderer's undo and redo stacks of the item and the memos in memory: what the window did, whatever main would have refused. */
+const stackOf = (page: Page, itemId: string) =>
+  page.evaluate((id) => {
+    const it = (window as unknown as { __learnAnnotations: { getState(): { items: Record<string, { stacks: { undo: unknown[]; redo: unknown[] }; records: Map<string, unknown> } | undefined> } } }).__learnAnnotations.getState().items[id]!;
+    return { undo: it.stacks.undo.length, redo: it.stacks.redo.length, records: it.records.size };
+  }, itemId);
+
+test('Task 10 carry: with the time reader\'s item in the trash, ⌘Z does nothing in the window (its stacks and memos stay); before the trash the same ⌘Z and ⇧⌘Z act (control)', async ({}, testInfo) => {
   const { app, page, itemId } = await open(testInfo, { memos: 2 });
   try {
     await rows(page).nth(0).focus();
     await page.keyboard.press('Backspace');
-    await expect.poll(async () => (await live(app, itemId)).length).toBe(1);
+    await expect(rows(page)).toHaveCount(1);
+    expect(await stackOf(page, itemId)).toEqual({ undo: 1, redo: 0, records: 1 });
+    // Control: out of the trash the window undoes and redoes.
+    await runMenuCommand(app, 'edit.undo');
+    await expect.poll(() => stackOf(page, itemId)).toEqual({ undo: 0, redo: 1, records: 2 });
+    await runMenuCommand(app, 'edit.redo');
+    await expect.poll(() => stackOf(page, itemId)).toEqual({ undo: 1, redo: 0, records: 1 });
     await expect.poll(async () => (await annotationRows(app, itemId)).filter((r) => r.deletedAt !== null).length).toBe(1);
     expect(await page.evaluate((id) => window.learn.library.trash({ itemIds: [id] }), itemId)).toMatchObject({ ok: true });
-    await expect(page.getByTestId('trashed-notice').or(page.getByText('휴지통'))).toBeVisible();
+    await expect(page.getByTestId('video-toolbar')).toHaveCount(0); // the trash notice has taken the reader's place
     await runMenuCommand(app, 'edit.undo');
-    // The notice is up and the step stays: nothing came back.
-    await expect.poll(async () => (await live(app, itemId)).length).toBe(1);
-    const stacks = await page.evaluate((id) => (window as unknown as { __learnAnnotations: { state?(id: string): { undo: number } } }).__learnAnnotations.state?.(id)?.undo, itemId);
-    expect(stacks === undefined || stacks === 1).toBe(true);
+    // Nothing was popped, whatever main would say to a write: the renderer did not try (the stack is read before the redo can undo the undo).
+    expect(await stackOf(page, itemId)).toEqual({ undo: 1, redo: 0, records: 1 });
+    await runMenuCommand(app, 'edit.redo');
+    expect(await stackOf(page, itemId)).toEqual({ undo: 1, redo: 0, records: 1 });
+  } finally {
+    await app.close();
+  }
+});
+
+test('⌘Z and ⇧⌘Z of a memo seek to it, select it and ring its row for 1.5 s (spec 7.5)', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo, { memos: 4 });
+  try {
+    await rows(page).nth(2).getByTestId('memo-color').click();
+    await page.getByTestId('memo-color-list').getByRole('menuitemradio', { name: '파랑' }).click();
+    await expect(rows(page).nth(2)).toHaveAttribute('data-color', '4');
+    await seekTo(page, 2_000);
+    await rows(page).nth(0).click({ position: { x: 20, y: 8 } });
+    await expect(rows(page).nth(0)).toHaveAttribute('aria-current', 'true');
+    await runMenuCommand(app, 'edit.undo');
+    await expect(rows(page).nth(2)).toHaveAttribute('data-color', '3');
+    await expect(rows(page).nth(2)).toHaveClass(/is-flash/);
+    await expect(rows(page).nth(2)).toHaveAttribute('aria-current', 'true');
+    await expect(rows(page).nth(0)).not.toHaveAttribute('aria-current', 'true');
+    await expect.poll(async () => Math.abs((await timeMs(page)) - 30_000)).toBeLessThanOrEqual(500);
+    await expect(rows(page).nth(2)).not.toHaveClass(/is-flash/, { timeout: 4_000 });
+    await runMenuCommand(app, 'edit.redo');
+    await expect(rows(page).nth(2)).toHaveClass(/is-flash/);
+    expect((await live(app, itemId)).length).toBe(4);
+  } finally {
+    await app.close();
+  }
+});
+
+test('the words take the row\'s width but for the first line (a float, no padding), also in the narrowest sidebar at 15 pt', async ({}, testInfo) => {
+  const { app, page } = await open(testInfo, { memos: 2 });
+  try {
+    const probe = () =>
+      rows(page).first().evaluate((row) => {
+        const text = row.querySelector('.mr-text')!;
+        const before = getComputedStyle(text, '::before');
+        return { pad: getComputedStyle(text).paddingRight, float: before.float, room: before.width, wide: text.getBoundingClientRect().width, row: row.getBoundingClientRect().width };
+      });
+    const wide = await probe();
+    expect(wide).toMatchObject({ pad: '0px', float: 'right', room: '22px' });
+    // The sidebar at its least (180) and the text at 15 pt: the words still have more than the clock column and a spacer leave.
+    await page.locator('#pane-separator').focus();
+    const width = async () => Math.round((await page.locator('[data-pane="sidebar"]').boundingBox())!.width);
+    for (let i = 0; i < 40 && (await width()) > 190; i += 1) await page.keyboard.press('ArrowLeft');
+    await page.evaluate(() => window.learn.prefs.set({ fontSize: 15 }));
+    await expect.poll(() => page.evaluate(() => document.documentElement.dataset['fontSize'])).toBe('15');
+    const narrow = await probe();
+    expect(narrow.wide, `the words at 180 and 15 pt: ${JSON.stringify(narrow)}`).toBeGreaterThanOrEqual(56);
+    expect(narrow.wide).toBeGreaterThan(narrow.row * 0.4);
+  } finally {
+    await app.close();
+  }
+});
+
+test('one ring, on the row that has the focus: not while the draft field, the colour dot or its popup has it; a blur by another control keeps that control\'s focus; Tab walks the list as one stop', async ({}, testInfo) => {
+  const { app, page } = await open(testInfo, { memos: 5 });
+  try {
+    const ringed = () => page.locator('[data-testid="memo-row"], [data-testid="memo-draft"]').evaluateAll((els) => els.filter((e) => getComputedStyle(e).boxShadow !== 'none').map((e) => (e as HTMLElement).dataset['rowId']));
+    await rows(page).nth(1).click({ position: { x: 20, y: 8 } }); // selected, with the focus off the rows
+    await page.getByTestId('video-play').focus();
+    expect(await ringed(), 'a selected row without the focus has no ring').toEqual([]);
+    await runMenuAccelerator(app, 'video.addMemo');
+    await expect(fieldOf(page)).toBeFocused();
+    expect(await ringed(), 'the draft field has the focus: no row ring').toEqual([]);
+    await draft(page).getByTestId('memo-color').click();
+    await expect(page.getByTestId('memo-color-list')).toBeVisible();
+    expect(await ringed(), 'the popup has the focus: no row ring').toEqual([]);
+    await page.keyboard.press('Escape');
+    await fieldOf(page).fill('abc');
+    await page.getByTestId('video-play').click();
+    await expect(page.getByTestId('video-play')).toBeFocused(); // the blur kept the focus where the press put it
+    expect(await ringed(), 'no row has the focus').toEqual([]);
+    // The keyboard: one stop for the list; the dot and the pencil of its row come next, then Tab leaves the list.
+    const first = rows(page).first();
+    await first.focus();
+    expect(await ringed()).toEqual([await first.getAttribute('data-row-id')]);
+    await page.keyboard.press('Tab');
+    await expect(first.getByTestId('memo-color')).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(first.getByTestId('memo-edit')).toBeFocused();
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate(() => document.activeElement?.closest('[data-testid="memo-list"]') !== null)).toBe(false);
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Shift+Tab');
+    await expect(first).toBeFocused();
+    // A press on a row's dot selects that row.
+    await rows(page).nth(3).getByTestId('memo-color').click();
+    await page.keyboard.press('Escape');
+    await expect(rows(page).nth(3)).toHaveAttribute('aria-current', 'true');
   } finally {
     await app.close();
   }

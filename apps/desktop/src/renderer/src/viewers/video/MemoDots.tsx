@@ -17,7 +17,7 @@ export interface MemoTip {
  * row's press (the video goes to the time, the memo is the selected one). They are for the pointer: the keyboard's way to a memo is the pane, so a dot has no
  * Tab stop of its own. After 600 ms under the pointer the dot on top there tells its time and words (`onTip`).
  */
-export function MemoDots({ enabled, onTip }: { enabled: boolean; onTip(tip: MemoTip | null): void }) {
+export function MemoDots({ enabled, onTip, onDot }: { enabled: boolean; onTip(tip: MemoTip | null): void; onDot(on: boolean): void }) {
   const scope = useReaderScope();
   const records = useItemAnnotations(scope.id, (s) => s?.records);
   const durationMs = useVideo((s) => s.durationMs);
@@ -34,19 +34,22 @@ export function MemoDots({ enabled, onTip }: { enabled: boolean; onTip(tip: Memo
     if (hover !== null && !dots.some((d) => d.id === hover)) {
       setHover(null);
       clear();
+      onDot(false);
       onTip(null);
     }
-  }, [dots, hover, onTip]);
+  }, [dots, hover, onTip, onDot]);
   if (dots.length === 0) return null;
   const enter = (d: MemoDot) => {
     clear();
     setHover(d.id);
+    onDot(true);
     onTip(null);
     timer.current = setTimeout(() => onTip({ left: d.left, text: d.tip }), MEMO_TIP_MS);
   };
   const leave = (d: MemoDot) => {
     clear();
     setHover((h) => (h === d.id ? null : h));
+    onDot(false);
     onTip(null);
   };
   const press = (d: MemoDot) => {

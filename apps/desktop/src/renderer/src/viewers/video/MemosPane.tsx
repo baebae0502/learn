@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { MessageSquarePlus, Pencil } from 'lucide-react';
 import { Button as AriaButton, MenuTrigger, Popover } from 'react-aria-components';
-import { TAG_COLORS, type AnnotationColor } from '@learn/domain';
+import { TAG_COLORS, commandById, type AnnotationColor } from '@learn/domain';
 import { api, unwrap } from '../../api';
 import { annotationsStore, useItemAnnotations } from '../../annotations/annotationStore';
 import { useCommands } from '../../commands/CommandProvider';
@@ -22,6 +22,7 @@ import { closeMemo, revertMemo, typeMemo } from './memoText';
 import { patchMemos, useVideo } from './videoStore';
 
 const words = t.annotations.memos;
+const memoCommand = commandById('video.addMemo');
 let openCounter = 0;
 
 /** A frame of the page after a state change: the sidebar may still be folding open (inert), so the focus is tried for a few frames. */
@@ -38,7 +39,7 @@ function focusSoon(find: () => HTMLElement | null): void {
 /**
  * The video's and the audio's 시간 메모 pane (spec 9.4): a count line, then the memos by the time they stand on, the draft of a new one at its own place. A press or ↩ on a
  * row goes to its time and leaves the playing as it is; the words are changed in place (↩ ends, ⇧↩ breaks a line, esc goes back); the dot is the memo's colour; ⌫ deletes;
- * the menu key and a right click open the annotation menu. The list is a listbox with one cursor row.
+ * the menu key and a right click open the annotation menu. The list is a list with one roving Tab stop (a listbox's keys; a row holds two buttons, which an option may not).
  */
 export function MemosPane() {
   const scope = useReaderScope();
@@ -50,19 +51,23 @@ export function MemosPane() {
   const draft = useVideo((s) => s.memos.draft);
   const editing = useVideo((s) => s.memos.editing);
   const durationMs = useVideo((s) => s.durationMs);
+  const flash = useVideo((s) => s.memos.flash);
   const selected = useStoreSelected(scope);
   const list = useMemo(() => (records ? [...records.values()] : []), [records]);
   const total = useMemo(() => timedRecords(list).length, [list]);
   const lines = useMemo(() => memoLines(list, draft, durationMs), [list, draft, durationMs]);
   const keyOf = (l: MemoLine): string => (l.kind === 'draft' ? draft!.id : l.id);
   const [cursor, setCursor] = useState<string | null>(null);
-  const [hasFocus, setHasFocus] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
 
   const rows = lines.filter((l) => l.kind !== 'draft') as Array<Extract<MemoLine, { id: string }>>;
   const stopId = rows.some((r) => r.id === cursor) ? cursor : (rows[0]?.id ?? null);
   const rowEl = (id: string) => listRef.current?.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(id)}"]`) ?? null;
 
+  // An undone or redone memo comes into view (the row rings, flashMemo).
+  useEffect(() => {
+    if (flash !== null) rowEl(flash)?.scrollIntoView({ block: 'nearest' });
+  }, [flash]);
   const press = (id: string, atMs: number) => {
     setCursor(id);
     scope.annotate.getState().patch({ selected: id });
@@ -134,9 +139,11 @@ export function MemosPane() {
           top
           testId="memos-empty"
           action={
-            <Button testId="memos-add" onPress={() => run('video.addMemo')}>
-              {words.emptyAction}
-            </Button>
+            <Tooltip label={memoCommand.label} accelerator={memoCommand.accelerator}>
+              <Button icon={MessageSquarePlus} testId="memos-add" onPress={() => run('video.addMemo')}>
+                {words.emptyAction}
+              </Button>
+            </Tooltip>
           }
         >
           {words.emptyText}
@@ -158,12 +165,8 @@ export function MemosPane() {
         data-testid="memo-list"
         onKeyDown={onKeyDown}
         onFocus={(e) => {
-          setHasFocus(true);
           const row = rowOf(e.target);
           if (row && row.id !== cursor) setCursor(row.id);
-        }}
-        onBlur={(e) => {
-          if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setHasFocus(false);
         }}
         onClick={(e) => {
           const row = rowOf(e.target);
@@ -191,7 +194,7 @@ export function MemosPane() {
               id={id}
               field={field}
               stop={id === stopId}
-              cursor={hasFocus && id === cursor}
+              flash={flash === id}
               selected={selected === id}
               color={line.kind === 'draft' ? (draft?.color ?? 1) : line.color}
               itemId={itemId}
@@ -226,16 +229,17 @@ interface RowProps {
   id: string;
   field: boolean;
   stop: boolean;
-  cursor: boolean;
+  flash: boolean;
   selected: boolean;
   color: AnnotationColor;
   itemId: string;
   onColor(c: AnnotationColor): void;
 }
 
-function MemoRow({ line, id, field, stop, cursor, selected, color: rowColor, itemId, onColor }: RowProps) {
+function MemoRow({ line, id, field, stop, flash, selected, color: rowColor, itemId, onColor }: RowProps) {
   const scope = useReaderScope();
   const text = line.kind === 'draft' ? '' : line.text;
+  const select = () => scope.annotate.getState().patch({ selected: id });
   const edit = () => {
     scope.annotate.getState().patch({ selected: id });
     patchMemos(scope.video, { editing: id });
@@ -246,7 +250,7 @@ function MemoRow({ line, id, field, stop, cursor, selected, color: rowColor, ite
       role="listitem"
       aria-current={selected ? 'true' : undefined}
       tabIndex={stop && !field ? 0 : -1}
-      className={cx('memo-row', field && 'is-field', line.kind === 'draft' && 'is-draft', selected && 'is-selected', cursor && 'is-cursor')}
+      className={cx('memo-row', field && 'is-field', line.kind === 'draft' && 'is-draft', selected && 'is-selected', flash && 'is-flash')}
       data-testid={line.kind === 'draft' ? 'memo-draft' : 'memo-row'}
       data-row-id={id}
       data-at={line.atMs}
@@ -257,17 +261,18 @@ function MemoRow({ line, id, field, stop, cursor, selected, color: rowColor, ite
       {line.kind !== 'draft' ? (
         <span className="mr-time">
           <span className="num">{line.clock}</span>
-          <MemoColor color={rowColor} onPick={onColor} />
+          <MemoColor color={rowColor} onPick={onColor} tab={stop || field} onPress={select} />
         </span>
       ) : (
         <span className="mr-time is-draft">
-          <MemoColor color={rowColor} onPick={onColor} />
+          <span className="num" />
+          <MemoColor color={rowColor} onPick={onColor} tab onPress={select} />
         </span>
       )}
       {field ? <MemoField key="field" id={id} itemId={itemId} initial={text} clock={line.clock} fromDraft={line.kind === 'draft' || scope.video.getState().memos.draft?.id === id} /> : <div className="mr-text" data-testid="memo-text">{text}</div>}
       {!field && line.kind !== 'draft' && (
         <span className="mr-edit">
-          <IconButton icon={Pencil} label={words.editButton} size="small" onPress={edit} testId="memo-edit" />
+          <IconButton icon={Pencil} label={words.editButton} size="small" excludeFromTabOrder={!stop} onPress={edit} testId="memo-edit" />
         </span>
       )}
     </div>
@@ -275,15 +280,22 @@ function MemoRow({ line, id, field, stop, cursor, selected, color: rowColor, ite
 }
 
 /** The dot of a memo, and its eight colours (a web popup, spec 9.4). */
-function MemoColor({ color, onPick }: { color: AnnotationColor; onPick(c: AnnotationColor): void }) {
+function MemoColor({ color, onPick, tab, onPress }: { color: AnnotationColor; onPick(c: AnnotationColor): void; tab: boolean; onPress(): void }) {
   const name = TAG_COLORS[color - 1]!.label;
   const [open, setOpen] = useState(false);
   return (
-    <MenuTrigger isOpen={open} onOpenChange={setOpen}>
+    <MenuTrigger
+      isOpen={open}
+      onOpenChange={(o) => {
+        setOpen(o);
+        // The row whose dot is pressed is the selected one, as a press on its words makes it (the fill and the annotation menu agree).
+        if (o) onPress();
+      }}
+    >
       <Tooltip label={words.colorButton}>
-        <AriaButton className="mr-dot" aria-label={`${words.colorButton}, ${name}`} data-testid="memo-color" data-color={color} />
+        <AriaButton className="mr-dot" excludeFromTabOrder={!tab} aria-label={`${words.colorButton}, ${name}`} data-testid="memo-color" data-color={color} />
       </Tooltip>
-      <Popover className="menu-popover annot-menu" placement="bottom start" offset={4}>
+      <Popover className="menu-popover memo-color-menu" placement="bottom start" offset={4}>
         <MenuList
           entries={[{ header: words.colorButton, items: colorEntries(color) }]}
           onAction={(id) => onPick(Number(id.split(':')[1]) as AnnotationColor)}
@@ -314,7 +326,7 @@ function MemoField({ id, itemId, initial, clock, fromDraft }: { id: string; item
     el.setSelectionRange(el.value.length, el.value.length);
   }, []);
   const saved = () => annotationsStore.getState().items[itemId]?.records.has(id) === true;
-  const finish = (how: 'commit' | 'esc') => {
+  const finish = (how: 'commit' | 'esc', refocus: boolean) => {
     if (done.current) return;
     done.current = true;
     const acts = annotationsStore.getState();
@@ -324,11 +336,15 @@ function MemoField({ id, itemId, initial, clock, fromDraft }: { id: string; item
     } else if (how === 'esc' && !saved()) {
       patchMemos(store, { draft: null, editing: null });
     } else closeMemo({ acts, video: store, itemId, id, saved: saved(), draft: false, openNo, text: textRef.current });
-    focusSoon(() => document.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(id)}"]`));
+    // ↩ and esc hand the focus back to the row; a blur went to the control that was pressed and keeps it there.
+    if (refocus) focusSoon(() => document.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(id)}"]`));
   };
   const onChange = (value: string) => {
     setText(value);
-    typeMemo({ acts: annotationsStore.getState(), video: store, itemId, id, saved: saved(), draft: store.getState().memos.draft?.id === id ? store.getState().memos.draft : null, openNo, text: value, now: new Date().toISOString() });
+    const wasSaved = saved();
+    typeMemo({ acts: annotationsStore.getState(), video: store, itemId, id, saved: wasSaved, draft: store.getState().memos.draft?.id === id ? store.getState().memos.draft : null, openNo, text: value, now: new Date().toISOString() });
+    // A draft that has become a memo is the selected row, so the fill and the annotation menu are for the row being written.
+    if (!wasSaved && saved()) scope.annotate.getState().patch({ selected: id });
   };
   return (
     <textarea
@@ -345,18 +361,18 @@ function MemoField({ id, itemId, initial, clock, fromDraft }: { id: string; item
         if (isComposingKey(e)) return;
         if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) {
           e.preventDefault();
-          finish('commit');
+          finish('commit', true);
         } else if (e.key === 'Escape') {
           e.preventDefault();
           e.stopPropagation();
-          finish('esc');
+          finish('esc', true);
         }
       }}
       onBlur={(e) => {
         // The colour menu of the row (a popup) and the row's own buttons keep the field open; anything else ends it.
         const to = e.relatedTarget;
         if (to instanceof Element && (to.closest('.menu-popover') || to.closest(`[data-row-id="${CSS.escape(id)}"]`))) return;
-        finish('commit');
+        finish('commit', false);
       }}
     />
   );

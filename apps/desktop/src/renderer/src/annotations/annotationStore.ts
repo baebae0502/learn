@@ -105,7 +105,7 @@ function indexOf(records: ReadonlyMap<string, AnnotationRecord>): { byPage: Map<
   const byPage = new Map<number, string[]>();
   const timed: Array<{ id: string; atMs: number; createdAt: string }> = [];
   for (const r of records.values()) {
-    const place = readingPlace(r.anchor);
+    const place = readingPlace(r.anchor, r.body);
     if (place.pageIndex !== null) {
       const list = byPage.get(place.pageIndex);
       if (list) list.push(r.id);
@@ -373,7 +373,7 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
       const first = ops[0];
       const rid = first ? opId(first) : '';
       const r = first?.kind === 'create' ? first.record : it?.records.get(rid) ?? it?.stash.get(rid);
-      const place = r ? readingPlace(r.anchor) : null;
+      const place = r ? readingPlace(r.anchor, r.body) : null;
       return { id: rid, pageIndex: place?.pageIndex ?? null, atMs: place?.atMs ?? null };
     };
 

@@ -13,7 +13,9 @@ const at = (ms: number): SourceAnchor => ({ kind: 'video', revisionId: rev, star
 let n = 0;
 function rec(type: AnnotationRecord['type'], anchor: SourceAnchor, o: { id?: string; createdAt?: string } = {}): AnnotationRecord {
   const id = o.id ?? `r${String(n++).padStart(3, '0')}`;
-  const body = type === 'ink' ? { size: 2, points: [0, 0, 1, 1] } : type === 'highlight' || type === 'underline' ? { comment: '' } : type === 'frame' ? { text: '', strokes: [] } : { text: 'x' };
+  // A stroke's points lie in its anchor's box, so its place by points is its place by anchor.
+  const q = anchor.kind === 'pdf' && anchor.precision !== 'page' ? anchor.quads[0] : undefined;
+  const body = type === 'ink' ? { size: 2, points: q ? [q[0], q[1], q[6], q[7]] : [0, 0, 1, 1] } : type === 'highlight' || type === 'underline' ? { comment: '' } : type === 'frame' ? { text: '', strokes: [] } : { text: 'x' };
   return { id, itemId: 'i', type, color: 1, anchorId: `a-${id}`, anchor, body, version: 1, createdAt: o.createdAt ?? '2026-11-27T00:00:00.000Z', updatedAt: '', originMessageId: null, image: null } as AnnotationRecord;
 }
 
@@ -27,6 +29,31 @@ describe('readingPlace', () => {
   });
   it('only the first quad counts', () => {
     expect(readingPlace(pdf(0, box(30, 100, 90, 120), [box(5, 500, 9, 520)]))).toMatchObject({ top: 120, left: 30 });
+  });
+  it('a pen stroke is placed by the top left of the box of its points, not by its anchor (a long stroke is anchored on its whole page)', () => {
+    const whole = pdf(0, box(0, 0, 600, 800));
+    const long = rec('ink', whole);
+    long.body = { size: 2, points: [120, 300, 200.5, 410, 150, 350] } as never;
+    expect(readingPlace(long.anchor, long.body)).toEqual({ pageIndex: 0, atMs: null, top: 410, left: 120 });
+    // The same stroke saved whole in its own box is placed the same.
+    const short = rec('ink', pdf(0, box(119, 299, 201, 411)));
+    short.body = long.body;
+    expect(readingPlace(short.anchor, short.body)).toEqual(readingPlace(long.anchor, long.body));
+    // An ink body with no points left (not valid, but never a crash) falls back to the anchor.
+    expect(readingPlace(whole, { size: 2, points: [] })).toMatchObject({ top: 800, left: 0 });
+  });
+  it('the other kinds read their anchor whatever the body holds', () => {
+    const a = pdf(1, box(30, 100, 90, 120));
+    expect(readingPlace(a, { comment: 'x' })).toEqual(readingPlace(a));
+    expect(readingPlace(a, { text: 'x' })).toEqual(readingPlace(a));
+    expect(readingPlace(a, { size: 2 })).toEqual(readingPlace(a));
+  });
+  it('a long stroke sorts among its page by where it is: below a highlight above it, above one below it', () => {
+    const above = rec('highlight', pdf(0, box(10, 600, 90, 620)), { id: 'a' });
+    const below = rec('highlight', pdf(0, box(10, 100, 90, 120)), { id: 'b' });
+    const long = rec('ink', pdf(0, box(0, 0, 600, 800)), { id: 'l' });
+    long.body = { size: 2, points: [50, 400, 80, 380] } as never;
+    expect([below, long, above].sort(compareReading).map((r) => r.id)).toEqual(['a', 'l', 'b']);
   });
   it('a page anchor is the top of its page', () => {
     expect(readingPlace({ kind: 'pdf', revisionId: rev, precision: 'page', pageIndex: 2 })).toEqual({ pageIndex: 2, atMs: null, top: Number.POSITIVE_INFINITY, left: 0 });

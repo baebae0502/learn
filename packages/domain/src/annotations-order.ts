@@ -7,8 +7,19 @@ export interface ReadingPlace { pageIndex: number | null; atMs: number | null; t
  * Where an annotation sits in reading order. A PDF's place is the upper edge (the larger y of the unrotated page space) and the left x of its
  * first quad; a page anchor is the top of its page. Time is its start.
  */
-export function readingPlace(anchor: SourceAnchor): ReadingPlace {
+export function readingPlace(anchor: SourceAnchor, body?: unknown): ReadingPlace {
   if (anchor.kind === 'pdf') {
+    // A pen stroke is placed by its points: one saved while it was drawn is anchored on its whole page (an update cannot move an anchor).
+    const pts = anchor.precision === 'region' && body !== null && typeof body === 'object' ? (body as { points?: unknown }).points : undefined;
+    if (Array.isArray(pts) && pts.length >= 2 && 'size' in (body as object)) {
+      let left = Number.POSITIVE_INFINITY;
+      let top = Number.NEGATIVE_INFINITY;
+      for (let i = 0; i + 1 < pts.length; i += 2) {
+        left = Math.min(left, pts[i] as number);
+        top = Math.max(top, pts[i + 1] as number);
+      }
+      return { pageIndex: anchor.pageIndex, atMs: null, top, left };
+    }
     if (anchor.precision === 'page') return { pageIndex: anchor.pageIndex, atMs: null, top: Number.POSITIVE_INFINITY, left: 0 };
     const q = anchor.quads[0];
     if (!q) return { pageIndex: anchor.pageIndex, atMs: null, top: Number.POSITIVE_INFINITY, left: 0 };
@@ -27,12 +38,12 @@ const asc = (a: number | null, b: number | null): number => {
 };
 const str = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-type Ordered = { anchor: SourceAnchor; createdAt: string; id: string };
+type Ordered = { anchor: SourceAnchor; createdAt: string; id: string; body?: unknown };
 
 /** Page, then the higher upper edge first, then the left, then the time made, then the id. Time is its start, then the time made. */
 export function compareReading(a: Ordered, b: Ordered): number {
-  const pa = readingPlace(a.anchor);
-  const pb = readingPlace(b.anchor);
+  const pa = readingPlace(a.anchor, a.body);
+  const pb = readingPlace(b.anchor, b.body);
   return asc(pa.pageIndex, pb.pageIndex) || asc(pa.atMs, pb.atMs) || -asc(pa.top, pb.top) || asc(pa.left, pb.left) || str(a.createdAt, b.createdAt) || str(a.id, b.id);
 }
 
@@ -46,7 +57,7 @@ export interface PaneGroup { pageIndex: number | null; rows: PaneRow[] }
 export function paneGroups(records: readonly AnnotationRecord[]): PaneGroup[] {
   const byPage = new Map<number | null, AnnotationRecord[]>();
   for (const r of records) {
-    const page = readingPlace(r.anchor).pageIndex;
+    const page = readingPlace(r.anchor, r.body).pageIndex;
     const list = byPage.get(page);
     if (list) list.push(r);
     else byPage.set(page, [r]);

@@ -1,5 +1,5 @@
 import { t } from '../strings';
-import { paneGroups, type AnnotationColor, type AnnotationRecord, type AnnotationType, type PaneRow } from '@learn/domain';
+import { compareReading, paneGroups, type AnnotationColor, type AnnotationRecord, type AnnotationType, type PaneRow } from '@learn/domain';
 
 /** What the notes pane shows (spec 8.2): one kind or all, and the colours that are on (none on: every colour). Per tab, never saved. */
 export interface PaneFilter { kind: 'all' | 'highlight' | 'underline' | 'note' | 'ink'; colors: ReadonlySet<AnnotationColor> }
@@ -9,12 +9,14 @@ export const isFiltered = (f: PaneFilter): boolean => f.kind !== 'all' || f.colo
 export type PaneLine = { kind: 'head'; pageIndex: number } | { kind: 'row'; row: PaneRow; color: AnnotationColor; type: AnnotationType };
 
 /** A row's key in the list: the annotation's id, or the page whose strokes the pen row holds. */
-export const rowKey = (row: PaneRow): string => (row.kind === 'one' ? `one:${row.id}` : `ink:${row.pageIndex}`);
+export const rowKey = (row: PaneRow): string => (row.kind === 'one' ? `one:${row.id}` : `ink:${row.pageIndex}:${(row as PenRow).color}`);
+/** A pen row: a page's strokes of one colour. */
+type PenRow = Extract<PaneRow, { kind: 'ink' }> & { color: AnnotationColor };
 /** The ids a row stands for: itself, or every stroke of its page. */
 export const rowIds = (row: PaneRow): readonly string[] => (row.kind === 'one' ? [row.id] : row.ids);
 
 /**
- * The pane's lines (spec 8.3): per PDF page in page order a head and its rows in reading order, the page's pen strokes folded into one row (N9b).
+ * The pane's lines (spec 8.3): per PDF page in page order a head and its rows in reading order, the page's pen strokes folded into one row for each colour (N9b, as ruled).
  * The filter is applied before the folding, so a pen row holds the strokes that match. `shown` and `total` count annotations, a stroke each,
  * as the library's "필기 N개" does; what is not on a page (a time reader's) is not for this pane.
  */
@@ -22,14 +24,28 @@ export function paneLines(records: readonly AnnotationRecord[], filter: PaneFilt
   const onPage = records.filter((r) => r.anchor.kind === 'pdf');
   const keep = onPage.filter((r) => (filter.kind === 'all' || r.type === filter.kind) && (filter.colors.size === 0 || filter.colors.has(r.color)));
   const byId = new Map(keep.map((r) => [r.id, r] as const));
-  const lines: PaneLine[] = [];
-  for (const g of paneGroups(keep)) {
-    if (g.pageIndex === null || g.rows.length === 0) continue;
-    lines.push({ kind: 'head', pageIndex: g.pageIndex });
-    for (const row of g.rows) {
-      const first = byId.get(row.kind === 'one' ? row.id : row.ids[0]!)!;
-      lines.push({ kind: 'row', row, color: first.color, type: first.type });
+  // `paneGroups` folds all of a page's strokes into one row; the fold here is per page and colour (at most 8 pen rows a page), so a row's bar is true,
+  // it matches the colour filter, and the flash, the rings and ⌫ act on what the row names. Each partition is grouped on its own and the rows are merged by place.
+  const strokes = new Map<AnnotationColor, AnnotationRecord[]>();
+  for (const r of keep) if (r.type === 'ink') strokes.set(r.color, [...(strokes.get(r.color) ?? []), r]);
+  const rest = keep.filter((r) => r.type !== 'ink');
+  const pages = new Map<number, Array<{ row: PaneRow; first: AnnotationRecord }>>();
+  const add = (list: readonly AnnotationRecord[], color?: AnnotationColor) => {
+    for (const g of paneGroups(list)) {
+      if (g.pageIndex === null) continue;
+      for (const row of g.rows) {
+        const first = byId.get(row.kind === 'one' ? row.id : row.ids[0]!)!;
+        const pen = row.kind === 'ink' ? ({ ...row, color: color! } as PenRow) : row;
+        pages.set(g.pageIndex, [...(pages.get(g.pageIndex) ?? []), { row: pen, first }]);
+      }
     }
+  };
+  add(rest);
+  for (const [color, list] of strokes) add(list, color);
+  const lines: PaneLine[] = [];
+  for (const page of [...pages.keys()].sort((a, b) => a - b)) {
+    lines.push({ kind: 'head', pageIndex: page });
+    for (const { row, first } of pages.get(page)!.sort((a, b) => compareReading(a.first, b.first))) lines.push({ kind: 'row', row, color: first.color, type: first.type });
   }
   return { lines, shown: keep.length, total: onPage.length };
 }

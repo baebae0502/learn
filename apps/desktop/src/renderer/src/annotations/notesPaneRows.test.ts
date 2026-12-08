@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AnnotationRecord, AnnotationColor, PaneRow, Quad, SourceAnchor } from '@learn/domain';
 import { highlight, memo, uid } from './testkit';
-import { NO_FILTER, countText, isFiltered, paneLines, rowKey, rowRecords, rowText, type PaneFilter } from './notesPaneRows';
+import { NO_FILTER, countText, isFiltered, paneLines, rowIds, rowKey, rowRecords, rowText, type PaneFilter } from './notesPaneRows';
 
 const REV = 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d';
 const box = (x0: number, y0: number, x1: number, y1: number): Quad => [x0, y1, x1, y1, x0, y0, x1, y0];
@@ -19,16 +19,27 @@ describe('paneLines', () => {
   const all = [hl('b', 2, 300), hl('a', 0, 500), note('n', 0, 200), underline('u', 2, 700), ink('i1', 2, 100), ink('i2', 2, 600), hl('c', 0, 100)];
   it('groups by page in page order, each group opens with its head, rows in reading order', () => {
     // page 1: a (500), n (200), c (100); page 3: u (700), the pen row at its topmost stroke (600), b (300)
-    expect(keys(all)).toEqual(['1쪽', 'one:a', 'one:n', 'one:c', '3쪽', 'one:u', 'ink:2', 'one:b']);
+    expect(keys(all)).toEqual(['1쪽', 'one:a', 'one:n', 'one:c', '3쪽', 'one:u', 'ink:2:1', 'one:b']);
   });
   it('folds a page\'s pen strokes into one row at the place of the topmost, holding every stroke of the page', () => {
     const rows = paneLines(all, NO_FILTER).lines.filter((l) => l.kind === 'row' && l.type === 'ink');
     expect(rows).toHaveLength(1);
     expect(rowRecords(all, (rows[0] as unknown as { row: PaneRow }).row).map((r) => r.id)).toEqual(['i2', 'i1']);
   });
+  it('folds a page\'s pen strokes per colour: blue and magenta are two rows, each at its first stroke, and a filter by magenta leaves the magenta row as it was', () => {
+    const strokes = [ink('b1', 0, 700, 4), ink('m1', 0, 600, 6), ink('b2', 0, 500, 4), ink('m2', 0, 300, 6), hl('h', 0, 550)];
+    expect(keys(strokes)).toEqual(['1쪽', 'ink:0:4', 'ink:0:6', 'one:h']);
+    const rows = paneLines(strokes, NO_FILTER).lines.filter((l) => l.kind === 'row');
+    expect(rows.map((l) => (l.kind === 'row' ? [l.color, rowIds(l.row)] : null))).toEqual([[4, ['b1', 'b2']], [6, ['m1', 'm2']], [1, ['h']]]);
+    const magenta = paneLines(strokes, { kind: 'all', colors: new Set<AnnotationColor>([6]) });
+    expect(magenta.lines.map((l) => (l.kind === 'row' ? [rowKey(l.row), rowIds(l.row)] : 'head'))).toEqual(['head', ['ink:0:6', ['m1', 'm2']]]);
+    expect(magenta.shown).toBe(2);
+    // The same row, the same key, as in the unfiltered list.
+    expect(rowKey((rows[1] as { row: PaneRow }).row)).toBe('ink:0:6');
+  });
   it('carries the colour and the type of a row (a pen row: the topmost stroke\'s colour)', () => {
     const lines = paneLines([ink('x', 0, 500, 5), ink('y', 0, 100, 2), note('n', 0, 300, 4)], NO_FILTER).lines;
-    expect(lines.filter((l) => l.kind === 'row').map((l) => (l.kind === 'row' ? [l.type, l.color] : null))).toEqual([['ink', 5], ['note', 4]]);
+    expect(lines.filter((l) => l.kind === 'row').map((l) => (l.kind === 'row' ? [l.type, l.color] : null))).toEqual([['ink', 5], ['note', 4], ['ink', 2]]);
   });
   it('counts what is shown and what there is: every stroke is one annotation', () => {
     const r = paneLines(all, NO_FILTER);
@@ -37,7 +48,7 @@ describe('paneLines', () => {
   });
   it('filters by kind, by colour, and by both (a pen row keeps only the strokes that match)', () => {
     expect(keys(all, { kind: 'note', colors: new Set() })).toEqual(['1쪽', 'one:n']);
-    expect(keys(all, { kind: 'ink', colors: new Set() })).toEqual(['3쪽', 'ink:2']);
+    expect(keys(all, { kind: 'ink', colors: new Set() })).toEqual(['3쪽', 'ink:2:1']);
     expect(keys(all, { kind: 'all', colors: new Set<AnnotationColor>([2]) })).toEqual(['3쪽', 'one:u']);
     const mixed = [ink('p', 0, 500, 1), ink('q', 0, 400, 6)];
     const only = paneLines(mixed, { kind: 'all', colors: new Set<AnnotationColor>([6]) });

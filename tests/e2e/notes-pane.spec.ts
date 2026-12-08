@@ -140,16 +140,15 @@ test('the list: a head for each page in page order, the rows of a page in readin
     // Page 3 in reading order: the pen row (its topmost stroke at 700), the underline (620), the highlight (500).
     const keys = await rows(page).evaluateAll((els) => els.map((e) => `${(e as HTMLElement).dataset['type']}:${(e as HTMLElement).dataset['id'] ?? 'pen'}`));
     expect(keys).toEqual([
-      `highlight:${m.p1hl.id}`, `note:${m.p1note.id}`, 'ink:pen', `underline:${m.p3ul.id}`, `highlight:${m.p3hl.id}`, `highlight:${m.p42hl.id}`, `note:${m.p42note.id}`,
+      `highlight:${m.p1hl.id}`, `note:${m.p1note.id}`, 'ink:pen', `underline:${m.p3ul.id}`, `highlight:${m.p3hl.id}`, 'ink:pen', `highlight:${m.p42hl.id}`, `note:${m.p42note.id}`,
     ]);
     // The count counts every stroke: nine annotations.
     await expect(countOf(page)).toHaveText('필기 9개');
-    // The pen strokes are one row: "펜 필기 3획", with the colour of the topmost and no quote.
+    // A page's pen strokes are one row for each colour (at most eight a page), each with its own bar: page 3 has two blue strokes and one magenta.
     const pen = rows(page).filter({ has: page.locator('.nr-pen') });
-    await expect(pen).toHaveCount(1);
-    await expect(pen.locator('.nr-pen')).toHaveText('펜 필기 3획');
-    await expect(pen).toHaveAttribute('data-color', '4');
-    await expect(pen).toHaveAttribute('data-strokes', '3');
+    await expect(pen).toHaveCount(2);
+    await expect(pen.locator('.nr-pen')).toHaveText(['펜 필기 2획', '펜 필기 1획']);
+    expect(await pen.evaluateAll((els) => els.map((e) => [(e as HTMLElement).dataset['color'], (e as HTMLElement).dataset['strokes']]))).toEqual([['4', '2'], ['6', '1']]);
     // A highlight: its quote, and under it its note; a note: its text; an underline and a highlight without a note: the quote alone.
     const withNote = rowWith(page, '아래 줄');
     await expect(withNote.locator('.nr-quote')).toHaveText('아래 줄');
@@ -182,7 +181,7 @@ test('the list: a head for each page in page order, the rows of a page in readin
     expect(await noteOnly.locator('.nr-text').evaluate((n) => Math.round(n.getBoundingClientRect().height / parseFloat(getComputedStyle(n).lineHeight)))).toBe(4);
     // Each page head is above its rows, and the rows are options of one listbox.
     await expect(page.getByRole('listbox', { name: '필기' })).toBeVisible();
-    await expect(page.getByRole('option')).toHaveCount(7);
+    await expect(page.getByRole('option')).toHaveCount(8);
     await expectNoSeriousA11y(page, 'the notes pane with rows');
   } finally {
     await app.close();
@@ -227,7 +226,7 @@ test('the head: 종류 ▾ (모든 종류 ✓, then the four kinds), eight colou
     await expect(countOf(page)).toHaveText('0개 / 9개');
     await page.getByTestId('notes-clear').click();
     await expect(page.getByTestId('notes-none')).toHaveCount(0);
-    await expect(rows(page)).toHaveCount(7);
+    await expect(rows(page)).toHaveCount(8);
     await expect(kind).toContainText('모든 종류');
     await expect(page.getByTestId('notes-color-4')).toHaveAttribute('aria-pressed', 'false');
     await expect(countOf(page)).toHaveText('필기 9개');
@@ -297,13 +296,13 @@ test('a press goes to the annotation by a jump: its page, its top a third down t
     await runMenuCommand(app, 'nav.historyBack');
     await expect(field(page)).toHaveValue('1');
     // The pen row flashes every stroke of its page, selects the topmost, and ringed marks are one per stroke.
-    await rows(page).filter({ has: page.locator('.nr-pen') }).click();
+    await rows(page).filter({ has: page.locator('.nr-pen') }).first().click();
     await expect(field(page)).toHaveValue('3');
-    await expect(page.locator('.page[data-page-number="3"] .annot-ring.is-flash')).toHaveCount(3);
+    await expect(page.locator('.page[data-page-number="3"] .annot-ring.is-flash')).toHaveCount(2);
     expect(await page.evaluate((id) => (window as unknown as AnnWin).__learnAnnotations.state(id).selected, itemId)).toBe(m.p3ink1.id);
     // What is shown selected is what ⌫ and the menus act on: after the flash, every stroke of the row stays ringed, not the topmost alone (spec 8.3).
     await expect(page.locator('.page[data-page-number="3"] .annot-ring.is-flash')).toHaveCount(0, { timeout: 4_000 });
-    await expect(page.locator('.page[data-page-number="3"] .annot-ring')).toHaveCount(3);
+    await expect(page.locator('.page[data-page-number="3"] .annot-ring')).toHaveCount(2); // the row's two blue strokes, not the magenta one
     // The page already shown is no jump: a press on its other row adds no place to go back to.
     await rowWith(page, '두 번째 줄').click();
     await expect(field(page)).toHaveValue('3');
@@ -390,7 +389,7 @@ test('the keys: ↑↓ Home End PageUp PageDown move the cursor row, ↩ goes to
     await page.keyboard.press('ArrowDown');
     expect(await cursor()).toBe(`one:${m.p1note.id}`);
     await page.keyboard.press('ArrowDown');
-    expect(await cursor()).toBe('ink:2');
+    expect(await cursor()).toBe('ink:2:4');
     await page.keyboard.press('ArrowUp');
     expect(await cursor()).toBe(`one:${m.p1note.id}`);
     await page.keyboard.press('End');
@@ -412,16 +411,17 @@ test('the keys: ↑↓ Home End PageUp PageDown move the cursor row, ↩ goes to
     // ⌫ on the pen row: the three strokes go in one step.
     const size = () => page.evaluate((id) => (window as unknown as AnnWin).__learnAnnotations.getState().items[id]!.records.size, itemId);
     expect(await size()).toBe(9);
-    await rows(page).filter({ has: page.locator('.nr-pen') }).focus();
+    await rows(page).filter({ has: page.locator('.nr-pen') }).first().focus();
     await page.keyboard.press('Backspace');
-    await expect.poll(size).toBe(6);
-    await expect(rows(page).filter({ has: page.locator('.nr-pen') })).toHaveCount(0);
-    await expect(countOf(page)).toHaveText('필기 6개');
+    await expect.poll(size).toBe(7);
+    // The blue row's two strokes went; the magenta stroke is its own row and stays.
+    await expect(rows(page).locator('.nr-pen')).toHaveText(['펜 필기 1획']);
+    await expect(countOf(page)).toHaveText('필기 7개');
     // The cursor moved on to the next row, and kept the focus.
     expect(await cursor()).toBe(`one:${m.p3ul.id}`);
     await runMenuCommand(app, 'edit.undo');
     await expect.poll(size).toBe(9);
-    await expect(rows(page).locator('.nr-pen')).toHaveText('펜 필기 3획');
+    await expect(rows(page).locator('.nr-pen')).toHaveText(['펜 필기 2획', '펜 필기 1획']);
     // A single row: Delete too.
     await rowWith(page, '책갈피 노트').focus();
     await page.keyboard.press('Delete');
@@ -435,10 +435,10 @@ test('the keys: ↑↓ Home End PageUp PageDown move the cursor row, ↩ goes to
     await expect.poll(async () => (await recordedPopups(app)).length).toBe(1);
     expect((await recordedPopups(app))[0]!.map((i) => i.label)).toEqual(expect.arrayContaining(['필기 삭제']));
     await expect.poll(() => page.evaluate((id) => (window as unknown as AnnWin).__learnAnnotations.state(id).selected, itemId)).toBe(m.p1note.id);
-    // From the pen row the menu acts on every stroke of the row: 필기 삭제 deletes the three.
+    // From the pen row the menu acts on every stroke of the row: 필기 삭제 deletes its two.
     await stubContextMenu(app, '필기 삭제');
-    await rows(page).filter({ has: page.locator('.nr-pen') }).click({ button: 'right' });
-    await expect.poll(size).toBe(6);
+    await rows(page).filter({ has: page.locator('.nr-pen') }).first().click({ button: 'right' });
+    await expect.poll(size).toBe(7);
     await runMenuCommand(app, 'edit.undo');
     await expect.poll(size).toBe(9);
     // The menu key opens it under the focused row (a menu key's echo within half a second is not a second menu, so it comes last).
@@ -488,8 +488,8 @@ test('with 5,000 annotations the list is virtualised: a few rows in the DOM, End
     await runMenuCommand(app, 'reader.showNotes');
     await page.evaluate((id) => (window as unknown as AnnWin).__learnAnnotations.getState().reload(id), itemId);
     await expect(countOf(page)).toHaveText('필기 5,000개');
-    // 100 pages, each with 47 rows and one pen row: 4,800 rows and 100 heads.
-    await expect(page.getByTestId('notes-list')).toHaveAttribute('data-lines', '4900');
+    // 100 pages, each with 47 rows and a pen row for each colour its three strokes have (two: i and i + 100 share a colour): 4,900 rows and 100 heads.
+    await expect(page.getByTestId('notes-list')).toHaveAttribute('data-lines', '5000');
     expect(await rows(page).count()).toBeLessThan(60);
     expect(await heads(page).count()).toBeLessThan(10);
     const first = rows(page).first();
@@ -559,7 +559,7 @@ test('screens for the design critique (T16): the pane empty, with a mix, a long 
     await shot(page, 'empty');
     const m = mix(revisionId);
     await plant(page, itemId, Object.values(m));
-    await expect(rows(page)).toHaveCount(7);
+    await expect(rows(page)).toHaveCount(8); // page 3's pen strokes are two rows: blue and magenta
     await page.mouse.move(1439, 899);
     await shot(page, 'mix');
     // A long quote and a long note end in an ellipsis; the cursor row with the pane focused.
@@ -631,7 +631,7 @@ test('screens for the design critique (T16): the pane empty, with a mix, a long 
     });
     await page.evaluate(() => (window as unknown as { __learnReader: { getState(): { handle: { goToPage(n: number): void } } } }).__learnReader.getState().handle.goToPage(1));
     await shot(page, 'pen-row-pressed', async () => {
-      await rows(page).filter({ has: page.locator('.nr-pen') }).click();
+      await rows(page).filter({ has: page.locator('.nr-pen') }).first().click();
       await expect(page.locator('.annot-ring.is-flash')).not.toHaveCount(0);
     });
     await expect(page.locator('.annot-ring.is-flash')).toHaveCount(0, { timeout: 4_000 });

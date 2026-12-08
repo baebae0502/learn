@@ -31,7 +31,9 @@ export const sheets = {
     rotate: '시계 / 반시계 방향으로 회전',
     nav: '썸네일 / 목차 / 필기 보기',
     /** A video's or an audio's sidebar has the transcript and the sessions (⌥⌘3 / ⌥⌘5). */
-    timeNav: '대본 / 세션 보기',
+    timeNav: '대본 / 시간\u00a0메모 / 세션 보기',
+    /** J / L and ← / → on one line: ten seconds, then five (design-spec 7.4). */
+    skip: '10초 / 5초 뒤로 / 앞으로',
     skip10: '10초 뒤로 / 앞으로',
     skip5: '5초 뒤로 / 앞으로',
     frame: '한 프레임 뒤로 / 앞으로',

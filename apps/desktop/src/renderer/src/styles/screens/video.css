@@ -500,4 +500,179 @@
   :root[data-vibrancy='1'] .transcript-foot {
     border-top-color: var(--separator-on-surface);
   }
+
+  /* 시간 메모 칸 (spec 9.4, mockup .memos-count / .memo-row): a 28 px count line in the transcript's search field's place, then the rows by time. */
+  .memos-pane {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .memos-count {
+    flex: none;
+    height: 28px; /* local: spec 9.4 */
+    padding: 0 var(--space-12);
+    display: flex;
+    align-items: center;
+    font: var(--type-footnote);
+    font-variant-numeric: tabular-nums;
+    color: var(--text-secondary); /* secondary, not the mockup's tertiary: 12 px text keeps 4.5:1 */
+  }
+  .memo-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+    padding: 0 var(--space-8) var(--space-8);
+    display: flex;
+    flex-direction: column;
+    gap: 1px; /* local: the mockup's row gap */
+    outline: none;
+  }
+  .memo-row {
+    position: relative;
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    column-gap: var(--space-8);
+    padding: var(--space-6) var(--space-8);
+    border-radius: var(--radius-md);
+    min-width: 0;
+    align-items: start;
+    outline: none;
+    cursor: default;
+  }
+  .memo-row .mr-time {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    height: 20px; /* local: one line of the paragraph */
+    font: var(--type-footnote);
+    font-variant-numeric: tabular-nums;
+    color: var(--text-secondary);
+  }
+  /* The longest clock form of the list ("00:00") keeps its width, right-aligned, so the dot and the words stand still. */
+  .memo-row .mr-time > .num {
+    min-width: 34px; /* local: a clock of five digits at footnote size */
+    text-align: right;
+  }
+  .memo-row .mr-time.is-draft {
+    min-width: 46px; /* local: the clock's and the dot's width, so the field does not move when the draft becomes a memo */
+    justify-content: flex-end;
+  }
+  .memo-row .mr-dot {
+    flex: none;
+    width: 12px; /* local: the mockup's dot */
+    height: 12px; /* local: the mockup's dot */
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--c);
+    box-shadow: inset 0 0 0 0.5px oklch(0% 0 0 / 0.25); /* local: the dot's hairline */
+    cursor: default;
+  }
+  .memo-row .mr-dot:focus-visible {
+    outline: var(--focus-ring-width) solid var(--focus);
+    outline-offset: 2px; /* local: the ring clears the dot */
+  }
+  .memo-row .mr-text {
+    min-width: 0;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 6;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    font: var(--type-paragraph);
+    color: var(--text-primary);
+    /* The user's own words: no text-wrap: pretty (design-spec 4). */
+  }
+  .memo-row .mr-edit {
+    position: absolute;
+    right: var(--space-4);
+    top: var(--space-2);
+    opacity: 0;
+  }
+  .memo-row .mr-edit .icon-btn {
+    background: none;
+  }
+  .memo-row:hover .mr-edit,
+  .memo-row.is-selected .mr-edit,
+  .memo-row:focus-within .mr-edit {
+    opacity: 1;
+  }
+  .memo-row:hover {
+    background: var(--fill-hover);
+  }
+  .memo-row.is-selected {
+    background: var(--fill-selected);
+  }
+  .memo-row.is-cursor {
+    box-shadow: inset 0 0 0 2px var(--focus); /* local: the focus ring, inside the row */
+  }
+  .memo-row.is-field {
+    background: var(--fill-hover);
+  }
+  .memo-row .mr-edit-box {
+    min-width: 0;
+    width: 100%;
+    min-height: 40px; /* local: the mockup's field */
+    box-sizing: border-box;
+    padding: var(--space-6) var(--space-8);
+    border: 0;
+    border-radius: var(--radius-md);
+    resize: none;
+    field-sizing: content;
+    background: var(--bg-field);
+    box-shadow: inset 0 0 0 1.5px var(--focus); /* local: the mockup's focus edge */
+    color: var(--text-primary);
+    font: var(--type-paragraph);
+    overflow-wrap: anywhere;
+    outline: none;
+  }
+  .memo-row .mr-edit-box::placeholder {
+    color: var(--text-secondary);
+  }
+  .memos-pane .pane-empty .btn {
+    margin-top: var(--space-8);
+  }
+  /* The scrubber's memo dots (spec 9.5): 8 px on the track's middle, a ring in the bar's colour and a hairline; the knob (z-index 2) lies over them. */
+  .scrubber .memo-marks {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .scrubber .memo-mark {
+    position: absolute;
+    top: 50%;
+    width: 8px; /* local: spec 9.5 */
+    height: 8px; /* local: spec 9.5 */
+    margin: -4px 0 0 -4px; /* local: centres the dot */
+    border-radius: 50%;
+    background: var(--c);
+    box-shadow: 0 0 0 1.5px var(--bg-window), inset 0 0 0 0.5px oklch(0% 0 0 / 0.35); /* local: the ring and the hairline */
+  }
+  .scrubber .memo-mark.is-hover {
+    width: 10px; /* local: the dot under the pointer */
+    height: 10px; /* local: the dot under the pointer */
+    margin: -5px 0 0 -5px; /* local: centres the dot */
+  }
+  .scrubber .memo-mark.is-frame {
+    border-radius: 2px; /* local: a card's dot is a rounded square */
+  }
+  .scrubber .memo-tip {
+    position: absolute;
+    z-index: 5;
+    bottom: 18px; /* local: just above the 16 px hit area */
+    translate: -50% 0;
+    max-width: 320px; /* local: forty characters of the caption at its widest */
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding: 2px var(--space-8); /* local: the caption's pad, as the hover time's */
+    border-radius: var(--radius-sm);
+    background: var(--bg-raised);
+    box-shadow: var(--shadow-e1);
+    font: var(--type-caption);
+    white-space: nowrap;
+    pointer-events: none;
+  }
 }

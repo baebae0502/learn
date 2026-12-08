@@ -20,7 +20,8 @@ import { useIdleControls } from './useIdleControls';
 import { useVideoSettings } from './useVideoSettings';
 import { VideoControls } from './VideoControls';
 import { VideoToolbar } from './VideoToolbar';
-import { INITIAL_TRANSCRIPT, patchTranscript, useVideo, type VideoHandle } from './videoStore';
+import { annotationsStore } from '../../annotations/annotationStore';
+import { INITIAL_MEMOS, INITIAL_TRANSCRIPT, patchTranscript, useVideo, type VideoHandle } from './videoStore';
 
 const TIME_SAVE = { kind: 'throttle', ms: 2000 } as const;
 /** A first frame later than this shows the spinner: a quick open never flashes it (design-spec 6, 잠시 지나가는 상태). */
@@ -42,8 +43,12 @@ export function VideoReader({ item }: { item: LibraryItem }) {
   const audio = item.type === 'audio';
   // Before the first paint, so the controls and the rules never see the other kind of reader.
   useLayoutEffect(() => {
-    store.getState().patch({ media: audio ? 'audio' : 'video' });
-  }, [store, audio]);
+    store.getState().patch({ media: audio ? 'audio' : 'video', revisionId: item.revisionId });
+  }, [store, audio, item.revisionId]);
+  // The item's memos are read once its tab is open (spec 7.1): the pane and the scrubber's dots draw from the store as it fills.
+  useEffect(() => {
+    void annotationsStore.getState().load(item.id);
+  }, [item.id]);
   const status = useVideo((s) => s.status);
   const settings = useVideoSettings();
   const settingsRef = useRef(settings);
@@ -190,6 +195,10 @@ export function VideoReader({ item }: { item: LibraryItem }) {
         v.currentTime = clamp(ms / 1000, 0, v.duration);
         syncTime(v);
       },
+      nowMs: () => {
+        const v = el();
+        return v && Number.isFinite(v.currentTime) ? Math.round(v.currentTime * 1000) : 0;
+      },
       frame: (dir) => {
         const v = el();
         if (!v || audio || !v.paused || !Number.isFinite(v.duration)) return;
@@ -238,7 +247,7 @@ export function VideoReader({ item }: { item: LibraryItem }) {
       store.getState().setHandle(null);
       scope.videoProbe.current = null;
       clearTimeout(metadataAt.current ?? undefined);
-      store.getState().patch({ status: 'opening', playing: false, timeMs: 0, durationMs: 0, bufferedMs: 0, tracks: [], trackId: null, captionsOn: false, cueText: null, activeCueRange: null, transcript: INITIAL_TRANSCRIPT });
+      store.getState().patch({ status: 'opening', playing: false, timeMs: 0, durationMs: 0, bufferedMs: 0, tracks: [], trackId: null, captionsOn: false, cueText: null, activeCueRange: null, transcript: INITIAL_TRANSCRIPT, memos: INITIAL_MEMOS });
     };
   }, [scope, store]);
 

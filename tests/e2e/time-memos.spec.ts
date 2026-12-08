@@ -1,0 +1,485 @@
+// M9a Task 17 (spec 9, 20.2, AC05): time memos through the real app — ⇧⌘M and the toolbar button, the draft rule, the 시간 메모 pane, the dots on the
+// scrubber, and a press that seeks. The still-frame cards of the same pane are Task 18's. The shots for the design critique are written only when
+// LEARN_T17_SHOTS names a folder; never a check.
+import fs from 'node:fs';
+import path from 'node:path';
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { expectNoSeriousA11y } from './a11y';
+import { annotationRows, applyOps, seedAnnotations, waitSaved, annotationSaves } from './annotation-helpers';
+import {
+  FIXTURES, closeReaderTab, importPaths, launch, mainWindow, menuItemEnabled, openItem, runMenuAccelerator, runMenuCommand, stubContextMenu, recordedPopups, videoReady, videoState,
+} from './helpers';
+import { randomUUID } from 'node:crypto';
+
+const MP4 = path.join(FIXTURES, 'lecture-60s.mp4');
+const MP3 = path.join(FIXTURES, 'lecture-60s.mp3');
+const SHOTS = process.env['LEARN_T17_SHOTS'];
+
+interface AnnWin {
+  __learnAnnotations: { getState(): { items: Record<string, { loaded: boolean; records: Map<string, { type: string; color: number; body: { text: string }; anchor: { startMs: number } }> } | undefined>; reload(id: string): Promise<void> } };
+}
+
+async function open(
+  testInfo: { outputPath(...p: string[]): string },
+  o: { file?: string; title?: string; memos?: number; size?: [number, number]; pane?: boolean } = {},
+): Promise<{ app: ElectronApplication; page: Page; itemId: string; revisionId: string }> {
+  const s = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'), { env: { LEARN_E2E_SETTINGS: '' }, colorScheme: null });
+  const [w, h] = o.size ?? [1440, 900];
+  await (await mainWindow(s.app)).evaluate((win, [a, b]) => win.setContentSize(a, b), [w, h] as const);
+  const [doc] = await importPaths(s.page, [o.file ?? MP4]);
+  if (o.memos) await seedAnnotations(s.app, doc!.id, { memos: o.memos, durationMs: 60_000 });
+  await openItem(s.page, o.title ?? 'lecture-60s');
+  await videoReady(s.page);
+  await s.page.waitForFunction(() => (window as unknown as Partial<AnnWin>).__learnAnnotations !== undefined);
+  await expect.poll(() => s.page.evaluate((id) => (window as unknown as AnnWin).__learnAnnotations.getState().items[id]?.loaded, doc!.id)).toBe(true);
+  if (o.pane !== false) await s.page.getByTestId('reader-nav-memos').click();
+  return { app: s.app, page: s.page, itemId: doc!.id, revisionId: doc!.revisionId };
+}
+
+const rows = (page: Page) => page.getByTestId('memo-row');
+const draft = (page: Page) => page.getByTestId('memo-draft');
+const fieldOf = (page: Page) => page.getByTestId('memo-field');
+const dots = (page: Page) => page.getByTestId('memo-dot');
+const timeMs = async (page: Page) => (await videoState(page))!.timeMs;
+const live = async (app: ElectronApplication, itemId: string) => (await annotationRows(app, itemId)).filter((r) => r.deletedAt === null && r.type === 'memo');
+const textsOf = async (app: ElectronApplication, itemId: string) => (await live(app, itemId)).map((r) => (r.body as { text: string }).text);
+/** The pane's rows with their times, as the screen has them. */
+const ats = (page: Page) => rows(page).evaluateAll((els) => els.map((e) => Number((e as HTMLElement).dataset['at'])));
+
+/** Seeks by the playhead's own handle, so no test waits for a clock: the reader's `seeked` is what the poll reads. */
+async function seekTo(page: Page, ms: number): Promise<void> {
+  await page.evaluate((t) => {
+    const v = document.querySelector<HTMLVideoElement>('[data-testid="video"]') ?? document.querySelector<HTMLMediaElement>('[data-testid="audio"]')!;
+    v.currentTime = t / 1000;
+  }, ms);
+  await expect.poll(() => timeMs(page)).toBeGreaterThanOrEqual(ms - 50);
+}
+
+test('⇧⌘M while the video plays: the draft stands at the playhead with the focus, the playing goes on; a blank draft ends with esc and saves nothing; words make a memo 500 ms on', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo, { pane: false });
+  try {
+    await page.getByTestId('video-play').click();
+    await expect.poll(() => timeMs(page)).toBeGreaterThan(1_500);
+    const before = await timeMs(page);
+    await runMenuAccelerator(app, 'video.addMemo');
+    // The sidebar shows the memos (the segment is the pressed one) and the draft has the focus.
+    await expect(page.getByTestId('reader-nav-memos')).toBeChecked();
+    await expect(draft(page)).toBeVisible();
+    await expect(fieldOf(page)).toBeFocused();
+    await expect(fieldOf(page)).toHaveAttribute('placeholder', /^\d+:\d{2} · 메모를 쓰세요$/);
+    expect((await videoState(page))!.paused, 'N22: the playing goes on').toBe(false);
+    await expect.poll(() => timeMs(page)).toBeGreaterThan(before + 400);
+    // A blank draft is gone at esc and nothing was sent (control: words below do make one).
+    await page.keyboard.press('Escape');
+    await expect(draft(page)).toHaveCount(0);
+    await expect(page.getByTestId('memos-empty')).toBeVisible();
+    expect(await live(app, itemId)).toHaveLength(0);
+
+    await page.getByTestId('video-play').click();
+    await expect.poll(async () => (await videoState(page))!.paused).toBe(true);
+    const at = await timeMs(page);
+    const saves = (await annotationSaves(app)).ok;
+    await runMenuAccelerator(app, 'video.addMemo');
+    await expect(fieldOf(page)).toBeFocused();
+    await page.keyboard.type('first memo');
+    // The memo is a row already (it is the store's); the database has it 500 ms on.
+    await expect(rows(page)).toHaveCount(1);
+    await waitSaved(page, app, saves);
+    const [rec] = await live(app, itemId);
+    expect((rec!.body as { text: string }).text).toBe('first memo');
+    expect(rec!.anchor).toMatchObject({ kind: 'video', startMs: at, endMs: at });
+    await expect(rows(page).first()).toHaveAttribute('data-at', String(at));
+    await expect(page.getByTestId('memos-count')).toHaveText('메모 1개');
+    await expectNoSeriousA11y(page, 'time memos: draft became a memo');
+  } finally {
+    await app.close();
+  }
+});
+
+test('the 시간 메모 button does the same, with its tooltip; the same instant takes two memos in the order made', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo);
+  try {
+    await seekTo(page, 7_000);
+    const button = page.getByTestId('video-add-memo');
+    await expect(button).toHaveText('시간 메모');
+    await button.hover();
+    await expect(page.getByRole('tooltip')).toContainText('현재 시간에 메모');
+    await button.click();
+    await expect(fieldOf(page)).toBeFocused();
+    await page.keyboard.type('one');
+    await page.keyboard.press('Enter');
+    await expect(fieldOf(page)).toHaveCount(0);
+    await button.click();
+    await expect(fieldOf(page)).toBeFocused();
+    await page.keyboard.type('two');
+    await page.keyboard.press('Enter');
+    await expect(rows(page)).toHaveCount(2);
+    expect(await ats(page)).toEqual([7_000, 7_000]);
+    await expect(rows(page).nth(0)).toContainText('one');
+    await expect(rows(page).nth(1)).toContainText('two');
+    await expect.poll(async () => (await textsOf(app, itemId)).sort()).toEqual(['one', 'two']);
+    // A draft opened between two memos stands between them in time.
+    await seekTo(page, 20_000);
+    await button.click();
+    await expect(fieldOf(page)).toBeFocused();
+    expect(await page.getByTestId('memo-list').locator('[data-row-id]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset['kind']))).toEqual(['memo', 'memo', 'draft']);
+    await seekTo(page, 3_000);
+    await button.click();
+    expect(await page.getByTestId('memo-list').locator('[data-row-id]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset['kind']))).toEqual(['draft', 'memo', 'memo']);
+  } finally {
+    await app.close();
+  }
+});
+
+test('Korean typing: the keys of a composition do not end the field; after the commit ↩ ends it once, and the memo holds the syllables', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo);
+  try {
+    await runMenuAccelerator(app, 'video.addMemo');
+    await expect(fieldOf(page)).toBeFocused();
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.imeSetComposition', { text: 'ㅅ', selectionStart: 1, selectionEnd: 1 });
+    await page.keyboard.press('Enter'); // a composing ↩ confirms a syllable, it never ends the field
+    await page.keyboard.press('Escape'); // nor does a composing esc
+    await expect(fieldOf(page)).toBeFocused();
+    await cdp.send('Input.imeSetComposition', { text: '시험', selectionStart: 2, selectionEnd: 2 });
+    await cdp.send('Input.insertText', { text: '시험' });
+    await expect(fieldOf(page)).toHaveValue(/^시험\s*$/); // the synthetic composing ↩ may leave a line break the real IME does not
+    await cdp.detach();
+    await expect(rows(page)).toHaveCount(1);
+    await page.keyboard.press('Enter');
+    await expect(fieldOf(page)).toHaveCount(0);
+    await expect(rows(page).first()).toContainText('시험');
+    await expect.poll(async () => (await textsOf(app, itemId)).map((x) => x.trim())).toEqual(['시험']);
+  } finally {
+    await app.close();
+  }
+});
+
+test('the colour dot opens eight colours and changes the memo in one undo step; the words change in place (↩ ends, ⇧↩ breaks a line, esc goes back); ⌫ deletes and ⌘Z brings it back', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo, { memos: 3 });
+  try {
+    await expect(rows(page)).toHaveCount(3);
+    // Colour: the second row's dot.
+    const second = rows(page).nth(1);
+    await second.getByTestId('memo-color').click();
+    await expect(page.getByTestId('memo-color-list').getByRole('menuitemradio')).toHaveCount(8);
+    await page.getByTestId('memo-color-list').getByRole('menuitemradio', { name: '파랑' }).click();
+    await expect(second).toHaveAttribute('data-color', '4');
+    await expect.poll(async () => (await live(app, itemId)).map((r) => r.color)).toEqual([1, 4, 3]);
+    // The words: a press on them opens the field with the text, the caret at the end.
+    await second.getByTestId('memo-text').click();
+    await expect(fieldOf(page)).toBeFocused();
+    await expect(fieldOf(page)).toHaveValue('seed memo 1');
+    await page.keyboard.type(' ·더');
+    await page.keyboard.press('Shift+Enter');
+    await page.keyboard.type('둘째 줄');
+    await page.keyboard.press('Enter');
+    await expect(fieldOf(page)).toHaveCount(0);
+    await expect.poll(() => textsOf(app, itemId)).toContain('seed memo 1 ·더\n둘째 줄');
+    // esc puts the words back.
+    await rows(page).nth(1).getByTestId('memo-edit').click();
+    await expect(fieldOf(page)).toBeFocused();
+    await page.keyboard.type('XXX');
+    await page.keyboard.press('Escape');
+    await expect(fieldOf(page)).toHaveCount(0);
+    await expect.poll(() => textsOf(app, itemId)).toContain('seed memo 1 ·더\n둘째 줄');
+    expect(await textsOf(app, itemId)).not.toContain('seed memo 1 ·더\n둘째 줄XXX');
+    // ⌫ on the focused row deletes it; ⌘Z brings it back (and the video goes to its time).
+    await rows(page).nth(0).focus();
+    await page.keyboard.press('Backspace');
+    await expect(rows(page)).toHaveCount(2);
+    await expect.poll(async () => (await live(app, itemId)).length).toBe(2);
+    await runMenuCommand(app, 'edit.undo');
+    await expect(rows(page)).toHaveCount(3);
+    await expect.poll(async () => (await live(app, itemId)).length).toBe(3);
+    await runMenuCommand(app, 'edit.redo');
+    await expect(rows(page)).toHaveCount(2);
+  } finally {
+    await app.close();
+  }
+});
+
+test('the annotation menu of a row: 메모 편집 opens the field, 필기 삭제 deletes (R-X24 names it 메모 편집)', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo, { memos: 2 });
+  try {
+    await stubContextMenu(app, '메모 편집');
+    await rows(page).nth(1).click({ button: 'right' });
+    await expect.poll(async () => (await recordedPopups(app)).length).toBe(1);
+    const [menu] = await recordedPopups(app);
+    const labels = menu!.map((i) => i.label);
+    expect(labels).toEqual(['색', '메모 편집', '', '필기 삭제']);
+    // The stub picked 메모 편집: the field is open on that row.
+    await expect(fieldOf(page)).toBeFocused();
+    await expect(fieldOf(page)).toHaveValue('seed memo 1');
+    await page.keyboard.press('Escape');
+    await runMenuCommand(app, 'annotation.delete');
+    await expect(rows(page)).toHaveCount(1);
+    await expect.poll(() => textsOf(app, itemId)).toEqual(['seed memo 0']);
+  } finally {
+    await app.close();
+  }
+});
+
+test('AC05: a row, ↩ on a row and a dot each seek within 500 ms of the memo, the playing state as it was; the dots stand at their share, the tip comes after 600 ms and names the one on top', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo, { memos: 5 });
+  try {
+    await expect(dots(page)).toHaveCount(5);
+    const nearly = async (ms: number) => expect.poll(async () => Math.abs((await timeMs(page)) - ms)).toBeLessThanOrEqual(500);
+    // A row press: paused stays paused.
+    expect((await videoState(page))!.paused).toBe(true);
+    await rows(page).nth(3).click({ position: { x: 20, y: 8 } });
+    await nearly(36_000);
+    await expect(rows(page).nth(3)).toHaveAttribute('aria-current', 'true');
+    expect((await videoState(page))!.paused).toBe(true);
+    // ↩ on a row.
+    await rows(page).nth(2).focus();
+    await page.keyboard.press('Enter');
+    await nearly(24_000);
+    // A dot: its place along the track is its time's share of the duration.
+    const track = (await page.locator('.scrubber .track').boundingBox())!;
+    const dur = (await page.evaluate(() => document.querySelector<HTMLVideoElement>('[data-testid="video"]')!.duration)) * 1000;
+    const box = (await dots(page).nth(4).boundingBox())!;
+    expect(Math.abs(box.x + box.width / 2 - (track.x + track.width * (48_000 / dur)))).toBeLessThan(2);
+    await dots(page).nth(4).click();
+    await nearly(48_000);
+    // Playing goes on from there: a press does not pause or play (the playing state is the user's).
+    await page.getByTestId('video-play').click();
+    await expect.poll(async () => (await videoState(page))!.paused).toBe(false);
+    await rows(page).nth(1).click({ position: { x: 20, y: 8 } });
+    await nearly(12_000);
+    expect((await videoState(page))!.paused, 'a row press leaves the playing').toBe(false);
+    await page.getByTestId('video-play').click();
+    // The tip: not at once (control: after 600 ms it is there), and it names the dot under the pointer.
+    const c = (await dots(page).nth(2).boundingBox())!;
+    // A pointer comes to a dot from near it, as a hand does (one teleported step from a button's hover raises no pointerenter).
+    await page.mouse.move(c.x + c.width / 2, c.y - 40);
+    await page.mouse.move(c.x + c.width / 2, c.y + c.height / 2, { steps: 4 });
+    await expect(page.getByTestId('memo-tip')).toHaveText(/^\d+:\d{2} · seed memo 2$/);
+    await page.mouse.move(c.x + c.width / 2, c.y - 60);
+    await expect(page.getByTestId('memo-tip')).toHaveCount(0);
+    expect(await live(app, itemId)).toHaveLength(5);
+  } finally {
+    await app.close();
+  }
+});
+
+test('dots that overlap are both drawn and the later one is on top: the tip names it and a press on it is that memo\'s', async ({}, testInfo) => {
+  const { app, page, itemId, revisionId } = await open(testInfo);
+  try {
+    const mk = (startMs: number, text: string, color: number) => {
+      const id = randomUUID();
+      return { op: 'create', annotation: { id, type: 'memo', color, anchor: { kind: 'video', revisionId, startMs, endMs: startMs }, body: { text } } } as const;
+    };
+    await applyOps(page, itemId, [mk(30_000, 'earlier', 3), mk(30_040, 'later', 2)] as never);
+    await page.evaluate((id) => (window as unknown as AnnWin).__learnAnnotations.getState().reload(id), itemId);
+    await expect(dots(page)).toHaveCount(2);
+    const a = (await dots(page).nth(0).boundingBox())!;
+    const b = (await dots(page).nth(1).boundingBox())!;
+    expect(Math.abs(a.x - b.x), 'inside 8 px').toBeLessThan(8);
+    await page.mouse.move(b.x + b.width / 2 + 1, b.y + b.height / 2);
+    await expect(page.getByTestId('memo-tip')).toHaveText(/ · later$/);
+    await page.mouse.click(b.x + b.width / 2 + 1, b.y + b.height / 2);
+    await expect.poll(async () => Math.abs((await timeMs(page)) - 30_040)).toBeLessThanOrEqual(500);
+    await expect(rows(page).filter({ hasText: 'later' })).toHaveAttribute('aria-current', 'true');
+  } finally {
+    await app.close();
+  }
+});
+
+test('an audio takes memos too (the button, ⇧⌘M, the dots); ⌥⌘4 is 시간 메모 보기 in a time reader and 필기 보기 in a PDF\'s', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo, { file: MP3, title: 'lecture-60s', pane: false });
+  try {
+    await expect(page.getByTestId('video-add-memo')).toBeVisible();
+    await page.getByTestId('reader-nav-sessions').click();
+    await runMenuCommand(app, 'reader.showNotes');
+    await expect(page.getByTestId('reader-nav-memos')).toBeChecked();
+    expect(await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('reader.showNotes')?.label)).toBe('시간 메모 보기');
+    await page.getByTestId('memos-add').click();
+    await expect(fieldOf(page)).toBeFocused();
+    await page.keyboard.type('audio memo');
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => (await live(app, itemId)).map((r) => r.anchor.kind)).toEqual(['audio']);
+    await expect(dots(page)).toHaveCount(1);
+  } finally {
+    await app.close();
+  }
+});
+
+test('the sidebar has the three segments in the order 대본, 시간 메모, 세션 under the group name 대본·시간 메모·세션; there is no ⇧⌘M on the stage (control: there is off it)', async ({}, testInfo) => {
+  const { app, page } = await open(testInfo, { pane: false });
+  try {
+    await expect(page.getByTestId('reader-nav').getByRole('radiogroup')).toHaveAttribute('aria-label', '대본·시간\u00a0메모·세션');
+    await expect(page.getByTestId('reader-nav').locator('.seg')).toHaveText(['대본', '시간\u00a0메모', '세션']);
+    await expect(page.getByTestId('reader-nav-memos').locator('xpath=..')).toHaveAttribute('title', /^시간\s메모 보기 /);
+    await expect.poll(() => menuItemEnabled(app, 'video.addMemo')).toBe(true);
+    expect(await page.evaluate(() => window.learn.ui.stage({ action: 'toggle' }))).toMatchObject({ ok: true });
+    await expect(page.locator('html')).toHaveAttribute('data-video-stage', '');
+    await expect.poll(() => menuItemEnabled(app, 'video.addMemo')).toBe(false);
+    await expect.poll(() => menuItemEnabled(app, 'reader.showNotes')).toBe(false);
+    await page.evaluate(() => window.learn.ui.stage({ action: 'exit' }));
+    await expect(page.locator('html')).not.toHaveAttribute('data-video-stage');
+    await expect.poll(() => menuItemEnabled(app, 'video.addMemo')).toBe(true);
+  } finally {
+    await app.close();
+  }
+});
+
+test('Task 10 carry: a memo deleted, then its item in the trash: ⌘Z does not bring it back until it is restored (the trash check reads the time reader\'s item)', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo, { memos: 2 });
+  try {
+    await rows(page).nth(0).focus();
+    await page.keyboard.press('Backspace');
+    await expect.poll(async () => (await live(app, itemId)).length).toBe(1);
+    await expect.poll(async () => (await annotationRows(app, itemId)).filter((r) => r.deletedAt !== null).length).toBe(1);
+    expect(await page.evaluate((id) => window.learn.library.trash({ itemIds: [id] }), itemId)).toMatchObject({ ok: true });
+    await expect(page.getByTestId('trashed-notice').or(page.getByText('휴지통'))).toBeVisible();
+    await runMenuCommand(app, 'edit.undo');
+    // The notice is up and the step stays: nothing came back.
+    await expect.poll(async () => (await live(app, itemId)).length).toBe(1);
+    const stacks = await page.evaluate((id) => (window as unknown as { __learnAnnotations: { state?(id: string): { undo: number } } }).__learnAnnotations.state?.(id)?.undo, itemId);
+    expect(stacks === undefined || stacks === 1).toBe(true);
+  } finally {
+    await app.close();
+  }
+});
+
+test('the empty pane says what to do and its button starts a draft; the dots layer is empty without memos', async ({}, testInfo) => {
+  const { app, page } = await open(testInfo, { pane: false });
+  try {
+    await page.getByTestId('reader-nav-memos').click();
+    await expect(page.getByTestId('memos-empty')).toContainText('시간 메모가 없습니다');
+    await expect(page.getByTestId('memos-empty')).toContainText('재생하다가 ⇧⌘M을 누르면 그 시간에 메모를 남길 수 있습니다.');
+    await expect(dots(page)).toHaveCount(0);
+    await expectNoSeriousA11y(page, 'time memos: empty');
+    await page.getByTestId('memos-add').click();
+    await expect(draft(page)).toBeVisible();
+    await expect(fieldOf(page)).toBeFocused();
+    await closeReaderTab(page).catch(() => undefined);
+  } finally {
+    await app.close();
+  }
+});
+
+test('the pane with several memos has no serious a11y findings, a roving cursor with ↑ ↓ Home End, and the editing button is a Tab stop', async ({}, testInfo) => {
+  const { app, page } = await open(testInfo, { memos: 5 });
+  try {
+    await page.getByTestId('reader-nav-memos').click();
+    await expect(rows(page)).toHaveCount(5);
+    await expect(page.getByTestId('memo-list')).toHaveAttribute('role', 'list');
+    await expectNoSeriousA11y(page, 'time memos: list');
+    await rows(page).nth(0).focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(rows(page).nth(1)).toBeFocused();
+    await page.keyboard.press('End');
+    await expect(rows(page).nth(4)).toBeFocused();
+    await page.keyboard.press('Home');
+    await expect(rows(page).nth(0)).toBeFocused();
+    // The edit button comes after the row in the Tab order.
+    await page.keyboard.press('Tab');
+    await expect(rows(page).nth(0).getByTestId('memo-color')).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(rows(page).nth(0).getByTestId('memo-edit')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(fieldOf(page)).toBeFocused();
+  } finally {
+    await app.close();
+  }
+});
+
+// ---- shots (design critique) -------------------------------------------------------------------------------------------------------------------------
+const shot = async (page: Page, name: string, theme: 'light' | 'dark') => {
+  await fs.promises.mkdir(SHOTS!, { recursive: true });
+  await page.screenshot({ path: path.join(SHOTS!, `${name}-${theme}.png`) });
+};
+const setTheme = async (app: ElectronApplication, page: Page, theme: 'light' | 'dark') => {
+  await app.evaluate(({ nativeTheme }, t) => void (nativeTheme.themeSource = t), theme);
+  await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(theme === 'dark');
+};
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`shots (${theme}): the pane, a draft, the dots and the segments`, async ({}, testInfo) => {
+    test.skip(!SHOTS, 'critique shots only');
+    const { app, page, itemId, revisionId } = await open(testInfo);
+    try {
+      await setTheme(app, page, theme);
+      await page.getByTestId('reader-nav-memos').click();
+      await page.mouse.move(700, 300);
+      await shot(page, 'empty', theme);
+      // Several memos, one long, close dots and one under the handle.
+      const mk = (startMs: number, text: string, color: number) => ({ op: 'create', annotation: { id: randomUUID(), type: 'memo', color, anchor: { kind: 'video', revisionId, startMs, endMs: startMs }, body: { text } } });
+      await applyOps(page, itemId, [
+        mk(3_000, '수용체와 리간드가 열쇠와 자물쇠처럼 맞아야 한다고 설명. 시험에 비유로 나온다고 함.', 1),
+        mk(8_000, 'G 단백질이 GDP를 놓고 GTP를 잡는 단계. 다시 볼 것.', 4),
+        mk(18_000, '100 × 100 = 10,000배 — 교재 42쪽과 같은 계산', 7),
+        mk(18_400, '같은 자리 근처의 두 번째 메모', 2),
+        mk(18_700, '세 번째', 3),
+        mk(46_000, '끝 부분', 5),
+      ] as never);
+      await page.evaluate((id) => (window as unknown as AnnWin).__learnAnnotations.getState().reload(id), itemId);
+      await expect(rows(page)).toHaveCount(6);
+      await seekTo(page, 18_000);
+      await page.mouse.move(700, 300);
+      await shot(page, 'list', theme);
+      // Row selected and focused: a press seeks.
+      await rows(page).nth(2).click({ position: { x: 20, y: 8 } });
+      await rows(page).nth(2).focus();
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Shift+Tab');
+      await shot(page, 'row-focused', theme);
+      await rows(page).nth(1).hover();
+      await shot(page, 'row-hover', theme);
+      // The dots, hovered with the tip.
+      const d = (await dots(page).nth(3).boundingBox())!;
+      await page.mouse.move(d.x + d.width / 2, d.y + d.height / 2);
+      await expect(page.getByTestId('memo-tip')).toBeVisible();
+      await shot(page, 'dots-tip', theme);
+      await page.mouse.move(700, 300);
+      // A long memo: six lines then an ellipsis.
+      await applyOps(page, itemId, [mk(30_000, '아주 긴 메모입니다. '.repeat(30), 6)] as never);
+      await page.evaluate((id) => (window as unknown as AnnWin).__learnAnnotations.getState().reload(id), itemId);
+      await expect(rows(page)).toHaveCount(7);
+      await shot(page, 'long', theme);
+      // A draft while the video plays; Korean typing.
+      await page.getByTestId('video-play').click();
+      await runMenuAccelerator(app, 'video.addMemo');
+      await expect(fieldOf(page)).toBeFocused();
+      await shot(page, 'draft', theme);
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('Input.imeSetComposition', { text: '시험', selectionStart: 2, selectionEnd: 2 });
+      await shot(page, 'draft-typing', theme);
+      await cdp.send('Input.insertText', { text: '시험 중인 한글 메모' });
+      await cdp.detach();
+      await page.getByTestId('video-play').click();
+      await shot(page, 'draft-text', theme);
+      // The colour popup.
+      await page.keyboard.press('Enter');
+      await rows(page).nth(1).getByTestId('memo-color').click();
+      await expect(page.getByTestId('memo-color-list')).toBeVisible();
+      await shot(page, 'color-menu', theme);
+      await page.keyboard.press('Escape');
+      // The segments at 13 and 15 pt.
+      for (const pt of [13, 15]) {
+        await page.evaluate((n) => window.learn.prefs.set({ fontSize: n as 13 }), pt);
+        await expect.poll(() => page.evaluate(() => document.documentElement.dataset['fontSize'])).toBe(String(pt));
+        await page.mouse.move(700, 300);
+        await shot(page, `segments-${pt}pt`, theme);
+      }
+    } finally {
+      await app.close();
+    }
+  });
+
+  test(`shots (${theme}): an audio with memos`, async ({}, testInfo) => {
+    test.skip(!SHOTS, 'critique shots only');
+    const { app, page } = await open(testInfo, { file: MP3, memos: 4 });
+    try {
+      await setTheme(app, page, theme);
+      await page.getByTestId('reader-nav-memos').click();
+      await expect(rows(page)).toHaveCount(4);
+      await page.mouse.move(700, 300);
+      await shot(page, 'audio', theme);
+    } finally {
+      await app.close();
+    }
+  });
+}

@@ -150,10 +150,10 @@ const T1B_COMMANDS: readonly CommandId[] = ['tutor.attachRegion', 'tutor.addMate
 /**
  * M9a's commands. ⌘Z and ⇧⌘Z (spec 7.6, P-7) are 편집 menu items, enabled in both views and while blocked: the loops above run each from the menu bar
  * (a text field's undo, the item's annotations, and nothing to undo, are annotation-save.spec's and the field specs' cases). The six tool commands (spec 5.4,
- * Task 11) are the palette's and a PDF tab's keys, run in the PDF block below (the tool is read from the context main has been told). 필기 보기 (⌥⌘4, Task 16) is a PDF tab's 보기 item: the reader pass below runs it from the menu bar and the ledger reads it as a reader.* id.
- * Later M9a tasks add theirs.
+ * Task 11) are the palette's and a PDF tab's keys, run in the PDF block below (the tool is read from the context main has been told). 필기 보기 (⌥⌘4, Task 16) is a PDF tab's 보기 item (and a time reader's, Task 17: 시간 메모 보기): the reader pass below runs it from the menu bar and the ledger reads it as a reader.* id.
+ * 현재 시간에 메모 (⇧⌘M, Task 17) is the one video command with a menu item (편집 묶음 3): the video block runs it from the menu bar. Later M9a tasks add theirs.
  */
-const M9A_COMMANDS: readonly CommandId[] = ['edit.undo', 'edit.redo', 'annotate.highlight', 'annotate.underline', 'annotate.note', 'annotate.pen', 'annotate.eraser', 'annotate.select', 'reader.showNotes'];
+const M9A_COMMANDS: readonly CommandId[] = ['edit.undo', 'edit.redo', 'annotate.highlight', 'annotate.underline', 'annotate.note', 'annotate.pen', 'annotate.eraser', 'annotate.select', 'reader.showNotes', 'video.addMemo'];
 
 /**
  * Enabled in the library with one row selected, but running them here would trash the one sample the rest of the loop
@@ -1018,7 +1018,8 @@ test('every registry command runs without a page error (library and reader menus
       await openItem(page, 'lecture-60s');
       await expect.poll(async () => (await videoState(page))?.status).toBe('ready');
       const state = async () => (await videoState(page))!;
-      expect((await enabledMenuCommands(app)).filter((id) => id.startsWith('video.')), 'no video command is in the menu bar').toEqual([]);
+      // Only 현재 시간에 메모 (⇧⌘M, a ⌘ chord) has a menu item: a bare letter is never an accelerator.
+      expect((await enabledMenuCommands(app)).filter((id) => id.startsWith('video.')), 'no video command but the memo is in the menu bar').toEqual(['video.addMemo']);
       const run = async (query: string, id: CommandId) => {
         await runPalette(page, app, query, id);
         await expect(page.getByTestId('palette')).toHaveCount(0);
@@ -1028,6 +1029,12 @@ test('every registry command runs without a page error (library and reader menus
       await expect.poll(async () => (await state()).paused).toBe(false);
       await run('일시정지', 'video.playPause'); // named by what it does now
       await expect.poll(async () => (await state()).paused).toBe(true);
+      // 현재 시간에 메모 runs from the menu bar: a draft stands in the memo pane, and esc takes the blank one away.
+      await runMenuCommand(app, 'video.addMemo');
+      ran.add('video.addMemo');
+      await expect(page.getByTestId('memo-draft')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('memo-draft')).toHaveCount(0);
       await run('10초 앞으로', 'video.forward10');
       await expect.poll(async () => (await state()).timeMs).toBeGreaterThanOrEqual(10_000);
       await run('10초 뒤로', 'video.back10');
@@ -1135,7 +1142,7 @@ test('every registry command runs without a page error (library and reader menus
     expect(M8A_COMMANDS.filter((id) => !all.includes(id)), 'M8a commands gone from the registry').toEqual([]);
     expect(M8A_COMMANDS.filter((id) => !ran.has(id)), 'M8a commands this test did not run itself').toEqual([]);
     expect(Object.keys(COVERED_ELSEWHERE).filter((id) => M8A_COMMANDS.includes(id as CommandId)), 'M8a commands left to another test').toEqual([]);
-    expect(all.filter((id) => id.startsWith('video.')).sort(), 'the video commands in the registry').toEqual([...M8A_COMMANDS].sort());
+    expect(all.filter((id) => id.startsWith('video.')).sort(), 'the video commands in the registry').toEqual([...M8A_COMMANDS, ...M9A_COMMANDS.filter((id) => id.startsWith('video.'))].sort());
     // The T1a commands (the right panel's modes): each ran in the reader pass above, none is left to another test, and every one is in the registry.
     expect(T1A_COMMANDS.filter((id) => !all.includes(id)), 'T1a commands gone from the registry').toEqual([]);
     expect(T1A_COMMANDS.filter((id) => !ran.has(id)), 'T1a commands this test did not run itself').toEqual([]);
@@ -1152,7 +1159,7 @@ test('every registry command runs without a page error (library and reader menus
     expect(Object.keys(COVERED_ELSEWHERE).filter((id) => M9A_COMMANDS.includes(id as CommandId)), 'M9a commands left to another test').toEqual([]);
     // The tools and the undo pair run in the menu loop; the four rows of the selection and annotation menus are COVERED_ELSEWHERE (annotations.spec).
     const M9A_ROWS = ['annotate.highlightSelection', 'annotate.underlineSelection', 'annotate.noteSelection', 'annotation.setColor', 'annotation.edit', 'annotation.delete'];
-    expect(all.filter((id) => id.startsWith('edit.') || id.startsWith('annotate.') || id.startsWith('annotation.')).sort(), 'the 편집 and annotation commands in the registry').toEqual([...M9A_COMMANDS.filter((id) => !id.startsWith('reader.')), ...M9A_ROWS].sort());
+    expect(all.filter((id) => id.startsWith('edit.') || id.startsWith('annotate.') || id.startsWith('annotation.')).sort(), 'the 편집 and annotation commands in the registry').toEqual([...M9A_COMMANDS.filter((id) => !id.startsWith('reader.') && !id.startsWith('video.')), ...M9A_ROWS].sort());
     expect(M9A_ROWS.filter((id) => !(id in COVERED_ELSEWHERE)), 'the menu rows name their test').toEqual([]);
     expect(all.filter((id) => id.startsWith('tutor.attach')).sort(), 'the attach commands in the registry').toEqual([...M8B_COMMANDS, ...T1B_COMMANDS.filter((id) => id.startsWith('tutor.attach'))].sort());
     expect(sessionWay, 'item.trash ran its session way (세션 삭제) from a session row\'s menu').toBe(true);

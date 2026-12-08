@@ -98,7 +98,7 @@ import { ReaderSidebar } from '../viewers/pdf/ReaderSidebar';
 import { readerActions } from '../viewers/pdf/readerActions';
 import { videoActions } from '../viewers/video/videoActions';
 import { useVideoSettings } from '../viewers/video/useVideoSettings';
-import { useVideo } from '../viewers/video/videoStore';
+import { patchMemos, useVideo } from '../viewers/video/videoStore';
 import { useVideoStage } from '../shell/videoStage';
 import { useReader, type PendingJump } from '../viewers/pdf/readerStore';
 import { canGoBack, canGoForward } from '../viewers/pdf/history';
@@ -727,6 +727,14 @@ export function MainWindow(_props: { info: AppInfo }) {
     noteSelection: () => void annotateSelection(currentScope(), 'highlight', { note: true }),
     editAnnotation: () => {
       const scope = currentScope();
+      const id = scope.annotate.getState().selected;
+      const rec = id === null ? undefined : annotationsStore.getState().items[scope.id]?.records.get(id);
+      // A memo's words are changed in its row of the time memo pane, not in a pop-over (spec 9.4).
+      if (rec?.type === 'memo') {
+        readerActions.showReaderNav('notes');
+        patchMemos(scope.video, { editing: rec.id });
+        return;
+      }
       editSelected(scope.id, scope.annotate, annotationsStore.getState());
     },
     setAnnotationColor: (color) => {

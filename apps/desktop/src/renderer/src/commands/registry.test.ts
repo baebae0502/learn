@@ -1085,6 +1085,17 @@ describe('the session rows (T1a spec 8.9, 11)', () => {
     expect(runCommand('reader.showNotes', env({ view: 'viewer' }))).toBe(false);
     expect(runCommand('reader.showNotes', env({ view: 'library' }))).toBe(false);
   });
+  it('⌥⌘4 is the time reader\'s 시간 메모 보기 and ⇧⌘M adds a memo: both only with a time reader open and off the stage (M9a spec 9.1, 9.2)', () => {
+    const e = env({ view: 'viewer', videoOpen: true });
+    expect(runCommand('reader.showNotes', e)).toBe(true);
+    expect(e.showReaderNav).toHaveBeenCalledExactlyOnceWith('notes');
+    expect(runCommand('video.addMemo', e)).toBe(true);
+    expect(e.video).toHaveBeenCalledWith('addMemo');
+    const stage = env({ view: 'viewer', videoOpen: true, videoStage: true });
+    expect(runCommand('reader.showNotes', stage)).toBe(false);
+    expect(runCommand('video.addMemo', stage)).toBe(false);
+    expect(runCommand('video.addMemo', env({ view: 'viewer', pdfOpen: true }))).toBe(false);
+  });
   it('reports a focused session row only while there is one', () => {
     expect(reportedContext(focused({ view: 'viewer', pdfOpen: true }))).toMatchObject({ sessionFocused: true });
     expect(reportedContext(env({ view: 'viewer', pdfOpen: true }))).not.toHaveProperty('sessionFocused');

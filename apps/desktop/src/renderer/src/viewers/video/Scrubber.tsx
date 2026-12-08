@@ -2,6 +2,7 @@ import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { VIDEO_TIMING } from '@learn/domain';
 import { t } from '../../strings';
 import { cx } from '../../ui/cx';
+import { MemoDots, type MemoTip } from './MemoDots';
 import { formatClock, spokenClock } from './videoTime';
 import { useVideo } from './videoStore';
 
@@ -22,6 +23,7 @@ export function Scrubber() {
   const [hover, setHover] = useState<number | null>(null);
   const [drag, setDrag] = useState<number | null>(null);
   const [keyFocus, setKeyFocus] = useState(false);
+  const [tip, setTip] = useState<MemoTip | null>(null);
   const enabled = status === 'ready' && durationMs > 0;
 
   const fractionAt = (clientX: number): number => {
@@ -88,10 +90,16 @@ export function Scrubber() {
       <div className="track">
         <span className="buffered" style={{ width: `${bufferedFrac * 100}%` }} />
         <span className="played" style={{ width: `${playedFrac * 100}%` }} />
+        <MemoDots enabled={enabled} onTip={setTip} />
         <span className="knob" style={{ left: `${playedFrac * 100}%` }} />
       </div>
       {enabled && hover !== null && drag === null && <span className="hover-pos" style={{ left: `${hover * 100}%` }} />}
-      {enabled && bubbleFrac !== null && (
+      {enabled && tip !== null && (
+        <span className="memo-tip" style={{ left: `${tip.left * 100}%` }} role="presentation" data-testid="memo-tip" aria-hidden="true">
+          {tip.text}
+        </span>
+      )}
+      {enabled && bubbleFrac !== null && tip === null && (
         <span className="hover-time num" style={{ left: `${bubbleFrac * 100}%` }} data-testid="video-hover-time" aria-hidden="true">
           {formatClock(bubbleFrac * durationMs, durationMs)}
         </span>

@@ -125,7 +125,7 @@ test('⌘/ lists every registry shortcut in a sheet; only the main window opens 
     // The pair lines of design-spec 7.4 ("⌘G / ⇧⌘G") stand for two commands each; every accelerator is in exactly one line.
     const spoken = await sheet.locator('[data-testid="shortcut-row"] .visually-hidden').evaluateAll((els) => els.map((e) => e.textContent ?? ''));
     // 붙이기 is a time reader's own key: only a video's and an audio's sheet list it (the next test), the library's has no room for a row it cannot use; 영역 붙이기 is a PDF's, listed by its reader's sheet alone (R-D34b).
-    for (const c of COMMANDS.filter((x) => x.accelerator && !/^tag\.color\d$/.test(x.id) && !/^tab\.goTo[2-8]$/.test(x.id) && x.id !== 'tutor.attach' && x.id !== 'tutor.attachRegion')) {
+    for (const c of COMMANDS.filter((x) => x.accelerator && !/^tag\.color\d$/.test(x.id) && !/^tab\.goTo[2-8]$/.test(x.id) && x.id !== 'tutor.attach' && x.id !== 'tutor.attachRegion' && x.id !== 'video.addMemo')) {
       const key = acceleratorLabel(c.accelerator!, process.platform);
       expect(spoken.filter((sp) => sp.split(/ \/ |부터 /).includes(key)), c.id).toHaveLength(1);
     }

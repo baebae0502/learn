@@ -84,4 +84,28 @@ export const annotations = {
     noneTitle: '맞는 필기가 없습니다',
     clearFilter: '거름 지우기',
   },
+  /** The time memos (spec 9, 17): the toolbar button, the 시간 메모 pane of the video's sidebar, its rows and the scrubber's dots. */
+  memos: {
+    button: '시간\u00a0메모',
+    segment: '시간\u00a0메모',
+    list: '시간\u00a0메모',
+    count: (n: number) => `메모\u00a0${n.toLocaleString('en-US')}개`,
+    /** The draft's placeholder: the clock, then the request. */
+    draftPlaceholder: (clock: string) => `${clock} · 메모를 쓰세요`,
+    draftName: '새\u00a0메모',
+    colorButton: '메모\u00a0색',
+    editButton: '메모 편집',
+    /** The text field of a row being edited. */
+    fieldName: '메모',
+    emptyTitle: '시간\u00a0메모가 없습니다',
+    emptyText: '재생하다가 ⇧⌘M을 누르면 그\u00a0시간에 메모를 남길 수 있습니다.',
+    emptyAction: '현재\u00a0시간에 메모',
+    /** A card's tail after its clock (Task 18 draws card rows; the dots' tip names them already). */
+    frameTail: '정지\u00a0화면',
+    /** The dots' name for a screen reader. */
+    dots: '메모\u00a0점',
+    /** The clock, then the memo's first line. */
+    tip: (clock: string, text: string) => `${clock} · ${text}`,
+    tipFrame: (clock: string, text: string) => (text === '' ? `${clock} · 정지\u00a0화면` : `${clock} · 정지\u00a0화면 · ${text}`),
+  },
 } as const;

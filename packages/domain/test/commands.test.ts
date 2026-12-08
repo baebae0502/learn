@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { acceleratorKeys, acceleratorLabel, keySpecKeys } from '../src/accelerator';
 import {
   ACCELERATOR_SYNTAX, COMMANDS, commandAvailable, IMAGE_BACKGROUNDS, COMMAND_IDS, CONTEXT_MENU_KINDS, MAIN_OWNED_COMMANDS, NO_LIBRARY_VIEW, SUBMENUS, availableMenuCommands, commandById, commandLabel, commandMention, inPalette, isCommandAvailable, paletteLabel,
-  READER_NAVS, SESSION_TARGET, TRASH_TARGET, sameCommandContext, selectionTargets, submenuProblems, type CommandContextState, type CommandId, type CommandSpec, type CommandTargetInfo, type ItemTargetInfo,
+  READER_NAVS, VIDEO_NAVS, SESSION_TARGET, TRASH_TARGET, sameCommandContext, selectionTargets, submenuProblems, type CommandContextState, type CommandId, type CommandSpec, type CommandTargetInfo, type ItemTargetInfo,
 } from '../src/commands';
 import { commandContextInput } from '../src/ipc';
 import { Channels } from '../src/ipc-channels';
@@ -167,7 +167,7 @@ describe('command registry', () => {
       'reader.findNext', 'reader.findPrevious', 'reader.findSelection', 'reader.goToPage', 'reader.imageBackgroundChecker', 'reader.imageBackgroundDark', 'reader.imageBackgroundLight', 'reader.pageColorAuto', 'reader.pageColorDark', 'reader.pageColorOriginal', 'reader.pageColorSepia', 'reader.rotateCcw', 'reader.rotateCw', 'reader.scrollHorizontal', 'reader.scrollPage', 'reader.scrollVertical', 'reader.showNotes', 'reader.showOutline', 'reader.showSessions', 'reader.showThumbnails', 'reader.spreadEven', 'reader.spreadNone', 'reader.spreadOdd', 'reader.zoomAuto', 'reader.zoomPageFit', 'reader.zoomPageWidth',
       'session.rename', 'tab.close', 'tab.closeOthers', 'tab.goTo2', 'tab.goTo3', 'tab.goTo4', 'tab.goTo5', 'tab.goTo6', 'tab.goTo7', 'tab.goTo8', 'tab.last', 'tab.moveLeft', 'tab.moveRight', 'tab.next', 'tab.previous', 'tab.reopenClosed', 'tab.revealInLibrary',
       'tag.clearColor', 'tag.color1', 'tag.color2', 'tag.color3', 'tag.color4', 'tag.color5', 'tag.color6', 'tag.color7', 'tag.color8', 'tag.delete', 'tag.rename', 'tag.setColor', 'tags.clearFilter', 'translation.translateSelection', 'trash.empty', 'tutor.addMaterial', 'tutor.attach', 'tutor.attachRegion', 'tutor.chooseAgent', 'tutor.newSession', 'tutor.stop',
-      'video.addSubtitles', 'video.back10', 'video.back5', 'video.exitFullScreen', 'video.faster', 'video.forward10', 'video.forward5', 'video.frameBack', 'video.frameForward', 'video.playPause', 'video.slower', 'video.toggleCaptions', 'video.toggleFullScreen', 'video.toggleMute',
+      'video.addMemo', 'video.addSubtitles', 'video.back10', 'video.back5', 'video.exitFullScreen', 'video.faster', 'video.forward10', 'video.forward5', 'video.frameBack', 'video.frameForward', 'video.playPause', 'video.slower', 'video.toggleCaptions', 'video.toggleFullScreen', 'video.toggleMute',
       'view.inspectorInfo', 'view.inspectorTutor', 'view.nextPane', 'view.previousPane', 'view.textBigger', 'view.textReset', 'view.textSmaller', 'view.toggleInspector', 'view.toggleSidebar',
     ]);
     expect(commandById('file.importManaged')).toMatchObject({ label: '파일 가져오기…', accelerator: 'CmdOrCtrl+O' });
@@ -923,6 +923,31 @@ describe('the session list (T1a spec 8.9, 11)', () => {
     const menu = availableMenuCommands(PDF);
     expect(menu.indexOf('reader.showNotes')).toBe(menu.indexOf('reader.showOutline') + 1);
   });
+  it('a time reader takes ⌥⌘4 as 시간 메모 보기 (M9a spec 9.2), off the stage; the segment order is 대본, 시간 메모, 세션', () => {
+    const open = { ...VIEWER, videoOpen: true };
+    expect(isCommandAvailable('reader.showNotes', open)).toBe(true);
+    expect(isCommandAvailable('reader.showNotes', { ...open, videoStage: true })).toBe(false);
+    expect(isCommandAvailable('reader.showNotes', { ...open, audioOpen: true })).toBe(true);
+    expect(commandLabel(commandById('reader.showNotes'), 'linux', { videoOpen: true })).toBe('시간\u00a0메모 보기');
+    expect(commandLabel(commandById('reader.showNotes'), 'linux', {})).toBe('필기 보기');
+    expect(VIDEO_NAVS).toEqual(['transcript', 'memos', 'sessions']);
+  });
+  it('⇧⌘M is 현재 시간에 메모, in 편집 group 3 after 붙이기, for a time reader off the stage and not while a card is drawn (M9a spec 9.1)', () => {
+    const c = commandById('video.addMemo');
+    expect(c).toMatchObject({ label: '현재 시간에 메모', accelerator: 'Shift+CmdOrCtrl+M', menu: { menu: 'edit', group: 3, order: 1 }, contexts: ['video'] });
+    expect(acceleratorLabel(c.accelerator!, 'darwin')).toBe('⇧⌘M');
+    const open = { ...VIEWER, videoOpen: true };
+    expect(isCommandAvailable('video.addMemo', open)).toBe(true);
+    expect(isCommandAvailable('video.addMemo', { ...open, audioOpen: true })).toBe(true);
+    expect(isCommandAvailable('video.addMemo', { ...open, videoStage: true })).toBe(false);
+    expect(isCommandAvailable('video.addMemo', { ...open, frameDrawing: true })).toBe(false);
+    expect(isCommandAvailable('video.addMemo', { ...open, blocked: true })).toBe(false);
+    expect(isCommandAvailable('video.addMemo', VIEWER)).toBe(false);
+    expect(isCommandAvailable('video.addMemo', { ...VIEWER, pdfOpen: true })).toBe(false);
+    for (const platform of ['darwin', 'linux', 'win32']) {
+      expect(COMMANDS.filter((x) => x.accelerator && acceleratorLabel(x.accelerator, platform) === acceleratorLabel('Shift+CmdOrCtrl+M', platform)).map((x) => x.id), platform).toEqual(['video.addMemo']);
+    }
+  });
   it('⌥⌘5 is one command\'s, and ⌥⌘4 another\'s; ⌥⌘1 is no command\'s', () => {
     for (const platform of ['darwin', 'linux', 'win32']) {
       const holders = (a: string) => COMMANDS.filter((c) => c.accelerator && acceleratorLabel(c.accelerator, platform) === acceleratorLabel(a, platform)).map((c) => c.id);
@@ -1231,8 +1256,8 @@ describe('the tutor beside a time reader (M8b spec 6.1, 12)', () => {
     expect(isCommandAvailable('tutor.attach', { ...ready, blocked: true })).toBe(false);
     expect(isCommandAvailable('tutor.attach', { ...LIB, videoOpen: true, tutorConsented: true, attachTarget: 'frame' })).toBe(false);
     expect(COMMANDS.filter((c) => c.accelerator === 'Shift+CmdOrCtrl+A').map((c) => c.id)).toEqual(['tutor.attach']);
-    // After ⌘F's group in the edit menu, never in the same group.
-    expect(availableMenuCommands(ready).filter((id) => commandById(id).menu?.menu === 'edit').slice(-1)).toEqual(['tutor.attach']);
+    // After ⌘F's group in the edit menu, never in the same group; 현재 시간에 메모 is the group after it (M9a).
+    expect(availableMenuCommands(ready).filter((id) => commandById(id).menu?.menu === 'edit').slice(-2)).toEqual(['tutor.attach', 'video.addMemo']);
   });
   it('the thumbnails stay the PDF’s alone', () => {
     expect(isCommandAvailable('reader.showThumbnails', VIDEO)).toBe(false);

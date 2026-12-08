@@ -7,7 +7,7 @@ import type { TextSize, TextSizeUpdate } from '../settings/textSize';
 import type { PendingJump, ReaderNav, ZoomValue } from '../viewers/pdf/readerStore';
 
 /** What a video command does to the shown video (the video reader's handle runs it). */
-export type VideoAction = 'playPause' | 'back10' | 'forward10' | 'back5' | 'forward5' | 'frameBack' | 'frameForward' | 'slower' | 'faster' | 'toggleMute' | 'toggleFullScreen' | 'exitFullScreen' | 'toggleCaptions' | 'addSubtitles';
+export type VideoAction = 'playPause' | 'back10' | 'forward10' | 'back5' | 'forward5' | 'frameBack' | 'frameForward' | 'slower' | 'faster' | 'toggleMute' | 'toggleFullScreen' | 'exitFullScreen' | 'toggleCaptions' | 'addSubtitles' | 'addMemo';
 
 /** What the main window can do now: its command context plus the handlers. Rebuilt every render; later tasks add handlers. */
 export interface CommandEnv extends CommandContextState {
@@ -443,6 +443,7 @@ export const COMMAND_HANDLERS: Record<CommandId, Handler> = {
   'video.exitFullScreen': (env) => env.video('exitFullScreen'),
   'video.toggleCaptions': (env) => env.video('toggleCaptions'),
   'video.addSubtitles': (env) => env.video('addSubtitles'),
+  'video.addMemo': (env) => env.video('addMemo'),
   'trash.empty': (env) => env.emptyTrash(),
   'view.nextPane': (env) => env.focusPane(1),
   'view.previousPane': (env) => env.focusPane(-1),

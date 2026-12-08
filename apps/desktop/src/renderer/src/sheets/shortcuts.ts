@@ -1,4 +1,4 @@
-import { COMMANDS, NO_LIBRARY_VIEW, acceleratorKeys, acceleratorLabel, commandLabel, isCommandAvailable, keySpecKeys, tagSlot, type CommandContextState, type CommandId } from '@learn/domain';
+import { COMMANDS, NO_LIBRARY_VIEW, acceleratorKeys, acceleratorLabel, commandById, commandLabel, isCommandAvailable, keySpecKeys, tagSlot, type CommandContextState, type CommandId } from '@learn/domain';
 import { t } from '../strings';
 
 export interface ShortcutRow {
@@ -117,9 +117,18 @@ const PAIRS: readonly PairSpec[] = [
   // ⌘1 is the library tab, ⌘2…⌘8 the numbered ones, ⌘9 the last: "⌘1…⌘8 / ⌘9" (the chords below are spelled by tabNumbersRow).
   { anchor: 'tab.goTo2', takes: ['nav.back', ...TAB_NUMBER_IDS] as unknown as PairSpec['takes'], label: () => t.sheets.pairs.tabNumbers, a: 'nav.back', b: 'tab.last' },
 ];
-/** A time reader's sheet: 대본 ⌥⌘3 and 세션 ⌥⌘5 share a line, where a PDF's has the thumbnails and the outline on one and the sessions on its own. */
-const TIME_NAV = pair('reader.showOutline', 'reader.showSessions', () => t.sheets.pairs.timeNav);
+/** A time reader's sheet: 대본 ⌥⌘3, 시간 메모 ⌥⌘4 and 세션 ⌥⌘5 share a line, drawn as the range 3–5, where a PDF's has the thumbnails and the outline on one and the sessions on its own. */
+const TIME_NAV = triple('reader.showOutline', 'reader.showNotes', 'reader.showSessions', () => t.sheets.pairs.timeNav);
 const PAIR_BY_ANCHOR = new Map(PAIRS.map((p) => [p.anchor, p]));
+/**
+ * A time reader's skips are one line, "J / L / ← / →" (design-spec 7.4: "10초 뒤/앞, 5초 뒤/앞", R-X19): the row ⇧⌘M adds to the sheet is paid for here.
+ * The line stands for the four commands, so none is a row of its own on a time reader's sheet.
+ */
+const SKIPS: readonly CommandId[] = ['video.back10', 'video.forward10', 'video.back5', 'video.forward5'];
+function skipRow(platform: string): ShortcutRow {
+  const [a, b, c, d] = SKIPS.map((id) => chordOf(id, platform));
+  return { label: t.sheets.pairs.skip, keys: a!.keys, pairKeys: b!.keys, moreKeys: [c!.keys, d!.keys], spoken: [a, b, c, d].map((x) => x!.spoken).join(' / ') };
+}
 /** Every command a pair row stands for (its anchor included): none of them is also a row of its own. */
 const PAIR_TAKEN = new Set<CommandId>(PAIRS.flatMap((p) => p.takes));
 
@@ -194,6 +203,8 @@ export function shortcutGroups(platform: string, shown?: 'library' | 'viewer' | 
     rows: COMMANDS.filter((c) => groupOf(c, view) === ctx && (ctx !== 'video' || timed) && (timed || !VIDEO_TUTOR_KEYS.has(c.id)) && (shown === 'viewer' || !PDF_TUTOR_KEYS.has(c.id)) && !(ctx === 'viewer' && timed && unusableInVideo(c)) && !(shown === 'audio' && (ctx === 'viewer' || ctx === 'video') && unusableInAudio(c)))
       .sort((a, b) => sheetRank(a.id) - sheetRank(b.id)) // stable: the rest keep the registry order
       .flatMap((c): ShortcutRow[] => {
+        if (timed && c.id === SKIPS[0]) return [skipRow(platform)];
+        if (timed && SKIPS.includes(c.id)) return [];
         if (timed && c.id === TIME_NAV.anchor) return [pairRow(TIME_NAV, platform, view)];
         if (timed && TIME_NAV.takes.includes(c.id)) return [];
         if (TOOL_IDS.has(c.id)) return [];
@@ -229,7 +240,10 @@ export function shortcutGroups(platform: string, shown?: 'library' | 'viewer' | 
     const moved = groups[reader]!.rows.filter((r) => panelLines.has(r.label));
     // ⌘Z / ⇧⌘Z stands with the playback keys on a time reader's sheet (R-X19): in 앱 the video's would be 801, over the 774 room.
     const undoRow = groups[app]!.rows.filter((r) => r.label === t.sheets.pairs.undoRedo);
-    groups[playback] = { ...groups[playback]!, rows: [...groups[playback]!.rows, ...groups[reader]!.rows.filter((r) => !panelLines.has(r.label)), ...undoRow] };
+    // ⇧⌘M follows ⇧⌘A (R-X19).
+    const memoLabel = commandById('video.addMemo').label;
+    const memoRow = groups[playback]!.rows.filter((r) => r.label === memoLabel);
+    groups[playback] = { ...groups[playback]!, rows: [...groups[playback]!.rows.filter((r) => r.label !== memoLabel), ...groups[reader]!.rows.filter((r) => !panelLines.has(r.label)), ...memoRow, ...undoRow] };
     groups[app] = { ...groups[app]!, rows: [...groups[app]!.rows.filter((r) => r.label !== t.sheets.pairs.undoRedo).slice(0, SHEET_ORDER.length), ...moved, ...groups[app]!.rows.filter((r) => r.label !== t.sheets.pairs.undoRedo).slice(SHEET_ORDER.length)] };
     groups.splice(reader, 1);
   }

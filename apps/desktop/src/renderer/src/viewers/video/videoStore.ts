@@ -1,5 +1,5 @@
 import { createStore, type StoreApi } from 'zustand/vanilla';
-import type { PlaybackRate, SubtitleTrack } from '@learn/domain';
+import type { AnnotationColor, PlaybackRate, SubtitleTrack } from '@learn/domain';
 import type { CapturedFrame } from './captureFrame';
 import type { CueHit } from './transcriptSearch';
 
@@ -11,6 +11,8 @@ export interface VideoHandle {
   togglePlay(): void;
   seekBy(ms: number): void;
   seekTo(ms: number): void;
+  /** The element's own time now, in ms (the store's `timeMs` follows it a frame or an event behind): what a memo stands on. */
+  nowMs(): number;
   frame(dir: -1 | 1): void;
   setRate(rate: PlaybackRate): void;
   nudgeRate(dir: -1 | 1): void;
@@ -51,6 +53,16 @@ export interface TranscriptState {
   listFocused: boolean;
 }
 
+/**
+ * The 시간 메모 pane's state (spec 9.3), kept with the video so a tab that leaves the pane and comes back finds it as it was. `draft` is a memo that exists
+ * in memory only until its text is not blank (N14; the colour is the one in force when it was opened); `editing` is the memo whose text is being changed.
+ */
+export interface MemosState {
+  draft: { id: string; atMs: number; color: AnnotationColor } | null;
+  editing: string | null;
+}
+export const INITIAL_MEMOS: MemosState = { draft: null, editing: null };
+
 export const INITIAL_TRANSCRIPT: TranscriptState = { follow: true, query: '', hits: [], hit: -1, arrived: false, cursor: -1, wrapped: false, marked: null, listFocused: false };
 
 export interface VideoStore {
@@ -73,6 +85,9 @@ export interface VideoStore {
   /** The cues on at the playhead as the run they span, written beside `cueText` while the lines are drawn (spec 3.4 ③); null when none is on. */
   activeCueRange: { from: number; to: number } | null;
   transcript: TranscriptState;
+  memos: MemosState;
+  /** The item's current revision: what a time memo is anchored to (set when the reader mounts). */
+  revisionId: string | null;
   /** ⌘F asked for the transcript search field's focus: the pane takes it and clears it, so a pane that is drawn only after the request (from 세션) answers too. */
   transcriptFocus: boolean;
   handle: VideoHandle | null;
@@ -97,6 +112,8 @@ export function createVideoStore(): StoreApi<VideoStore> {
     cueText: null,
     activeCueRange: null,
     transcript: INITIAL_TRANSCRIPT,
+    memos: INITIAL_MEMOS,
+    revisionId: null,
     transcriptFocus: false,
     handle: null,
     patch: (p) => set(p),
@@ -107,6 +124,11 @@ export function createVideoStore(): StoreApi<VideoStore> {
 /** Changes some of the transcript's fields. */
 export function patchTranscript(store: StoreApi<VideoStore>, p: Partial<TranscriptState>): void {
   store.getState().patch({ transcript: { ...store.getState().transcript, ...p } });
+}
+
+/** Changes some of the memo pane's fields. */
+export function patchMemos(store: StoreApi<VideoStore>, p: Partial<MemosState>): void {
+  store.getState().patch({ memos: { ...store.getState().memos, ...p } });
 }
 
 /** The shown reader's video state (the scope's, like useReader). */

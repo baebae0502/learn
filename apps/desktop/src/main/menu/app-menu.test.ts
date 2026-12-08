@@ -97,6 +97,9 @@ const EDIT: Shape = {
     { id: 'tutor.attach', label: '붙이기', accelerator: 'Shift+CmdOrCtrl+A' },
     // 영역 붙이기 follows it in the same group: a switch, drawn as a checkbox (T1b 4.1, 12).
     { id: 'tutor.attachRegion', label: '영역\u00a0붙이기', accelerator: 'Alt+CmdOrCtrl+A' },
+    // 현재 시간에 메모 is the group after it (M9a spec 9.1).
+    SEP,
+    { id: 'video.addMemo', label: '현재 시간에 메모', accelerator: 'Shift+CmdOrCtrl+M' },
   ],
 };
 const VIEW = (platform: NodeJS.Platform): Shape => ({

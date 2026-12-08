@@ -13,6 +13,7 @@ import { OutlineTree } from './OutlineTree';
 import { useReader, type NoPages } from './readerStore';
 import { ThumbnailList } from './ThumbnailList';
 import { useReaderNav } from './useReaderNav';
+import { MemosPane } from '../video/MemosPane';
 import { TranscriptPane } from '../video/TranscriptPane';
 import { useVideoNav } from '../video/useVideoNav';
 import { useVideo } from '../video/videoStore';
@@ -33,7 +34,7 @@ const EMPTY: Record<NoPages, { icon: typeof FileX; title: string }> = {
 /**
  * The sidebar while an item is read (spec 4.7): thumbnails, the outline or the item's tutor sessions (T1a spec 8.9) under a segment, in
  * the library sidebar's place and of its width. Without pages to list (trash, password, nothing to show) it says why instead.
- * A video's or an audio's has two lists under its own segment (M8b 6.2): the transcript (spec 7) and the sessions.
+ * A video's or an audio's has three lists under its own segment (M8b 6.2, M9a 9.2): the transcript (spec 7), the time memos and the sessions.
  */
 export function ReaderSidebar({ video = false }: { video?: boolean }) {
   const nav = useReaderNav();
@@ -74,11 +75,12 @@ export function ReaderSidebar({ video = false }: { video?: boolean }) {
             onChange={(v) => saveSetting('video.nav', v)}
             options={[
               { value: 'transcript', label: t.video.transcript, title: `${commandLabel(outline, currentPlatform(), { videoOpen: true })} ${hint(outline.accelerator)}`, testId: 'reader-nav-transcript' },
+              { value: 'memos', label: t.annotations.memos.segment, title: `${commandLabel(notes, currentPlatform(), { videoOpen: true })} ${hint(notes.accelerator)}`, testId: 'reader-nav-memos' },
               { value: 'sessions', label: t.tutor.sessions.segment, title: `${sessions.label} ${hint(sessions.accelerator)}`, testId: 'reader-nav-sessions' },
             ]}
           />
         </div>
-        {videoNav === 'sessions' ? <SessionsPane /> : <TranscriptPane />}
+        {videoNav === 'sessions' ? <SessionsPane /> : videoNav === 'memos' ? <MemosPane /> : <TranscriptPane />}
       </div>
     );
   }

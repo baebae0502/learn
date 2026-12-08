@@ -149,7 +149,8 @@ export type CommandId =
   | 'video.toggleFullScreen'
   | 'video.exitFullScreen'
   | 'video.toggleCaptions'
-  | 'video.addSubtitles';
+  | 'video.addSubtitles'
+  | 'video.addMemo';
 
 /** The colour of a PDF page (settings 'reader.pageColor'): 자동 follows the app theme. */
 export const PAGE_COLORS = ['auto', 'original', 'sepia', 'dark'] as const;
@@ -160,8 +161,8 @@ export type ImageBackground = (typeof IMAGE_BACKGROUNDS)[number];
 /** What the reader's sidebar lists (settings 'reader.nav'): the pages, the outline, or this item's tutor sessions. */
 export const READER_NAVS = ['thumbnails', 'outline', 'notes', 'sessions'] as const;
 export type ReaderNav = (typeof READER_NAVS)[number];
-/** What a video's or an audio's sidebar lists (settings 'video.nav'): the transcript or this item's tutor sessions. */
-export const VIDEO_NAVS = ['transcript', 'sessions'] as const;
+/** What a video's or an audio's sidebar lists (settings 'video.nav'): the transcript, the time memos or this item's tutor sessions. */
+export const VIDEO_NAVS = ['transcript', 'memos', 'sessions'] as const;
 export type VideoNav = (typeof VIDEO_NAVS)[number];
 /** The tools of a PDF's annotation bar (M9): select, the three marks, the pen and its eraser. */
 export const ANNOTATION_TOOLS = ['select', 'highlight', 'underline', 'note', 'pen', 'eraser'] as const;
@@ -381,6 +382,11 @@ export const COMMANDS: readonly CommandSpec[] = [
     keywords: ['화면', '지금 화면', '문장', '지금 문장', '대본', '붙이기', '캡처', '프레임', '튜터', '질문', 'frame', 'screenshot', 'attach', 'tutor', 'sentence'],
   },
   // 영역 붙이기 (T1b spec 4.1, 12): a switch for the region mode of the PDF tab shown — ✓ in the menu while it is on. ⌥⌘A is the neighbour of ⇧⌘A.
+  // 시간 메모 (M9a spec 9.1): a memo on the playhead's time, in 편집 after 붙이기. A ⌘ chord, so the menu owns it and it reaches a text field. Off on the stage and while a card is drawn.
+  {
+    id: 'video.addMemo', label: '현재 시간에 메모', accelerator: 'Shift+CmdOrCtrl+M', menu: { menu: 'edit', group: 3, order: 1 }, contexts: ['video'],
+    keywords: ['시간 메모', '메모', '노트', '필기', '현재 시간', '영상', '동영상', '오디오', 'memo', 'note', 'time'],
+  },
   {
     id: 'tutor.attachRegion', label: '영역\u00a0붙이기', accelerator: 'Alt+CmdOrCtrl+A', menu: { menu: 'edit', group: 2, order: 2 }, contexts: ['viewer'],
     checked: (c) => c.regionMode === true,
@@ -653,9 +659,9 @@ export const COMMANDS: readonly CommandSpec[] = [
     keywords: ['목차', '차례', '장', '절', '사이드바', 'outline', 'contents', 'table of contents'],
   },
   // The PDF's annotations by page (M9a spec 8): the sidebar's third segment, between 목차 and the sessions, on ⌥⌘4 (T1a left the key free). A time reader's
-  // sidebar gets its own list on this key later (시간 메모 보기), so the rule is the PDF's alone for now.
+  // sidebar has its 시간 메모 list on the same key (spec 9.2), so the command is named by the reader (stateLabels.reader.time).
   {
-    id: 'reader.showNotes', label: '필기 보기', accelerator: 'Alt+CmdOrCtrl+4', menu: { menu: 'view', group: 2, order: 5.05 }, contexts: ['viewer'],
+    id: 'reader.showNotes', label: '필기 보기', stateLabels: { reader: { time: '시간\u00a0메모 보기' } }, accelerator: 'Alt+CmdOrCtrl+4', menu: { menu: 'view', group: 2, order: 5.05 }, contexts: ['viewer'],
     keywords: ['필기', '하이라이트', '밑줄', '노트', '펜', '메모', '사이드바', 'notes', 'annotations', 'highlights'],
   },
   // This item's tutor sessions (T1a spec 8.9): the sidebar's last segment, after the notes.
@@ -1155,7 +1161,7 @@ const RULES: Partial<Record<CommandId, Rule>> = {
   // chooses in either is off there (⌃⌘S, ⌥⌘I, ⌃⌘1, ⌃⌘2, ⌥⌘3, ⌥⌘5, and the palette's 에이전트 고르기… · 새 세션 · 세션 이름 바꾸기).
   'view.toggleSidebar': (c) => c.videoStage !== true,
   'reader.showOutline': (c) => tutorMaterial(c) && c.videoStage !== true,
-  'reader.showNotes': pdfOpen,
+  'reader.showNotes': (c) => (c.pdfOpen === true || c.videoOpen === true) && c.videoStage !== true,
   'reader.showSessions': (c) => tutorMaterial(c) && c.videoStage !== true,
   // A session row's (its menu, a focused row), or the session the tutor shows once it has a question (the palette). In the reader it
   // shows the 세션 pane first, which the stage hides; the library's section has no stage.
@@ -1286,6 +1292,7 @@ const RULES: Partial<Record<CommandId, Rule>> = {
   'video.exitFullScreen': videoStage,
   'video.toggleCaptions': videoCaptions,
   'video.addSubtitles': videoOpen,
+  'video.addMemo': (c) => c.videoOpen === true && c.videoStage !== true && c.frameDrawing !== true,
 };
 
 /**

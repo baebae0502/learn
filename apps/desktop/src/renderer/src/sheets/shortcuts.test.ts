@@ -8,7 +8,7 @@ describe('shortcut sheet content (design-spec 7.4 from the registry)', () => {
     const spoken = groups.flatMap((g) => g.rows.map((r) => r.spoken));
     // ⌘2…⌘8 are hidden menu items inside the "⌘1…⌘8 / ⌘9" line.
     // 붙이기 is a time reader's own key: only a video's and an audio's sheet list it (below); 영역 붙이기 is a PDF's, listed by its sheet alone.
-    for (const c of COMMANDS.filter((x) => x.accelerator && tagSlot(x.id) === null && !/^tab\.goTo[2-8]$/.test(x.id) && x.id !== 'tutor.attach' && x.id !== 'tutor.attachRegion')) {
+    for (const c of COMMANDS.filter((x) => x.accelerator && tagSlot(x.id) === null && !/^tab\.goTo[2-8]$/.test(x.id) && x.id !== 'tutor.attach' && x.id !== 'tutor.attachRegion' && x.id !== 'video.addMemo')) {
       const key = acceleratorLabel(c.accelerator!, 'darwin');
       expect(spoken.filter((sp) => sp.split(/ \/ |부터 /).includes(key)), c.id).toHaveLength(1);
     }
@@ -84,8 +84,8 @@ describe('shortcut sheet content (design-spec 7.4 from the registry)', () => {
     expect(rows('viewer')).toBeUndefined(); // a PDF's or a picture's reader
     expect(rows('video')).toEqual([
       { label: '재생/일시정지', keys: ['K', '스페이스'], spoken: 'K · 스페이스', alternatives: true },
-      { label: '10초 뒤로 / 앞으로', keys: ['J'], pairKeys: ['L'], spoken: 'J / L' },
-      { label: '5초 뒤로 / 앞으로', keys: ['←'], pairKeys: ['→'], spoken: '← / →' },
+      // J / L and ← / → are one line, as design-spec 7.4 writes them (R-X19): ⇧⌘M's row is paid for here.
+      { label: '10초 / 5초 뒤로 / 앞으로', keys: ['J'], pairKeys: ['L'], moreKeys: [['←'], ['→']], spoken: 'J / L / ← / →' },
       { label: '한 프레임 뒤로 / 앞으로', keys: [','], pairKeys: ['.'], spoken: ', / .' },
       { label: '재생 속도 느리게 / 빠르게', keys: ['⇧', ','], pairKeys: ['⇧', '.'], spoken: '⇧, / ⇧.' },
       { label: '음소거', keys: ['M'], spoken: 'M' },
@@ -93,12 +93,14 @@ describe('shortcut sheet content (design-spec 7.4 from the registry)', () => {
       { label: '전체 화면 / 끝내기', keys: ['F'], pairKeys: ['esc'], spoken: 'F / esc' },
       { label: '찾기', keys: ['⌘', 'F'], spoken: '⌘F' },
       { label: '붙이기', keys: ['⇧', '⌘', 'A'], spoken: '⇧⌘A' },
+      // ⇧⌘M follows ⇧⌘A (R-X19).
+      { label: '현재 시간에 메모', keys: ['⇧', '⌘', 'M'], spoken: '⇧⌘M' },
       // ⌘Z / ⇧⌘Z closes the playback group of a time reader's sheet (R-X19).
       { label: '실행 취소 / 실행 복귀', keys: ['⌘', 'Z'], pairKeys: ['⇧', '⌘', 'Z'], spoken: '⌘Z / ⇧⌘Z' },
     ]);
     // 앱 holds the panel modes and the sidebar's lists right after ⌃⌘S, where design-spec 7.4 has them.
     const app = shortcutGroups('darwin', 'video').find((g) => g.title === '앱')!.rows.map((r) => r.label);
-    expect(app.slice(3, 6)).toEqual(['사이드바 보기/가리기', '정보 / 튜터 보기', '대본 / 세션 보기']);
+    expect(app.slice(3, 6)).toEqual(['사이드바 보기/가리기', '정보 / 튜터 보기', '대본 / 시간\u00a0메모 / 세션 보기']);
     const titles = shortcutGroups('darwin', 'video').map((g) => g.title);
     // A time reader has no 리더 group: ⌘F ends its own group and the panel keys are in 앱.
     expect(titles).toEqual(['앱', '라이브러리', '자료', '정리', '탭', '동영상', '팔레트·대화상자']);
@@ -123,7 +125,7 @@ describe('shortcut sheet content (design-spec 7.4 from the registry)', () => {
     // Positive control above: the group is there; the 리더 group is not drawn beside it, its keys are in it.
     expect(group('audio', '리더')).toBeUndefined();
     expect(group('audio', '오디오')).toContain('찾기');
-    expect(group('audio', '앱')).toEqual(expect.arrayContaining(['정보 / 튜터 보기', '대본 / 세션 보기']));
+    expect(group('audio', '앱')).toEqual(expect.arrayContaining(['정보 / 튜터 보기', '대본 / 시간\u00a0메모 / 세션 보기']));
   });
   it('lists the keys of the reader it was opened from: a video\'s sheet leaves the PDF\'s and the picture\'s rows out, theirs leave 동영상 out', () => {
     const rows = (view: 'library' | 'viewer' | 'video') => shortcutGroups('darwin', view).flatMap((g) => g.rows.map((r) => r.spoken));
@@ -133,7 +135,7 @@ describe('shortcut sheet content (design-spec 7.4 from the registry)', () => {
     for (const key of pdfOnly) expect(rows('viewer').some((r) => r.startsWith(key)), `PDF sheet: ${key}`).toBe(true);
     const video = rows('video');
     for (const key of pdfOnly) expect(video.some((r) => r.startsWith(key)), `video sheet: ${key}`).toBe(alsoTime.includes(key));
-    expect(video).toEqual(expect.arrayContaining(['⌃⌘1 / ⌃⌘2', '⌥⌘3 / ⌥⌘5']));
+    expect(video).toEqual(expect.arrayContaining(['⌃⌘1 / ⌃⌘2', '⌥⌘3 / ⌥⌘4 / ⌥⌘5']));
     expect(video.some((r) => r.startsWith('⌥⌘2'))).toBe(false); // the thumbnails stay the PDF's
     expect(rows('viewer').some((r) => r.startsWith('K'))).toBe(false);
     expect(video.some((r) => r.startsWith('K'))).toBe(true);

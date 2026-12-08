@@ -69,7 +69,8 @@ describe('pageBoxQuad and tickPlan: a long stroke saved while it is drawn (N15)'
 
 describe('attachPen: a stroke is saved at the size of the page it was drawn on (review I1)', () => {
   /** A page div and a document of just what the pen touches: no DOM library is installed for the renderer's unit tests. */
-  const setup = async () => {
+  const setup = async (full: () => 'items' | 'pen' | null = () => null) => {
+    const refuse = vi.fn();
     const act = vi.fn();
     vi.doMock('../../annotations/annotationStore', () => ({ annotationsStore: { getState: () => ({ act }) } }));
     vi.resetModules();
@@ -92,10 +93,10 @@ describe('attachPen: a stroke is saved at the size of the page it was drawn on (
     vi.stubGlobal('cancelAnimationFrame', () => undefined);
     const vp = { width: 200, height: 100, scale: 1, viewBox: [0, 0, 200, 100], convertToViewportPoint: (x: number, y: number) => [x, 100 - y], convertToPdfPoint: (x: number, y: number) => [x, 100 - y] };
     const stop = attachPen(div as never, {
-      itemId: 'i', revisionId: 'r', pageIndex: 0, viewport: () => vp as never, settings: () => ({ color: 1, size: 2 }), active: () => true, hide() {}, full: () => null, refuse() {}, color: () => 'red',
+      itemId: 'i', revisionId: 'r', pageIndex: 0, viewport: () => vp as never, settings: () => ({ color: 1, size: 2 }), active: () => true, hide() {}, full, refuse, color: () => 'red',
     });
     const fire = (type: string, x: number, y: number) => listeners.get(type)?.({ type, clientX: x, clientY: y, pointerId: 1, timeStamp: 0 });
-    return { act, fire, stop, zoom: (w: number, h: number) => (size = { width: w, height: h }) };
+    return { act, refuse, fire, stop, zoom: (w: number, h: number) => (size = { width: w, height: h }) };
   };
 
   it('a page zoomed while the pen is held with no move in between does not scale the saved stroke', async () => {
@@ -110,6 +111,21 @@ describe('attachPen: a stroke is saved at the size of the page it was drawn on (
     // 400 × 200 px was the page the points were drawn on: half a point per pixel.
     expect(op.record.body.points).toEqual([20, 90, 200, 0]);
     stop();
+    vi.unstubAllGlobals();
+  });
+
+  it('a stroke the item has no room for is refused once, however long it is held: the 500 ms ticks and the lift make nothing and say nothing more', async () => {
+    vi.useFakeTimers();
+    const { act, refuse, fire, stop } = await setup(() => 'pen');
+    fire('pointerdown', 40, 20);
+    fire('pointermove', 100, 100);
+    vi.advanceTimersByTime(1_600);
+    fire('pointerup', 100, 100);
+    expect(refuse).toHaveBeenCalledTimes(1);
+    expect(refuse).toHaveBeenCalledWith('pen');
+    expect(act).not.toHaveBeenCalled();
+    stop();
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 });

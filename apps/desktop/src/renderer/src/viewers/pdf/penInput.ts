@@ -101,6 +101,8 @@ export function attachPen(pageDiv: HTMLElement, deps: PenDeps): () => void {
     outside: ReturnType<typeof setTimeout> | null;
     saved: number;
     ended: boolean;
+    /** The item had no room: the stroke goes on being drawn and is never saved, and the refusal was said once. */
+    refused: boolean;
   } | null = null;
 
   const box = () => pageDiv.getBoundingClientRect();
@@ -157,6 +159,7 @@ export function attachPen(pageDiv: HTMLElement, deps: PenDeps): () => void {
   };
 
   const save = (l: NonNullable<typeof live>, final: boolean) => {
+    if (l.refused) return;
     const { s } = l;
     // The size of the page when the stroke began: its points are pixels of that page, whatever the page is now (a zoom with no pointer move in between).
     const r = { width: l.width, height: l.height };
@@ -167,6 +170,7 @@ export function attachPen(pageDiv: HTMLElement, deps: PenDeps): () => void {
     if (plan === 'create') {
       const why = deps.full(body.points.length / 2);
       if (why !== null) {
+        l.refused = true;
         deps.refuse(why);
         return;
       }
@@ -274,7 +278,7 @@ export function attachPen(pageDiv: HTMLElement, deps: PenDeps): () => void {
     placeLayer(pageDiv, canvas, 'learn-annot-live');
     const p = local(e, r);
     const s: PenSession = { itemId: deps.itemId, pageIndex: deps.pageIndex, id: crypto.randomUUID(), size, color, started: performance.now(), created: false, points: [p.x, p.y] };
-    live = { s, pointerId: e.pointerId, canvas, ctx, width: r.width, height: r.height, drawn: 0, stamps: [e.timeStamp], frame: 0, tick: null, outside: null, saved: 0, ended: false };
+    live = { s, pointerId: e.pointerId, canvas, ctx, width: r.width, height: r.height, drawn: 0, stamps: [e.timeStamp], frame: 0, tick: null, outside: null, saved: 0, ended: false, refused: false };
     try {
       pageDiv.setPointerCapture(e.pointerId);
     } catch {

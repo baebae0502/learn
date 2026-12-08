@@ -5,7 +5,7 @@ import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { FIXTURES, expectTooltipText, hoverLikeUser, importPaths, launch, mainWindow, openItem, paragraphs, readerTab, recordedPopups, runMenuAccelerator, runMenuCommand, runPalette, setPdfZoom, stubContextMenu, textExtraction, textIdle, trashItems } from './helpers';
 import { consentAndChoose, shaOf } from './tutor-helpers';
-import { annotationRows } from './annotation-helpers';
+import { annotationRows, seedAnnotations } from './annotation-helpers';
 
 const PARAGRAPHS = path.join(FIXTURES, 'paragraphs.pdf');
 const UNSET = { LEARN_E2E_SETTINGS: '' };
@@ -2962,6 +2962,207 @@ test('the eraser\'s ghost: what the drag has passed over is drawn faded and dash
     await page.mouse.up();
     await expect.poll(async () => (await inks(page, itemId)).length).toBe(0);
     await expect(page.locator(`.pdfViewer path[data-annot-id="${a}"]`)).toHaveCount(0);
+  } finally {
+    await app.close();
+  }
+});
+
+test('screens for the design critique (T14, fix round): the live stroke pressed under each theme, the eraser\'s ghost beside a highlight, the cursor, the sepia page, the page edge, curves at 100 % and 400 %, the pen limit', async ({}, testInfo) => {
+  test.skip(T14_SHOTS === undefined, 'written only for the critique (LEARN_T14_SHOTS)');
+  test.setTimeout(360_000);
+  const { app, page, itemId, revisionId } = await open(testInfo);
+  const theme = async (t: 'light' | 'dark') => {
+    await page.evaluate((x) => window.learn.prefs.set({ theme: x }), t);
+    await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(t === 'dark');
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+    });
+  };
+  const snap = async (name: string, t: 'light' | 'dark') => {
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: path.join(T14_SHOTS!, `${name}-${t}.png`) });
+  };
+  /** One scene in each theme: the theme is set first, then `scene` runs (it presses, draws and calls `snap`) and leaves the page as it found it. */
+  const both = async (name: string, scene: (snap: () => Promise<void>, t: 'light' | 'dark') => Promise<void>) => {
+    for (const t of ['light', 'dark'] as const) {
+      await theme(t);
+      await scene(() => snap(name, t), t);
+    }
+    await theme('light');
+  };
+  const undoAll = async () => {
+    while ((await stateOf(page, itemId)).undo > 0) await runMenuCommand(app, 'edit.undo');
+    await expect.poll(async () => (await recsOf(page, itemId)).length).toBe(0);
+  };
+  const useTool = async (key: string, tool: string) => {
+    if ((await toolOf(page, itemId)) !== tool) await toolKey(page, key);
+    expect(await toolOf(page, itemId)).toBe(tool);
+  };
+  const noFocus = () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  try {
+    const b = (await pageBox(page))!;
+    // 1. The live stroke, pressed under the theme in force: the dark page's ink from the first frame.
+    await useTool('p', 'pen');
+    await both('pen-drawing', async (shoot) => {
+      const w = wave(b.x + 90, b.y + 210, 10, 36, 26);
+      await page.mouse.move(w[0]![0], w[0]![1]);
+      await page.mouse.down();
+      for (const [x, y] of w.slice(1, 8)) await page.mouse.move(x, y, { steps: 5 });
+      await shoot();
+      for (const [x, y] of w.slice(8)) await page.mouse.move(x, y, { steps: 5 });
+      await page.mouse.up();
+      await expect.poll(async () => (await inks(page, itemId)).length).toBe(1);
+      await page.mouse.move(1439, 899);
+      await savedAll(page, itemId);
+      await snap('pen-saved', (await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)) ? 'dark' : 'light');
+      await undoAll();
+    });
+    // 2. The eraser mid-drag with a highlight under the path: the ghost of two strokes, the highlight whole.
+    await page.keyboard.press('Escape');
+    const [s1, s2, , hl] = await plant(page, itemId, revisionId, [
+      { type: 'ink', color: 2, size: 2, points: [[120, 420], [160, 460], [200, 420], [240, 460], [280, 420]] },
+      { type: 'ink', color: 4, size: 3, points: [[120, 480], [160, 520], [200, 480], [240, 520], [280, 480]] },
+      { type: 'ink', color: 3, size: 1, points: [[120, 540], [160, 580], [200, 540], [240, 580], [280, 540]] },
+      { type: 'highlight', color: 1, words: [6, 12] },
+    ]);
+    await expect.poll(async () => (await drawn(page)).length).toBe(4);
+    const hlBox = (await drawn(page)).find((d) => d.id === hl)!.box;
+    await both('eraser-erasing', async (shoot) => {
+      await useTool('e', 'eraser');
+      await noFocus();
+      await page.mouse.move(b.x + 100, b.y + (hlBox.top + hlBox.bottom) / 2);
+      await page.mouse.down();
+      await page.mouse.move(b.x + 300, b.y + (hlBox.top + hlBox.bottom) / 2, { steps: 8 });
+      await page.mouse.move(b.x + 300, b.y + 440, { steps: 6 });
+      await page.mouse.move(b.x + 110, b.y + 440, { steps: 8 });
+      await page.mouse.move(b.x + 110, b.y + 500, { steps: 4 });
+      await page.mouse.move(b.x + 290, b.y + 500, { steps: 8 });
+      await expect(page.locator('.pdfViewer path.is-going')).toHaveCount(2);
+      await shoot();
+      await page.mouse.up();
+      await expect.poll(async () => (await inks(page, itemId)).length).toBe(1);
+      await snap('eraser-erased', (await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)) ? 'dark' : 'light');
+      await runMenuCommand(app, 'edit.undo');
+      await expect.poll(async () => (await inks(page, itemId)).length).toBe(3);
+      await expect(page.locator('.pdfViewer .annot-ring.is-flash')).toHaveCount(2);
+      await page.mouse.move(1439, 899);
+      await snap('eraser-undone', (await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)) ? 'dark' : 'light');
+      await page.waitForTimeout(1_700);
+      await page.keyboard.press('Escape');
+    });
+    // 3. The cursor over a thick stroke, drawn at the pointer (a screenshot does not carry the system's): no focus ring on the stage.
+    await both('eraser-cursor', async (shoot) => {
+      await useTool('e', 'eraser');
+      await noFocus();
+      const at = { x: b.x + 160, y: b.y + 520 - 9 };
+      await page.mouse.move(at.x, at.y);
+      await page.evaluate(({ x, y }) => {
+        const el = document.querySelector('.pdfViewer .page')!;
+        const url = getComputedStyle(el).cursor.match(/url\("([^"]+)"\)/)![1]!;
+        const d = document.createElement('div');
+        d.id = 'fake-cursor';
+        d.style.cssText = `position:fixed;left:${x - 8}px;top:${y - 8}px;width:16px;height:16px;z-index:99999;pointer-events:none;background:url("${url}")`;
+        document.body.append(d);
+      }, at);
+      await shoot();
+      await page.evaluate(() => document.getElementById('fake-cursor')?.remove());
+    });
+    await page.getByTestId('pdf-stage').focus();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await undoAll();
+    // 4. The sepia page: the live stroke, the saved one, and the ghost.
+    await setPageColor(app, 'Sepia');
+    await both('sepia-pen', async (shoot) => {
+      await useTool('p', 'pen');
+      const w = wave(b.x + 90, b.y + 300, 9, 36, 26);
+      await page.mouse.move(w[0]![0], w[0]![1]);
+      await page.mouse.down();
+      for (const [x, y] of w.slice(1)) await page.mouse.move(x, y, { steps: 5 });
+      await shoot();
+      await page.mouse.up();
+      await expect.poll(async () => (await inks(page, itemId)).length).toBe(1);
+      await useTool('e', 'eraser');
+      await noFocus();
+      await page.mouse.move(b.x + 80, b.y + 300);
+      await page.mouse.down();
+      await page.mouse.move(b.x + 250, b.y + 300, { steps: 8 });
+      await expect(page.locator('.pdfViewer path.is-going')).toHaveCount(1);
+      await snap('sepia-ghost', (await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)) ? 'dark' : 'light');
+      await page.mouse.up();
+      await expect.poll(async () => (await inks(page, itemId)).length).toBe(0);
+      await runMenuCommand(app, 'edit.undo');
+      await expect.poll(async () => (await inks(page, itemId)).length).toBe(1);
+      await page.mouse.move(1439, 899);
+      await snap('sepia-saved', (await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)) ? 'dark' : 'light');
+      await undoAll();
+      await page.getByTestId('pdf-stage').focus();
+      await page.keyboard.press('Escape');
+    });
+    await setPageColor(app, 'Original');
+    // 5. A thick stroke dragged out over the page's right edge: live, held outside, and saved (clipped to the page).
+    await penLook(page, { size: '굵게', color: '파랑' });
+    await both('page-edge', async (shoot) => {
+      await useTool('p', 'pen');
+      const y = b.y + 640;
+      await page.mouse.move(b.x + b.width - 120, y);
+      await page.mouse.down();
+      await page.mouse.move(b.x + b.width - 30, y + 30, { steps: 6 });
+      await page.mouse.move(b.x + b.width + 25, y - 10, { steps: 6 });
+      await page.mouse.move(b.x + b.width - 40, y - 50, { steps: 6 });
+      await page.mouse.move(b.x + b.width + 30, y - 70, { steps: 6 });
+      await shoot();
+      await page.mouse.up();
+      await expect.poll(async () => (await inks(page, itemId)).length).toBe(1);
+      await page.mouse.move(1439, 899);
+      await snap('page-edge-saved', (await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)) ? 'dark' : 'light');
+      await undoAll();
+      await page.getByTestId('pdf-stage').focus();
+      await page.keyboard.press('Escape');
+    });
+    await penLook(page, { size: '보통', color: '노랑' });
+    // 6. Curves like the mockup's: a loop and an arrow at moderate speed, at 100 % and at 400 %, live and saved.
+    for (const zoom of [1, 4] as const) {
+      await setPdfZoom(page, zoom);
+      await page.waitForTimeout(600);
+      const sc = (await page.locator('.pdf-scroll').boundingBox())!;
+      const cx = sc.x + sc.width / 2;
+      const cy = sc.y + sc.height / 2;
+      const r = zoom === 1 ? 70 : 150;
+      await both(`curve-${zoom * 100}`, async (shoot, t) => {
+        await useTool('p', 'pen');
+        // A circle in 60 chords a lap and a half, with the pointer at about 60 Hz: one move a frame.
+        const pts: Array<[number, number]> = Array.from({ length: 70 }, (_, i) => [cx + r * Math.cos((i / 40) * Math.PI * 2 + 3.6) * (1 - i / 220), cy + r * Math.sin((i / 40) * Math.PI * 2 + 3.6) * (1 - i / 220)]);
+        await page.mouse.move(pts[0]![0], pts[0]![1]);
+        await page.mouse.down();
+        for (const [x, y] of pts.slice(1)) {
+          await page.mouse.move(x, y);
+          await page.waitForTimeout(8);
+        }
+        await shoot();
+        await page.mouse.up();
+        await expect.poll(async () => (await inks(page, itemId)).length).toBe(1);
+        await page.mouse.move(1439, 899);
+        await snap(`curve-${zoom * 100}-saved`, t);
+        await undoAll();
+        await page.getByTestId('pdf-stage').focus();
+        await page.keyboard.press('Escape');
+      });
+    }
+    await setPdfZoom(page, 'auto');
+    // 7. The pen's limit: an item that holds 1,000,000 pen points takes no more, and says so.
+    await seedAnnotations(app, itemId, { ink: { strokes: 250, points: 4000 }, pages: 1 });
+    await page.evaluate((id) => (window as unknown as { __learnAnnotations: { getState(): { reload(i: string): Promise<void> } } }).__learnAnnotations.getState().reload(id), itemId);
+    await expect.poll(async () => (await recsOf(page, itemId)).length).toBe(250);
+    await both('pen-limit', async (shoot) => {
+      await useTool('p', 'pen');
+      await drag(page, wave(b.x + 90, b.y + 700, 5, 40, 20));
+      await expect(page.getByTestId('annotation-pen-limit')).toBeVisible();
+      await page.mouse.move(1439, 899);
+      await shoot();
+      await page.getByTestId('annotation-pen-limit').getByRole('button').first().click().catch(() => undefined);
+    });
   } finally {
     await app.close();
   }

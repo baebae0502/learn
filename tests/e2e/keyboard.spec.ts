@@ -2124,6 +2124,12 @@ test('keyboard only: select, highlight, note, the notes pane, undo — axe at ev
     expect(made.map((r) => r.type).sort()).toEqual(['highlight', 'note']);
     const note = made.find((r) => r.type === 'note')!;
 
+    // The note made is the chosen one: esc lets it go, and esc again leaves the note tool, so the pane's ↩ below is what chooses it.
+    await page.keyboard.press('Escape');
+    await expect.poll(async () => (await stateOf(id)).selected).toBeNull();
+    await page.keyboard.press('Escape');
+    await expect.poll(async () => (await stateOf(id)).tool).toBe('select');
+
     // 5. ⌥⌘4 shows the 필기 pane (the menu runs it under Xvfb); F6 reaches it, ↓ ↩ goes to the note's mark.
     await runMenuAccelerator(app, 'reader.showNotes');
     await expect(page.getByTestId('reader-nav-notes')).toBeChecked();

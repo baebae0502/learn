@@ -1037,8 +1037,11 @@ test('T1b ⑨: a video\'s transcript — rows marked beside the current one, the
     if (room.width >= 960) {
       await (await mainWindow(app)).evaluate((w) => w.setContentSize(960, w.getContentSize()[1]!));
       await expect.poll(() => page.evaluate(() => innerWidth)).toBeLessThanOrEqual(960);
-      if ((await page.getByTestId('shell').getAttribute('data-inspector')) !== 'hidden') await runMenuCommand(app, 'view.toggleInspector');
+      // The window folds the tutor: beside the sidebar's 240, 960 leaves 720, less than the reader's 440 and the tutor's 320. innerWidth
+      // changes before the shell is drawn for it: read 2 ms after the resize, data-inspector was still 1440's 'shown', and ⌥⌘I at 960
+      // showed the folded tutor on demand, folding the sidebar for it (spec 8.10; CI 47986700431). The fold is waited for, not toggled.
       await expect(page.getByTestId('shell')).toHaveAttribute('data-inspector', 'hidden');
+      await expect(page.getByTestId('shell')).toHaveAttribute('data-sidebar', 'shown');
       await row(2).focus();
       await page.keyboard.press('Shift+ArrowDown');
       await page.keyboard.press('Shift+ArrowDown');

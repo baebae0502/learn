@@ -56,7 +56,7 @@ export default function installAnnotationProbe(o: { viewer: PDFViewer }): (() =>
           const svg = (el as SVGElement).ownerSVGElement!;
           const [, , vw, vh] = svg.getAttribute('viewBox')!.split(' ').map(Number) as [number, number, number, number];
           const svgBox = svg.getBoundingClientRect();
-          found.points = [...el.getAttribute('d')!.matchAll(/[ML]([-\d.]+) ([-\d.]+)/g)].map((m) => [(Number(m[1]) / vw!) * svgBox.width + (svgBox.left - page.left), (Number(m[2]) / vh!) * svgBox.height + (svgBox.top - page.top)]);
+          found.points = [...el.getAttribute('d')!.matchAll(/[MQL]([-\d.]+) ([-\d.]+)/g)].map((m) => [(Number(m[1]) / vw!) * svgBox.width + (svgBox.left - page.left), (Number(m[2]) / vh!) * svgBox.height + (svgBox.top - page.top)]);
         }
       }
       return [...byId.values()];

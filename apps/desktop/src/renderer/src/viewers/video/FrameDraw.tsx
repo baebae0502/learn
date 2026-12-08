@@ -65,7 +65,7 @@ function readFramePaths(stage: HTMLElement): ReturnType<FrameProbe['framePaths']
   const r = svg.getBoundingClientRect();
   const [, , vw, vh] = (svg.getAttribute('viewBox') ?? '0 0 1 1').split(' ').map(Number) as [number, number, number, number];
   const strokes = [...svg.querySelectorAll('path')].map((path) =>
-    [...(path.getAttribute('d') ?? '').matchAll(/[ML]([-\d.]+) ([-\d.]+)/g)].map((m): [number, number] => [r.left + (Number(m[1]) / vw) * r.width, r.top + (Number(m[2]) / vh) * r.height]),
+    [...(path.getAttribute('d') ?? '').matchAll(/[MQL]([-\d.]+) ([-\d.]+)/g)].map((m): [number, number] => [r.left + (Number(m[1]) / vw) * r.width, r.top + (Number(m[2]) / vh) * r.height]),
   );
   return { box: { left: r.left, top: r.top, width: r.width, height: r.height }, strokes };
 }

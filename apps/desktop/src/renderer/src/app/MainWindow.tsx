@@ -100,6 +100,8 @@ import { readerActions } from '../viewers/pdf/readerActions';
 import { videoActions } from '../viewers/video/videoActions';
 import { useVideoSettings } from '../viewers/video/useVideoSettings';
 import { flashMemo } from '../viewers/video/memoFlash';
+import { evictGonePictures } from '../viewers/video/pictureEvict';
+import { imageKey } from '../viewers/video/thumbMath';
 import { patchMemos, useVideo } from '../viewers/video/videoStore';
 import { useVideoStage } from '../shell/videoStage';
 import { useReader, type PendingJump } from '../viewers/pdf/readerStore';
@@ -806,12 +808,15 @@ export function MainWindow(_props: { info: AppInfo }) {
   useEffect(() => {
     const stop = startAnnotationEvents();
     // A close or a quit sends every item's annotations first (spec 7.8); main reads what is left and asks.
+    // A card that is gone (deleted, or its creation undone) takes the picture seeded for it out of the cache.
+    const stopEvict = evictGonePictures(annotationsStore, (id) => queryClient.removeQueries({ queryKey: imageKey(id) }));
     const stopFlush = startAnnotationFlush((itemId) => queryClient.getQueryData<LibraryItem[]>(keys.items)?.find((i) => i.id === itemId)?.title);
     setAnnotationNoticeHandler((_itemId, notice) =>
       showToast({ kind: 'info', title: notice === 'reloaded' ? t.toast.annotationsReloaded : t.toast.annotationsLimit, testId: `annotation-notice-${notice}` }),
     );
     return () => {
       stop();
+      stopEvict();
       stopFlush();
       setAnnotationNoticeHandler(() => undefined);
     };

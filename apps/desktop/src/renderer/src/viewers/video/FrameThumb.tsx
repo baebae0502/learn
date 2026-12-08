@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { ImageOff } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { frameBox, type FrameStroke } from '@learn/domain';
@@ -17,18 +17,21 @@ const NONE: ReadonlySet<number> = new Set();
 function useNearView(): [(el: HTMLElement | null) => void, boolean] {
   const [near, setNear] = useState(typeof IntersectionObserver === 'undefined');
   const observer = useRef<IntersectionObserver | null>(null);
-  const ref = (el: HTMLElement | null) => {
+  // Read by the ref callback, which is made once: a callback that changed with `near` would be called again by React on every render, disconnecting and making the observer anew.
+  const seen = useRef(near);
+  const ref = useCallback((el: HTMLElement | null) => {
     observer.current?.disconnect();
     observer.current = null;
-    if (!el || near) return;
+    if (!el || seen.current) return;
     observer.current = new IntersectionObserver((entries) => {
       if (entries.some((e) => e.isIntersecting)) {
+        seen.current = true;
         setNear(true);
         observer.current?.disconnect();
       }
     }, { rootMargin: '200px' });
     observer.current.observe(el);
-  };
+  }, []);
   useEffect(() => () => observer.current?.disconnect(), []);
   return [ref, near];
 }

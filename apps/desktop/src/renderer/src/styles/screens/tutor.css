@@ -1335,10 +1335,23 @@
     overflow: hidden;
     clip-path: inset(50%);
   }
-  /* A composer narrower than about 300 then drops the flag too (the colour and the tooltip keep the state). */
+  /* A composer of 295 or less inside (its 12 + 8 px padding: 315 or less across; measured, "Claude Code · 로그인 필요" fits whole
+     from 296 inside, beside the @ button, 보내기 and the foot's gaps) lets the state words step aside whole the same way, so they are
+     never left to end in an ellipsis; they stay in the button's name. */
   .tutor-composer {
     container-type: inline-size;
   }
+  @container (max-width: 295px) {
+    .tutor-agent .state {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      margin: -1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+  }
+  /* A composer narrower than about 300 also drops the flag while a status shows (the colour and the tooltip keep the state). */
   @container (max-width: 300px) {
     .foot:has(> .tutor-status) .tutor-agent .flag {
       display: none;

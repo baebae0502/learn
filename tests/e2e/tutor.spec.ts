@@ -1533,6 +1533,64 @@ test('the foot never overflows: while an answer comes, the agent button\'s longe
   }
 });
 
+test('the agent button at rest: its state words show whole while the composer has room and step aside whole (still in its name, no ellipsis) once it is narrow', async ({}, testInfo) => {
+  const dir = testInfo.outputPath('npm');
+  const install = (l: Layout) => {
+    fs.rmSync(dir, { recursive: true, force: true });
+    return installFakeAgents(dir, l);
+  };
+  const { app, page } = await launch(...dirs(testInfo), { env: { LEARN_E2E_SETTINGS: '', LEARN_AGENT_SEARCH_PATH: install(READY) } });
+  try {
+    const window = await mainWindow(app);
+    await window.evaluate((w) => w.setContentSize(1440, w.getContentSize()[1]!));
+    await openPaper(page);
+    await consentAndChoose(page, 'claude');
+    install({ ...READY, script: 'login' });
+    await sendFromComposer(page, '첫 질문입니다.');
+    const button = page.getByTestId('tutor-agent');
+    await expect(button).toHaveText('Claude Code · 로그인 필요');
+    const state = button.locator('.state');
+    const composer = page.getByTestId('tutor-composer');
+    const widths: string[] = [];
+    // Each window width gives the tutor panel (and so the composer) its own width; at 315 or less across (295 inside its padding; measured: whole from 316)
+    // the state words are out of sight as a whole, above it they show whole.
+    for (const width of [1440, 1100, 1040, 1000]) {
+      await window.evaluate((w, x) => w.setContentSize(x, w.getContentSize()[1]!), width);
+      await expect.poll(() => page.evaluate(() => innerWidth)).toBe(width);
+      await expect.poll(() => composer.evaluate((e) => Math.round(e.getBoundingClientRect().width)), { message: 'the layout settles' }).toBeGreaterThan(0);
+      // The panel's width is eased: wait until two reads half a second apart agree.
+      let last = -1;
+      await expect.poll(async () => {
+        const now = Math.round((await composer.boundingBox())!.width);
+        const same = now === last;
+        last = now;
+        await page.waitForTimeout(500);
+        return same;
+      }).toBe(true);
+      const panel = Math.round((await page.getByTestId('inspector-panel').boundingBox())!.width);
+      const c = Math.round((await composer.boundingBox())!.width);
+      widths.push(`${width}: panel ${panel} composer ${c}`);
+      await expect(button).toHaveAccessibleName('Claude Code · 로그인 필요');
+      if (c <= 315) {
+        expect((await state.boundingBox())!.width, `the state words at composer ${c} are on screen`).toBeLessThanOrEqual(1);
+      } else {
+        expect(await state.evaluate((el) => el.scrollWidth <= el.clientWidth), `the state words at composer ${c} are cut`).toBe(true);
+        expect((await state.boundingBox())!.width, `the state words at composer ${c} are out of sight`).toBeGreaterThan(20);
+      }
+    }
+    // The edge itself, and the 344 panel's composer (311): the container is given exactly these widths.
+    await window.evaluate((w) => w.setContentSize(1440, w.getContentSize()[1]!));
+    for (const [n, whole] of [[311, false], [315, false], [316, true]] as const) {
+      await page.addStyleTag({ content: `[data-testid=tutor-composer] { max-width: ${n}px !important; }` });
+      await expect.poll(() => composer.evaluate((e) => Math.round(e.getBoundingClientRect().width))).toBe(n);
+      if (whole) expect(await state.evaluate((el) => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().width > 20), `whole at ${n}`).toBe(true);
+      else expect((await state.boundingBox())!.width, `out of sight at ${n}`).toBeLessThanOrEqual(1);
+    }
+  } finally {
+    await app.close();
+  }
+});
+
 test('a draft stays with its tab and session while the app runs: across modes and tabs, each tab its own', async ({}, testInfo) => {
   const { app, page, itemId } = await atSession(testInfo);
   try {

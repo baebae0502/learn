@@ -75,6 +75,11 @@ function patched(list: readonly LibraryItem[], ids: readonly string[], fresh: re
   return next ?? list;
 }
 
+/** Whether `next` (a patch of `list`) gives any row another title. */
+function retitled(list: readonly LibraryItem[], next: readonly LibraryItem[]): boolean {
+  return next.some((item, k) => item !== list[k] && item.title !== list[k]?.title);
+}
+
 /**
  * What the renderer reads again after `libraryChanged` (spec 10.3). Collections and tags change only the snapshot (and a
  * collection moved to or from the trash, the trash view's rows). A change to the rows of known items (metadata, relink,
@@ -167,6 +172,8 @@ export function createChangeHandler(d: ChangeDeps): ChangeHandler {
       }
       if (!NARROW.has(reason) || ids.length === 0 || ids.length > NARROW_LIMIT || d.cached() === undefined || d.refetching()) {
         everything();
+        // A rename cannot be told from any other metadata change without the rows: the 세션 rows carry the item's title.
+        if (reason === 'metadata') d.invalidateSessions();
         return;
       }
       const started = epoch;
@@ -179,10 +186,19 @@ export function createChangeHandler(d: ChangeDeps): ChangeHandler {
           if (started !== epoch) return;
           const list = d.cached();
           const next = list === undefined ? null : patched(list, ids, fresh);
-          if (list === undefined || next === null) everything();
-          else if (next !== list) d.put(list, next);
+          if (list === undefined || next === null) {
+            everything();
+            if (reason === 'metadata') d.invalidateSessions();
+          } else if (next !== list) {
+            d.put(list, next);
+            // The recent sessions list names the item by its title: only a changed title makes it stale.
+            if (reason === 'metadata' && retitled(list, next)) d.invalidateSessions();
+          }
         },
-        () => everything(),
+        () => {
+          everything();
+          if (reason === 'metadata') d.invalidateSessions();
+        },
       );
     },
     flushImports() {

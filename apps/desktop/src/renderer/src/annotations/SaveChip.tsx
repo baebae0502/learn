@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, CircleAlert } from 'lucide-react';
-import { Button as AriaButton, Dialog, DialogTrigger, Heading, Popover } from 'react-aria-components';
+import { Button as AriaButton, Dialog, DialogTrigger, Focusable, Heading, Popover } from 'react-aria-components';
 import { formatTimeOfDay } from '../format';
 import { t } from '../strings';
 import { Button } from '../ui/Button';
@@ -45,10 +45,12 @@ export function SaveChip({ itemId, narrow }: { itemId: string; narrow?: boolean 
         <FailedChip itemId={itemId} narrow={narrow === true} cause={view.cause} unsaved={unsaved} />
       ) : view.kind !== 'none' ? (
         <Tooltip label={view.kind === 'saving' ? s.tipSaving : s.tipSaved(formatTimeOfDay(new Date(view.at)))}>
-          <span className="save-chip" data-state={view.kind} {...(narrow ? { 'data-narrow': '' } : {})} role="status" data-testid="save-chip" tabIndex={-1}>
-            {view.kind === 'saving' ? <Spinner /> : <Icon icon={Check} size="xs" />}
-            <span className="save-chip-text" data-testid="save-chip-text">{view.kind === 'saving' ? s.saving : s.saved}</span>
-          </span>
+          <Focusable>
+            <span className="save-chip" data-state={view.kind} {...(narrow ? { 'data-narrow': '' } : {})} role="status" data-testid="save-chip">
+              {view.kind === 'saving' ? <Spinner /> : <Icon icon={Check} size="xs" />}
+              <span className="save-chip-text" data-testid="save-chip-text">{view.kind === 'saving' ? s.saving : s.saved}</span>
+            </span>
+          </Focusable>
         </Tooltip>
       ) : null}
       <span className="visually-hidden" role="alert" aria-live="assertive" data-testid="save-chip-alert">{announced}</span>

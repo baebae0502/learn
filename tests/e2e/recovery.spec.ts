@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { expectNoSeriousA11y } from './a11y';
+import { annotationRows, seedAnnotations } from './annotation-helpers';
 import {
   FIXTURES, clickToCloseSheet, closeSheet, distinctPdfs, expectWindow, hardKill, importFiles, importPause, importPaths, importWaiting, launch, libraryCheckState, menuItemEnabled,
   rowByTitle, runMenuCommand, shellCalls, stubOpenDialog, stubShell, waitForSheet, waitImportIdle, type Session,
@@ -53,7 +54,7 @@ test('a killed import leaves a .part: the sheet opens by itself after the relaun
     await expect(sheet.getByTestId('check-row')).toHaveCount(2);
     await expect(row(sheet, 'staging').locator('.ci-title')).toHaveText('가져오다 멈춘 임시 파일 1개');
     await expect(sheet.getByTestId('check-row').last()).toHaveAttribute('data-kind', 'records');
-    await expect(row(sheet, 'records').locator('.ci-text')).toHaveText('자료 1개의 정보⁠·컬렉션⁠·태그가 그대로입니다.');
+    await expect(row(sheet, 'records').locator('.ci-text')).toHaveText('자료 1개의 정보⁠·컬렉션⁠·태그와 필기 0개가 그대로입니다.');
     await expect(sheet.getByTestId('check-done')).toBeFocused();
     await expectNoSeriousA11y(sheet, 'library check sheet (automatic)');
     // The window under it is held as under any of our sheets: the menu bar refuses the library's commands.
@@ -254,13 +255,18 @@ test('파일 › 라이브러리 점검… with nothing wrong: 문제가 없습�
   fs.copyFileSync(distinctPdfs(testInfo.outputPath('src'), 1)[0]!, original);
   let s = await launch(lib, data);
   try {
-    await importPaths(s.page, [PDF]);
+    const [pdf] = await importPaths(s.page, [PDF]);
     await importPaths(s.page, [original], { mode: 'linked' });
+    // The row counts the annotations a reader sees: three live ones (and not the one deleted).
+    const { ids } = await seedAnnotations(s.app, pdf!.id, { highlights: 3, pages: 1 });
+    await expect.poll(async () => (await annotationRows(s.app, pdf!.id)).length).toBe(3);
+    expect(await s.page.evaluate((a) => window.learn.annotations.apply({ itemId: a.itemId, operationId: crypto.randomUUID(), ops: [{ op: 'delete', id: a.id, expectedVersion: 1 }] } as never), { itemId: pdf!.id, id: ids[0]! })).toMatchObject({ ok: true });
     const sheet = await openCheck(s);
     await expect(sheet.getByTestId('check-intro')).toHaveText('문제가 없습니다.');
     await expect(sheet.getByTestId('check-badge')).toHaveAttribute('data-tone', 'success');
     await expect(sheet.getByTestId('check-row')).toHaveCount(1);
-    await expect(row(sheet, 'records').locator('.ci-text')).toHaveText('자료 2개의 정보⁠·컬렉션⁠·태그가 그대로입니다.');
+    await expect(row(sheet, 'records').locator('.ci-text')).toHaveText('자료 2개의 정보⁠·컬렉션⁠·태그와 필기 2개가 그대로입니다.')
+    await expect(row(sheet, 'records').locator('.ci-title')).toHaveText('자료와 필기');
     await expect(sheet.getByTestId('check-hint')).toHaveCount(0);
     await expectNoSeriousA11y(sheet, 'library check sheet (nothing wrong)');
     await closeSheet(sheet, 'Enter');

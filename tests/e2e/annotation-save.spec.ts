@@ -8,7 +8,9 @@ import { expect, test, type ElectronApplication, type Page } from '@playwright/t
 import type { AnnotationOp } from '../../packages/domain/src/annotations';
 import type { SourceAnchor } from '../../packages/domain/src/anchors';
 import { annotationImage, annotationSaves, annotationRows, annotationTexts, applyOps, cardRows, failAnnotationSaves, seedAnnotations, waitSaved } from './annotation-helpers';
-import { FIXTURES, clickToCloseSheet, expectWindow, hardKill, importPaths, launch, mainWindow, openItem, runMenuCommand, saveDialogLog, stubSaveDialog } from './helpers';
+import { expectNoSeriousA11y } from './a11y';
+import { holdReplies } from './dnd-helpers';
+import { FIXTURES, clickToCloseSheet, expectTooltipText, expectWindow, hardKill, hoverLikeUser, importPaths, launch, mainWindow, openItem, runMenuCommand, saveDialogLog, stubSaveDialog } from './helpers';
 
 const dirs = (i: { outputPath(...p: string[]): string }) => [i.outputPath('library'), i.outputPath('userdata')] as const;
 const fixture = (name: string): string => path.join(FIXTURES, name);
@@ -481,6 +483,132 @@ test('AC06: a quit while a save has failed stops behind the sheet; 취소 keeps 
     const exited = s.app.waitForEvent('close');
     await sheet.getByTestId('unsaved-quit').click().catch(() => {});
     await exited;
+  } finally {
+    await s.app.close().catch(() => {});
+  }
+});
+
+// ---- The save chip itself (spec 7.7, N19), both toolbars, and a tab that waits for its flush (spec 7.8) ----
+
+test('the chip: nothing until this tab changes a mark; a save under 300 ms goes straight to 저장됨 and never draws 저장하는 중; a held save does (positive control); the tooltip has the time; waitSaved waits for it', async ({}, testInfo) => {
+  test.setTimeout(120_000);
+  const s = await launch(...dirs(testInfo));
+  try {
+    const item = await readerOf(s);
+    await expect(chip(s.page)).toHaveCount(0);
+    await s.page.evaluate(() => {
+      const w = window as unknown as { __chipStates: string[] };
+      w.__chipStates = [];
+      new MutationObserver(() => {
+        const el = document.querySelector('[data-testid="save-chip"]');
+        const state = el?.getAttribute('data-state') ?? 'none';
+        if (w.__chipStates.at(-1) !== state) w.__chipStates.push(state);
+      }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-state'] });
+    });
+    // A quick save: 저장됨 at once (the first one has no time to show before it, so nothing stands until it is there).
+    let since = (await annotationSaves(s.app)).ok;
+    await act(s.page, item.id, [{ kind: 'create', record: noteRecord(item.id, item.revisionId, randomUUID(), '빠른 저장') }]);
+    await waitSaved(s.page, s.app, since);
+    await expect(chip(s.page)).toHaveText('저장됨');
+    expect(await s.page.evaluate(() => (window as unknown as { __chipStates: string[] }).__chipStates)).not.toContain('saving');
+    // The tooltip says when.
+    await hoverLikeUser(s.page, 'save-chip');
+    await expectTooltipText(s.page, /^필기를 모두 저장했습니다 · (오전|오후) \d{1,2}:\d{2}$/, 'save-chip');
+    // A held save is drawn after 300 ms, and the chip returns to 저장됨 with it.
+    await holdReplies(s.app, ['annotations:apply'], 1_200);
+    since = (await annotationSaves(s.app)).ok;
+    await act(s.page, item.id, [{ kind: 'create', record: noteRecord(item.id, item.revisionId, randomUUID(), '느린 저장', [60, 600]) }]);
+    await expect(chip(s.page)).toHaveAttribute('data-state', 'saving');
+    await expect(chip(s.page)).toHaveText('저장하는 중');
+    await waitSaved(s.page, s.app, since);
+    await holdReplies(s.app, ['annotations:apply'], 0);
+    await expect(chip(s.page)).toHaveText('저장됨');
+    expect(await s.page.evaluate(() => (window as unknown as { __chipStates: string[] }).__chipStates)).toContain('saving');
+  } finally {
+    await s.app.close().catch(() => {});
+  }
+});
+
+test('the failed chip is a Tab stop between the tools and 찾기, ↩ opens its pop-over with the focus inside, esc gives the focus back, and axe finds nothing serious', async ({}, testInfo) => {
+  test.setTimeout(120_000);
+  const s = await launch(...dirs(testInfo));
+  try {
+    const item = await readerOf(s);
+    await failAnnotationSaves(s.app, 2, 'PERMISSION_DENIED');
+    await act(s.page, item.id, [{ kind: 'create', record: noteRecord(item.id, item.revisionId, randomUUID(), '읽기 전용') }]);
+    await expect(chip(s.page)).toHaveAttribute('data-state', 'failed', { timeout: 10_000 });
+    await chip(s.page).focus();
+    await expect(chip(s.page)).toBeFocused();
+    await s.page.keyboard.press('Tab');
+    await expect(s.page.getByTestId('pdf-find')).toBeFocused();
+    await s.page.keyboard.press('Shift+Tab');
+    await expect(chip(s.page)).toBeFocused();
+    await s.page.keyboard.press('Enter');
+    await expect(s.page.getByTestId('save-panel')).toBeVisible();
+    await expect(s.page.getByTestId('save-panel-cause')).toHaveText('라이브러리 폴더에 쓸 수 없습니다. 폴더 권한을 확인한 뒤 다시 시도하세요.');
+    await expect(s.page.getByTestId('save-retry')).toBeFocused();
+    await expectNoSeriousA11y(s.page, 'the save failure pop-over');
+    await s.page.keyboard.press('Tab');
+    await expect(s.page.getByTestId('save-export')).toBeFocused(); // Tab wraps inside the pop-over: export first, retry last
+    await s.page.keyboard.press('Escape');
+    await expect(s.page.getByTestId('save-panel')).toHaveCount(0);
+    await expect(chip(s.page)).toBeFocused();
+    await expectNoSeriousA11y(s.page, 'the failed save chip');
+  } finally {
+    await s.app.close().catch(() => {});
+  }
+});
+
+test('the video toolbar has the same chip, between 자막 and the panel toggle', async ({}, testInfo) => {
+  test.setTimeout(120_000);
+  const s = await launch(...dirs(testInfo));
+  try {
+    await (await mainWindow(s.app)).evaluate((w) => w.setContentSize(1440, 900));
+    const [video] = await importPaths(s.page, [fixture('lecture-60s.mp4')]);
+    await openItem(s.page, video!.title);
+    const bar = s.page.getByTestId('video-toolbar');
+    await expect(bar).toBeVisible();
+    await expect(chip(s.page)).toHaveCount(0);
+    await s.page.evaluate((id) => (window as unknown as AnnPage).__learnAnnotations.getState().load(id), video!.id);
+    const since = (await annotationSaves(s.app)).ok;
+    await act(s.page, video!.id, [{
+      kind: 'create',
+      record: {
+        id: randomUUID(), itemId: video!.id, type: 'memo', color: 1, anchorId: '', version: 0, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), originMessageId: null, image: null,
+        anchor: { kind: 'video', revisionId: video!.revisionId, startMs: 1000, endMs: 1000 }, body: { text: '시간 메모' },
+      },
+    }]);
+    await waitSaved(s.page, s.app, since);
+    await expect(bar.getByTestId('save-chip')).toHaveText('저장됨');
+    const order = await bar.evaluate((el) => [...el.children].map((c) => c.getAttribute('data-testid') ?? c.getAttribute('role') ?? c.className.split(' ')[0]));
+    const at = (k: string) => order.findIndex((x) => x === k);
+    expect(at('save-chip')).toBeGreaterThan(-1);
+    expect(at('save-chip')).toBeLessThan(order.length - 2); // before the separator and the panel toggle
+    await expectNoSeriousA11y(s.page, 'the video toolbar with the save chip');
+  } finally {
+    await s.app.close().catch(() => {});
+  }
+});
+
+test('a tab waiting for its annotations is dimmed and busy, a second close of it is ignored, and it goes once they are stored (spec 7.8)', async ({}, testInfo) => {
+  test.setTimeout(120_000);
+  const s = await launch(...dirs(testInfo));
+  try {
+    const item = await readerOf(s);
+    await holdReplies(s.app, ['annotations:apply'], 1_500);
+    const id = randomUUID();
+    await act(s.page, item.id, [{ kind: 'create', record: noteRecord(item.id, item.revisionId, id, '닫기 전의 노트') }]);
+    await expect.poll(() => unsavedOf(s.page, item.id)).toBe(1);
+    await runMenuCommand(s.app, 'tab.close');
+    await runMenuCommand(s.app, 'tab.close'); // a double close: the second finds the tab already waiting
+    const waiting = s.page.locator('.tab-item[data-closing]');
+    await expect(waiting).toHaveCount(1);
+    await expect(waiting).toHaveAttribute('aria-busy', 'true');
+    await expect(s.page.getByTestId('pdf-viewer'), 'still open while it waits').toBeVisible();
+    await expect(s.page.getByTestId('pdf-viewer')).toHaveCount(0, { timeout: 8_000 });
+    await holdReplies(s.app, ['annotations:apply'], 0);
+    expect((await live(s.app, item.id)).map((r) => r.id)).toEqual([id]);
+    await expect(s.page.locator('.tab-item[data-closing]')).toHaveCount(0);
   } finally {
     await s.app.close().catch(() => {});
   }

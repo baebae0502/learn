@@ -5,8 +5,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import type { KeepOneResult, KeepOneUndo, LibraryItem, PurgedRows, TrashView } from '../../packages/domain/src/library';
+import { annotationImage, annotationRows, annotationTexts, applyOps, cardRows, seedAnnotations } from './annotation-helpers';
 import {
-  FIXTURES, addToCollection, assignTag, createCollection, createTag, distinctPdfs, importPaths, launch, organizeSnapshot, seedLibrary, trashItems,
+  FIXTURES, addToCollection, assignTag, createCollection, createTag, clickToCloseSheet, distinctPdfs, expectWindow, importPaths, launch, organizeSnapshot, rowByTitle, runMenuCommand, seedLibrary, specialRow, trashItems,
 } from './helpers';
 
 const dirs = (i: { outputPath(...p: string[]): string }) => [i.outputPath('library'), i.outputPath('userdata')] as const;
@@ -101,6 +102,66 @@ test('하나만 남기고 휴지통으로 keeps the item imported first and give
     expect(back.tagged[important]).toEqual([imported!.id]);
     expect(back.duplicates.map((g) => [...g].sort())).toEqual(group.map((g) => [...g].sort()));
     expect(back.trashCount).toBe(0);
+  } finally {
+    await s.app.close();
+  }
+});
+
+test('the purge sheet says how many annotations go with the items (one item, several, the emptied trash); after the purge nothing of them is left: rows, text rows, frame pictures, cards', async ({}, testInfo) => {
+  test.setTimeout(120_000);
+  const [lib, ud] = dirs(testInfo);
+  const s = await launch(lib, ud);
+  try {
+    const [pdf] = await importPaths(s.page, [path.join(FIXTURES, 'sample.pdf')]);
+    const [video] = await importPaths(s.page, [path.join(FIXTURES, 'lecture-60s.mp4')]);
+    const [bare] = await importPaths(s.page, [path.join(FIXTURES, 'korean.pdf')]);
+    await seedAnnotations(s.app, pdf!.id, { highlights: 3, notes: 1, pages: 1 });
+    const frameId = crypto.randomUUID();
+    const jpeg = fs.readFileSync(path.join(FIXTURES, 'frame-1280x720.jpg'));
+    expect(
+      await applyOps(s.page, video!.id, [
+        {
+          op: 'create',
+          annotation: {
+            id: frameId, type: 'frame', color: 1, anchor: { kind: 'video', revisionId: video!.revisionId, startMs: 5000, endMs: 5000, frame: { atMs: 5000, width: 1920, height: 1080 } },
+            body: { text: '표', strokes: [] }, image: { width: 1280, height: 720, data: jpeg.toString('base64') },
+          },
+        },
+      ]),
+    ).toMatchObject({ ok: true });
+    expect(await annotationImage(s.app, frameId)).not.toBeNull();
+    expect(await annotationRows(s.app, pdf!.id)).toHaveLength(4);
+    await trashItems(s.page, [pdf!.id, video!.id, bare!.id]);
+    await specialRow(s.page, 'trash').click();
+    // One item: its four.
+    await rowByTitle(s.page, pdf!.title).click();
+    const one = await expectWindow(s.app, 'sheet', () => runMenuCommand(s.app, 'item.trash'));
+    await expect(one.getByTestId('purge-text')).toHaveText('되돌릴 수 없습니다. 라이브러리 안의 사본도 지웁니다. 외부\u00a0연결\u00a0원본은 지우지 않습니다. 이\u00a0자료의 필기 4개도 함께 지웁니다.');
+    await clickToCloseSheet(one, one.getByTestId('purge-cancel'));
+    // An item with none says nothing of them.
+    await rowByTitle(s.page, bare!.title).click();
+    const none = await expectWindow(s.app, 'sheet', () => runMenuCommand(s.app, 'item.trash'));
+    await expect(none.getByTestId('purge-text')).not.toContainText('필기');
+    await clickToCloseSheet(none, none.getByTestId('purge-cancel'));
+    // Two items that have some: the items and all their annotations.
+    await rowByTitle(s.page, pdf!.title).click();
+    await rowByTitle(s.page, video!.title).click({ modifiers: [process.platform === 'darwin' ? 'Meta' : 'Control'] });
+    const several = await expectWindow(s.app, 'sheet', () => runMenuCommand(s.app, 'item.trash'));
+    await expect(several.getByTestId('purge-title')).toHaveText('자료 2개를 영구히 삭제하겠습니까?');
+    await expect(several.getByTestId('purge-text')).toContainText('자료 2개의 필기 5개도 함께 지웁니다.');
+    await clickToCloseSheet(several, several.getByTestId('purge-cancel'));
+    // 휴지통 비우기…: everything in the trash.
+    const empty = await expectWindow(s.app, 'sheet', () => runMenuCommand(s.app, 'trash.empty'));
+    await expect(empty.getByTestId('purge-text')).toHaveText('자료 3개를 영구히 지웁니다. 되돌릴 수 없습니다. 외부\u00a0연결\u00a0원본은 지우지 않습니다. 휴지통에 있는 자료의 필기 5개도 함께 지웁니다.');
+    await clickToCloseSheet(empty, empty.getByTestId('purge-confirm'));
+    await expect(s.page.getByTestId('purge-done').last()).toHaveText('휴지통을 비웠습니다');
+    // Nothing is left behind: the four hooks.
+    for (const id of [pdf!.id, video!.id]) {
+      await expect.poll(async () => (await annotationRows(s.app, id)).length, { message: 'annotation rows' }).toBe(0);
+      expect(await annotationTexts(s.app, id), 'text rows').toEqual([]);
+      expect(await cardRows(s.app, id), 'cards').toEqual([]);
+    }
+    expect(await annotationImage(s.app, frameId), 'the frame picture').toBeNull();
   } finally {
     await s.app.close();
   }

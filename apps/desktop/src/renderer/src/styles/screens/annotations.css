@@ -296,6 +296,10 @@
     outline: var(--focus-ring-width) solid var(--focus);
     outline-offset: calc(var(--focus-ring-width) * -1);
   }
+  .save-chip:focus-visible {
+    outline: var(--focus-ring-width) solid var(--focus);
+    outline-offset: calc(var(--focus-ring-width) * -1);
+  }
   .save-chip[data-narrow] {
     width: var(--hit-target);
     justify-content: center;

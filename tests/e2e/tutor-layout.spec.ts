@@ -482,6 +482,46 @@ test('the PDF toolbar\'s fold (M9a spec 5.3): at 13, 14 and 15 pt and 1440, 1024
   }
 });
 
+test('the save chip does not move the fold: drawn in its 96 px slot at 1440 the bar is whole, in the folded bar it is the icon alone and the bar still needs no more than 440 at 13, 14 and 15 pt (M9a T15 carry)', async ({}, testInfo) => {
+  const { app, page } = await launch(...dirs(testInfo), UNSET);
+  try {
+    await contentWidth(app, 1440);
+    await openPaper(page);
+    type Hook = { getState(): { load(id: string): Promise<void>; act(id: string, ops: unknown[], o: { when: 'now'; undo: boolean }): void } };
+    const item = (await page.evaluate(async () => { const r = await window.learn.library.list(); return r.ok ? r.data.find((i) => i.title === 'paper-100')! : null; }))!;
+    await page.waitForFunction(() => (window as unknown as { __learnAnnotations?: unknown }).__learnAnnotations !== undefined);
+    await page.evaluate((id) => (window as unknown as { __learnAnnotations: Hook }).__learnAnnotations.getState().load(id), item.id);
+    const chip = page.getByTestId('save-chip');
+    await expect(chip).toHaveCount(0);
+    const step = () => page.getByTestId('reader-toolbar').evaluate((bar) => (bar.querySelector('[data-testid="annot-folded"]') ? 1 : 0));
+    expect(await step()).toBe(0);
+    await page.evaluate(([id, rev]) => (window as unknown as { __learnAnnotations: Hook }).__learnAnnotations.getState().act(id!, [{ kind: 'create', record: {
+      id: crypto.randomUUID(), itemId: id!, type: 'note', color: 1, anchorId: '', version: 0, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), originMessageId: null, image: null,
+      anchor: { kind: 'pdf', revisionId: rev!, precision: 'region', pageIndex: 0, quads: [[60, 700, 60, 700, 60, 700, 60, 700]], coordinateSpace: 'pdf-user-space' }, body: { text: '칩' },
+    } }], { when: 'now', undo: false }), [item.id, item.revisionId] as const);
+    await expect(chip).toHaveAttribute('data-state', 'saved');
+    // 1440: the chip stands with its words in its slot, and the group did not fold for it.
+    expect(await step()).toBe(0);
+    const whole = await chip.evaluate((el) => ({ w: Math.round(el.getBoundingClientRect().width), text: getComputedStyle(el.querySelector('.save-chip-text')!).position }));
+    expect(whole).toEqual({ w: 96, text: 'static' });
+    await expect.poll(() => page.getByTestId('reader-toolbar').evaluate((bar) => bar.scrollWidth - bar.clientWidth)).toBeLessThanOrEqual(0);
+    // The narrowest reader (440): folded, the chip is its icon.
+    await contentWidth(app, 1000);
+    await expect.poll(async () => (await page.locator('.reader').first().boundingBox())!.width).toBe(440);
+    await expect.poll(step).toBe(1);
+    const folded = await chip.evaluate((el) => ({ w: Math.round(el.getBoundingClientRect().width), text: getComputedStyle(el.querySelector('.save-chip-text')!).position }));
+    expect(folded).toEqual({ w: 28, text: 'absolute' });
+    const min = await readerToolbarMin(page);
+    console.log('[measure] pdf-toolbar-min folded with the chip', JSON.stringify(min));
+    testInfo.annotations.push({ type: 'measure', description: `pdf-toolbar-min folded with the chip ${JSON.stringify(min)}` });
+    for (const m of min) expect(m.withoutCount, `${m.pt} pt folded with the chip, at the narrowest reader`).toBeLessThanOrEqual(440);
+    // And nothing is cut at that width.
+    await expect.poll(() => page.getByTestId('reader-toolbar').evaluate((bar) => bar.scrollWidth - bar.clientWidth)).toBeLessThanOrEqual(0);
+  } finally {
+    await app.close();
+  }
+});
+
 const LECTURE = path.join(FIXTURES, 'lecture-60s.mp4');
 const AUDIO = path.join(FIXTURES, 'lecture-60s.mp3');
 /** What a reader's control row and its toolbar hold: nothing wider than its box. */

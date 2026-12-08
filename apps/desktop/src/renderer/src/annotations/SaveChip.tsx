@@ -91,7 +91,7 @@ function FailedChip({ id, itemId, cause, unsaved, narrow, onRetry }: { id: strin
   };
   return (
     <DialogTrigger isOpen={open} onOpenChange={setOpen}>
-      <Tooltip label={s.tipFailed}>
+      <Tooltip label={s.tipFailed} balance>
         <AriaButton id={id} className="save-chip is-failed" data-state="failed" {...(narrow ? { 'data-narrow': '' } : {})} data-testid="save-chip" aria-label={`${s.failed}. ${s.tipFailed}`}>
           <Icon icon={CircleAlert} size="xs" />
           <span className="save-chip-text" data-testid="save-chip-text">{s.failed}</span>

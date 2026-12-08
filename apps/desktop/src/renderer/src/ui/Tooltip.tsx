@@ -9,10 +9,10 @@ import { tooltipsBlocked, useTooltipsBlocked } from './tooltipGate';
  * icon button disabled with a reason, the reason in secondary colour (the shortcut cannot run then). Also drawn by the
  * state board. `hint`: a line of words after the shortcut in secondary colour ("— 다시 누르면 선택 도구로"). `note`: a second line under the name, in secondary colour (the attached passage cut to its first page).
  */
-export function TooltipText({ label, accelerator, keys, reason, note, hint, hintWidth }: { label: string; accelerator?: string | undefined; keys?: string | undefined; reason?: string | undefined; note?: string | undefined; hint?: string | undefined; hintWidth?: number | null | undefined }) {
+export function TooltipText({ label, accelerator, keys, reason, note, hint, hintWidth, balance }: { balance?: boolean | undefined; label: string; accelerator?: string | undefined; keys?: string | undefined; reason?: string | undefined; note?: string | undefined; hint?: string | undefined; hintWidth?: number | null | undefined }) {
   return (
     <>
-      <span className="tooltip-label">{label}</span>
+      <span className={balance ? 'tooltip-label ui-balance' : 'tooltip-label'}>{label}</span>
       {note !== undefined ? (
         <span className="tooltip-note">{note}</span>
       ) : reason !== undefined ? (
@@ -72,6 +72,7 @@ export function Tooltip({
   isDisabled,
   forceOpen,
   wrap = false,
+  balance = false,
   children,
 }: {
   label: string;
@@ -100,6 +101,8 @@ export function Tooltip({
    * inside its 16 px gutters. Needs `anchorRef` (the chip) to know where it stands.
    */
   wrap?: boolean;
+  /** A sentence label that wraps in the 280: balanced lines, so no word stands alone on the second (a status chip's explanation). */
+  balance?: boolean;
   children: ReactElement;
 }) {
   const [open, setOpen] = useState(false);
@@ -209,7 +212,7 @@ export function Tooltip({
           {...(geometry ? { crossOffset: geometry.crossOffset, containerPadding: 0, style: { '--tip-max': `${geometry.width}px` } as CSSProperties } : { ...(shift !== 0 ? { crossOffset: shift } : {}), ...(hug !== null ? { style: { width: hug } } : {}) })}
           {...(anchorRef ? { triggerRef: anchorRef } : {})}
         >
-          <TooltipText label={label} accelerator={accelerator} keys={keys} reason={reason} note={note} hint={hint} hintWidth={hintWidth} />
+          <TooltipText label={label} accelerator={accelerator} keys={keys} reason={reason} note={note} hint={hint} hintWidth={hintWidth} balance={balance} />
         </AriaTooltip>
       )}
     </TooltipTrigger>

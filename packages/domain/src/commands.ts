@@ -32,6 +32,8 @@ export type CommandId =
   | 'annotate.underlineSelection'
   | 'annotation.setColor'
   | 'annotation.delete'
+  | 'annotate.noteSelection'
+  | 'annotation.edit'
   | 'edit.undo'
   | 'edit.redo'
   | 'library.find'
@@ -768,6 +770,8 @@ export const COMMANDS: readonly CommandSpec[] = [
   // The selection menu and the annotation menu (M9a spec 5.5, 15): rows of native menus only, so no palette. The colour row's value is `args.position`.
   { id: 'annotate.highlightSelection', label: '하이라이트', submenu: 'annotationColors', palette: false, contexts: ['annotate'], contextMenu: { kinds: ['pdfSelection'], group: 1, order: 1 } },
   { id: 'annotate.underlineSelection', label: '밑줄', palette: false, contexts: ['annotate'], contextMenu: { kinds: ['pdfSelection'], group: 1, order: 2 } },
+  { id: 'annotate.noteSelection', label: '노트 추가', palette: false, contexts: ['annotate'], contextMenu: { kinds: ['pdfSelection'], group: 1, order: 3 } },
+  { id: 'annotation.edit', label: '노트 편집', palette: false, contexts: ['annotate'], contextMenu: { kinds: ['annotation'], group: 1, order: 2 } },
   { id: 'annotation.setColor', label: '색', submenu: 'annotationColors', palette: false, contexts: ['annotate'], contextMenu: { kinds: ['annotation'], group: 1, order: 1 } },
   // ⌫ and Delete give way to the focus that owns them (a tab, a tag chip: focusOwnsKey). In the palette it is the selected mark's delete.
   { id: 'annotation.delete', label: '필기 삭제', key: { code: 'Backspace', yields: true }, alsoKey: { code: 'Delete', yields: true }, contexts: ['annotate'], contextMenu: { kinds: ['annotation'], group: 2, order: 1 }, keywords: ['필기', '지우기', '삭제', 'delete'] },
@@ -1129,6 +1133,8 @@ const RULES: Partial<Record<CommandId, Rule>> = {
   // Region mode's guide bar promises its own esc, so it leaves first and the tool goes on the next press.
   'annotate.highlightSelection': (c, t) => pdfAnnotatable(c, t) && c.pdfSelection === true,
   'annotate.underlineSelection': (c, t) => pdfAnnotatable(c, t) && c.pdfSelection === true,
+  'annotate.noteSelection': (c, t) => pdfAnnotatable(c, t) && c.pdfSelection === true,
+  'annotation.edit': (c, t) => pdfAnnotatable(c, t) && c.annotationSelected === true,
   'annotation.setColor': (c, t) => pdfAnnotatable(c, t) && c.annotationSelected === true,
   'annotation.delete': (c, t) => pdfAnnotatable(c, t) && c.annotationSelected === true,
   'annotate.select': (c, t) => frameDrawing(c, t) || (pdfAnnotatable(c, t) && c.regionMode !== true && ((c.annotationTool ?? 'select') !== 'select' || c.annotationSelected === true)),

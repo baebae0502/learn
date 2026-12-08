@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createAnnotateTab, escapeStep, pressTool } from './annotateTab';
+import { closePopover, createAnnotateTab, escapeStep, openPopover, pressTool } from './annotateTab';
 import { createReaderScope } from '../viewers/readerScope';
 
 describe('annotateTab', () => {
@@ -64,5 +64,25 @@ describe('escapeStep: esc does the first of four that applies, one at a time', (
     const tab = createAnnotateTab();
     expect(escapeStep(tab)).toBeNull();
     expect(tab.getState()).toMatchObject({ tool: 'select', selected: null, popover: null, frameDrawing: null });
+  });
+});
+
+describe('the pop-over of the tab (spec 6.5)', () => {
+  it('opening it selects the annotation, can ask for the note field\'s focus, and a draft is the tab\'s own', () => {
+    const tab = createAnnotateTab();
+    expect(tab.getState()).toMatchObject({ draft: null, popoverFocus: false });
+    openPopover(tab, 'a', { focusNote: true });
+    expect(tab.getState()).toMatchObject({ selected: 'a', popover: 'a', popoverFocus: true });
+    openPopover(tab, 'b');
+    expect(tab.getState()).toMatchObject({ selected: 'b', popover: 'b', popoverFocus: false });
+  });
+  it('closing it keeps the selection and lets go of the focus request; esc closes it first, then the selection (spec 5.4)', () => {
+    const tab = createAnnotateTab();
+    openPopover(tab, 'a', { focusNote: true });
+    closePopover(tab);
+    expect(tab.getState()).toMatchObject({ selected: 'a', popover: null, popoverFocus: false });
+    openPopover(tab, 'a');
+    expect(escapeStep(tab)).toBe('popover');
+    expect(escapeStep(tab)).toBe('selection');
   });
 });

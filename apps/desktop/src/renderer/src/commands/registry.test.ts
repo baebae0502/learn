@@ -98,6 +98,8 @@ const env = (over: Partial<CommandEnv> = {}): CommandEnv => ({
   hasTextSelection: () => false,
   cancelKeyboardPick: () => false,
   annotateSelection: vi.fn(),
+  noteSelection: vi.fn(),
+  editAnnotation: vi.fn(),
   setAnnotationColor: vi.fn(),
   deleteAnnotation: vi.fn(),
   modal: false,
@@ -226,6 +228,23 @@ describe('renderer command registry', () => {
       expect(tab.getState().tool).toBe('highlight');
       runCommand('annotate.select', e);
       expect(tab.getState().tool).toBe('select');
+    });
+    it('N over selected text marks it with a highlight and opens its note field (N13); with none it is the note tool', () => {
+      const over = pdf({ hasTextSelection: () => true, noteSelection: vi.fn() });
+      expect(runCommand('annotate.note', over.e)).toBe(true);
+      expect(over.e.noteSelection).toHaveBeenCalledTimes(1);
+      expect(over.tab.getState().tool).toBe('select');
+      const none = pdf({ noteSelection: vi.fn() });
+      runCommand('annotate.note', none.e);
+      expect(none.e.noteSelection).not.toHaveBeenCalled();
+      expect(none.tab.getState().tool).toBe('note');
+    });
+    it('the menus\' 노트 추가 and 노트 편집 rows are the same two actions', () => {
+      const { e } = pdf({ pdfSelection: true, annotationSelected: true, noteSelection: vi.fn(), editAnnotation: vi.fn() });
+      expect(runPicked({ commandId: 'annotate.noteSelection' }, e, {})).toBe(true);
+      expect(e.noteSelection).toHaveBeenCalledTimes(1);
+      expect(runPicked({ commandId: 'annotation.edit' }, e, {})).toBe(true);
+      expect(e.editAnnotation).toHaveBeenCalledTimes(1);
     });
     it('another tool replaces the one on', () => {
       const { tab, e } = pdf();

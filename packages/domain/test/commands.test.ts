@@ -161,7 +161,7 @@ describe('command registry', () => {
   });
   it('defines the registry commands with the design-spec labels and keys', () => {
     expect(COMMANDS.map((c) => c.id).sort()).toEqual([
-      'annotate.eraser', 'annotate.highlight', 'annotate.highlightSelection', 'annotate.note', 'annotate.pen', 'annotate.select', 'annotate.underline', 'annotate.underlineSelection', 'annotation.delete', 'annotation.setColor',
+      'annotate.eraser', 'annotate.highlight', 'annotate.highlightSelection', 'annotate.note', 'annotate.noteSelection', 'annotate.pen', 'annotate.select', 'annotate.underline', 'annotate.underlineSelection', 'annotation.delete', 'annotation.edit', 'annotation.setColor',
       'app.palette', 'app.settings', 'app.shortcuts', 'collection.addItems', 'collection.delete', 'collection.importInto', 'collection.new', 'collection.newChild', 'collection.removeItems', 'collection.rename', 'duplicates.keepOne', 'duplicates.keepOneAll', 'edit.redo', 'edit.undo', 'file.backup', 'file.cancelImport', 'file.checkLibrary', 'file.importLinked', 'file.importManaged',
       'file.restore', 'item.editInfo', 'item.exportCopy', 'item.open', 'item.openExternally', 'item.openInBackground', 'item.relink', 'item.restore', 'item.showInFolder', 'item.trash', 'library.find', 'library.findEverywhere', 'library.sortBy', 'nav.back', 'nav.historyBack', 'nav.historyForward',
       'reader.findNext', 'reader.findPrevious', 'reader.findSelection', 'reader.goToPage', 'reader.imageBackgroundChecker', 'reader.imageBackgroundDark', 'reader.imageBackgroundLight', 'reader.pageColorAuto', 'reader.pageColorDark', 'reader.pageColorOriginal', 'reader.pageColorSepia', 'reader.rotateCcw', 'reader.rotateCw', 'reader.scrollHorizontal', 'reader.scrollPage', 'reader.scrollVertical', 'reader.showOutline', 'reader.showSessions', 'reader.showThumbnails', 'reader.spreadEven', 'reader.spreadNone', 'reader.spreadOdd', 'reader.zoomAuto', 'reader.zoomPageFit', 'reader.zoomPageWidth',
@@ -1360,5 +1360,21 @@ describe('the selection menu and the annotation menu (M9a spec 5.5, 15)', () => 
       expect(isCommandAvailable(id, PDFX), id).toBe(false);
     }
     expect(COMMANDS.filter((c) => c.key?.code === 'Backspace' || c.alsoKey?.code === 'Delete').map((c) => c.id)).toEqual(['annotation.delete']);
+  });
+});
+
+describe('the pop-over commands (M9a Task 13)', () => {
+  const PDFX: CommandContextState = { ...VIEWER, pdfOpen: true, pdfAnnotatable: true };
+  it('노트 추가 closes the selection menu\'s first group, 노트 편집 stands second in the annotation menu', () => {
+    expect(commandById('annotate.noteSelection')).toMatchObject({ label: '노트 추가', palette: false, contexts: ['annotate'], contextMenu: { kinds: ['pdfSelection'], group: 1, order: 3 } });
+    expect(commandById('annotation.edit')).toMatchObject({ label: '노트 편집', palette: false, contexts: ['annotate'], contextMenu: { kinds: ['annotation'], group: 1, order: 2 } });
+    expect(commandById('annotate.noteSelection').key).toBeUndefined();
+    expect(commandById('annotation.edit').key).toBeUndefined();
+  });
+  it('노트 추가 needs selected text, 노트 편집 a selected mark, both in an annotatable PDF', () => {
+    expect(isCommandAvailable('annotate.noteSelection', { ...PDFX, pdfSelection: true })).toBe(true);
+    expect(isCommandAvailable('annotate.noteSelection', PDFX)).toBe(false);
+    expect(isCommandAvailable('annotation.edit', { ...PDFX, annotationSelected: true })).toBe(true);
+    expect(isCommandAvailable('annotation.edit', PDFX)).toBe(false);
   });
 });

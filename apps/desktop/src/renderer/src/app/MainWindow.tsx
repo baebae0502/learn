@@ -110,7 +110,7 @@ import { followUndo } from '../annotations/followUndo';
 import { runAnnotationUndo } from '../annotations/undoShown';
 import { setDrawColor } from '../annotations/drawSettings';
 import { annotateSelection, cancelPick, liveTextSelection } from '../annotations/annotateSelection';
-import { deleteSelected, recolorSelected } from '../annotations/selectedActions';
+import { deleteSelected, editSelected, recolorSelected } from '../annotations/selectedActions';
 import { attachTargetOf } from '../viewers/video/transcriptMarks';
 import { addMaterial, shownComposerInput } from '../tutor/addMaterial';
 import { toggleRegionMode } from '../tutor/attachRegion';
@@ -720,6 +720,11 @@ export function MainWindow(_props: { info: AppInfo }) {
     hasTextSelection: liveTextSelection,
     cancelKeyboardPick: () => cancelPick(currentScope()),
     annotateSelection: (type, color) => void annotateSelection(currentScope(), type, color === undefined ? {} : { color: color as AnnotationColor }),
+    noteSelection: () => void annotateSelection(currentScope(), 'highlight', { note: true }),
+    editAnnotation: () => {
+      const scope = currentScope();
+      editSelected(scope.id, scope.annotate, annotationsStore.getState());
+    },
     setAnnotationColor: (color) => {
       const scope = currentScope();
       // As the colour menu of the toolbar does (spec 5.2): the colour of the next annotation follows, so the 필기 색 button never names another colour than the one just picked.

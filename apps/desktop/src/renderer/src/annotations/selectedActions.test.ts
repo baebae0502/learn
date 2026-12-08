@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createAnnotateTab } from './annotateTab';
-import { deleteSelected, recolorSelected } from './selectedActions';
+import { deleteSelected, editSelected, recolorSelected } from './selectedActions';
 import { ITEM, highlight } from './testkit';
 
 function setup(selected: string | null) {
@@ -33,6 +33,32 @@ describe('⌫, Delete and the annotation menu act on the selected annotation (sp
     expect(tab.getState().selected).toBe(rec.id);
     act.mockClear();
     expect(recolorSelected(ITEM, tab, annotations, 2)).toBe(false);
+    expect(act).not.toHaveBeenCalled();
+  });
+});
+
+describe('노트 편집 opens the pop-over of the selected annotation with the note field wanted (spec 6.5)', () => {
+  it('a highlight is edited; a pen stroke has no note to edit; none selected does nothing', () => {
+    const { tab, annotations } = setup('00000000-0000-4000-8000-0000000000aa');
+    tab.getState().patch({ popover: null });
+    expect(editSelected(ITEM, tab, annotations)).toBe(true);
+    expect(tab.getState()).toMatchObject({ popover: '00000000-0000-4000-8000-0000000000aa', popoverFocus: true });
+    const none = setup(null);
+    expect(editSelected(ITEM, none.tab, none.annotations)).toBe(false);
+    const ink = setup('00000000-0000-4000-8000-0000000000aa');
+    ink.tab.getState().patch({ popover: null });
+    const strokes = { items: { [ITEM]: { records: new Map([[ink.rec.id, { ...ink.rec, type: 'ink' }]]) } }, act: ink.act } as never;
+    expect(editSelected(ITEM, ink.tab, strokes)).toBe(false);
+    expect(ink.tab.getState().popover).toBeNull();
+  });
+});
+
+describe('⌫ on a draft note that was never saved drops it and sends nothing', () => {
+  it('clears the draft, the selection and the pop-over; no delete is acted', () => {
+    const { act, tab, annotations } = setup('00000000-0000-4000-8000-0000000000dd');
+    tab.getState().patch({ draft: { ...highlight({ id: '00000000-0000-4000-8000-0000000000dd' }), type: 'note', body: { text: '' } } as never });
+    expect(deleteSelected(ITEM, tab, annotations)).toBe(true);
+    expect(tab.getState()).toMatchObject({ draft: null, selected: null, popover: null });
     expect(act).not.toHaveBeenCalled();
   });
 });

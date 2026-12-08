@@ -139,6 +139,10 @@ export interface CommandEnv extends CommandContextState {
   hasTextSelection(): boolean;
   /** Highlights or underlines the live selection, in the colour in force or the one a menu row names: one annotation a page, one undo step (spec 6.1). */
   annotateSelection(type: 'highlight' | 'underline', color?: number): void;
+  /** N over selected text and the selection menu's 노트 추가: a highlight in the colour in force, its pop-over open with the focus in the note field (N13). */
+  noteSelection(): void;
+  /** 노트 편집: the pop-over of the selected annotation opens, the focus in its note field. */
+  editAnnotation(): void;
   /** 색 ▸ of the annotation menu: the selected annotation takes this colour, in one undo step; the colour of the next one stays. */
   setAnnotationColor(color: number): void;
   /** ⌫ and the menu's 필기 삭제: the selected annotation is deleted, in one undo step, with no sheet and no toast (spec 6.6). */
@@ -277,13 +281,21 @@ const markHandler = (tool: 'highlight' | 'underline'): Handler => (env) => {
   else toolHandler(tool)(env, {});
 };
 
+/** N (spec 5.4, N13): over selected text a highlight with its note field open; with none, the note tool. */
+const noteHandler: Handler = (env) => {
+  if (env.hasTextSelection()) env.noteSelection();
+  else toolHandler('note')(env, {});
+};
+
 /** Renderer side of the registry: exactly one handler per command id (menus can only show handled commands). */
 export const COMMAND_HANDLERS: Record<CommandId, Handler> = {
   'edit.undo': editHandler('undo'),
   'edit.redo': editHandler('redo'),
   'annotate.highlight': markHandler('highlight'),
   'annotate.underline': markHandler('underline'),
-  'annotate.note': toolHandler('note'),
+  'annotate.note': noteHandler,
+  'annotate.noteSelection': (env) => env.noteSelection(),
+  'annotation.edit': (env) => env.editAnnotation(),
   'annotate.pen': toolHandler('pen'),
   'annotate.eraser': toolHandler('eraser'),
   // esc: the popover closes, else the selected mark lets go, else the select tool, else the card's drawing ends: one of them per press.

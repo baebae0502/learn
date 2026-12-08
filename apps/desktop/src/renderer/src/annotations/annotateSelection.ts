@@ -7,6 +7,7 @@ import { selectionSpans } from '../viewers/pdf/selectionAnchor';
 import type { ReaderScope } from '../viewers/readerScope';
 import { drawColorNow } from './drawSettings';
 import { annotationsStore } from './annotationStore';
+import { openPopover } from './annotateTab';
 import { commitStep, noticeToast, selectionStep } from './fromSelection';
 
 /** What the selection of the reader's text was made into: `none` when nothing could be made of it (no selection, a page not drawn, the item's limit, a quote too long). */
@@ -36,7 +37,7 @@ export function cancelPick(scope: ReaderScope): boolean {
  * (spec 6.1, N14a). The one function the tools' release, H and U over a selection and the selection menu all call. The selection is let go when annotations
  * were made. A part over 12,000 characters is not made and says so; an item at its 20,000 makes nothing and says so.
  */
-export async function annotateSelection(scope: ReaderScope, type: 'highlight' | 'underline', o: { range?: Range; color?: AnnotationColor } = {}): Promise<SelectionMade> {
+export async function annotateSelection(scope: ReaderScope, type: 'highlight' | 'underline', o: { range?: Range; color?: AnnotationColor; /** N: the first mark's pop-over opens with the focus in its note field (spec 5.4, N13). */ note?: boolean } = {}): Promise<SelectionMade> {
   const handle = scope.reader.getState().handle;
   const doc = handle?.document() ?? null;
   const viewer = handle?.viewer() ?? null;
@@ -46,15 +47,20 @@ export async function annotateSelection(scope: ReaderScope, type: 'highlight' | 
   if (doc === null || viewer === null || range === null || revisionId === undefined) return 'none';
   const spans = await selectionSpans({ doc, viewer, revisionId, range });
   const step = selectionStep({ itemId: scope.id, spans, type, color: o.color ?? drawColorNow(), newId: () => crypto.randomUUID(), now: new Date().toISOString() });
+  let first: string | null = null;
   const made = commitStep({
     step,
     held: annotationsStore.getState().items[scope.id]?.records.size ?? 0,
-    act: (ops, focus) => annotationsStore.getState().act(scope.id, ops, { when: 'now', undo: true, focus }),
+    act: (ops, focus) => {
+      first = focus.id;
+      annotationsStore.getState().act(scope.id, ops, { when: 'now', undo: true, focus });
+    },
     notify: (n) => showToast({ kind: 'info', ...noticeToast(n) }),
   });
   if (!made) return 'none';
   scope.say.current?.(type === 'highlight' ? t.annotations.said.highlighted : t.annotations.said.underlined);
   releaseSelection(scope);
+  if (o.note === true && first) openPopover(scope.annotate, first, { focusNote: true });
   return 'made';
 }
 

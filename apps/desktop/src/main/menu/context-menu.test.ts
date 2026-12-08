@@ -228,7 +228,7 @@ describe('the selection menu and the annotation menu (M9a spec 5.5, R-X24)', () 
 
   it('a selection: 하이라이트 ▸ with the eight colours, 밑줄, a separator, 복사 as the page\'s own copy role', () => {
     const entries = contextMenuEntries('pdfSelection', COMMANDS, { ...VIEWER_CTX, pdfSelection: true }, [], 'darwin');
-    expect(text(entries)).toEqual(['하이라이트', '밑줄', '-', '복사하기']);
+    expect(text(entries)).toEqual(['하이라이트', '밑줄', '노트 추가', '-', '복사하기']);
     const head = entries[0] as unknown as { submenu: Array<{ id: string; label: string; args: unknown; dot: string; checked?: boolean }> };
     expect(head.submenu.map((r) => r.label)).toEqual(['노랑', '빨강', '초록', '파랑', '보라', '자홍', '주황', '회색']);
     expect(head.submenu.map((r) => r.args)).toEqual([1, 2, 3, 4, 5, 6, 7, 8].map((position) => ({ position })));
@@ -241,11 +241,19 @@ describe('the selection menu and the annotation menu (M9a spec 5.5, R-X24)', () 
   });
   it('an annotation: 색 ▸ with its own colour on, a separator, 필기 삭제 naming ⌫', () => {
     const entries = contextMenuEntries('annotation', COMMANDS, { ...VIEWER_CTX, annotationSelected: true }, [], 'darwin', { color: 4, type: 'highlight' });
-    expect(text(entries)).toEqual(['색', '-', '필기 삭제']);
+    expect(text(entries)).toEqual(['색', '노트 편집', '-', '필기 삭제']);
     const head = entries[0] as unknown as { submenu: Array<{ label: string; checked?: boolean; type?: string }> };
     expect(head.submenu.filter((r) => r.checked).map((r) => r.label)).toEqual(['파랑']);
     expect(head.submenu.every((r) => r.type === 'radio')).toBe(true);
     expect(entries.at(-1)).toMatchObject({ id: 'annotation.delete', enabled: true, hint: 'Backspace' });
+  });
+  it('a pen stroke has no note to edit; a memo or a card names the row 메모 편집', () => {
+    const rows = (type: 'ink' | 'memo' | 'frame' | 'note' | 'underline') => text(contextMenuEntries('annotation', COMMANDS, { ...VIEWER_CTX, annotationSelected: true }, [], 'darwin', { color: 2, type }));
+    expect(rows('ink')).toEqual(['색', '-', '필기 삭제']);
+    expect(rows('memo')).toEqual(['색', '메모 편집', '-', '필기 삭제']);
+    expect(rows('frame')).toEqual(['색', '메모 편집', '-', '필기 삭제']);
+    expect(rows('note')).toEqual(['색', '노트 편집', '-', '필기 삭제']);
+    expect(rows('underline')).toEqual(['색', '노트 편집', '-', '필기 삭제']);
   });
   it('the popup turns the role row into an Electron role item and the colour rows into dotted radios that answer their value', async () => {
     const entries = contextMenuEntries('pdfSelection', COMMANDS, { ...VIEWER_CTX, pdfSelection: true }, [], 'darwin');

@@ -22,6 +22,8 @@ export const COMMAND_ICONS: Record<CommandId, LucideIcon> = {
   'annotate.underlineSelection': Underline,
   'annotation.setColor': Palette,
   'annotation.delete': Trash2,
+  'annotate.noteSelection': StickyNote,
+  'annotation.edit': Pencil,
   'library.find': Search,
   'library.findEverywhere': LibraryBig,
   'nav.back': ArrowLeft,

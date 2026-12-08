@@ -110,6 +110,8 @@ export const mainStrings = {
     devTools: '개발자 도구',
     window: { minimize: '최소화', zoom: '확대/축소', front: '모두 앞으로 가져오기' },
     aboutOther: 'Learn 정보',
+    /** The annotation menu's row for a time memo or a still-frame card (the registry's 노트 편집 is for a note). */
+    editMemo: '메모 편집',
     /** 보기 › 정렬 기준 ▸ (menu/submenus.ts): the two directions; the columns are named by the catalogue. */
     sort: { asc: '오름차순', desc: '내림차순' },
     /** The first row of 컬렉션에 추가 ▸: a collection made for the selection (no dialog, spec 3.4). */

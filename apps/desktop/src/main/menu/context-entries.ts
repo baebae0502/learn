@@ -61,8 +61,10 @@ export function contextMenuEntries(
     if (!at?.kinds.includes(kind)) return [];
     const enabled = commandAvailable(c, ctx, targets);
     if (!enabled && at.onlyWhenAvailable) return [];
+    // 노트 편집 is for marks that carry a note: a pen stroke has none (colour and delete only, spec 6.5), and a memo or a card says 메모 편집.
+    if (c.id === 'annotation.edit' && kind === 'annotation' && extras.type === 'ink') return [];
     // ⌘⌫ is 영구 삭제… on a trash row (P-11); 열기 says how many tabs when the menu is for several items.
-    const label = commandLabel(c, platform, kind === 'item' ? { ...ctx, selectionCount: targets.length } : ctx);
+    const label = c.id === 'annotation.edit' && (extras.type === 'memo' || extras.type === 'frame') ? mainStrings.menu.editMemo : commandLabel(c, platform, kind === 'item' ? { ...ctx, selectionCount: targets.length } : ctx);
     // The shown tab's menu names its keys, and a session row's its ⌘⌫ (the key works on the focused row).
     const keyed = (kind === 'tab' && extras.activeTab === true) || kind === 'session';
     // 필기 삭제 names its key (⌫: the key works while the mark is selected).

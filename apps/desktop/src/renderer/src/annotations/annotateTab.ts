@@ -1,13 +1,17 @@
 import { createStore, type StoreApi } from 'zustand/vanilla';
-import type { AnnotationTool } from '@learn/domain';
+import type { AnnotationRecord, AnnotationTool } from '@learn/domain';
 
 /** What one reader tab keeps of its annotating while it is open: never saved, gone with the tab (spec 7.6). */
 export interface AnnotateTab {
   tool: AnnotationTool;
   /** The annotation selected, by id. */
   selected: string | null;
-  /** The annotation whose popover is open, by id. */
+  /** The annotation whose popover is open, by id (a draft note's too). */
   popover: string | null;
+  /** The popover was opened to write: its note field takes the focus once, and this is let go when it has. */
+  popoverFocus: boolean;
+  /** A point note that exists in memory only, until its text is not blank (spec 6.2, N14): the layer draws it, the store does not hold it. */
+  draft: AnnotationRecord | null;
   /** The card (by id) a still frame is being drawn on, or null. */
   frameDrawing: string | null;
 }
@@ -19,6 +23,8 @@ export function createAnnotateTab(): AnnotateTabStore {
     tool: 'select',
     selected: null,
     popover: null,
+    popoverFocus: false,
+    draft: null,
     frameDrawing: null,
     patch: (p) => set(p),
   }));
@@ -30,6 +36,16 @@ export function pressTool(tab: AnnotateTabStore, tool: AnnotationTool): void {
   patch({ tool: tool !== 'select' && tool === now ? 'select' : tool });
 }
 
+/** The popover of an annotation opens, and the annotation is the selected one; `focusNote` asks for the note field's focus (N, 노트 편집, a new point note). */
+export function openPopover(tab: AnnotateTabStore, id: string, o: { focusNote?: boolean } = {}): void {
+  tab.getState().patch({ selected: id, popover: id, popoverFocus: o.focusNote === true });
+}
+
+/** The popover closes and the annotation stays selected (esc's next step lets go of it). */
+export function closePopover(tab: AnnotateTabStore): void {
+  tab.getState().patch({ popover: null, popoverFocus: false });
+}
+
 /** What one esc did: the first of a list that applied, never two. `frame` is the end of a card's drawing, which Task 18 carries out. */
 export type EscapeStep = 'popover' | 'selection' | 'tool' | 'frame';
 
@@ -37,7 +53,7 @@ export type EscapeStep = 'popover' | 'selection' | 'tool' | 'frame';
 export function escapeStep(tab: AnnotateTabStore): EscapeStep | null {
   const s = tab.getState();
   if (s.popover !== null) {
-    s.patch({ popover: null });
+    closePopover(tab);
     return 'popover';
   }
   if (s.selected !== null) {

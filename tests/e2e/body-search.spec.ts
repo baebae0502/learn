@@ -1,8 +1,12 @@
 // M7c body search: the scheduler reads each PDF's text once the window is idle, resumes after a kill, stops for the trash,
 // and tells the screen how far it is; the quick search's scope (정보 / 정보와 본문) searches that text with the metadata.
 import fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import type { AnnotationOp } from '../../packages/domain/src/annotations';
+import type { SourceAnchor } from '../../packages/domain/src/anchors';
+import { annotationTexts, applyOps } from './annotation-helpers';
 import { expectNoSeriousA11y } from './a11y';
 import { holdReplies } from './dnd-helpers';
 import {
@@ -332,7 +336,7 @@ test('the scope button: at the field start in its own Tab stop, a menu by pointe
     await settled(page);
     await expect(scopeMenu(page).locator('[role="menuitemradio"][data-focused]')).toHaveCount(0);
     await expect(scopeRow(page, '정보')).toContainText('제목⁠·저자⁠·태그⁠·출판사⁠·원래 이름⁠·초록⁠·메모');
-    await expect(scopeRow(page, '정보와 본문')).toContainText('PDF 본문·자막 포함');
+    await expect(scopeRow(page, '정보와 본문')).toContainText('PDF 본문·자막·필기 포함');
     await expectNoSeriousA11y(page, 'the search scope menu');
     await scopeRow(page, '정보와 본문').click();
     await expect(scopeMenu(page)).toHaveCount(0);
@@ -417,7 +421,7 @@ test('two Korean letters search the body, one letter does not and says so; an NF
     await expectNoSeriousA11y(page, 'quick search in 정보와 본문, one letter, no results');
     // Two words, searched in the body too: the field list ends in ·PDF 본문, the index is done so nothing more is said.
     await field(page).fill('효소 억제제');
-    await expect(empty.locator('.pe-text')).toHaveText('제목⁠·저자⁠·태그⁠·출판사⁠·원래 이름⁠·초록⁠·메모⁠·PDF 본문⁠·자막에서 찾았습니다.');
+    await expect(empty.locator('.pe-text')).toHaveText('제목⁠·저자⁠·태그⁠·출판사⁠·원래 이름⁠·초록⁠·메모⁠·PDF 본문⁠·자막⁠·필기에서 찾았습니다.');
     await expectNoSeriousA11y(page, 'quick search in 정보와 본문, no results');
     // korean.pdf's page 2 is decomposed (NFD) in the file; the stored text is NFC, so the NFC query finds it there too.
     await field(page).fill('변환기는');
@@ -458,7 +462,7 @@ test('정보와 본문 with nothing else to show: 찾는 중… once the body an
     await field(page).fill('효소 억제제');
     await expect(pending.getByRole('status')).toHaveText('찾는 중…');
     await expectNoSeriousA11y(page, '정보와 본문, waiting for the body');
-    await expect(page.getByTestId('search-empty').locator('.pe-text')).toContainText('PDF 본문⁠·자막에서 찾았습니다.');
+    await expect(page.getByTestId('search-empty').locator('.pe-text')).toContainText('PDF 본문⁠·자막⁠·필기에서 찾았습니다.');
     await expect(pending).toHaveCount(0);
     const second = await page.evaluate(() => (window as unknown as { __pending: { input: number[]; shown: number[] } }).__pending);
     expect(second.shown[1]! - second.input[1]!, 'nothing for the first 300 ms').toBeGreaterThanOrEqual(300);
@@ -486,7 +490,7 @@ test('the index progress: the menu counts the PDFs indexed while some wait, no-r
     await textIdle(app);
     // The last progress notice reaches the page after the queue is empty: the note goes with it.
     await expect(text).not.toContainText('본문 색인이 끝나면');
-    await expect(text).toContainText('PDF 본문⁠·자막에서 찾았습니다.');
+    await expect(text).toContainText('PDF 본문⁠·자막⁠·필기에서 찾았습니다.');
     await scopeButton(page).click();
     await expect(scopeRow(page, '정보와 본문')).toBeVisible();
     await expect(progressRow(page)).toHaveCount(0);
@@ -519,7 +523,7 @@ test('the index progress leaves out a PDF whose original is missing: counted whi
     await chooseScope(page, '정보와 본문');
     await field(page).fill('효소 억제제');
     const text = page.getByTestId('search-empty').locator('.pe-text');
-    await expect(text).toContainText('PDF 본문⁠·자막에서 찾았습니다.');
+    await expect(text).toContainText('PDF 본문⁠·자막⁠·필기에서 찾았습니다.');
     await expect(text).not.toContainText('본문 색인이 끝나면');
     await scopeButton(page).click();
     await expect(scopeRow(page, '정보와 본문')).toBeVisible();
@@ -985,11 +989,11 @@ test('a word only a subtitle has finds the video in 정보와 본문 and not in 
     await field(page).fill('칼슘');
     await expect(rowByTitle(page, video.title)).toBeVisible(); // the positive control for the 정보 run below
     await scopeButton(page).click();
-    await expect(scopeRow(page, '정보와 본문')).toContainText('PDF 본문·자막 포함');
+    await expect(scopeRow(page, '정보와 본문')).toContainText('PDF 본문·자막·필기 포함');
     await page.keyboard.press('Escape');
     await expect(scopeMenu(page)).toHaveCount(0);
     await field(page).fill('없는낱말입니다');
-    await expect(page.getByTestId('search-empty').locator('.pe-text')).toContainText('PDF 본문⁠·자막에서 찾았습니다.');
+    await expect(page.getByTestId('search-empty').locator('.pe-text')).toContainText('PDF 본문⁠·자막⁠·필기에서 찾았습니다.');
 
     await chooseScope(page, '정보');
     await field(page).fill('칼슘');
@@ -1164,7 +1168,7 @@ test('a subtitle attached on the video tab is searched at once: the same query t
     await chooseScope(page, '정보와 본문');
     await field(page).fill('칼슘 펌프');
     // The body has answered (no video has the words yet): the answer the window keeps for this query.
-    await expect(page.getByTestId('search-empty').locator('.pe-text')).toContainText('PDF 본문⁠·자막에서 찾았습니다.');
+    await expect(page.getByTestId('search-empty').locator('.pe-text')).toContainText('PDF 본문⁠·자막⁠·필기에서 찾았습니다.');
     await field(page).fill('');
     await openItem(page, video!.title);
     await videoReady(page);
@@ -1274,3 +1278,266 @@ test('the time column takes the widest label of a two-track list ("65:12 · 포�
     await app.close();
   }
 });
+
+
+// ---- 본문 일치's note rows (M9a spec 11.3): the annotations whose words were found, each opening the reader on it ----------------
+
+const hlOp = (revisionId: string, pageIndex: number, comment: string, id: string = randomUUID()): AnnotationOp => ({
+  op: 'create',
+  annotation: {
+    id, type: 'highlight', color: 4, body: { comment },
+    anchor: { kind: 'pdf', revisionId, precision: 'span', pageIndex, quads: [[40, 700, 160, 700, 40, 688, 160, 688]], coordinateSpace: 'pdf-user-space', text: { quote: { exact: '인용', prefix: '', suffix: '' } } } as SourceAnchor,
+  },
+});
+const memoOp = (revisionId: string, atMs: number, text: string, id: string = randomUUID()): AnnotationOp => ({
+  op: 'create', annotation: { id, type: 'memo', color: 2, anchor: { kind: 'video', revisionId, startMs: atMs, endMs: atMs }, body: { text } },
+});
+const cardOp = (revisionId: string, atMs: number, text: string, data: string, id: string = randomUUID()): AnnotationOp => ({
+  op: 'create',
+  annotation: { id, type: 'frame', color: 1, anchor: { kind: 'video', revisionId, startMs: atMs, endMs: atMs, frame: { atMs, width: 1920, height: 1080 } }, body: { text, strokes: [] }, image: { width: 1280, height: 720, data } },
+});
+const noteRows = (page: Page) => matchList(page).locator('[data-testid="match-note-row"]');
+/** The names of the rows, top to bottom, up to the comma: "2쪽", "2쪽 · 필기", "0:27 · 메모". */
+const rowLabels = (page: Page) => matchList(page).getByRole('option').evaluateAll((els) => els.map((e) => (e.getAttribute('aria-label') ?? '').split(',')[0]));
+type AnnWin = Window & { __learnAnnotations: { state(itemId: string): { loaded: boolean; selected: string | null } } };
+const selectedAnnotation = (page: Page, itemId: string) => page.evaluate((id) => (window as unknown as AnnWin).__learnAnnotations.state(id).selected, itemId);
+/** A note deleted the way the reader does it: through this window's store, whose save main's search index and the panel's cache follow. */
+const deleteNote = (page: Page, itemId: string, id: string) =>
+  page.evaluate(
+    async (a) => {
+      const st = (window as unknown as { __learnAnnotations: { getState(): { load(i: string): Promise<void>; act(i: string, ops: unknown[], o: unknown): void; flushItem(i: string): Promise<string> } } }).__learnAnnotations.getState();
+      await st.load(a.itemId);
+      st.act(a.itemId, [{ kind: 'delete', id: a.id }], { when: 'now', undo: true });
+      return st.flushItem(a.itemId);
+    },
+    { itemId, id },
+  );
+const pendingJump = (page: Page) => page.evaluate(() => (window as unknown as { __learnReader: { getState(): { pendingJump: unknown } } }).__learnReader.getState().pendingJump);
+
+test('본문 일치 mixes the notes in with the pages ("쪽 3개 · 필기 2개"): each note row has its page, the note icon and its words marked; a press opens the reader on that annotation, flashing and selected, with no find bar', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+  try {
+    const { korean } = await bodyLibrary(app, page);
+    const n2 = randomUUID();
+    const n3 = randomUUID();
+    expect(await applyOps(page, korean.id, [hlOp(korean.revisionId, 1, '메커니즘은 발표 준비', n2), hlOp(korean.revisionId, 2, '메커니즘은 헷갈림', n3), hlOp(korean.revisionId, 0, '관계없는 글')])).toMatchObject({ ok: true });
+    await chooseScope(page, '정보와 본문');
+    await panelFor(app, page, '메커니즘은', korean.title);
+    await expect(matches(page).getByTestId('matches-count')).toHaveText('쪽 3개 · 필기 2개');
+    // The pages' order, the notes of a page after its page row.
+    await expect.poll(() => rowLabels(page)).toEqual(['1쪽', '2쪽', '2쪽 · 필기', '3쪽', '3쪽 · 필기']);
+    await expect(noteRows(page)).toHaveCount(2);
+    await expect(noteRows(page).first().locator('.pg')).toHaveText('2쪽 필기');
+    await expect(noteRows(page).first().locator('svg')).toHaveCount(1);
+    await expect(matchList(page).locator('[data-testid="match-row"] svg')).toHaveCount(0);
+    await expect(noteRows(page).first().locator('mark')).toHaveText('메커니즘은');
+    await expect(noteRows(page).first()).toHaveAccessibleName(/^2쪽 · 필기, .*메커니즘은 발표 준비/);
+    await expect(matches(page).getByTestId('matches-more')).toHaveCount(0);
+    await expectNoSeriousA11y(page, 'item panel, 본문 일치 with note rows');
+
+    // A press: the reader opens on the note's page, its mark flashing and selected, the find bar and the transcript search left alone.
+    await noteRows(page).nth(1).click();
+    await expect(readerTab(page, korean.id)).toBeVisible();
+    await expect(page.getByTestId('pdf-scroll')).toHaveAttribute('data-restored', '');
+    await expect.poll(() => readerPage(page)).toBe(3);
+    await expect.poll(() => selectedAnnotation(page, korean.id)).toBe(n3);
+    await expect(page.locator('.page[data-page-number="3"] .annot-ring.is-flash')).not.toHaveCount(0);
+    await expect(page.getByTestId('pdf-find-field')).toHaveCount(0);
+    await expect.poll(() => pendingJump(page)).toBeNull();
+    await expect(page.locator('.page[data-page-number="3"] .annot-ring.is-flash')).toHaveCount(0, { timeout: 4_000 });
+
+    // The tab is open: ↩ on another note row jumps in place.
+    await libraryTab(page).click();
+    await expect(noteRows(page).first()).toBeVisible();
+    await noteRows(page).first().focus();
+    await page.keyboard.press('Enter');
+    await expect(readerTab(page, korean.id)).toHaveAttribute('aria-selected', 'true');
+    await expect.poll(() => readerPage(page)).toBe(2);
+    await expect.poll(() => selectedAnnotation(page, korean.id)).toBe(n2);
+    await expect(page.locator('.page[data-page-number="2"] .annot-ring.is-flash')).not.toHaveCount(0);
+    await expect(page.getByTestId('pdf-find-field')).toHaveCount(0);
+
+    // A page row is as it was: the find bar on the word.
+    await libraryTab(page).click();
+    await matchRow(page, 2).click();
+    await expectReaderAt(page, 2, '메커니즘은', '2 / 3');
+  } finally {
+    await app.close();
+  }
+});
+
+test('a PDF still being indexed shows its note rows with the state line where its pages would be; the line goes when the index is done (R-D17)', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+  try {
+    const [korean] = await importPaths(page, [pdf('korean.pdf')]);
+    expect(await applyOps(page, korean!.id, [hlOp(korean!.revisionId, 1, '아직색인전 유일한낱말')])).toMatchObject({ ok: true });
+    await chooseScope(page, '정보와 본문');
+    await panelFor(app, page, '유일한낱말', korean!.title);
+    await expect(matches(page).getByTestId('matches-count')).toHaveText('필기 1개');
+    await expect(noteRows(page)).toHaveCount(1);
+    await expect(noteRows(page)).toHaveAccessibleName(/^2쪽 · 필기, /);
+    await expect(matchStatus(page)).toHaveText('본문을 색인하는 중입니다.');
+    await expect(matchList(page).locator('[data-testid="match-row"]')).toHaveCount(0);
+    await textExtraction(app, 'now');
+    await textIdle(app);
+    await expect(matchStatus(page)).toHaveCount(0);
+    await expect(noteRows(page)).toHaveCount(1);
+  } finally {
+    await app.close();
+  }
+});
+
+test('본문 일치 of a video lists its memos and frame cards among the sentences ("문장 2개 · 필기 2개"); a press stands the video paused at that time with the memo row chosen and flashing, and no transcript search', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+  try {
+    const video = await subtitleLibrary(page, [KO]);
+    const frame = fs.readFileSync(pdf('frame-1280x720.jpg')).toString('base64');
+    const m = randomUUID();
+    const c = randomUUID();
+    expect(await applyOps(page, video.id, [memoOp(video.revisionId, 27_000, '칼슘 펌프 복습', m), cardOp(video.revisionId, 45_000, '칼슘 펌프 그림', frame, c)])).toMatchObject({ ok: true });
+    await chooseScope(page, '정보와 본문');
+    await panelFor(app, page, '칼슘 펌프', video.title);
+    await expect(matches(page).getByTestId('matches-count')).toHaveText('문장 2개 · 필기 2개');
+    await expect.poll(() => rowLabels(page)).toEqual(['0:19', '0:27 · 메모', '0:34', '0:45 · 정지\u00a0화면']);
+    await expect(noteRows(page).first().locator('.pg')).toHaveText('0:27 메모');
+    await expect(noteRows(page).first().locator('svg')).toHaveCount(1);
+    await expectNoSeriousA11y(page, 'item panel, 본문 일치 of a video with note rows');
+
+    await noteRows(page).first().click();
+    await expect(readerTab(page, video.id)).toBeVisible();
+    await expect.poll(async () => Math.abs((await videoAt(page))!.timeMs - 27_000)).toBeLessThanOrEqual(80);
+    expect((await videoAt(page))!.paused).toBe(true);
+    const row = (id: string) => page.locator(`[data-testid="memo-row"][data-row-id="${id}"]`);
+    await expect(row(m)).toBeVisible();
+    await expect(row(m)).toHaveClass(/is-flash/);
+    await expect(row(m)).toHaveClass(/is-selected/);
+    await expect(transcriptField(page)).toHaveCount(0); // the memos are shown, not the transcript: nothing searched
+    await expect.poll(() => pendingJump(page)).toBeNull();
+
+    // The tab is open: the frame card's row stands the video on its picture's time.
+    await libraryTab(page).click();
+    await noteRows(page).nth(1).click();
+    await expect(readerTab(page, video.id)).toHaveAttribute('aria-selected', 'true');
+    await expect.poll(async () => Math.abs((await videoAt(page))!.timeMs - 45_000)).toBeLessThanOrEqual(80);
+    expect((await videoAt(page))!.paused).toBe(true);
+    await expect(row(c)).toHaveClass(/is-flash/);
+    await expect(row(c)).toHaveClass(/is-selected/);
+
+    // A sentence row is as it was: the video stands at that sentence's start, paused.
+    await libraryTab(page).click();
+    await timeRow(page, '0:34').click();
+    await expect.poll(async () => Math.abs((await videoAt(page))!.timeMs - 34_500)).toBeLessThanOrEqual(80);
+    expect((await videoAt(page))!.paused).toBe(true);
+  } finally {
+    await app.close();
+  }
+});
+
+test('a deleted note, a trashed item and a purged one are no match: the rows follow the notes, the items follow the trash, and the text rows go with the item', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+  try {
+    const [korean] = await importPaths(page, [pdf('korean.pdf')]);
+    await textExtraction(app, 'now');
+    await textIdle(app);
+    const keep = randomUUID();
+    const gone = randomUUID();
+    expect(await applyOps(page, korean!.id, [hlOp(korean!.revisionId, 1, '지울말 메커니즘은 하나', keep), hlOp(korean!.revisionId, 2, '지울말 메커니즘은 둘', gone)])).toMatchObject({ ok: true });
+    const found = (query: string) => page.evaluate((q) => window.learn.search.body({ query: q }).then((r) => (r.ok ? r.data.itemIds : null)), query);
+    expect(await found('지울말')).toEqual([korean!.id]);
+    await chooseScope(page, '정보와 본문');
+    await panelFor(app, page, '메커니즘은', korean!.title);
+    await expect(matches(page).getByTestId('matches-count')).toHaveText('쪽 3개 · 필기 2개');
+    // One note deleted: its row and its count go (the save tells the search answers to be read again).
+    expect(await deleteNote(page, korean!.id, gone)).toBe('saved');
+    await expect(matches(page).getByTestId('matches-count')).toHaveText('쪽 3개 · 필기 1개');
+    await expect(noteRows(page)).toHaveCount(1);
+    expect(await found('지울말')).toEqual([korean!.id]);
+    expect(await deleteNote(page, korean!.id, keep)).toBe('saved');
+    expect(await found('지울말')).toEqual([]);
+    await expect(matches(page).getByTestId('matches-count')).toHaveText('쪽 3개');
+    await expect(noteRows(page)).toHaveCount(0);
+    expect(await annotationTexts(app, korean!.id)).toHaveLength(2); // the texts are kept for a restore
+    expect(await applyOps(page, korean!.id, [{ op: 'restore', id: keep, expectedVersion: 2 }])).toMatchObject({ ok: true });
+    expect(await found('지울말')).toEqual([korean!.id]);
+    // The trash: no match; the purge takes the text rows.
+    expect(await trashItems(page, [korean!.id])).toBe(1);
+    expect(await found('지울말')).toEqual([]);
+    expect(await page.evaluate((id) => window.learn.library.purge({ itemIds: [id], collectionIds: [] }), korean!.id)).toMatchObject({ ok: true });
+    expect(await annotationTexts(app, korean!.id)).toEqual([]);
+  } finally {
+    await app.close();
+  }
+});
+
+// ---- shots (design critique): written only when LEARN_T19_SHOTS names a folder; never a check -----------------------------------------------------------
+const SHOTS = process.env['LEARN_T19_SHOTS'];
+const shotPng = async (page: Page, name: string, theme: 'light' | 'dark') => {
+  await fs.promises.mkdir(SHOTS!, { recursive: true });
+  await page.screenshot({ path: path.join(SHOTS!, `${name}-${theme}.png`) });
+};
+const LONG_NOTE = '긴필기낱말 — 신호가 단계마다 증폭되는 까닭을 교재 6-4 그림과 함께 정리한 글. 수용체 하나가 여러 효소를 거치며 배율이 곱해지고, 마지막 단계에서 세포의 반응이 눈에 띄게 달라진다. 시험에는 단계별 배율을 직접 곱해 보는 문제가 나오니 계산 연습을 두 번 더 할 것. 증폭 배율이 같은 말인지 튜터에게 물어볼 것.';
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`shots (${theme}): body search with note rows for a PDF and a video, a focused note row, the PDF still being indexed, a long note, and the jumps that land with their flash`, async ({}, testInfo) => {
+    test.skip(!SHOTS, 'critique shots only');
+    const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+    try {
+      await (await mainWindow(app)).evaluate((win) => win.setContentSize(1440, 900));
+      await app.evaluate(({ nativeTheme }, t) => void (nativeTheme.themeSource = t), theme);
+      await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(theme === 'dark');
+      const [korean] = await importPaths(page, [pdf('korean.pdf')]);
+      const video = await subtitleLibrary(page, [KO]);
+      const frame = fs.readFileSync(pdf('frame-1280x720.jpg')).toString('base64');
+      const [h2, h3] = [randomUUID(), randomUUID()];
+      expect(
+        await applyOps(page, korean!.id, [
+          hlOp(korean!.revisionId, 1, '메커니즘은 발표 준비 때 다시 볼 것', h2),
+          hlOp(korean!.revisionId, 2, `메커니즘은 헷갈림. ${LONG_NOTE}`, h3),
+        ]),
+      ).toMatchObject({ ok: true });
+      const m = randomUUID();
+      const c = randomUUID();
+      expect(await applyOps(page, video.id, [memoOp(video.revisionId, 27_000, '칼슘 펌프 복습: 이온이 나가는 방향', m), cardOp(video.revisionId, 45_000, '칼슘 펌프 그림', frame, c)])).toMatchObject({ ok: true });
+      await chooseScope(page, '정보와 본문');
+      // The index has not been read yet: the note rows and the state line.
+      await panelFor(app, page, '메커니즘은', korean!.title);
+      await expect(noteRows(page)).toHaveCount(2);
+      await expect(matchStatus(page)).toBeVisible();
+      await shotPng(page, 'indexing', theme);
+      await textExtraction(app, 'now');
+      await textIdle(app);
+      await expect(matchStatus(page)).toHaveCount(0);
+      await expect(matches(page).getByTestId('matches-count')).toHaveText('쪽 3개 · 필기 2개');
+      await page.mouse.move(700, 700);
+      await shotPng(page, 'pdf-rows', theme);
+      await noteRows(page).first().focus();
+      await page.keyboard.press('ArrowDown');
+      await shotPng(page, 'pdf-row-focus', theme);
+      await field(page).fill('긴필기낱말');
+      await expect(matches(page).getByTestId('matches-count')).toHaveText('필기 1개');
+      await shotPng(page, 'long-note', theme);
+
+      await panelFor(app, page, '칼슘 펌프', video.title);
+      await expect(matches(page).getByTestId('matches-count')).toHaveText('문장 2개 · 필기 2개');
+      await page.mouse.move(700, 700);
+      await shotPng(page, 'video-rows', theme);
+
+      // The jumps, each shot while its flash is on.
+      await noteRows(page).first().click();
+      await expect(page.locator(`[data-testid="memo-row"][data-row-id="${m}"]`)).toHaveClass(/is-flash/);
+      await shotPng(page, 'jump-memo', theme);
+      await libraryTab(page).click();
+      await noteRows(page).nth(1).click();
+      await expect(page.locator(`[data-testid="memo-row"][data-row-id="${c}"]`)).toHaveClass(/is-flash/);
+      await shotPng(page, 'jump-frame', theme);
+      await libraryTab(page).click();
+      await panelFor(app, page, '메커니즘은', korean!.title);
+      await noteRows(page).nth(1).click();
+      await expect.poll(() => readerPage(page)).toBe(3);
+      await expect(page.locator('.page[data-page-number="3"] .annot-ring.is-flash')).not.toHaveCount(0);
+      await shotPng(page, 'jump-highlight', theme);
+    } finally {
+      await app.close();
+    }
+  });
+}

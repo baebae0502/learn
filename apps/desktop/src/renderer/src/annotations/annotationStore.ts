@@ -5,6 +5,7 @@ import {
   type AnnotationsList, type CardRecord, type ErrorCode, type LearnApi,
 } from '@learn/domain';
 import { unwrap } from '../api';
+import { queryClient } from '../data/query-client';
 import { readWindowParams } from '../ui/platform';
 import type { LearnAnnotationsProbe } from '../viewers/pdf/annotationProbe';
 import type { FrameProbe } from '../viewers/video/FrameDraw';
@@ -504,7 +505,11 @@ export function setAnnotationNoticeHandler(fn: (itemId: string, n: AnnotationNot
 /** This window's store: `window.learn` is read at each call, so it may be made before the preload's api is there. */
 export const annotationsStore: StoreApi<AnnotationsState> = createAnnotationsStore({
   list: (itemId) => unwrap(window.learn.annotations.list({ itemId })),
-  apply: (input) => unwrap(window.learn.annotations.apply(input)),
+  apply: async (input) => {
+    const applied = await unwrap(window.learn.annotations.apply(input));
+    searchWordsChanged();
+    return applied;
+  },
   newId: () => crypto.randomUUID(),
   nowIso: () => new Date().toISOString(),
   nowMs: () => Date.now(),
@@ -513,9 +518,20 @@ export const annotationsStore: StoreApi<AnnotationsState> = createAnnotationsSto
   notice: (itemId, n) => noticeHandler(itemId, n),
 });
 
+/**
+ * A note's words changed (a save of this window, or of another one): the body search's answers — the table's and the item panel's 본문 일치 — are read
+ * again where they are shown. Main pushes nothing of the kind to the window that saved, and the cache is never stale by itself (query-client.ts).
+ */
+const searchWordsChanged = (): void => void queryClient.invalidateQueries({ queryKey: ['search'] });
+
 /** Starts listening to main's events for this window; the caller keeps the stop function (the app's start). */
 export function startAnnotationEvents(): () => void {
-  return bindAnnotationEvents(annotationsStore, window.learn.on);
+  const stop = bindAnnotationEvents(annotationsStore, window.learn.on);
+  const offWords = window.learn.on('annotations:changed', searchWordsChanged);
+  return () => {
+    stop();
+    offWords();
+  };
 }
 
 export function useItemAnnotations<T>(itemId: string, select: (s: ItemAnnotations | undefined) => T): T {

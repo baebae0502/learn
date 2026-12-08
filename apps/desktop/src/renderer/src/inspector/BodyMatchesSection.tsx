@@ -110,7 +110,7 @@ const Snippet = ({ parts }: { parts: SnippetPart[] }) => (
 /** A note row's label column: its place, and under it what the note is, with the note icon. */
 const NoteLabel = ({ row }: { row: Extract<MatchRowView, { kind: 'note' }> }) => (
   <span className="pg num note">
-    <span className="clk">{row.label}</span>
+    <span className="clk">{row.label}</span>{' '}
     <span className="kind">
       <Icon icon={StickyNote} size="xs" />
       {row.sub}

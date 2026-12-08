@@ -8,7 +8,7 @@ import { expect, test } from '@playwright/test';
 import type { AnnotationOp } from '../../packages/domain/src/annotations';
 import type { SourceAnchor } from '../../packages/domain/src/anchors';
 import { applyOps } from './annotation-helpers';
-import { FIXTURES, backFromReader, trashItems, importPaths, launch, menuItemEnabled, openItem, rowByTitle, runMenuCommand, saveDialogCalls, saveDialogLog, shellCalls, stubSaveDialog, stubShell, videoReady } from './helpers';
+import { FIXTURES, backFromReader, mainWindow, trashItems, importPaths, launch, menuItemEnabled, openItem, rowByTitle, runMenuCommand, runPalette, saveDialogCalls, saveDialogLog, shellCalls, stubSaveDialog, stubShell, videoReady } from './helpers';
 
 const dirs = (i: { outputPath(...p: string[]): string }) => [i.outputPath('library'), i.outputPath('userdata')] as const;
 const fixture = (name: string): string => path.join(FIXTURES, name);
@@ -109,3 +109,81 @@ test('a reader exports the shown tab\'s notes: a video\'s card pictures land in 
     await s.app.close();
   }
 });
+
+test('the palette\'s 필기 내보내기… takes the shown tab\'s item in a reader and the selected row in the library', async ({}, testInfo) => {
+  const s = await launch(...dirs(testInfo));
+  try {
+    const [pdfItem] = await importPaths(s.page, [fixture('korean.pdf')]);
+    const [video] = await importPaths(s.page, [fixture('lecture-60s.mp4')]);
+    expect(await applyOps(s.page, pdfItem!.id, [highlight(pdfItem!.revisionId, 1, '인용문', 'PDF의 글')])).toMatchObject({ ok: true });
+    expect(await applyOps(s.page, video!.id, [memo(video!.revisionId, 2000, '영상의 글')])).toMatchObject({ ok: true });
+    const dir = testInfo.outputPath('팔레트');
+    fs.mkdirSync(dir, { recursive: true });
+
+    // In a reader: the shown tab's item, whatever row the library had selected behind it.
+    await rowByTitle(s.page, video!.title).click();
+    await openItem(s.page, pdfItem!.title);
+    await expect(s.page.getByTestId('pdf-scroll')).toHaveAttribute('data-restored', ''); // the reader's notes are on show: the command is offered
+    const first = path.join(dir, 'reader.md');
+    await stubSaveDialog(s.app, first);
+    await runPalette(s.page, s.app, '필기 내보내기', 'item.exportNotes');
+    await expect(s.page.getByTestId('export-notes-done')).toBeVisible();
+    const readerText = fs.readFileSync(first, 'utf8');
+    expect(readerText.startsWith(`# ${pdfItem!.title}\n`)).toBe(true);
+    expect(readerText).toContain('PDF의 글');
+    expect(readerText).not.toContain('영상의 글');
+
+    // In the library: the selected row's item.
+    await backFromReader(s.page);
+    await rowByTitle(s.page, video!.title).click();
+    const second = path.join(dir, 'library.md');
+    await stubSaveDialog(s.app, second);
+    await runPalette(s.page, s.app, '필기 내보내기', 'item.exportNotes');
+    await expect.poll(() => fs.existsSync(second)).toBe(true);
+    const libraryText = fs.readFileSync(second, 'utf8');
+    expect(libraryText.startsWith(`# ${video!.title}\n`)).toBe(true);
+    expect(libraryText).toContain('영상의 글');
+    expect(libraryText).not.toContain('PDF의 글');
+  } finally {
+    await s.app.close();
+  }
+});
+
+// ---- shots (design critique): written only when LEARN_T19_SHOTS names a folder; never a check ---------------------------------------------------------
+const SHOTS = process.env['LEARN_T19_SHOTS'];
+for (const theme of ['light', 'dark'] as const) {
+  test(`shots (${theme}): the export's success toast with its Finder action, and the failure toast`, async ({}, testInfo) => {
+    test.skip(!SHOTS, 'critique shots only');
+    const s = await launch(...dirs(testInfo));
+    try {
+      await (await mainWindow(s.app)).evaluate((win) => win.setContentSize(1440, 900));
+      await s.app.evaluate(({ nativeTheme }, t) => void (nativeTheme.themeSource = t), theme);
+      await expect.poll(() => s.page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(theme === 'dark');
+      const [item] = await importPaths(s.page, [fixture('korean.pdf')]);
+      expect(await applyOps(s.page, item!.id, [highlight(item!.revisionId, 41, '세포막은 인지질 이중층이다.', '꼭 외울 것')])).toMatchObject({ ok: true });
+      const dir = testInfo.outputPath('내보냄');
+      fs.mkdirSync(dir, { recursive: true });
+      await stubSaveDialog(s.app, path.join(dir, '노트.md'));
+      await stubShell(s.app);
+      await rowByTitle(s.page, item!.title).click();
+      await runMenuCommand(s.app, 'item.exportNotes');
+      await expect(s.page.getByTestId('export-notes-done')).toBeVisible();
+      await s.page.mouse.move(700, 700);
+      await fs.promises.mkdir(SHOTS!, { recursive: true });
+      await s.page.screenshot({ path: path.join(SHOTS!, `export-success-${theme}.png`) });
+      await s.page.getByTestId('export-notes-done').getByRole('button').first().click().catch(() => undefined);
+      // A folder that cannot be written: the file is not made and the toast names the cause.
+      const locked = testInfo.outputPath('잠긴 폴더');
+      fs.mkdirSync(locked, { recursive: true });
+      fs.chmodSync(locked, 0o500);
+      await stubSaveDialog(s.app, path.join(locked, '노트.md'));
+      await runMenuCommand(s.app, 'item.exportNotes');
+      await expect(s.page.getByTestId('export-notes-failed')).toBeVisible();
+      await s.page.mouse.move(700, 700);
+      await s.page.screenshot({ path: path.join(SHOTS!, `export-failure-${theme}.png`) });
+      fs.chmodSync(locked, 0o700);
+    } finally {
+      await s.app.close();
+    }
+  });
+}

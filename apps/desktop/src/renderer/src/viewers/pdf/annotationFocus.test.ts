@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AnnotationRecord, Quad, SourceAnchor } from '@learn/domain';
-import { annotationBounds, stageDelta } from './annotationFocus';
+import { annotationBounds, edgeTop, stageDelta } from './annotationFocus';
 
 const REV = 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d';
 const box = (x0: number, y0: number, x1: number, y1: number): Quad => [x0, y1, x1, y1, x0, y0, x1, y0];
@@ -29,5 +29,19 @@ describe('stageDelta', () => {
     expect(stageDelta(1000, { top: 100, height: 600 })).toBe(1000 - (100 + 200));
     expect(stageDelta(300, { top: 100, height: 600 })).toBe(0);
     expect(stageDelta(120, { top: 100, height: 600 })).toBe(-180);
+  });
+});
+
+describe('edgeTop: the client y the stage is scrolled by (the top edge of what is jumped to)', () => {
+  // A 200 x 100 pt page at scale 1 turned by 0 or 90, as pdf.js's viewport reports it; its div is drawn at client y 1000.
+  const vp = (rotation: 0 | 90) => ({ width: rotation === 0 ? 200 : 100, height: rotation === 0 ? 100 : 200, convertToViewportPoint: (x: number, y: number): number[] => (rotation === 0 ? [x, 100 - y] : [y, x]) });
+  const div = (h: number) => ({ top: 1000, left: 0, width: 200, height: h });
+  it('a box is its upper edge through the viewport', () => {
+    expect(edgeTop({ pageIndex: 0, x0: 10, y0: 20, x1: 50, y1: 80 }, vp(0), div(100))).toBe(1020);
+    expect(edgeTop({ pageIndex: 0, x0: 10, y0: 20, x1: 50, y1: 80 }, vp(90), div(200))).toBe(1000 + 10);
+  });
+  it('a page anchor is the top of the page, at either rotation (not its bottom-left corner)', () => {
+    expect(edgeTop({ pageIndex: 0, page: true }, vp(0), div(100))).toBe(1000);
+    expect(edgeTop({ pageIndex: 0, page: true }, vp(90), div(200))).toBe(1000);
   });
 });

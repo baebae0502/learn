@@ -49,6 +49,7 @@ export function NotesPane() {
   const handle = useReader((s) => s.handle);
   const { env } = useCommands();
   const list = useMemo(() => (records ? [...records.values()] : []), [records]);
+  const byId = useMemo(() => records ?? new Map<string, never>(), [records]);
   const { lines, shown, total } = useMemo(() => paneLines(list, filter), [list, filter]);
   const setFilter = useCallback((next: Partial<PaneFilter>) => scope.annotate.getState().patch({ paneFilter: { ...scope.annotate.getState().paneFilter, ...next } }), [scope]);
 
@@ -282,7 +283,8 @@ export function NotesPane() {
             {items.map((item) => {
               const line = lines[item.index]!;
               if (line.kind === 'head') {
-                const sticky = item.index === stickyHead;
+                // Nothing sticks over the macOS vibrancy sidebar: an opaque head would paint a band of the wrong colour over the material.
+                const sticky = item.index === stickyHead && document.documentElement.dataset['vibrancy'] !== '1';
                 return (
                   <div
                     key={item.key}
@@ -292,6 +294,7 @@ export function NotesPane() {
                     className="notes-page"
                     data-testid="notes-page"
                     data-page={line.pageIndex + 1}
+                    data-stuck={sticky ? '' : undefined}
                     style={sticky ? { position: 'sticky', top: 0, zIndex: 1 } : { transform: `translateY(${item.start}px)` }}
                   >
                     {words.pageHead(line.pageIndex)}
@@ -311,7 +314,7 @@ export function NotesPane() {
                     focused={hasFocus}
                     selected={isSelected}
                     flash={key === flashRow}
-                    text={rowText(list, line.row)}
+                    text={rowText(byId, line.row)}
                   />
                 </div>
               );
@@ -330,7 +333,7 @@ function Row({ line, rowKey: key, stop, cursor, focused, selected, flash, text }
       role="option"
       aria-selected={selected}
       tabIndex={stop ? 0 : -1}
-      className={cx('notes-row', cursor && (focused ? 'is-cursor' : 'is-cursor-blur'), selected && 'is-selected', flash && 'is-flash')}
+      className={cx('notes-row', cursor && focused && 'is-cursor', selected && 'is-selected', flash && 'is-flash')}
       data-testid="notes-row"
       data-row-key={key}
       data-type={line.type}
@@ -339,13 +342,16 @@ function Row({ line, rowKey: key, stop, cursor, focused, selected, flash, text }
       data-strokes={text.strokes > 0 ? text.strokes : undefined}
       style={{ '--c': `var(--tag-${line.color})` } as CSSProperties}
     >
-      <Icon icon={KIND_ICON[line.type] ?? StickyNote} size="sm" />
+      <span className="nr-icon">
+        <Icon icon={KIND_ICON[line.type] ?? StickyNote} size="sm" />
+      </span>
       <div className="nr-body">
         <span className="visually-hidden">{words.rowKind(words.kinds[kind])}</span>
         {text.strokes > 0 ? (
           <div className="nr-pen">{words.strokes(text.strokes)}</div>
         ) : (
           <>
+            {text.quote === '' && text.note === '' && <div className="nr-none">{words.noText}</div>}
             {text.quote !== '' && <div className="nr-quote">{text.quote}</div>}
             {text.note !== '' && <div className="nr-text">{text.note}</div>}
           </>

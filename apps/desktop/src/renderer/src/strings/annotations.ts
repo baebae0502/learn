@@ -77,6 +77,8 @@ export const annotations = {
     strokes: (n: number) => `펜\u00a0필기\u00a0${n}획`,
     /** Read before a row's words (hidden on screen, the row's name is its content: the icon says the kind to the eye). */
     rowKind: (kind: string) => `${kind}, `,
+    /** A highlight or underline with no quoted text and no note. */
+    noText: '인용한 글이 없습니다',
     emptyTitle: '필기가 없습니다',
     emptyText: '본문을 골라 하이라이트하거나 도구 막대의 노트와 펜으로 필기하세요.',
     noneTitle: '맞는 필기가 없습니다',

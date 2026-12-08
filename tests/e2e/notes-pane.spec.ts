@@ -301,11 +301,75 @@ test('a press goes to the annotation by a jump: its page, its top a third down t
     await expect(field(page)).toHaveValue('3');
     await expect(page.locator('.page[data-page-number="3"] .annot-ring.is-flash')).toHaveCount(3);
     expect(await page.evaluate((id) => (window as unknown as AnnWin).__learnAnnotations.state(id).selected, itemId)).toBe(m.p3ink1.id);
+    // What is shown selected is what ⌫ and the menus act on: after the flash, every stroke of the row stays ringed, not the topmost alone (spec 8.3).
+    await expect(page.locator('.page[data-page-number="3"] .annot-ring.is-flash')).toHaveCount(0, { timeout: 4_000 });
+    await expect(page.locator('.page[data-page-number="3"] .annot-ring')).toHaveCount(3);
     // The page already shown is no jump: a press on its other row adds no place to go back to.
     await rowWith(page, '두 번째 줄').click();
     await expect(field(page)).toHaveValue('3');
     await runMenuCommand(app, 'nav.historyBack');
     await expect(field(page)).toHaveValue('1');
+  } finally {
+    await app.close();
+  }
+});
+
+test('a selected row with the focus elsewhere is the selected fill and no ring; the cursor ring is the focused list\'s alone', async ({}, testInfo) => {
+  const { app, page, itemId, revisionId } = await open(testInfo);
+  try {
+    const m = mix(revisionId);
+    await plant(page, itemId, Object.values(m));
+    await runMenuCommand(app, 'reader.showNotes');
+    const target = rowWith(page, '아래 줄');
+    await target.click();
+    await expect(target).toHaveClass(/is-cursor/);
+    await expect(page.locator('.annot-ring.is-flash')).toHaveCount(0, { timeout: 4_000 });
+    await page.getByTestId('pdf-stage').focus();
+    await expect(target).not.toHaveClass(/is-cursor/);
+    await expect(target).toHaveAttribute('aria-selected', 'true');
+    await expect(target).not.toHaveClass(/is-flash/);
+    // The mockup's notes-cursor-blur: --fill-selected, no ring (not the hover fill with a grey ring).
+    const look = await target.evaluate((el) => {
+      const probe = (v: string) => {
+        const d = document.createElement('div');
+        d.style.background = `var(${v})`;
+        document.body.append(d);
+        const c = getComputedStyle(d).backgroundColor;
+        d.remove();
+        return c;
+      };
+      const cs = getComputedStyle(el);
+      return { bg: cs.backgroundColor, shadow: cs.boxShadow, selected: probe('--fill-selected'), hover: probe('--fill-hover') };
+    });
+    expect(look.shadow).toBe('none');
+    expect(look.bg).toBe(look.selected);
+    expect(look.bg).not.toBe(look.hover);
+  } finally {
+    await app.close();
+  }
+});
+
+test('over the macOS vibrancy sidebar no page head paints a band: none is sticky and every head\'s background is clear; without it the stuck head alone is opaque', async ({}, testInfo) => {
+  const { app, page, itemId, revisionId } = await open(testInfo);
+  try {
+    await plant(page, itemId, Object.values(mix(revisionId)));
+    await runMenuCommand(app, 'reader.showNotes');
+    await expect(heads(page)).toHaveCount(3);
+    const read = () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('[data-testid="notes-page"]')].map((h) => ({ stuck: h.hasAttribute('data-stuck'), position: getComputedStyle(h).position, bg: getComputedStyle(h).backgroundColor })));
+    // Linux draws no vibrancy: the top head is stuck and opaque, the others are in flow and clear.
+    const plain = await read();
+    expect(plain[0]).toMatchObject({ stuck: true, position: 'sticky' });
+    expect(plain[0]!.bg).not.toBe('rgba(0, 0, 0, 0)');
+    expect(plain.slice(1).map((h) => h.bg)).toEqual(['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)']);
+    // The macOS page carries data-vibrancy=1 (set here, then the pane drawn again by a filter on and off).
+    await page.evaluate(() => document.documentElement.setAttribute('data-vibrancy', '1'));
+    await page.getByTestId('notes-color-1').click();
+    await page.getByTestId('notes-color-1').click();
+    await expect.poll(read).toEqual(expect.arrayContaining([expect.objectContaining({ stuck: false })]));
+    const vib = await read();
+    expect(vib.map((h) => h.stuck)).toEqual([false, false, false]);
+    expect(vib.map((h) => h.position)).not.toContain('sticky');
+    expect(vib.map((h) => h.bg)).toEqual(['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)']);
   } finally {
     await app.close();
   }

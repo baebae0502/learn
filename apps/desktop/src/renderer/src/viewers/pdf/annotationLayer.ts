@@ -15,6 +15,8 @@ export interface LayerOptions {
   pageColor: 'original' | 'sepia' | 'dark';
   /** The annotation selected: its ring. */
   selected: string | null;
+  /** The annotations selected together with `selected` (a pen row's strokes): each is ringed. */
+  group?: ReadonlySet<string>;
   /** The annotations ringed for a moment (an undo, a jump from the notes pane). */
   flash: ReadonlySet<string>;
   /** The ones the eraser has under its stroke, left out (Task 14). */
@@ -109,6 +111,7 @@ function lineRuns(quads: ReadonlyArray<readonly [Point, Point, Point, Point]>): 
 export function pageShapes(records: readonly AnnotationRecord[], base: MarkViewport, opts: LayerOptions): PageShapes {
   const out: PageShapes = { wash: [], lines: [], strokes: [], notes: [], tails: [], rings: [] };
   const share = (p: Point): Point => [p[0] / base.width, p[1] / base.height];
+  const isSelected = (id: string): boolean => id === opts.selected || opts.group?.has(id) === true;
   const ringBox = (id: string, b: { x0: number; y0: number; x1: number; y1: number }, pad: [number, number] = [RING_OUT_PX, RING_OUT_PX]) =>
     out.rings.push({ id, flash: opts.flash.has(id), pad, box: { left: b.x0 / base.width, top: b.y0 / base.height, width: (b.x1 - b.x0) / base.width, height: (b.y1 - b.y0) / base.height } });
   const rotate = opts.pageRotate ?? 0;
@@ -134,7 +137,7 @@ export function pageShapes(records: readonly AnnotationRecord[], base: MarkViewp
           out.lines.push({ id: r.id, color: r.color, x1: ll[0] + (dx * width) / 2, y1: ll[1] + (dy * width) / 2, x2: lr[0] + (dx * width) / 2, y2: lr[1] + (dy * width) / 2, width });
         }
       }
-      if (r.id === opts.selected || opts.flash.has(r.id)) for (const run of lineRuns(ringQuads)) ringBox(r.id, run, run.horizontal ? [RING_ALONG_PX, RING_ACROSS_PX] : [RING_ACROSS_PX, RING_ALONG_PX]);
+      if (isSelected(r.id) || opts.flash.has(r.id)) for (const run of lineRuns(ringQuads)) ringBox(r.id, run, run.horizontal ? [RING_ALONG_PX, RING_ACROSS_PX] : [RING_ACROSS_PX, RING_ALONG_PX]);
       const last = quads[quads.length - 1];
       if (r.body.comment !== '' && last) {
         const [dx, dy] = [last[1][0] - last[0][0], last[1][1] - last[0][1]];
@@ -152,7 +155,7 @@ export function pageShapes(records: readonly AnnotationRecord[], base: MarkViewp
       const k = opts.scale ?? 1;
       // 3 px on and 5 px off; the round caps reach half the width into the gap from both sides, so the gap is let out by the whole width.
       out.strokes.push({ id: r.id, color: r.color, points: pts, width, going, dash: going ? [3 / k, 5 / k + width] : null });
-      if (pts.length > 0 && (r.id === opts.selected || opts.flash.has(r.id))) {
+      if (pts.length > 0 && (isSelected(r.id) || opts.flash.has(r.id))) {
         // The ring goes round the points, not the anchor's box: a stroke saved while it was drawn (N15) was anchored on a box that holds it, not hugs it.
         const [xs, ys] = [pts.map((p) => p[0]), pts.map((p) => p[1])];
         // The round ends reach half the stroke's width past its points: the ring stands clear of them.
@@ -165,7 +168,7 @@ export function pageShapes(records: readonly AnnotationRecord[], base: MarkViewp
       const p = base.convertToViewportPoint(q[0], q[1]);
       const at = share([p[0]!, p[1]!]);
       out.notes.push({ id: r.id, color: r.color, at });
-      if (r.id === opts.selected || opts.flash.has(r.id)) out.rings.push({ id: r.id, flash: opts.flash.has(r.id), pad: [RING_OUT_PX, RING_OUT_PX], box: { left: at[0], top: at[1], width: 0, height: 0 } });
+      if (isSelected(r.id) || opts.flash.has(r.id)) out.rings.push({ id: r.id, flash: opts.flash.has(r.id), pad: [RING_OUT_PX, RING_OUT_PX], box: { left: at[0], top: at[1], width: 0, height: 0 } });
     }
   }
   return out;
@@ -255,7 +258,7 @@ export function drawPageAnnotations(pageDiv: HTMLElement, records: readonly Anno
     for (const n of s.notes) {
       const el = document.createElement('div');
       el.className = 'annot-note';
-      if (n.id === opts.selected) el.classList.add('is-selected');
+      if (opts.selected === n.id || opts.group?.has(n.id)) el.classList.add('is-selected');
       if (opts.flash.has(n.id)) el.classList.add('is-flash');
       el.style.background = `var(--tag-${n.color})`;
       at(el, n.at, room - MARK_INSET_PX);

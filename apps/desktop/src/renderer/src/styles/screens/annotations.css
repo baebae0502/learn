@@ -382,7 +382,7 @@
     margin-left: auto;
     font: var(--type-footnote);
     font-variant-numeric: tabular-nums;
-    color: var(--text-tertiary);
+    color: var(--text-secondary); /* 12 px text keeps 4.5:1, as the find bar's and the transcript's counts do */
     white-space: nowrap;
   }
   .notes-colors {
@@ -436,6 +436,7 @@
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
+    scrollbar-gutter: stable; /* a classic bar coming or going does not re-wrap the clamped rows (as the transcript's list) */
     padding: 0 var(--space-8) var(--space-8);
     outline: none;
   }
@@ -452,10 +453,14 @@
   }
   .notes-page {
     padding: var(--space-8) var(--space-8) var(--space-4);
-    background: var(--bg-sidebar);
+    background: none; /* over the macOS vibrancy material a head in flow paints nothing */
     font: var(--type-caption);
     font-weight: var(--weight-semibold);
     color: var(--text-tertiary);
+  }
+  /* The head stuck at the top hides the rows that pass under it, so it alone is opaque; under vibrancy nothing sticks (NotesPane). */
+  .notes-page[data-stuck] {
+    background: var(--bg-sidebar);
   }
   .notes-row {
     position: relative;
@@ -477,12 +482,25 @@
     border-radius: 2px; /* local: the bar's round end */
     background: var(--c);
   }
-  .notes-row > .icon {
+  /* The icon is centred on the row's first line: a box one line of that line's font high (a note's first line is a paragraph, the others' a footnote). */
+  .notes-row .nr-icon {
+    flex: none;
+    display: flex;
+    align-items: center;
+    font: var(--type-footnote);
+    height: 1lh;
+  }
+  .notes-row[data-type='note'] .nr-icon {
+    font: var(--type-paragraph);
+  }
+  .notes-row .nr-icon .icon {
     width: 14px; /* local: spec 8.3 — the kind icon */
     height: 14px; /* local: spec 8.3 */
-    margin-top: 2px; /* local: the icon sits on the first line */
     color: var(--text-secondary);
-    flex: none;
+  }
+  .notes-row .nr-none {
+    font: var(--type-footnote);
+    color: var(--text-tertiary);
   }
   .notes-row .nr-body {
     min-width: 0;
@@ -522,10 +540,6 @@
   }
   .notes-row.is-cursor {
     box-shadow: inset 0 0 0 2px var(--focus); /* local: the focus ring, inside the row */
-  }
-  .notes-row.is-cursor-blur {
-    box-shadow: inset 0 0 0 1.5px var(--separator-on-surface); /* local: the cursor row while the list is not focused */
-    background: var(--fill-hover);
   }
   .notes-row.is-flash {
     box-shadow: inset 0 0 0 1.5px var(--accent-ring); /* local: the row flashes with its mark */

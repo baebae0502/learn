@@ -35,14 +35,15 @@ export function paneLines(records: readonly AnnotationRecord[], filter: PaneFilt
 }
 
 /** The records a row stands for, in the row's order. */
-export function rowRecords(records: readonly AnnotationRecord[], row: PaneRow): AnnotationRecord[] {
+export function rowRecords(records: readonly AnnotationRecord[] | ReadonlyMap<string, AnnotationRecord>, row: PaneRow): AnnotationRecord[] {
+  if (!Array.isArray(records)) return rowIds(row).flatMap((id) => (records as ReadonlyMap<string, AnnotationRecord>).get(id) ?? []);
   const ids = new Set(rowIds(row));
   const found = new Map(records.filter((r) => ids.has(r.id)).map((r) => [r.id, r] as const));
   return rowIds(row).flatMap((id) => found.get(id) ?? []);
 }
 
 /** The words of a row: a highlight's or underline's quote and its note, a note's text, a pen row's stroke count. */
-export function rowText(records: readonly AnnotationRecord[], row: PaneRow): { quote: string; note: string; strokes: number } {
+export function rowText(records: readonly AnnotationRecord[] | ReadonlyMap<string, AnnotationRecord>, row: PaneRow): { quote: string; note: string; strokes: number } {
   const rec = rowRecords(records, row);
   const first = rec[0];
   if (!first) return { quote: '', note: '', strokes: 0 };

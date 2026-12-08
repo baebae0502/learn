@@ -14,7 +14,7 @@ import { drawAttached, type MarkViewport } from './attachedMark';
 import { drawRegionRing, drawRegions } from './regionMark';
 import { drawParagraph, mapParagraph, paragraphScroll } from './paragraphMark';
 import { drawPageAnnotations } from './annotationLayer';
-import { annotationBounds, stageDelta } from './annotationFocus';
+import { annotationBounds, edgeTop, stageDelta } from './annotationFocus';
 import { attachPen, type PenDeps } from './penInput';
 import { createEraserSession, deletesOf, type EraserSession } from './eraser';
 import { drawColorNow, inkSizeNow } from '../../annotations/drawSettings';
@@ -628,6 +628,7 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
         /** The stroke the layer leaves out because the pen's live canvas is drawing it (spec 6.3), and the ones the eraser has passed over, which it draws faded and dashed until the lift (spec 6.4, mockup ② `going`). */
         let eraserGoing: ReadonlySet<string> = NONE;
         let penHidden: string | null = null;
+        const groupSet = (g: readonly string[] | null): ReadonlySet<string> | undefined => (g === null ? undefined : new Set(g));
         const hiddenNow = (): ReadonlySet<string> => (penHidden === null ? NONE : new Set([penHidden]));
         /** The page's annotations in its three layers, for the page at scale 1 in its present rotation (spec 4.1). */
         const drawAnnotations = (pageIndex: number, view: AnnotatedView) => {
@@ -639,6 +640,7 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
           drawPageAnnotations(view.div, records, view.viewport.clone({ scale: 1 }), {
             pageColor: pageColorRef.current,
             selected: scope.annotate.getState().selected,
+            group: groupSet(scope.annotate.getState().group),
             flash: flashIds,
             hidden: hiddenNow(),
             going: eraserGoing,
@@ -679,9 +681,9 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
           if (now.draft !== before.draft) {
             for (const d of [now.draft, before.draft]) if (d?.anchor.kind === 'pdf') redrawAnnotationsOn(d.anchor.pageIndex);
           }
-          if (now.selected === before.selected) return;
+          if (now.selected === before.selected && now.group === before.group) return;
           const it = annotationsStore.getState().items[scope.id];
-          for (const id of [now.selected, before.selected]) {
+          for (const id of [now.selected, before.selected, ...(now.group ?? []), ...(before.group ?? [])]) {
             const page = id === null ? undefined : (it?.records.get(id) ?? (now.draft?.id === id ? now.draft : before.draft?.id === id ? before.draft : undefined));
             if (page?.anchor.kind === 'pdf') redrawAnnotationsOn(page.anchor.pageIndex);
           }
@@ -728,16 +730,15 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
             const box = div.getBoundingClientRect();
             if (box.height === 0 || viewport.height === 0) return;
             const stage = container.getBoundingClientRect();
-            // Corners through the viewport, so a turned page reads its own top; the page div is a few pixels off the viewport's size where it is rounded.
-            const corners = 'page' in at ? [[0, 0]] : [[at.x0, at.y0], [at.x1, at.y0], [at.x0, at.y1], [at.x1, at.y1]];
-            const ys = corners.map(([x, y]) => viewport.convertToViewportPoint(x!, y!)[1]!);
-            const xs = corners.map(([x, y]) => viewport.convertToViewportPoint(x!, y!)[0]!);
-            const top = box.top + (Math.min(...ys) * box.height) / viewport.height;
+            const top = edgeTop(at, viewport, box);
             container.scrollTop += stageDelta(top, stage);
-            // The pages side by side: a mark out of the stage sideways comes to its middle.
-            const left = box.left + (Math.min(...xs) * box.width) / viewport.width;
-            const right = box.left + (Math.max(...xs) * box.width) / viewport.width;
-            if (left < stage.left || right > stage.right) container.scrollLeft += (left + right) / 2 - (stage.left + stage.right) / 2;
+            // The pages side by side: a mark out of the stage sideways comes to its middle (a page anchor has no side to bring).
+            if (!('page' in at)) {
+              const xs = [at.x0, at.x1].flatMap((x) => [at.y0, at.y1].map((y) => viewport.convertToViewportPoint(x, y)[0]!));
+              const left = box.left + (Math.min(...xs) * box.width) / viewport.width;
+              const right = box.left + (Math.max(...xs) * box.width) / viewport.width;
+              if (left < stage.left || right > stage.right) container.scrollLeft += (left + right) / 2 - (stage.left + stage.right) / 2;
+            }
             scrolled = { top: container.scrollTop, left: container.scrollLeft };
           };
           scrollTo();

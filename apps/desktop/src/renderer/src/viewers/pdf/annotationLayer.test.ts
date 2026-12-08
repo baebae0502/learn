@@ -108,6 +108,13 @@ describe('pageShapes: the three layers of a page from its records (spec 4.2)', (
     expect(pageShapes(records, viewportAt(0), opts({ going: new Set(['s']), hidden: new Set(['s']) })).strokes.map((x) => x.id)).toEqual(['t']);
   });
 
+  it('a selected group (a pen row\'s strokes) is ringed stroke by stroke, the one `selected` and the rest of `group`', () => {
+    const strokes = [ink('a', [10, 10, 20, 10], 2), ink('b', [10, 30, 20, 30], 2), ink('c', [10, 50, 20, 50], 2)];
+    const s = pageShapes(strokes, viewportAt(0), opts({ selected: 'a', group: new Set(['a', 'b']) }));
+    expect(s.rings.map((r) => r.id)).toEqual(['a', 'b']);
+    expect(pageShapes(strokes, viewportAt(0), opts({ selected: 'a' })).rings.map((r) => r.id)).toEqual(['a']);
+  });
+
   it('rings: the selected one and the flashing ones, each around what it is — a ring for each line of a highlight, a stroke\'s box, a note\'s mark', () => {
     const records = [highlight('h', [box(10, 40, 110, 60), box(10, 20, 80, 38)]), ink('s', [10, 10, 20, 10], 2), note('n', 50, 25)];
     const s = pageShapes(records, viewportAt(0), opts({ selected: 'h', flash: new Set(['s', 'n']) }));

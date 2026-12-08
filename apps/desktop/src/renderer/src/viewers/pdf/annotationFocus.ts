@@ -29,3 +29,16 @@ export function annotationBounds(rec: Pick<AnnotationRecord, 'type' | 'anchor' |
 
 /** What to add to the stage's scrollTop so an edge at client `top` stands a third of the way down the stage (client pixels). */
 export const stageDelta = (top: number, stage: { top: number; height: number }): number => top - (stage.top + stage.height / 3);
+
+/** The part of a pdf.js viewport the jump reads. */
+interface EdgeViewport { height: number; convertToViewportPoint(x: number, y: number): number[] }
+
+/**
+ * The client y of the top edge of what a jump goes to, for the page div `box` laid over `viewport` (the div is a few pixels off the viewport's size where the page
+ * is rounded). A page anchor's top is the page's top: PDF space runs y up, so its origin is the bottom-left corner, which is never the edge.
+ */
+export function edgeTop(at: Exclude<AnnotationBounds, null>, viewport: EdgeViewport, box: { top: number; height: number }): number {
+  if ('page' in at) return box.top;
+  const ys = [at.y0, at.y1].flatMap((y) => [at.x0, at.x1].map((x) => viewport.convertToViewportPoint(x, y)[1]!));
+  return box.top + (Math.min(...ys) * box.height) / viewport.height;
+}

@@ -66,6 +66,20 @@ describe('makeFrameCard: the frame under the playhead kept as a card (spec 10.2)
     t.timers[0]!();
     expect(t.video.getState().frameNote).toBeNull();
   });
+  it('the failure line of one item is its own: a failure on another item does not restart this one\'s three seconds', async () => {
+    const a = setup({ capture: () => Promise.reject(new Error('x')) });
+    const b = setup({ capture: () => Promise.reject(new Error('x')) });
+    b.deps.scope.id = 'item-2';
+    const cleared: unknown[] = [];
+    a.deps.clearTimer = (h) => cleared.push(h);
+    b.deps.clearTimer = (h) => cleared.push(h);
+    await makeFrameCard(a.deps);
+    await makeFrameCard(b.deps);
+    expect(cleared).toEqual([]);
+    a.timers[0]!();
+    expect(a.video.getState().frameNote).toBeNull();
+    expect(b.video.getState().frameNote).not.toBeNull();
+  });
   it('a second press while the capture is on its way makes no second card', async () => {
     let release: (v: typeof CAPTURED) => void = () => undefined;
     const t = setup({ capture: () => new Promise((resolve) => (release = resolve)) });

@@ -417,15 +417,20 @@ export function attachFramePen(surface: HTMLElement, deps: FramePenDeps): () => 
     if (plan === 'none') return;
     const card = deps.body();
     if (!card) return;
-    const why = cardRoom(l.base.strokes, l.points.length / 2);
+    // The room is counted in what the card will keep: the simplified stroke, not the hand's raw points.
+    const stroke = frameStrokeOf(l.points, l.box, l.size, l.color);
+    const why = cardRoom(l.base.strokes, stroke.points.length / 2);
     if (why !== null) {
       l.refused = true;
+      // The stroke the card cannot keep is not left drawing: its canvas goes now and the rest of the drag paints nothing.
+      cancelAnimationFrame(l.frame);
+      l.canvas.remove();
       deps.refuse(why);
       return;
     }
     const first = l.saved === 0;
     l.saved = l.points.length;
-    const body: FrameBody = { text: card.text, strokes: [...l.base.strokes, frameStrokeOf(l.points, l.box, l.size, l.color)] };
+    const body: FrameBody = { text: card.text, strokes: [...l.base.strokes, stroke] };
     const store = annotationsStore.getState();
     if (!final) {
       store.act(deps.itemId, [{ kind: 'update', id: deps.cardId, body }], { when: 'now', undo: false });
@@ -433,6 +438,8 @@ export function attachFramePen(surface: HTMLElement, deps: FramePenDeps): () => 
       return;
     }
     // The card exists, so the step is its update; its undo goes back to the card before the stroke, not to the half saved at 500 ms.
+    // No `forward` as the PDF stroke has: that one is created at 500 ms and an undo deletes it, so its redo must create it again. The card stays through every
+    // undo of its strokes, so the default forward (this update) is the redo.
     store.act(deps.itemId, [{ kind: 'update', id: deps.cardId, body }], { when: 'now', undo: true, inverse: [{ kind: 'update', id: deps.cardId, body: l.base }] });
   };
 
@@ -477,6 +484,7 @@ export function attachFramePen(surface: HTMLElement, deps: FramePenDeps): () => 
       finish();
       return;
     }
+    if (l.refused) return;
     const events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [];
     const list = events.length > 0 ? events : [e];
     let inside = true;
@@ -491,7 +499,8 @@ export function attachFramePen(surface: HTMLElement, deps: FramePenDeps): () => 
       l.outside = null;
     } else if (l.outside === null) l.outside = setTimeout(finish, OUTSIDE_PAGE_MS);
     const have = l.base.strokes.reduce((n, s) => n + s.points.length / 2, 0);
-    if (l.points.length / 2 >= ANNOTATION_LIMITS.inkPoints || have + l.points.length / 2 >= ANNOTATION_LIMITS.framePoints) {
+    // The card's 16,000 are counted in kept points: the hand's raw points only reach it when they could, and then the stroke is simplified to be sure.
+    if (l.points.length / 2 >= ANNOTATION_LIMITS.inkPoints || (have + l.points.length / 2 >= ANNOTATION_LIMITS.framePoints && have + frameStrokeOf(l.points, l.box, l.size, l.color).points.length / 2 >= ANNOTATION_LIMITS.framePoints)) {
       finish();
       return;
     }

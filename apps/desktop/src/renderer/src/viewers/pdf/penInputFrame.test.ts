@@ -182,6 +182,29 @@ describe('attachFramePen: the pen on a still frame', () => {
     expect(act).not.toHaveBeenCalled();
     stop();
   });
+  it('a refused stroke stops drawing on the live canvas at once: its canvas goes and later points are not painted', async () => {
+    vi.useFakeTimers();
+    const full: FrameBody = { text: '', strokes: Array.from({ length: ANNOTATION_LIMITS.frameStrokes }, () => ({ color: 1 as const, size: 1 as const, points: [0, 0, 1, 1] })) };
+    const { refuse, fire, canvases, stop } = await setup({ body: () => full });
+    fire('pointerdown', 100, 50);
+    fire('pointermove', 300, 100);
+    vi.advanceTimersByTime(600);
+    expect(refuse).toHaveBeenCalledTimes(1);
+    expect(canvases[0]!.removed).toBe(true);
+    stop();
+  });
+  it('the room is counted in the points the card will keep (simplified), not the raw points of the hand', async () => {
+    // 15,990 points on the card; a straight drag of 400 raw points keeps two: it fits, though 400 raw points would not.
+    const near: FrameBody = { text: '', strokes: Array.from({ length: 79 }, () => ({ color: 1 as const, size: 1 as const, points: Array.from({ length: 400 }, () => 0.5) })).concat([{ color: 1 as const, size: 1 as const, points: Array.from({ length: 380 }, () => 0.5) }]) };
+    const { act, refuse, fire, stop } = await setup({ body: () => near });
+    fire('pointerdown', 100, 275);
+    for (let i = 1; i <= 400; i++) fire('pointermove', 100 + i, 275);
+    fire('pointerup', 500, 275);
+    expect(refuse).not.toHaveBeenCalled();
+    expect(act).toHaveBeenCalledTimes(1);
+    expect(act.mock.calls[0]![1][0].body.strokes[80].points).toEqual([0, 0.5, 0.5, 0.5]);
+    stop();
+  });
   it('the window resized under the pen ends the stroke at the size it was drawn on, and the box it saves in is the one at the press', async () => {
     const { act, fire, resize, stop } = await setup();
     fire('pointerdown', 100, 50);

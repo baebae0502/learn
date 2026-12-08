@@ -28,16 +28,19 @@ export interface FrameCardDeps {
 
 /** The items a card is being made for, so a second press while the first capture is on its way makes no second card. */
 const making = new Set<string>();
-let noteTimer: unknown = null;
+/** The three seconds of each item's line: one item's failure never restarts another's. */
+const noteTimers = new Map<string, unknown>();
 
-/** The one line over the stage for three seconds; a second one starts the time again. */
+/** The one line over the stage for three seconds; a second one on the same item starts the time again. */
 function say(deps: FrameCardDeps, text: string): void {
-  if (noteTimer !== null) deps.clearTimer(noteTimer);
+  const id = deps.scope.id;
+  const old = noteTimers.get(id);
+  if (old !== undefined) deps.clearTimer(old);
   deps.scope.video.getState().patch({ frameNote: text });
-  noteTimer = deps.setTimer(() => {
-    noteTimer = null;
+  noteTimers.set(id, deps.setTimer(() => {
+    noteTimers.delete(id);
     deps.scope.video.getState().patch({ frameNote: null });
-  }, FRAME_NOTE_MS);
+  }, FRAME_NOTE_MS));
 }
 
 /**

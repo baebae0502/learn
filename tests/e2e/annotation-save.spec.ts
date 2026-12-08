@@ -394,8 +394,7 @@ test('AC06: undo and redo work in one session for create, edit, colour and delet
     expect(rowsBefore.length).toBeGreaterThan(0);
     await s.app.close();
     s = await launch(lib, ud);
-    // The tab is opened again so the store is loaded, with empty stacks; the attempt is made there and given longer than the 500 ms debounce
-    // to write, so a late write from the undo would show (a poll that reads 0 at once could not fail).
+    // The tab is opened again so the store is loaded, with empty stacks; the attempt is made there, and read once the command has reached the store.
     // The kept tab comes back open, or the library shows its row: either way the PDF is in front.
     await expect.poll(async () => (await s.page.getByTestId('pdf-viewer').count()) + (await s.page.getByTestId('item-row').count())).toBeGreaterThan(0);
     if ((await s.page.getByTestId('pdf-viewer').count()) === 0) await openItem(s.page, item.title);
@@ -404,8 +403,26 @@ test('AC06: undo and redo work in one session for create, edit, colour and delet
     await expect.poll(() => s.page.evaluate((id) => (window as unknown as AnnPage).__learnAnnotations.state!(id).loaded, item.id)).toBe(true);
     expect(await annState(s.page, item.id)).toMatchObject({ undo: 0, redo: 0 });
     await s.page.getByTestId('pdf-stage').focus();
+    // The wait is for the command itself: the store's undo is wrapped to count its calls and to read what was queued the moment it returns (an undo that
+    // wrote would have queued it in that same call, `when: 'now'`), so nothing here rests on how long a write takes.
+    await s.page.evaluate(() => {
+      const store = (window as unknown as AnnPage).__learnAnnotations as unknown as { getState(): { undo(id: string): unknown; items: Record<string, { save: { unsaved: number } }> }; setState(p: object): void };
+      const w = window as unknown as { __undoCalls: number; __undoQueued: number };
+      w.__undoCalls = 0;
+      w.__undoQueued = -1;
+      const undo = store.getState().undo;
+      store.setState({
+        undo: (id: string) => {
+          const r = undo(id);
+          w.__undoCalls += 1;
+          w.__undoQueued = store.getState().items[id]?.save.unsaved ?? -1;
+          return r;
+        },
+      });
+    });
     await runMenuCommand(s.app, 'edit.undo');
-    await s.page.waitForTimeout(1_500);
+    await expect.poll(() => s.page.evaluate(() => (window as unknown as { __undoCalls: number }).__undoCalls), { message: 'the undo command reached the store' }).toBe(1);
+    expect(await s.page.evaluate(() => (window as unknown as { __undoQueued: number }).__undoQueued), 'the undo queued nothing').toBe(0);
     expect(await annState(s.page, item.id)).toMatchObject({ undo: 0, redo: 0, save: { unsaved: 0 } });
     expect((await annotationSaves(s.app)).ok, 'nothing was written by the undo').toBe(0);
     expect(await annotationRows(s.app, item.id)).toEqual(rowsBefore);

@@ -431,6 +431,105 @@ test('⌘Z and ⇧⌘Z of a memo seek to it, select it and ring its row for 1.5 
   }
 });
 
+test('a scrubber memo dot is hit within 16 px of its 8 px dot, and where the knob is over it the knob is what is hit (spec 9.5)', async ({}, testInfo) => {
+  const { app, page } = await open(testInfo, { memos: 4 });
+  try {
+    await expect(dots(page)).toHaveCount(4);
+    const dot = dots(page).nth(1);
+    // The drawn dot stays 8 px; the hit area is the 16 px around it.
+    const m = await dot.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const pseudo = getComputedStyle(el, '::before');
+      const at = (dx: number): string | null => {
+        const top = document.elementFromPoint(r.left + r.width / 2 + dx, r.top + r.height / 2);
+        return top === null ? null : top.closest('[data-testid="memo-dot"]') !== null ? 'dot' : top.className.toString();
+      };
+      return { w: r.width, h: r.height, hit: [parseFloat(pseudo.width), parseFloat(pseudo.height)], inside7: at(7), inside_7: at(-7), outside9: at(9), center: at(0) };
+    });
+    expect([m.w, m.h], 'the drawn dot is 8 px').toEqual([8, 8]);
+    expect(m.hit[0]).toBeGreaterThanOrEqual(16);
+    expect(m.hit[1]).toBeGreaterThanOrEqual(16);
+    expect([m.inside7, m.inside_7, m.center], 'a press 7 px off the dot is the dot\'s').toEqual(['dot', 'dot', 'dot']);
+    expect(m.outside9, 'and 9 px off it is not (control)').not.toBe('dot');
+    // The playhead on the dot: the knob lies over it and wins where they meet.
+    await seekTo(page, 15_000);
+    // The knob has come to the dot (the bar draws the playhead a frame after the time is read).
+    await expect.poll(() => dot.evaluate((el) => {
+      const knob = document.querySelector('.scrubber .knob')!.getBoundingClientRect();
+      const r = el.getBoundingClientRect();
+      return Math.abs(knob.left + knob.width / 2 - (r.left + r.width / 2));
+    })).toBeLessThan(1);
+    const over = await dot.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return top === null ? null : top.closest('[data-testid="memo-dot"]') !== null ? 'dot' : top.className.toString();
+    });
+    expect(over).toContain('knob');
+  } finally {
+    await app.close();
+  }
+});
+
+test('⌘Z of a memo\'s creation takes the row away and neither selects nor rings anything; ⇧⌘Z brings it back, rung and selected (control)', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo, { memos: 2 });
+  try {
+    await seekTo(page, 20_000);
+    await runMenuAccelerator(app, 'video.addMemo');
+    await expect(fieldOf(page)).toBeFocused();
+    await page.keyboard.type('새 메모');
+    await page.keyboard.press('Enter');
+    await expect(rows(page)).toHaveCount(3);
+    await expect.poll(async () => (await live(app, itemId)).length).toBe(3);
+    await expect(page.locator('[data-testid="memo-row"][aria-current="true"]'), 'the new memo is the selected row').toHaveCount(1);
+    await page.getByTestId('video-stage').focus();
+    await runMenuCommand(app, 'edit.undo');
+    await expect(rows(page)).toHaveCount(2);
+    await expect(page.locator('[data-testid="memo-row"][aria-current="true"]'), 'the memo that went is not the selection').toHaveCount(0);
+    await expect(page.locator('[data-testid="memo-row"].is-flash'), 'and nothing rings').toHaveCount(0);
+    await runMenuCommand(app, 'edit.redo');
+    await expect(rows(page)).toHaveCount(3);
+    await expect(page.locator('[data-testid="memo-row"].is-flash')).toHaveCount(1);
+    await expect(page.locator('[data-testid="memo-row"][aria-current="true"]')).toHaveCount(1);
+  } finally {
+    await app.close();
+  }
+});
+
+test('under a sidebar of about 200 px the clock and the dot stand on their own line above the words, and a long unbroken word breaks at the row\'s edge, not anywhere', async ({}, testInfo) => {
+  const { app, page, itemId, revisionId } = await open(testInfo, { size: [1440, 900] });
+  try {
+    await applyOps(page, itemId, [mk(revisionId, 'video', 8_000, 'G 단백질이 GDP를 놓고 GTP를 잡는 단계. 다시 볼 것.', 4), mk(revisionId, 'video', 18_000, 'https://example.org/a/very/long/address/without/any/space/to/break/at', 7)] as never);
+    await reload(page, itemId);
+    await expect(rows(page)).toHaveCount(2);
+    const geometry = () =>
+      page.evaluate(() => {
+        const row = document.querySelector<HTMLElement>('[data-testid="memo-row"]')!;
+        const time = row.querySelector<HTMLElement>('.mr-time')!.getBoundingClientRect();
+        const text = row.querySelector<HTMLElement>('.mr-text')!.getBoundingClientRect();
+        const r = row.getBoundingClientRect();
+        return { time: { top: time.top, bottom: time.bottom, left: time.left }, text: { top: text.top, left: text.left, right: text.right }, row: { left: r.left, right: r.right }, wrap: getComputedStyle(row.querySelector('.mr-text')!).overflowWrap };
+      });
+    // Control: at the default width the clock and the words share a line.
+    const wide = await geometry();
+    expect(wide.text.left, 'wide: the words are beside the clock').toBeGreaterThan(wide.time.left + 40);
+    expect(wide.text.top).toBeLessThan(wide.time.bottom);
+    await narrowest(page);
+    const narrow = await geometry();
+    expect(narrow.text.top, 'narrow: the words start under the clock and the dot').toBeGreaterThanOrEqual(narrow.time.bottom - 1);
+    expect(narrow.text.left, 'at the row\'s own left edge').toBeLessThan(narrow.time.left + 4);
+    expect(narrow.wrap).toBe('break-word');
+    const long = await page.evaluate(() => {
+      const row = document.querySelectorAll<HTMLElement>('[data-testid="memo-row"]')[1]!;
+      const t = row.querySelector<HTMLElement>('.mr-text')!;
+      return { clipped: t.scrollWidth > t.clientWidth + 1, right: t.getBoundingClientRect().right, rowRight: row.getBoundingClientRect().right };
+    });
+    expect(long.clipped, 'the long word wraps inside the row').toBe(false);
+    expect(long.right).toBeLessThanOrEqual(long.rowRight);
+  } finally {
+    await app.close();
+  }
+});
+
 test('the words take the row\'s width but for the first line (a float, no padding), also in the narrowest sidebar at 15 pt', async ({}, testInfo) => {
   const { app, page } = await open(testInfo, { memos: 2 });
   try {

@@ -795,7 +795,7 @@ export function MainWindow(_props: { info: AppInfo }) {
             ...(pdf.handle ? { pageNumber: pdf.pdf?.pageNumber ?? 0, jumpToPage: (n: number) => pdf.handle!.jumpToPage(n) } : {}),
             ...(video.handle ? { timeMs: video.timeMs, seekTo: (ms: number) => video.handle!.seekTo(ms) } : {}),
           }),
-        flash: (ids) => (video.handle ? flashMemo(currentScope().video, currentScope().annotate, ids) : pdf.handle?.flashAnnotation(ids)),
+        flash: (ids) => (video.handle ? flashMemo(currentScope().video, currentScope().annotate, ids, (id) => shown.kind === 'reader' && annotationsStore.getState().items[shown.itemId]?.records.has(id) === true) : pdf.handle?.flashAnnotation(ids)),
       });
     },
     modal,

@@ -29,4 +29,24 @@ describe('the flash of an undone or redone memo (spec 7.5)', () => {
     vi.advanceTimersByTime(900);
     expect(video.getState().memos.flash).toBeNull();
   });
+  it('an undo that took the memo away rings and selects nothing, and lets go of its selection and pop-over', () => {
+    const video = createVideoStore();
+    const annotate = createAnnotateTab();
+    annotate.getState().patch({ selected: 'gone', popover: 'gone' });
+    flashMemo(video, annotate, ['gone'], () => false);
+    expect(video.getState().memos.flash).toBeNull();
+    expect(annotate.getState().selected).toBeNull();
+    expect(annotate.getState().popover).toBeNull();
+  });
+  it('leaves another memo\'s selection alone and ends an earlier flash', () => {
+    const video = createVideoStore();
+    const annotate = createAnnotateTab();
+    flashMemo(video, annotate, ['a']);
+    annotate.getState().patch({ selected: 'b' });
+    flashMemo(video, annotate, ['gone'], (id) => id !== 'gone');
+    expect(annotate.getState().selected).toBe('b');
+    expect(video.getState().memos.flash).toBeNull();
+    vi.advanceTimersByTime(5_000);
+    expect(video.getState().memos.flash).toBeNull();
+  });
 });

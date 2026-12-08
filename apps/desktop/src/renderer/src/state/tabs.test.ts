@@ -70,6 +70,14 @@ describe('more of the model', () => {
     expect(s.active).toBe('b');
     expect([...s.closed].sort()).toEqual(['a', 'c']);
   });
+  test('closeOtherTabs leaves a tab that is already on its way out, which closes by its own close', () => {
+    const s = closeOtherTabs(openTabs(NO_TABS, ['a', 'b', 'c']), 'b', ['c']);
+    expect(s.tabs).toEqual(['b', 'c']);
+    expect(s.active).toBe('b');
+    expect(s.closed).toEqual(['a']);
+    // Every other one leaving: nothing to close, the tab is shown.
+    expect(closeOtherTabs(openTabs(NO_TABS, ['a', 'b']), 'b', ['a']).tabs).toEqual(['a', 'b']);
+  });
   test('closing the last tab goes to the library', () => {
     expect(closeTab(openTab(NO_TABS, 'a'), 'a').active).toBe('library');
   });

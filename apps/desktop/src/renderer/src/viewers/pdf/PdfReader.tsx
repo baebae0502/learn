@@ -96,8 +96,11 @@ export function PdfReader({ item }: { item: LibraryItem }) {
   const picked = useRef<{ viewer: unknown; selection: StageSelection } | null>(null);
   const fold = useToolbarFold(toolbarRef, shown && !locked && !broken);
   // The tab's annotations are read once it is open (spec 7.1); the page's layers draw from the store as it fills.
+  // A read that fails is no reason to hold the reader: a note jump waiting for the records is dropped then (the reader restores its saved page).
+  const [noteLoadFailed, setNoteLoadFailed] = useState(false);
   useEffect(() => {
-    void annotationsStore.getState().load(item.id);
+    setNoteLoadFailed(false);
+    annotationsStore.getState().load(item.id).catch(() => setNoteLoadFailed(true));
   }, [item.id]);
   // The sidebar has no pages to list while the password is asked for or the document cannot be shown.
   useEffect(() => {
@@ -238,7 +241,7 @@ export function PdfReader({ item }: { item: LibraryItem }) {
   useEffect(() => {
     if (!shown || !ready || !pdf?.sized || !stageSettled || !pos.loaded || restored || !handle) return;
     // A note row opened this reader: its page is read from the annotation, so the restore waits for the records (a gone one is no jump).
-    if (noteJump && noteRecord === undefined) return;
+    if (noteJump && noteRecord === undefined && !noteLoadFailed) return;
     const saved = pos.saved?.locator.kind === 'pdf' ? pos.saved.locator : undefined;
     // A 본문 일치 row opened this reader: it is placed at that page (in the saved zoom, rotation and modes), never first at the saved place.
     const pending = scope.reader.getState().pendingJump;
@@ -254,7 +257,12 @@ export function PdfReader({ item }: { item: LibraryItem }) {
     restoredRef.current = true;
     setRestored(true);
     if (jump) showMatch(jump);
-  }, [shown, ready, stageSettled, pos.loaded, pos.saved, pos.markRestored, restored, pdf, handle, noteJump, noteRecord]);
+  }, [shown, ready, stageSettled, pos.loaded, pos.saved, pos.markRestored, restored, pdf, handle, noteJump, noteRecord, noteLoadFailed]);
+
+  // The records could not be read: the jump has nothing to go to.
+  useEffect(() => {
+    if (noteJump && noteLoadFailed && noteRecord === undefined) scope.reader.getState().setPendingJump(null);
+  }, [noteJump, noteLoadFailed, noteRecord]);
 
   // A note row of 본문 일치 for a reader that is placed: the notes pane's press on that annotation (its page, its top edge a third down the stage, its
   // flash, selected). Only while shown and settled, as the restore. An annotation that is gone (deleted since the search) drops the jump.

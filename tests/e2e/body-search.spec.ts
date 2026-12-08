@@ -8,7 +8,7 @@ import type { AnnotationOp } from '../../packages/domain/src/annotations';
 import type { SourceAnchor } from '../../packages/domain/src/anchors';
 import { annotationTexts, applyOps } from './annotation-helpers';
 import { expectNoSeriousA11y } from './a11y';
-import { holdReplies } from './dnd-helpers';
+import { failOnce, holdReplies } from './dnd-helpers';
 import {
   FIXTURES,
   closeReaderTab,
@@ -1361,6 +1361,32 @@ test('본문 일치 mixes the notes in with the pages ("쪽 3개 · 필기 2개"
     await libraryTab(page).click();
     await matchRow(page, 2).click();
     await expectReaderAt(page, 2, '메커니즘은', '2 / 3');
+  } finally {
+    await app.close();
+  }
+});
+
+test('a note row pressed while annotations:list fails: the reader is not stuck, it lands on its saved page and the jump is dropped (review I1)', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+  try {
+    const [korean] = await importPaths(page, [pdf('korean.pdf')]);
+    expect(await applyOps(page, korean!.id, [hlOp(korean!.revisionId, 2, '저장쪽시험 낱말')])).toMatchObject({ ok: true });
+    // The reader's saved place is page 2.
+    await openItem(page, korean!.title);
+    await expect(page.getByTestId('pdf-scroll')).toHaveAttribute('data-restored', '');
+    await page.evaluate(() => (window as unknown as { __learnReader: { getState(): { handle: { jumpToPage(n: number): void } } } }).__learnReader.getState().handle.jumpToPage(2));
+    await expect.poll(() => readerPage(page)).toBe(2);
+    await expect.poll(() => page.evaluate((id) => window.learn.library.list().then((r) => (r.ok ? (r.data.find((i) => i.id === id)?.progress ?? 0) : 0)), korean!.id)).toBeGreaterThan(0);
+    await closeReaderTab(page);
+    await chooseScope(page, '정보와 본문');
+    await panelFor(app, page, '저장쪽시험', korean!.title);
+    await expect(noteRows(page)).toHaveCount(1);
+    await failOnce(app, 'annotations:list');
+    await noteRows(page).first().click();
+    await expect(readerTab(page, korean!.id)).toBeVisible();
+    await expect(page.getByTestId('pdf-scroll')).toHaveAttribute('data-restored', '');
+    await expect.poll(() => readerPage(page)).toBe(2);
+    await expect.poll(() => pendingJump(page)).toBeNull();
   } finally {
     await app.close();
   }

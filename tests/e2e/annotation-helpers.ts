@@ -33,6 +33,17 @@ export function applyOps(page: Page, itemId: string, ops: AnnotationOp[], operat
 export const annotationRows = (app: ElectronApplication, itemId: string): Promise<AnnotationRow[]> =>
   whenFree(() => app.evaluate((_e, arg) => (globalThis as unknown as WithHooks).__learnTest.annotations(arg), itemId));
 
+/**
+ * What a relaunch or a restore must bring back, for the item's live annotations (not the deleted ones): id, kind, colour, version, anchor and body, in id
+ * order. The operation id and the times are left out: they are the library's own bookkeeping.
+ */
+export async function annotationSnapshot(app: ElectronApplication, itemId: string) {
+  return (await annotationRows(app, itemId))
+    .filter((r) => r.deletedAt === null)
+    .map((r) => ({ id: r.id, type: r.type, color: r.color, version: r.version, anchor: r.anchor, body: r.body }))
+    .sort((a, b) => a.id.localeCompare(b.id));
+}
+
 /** The item's cards, the deleted ones too. */
 export const cardRows = (app: ElectronApplication, itemId: string): Promise<CardRow[]> =>
   whenFree(() => app.evaluate((_e, arg) => (globalThis as unknown as WithHooks).__learnTest.cards(arg), itemId));

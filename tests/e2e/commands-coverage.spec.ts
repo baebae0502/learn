@@ -331,6 +331,10 @@ test('every registry command runs without a page error (library and reader menus
     // The 파일 menu's item commands, on the selected sample.
     'item.showInFolder': () => expect.poll(lastShell).toEqual(['reveal', namedCopy('sample.pdf')]),
     'item.openExternally': () => expect.poll(lastShell).toEqual(['open', namedCopy('sample.pdf')]),
+    // A sample with no notes: no panel opens, and the notice says so (spec 12.1). The reader's pass runs it on the shown tab.
+    'item.exportNotes': async () => {
+      await expect(page.getByTestId('export-notes-none').last()).toBeVisible();
+    },
     'item.exportCopy': async () => {
       await expect.poll(() => saveDialogCalls(app)).toBe(1);
       await expect(page.getByTestId('export-done').last()).toBeVisible();
@@ -376,8 +380,8 @@ test('every registry command runs without a page error (library and reader menus
       const readerOwn = ids.filter((id) => id.startsWith('reader.'));
       if (view === 'library') expect(readerOwn).toEqual([]);
       else expect(readerOwn.sort()).toEqual(COMMANDS.filter((c) => c.id.startsWith('reader.') && !M7C_COMMANDS.includes(c.id)).map((c) => c.id).sort()); // a PDF's: the picture's backgrounds are off
-      if (view === 'library') expect(libraryOnly.sort()).toEqual(['collection.addItems', 'item.exportCopy', 'item.openExternally', 'item.openInBackground', 'item.showInFolder', 'item.trash', 'library.find', 'library.sortBy', 'view.toggleInspector']);
-      else expect(libraryOnly.sort()).toEqual(['library.find', 'view.toggleInspector']); // ⌥⌘I is the reader's too while a PDF is open
+      if (view === 'library') expect(libraryOnly.sort()).toEqual(['collection.addItems', 'item.exportCopy', 'item.exportNotes', 'item.openExternally', 'item.openInBackground', 'item.showInFolder', 'item.trash', 'library.find', 'library.sortBy', 'view.toggleInspector']);
+      else expect(libraryOnly.sort()).toEqual(['item.exportNotes', 'library.find', 'view.toggleInspector']); // ⌥⌘I is the reader's too while a PDF is open; 필기 내보내기… takes the shown tab
       for (const id of ids) {
         if (DESTRUCTIVE.has(id) || M7B_COMMANDS.includes(id)) continue; // the tab commands have a block of their own below
         if (id === 'collection.addItems') await expect.poll(() => menuItemEnabled(app, `collection.addItems?collectionId=${filing}`)).toBe(true); // the menu bar is rebuilt after the collection exists

@@ -1,4 +1,4 @@
-import { COMMANDS, isCommandAvailable, type CommandArgs, type CommandContextState, type CommandId, type CommandTargetInfo, type PickedCommand } from '@learn/domain/commands';
+import { COMMANDS, SHOWN_ITEM_COMMANDS, isCommandAvailable, type CommandArgs, type CommandContextState, type CommandId, type CommandTargetInfo, type PickedCommand } from '@learn/domain/commands';
 import type { AnnotationTool, ImageBackground, PageColor, ScrollModeName, SpreadModeName, StorageMode } from '@learn/domain';
 import { api } from '../api';
 import { escapeStep, pressTool, type AnnotateTabStore } from '../annotations/annotateTab';
@@ -108,6 +108,10 @@ export interface CommandEnv extends CommandContextState {
   openExternally(itemId: string): void;
   /** 사본 내보내기…: main's save panel, then the copy; the toast that says it is saved can reveal it. */
   exportCopy(itemId: string): void;
+  /** 필기 내보내기…: the item's stored notes as Markdown (its unsent notes go first); the toast that says it is saved can reveal it. */
+  exportNotes(itemId: string): void;
+  /** The shown reader tab's item (null in the library, or with no item): what an item command of SHOWN_ITEM_COMMANDS acts on in a reader. */
+  shownItem(): string | null;
   /** 정보 편집: the item panel shows (if folded) and its 정보 section becomes the form. */
   editInfo(itemId: string): void;
   /** 컬렉션에 추가 ▸: the items into the collection a menu row names, or (addSelection) into a new one named in the tree. */
@@ -355,6 +359,7 @@ export const COMMAND_HANDLERS: Record<CommandId, Handler> = {
   'item.showInFolder': (env, t) => env.showInFolder(itemOf(t)),
   'item.openExternally': (env, t) => env.openExternally(itemOf(t)),
   'item.exportCopy': (env, t) => env.exportCopy(itemOf(t)),
+  'item.exportNotes': (env, t) => env.exportNotes(itemOf(t)),
   'item.editInfo': (env, t) => env.editInfo(itemOf(t)),
   'collection.addItems': (env, target) => env.addToCollection(target.itemIds ?? [], target.args ?? {}),
   'collection.removeItems': (env, target) => env.removeFromCollection(target.itemIds ?? []),
@@ -509,12 +514,19 @@ export function contextOf(env: CommandEnv): CommandContextState {
  * command the table's selection, which only the library view shows (spec 6: off in the reader, as main's availableMenuCommands
  * judges it).
  */
+/** The shown tab's item as a target (the commands of SHOWN_ITEM_COMMANDS in a reader): none while there is no item. */
+export function shownItemTarget(env: CommandEnv): CommandTarget {
+  const id = env.shownItem();
+  return { itemIds: id === null ? [] : [id] };
+}
+
 export function menuTarget(id: CommandId, env: CommandEnv): CommandTarget {
   const contexts = COMMANDS.find((c) => c.id === id)?.contexts ?? [];
   const focused = contexts.includes('session') && env.sessionFocused ? env.focusedSession() : null;
   if (focused !== null) return { conversationIds: [focused] };
   if (contexts.includes('trash') && env.scope === 'trash' && env.view === 'library') return env.trashSelection();
   if (!contexts.includes('item')) return {};
+  if (SHOWN_ITEM_COMMANDS.has(id) && env.view === 'viewer') return shownItemTarget(env);
   return { itemIds: env.view === 'library' ? env.selection() : [] };
 }
 

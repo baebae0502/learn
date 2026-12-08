@@ -167,6 +167,7 @@ export function searchTextOf(type: AnnotationType, body: AnnotationBodies[Annota
 // --- IPC ---
 export const annotationsListInput = z.object({ itemId: z.uuid() }).strict();
 export const annotationsImageInput = z.object({ annotationId: z.uuid() }).strict();
+export const annotationsExportMarkdownInput = z.object({ itemId: z.uuid() }).strict();
 export const annotationsApplyInput = z.object({
   itemId: z.uuid(), operationId: z.uuid(), ops: z.array(annotationOpSchema).min(1).max(ANNOTATION_LIMITS.opsPerApply),
 }).strict();

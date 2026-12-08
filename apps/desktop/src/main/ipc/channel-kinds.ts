@@ -139,6 +139,7 @@ export const CHANNEL_KINDS: Readonly<Record<Channel, readonly WindowKind[]>> = {
   'annotations:apply': MAIN,
   'annotations:image': MAIN,
   'annotations:exportUnsaved': MAIN,
+  'annotations:exportMarkdown': MAIN,
 
   'sheet:payload': SHEET,
   'sheet:resolve': SHEET,

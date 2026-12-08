@@ -63,6 +63,7 @@ export type CommandId =
   | 'item.openExternally'
   | 'item.editInfo'
   | 'item.exportCopy'
+  | 'item.exportNotes'
   | 'item.trash'
   | 'item.restore'
   | 'collection.addItems'
@@ -488,6 +489,17 @@ export const COMMANDS: readonly CommandSpec[] = [
     contextMenu: { kinds: ['item'], group: 2, order: 2 },
     palette: true,
     keywords: ['내보내기', '사본', '저장', '복사', 'export', 'save'],
+  },
+  // 필기 내보내기… (spec 12.1): an item's notes as Markdown with a folder of still frames. The menu bar judges it on the count alone (it cannot know
+  // the kind: an image or a file with no notes is answered by a toast); a reader's target is its shown tab (shownItemCommand).
+  {
+    id: 'item.exportNotes',
+    label: '필기\u00a0내보내기…',
+    menu: { menu: 'file', group: 2, order: 2.5 },
+    contexts: ['item'],
+    contextMenu: { kinds: ['item'], group: 2, order: 2.5 },
+    palette: true,
+    keywords: ['필기', '노트', '메모', '하이라이트', '마크다운', '내보내기', 'markdown', 'export', 'notes'],
   },
   // 컬렉션에 추가 ▸ (spec 9.2, 9.3): one command, one row per collection (a value submenu, so no palette line of its own);
   // the menu bar, the item menu and the item panel's button file the selection, and 새 컬렉션 is the first row.
@@ -1218,6 +1230,8 @@ const RULES: Partial<Record<CommandId, Rule>> = {
   'item.showInFolder': (_ctx, t) => t.items.length === 1 && t.items[0]!.availability === 'available' && t.items[0]!.trashed !== true,
   'item.openExternally': (_ctx, t) => t.items.length === 1 && t.items[0]!.availability === 'available',
   'item.exportCopy': (_ctx, t) => t.items.length === 1 && t.items[0]!.availability === 'available',
+  // The library's selection, or a reader's shown tab (SHOWN_ITEM_COMMANDS) when it has notes to take (a PDF not in the trash, a recording that plays).
+  'item.exportNotes': (c, t) => t.items.length === 1 && t.items[0]!.availability === 'available' && t.items[0]!.trashed !== true && (c.view === 'library' || c.pdfAnnotatable === true || c.videoOpen === true),
   // The reader's panel carries the pencil too (its target is the open item); the palette gives the reader no target.
   'item.editInfo': (c, t) => t.items.length === 1 && (c.view === 'library' || tutorMaterial(c)),
   // Filing needs the selection only (any file state: the file is not touched); the library view, as the menu bar judges it.
@@ -1343,6 +1357,14 @@ export function isCommandAvailable(id: CommandId, ctx: CommandContextState, targ
 }
 
 /**
+ * Item commands that act on the shown tab's item in a reader, where the table has no selection (spec 12.1): the menu bar judges them on
+ * one available item, the renderer hands the shown tab's item over as the target (menuTarget, the palette). The other item commands stay
+ * off in a reader (spec 6).
+ */
+const SHOWN_TARGETS: readonly CommandTargetInfo[] = Object.freeze([AVAILABLE]);
+export const SHOWN_ITEM_COMMANDS: ReadonlySet<CommandId> = new Set<CommandId>(['item.exportNotes']);
+
+/**
  * Menu-bar commands available in `ctx`: the placed ones, and the members of a group that is placed (they carry no
  * placement of their own). An item command is judged on the selection's synthetic targets (selectionTargets), in the
  * library view only: the renderer runs it on the selected items. `commands` and `submenus` are the registry; tests pass
@@ -1359,5 +1381,6 @@ export function availableMenuCommands(ctx: CommandContextState, commands: readon
     targets = sessions;
   }
   const grouped = new Set<CommandId>(submenus.flatMap((s) => (s.menu ? s.commands : [])));
-  return commands.filter((c) => (c.menu !== undefined || grouped.has(c.id)) && commandAvailable(c, ctx, targets)).map((c) => c.id);
+  const shown = ctx.view === 'viewer' ? SHOWN_TARGETS : targets;
+  return commands.filter((c) => (c.menu !== undefined || grouped.has(c.id)) && commandAvailable(c, ctx, SHOWN_ITEM_COMMANDS.has(c.id) ? shown : targets)).map((c) => c.id);
 }

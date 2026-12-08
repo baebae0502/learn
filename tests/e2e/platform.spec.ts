@@ -140,7 +140,7 @@ test('menu: Korean top-level menus built from the registry, no reload or develop
     // 설정… ends 파일 off macOS (S-2); on macOS it follows Learn에 관하여 in the app menu.
     expect(entries(topMenu(menu, '파일'))).toEqual([
       [null, '파일 가져오기…'], [null, '외부 파일 연결…'], [null, '새\u00a0컬렉션'], ['-', ''],
-      [null, '새\u00a0탭에서 열기'], [null, IS_MAC ? 'Finder에서 보기' : '폴더에서 보기'], [null, '사본 내보내기…'], [null, '기본 앱으로 열기'], [null, '컬렉션에 추가'], [null, '이 컬렉션에서 빼기'], ['-', ''],
+      [null, '새\u00a0탭에서 열기'], [null, IS_MAC ? 'Finder에서 보기' : '폴더에서 보기'], [null, '사본 내보내기…'], [null, '필기\u00a0내보내기…'], [null, '기본 앱으로 열기'], [null, '컬렉션에 추가'], [null, '이 컬렉션에서 빼기'], ['-', ''],
       [null, '라이브러리 점검…'], [null, '백업 만들기…'], [null, '백업에서 복원…'], ['-', ''],
       [null, '휴지통 비우기…'], [null, '휴지통으로 이동'], ['-', ''],
       ...(IS_MAC ? [] : [[null, '설정…'], ['-', '']]), [null, '탭 닫기'], [null, '닫은 탭 다시 열기'], ['close', IS_MAC ? '윈도우 닫기' : '창 닫기'],
@@ -268,7 +268,7 @@ test('item context menu: right-click a row, pick 열기 → the viewer opens; �
     // Exactly one native popup (the row's preventDefault keeps the edit context menu away), with the registry items.
     const popups = await recordedPopups(app);
     expect(popups).toHaveLength(1);
-    expect(popups[0]!.filter((i) => i.type !== 'separator').map((i) => i.label)).toEqual(['열기', '새\u00a0탭에서 열기', process.platform === 'darwin' ? 'Finder에서 보기' : '폴더에서 보기', '사본 내보내기…', '컬렉션에 추가', '휴지통으로 이동']);
+    expect(popups[0]!.filter((i) => i.type !== 'separator').map((i) => i.label)).toEqual(['열기', '새\u00a0탭에서 열기', process.platform === 'darwin' ? 'Finder에서 보기' : '폴더에서 보기', '사본 내보내기…', '필기\u00a0내보내기…', '컬렉션에 추가', '휴지통으로 이동']);
   } finally {
     await app.close();
   }

@@ -57,6 +57,8 @@ const env = (over: Partial<CommandEnv> = {}): CommandEnv => ({
   showInFolder: vi.fn(),
   openExternally: vi.fn(),
   exportCopy: vi.fn(),
+  exportNotes: vi.fn(),
+  shownItem: () => null,
   editInfo: vi.fn(),
   addToCollection: vi.fn(),
   trashSelection: () => ({ itemIds: [], collectionIds: [] }),
@@ -825,6 +827,25 @@ describe('renderer command registry', () => {
     expect(runCommand('item.exportCopy', e, { itemIds: [ID] })).toBe(true);
     expect(e.exportCopy).toHaveBeenCalledWith(ID);
     expect(runCommand('item.exportCopy', env(), { itemIds: [ID] })).toBe(false); // the factory's target has no file
+  });
+  it('필기 내보내기… runs with the one item it was given; in a reader the menu, the keys and the palette hand it the shown tab\'s item', () => {
+    const e = env({ targetsOf: available });
+    expect(runCommand('item.exportNotes', e, { itemIds: [ID] })).toBe(true);
+    expect(e.exportNotes).toHaveBeenCalledWith(ID);
+    expect(runCommand('item.exportNotes', env(), { itemIds: [ID] })).toBe(false); // the factory's target has no file
+    const sel = vi.fn(() => ['table-row']);
+    // The library: the table's selection. A reader: its shown item, never the table's.
+    expect(menuTarget('item.exportNotes', env({ selection: sel }))).toEqual({ itemIds: ['table-row'] });
+    const reader = env({ view: 'viewer', selection: sel, shownItem: () => 'shown-tab', pdfOpen: true, pdfAnnotatable: true, targetsOf: available });
+    expect(menuTarget('item.exportNotes', reader)).toEqual({ itemIds: ['shown-tab'] });
+    expect(sel).toHaveBeenCalledTimes(1);
+    expect(menuTarget('item.exportNotes', env({ view: 'viewer', shownItem: () => null }))).toEqual({ itemIds: [] });
+    // The other item commands have no target in a reader.
+    expect(menuTarget('item.exportCopy', reader)).toEqual({ itemIds: [] });
+    expect(runCommand('item.exportNotes', reader, menuTarget('item.exportNotes', reader))).toBe(true);
+    expect(reader.exportNotes).toHaveBeenCalledWith('shown-tab');
+    // A reader with an image (or nothing that has notes) is refused whatever the target.
+    expect(isCommandEnabled('item.exportNotes', env({ view: 'viewer', imageOpen: true, shownItem: () => 'x', targetsOf: available }), { itemIds: ['x'] })).toBe(false);
   });
   it('정보 편집 edits the one target in the library; never in the reader or for several', () => {
     const e = env();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AnnotationRecord, AnnotationsList, CardRecord, SourceAnchor } from '@learn/domain';
-import { escapeLine, imageFileName, notesMarkdown, cardImageNames } from '../src/notes-export';
+import { escapeLine, imageFileName, notesMarkdown, cardImageNames, type NotesExportItem } from '../src/notes-export';
 
 const NB = ' ';
 const REV = '00000000-0000-4000-8000-000000000001';
@@ -25,7 +25,7 @@ const check = (anchor: SourceAnchor, question: string, answer: string): CardReco
 const pdf = { title: '세포 생물학', type: 'pdf' as const, authors: '김하나, 이둘', year: '2024' };
 const video = { title: '강의 1', type: 'video' as const, authors: null, year: null };
 const opts = { exportedAt: '2026. 12. 2. 오후 3:12', imageDir: '강의 1 필기 그림', imageName: imageFileName };
-const md = (item: typeof pdf | typeof video, annotations: AnnotationRecord[], cards: CardRecord[] = [], o: Partial<typeof opts> & { hasImage?: (id: string) => boolean } = {}): string =>
+const md = (item: NotesExportItem, annotations: AnnotationRecord[], cards: CardRecord[] = [], o: Partial<typeof opts> & { hasImage?: (id: string) => boolean } = {}): string =>
   notesMarkdown(item, { annotations, cards } satisfies AnnotationsList, { ...opts, ...o });
 
 describe('imageFileName', () => {

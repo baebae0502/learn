@@ -155,7 +155,7 @@ export function notesMarkdown(item: NotesExportItem, rows: AnnotationsList, o: N
   entries.sort((a, b) => compareReading(a.order, b.order));
 
   const out: string[] = [`# ${escapeLine(oneLine(item.title))}`, ''];
-  const made = [TYPE_NAME[item.type]];
+  const made: string[] = [TYPE_NAME[item.type]];
   if (item.authors !== null && oneLine(item.authors) !== '') made.push(inline(oneLine(item.authors)));
   if (item.year !== null && oneLine(item.year) !== '') made.push(inline(oneLine(item.year)));
   out.push(`- 자료: ${made.join(' · ')}`);

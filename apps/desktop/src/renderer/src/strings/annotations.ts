@@ -35,6 +35,13 @@ export const annotations = {
     retry: '다시 시도',
     exportFailed: '저장하지 못한 필기를 내보내지 못했습니다',
   },
+  /** 필기 내보내기… (spec 12.1): the toasts. `none` is main's NOT_FOUND message before any panel, word for word (strings.test). */
+  exportNotes: {
+    saved: '필기를 내보냈습니다',
+    failed: '필기를 내보내지 못했습니다',
+    none: '내보낼 필기가 없습니다',
+    failedBody: '내보내는 중에 문제가 생겼습니다. 잠시 뒤에 다시 내보내 보세요.',
+  },
   unsavedSheet: {
     title: (n: number) => `필기\u00a0${n}개를 저장하지 못했습니다`,
     body: '끝내면 저장하지 못한 필기를 잃습니다. 임시로 내보내 두면 파일에서 내용을 확인할 수 있습니다.',

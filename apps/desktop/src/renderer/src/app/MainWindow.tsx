@@ -17,6 +17,7 @@ import { useBusyScreen } from '../library/busyScreen';
 import { visibleColumns } from '../library/columns';
 import { sortFromArgs } from '../library/sort';
 import { createExportCopy } from '../library/exportCopy';
+import { createExportNotes } from '../library/exportNotes';
 import { whenPanelCloses } from '../library/fileActions';
 import { runFileAction } from '../library/runFileAction';
 import { EmptyLibrary } from '../library/EmptyLibrary';
@@ -108,7 +109,7 @@ import { ReaderTabs } from '../viewers/ReaderTabs';
 import { endFrameDrawing } from '../annotations/annotateTab';
 import { currentScope, readerScopes, useAnnotate } from '../viewers/readerScope';
 import { annotationsStore, setAnnotationNoticeHandler, startAnnotationEvents } from '../annotations/annotationStore';
-import { closeAfterFlush, startAnnotationFlush } from '../annotations/flush';
+import { closeAfterFlush, flushItems, startAnnotationFlush } from '../annotations/flush';
 import { followUndo } from '../annotations/followUndo';
 import { runAnnotationUndo } from '../annotations/undoShown';
 import { setDrawColor } from '../annotations/drawSettings';
@@ -300,6 +301,21 @@ export function MainWindow(_props: { info: AppInfo }) {
         reveal: () => void unwrap(api().library.revealExport()).catch(actionFailed),
         show: showToast,
         log: (e) => console.error(`[export] the call failed: ${e instanceof ApiError ? e.code : ((e as Error)?.name ?? 'Error')}`),
+      }),
+    [],
+  );
+
+  const exportNotes = useMemo(
+    () =>
+      createExportNotes({
+        setPanel: setExportPanel,
+        watchPanel: () => whenPanelCloses((cb) => api().on('windowState', cb)),
+        flush: (itemId) => flushItems([itemId]),
+        run: (itemId, countFrom) => runFileAction('export', fileNameOf(itemId), () => api().annotations.exportMarkdown({ itemId }), { countFrom }),
+        revealLabel: commandLabel(commandById('item.showInFolder'), currentPlatform()),
+        reveal: () => void unwrap(api().library.revealExport()).catch(actionFailed),
+        show: showToast,
+        log: (e) => console.error(`[export] the notes call failed: ${e instanceof ApiError ? e.code : ((e as Error)?.name ?? 'Error')}`),
       }),
     [],
   );
@@ -702,6 +718,11 @@ export function MainWindow(_props: { info: AppInfo }) {
     showInFolder: (itemId) => fileAction('reveal', itemId, () => api().library.showInFolder({ itemId })),
     openExternally: (itemId) => fileAction('open', itemId, () => api().library.openExternally({ itemId })),
     exportCopy: (itemId) => void exportCopy(itemId),
+    exportNotes: (itemId) => void exportNotes(itemId),
+    shownItem: () => {
+      const { view: shown } = useShell.getState();
+      return shown.kind === 'reader' ? shown.itemId : null;
+    },
     // Opens the edit form on the selected item, showing a folded panel first (inspector/startEditing.ts).
     editInfo: startEditing,
     addToCollection: membershipCommands.add,

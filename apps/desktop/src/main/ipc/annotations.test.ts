@@ -262,6 +262,200 @@ describe('annotations:exportUnsaved', () => {
   });
 });
 
+describe('annotations:exportMarkdown', () => {
+  const NB = ' ';
+  const out = (...parts: string[]) => path.join(tmp, 'out', ...parts);
+  const listing = (dir: string) => fs.readdirSync(dir).sort();
+  /** A video of this title with a card at `atMs` carrying `bytes`, and a memo. */
+  async function videoWithCards(title: string, cards: Array<{ atMs: number; bytes?: Buffer }>, text = '메모') {
+    const v = seedItem(db, { type: 'video', title });
+    item.revisionId = v.revisionId;
+    const ops: unknown[] = cards.map((c) => ({
+      op: 'create',
+      annotation: { id: newId(), type: 'frame', color: 1, anchor: { kind: 'video', revisionId: v.revisionId, startMs: c.atMs, endMs: c.atMs, frame: { atMs: c.atMs, width: 1920, height: 1080 } }, body: { text: `카드 ${c.atMs}`, strokes: [] }, image: { width: 640, height: 360, data: (c.bytes ?? jpeg()).toString('base64') } },
+    }));
+    ops.push({ op: 'create', annotation: { id: newId(), type: 'memo', color: 2, anchor: { kind: 'video', revisionId: v.revisionId, startMs: 1000, endMs: 1000 }, body: { text } } });
+    expect(await call('annotations:apply', { itemId: v.itemId, operationId: newId(), ops })).toMatchObject({ ok: true });
+    return v;
+  }
+  const saveNote = async (text = '세포막') => expect(await call('annotations:apply', { itemId: item.itemId, operationId: newId(), ops: [noteOp(newId(), text)] })).toMatchObject({ ok: true });
+
+  it('with nothing to export answers NOT_FOUND in main\'s words before any panel, for a PDF, an item with no notes of its own, an image and an unknown id', async () => {
+    expect(await call('annotations:exportMarkdown', { itemId: item.itemId })).toEqual({ ok: false, code: 'NOT_FOUND', message: mainStrings.notesExport.none, retryable: false });
+    expect(mainStrings.notesExport.none).toBe('내보낼 필기가 없습니다');
+    const image = seedItem(db, { type: 'image' });
+    expect(await call('annotations:exportMarkdown', { itemId: image.itemId })).toMatchObject({ ok: false, code: 'NOT_FOUND', message: mainStrings.notesExport.none });
+    expect(await call('annotations:exportMarkdown', { itemId: newId() })).toMatchObject({ ok: false, code: 'NOT_FOUND', message: mainStrings.itemFile.noItem });
+    expect(panel.calls).toEqual([]);
+  });
+
+  it('asks in a sheet with its title, a default name from the stored title and the downloads folder, then writes the file exactly as notesMarkdown reads the stored rows', async () => {
+    await saveNote('세포막은 <b>이중층</b>');
+    panel.answer = out('내 필기.md');
+    const r = await call('annotations:exportMarkdown', { itemId: item.itemId });
+    expect(r).toEqual({ ok: true, data: { path: panel.answer } });
+    expect(panel.calls).toHaveLength(1);
+    const { parent, options } = panel.calls[0]!;
+    expect(parent).toBe('MAIN');
+    expect(options.title).toBe(`필기${NB}내보내기`);
+    expect(options.defaultPath).toBe(path.join('/dl', '세포 신호 개요 필기.md'));
+    expect(options.filters).toEqual([{ name: 'Markdown', extensions: ['md'] }]);
+    const text = fs.readFileSync(panel.answer, 'utf8');
+    expect(text.startsWith('# 세포/신호: 개요\n')).toBe(true);
+    expect(text).toContain('### 노트 · 노랑\n');
+    expect(text).toContain('세포막은 &lt;b>이중층&lt;/b>\n');
+    expect(text).toMatch(new RegExp(`- 내보냄: .+ · 필기${NB}1개\\n`));
+    expect(text.charCodeAt(0)).not.toBe(0xfeff);
+    expect(text).not.toContain('\r');
+    expect(listing(out())).toEqual(['내 필기.md']); // no picture folder without a card, no temporary file
+  });
+
+  it('a cancelled panel answers null and writes nothing', async () => {
+    await saveNote();
+    expect(await call('annotations:exportMarkdown', { itemId: item.itemId })).toEqual({ ok: true, data: null });
+    expect(listing(out())).toEqual([]);
+  });
+
+  it('writes a card\'s stored picture into "<제목> 필기 그림" beside the file, byte for byte, and links it; a second export takes " 2", " 3"', async () => {
+    const a = jpeg(640, 360);
+    const b = Buffer.concat([jpeg(640, 360).subarray(0, -2), Buffer.from([7, 7, 7, 0xff, 0xd9])]);
+    const v = await videoWithCards('강의 1', [{ atMs: 1_100_000, bytes: a }, { atMs: 5000, bytes: b }]);
+    panel.answer = out('강의 1 필기.md');
+    expect(await call('annotations:exportMarkdown', { itemId: v.itemId })).toEqual({ ok: true, data: { path: panel.answer } });
+    expect(listing(out())).toEqual(['강의 1 필기 그림', '강의 1 필기.md']);
+    expect(listing(out('강의 1 필기 그림'))).toEqual(['00-05-000.jpg', '18-20-000.jpg']);
+    expect(createHash('sha256').update(fs.readFileSync(out('강의 1 필기 그림', '18-20-000.jpg'))).digest('hex')).toBe(createHash('sha256').update(a).digest('hex'));
+    expect(fs.readFileSync(out('강의 1 필기 그림', '00-05-000.jpg')).equals(b)).toBe(true);
+    const text = fs.readFileSync(panel.answer, 'utf8');
+    expect(text).toContain(`![정지${NB}화면 18:20](<강의 1 필기 그림/18-20-000.jpg>)`);
+    expect(text).toContain(`![정지${NB}화면 0:05](<강의 1 필기 그림/00-05-000.jpg>)`);
+    expect(text.indexOf('## 0:01')).toBeLessThan(text.indexOf('## 0:05'));
+    expect(text.indexOf('## 0:05')).toBeLessThan(text.indexOf('## 18:20'));
+
+    for (const [n, name] of [[2, '강의 1 필기 그림 2'], [3, '강의 1 필기 그림 3']] as const) {
+      panel.answer = out(`again ${n}.md`);
+      expect(await call('annotations:exportMarkdown', { itemId: v.itemId })).toMatchObject({ ok: true });
+      expect(listing(out(name))).toEqual(['00-05-000.jpg', '18-20-000.jpg']);
+      expect(fs.readFileSync(panel.answer, 'utf8')).toContain(`(<${name}/18-20-000.jpg>)`);
+    }
+    // The first export is untouched, and the second panel opened where the first one saved.
+    expect(listing(out('강의 1 필기 그림'))).toEqual(['00-05-000.jpg', '18-20-000.jpg']);
+    expect(path.dirname(panel.calls[1]!.options.defaultPath!)).toBe(out());
+  });
+
+  it('writes a card whose stored picture no longer passes the check without it, and without a folder when none passes', async () => {
+    const v = await videoWithCards('강의 2', [{ atMs: 2000 }]);
+    db.prepare('UPDATE annotation_images SET bytes = ?').run(Buffer.from('not a jpeg'));
+    panel.answer = out('x.md');
+    expect(await call('annotations:exportMarkdown', { itemId: v.itemId })).toMatchObject({ ok: true });
+    expect(listing(out())).toEqual(['x.md']);
+    const text = fs.readFileSync(panel.answer, 'utf8');
+    expect(text).not.toContain('![');
+    expect(text).toContain('카드 2000');
+  });
+
+  it('answers NOT_FOUND when the item went to the trash while the panel was up, and writes nothing (not even a folder)', async () => {
+    const v = await videoWithCards('강의 3', [{ atMs: 2000 }]);
+    panel.answer = out('t.md');
+    panel.hold = () => {};
+    const pending = call('annotations:exportMarkdown', { itemId: v.itemId });
+    await vi.waitFor(() => expect(panel.calls).toHaveLength(1));
+    db.prepare('UPDATE items SET deleted_at = ? WHERE id = ?').run('2026-12-01T00:00:00.000Z', v.itemId);
+    panel.hold();
+    expect(await pending).toMatchObject({ ok: false, code: 'NOT_FOUND', message: mainStrings.itemFile.noItem });
+    expect(listing(out())).toEqual([]);
+  });
+
+  it('answers the notice (not a file) when every note was deleted while the panel was up', async () => {
+    await saveNote();
+    panel.answer = out('n.md');
+    panel.hold = () => {};
+    const pending = call('annotations:exportMarkdown', { itemId: item.itemId });
+    await vi.waitFor(() => expect(panel.calls).toHaveLength(1));
+    db.prepare('UPDATE annotations SET deleted_at = ? WHERE item_id = ?').run('2026-12-01T00:00:00.000Z', item.itemId);
+    panel.hold();
+    expect(await pending).toMatchObject({ ok: false, code: 'NOT_FOUND', message: mainStrings.notesExport.none });
+    expect(listing(out())).toEqual([]);
+  });
+
+  it('refuses a destination inside the library, as the copy export does, and writes nothing there; a name that is a stored file is not replaced', async () => {
+    const v = await videoWithCards('강의 4', [{ atMs: 2000 }]);
+    for (const dst of [path.join(libraryRoot, 'x.md'), path.join(libraryRoot, 'assets', 'ab', 'x.md'), path.join(libraryRoot, 'staging', 'x.md')]) {
+      panel.answer = dst;
+      expect(await call('annotations:exportMarkdown', { itemId: v.itemId }), dst).toMatchObject({ ok: false, code: 'VALIDATION_FAILED', message: mainStrings.exportCopy.inLibrary });
+      expect(fs.existsSync(dst)).toBe(false);
+    }
+    expect(listing(libraryRoot)).toEqual(['assets', 'staging']);
+    expect(listing(path.join(libraryRoot, 'assets', 'ab'))).toEqual([]);
+    expect(listing(path.join(libraryRoot, 'staging'))).toEqual([]);
+  });
+
+  it('a folder that is gone answers in the export\'s words and leaves nothing; a path that is not absolute is refused', async () => {
+    await saveNote();
+    panel.answer = path.join(tmp, 'gone', 'x.md');
+    expect(await call('annotations:exportMarkdown', { itemId: item.itemId })).toMatchObject({ ok: false, code: 'NOT_FOUND', message: mainStrings.exportCopy.folderGone });
+    panel.answer = 'relative/x.md';
+    expect(await call('annotations:exportMarkdown', { itemId: item.itemId })).toMatchObject({ ok: false, code: 'VALIDATION_FAILED' });
+    expect(listing(tmp).sort()).toEqual(['library', 'out']);
+    expect(listing(out())).toEqual([]);
+  });
+
+  it('writes only inside the chosen folder, whatever the title says: separators, dot-dot, reserved names and a long title make plain names', async () => {
+    const titles = ['../../escape', 'a/b\\c', '..', 'CON', 'x'.repeat(400)];
+    for (const title of titles) {
+      const v = await videoWithCards(title, [{ atMs: 2000 }]);
+      const dir = fs.mkdtempSync(path.join(tmp, 'case-'));
+      panel.answer = path.join(dir, 'chosen.md');
+      const r = await call('annotations:exportMarkdown', { itemId: v.itemId });
+      expect(r, title).toMatchObject({ ok: true });
+      const names = listing(dir);
+      expect(names, title).toHaveLength(2);
+      for (const n of names) {
+        expect(n).not.toMatch(/[/\\]/);
+        expect(n).not.toBe('..');
+        expect(Buffer.byteLength(n)).toBeLessThanOrEqual(255);
+      }
+      expect(names).toContain('chosen.md');
+      const folder = names.find((n) => n !== 'chosen.md')!;
+      expect(fs.statSync(path.join(dir, folder)).isDirectory()).toBe(true);
+      expect(listing(path.join(dir, folder))).toEqual(['00-02-000.jpg']);
+      expect(fs.readFileSync(path.join(dir, 'chosen.md'), 'utf8')).toContain(`(<${folder}/00-02-000.jpg>)`);
+    }
+    expect(listing(tmp).filter((n) => !n.startsWith('case-'))).toEqual(['library', 'out']);
+    expect(fs.existsSync(path.join(tmp, 'escape'))).toBe(false);
+  });
+
+  it('turns off Markdown and HTML in what the user and the material wrote (a title, a quote and a note), whatever they hold', async () => {
+    const titled = seedItem(db, { title: '# 제목 <img src=x onerror=alert(1)>' });
+    item.revisionId = titled.revisionId;
+    const span = { kind: 'pdf', revisionId: titled.revisionId, precision: 'span', pageIndex: 41, quads: [[1, 2, 3, 4, 5, 6, 7, 8]], coordinateSpace: 'pdf-user-space', text: { quote: { exact: '# 인용\n![x](https://t.test/p.png)\n- 목록', prefix: '', suffix: '' } } };
+    expect(await call('annotations:apply', { itemId: titled.itemId, operationId: newId(), ops: [{ op: 'create', annotation: { id: newId(), type: 'highlight', color: 3, anchor: span, body: { comment: '1. 하나\n<script>alert(1)</script>' } } }] })).toMatchObject({ ok: true });
+    panel.answer = out('e.md');
+    expect(await call('annotations:exportMarkdown', { itemId: titled.itemId })).toMatchObject({ ok: true });
+    const text = fs.readFileSync(panel.answer, 'utf8');
+    expect(text).toContain('# \\# 제목 &lt;img src=x onerror=alert(1)>');
+    expect(text).toContain('## 42쪽');
+    expect(text).toContain('### 하이라이트 · 초록\n> \\# 인용\n> !\\[x\\](https://t.test/p.png)\n> \\- 목록\n\n1\\. 하나\n&lt;script>alert(1)&lt;/script>\n');
+    expect(text).not.toMatch(/<(img|script)/);
+  });
+
+  it('is for the main window and the schema only, and leaves the texts out of the log', async () => {
+    await saveNote('비밀 노트');
+    expect(await call('annotations:exportMarkdown', { itemId: item.itemId }, SETTINGS_PAGE)).toMatchObject({ ok: false });
+    expect(await call('annotations:exportMarkdown', { itemId: 'nope' })).toMatchObject({ ok: false, code: 'VALIDATION_FAILED' });
+    expect(await call('annotations:exportMarkdown', { itemId: item.itemId, extra: 1 })).toMatchObject({ ok: false, code: 'VALIDATION_FAILED' });
+    expect(await call('annotations:exportMarkdown')).toMatchObject({ ok: false, code: 'VALIDATION_FAILED' });
+    expect(panel.calls).toEqual([]);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    panel.answer = out('l.md');
+    expect(await call('annotations:exportMarkdown', { itemId: item.itemId })).toMatchObject({ ok: true });
+    const lines = log.mock.calls.map((c) => String(c[0]));
+    expect(lines.some((l) => /\[annotations\] export ok notes=1 cards=0 pictures=0 folder=false ms=\d+/.test(l))).toBe(true);
+    expect(lines.join('\n')).not.toContain('비밀');
+    expect(lines.join('\n')).not.toContain(tmp);
+  });
+});
+
 /** A video item for the frame cases. */
 function seedVideo() {
   const v = seedItem(db, { type: 'video' });

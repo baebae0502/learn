@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type {
-  AnnotationImage, AnnotationsApplied, AnnotationsList, annotationsApplyInput, annotationsExportUnsavedInput, annotationsImageInput, annotationsListInput,
+  AnnotationImage, AnnotationsApplied, AnnotationsList, annotationsApplyInput, annotationsExportMarkdownInput, annotationsExportUnsavedInput, annotationsImageInput, annotationsListInput,
 } from './annotations';
 import { ANNOTATION_TOOLS, COMMAND_IDS, type CommandContextState, type PickedCommand } from './commands';
 import { ANNOTATION_TYPES, annotationColorSchema } from './annotations';
@@ -578,6 +578,8 @@ export interface LearnApi {
     image(input: z.input<typeof annotationsImageInput>): Promise<Result<AnnotationImage>>;
     /** The save panel, then the unsaved notes written atomically; null when the panel was cancelled. */
     exportUnsaved(input: z.input<typeof annotationsExportUnsavedInput>): Promise<Result<{ path: string } | null>>;
+    /** 필기 내보내기…: the save panel, then the item's stored notes as Markdown with a folder of card pictures; null when the panel was cancelled, NOT_FOUND (before any panel) when the item has no note or card. */
+    exportMarkdown(input: z.input<typeof annotationsExportMarkdownInput>): Promise<Result<{ path: string } | null>>;
   };
   /** Only callable from an open sheet window. */
   sheet: {

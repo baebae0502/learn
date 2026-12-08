@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { acceleratorKeys, acceleratorLabel, keySpecKeys } from '../src/accelerator';
 import {
-  ACCELERATOR_SYNTAX, COMMANDS, commandAvailable, IMAGE_BACKGROUNDS, COMMAND_IDS, CONTEXT_MENU_KINDS, MAIN_OWNED_COMMANDS, NO_LIBRARY_VIEW, SUBMENUS, availableMenuCommands, commandById, commandLabel, commandMention, inPalette, isCommandAvailable, paletteLabel,
+  ACCELERATOR_SYNTAX, SHOWN_ITEM_COMMANDS, COMMANDS, commandAvailable, IMAGE_BACKGROUNDS, COMMAND_IDS, CONTEXT_MENU_KINDS, MAIN_OWNED_COMMANDS, NO_LIBRARY_VIEW, SUBMENUS, availableMenuCommands, commandById, commandLabel, commandMention, inPalette, isCommandAvailable, paletteLabel,
   READER_NAVS, VIDEO_NAVS, SESSION_TARGET, TRASH_TARGET, sameCommandContext, selectionTargets, submenuProblems, type CommandContextState, type CommandId, type CommandSpec, type CommandTargetInfo, type ItemTargetInfo,
 } from '../src/commands';
 import { commandContextInput } from '../src/ipc';
@@ -163,7 +163,7 @@ describe('command registry', () => {
     expect(COMMANDS.map((c) => c.id).sort()).toEqual([
       'annotate.eraser', 'annotate.highlight', 'annotate.highlightSelection', 'annotate.note', 'annotate.noteSelection', 'annotate.pen', 'annotate.select', 'annotate.underline', 'annotate.underlineSelection', 'annotation.delete', 'annotation.edit', 'annotation.setColor',
       'app.palette', 'app.settings', 'app.shortcuts', 'collection.addItems', 'collection.delete', 'collection.importInto', 'collection.new', 'collection.newChild', 'collection.removeItems', 'collection.rename', 'duplicates.keepOne', 'duplicates.keepOneAll', 'edit.redo', 'edit.undo', 'file.backup', 'file.cancelImport', 'file.checkLibrary', 'file.importLinked', 'file.importManaged',
-      'file.restore', 'item.editInfo', 'item.exportCopy', 'item.open', 'item.openExternally', 'item.openInBackground', 'item.relink', 'item.restore', 'item.showInFolder', 'item.trash', 'library.find', 'library.findEverywhere', 'library.sortBy', 'nav.back', 'nav.historyBack', 'nav.historyForward',
+      'file.restore', 'item.editInfo', 'item.exportCopy', 'item.exportNotes', 'item.open', 'item.openExternally', 'item.openInBackground', 'item.relink', 'item.restore', 'item.showInFolder', 'item.trash', 'library.find', 'library.findEverywhere', 'library.sortBy', 'nav.back', 'nav.historyBack', 'nav.historyForward',
       'reader.findNext', 'reader.findPrevious', 'reader.findSelection', 'reader.goToPage', 'reader.imageBackgroundChecker', 'reader.imageBackgroundDark', 'reader.imageBackgroundLight', 'reader.pageColorAuto', 'reader.pageColorDark', 'reader.pageColorOriginal', 'reader.pageColorSepia', 'reader.rotateCcw', 'reader.rotateCw', 'reader.scrollHorizontal', 'reader.scrollPage', 'reader.scrollVertical', 'reader.showNotes', 'reader.showOutline', 'reader.showSessions', 'reader.showThumbnails', 'reader.spreadEven', 'reader.spreadNone', 'reader.spreadOdd', 'reader.zoomAuto', 'reader.zoomPageFit', 'reader.zoomPageWidth',
       'session.rename', 'tab.close', 'tab.closeOthers', 'tab.goTo2', 'tab.goTo3', 'tab.goTo4', 'tab.goTo5', 'tab.goTo6', 'tab.goTo7', 'tab.goTo8', 'tab.last', 'tab.moveLeft', 'tab.moveRight', 'tab.next', 'tab.previous', 'tab.reopenClosed', 'tab.revealInLibrary',
       'tag.clearColor', 'tag.color1', 'tag.color2', 'tag.color3', 'tag.color4', 'tag.color5', 'tag.color6', 'tag.color7', 'tag.color8', 'tag.delete', 'tag.rename', 'tag.setColor', 'tags.clearFilter', 'translation.translateSelection', 'trash.empty', 'tutor.addMaterial', 'tutor.attach', 'tutor.attachRegion', 'tutor.chooseAgent', 'tutor.newSession', 'tutor.stop',
@@ -311,6 +311,43 @@ describe('availability (one predicate for the menu bar, palette, toolbar and con
     expect(availableMenuCommands({ ...one, selectionCount: 2, selectionAvailable: 2 })).not.toContain('item.exportCopy');
     expect(availableMenuCommands({ ...one, blocked: true })).not.toContain('item.exportCopy');
   });
+  it('필기 내보내기… follows 사본 내보내기… in 파일 and the item menu; one item, its file there, not in the trash; a reader judges the shown tab (spec 12.1)', () => {
+    expect(commandById('item.exportNotes')).toEqual({
+      id: 'item.exportNotes',
+      label: '필기\u00a0내보내기…',
+      menu: { menu: 'file', group: 2, order: 2.5 },
+      contexts: ['item'],
+      contextMenu: { kinds: ['item'], group: 2, order: 2.5 },
+      palette: true,
+      keywords: expect.any(Array),
+    });
+    expect(inPalette(commandById('item.exportNotes'))).toBe(true);
+    expect(isCommandAvailable('item.exportNotes', LIB, [managedOk])).toBe(true);
+    expect(isCommandAvailable('item.exportNotes', LIB, [linkedMissing])).toBe(false);
+    expect(isCommandAvailable('item.exportNotes', LIB, [managedOk, managedOk])).toBe(false);
+    expect(isCommandAvailable('item.exportNotes', LIB)).toBe(false);
+    // A reader: the shown tab's item, when it is a PDF with its pages (not in the trash) or a recording that plays; nothing else of a reader's.
+    const shown = [{ kind: 'item', storageMode: 'managed', availability: 'available' }] as const;
+    expect(isCommandAvailable('item.exportNotes', { ...VIEWER, pdfOpen: true, pdfAnnotatable: true }, shown)).toBe(true);
+    expect(isCommandAvailable('item.exportNotes', { ...VIEWER, videoOpen: true }, shown)).toBe(true);
+    expect(isCommandAvailable('item.exportNotes', { ...VIEWER, pdfOpen: true }, shown)).toBe(false); // a PDF in the trash
+    expect(isCommandAvailable('item.exportNotes', { ...VIEWER, imageOpen: true }, shown)).toBe(false);
+    expect(isCommandAvailable('item.exportNotes', VIEWER, shown)).toBe(false);
+    expect(isCommandAvailable('item.exportNotes', { ...VIEWER, pdfOpen: true, pdfAnnotatable: true }, [{ ...shown[0], trashed: true }])).toBe(false);
+    // The menu bar knows no target in a reader: it judges the shown tab as one available item, for this command only.
+    expect(availableMenuCommands({ ...VIEWER, pdfOpen: true, pdfAnnotatable: true })).toContain('item.exportNotes');
+    expect(availableMenuCommands({ ...VIEWER, videoOpen: true })).toContain('item.exportNotes');
+    expect(availableMenuCommands({ ...VIEWER, pdfOpen: true })).not.toContain('item.exportNotes');
+    expect(availableMenuCommands(VIEWER)).not.toContain('item.exportNotes');
+    expect(availableMenuCommands({ ...VIEWER, pdfOpen: true, pdfAnnotatable: true, blocked: true })).not.toContain('item.exportNotes');
+    for (const id of ['item.exportCopy', 'item.showInFolder', 'item.openExternally'] as const) expect(availableMenuCommands({ ...VIEWER, pdfOpen: true, pdfAnnotatable: true })).not.toContain(id);
+    expect([...SHOWN_ITEM_COMMANDS]).toEqual(['item.exportNotes']);
+    // The library: one selected item, its file there.
+    const one: CommandContextState = { ...LIB, libraryCount: 3, selectionCount: 1, selectionAvailable: 1 };
+    expect(availableMenuCommands(one)).toContain('item.exportNotes');
+    expect(availableMenuCommands({ ...one, selectionCount: 2, selectionAvailable: 2 })).not.toContain('item.exportNotes');
+    expect(availableMenuCommands(LIB)).not.toContain('item.exportNotes');
+  });
   it('lists the menu-bar commands of a view (the item commands only with a selection)', () => {
     expect(availableMenuCommands(LIB)).toEqual(['file.importManaged', 'file.importLinked', 'collection.new', 'file.checkLibrary', 'file.restore', 'edit.undo', 'edit.redo', 'tab.close', 'view.toggleSidebar', 'app.shortcuts', 'app.settings', 'view.textBigger', 'view.textSmaller', 'app.palette']);
     expect(availableMenuCommands(VIEWER)).toEqual(['file.checkLibrary', 'file.restore', 'edit.undo', 'edit.redo', 'nav.back', 'tab.close', 'view.toggleSidebar', 'app.shortcuts', 'app.settings', 'app.palette']);
@@ -320,7 +357,7 @@ describe('availability (one predicate for the menu bar, palette, toolbar and con
   it("the 파일 menu's item commands follow the reported selection: exactly one item, and its file is there", () => {
     const one: CommandContextState = { ...LIB, libraryCount: 3, selectionCount: 1, selectionAvailable: 1 };
     expect(availableMenuCommands(one)).toEqual([
-      'file.importManaged', 'file.importLinked', 'collection.new', 'file.checkLibrary', 'file.backup', 'file.restore', 'edit.undo', 'edit.redo', 'library.find', 'item.openInBackground', 'tab.close', 'item.showInFolder', 'item.openExternally', 'item.exportCopy', 'collection.addItems', 'item.trash', 'tag.color1', 'tag.color2', 'tag.color3', 'tag.color4', 'tag.color5', 'tag.color6', 'tag.color7', 'tag.color8', 'view.toggleSidebar', 'view.toggleInspector', 'library.sortBy', 'app.shortcuts', 'app.settings', 'view.textBigger', 'view.textSmaller', 'app.palette',
+      'file.importManaged', 'file.importLinked', 'collection.new', 'file.checkLibrary', 'file.backup', 'file.restore', 'edit.undo', 'edit.redo', 'library.find', 'item.openInBackground', 'tab.close', 'item.showInFolder', 'item.openExternally', 'item.exportCopy', 'item.exportNotes', 'collection.addItems', 'item.trash', 'tag.color1', 'tag.color2', 'tag.color3', 'tag.color4', 'tag.color5', 'tag.color6', 'tag.color7', 'tag.color8', 'view.toggleSidebar', 'view.toggleInspector', 'library.sortBy', 'app.shortcuts', 'app.settings', 'view.textBigger', 'view.textSmaller', 'app.palette',
     ]);
     const refused: CommandContextState[] = [
       LIB, // nothing selected
@@ -561,11 +598,11 @@ describe('collection.addItems and collection.removeItems (M5 spec 9.2, 9.3)', ()
   it('both follow 기본 앱으로 열기 in 파일, and sit in their own group of the item menu after 사본 내보내기… (7.3 order: 추가 · 빼기)', () => {
     const file = COMMANDS.filter((c) => c.menu?.menu === 'file').sort((a, b) => a.menu!.group - b.menu!.group || a.menu!.order - b.menu!.order).map((c) => c.id);
     expect(file.slice(-2)).toEqual(['tab.close', 'tab.reopenClosed']); // the last group, above 창 닫기
-    expect(file.slice(-12, -7)).toEqual(['item.showInFolder', 'item.exportCopy', 'item.openExternally', 'collection.addItems', 'collection.removeItems']);
+    expect(file.slice(-13, -7)).toEqual(['item.showInFolder', 'item.exportCopy', 'item.exportNotes', 'item.openExternally', 'collection.addItems', 'collection.removeItems']);
     expect(file.slice(-7, -4)).toEqual(['file.checkLibrary', 'file.backup', 'file.restore']); // 파일's third group, before the trash's
     const item = COMMANDS.filter((c) => c.contextMenu?.kinds.includes('item')).sort((a, b) => a.contextMenu!.group - b.contextMenu!.group || a.contextMenu!.order - b.contextMenu!.order);
     expect(item.map((c) => [c.id, c.contextMenu!.group])).toEqual([
-      ['item.relink', 0], ['item.open', 1], ['item.openInBackground', 1], ['item.showInFolder', 2], ['item.exportCopy', 2], ['collection.addItems', 3], ['collection.removeItems', 3], ['duplicates.keepOne', 4], ['item.trash', 4],
+      ['item.relink', 0], ['item.open', 1], ['item.openInBackground', 1], ['item.showInFolder', 2], ['item.exportCopy', 2], ['item.exportNotes', 2], ['collection.addItems', 3], ['collection.removeItems', 3], ['duplicates.keepOne', 4], ['item.trash', 4],
     ]);
     expect(commandById('collection.removeItems').contextMenu?.onlyWhenAvailable).toBe(true); // absent outside a collection, not greyed
     expect(commandById('collection.addItems').contextMenu?.onlyWhenAvailable).toBeUndefined();

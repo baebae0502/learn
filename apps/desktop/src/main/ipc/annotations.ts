@@ -2,12 +2,12 @@ import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { app, BrowserWindow, dialog, type SaveDialogOptions } from 'electron';
 import type { AnnotationsRepository, CheckedFrameImage } from '@learn/db';
-import { Channels, LearnError, annotationsApplyInput, annotationsExportUnsavedInput, annotationsImageInput, annotationsListInput, nowIso, toLearnError, type AnnotationsApplied } from '@learn/domain';
-import { exportDestinationRefusal, safeBaseName, writeFileAtomic } from '@learn/library';
+import { Channels, LearnError, annotationsApplyInput, annotationsExportMarkdownInput, annotationsExportUnsavedInput, annotationsImageInput, annotationsListInput, nowIso, toLearnError, type AnnotationsApplied } from '@learn/domain';
+import { cardImageNames, exportDestinationRefusal, imageFileName, notesMarkdown, safeBaseName, writeFileAtomic, writeNotesExport } from '@learn/library';
 import { sendEvent } from '../events';
 import { mainStrings } from '../strings';
-import { checkImage } from '../tutor/image';
-import { exportError } from './library';
+import { checkImage, checkImageBytes } from '../tutor/image';
+import { exportError, lastExportFolder, rememberExport } from './library';
 import type { Handle, IpcDeps } from './register';
 
 /** The unsaved export is refused above this many characters of JSON (spec 16: 16 MiB). */
@@ -34,6 +34,11 @@ function countSave(kind: 'ok' | 'failed'): void {
 function stamp(d: Date): string {
   const p = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}${p(d.getMinutes())}`;
+}
+
+/** The local time as it is read in the file ("2026. 12. 2. 오후 3:12"). */
+function shownTime(d: Date): string {
+  return d.toLocaleString('ko-KR', { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' });
 }
 
 /**
@@ -111,5 +116,74 @@ export function registerAnnotationsIpc(handle: Handle, deps: IpcDeps): void {
     }
     return { path: res.filePath };
   });
-}
 
+  // 필기 내보내기… (spec 12): the stored notes as Markdown with a folder of the cards' pictures. Nothing to export answers NOT_FOUND before any
+  // panel; the panel is a sheet on the asking window; the item and its rows are read again after it (it may have been trashed, or its notes
+  // deleted, while the panel was up); the folder is the one the panel answered and nothing outside it is written.
+  handle(Channels.annotations.exportMarkdown, annotationsExportMarkdownInput, async ({ itemId }, event) => {
+    const none = (): LearnError => new LearnError('NOT_FOUND', mainStrings.notesExport.none);
+    const readItem = () => {
+      const found = deps.getContext().repo.getItem(itemId);
+      if (!found) throw new LearnError('NOT_FOUND', mainStrings.itemFile.noItem);
+      return found;
+    };
+    const readRows = (type: string) => {
+      const rows = type === 'pdf' || type === 'video' || type === 'audio' ? repo().exportRows(itemId) : { annotations: [], cards: [] };
+      if (rows.annotations.length === 0 && rows.cards.length === 0) throw none();
+      return rows;
+    };
+    const first = readItem();
+    readRows(first.type);
+
+    const words = mainStrings.notesExport;
+    const options: SaveDialogOptions = {
+      title: words.title,
+      defaultPath: path.join(lastExportFolder() ?? app.getPath('downloads'), `${safeBaseName(`${first.title} ${words.nameTail}`)}.md`),
+      properties: ['createDirectory', 'showOverwriteConfirmation'],
+      filters: [{ name: words.filterName, extensions: ['md'] }],
+    };
+    const win = BrowserWindow.fromWebContents(event.sender);
+    const res = win ? await deps.windows.asSheet(win, () => dialog.showSaveDialog(win, options)) : await dialog.showSaveDialog(options);
+    if (res.canceled || !res.filePath) return null;
+    if (!path.isAbsolute(res.filePath)) throw new LearnError('VALIDATION_FAILED', mainStrings.badRequest);
+
+    // The panel may have been up a long time: the item, then its rows, are read again.
+    const item = readItem();
+    const rows = readRows(item.type);
+    const started = performance.now();
+    try {
+      const root = deps.getContext().layout.root;
+      if ((await exportDestinationRefusal(root, res.filePath, root)) !== null) throw new LearnError('VALIDATION_FAILED', mainStrings.exportCopy.inLibrary);
+      // The pictures are the stored bytes, checked again (their header and size) before they are written; a card whose picture does not pass is written without it.
+      const names = cardImageNames(rows, imageFileName);
+      const pictures: Array<{ name: string; bytes: Buffer }> = [];
+      const withPicture = new Set<string>();
+      for (const r of rows.annotations) {
+        if (r.type !== 'frame' || r.image === null) continue;
+        const stored = repo().image(r.id);
+        const checked = stored ? checkImageBytes(stored.bytes as Buffer<ArrayBuffer>, stored.width, stored.height) : null;
+        if (checked) {
+          pictures.push({ name: names.get(r.id)!, bytes: checked.bytes });
+          withPicture.add(r.id);
+        }
+      }
+      const written = await writeNotesExport({
+        file: res.filePath,
+        folderName: safeBaseName(`${item.title} ${words.folderTail}`),
+        pictures,
+        markdown: (folder) =>
+          notesMarkdown(
+            { title: item.title, type: item.type as 'pdf' | 'video' | 'audio', authors: item.creators.length > 0 ? item.creators.join(', ') : null, year: item.year === null ? null : String(item.year) },
+            rows,
+            { exportedAt: shownTime(new Date()), imageDir: folder ?? '', imageName: imageFileName, hasImage: (id) => withPicture.has(id) },
+          ),
+      });
+      console.log(`[annotations] export ok notes=${rows.annotations.length} cards=${rows.cards.length} pictures=${pictures.length} folder=${written.folder !== null} ms=${Math.round(performance.now() - started)}`);
+    } catch (e) {
+      console.log(`[annotations] export failed code=${toLearnError(exportError(e)).code}`);
+      throw exportError(e);
+    }
+    rememberExport(res.filePath);
+    return { path: res.filePath };
+  });
+}

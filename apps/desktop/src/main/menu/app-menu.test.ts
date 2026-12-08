@@ -56,6 +56,7 @@ const FILE = (platform: NodeJS.Platform): Shape => ({
     { id: 'item.openInBackground', label: '새\u00a0탭에서 열기', accelerator: 'CmdOrCtrl+Enter' },
     { id: 'item.showInFolder', label: platform === 'darwin' ? 'Finder에서 보기' : '폴더에서 보기', accelerator: 'Shift+CmdOrCtrl+R' },
     { id: 'item.exportCopy', label: '사본 내보내기…' },
+    { id: 'item.exportNotes', label: '필기\u00a0내보내기…' },
     { id: 'item.openExternally', label: '기본 앱으로 열기' },
     // 컬렉션에 추가 ▸ has no row without the library read for the menu bar (those tests build without it).
     { id: 'collection.removeItems', label: '이\u00a0컬렉션에서 빼기' },
@@ -748,7 +749,7 @@ describe('value submenus and grouped submenus in the menu bar (spec 9.1, 9.3)', 
     it('puts 색 태그 ▸ and 컬렉션에 추가 ▸ in 파일 after the file commands (by order), from the library read for the menu bar, with no marks', () => {
       expect(labels(file(build2(ONE)))).toEqual([
         '파일 가져오기…', '외부 파일 연결…', '새\u00a0컬렉션', 'separator',
-        '새\u00a0탭에서 열기', 'Finder에서 보기', '사본 내보내기…', '기본 앱으로 열기',
+        '새\u00a0탭에서 열기', 'Finder에서 보기', '사본 내보내기…', '필기\u00a0내보내기…', '기본 앱으로 열기',
         { '컬렉션에 추가': ['새\u00a0컬렉션', 'separator', { 분자생물학: ['분자생물학', 'separator', '2장', '10장', '유전학'] }, '시험'] },
         '이\u00a0컬렉션에서 빼기',
         { '색 태그': ['시험 범위', '중요'] },
@@ -790,7 +791,7 @@ describe('value submenus and grouped submenus in the menu bar (spec 9.1, 9.3)', 
     });
     it('leaves a submenu out when the library was not read or has nothing to list, with the separator it needed', () => {
       expect(file(build2(ONE, null)).map((i) => i.label ?? i.type)).toEqual([
-        '파일 가져오기…', '외부 파일 연결…', '새\u00a0컬렉션', 'separator', '새\u00a0탭에서 열기', 'Finder에서 보기', '사본 내보내기…', '기본 앱으로 열기', '이\u00a0컬렉션에서 빼기', 'separator', '라이브러리 점검…', '백업 만들기…', '백업에서 복원…', 'separator', '휴지통 비우기…', '휴지통으로 이동', 'separator', '탭 닫기', '닫은 탭 다시 열기', '윈도우 닫기',
+        '파일 가져오기…', '외부 파일 연결…', '새\u00a0컬렉션', 'separator', '새\u00a0탭에서 열기', 'Finder에서 보기', '사본 내보내기…', '필기\u00a0내보내기…', '기본 앱으로 열기', '이\u00a0컬렉션에서 빼기', 'separator', '라이브러리 점검…', '백업 만들기…', '백업에서 복원…', 'separator', '휴지통 비우기…', '휴지통으로 이동', 'separator', '탭 닫기', '닫은 탭 다시 열기', '윈도우 닫기',
       ]);
       expect(file(build2(ONE, { ...LIBRARY, tags: [] })).map((i) => i.label)).not.toContain('색 태그');
     });

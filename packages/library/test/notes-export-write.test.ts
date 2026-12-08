@@ -27,7 +27,7 @@ describe('writeNotesExport', () => {
     fs.writeFileSync(path.join(dir, 'N 그림', 'old.jpg'), 'old');
     fs.writeFileSync(path.join(dir, 'N 그림 2'), 'a file');
     const seen: string[] = [];
-    const r = await writeNotesExport({ file: path.join(dir, 'N.md'), folderName: 'N 그림', pictures: [pic('00-01-000.jpg')], markdown: (f) => (seen.push(f), 'x') });
+    const r = await writeNotesExport({ file: path.join(dir, 'N.md'), folderName: 'N 그림', pictures: [pic('00-01-000.jpg')], markdown: (f) => (seen.push(f ?? ''), 'x') });
     expect(r.folder).toBe('N 그림 3');
     expect(seen).toEqual(['N 그림 3']);
     expect(listing(path.join(dir, 'N 그림'))).toEqual(['old.jpg']);

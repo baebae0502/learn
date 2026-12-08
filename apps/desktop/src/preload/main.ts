@@ -23,7 +23,7 @@ exposeSurface({
     translation: ['translate', 'cancel'],
     tutor: ['consent', 'agents', 'chooseAgent', 'view', 'warm', 'ask', 'stop', 'resend', 'reground'],
     sessions: ['list', 'recent', 'get', 'rename', 'delete', 'restore', 'image', 'addMaterial', 'removeMaterial', 'search'],
-    annotations: ['list', 'apply', 'image', 'exportUnsaved'],
+    annotations: ['list', 'apply', 'image', 'exportUnsaved', 'exportMarkdown'],
     subtitles: ['list', 'cues', 'pick', 'attach', 'remove', 'restore'],
     ui: ['showContextMenu', 'windowState', 'reportContext', 'confirm', 'confirmPurge', 'showShortcuts', 'openSettings', 'themeShown', 'showColumnMenu', 'reportIdle', 'stage', 'nativeEdit'],
   },

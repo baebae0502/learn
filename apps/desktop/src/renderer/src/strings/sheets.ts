@@ -72,7 +72,7 @@ export const sheets = {
     goesWithOne: (parts: string) => `이\u00a0자료의 ${parts}도 함께 지웁니다.`,
     goesWithMany: (items: number, parts: string) => `자료 ${items}개의 ${parts}도 함께 지웁니다.`,
     goesWithTrash: (parts: string) => `휴지통에 있는 자료의 ${parts}도 함께 지웁니다.`,
-    annotations: (n: number) => `필기 ${n}개`,
+    annotations: (n: number) => `필기\u00a0${n}개`,
     sessions: (n: number) => `세션 ${n}개`,
     and: '와',
     purge: '영구 삭제',

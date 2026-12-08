@@ -72,6 +72,9 @@ describe('UI copy (design-spec 4, 9)', () => {
   it('binds determiner + noun and the listed compounds with U+00A0', () => {
     expect(copy.filter((s) => DETERMINER.test(s.text) || COMPOUNDS.some((c) => s.text.includes(c))).map(show)).toEqual([]);
   });
+  it('binds kind + count ("필기 12개", spec 17) with U+00A0', () => {
+    expect(copy.filter((s) => /필기 [0-9]+개/.test(s.text)).map(show)).toEqual([]);
+  });
   it('keeps "찾을 수" of the item panel\'s note on one line, as "가져올 수" is kept elsewhere', () => {
     expect(t.inspector.noInfo).toContain('찾을\u00a0수');
   });

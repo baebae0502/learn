@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { INK_SIZES } from '@learn/domain';
 import { pageBoxQuad, strokeBody, tickPlan } from './penInput';
 
@@ -64,5 +64,52 @@ describe('pageBoxQuad and tickPlan: a long stroke saved while it is drawn (N15)'
 
   it('a stroke of no point is not made', () => {
     expect(tickPlan({ created: false, saved: 0, points: 0 })).toBe('none');
+  });
+});
+
+describe('attachPen: a stroke is saved at the size of the page it was drawn on (review I1)', () => {
+  /** A page div and a document of just what the pen touches: no DOM library is installed for the renderer's unit tests. */
+  const setup = async () => {
+    const act = vi.fn();
+    vi.doMock('../../annotations/annotationStore', () => ({ annotationsStore: { getState: () => ({ act }) } }));
+    vi.resetModules();
+    const { attachPen } = await import('./penInput');
+    const listeners = new Map<string, (e: unknown) => void>();
+    let size = { width: 400, height: 200 };
+    const div = {
+      children: [] as unknown[],
+      getBoundingClientRect: () => ({ left: 0, top: 0, ...size }),
+      addEventListener: (t: string, f: (e: unknown) => void) => listeners.set(t, f),
+      removeEventListener: (t: string) => listeners.delete(t),
+      setPointerCapture() {},
+      releasePointerCapture() {},
+      insertBefore() {},
+    };
+    const ctx = { scale() {}, beginPath() {}, arc() {}, fill() {}, moveTo() {}, lineTo() {}, stroke() {} };
+    vi.stubGlobal('document', { createElement: () => ({ setAttribute() {}, getContext: () => ctx, remove() {}, isConnected: true, classList: [], className: '' }) });
+    vi.stubGlobal('window', { devicePixelRatio: 1 });
+    vi.stubGlobal('requestAnimationFrame', () => 1);
+    vi.stubGlobal('cancelAnimationFrame', () => undefined);
+    const vp = { width: 200, height: 100, scale: 1, viewBox: [0, 0, 200, 100], convertToViewportPoint: (x: number, y: number) => [x, 100 - y], convertToPdfPoint: (x: number, y: number) => [x, 100 - y] };
+    const stop = attachPen(div as never, {
+      itemId: 'i', revisionId: 'r', pageIndex: 0, viewport: () => vp as never, settings: () => ({ color: 1, size: 2 }), active: () => true, hide() {}, full: () => null, refuse() {}, color: () => 'red',
+    });
+    const fire = (type: string, x: number, y: number) => listeners.get(type)?.({ type, clientX: x, clientY: y, pointerId: 1, timeStamp: 0 });
+    return { act, fire, stop, zoom: (w: number, h: number) => (size = { width: w, height: h }) };
+  };
+
+  it('a page zoomed while the pen is held with no move in between does not scale the saved stroke', async () => {
+    const { act, fire, zoom, stop } = await setup();
+    fire('pointerdown', 40, 20);
+    fire('pointermove', 400, 200);
+    zoom(800, 400); // keyboard zoom: no pointer event
+    fire('pointerup', 400, 200);
+    expect(act).toHaveBeenCalledTimes(1);
+    const op = act.mock.calls[0]![1][0];
+    expect(op.kind).toBe('create');
+    // 400 × 200 px was the page the points were drawn on: half a point per pixel.
+    expect(op.record.body.points).toEqual([20, 90, 200, 0]);
+    stop();
+    vi.unstubAllGlobals();
   });
 });

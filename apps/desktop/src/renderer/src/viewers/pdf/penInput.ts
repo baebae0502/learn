@@ -110,8 +110,8 @@ export function attachPen(pageDiv: HTMLElement, deps: PenDeps): () => void {
     return { x: clamp(x, 0, r.width), y: clamp(y, 0, r.height), inside: x >= 0 && y >= 0 && x <= r.width && y <= r.height };
   };
 
-  /** The points as a body: the viewport of the page at scale 1 is stretched to the div's box, so a point of the div is scaled to it first. */
-  const bodyOf = (s: PenSession, r: DOMRect) => {
+  /** The points as a body, for a page `r` pixels across when they were drawn: the viewport of the page at scale 1 is stretched to the div's box, so a point of the div is scaled to it first. */
+  const bodyOf = (s: PenSession, r: { width: number; height: number }) => {
     const vp = deps.viewport();
     const [kx, ky] = [r.width === 0 ? 1 : vp.width / r.width, r.height === 0 ? 1 : vp.height / r.height];
     const [x0, y0, x1, y1] = vp.viewBox as [number, number, number, number];
@@ -158,7 +158,8 @@ export function attachPen(pageDiv: HTMLElement, deps: PenDeps): () => void {
 
   const save = (l: NonNullable<typeof live>, final: boolean) => {
     const { s } = l;
-    const r = box();
+    // The size of the page when the stroke began: its points are pixels of that page, whatever the page is now (a zoom with no pointer move in between).
+    const r = { width: l.width, height: l.height };
     const plan = final ? (s.created ? 'update' : 'create') : tickPlan({ created: s.created, saved: l.saved, points: s.points.length });
     if (plan === 'none') return;
     const { body, quad } = bodyOf(s, r);

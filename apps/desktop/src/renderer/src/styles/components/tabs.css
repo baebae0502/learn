@@ -27,6 +27,11 @@
     position: relative;
     cursor: default;
   }
+  /* A tab that waits for its annotations to be sent before it closes (spec 7.8): quiet, a dimmed tab that takes no second close. */
+  .tab-item.is-closing {
+    opacity: 0.6; /* local: a quiet busy state, no spinner */
+    pointer-events: none;
+  }
   .tab {
     display: flex;
     align-items: center;

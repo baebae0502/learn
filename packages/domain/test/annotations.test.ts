@@ -264,6 +264,9 @@ describe('the IPC inputs', () => {
     const rec = { id, itemId: id, type: 'memo', color: 1, anchorId: id, anchor: time(), body: { text: 'a' }, version: 1, createdAt: 'a', updatedAt: 'b', originMessageId: null, image: null };
     expect(unsavedExportSchema.safeParse({ ...payload, annotations: [rec] }).success).toBe(true);
     expect(unsavedExportSchema.safeParse({ ...payload, annotations: [{ ...rec, body: { text: '' } }] }).success).toBe(false);
+    // A mark that never reached the library has no version yet (0): it is exactly what this file is for.
+    expect(unsavedExportSchema.safeParse({ ...payload, annotations: [{ ...rec, version: 0 }] }).success).toBe(true);
+    expect(unsavedExportSchema.safeParse({ ...payload, annotations: [{ ...rec, version: -1 }] }).success).toBe(false);
   });
   describe('the unsaved export is bounded like live operations (R-X4)', () => {
     const base = { format: 'learn-unsaved-annotations', formatVersion: 1, exportedAt: '2026-11-27T15:12:00.000Z', item: { id, title: 't' }, annotations: [] };

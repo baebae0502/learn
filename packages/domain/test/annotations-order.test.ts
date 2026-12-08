@@ -149,3 +149,17 @@ describe('paneGroups', () => {
     expect(paneGroups([])).toEqual([]);
   });
 });
+
+describe('compareReading: two inks with the same points (T15 review minor 4)', () => {
+  const q = box(10, 10, 50, 50);
+  it('tie on place, then the time made, then the id: the order never depends on the input order', () => {
+    const early = rec('ink', pdf(1, q), { id: 'zzz', createdAt: '2026-11-27T00:00:00.000Z' });
+    const late = rec('ink', pdf(1, q), { id: 'aaa', createdAt: '2026-11-27T00:00:01.000Z' });
+    expect(compareReading(early, late)).toBeLessThan(0); // the time made decides before the id
+    expect(compareReading(late, early)).toBeGreaterThan(0);
+    const a = rec('ink', pdf(1, q), { id: 'a1' });
+    const b = rec('ink', pdf(1, q), { id: 'b1' }); // the same time made: the id decides
+    expect([b, a].sort(compareReading).map((r) => r.id)).toEqual(['a1', 'b1']);
+    expect([a, b].sort(compareReading).map((r) => r.id)).toEqual(['a1', 'b1']);
+  });
+});

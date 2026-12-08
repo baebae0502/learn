@@ -253,4 +253,106 @@
   .annot-pop .pop-count.is-near {
     color: var(--warning-text);
   }
+
+  /* The save-state chip (spec 7.7; approved mockup ③): a slot 96 wide, the 100 the fold counts (CHIP_SLOT) with the bar's 4 gap; the icon alone, as a
+     28 px target, where the bar is folded or the reader is under 480. The words stay for a screen reader. */
+  .save-chip {
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: var(--space-4);
+    flex: none;
+    width: 96px; /* local: the chip's fixed slot, with the bar's gap 100 (toolbarLadder CHIP_SLOT) */
+    height: var(--hit-target);
+    padding: 0 var(--space-4);
+    border: 0;
+    border-radius: var(--radius-md);
+    background: transparent;
+    font: var(--type-footnote);
+    color: var(--text-tertiary);
+    white-space: nowrap;
+    cursor: default;
+    -webkit-app-region: no-drag;
+  }
+  .save-chip[data-state='saving'] {
+    color: var(--text-secondary);
+  }
+  .save-chip .spinner {
+    width: 12px; /* local: spec 7.7 — a 12 px spinner */
+    height: 12px; /* local: spec 7.7 */
+    border-width: 1.5px; /* local: the thin ring of a 12 px spinner */
+  }
+  .save-chip.is-failed {
+    color: var(--danger-text);
+  }
+  .save-chip.is-failed:is([data-hovered]):not([aria-disabled='true']) {
+    background: var(--fill-hover);
+  }
+  .save-chip.is-failed:is([data-pressed], [aria-expanded='true']) {
+    background: var(--fill-pressed);
+  }
+  .save-chip.is-failed[data-focus-visible] {
+    outline: var(--focus-ring-width) solid var(--focus);
+    outline-offset: calc(var(--focus-ring-width) * -1);
+  }
+  .save-chip[data-narrow] {
+    width: var(--hit-target);
+    justify-content: center;
+    padding: 0;
+  }
+  .save-chip[data-narrow] .save-chip-text {
+    position: absolute;
+    width: 1px; /* local: visually hidden, still read */
+    height: 1px; /* local: visually hidden */
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  @container (max-width: 479px) { /* local: spec 7.7 — the time toolbar's chip is the icon alone under a reader of 480, as the page count is */
+    .reader .reader-toolbar .save-chip {
+      width: var(--hit-target);
+      justify-content: center;
+      padding: 0;
+    }
+    .reader .reader-toolbar .save-chip .save-chip-text {
+      position: absolute;
+      width: 1px; /* local: visually hidden, still read */
+      height: 1px; /* local: visually hidden */
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+  }
+
+  /* The failure pop-over (spec 7.7): 320 wide under the chip, a title, the cause, what stays, then the two buttons. */
+  .save-panel {
+    width: 320px; /* local: spec 7.7 */
+  }
+  .save-panel-body {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    padding: var(--space-12);
+    border-radius: var(--radius-lg);
+    background: var(--bg-raised);
+    box-shadow: var(--shadow-e2);
+    color: var(--text-primary);
+    outline: none;
+  }
+  .save-panel-title {
+    margin: 0;
+    font: var(--type-headline);
+  }
+  .save-panel-cause,
+  .save-panel-kept {
+    margin: 0;
+    font: var(--type-body);
+    color: var(--text-secondary);
+  }
+  .save-panel-foot {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-8);
+    padding-top: var(--space-4);
+  }
 }

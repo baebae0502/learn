@@ -62,10 +62,12 @@ export const annotationSaves = (app: ElectronApplication): Promise<{ ok: number;
 
 /**
  * A save has finished: main has committed more saves than `since` (take `since = (await annotationSaves(app)).ok` before the
- * edit), and the page no longer says "저장하는 중". It waits on main's own count, not on the chip (spec 7.7, which comes with
- * Task 15), so it fails, after `timeoutMs`, when nothing was saved. Once the chip exists, add a wait for its "저장됨" here.
+ * edit), and the shown reader's save chip reads "저장됨" (spec 7.7). Main's own count comes first, so it fails, after `timeoutMs`,
+ * when nothing was saved. The chip is the one of the tab this page shows: a spec that waits for a save made behind another tab
+ * passes `chip: false`.
  */
-export async function waitSaved(page: Page, app: ElectronApplication, since: number, timeoutMs = 5_000): Promise<void> {
+export async function waitSaved(page: Page, app: ElectronApplication, since: number, timeoutMs = 5_000, chip = true): Promise<void> {
   await expect.poll(async () => (await annotationSaves(app)).ok, { timeout: timeoutMs, message: 'main committed no new save' }).toBeGreaterThan(since);
   await expect(page.getByText('저장하는 중')).toHaveCount(0);
+  if (chip) await expect(page.getByTestId('save-chip').filter({ visible: true })).toHaveAttribute('data-state', 'saved', { timeout: timeoutMs });
 }

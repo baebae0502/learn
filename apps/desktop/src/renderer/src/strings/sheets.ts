@@ -65,9 +65,16 @@ export const sheets = {
      * The tutor sessions that go with the items (T1a spec 6.2, 13), after the text: one item's, several items' (`items`: those with
      * sessions), the trash's.
      */
-    sessionsOne: (n: number) => `이\u00a0자료의 세션 ${n}개도 함께 지웁니다.`,
-    sessionsMany: (items: number, n: number) => `자료 ${items}개의 세션 ${n}개도 함께 지웁니다.`,
-    sessionsTrash: (n: number) => `휴지통에 있는 자료의 세션 ${n}개도 함께 지웁니다.`,
+    /**
+     * What goes with the items besides them (M9a spec 17): annotations and tutor sessions, a side with none left out. `who` is the
+     * owner: this item, "자료 K개" (those that have some), or the trash's.
+     */
+    goesWithOne: (parts: string) => `이\u00a0자료의 ${parts}도 함께 지웁니다.`,
+    goesWithMany: (items: number, parts: string) => `자료 ${items}개의 ${parts}도 함께 지웁니다.`,
+    goesWithTrash: (parts: string) => `휴지통에 있는 자료의 ${parts}도 함께 지웁니다.`,
+    annotations: (n: number) => `필기 ${n}개`,
+    sessions: (n: number) => `세션 ${n}개`,
+    and: '와',
     purge: '영구 삭제',
     empty: '휴지통 비우기',
     cancel: '취소',

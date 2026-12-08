@@ -359,7 +359,7 @@ export function VideoReader({ item }: { item: LibraryItem }) {
   const notice = final ? <CodecNotice item={item} unsupported={error.unsupported} /> : null;
   return (
     <div ref={readerRef} className="reader video-reader" data-idle={idle ? '' : undefined}>
-      {!final && <VideoToolbar disabled={status !== 'ready'} />}
+      {!final && <VideoToolbar disabled={status !== 'ready'} itemId={item.id} />}
       {audio ? (
         <>
           <audio ref={setRef} data-testid="audio" crossOrigin="anonymous" {...mediaProps} />

@@ -40,4 +40,18 @@ describe('the purge sheet\'s words (P-25; dialogs.html?scene=purge, ?scene=empty
     // The title and the verb do not change.
     expect(purgeText({ kind: 'purge', variant: 'items', items: 1, collections: 0, name: '통계', sessions: 3, sessionItems: 1 })).toMatchObject({ title: '‘통계’\u2060를 영구히 삭제하겠습니까?', verb: '영구 삭제' });
   });
+  it('says the annotations that go too (M9a spec 17), the side with none left out: one item, several, the emptied trash', () => {
+    const base = '되돌릴 수 없습니다. 라이브러리 안의 사본도 지웁니다. 외부\u00a0연결\u00a0원본은 지우지 않습니다.';
+    const one = { kind: 'purge', variant: 'items', items: 1, collections: 0, name: '통계' } as const;
+    expect(purgeText({ ...one, annotations: 4, sessionItems: 1 }).body).toBe(`${base} 이\u00a0자료의 필기 4개도 함께 지웁니다.`);
+    expect(purgeText({ ...one, annotations: 4, sessions: 2, sessionItems: 1 }).body).toBe(`${base} 이\u00a0자료의 필기 4개와 세션 2개도 함께 지웁니다.`);
+    expect(purgeText({ ...one, sessions: 2, sessionItems: 1 }).body).toBe(`${base} 이\u00a0자료의 세션 2개도 함께 지웁니다.`);
+    const many = { kind: 'purge', variant: 'items', items: 5, collections: 0 } as const;
+    expect(purgeText({ ...many, annotations: 9, sessions: 3, sessionItems: 3 }).body).toBe(`${base} 자료 3개의 필기 9개와 세션 3개도 함께 지웁니다.`);
+    expect(purgeText({ ...many, annotations: 9, sessionItems: 2 }).body).toMatch(/ 자료 2개의 필기 9개도 함께 지웁니다\.$/);
+    const trash = { kind: 'purge', variant: 'empty', items: 7, collections: 0 } as const;
+    expect(purgeText({ ...trash, annotations: 12, sessions: 6, sessionItems: 3 }).body).toMatch(/ 휴지통에 있는 자료의 필기 12개와 세션 6개도 함께 지웁니다\.$/);
+    expect(purgeText({ ...trash, annotations: 12, sessionItems: 3 }).body).toMatch(/ 휴지통에 있는 자료의 필기 12개도 함께 지웁니다\.$/);
+    expect(purgeText({ ...one, annotations: 0 }).body).toBe(base);
+  });
 });

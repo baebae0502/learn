@@ -9,6 +9,12 @@ const outer = (el: Element): number => {
   return el.getBoundingClientRect().width + (parseFloat(cs.marginLeft) || 0) + (parseFloat(cs.marginRight) || 0);
 };
 
+/** Not a part of the bar's width: not drawn, out of the flow (the chip's live region), or the save chip itself, whose slot is counted whether it is drawn or not. */
+const isOutOfFlow = (el: Element): boolean => {
+  const cs = getComputedStyle(el);
+  return cs.display === 'none' || cs.position === 'absolute' || el.classList.contains('save-chip');
+};
+
 /**
  * The step of the toolbar's fold (spec 5.3), measured at run time: the bar's min-content with the tool group, with the save chip's slot always
  * counted, against the reader's width. A bar of a tab that is not shown is not measured (its boxes are 0). At step 1 the group is gone, so the
@@ -27,7 +33,7 @@ export function useToolbarFold(bar: RefObject<HTMLElement | null>, shown: boolea
       const gap = parseFloat(cs.columnGap) || 0;
       const padding = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
       const kids = Array.from(el.children);
-      const parts: BarPart[] = kids.map((k) => ({ width: outer(k), spacer: k.classList.contains('spacer'), hidden: getComputedStyle(k).display === 'none' }));
+      const parts: BarPart[] = kids.map((k) => ({ width: outer(k), spacer: k.classList.contains('spacer'), hidden: isOutOfFlow(k) }));
       const counted = countedWidth(barMinContent(parts, gap, padding), 0);
       const group = el.querySelector('[data-annot-group]');
       const sep = el.querySelector('[data-annot-sep]');

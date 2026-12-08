@@ -204,6 +204,36 @@ describe('beforeClosing (a tab closes: spec 7.8)', () => {
   });
 });
 
+describe('closeAfterFlush: a second close while the first waits (review minor 1)', () => {
+  it('is ignored, and the item is "closing" (a quiet busy state) from the first call until the close', async () => {
+    const t = rig();
+    await t.make(A);
+    const first = vi.fn();
+    const second = vi.fn();
+    expect(t.flush.isClosing(A)).toBe(false);
+    t.flush.closeAfterFlush([A], first);
+    expect(t.flush.isClosing(A)).toBe(true);
+    t.flush.closeAfterFlush([A], second);
+    await vi.advanceTimersByTimeAsync(5);
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).not.toHaveBeenCalled();
+    expect(t.flush.isClosing(A)).toBe(false);
+  });
+  it('a close with nothing to wait for is never "closing", and tells the listeners when the busy state changes', async () => {
+    const t = rig();
+    await t.make(A);
+    const seen: boolean[] = [];
+    t.flush.subscribeClosing(() => seen.push(t.flush.isClosing(A)));
+    t.flush.closeAfterFlush([A], () => undefined);
+    await vi.advanceTimersByTimeAsync(5);
+    expect(seen).toEqual([true, false]);
+    const idle = vi.fn();
+    t.flush.closeAfterFlush([B], idle);
+    expect(idle).toHaveBeenCalledTimes(1);
+    expect(t.flush.isClosing(B)).toBe(false);
+  });
+});
+
 describe('flushItems (a trash, a keep-one: spec 7.2 last row)', () => {
   it('sends what the given items have waiting before it answers, whatever the outcome', async () => {
     const t = rig();

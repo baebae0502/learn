@@ -32,6 +32,7 @@ import { pageStepAction, SCREEN_STEP, stageKeyAction } from './stageKeys';
 import { spreadStep } from './spread';
 import { usePdfDocument } from './usePdfDocument';
 import { SepiaFilter } from './SepiaFilter';
+import { SaveChip } from '../../annotations/SaveChip';
 import { AnnotationTools } from './AnnotationTools';
 import { AnnotationPopover } from '../../annotations/AnnotationPopover';
 import { openPopover } from '../../annotations/annotateTab';
@@ -440,6 +441,7 @@ export function PdfReader({ item }: { item: LibraryItem }) {
         <ZoomField onEscape={() => stageRef.current?.focus()} />
         <span className="spacer" />
         <AnnotationTools itemId={item.id} usable={ready && !trashed} reason={ready ? undefined : t.reader.opening} folded={fold === 1} />
+        <SaveChip itemId={item.id} narrow={fold === 1} />
         {fold === 0 && <span className="toolbar-sep" role="separator" aria-orientation="vertical" data-annot-sep="" />}
         <IconButton
           icon={Search}

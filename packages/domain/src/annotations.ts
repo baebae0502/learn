@@ -172,11 +172,14 @@ export const annotationsApplyInput = z.object({
 }).strict();
 export type AnnotationsApplyInput = z.infer<typeof annotationsApplyInput>;
 
-const recordSchema = z.object({
+const recordBase = z.object({
   id: z.uuid(), itemId: z.uuid(), type: z.enum(ANNOTATION_TYPES), color: annotationColorSchema, anchorId: z.uuid(), anchor: sourceAnchor, body: z.unknown(),
   version, createdAt: z.string().max(40), updatedAt: z.string().max(40), originMessageId: z.string().max(64).nullable(),
   image: z.object({ width: z.number().int().min(1), height: z.number().int().min(1) }).strict().nullable(),
-}).strict().refine((r) => annotationShape(r.type, r.anchor, r.body).ok, { message: 'the annotation does not fit its type' });
+});
+const fits = { message: 'the annotation does not fit its type' };
+/** A record in the unsaved export: a mark that never reached the library has no version yet (0). */
+const exportRecordSchema = recordBase.extend({ version: z.number().int().min(0) }).strict().refine((r) => annotationShape(r.type, r.anchor, r.body).ok, fits);
 
 /** The file "임시 내보내기" writes when saving failed (spec 7.4): a record for a person to read, with no way back in. */
 export const UNSAVED_EXPORT_MAX_CHARS = 32 * 1024 * 1024;
@@ -186,7 +189,7 @@ export const unsavedExportSchema = z.object({
   exportedAt: z.string().min(1).max(40),
   item: z.object({ id: z.uuid(), title: z.string().max(1_000) }).strict(),
   ops: z.array(annotationOpSchema).max(50_000),
-  annotations: z.array(recordSchema).max(ANNOTATION_LIMITS.perItem),
+  annotations: z.array(exportRecordSchema).max(ANNOTATION_LIMITS.perItem),
 }).strict().superRefine((file, ctx) => {
   // Every create is checked as a live one is (its body and anchor caps); an update has no type here, so only its body's size is. The whole file is capped.
   file.ops.forEach((op, i) => {

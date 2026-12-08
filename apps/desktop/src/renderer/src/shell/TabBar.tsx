@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { LibraryBig, X } from 'lucide-react';
 import { acceleratorLabel, commandById, commandLabel, type CommandId } from '@learn/domain';
@@ -18,7 +18,7 @@ import { t } from '../strings';
 import { cx } from '../ui/cx';
 import { Icon } from '../ui/Icon';
 import { itemIcon } from '../library/itemIcon';
-import { closeAfterFlush } from '../annotations/flush';
+import { closeAfterFlush, isClosing, subscribeClosing } from '../annotations/flush';
 import { SidebarToggle } from './SidebarToggle';
 import { useSidebarHidden } from './useSidebar';
 
@@ -201,6 +201,8 @@ function closeHint(): string {
 function Tab(props: { id: string; selected: boolean; title: string; icon: LucideIcon; home?: boolean; onChoose(): void; onClose?(): void; onMenu?(e: MouseEvent): void }) {
   const { id, selected, title, home } = props;
   const hasPanel = useHasTabPanel(id);
+  // Waiting for its annotations to be sent before it closes: dimmed, nothing else (no spinner for a wait that is mostly instant).
+  const closing = useSyncExternalStore(subscribeClosing, () => isClosing(id));
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.target !== e.currentTarget) return;
     if (e.key === 'Enter' || e.key === ' ') {
@@ -211,7 +213,7 @@ function Tab(props: { id: string; selected: boolean; title: string; icon: Lucide
   // The close mark is the tab's neighbour inside the same box, a pointer affordance only: a tab list may own tabs and nothing else
   // (a button in it, or in a tab, is a serious axe violation), so the keyboard and assistive technology close a tab by its command.
   return (
-    <div className={cx('tab-item', home && 'home', selected && 'is-active')} onContextMenu={props.onMenu}>
+    <div className={cx('tab-item', home && 'home', selected && 'is-active', closing && 'is-closing')} aria-busy={closing || undefined} data-closing={closing ? '' : undefined} onContextMenu={props.onMenu}>
       <div
         id={tabId(id)}
         role="tab"

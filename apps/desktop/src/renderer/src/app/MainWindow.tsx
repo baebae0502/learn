@@ -631,8 +631,8 @@ export function MainWindow(_props: { info: AppInfo }) {
       const id = itemId ?? shell.tabs.active;
       if (id === 'library') return;
       // Closing the others shows this one: when another is shown now, it leaves with its tab.
-      const others = shell.tabs.tabs.filter((other) => other !== id);
-      const go = () => closeAfterFlush(others, () => useShell.getState().closeOtherTabs(id));
+      // Read when it runs, not now: the close may have waited for an open 정보 편집, and tabs can come and go meanwhile.
+      const go = () => closeAfterFlush(useShell.getState().tabs.tabs.filter((other) => other !== id), () => useShell.getState().closeOtherTabs(id));
       if (shell.tabs.active !== id) afterEditing(go);
       else go();
     },

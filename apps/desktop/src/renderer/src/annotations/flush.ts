@@ -48,6 +48,9 @@ export interface Flush {
    * wait: `close` runs in the same turn). Then each item the window has nothing more to send for is let go of; one that still has is kept, with its chip.
    */
   closeAfterFlush(itemIds: readonly string[], close: () => void): void;
+  /** The item's tab is waiting for its annotations to be sent before it closes (a quiet busy state; a second close of it is ignored meanwhile). */
+  isClosing(itemId: string): boolean;
+  subscribeClosing(listener: () => void): () => void;
   /** Sends the waiting changes of these items (null: every item the window has read), up to 3 s, whatever the outcome: before the items go to the trash (spec 7.2). */
   flushItems(itemIds: readonly string[] | null, timeoutMs?: number): Promise<void>;
 }
@@ -67,6 +70,10 @@ export function createFlush(deps: FlushDeps): Flush {
     const ids = (itemIds ?? loaded()).filter(waiting);
     await Promise.all(ids.map((id) => deps.store.getState().flushItem(id, timeoutMs)));
   };
+
+  const closing = new Set<string>();
+  const listeners = new Set<() => void>();
+  const tell = (): void => listeners.forEach((l) => l());
 
   return {
     async flushAll(timeoutMs = FLUSH_ALL_MS) {
@@ -95,8 +102,12 @@ export function createFlush(deps: FlushDeps): Flush {
     },
 
     closeAfterFlush(itemIds, close) {
+      // A second close of a tab that is already waiting (a double click) would only start a second wait.
+      if (itemIds.some((id) => closing.has(id))) return;
       const done = (): void => {
+        for (const id of itemIds) closing.delete(id);
         close();
+        tell();
         // After the close, so the views that were showing the item are gone before its store is.
         setTimeout(() => {
           for (const id of itemIds) if (nothingLeft(id)) deps.store.getState().drop(id);
@@ -106,7 +117,15 @@ export function createFlush(deps: FlushDeps): Flush {
         done();
         return;
       }
+      for (const id of itemIds) closing.add(id);
+      tell();
       void flushItems(itemIds, CLOSE_WAIT_MS).then(done, done);
+    },
+
+    isClosing: (itemId) => closing.has(itemId),
+    subscribeClosing(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
     },
 
     flushItems,
@@ -126,6 +145,8 @@ const window_ = createFlush({
 export const flushAll = (timeoutMs?: number): Promise<FlushAnswer> => window_.flushAll(timeoutMs);
 export const unsavedSummary = (): UnsavedSummary => window_.unsavedSummary();
 export const exportUnsaved = (itemId: string): Promise<'saved' | 'cancelled'> => window_.exportUnsaved(itemId);
+export const isClosing = (itemId: string): boolean => window_.isClosing(itemId);
+export const subscribeClosing = (listener: () => void): (() => void) => window_.subscribeClosing(listener);
 export const closeAfterFlush = (itemIds: readonly string[], close: () => void): void => window_.closeAfterFlush(itemIds, close);
 export const flushItems = (itemIds: readonly string[] | null, timeoutMs?: number): Promise<void> => window_.flushItems(itemIds, timeoutMs);
 

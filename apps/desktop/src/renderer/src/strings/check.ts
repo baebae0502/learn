@@ -1,6 +1,6 @@
 /**
  * 라이브러리 점검 (M6 spec 7.2; the approved mockups dialogs.html?scene=recovery, recovery-full, recovery-ok, Task 1 rulings:
- * a cause the app did not record is not named, 쓰이지 않는 사본, the 자료 기록 row). Determiner + noun and the listed
+ * a cause the app did not record is not named, 쓰이지 않는 사본, the 자료와 필기 row). Determiner + noun and the listed
  * compounds are bound (U+00A0); a middot after a word keeps to it (U+2060).
  */
 export const check = {
@@ -11,7 +11,7 @@ export const check = {
     fine: '문제가 없습니다.',
   },
   hint: '언제든 메뉴 막대의 파일 › 라이브러리 점검에서 다시 할 수 있습니다.',
-  records: { title: '자료 기록', text: (n: number) => `자료 ${n}개의 정보⁠·컬렉션⁠·태그가 그대로입니다.` },
+  records: { title: '자료와 필기', text: (items: number, annotations: number) => `자료 ${items}개의 정보⁠·컬렉션⁠·태그와 필기 ${annotations}개가 그대로입니다.` },
   rows: {
     staging: { title: (n: number) => `가져오다 멈춘 임시 파일 ${n}개`, name: '가져오다 멈춘 임시 파일', text: '라이브러리에는 추가되지 않았습니다. 정리하면 디스크 공간을 돌려받습니다.' },
     unreferenced: { title: (n: number) => `쓰이지 않는 사본 ${n}개`, name: '쓰이지 않는 사본', text: '어느 자료도 쓰지 않는 라이브러리 폴더의 파일입니다.' },

@@ -4,11 +4,11 @@
 import fs from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { expect, test } from '@playwright/test';
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import type { AnnotationOp } from '../../packages/domain/src/annotations';
 import type { SourceAnchor } from '../../packages/domain/src/anchors';
 import { annotationImage, annotationSaves, annotationRows, annotationTexts, applyOps, cardRows, failAnnotationSaves, seedAnnotations, waitSaved } from './annotation-helpers';
-import { FIXTURES, importPaths, launch, openItem, runMenuCommand, saveDialogLog, stubSaveDialog } from './helpers';
+import { FIXTURES, clickToCloseSheet, expectWindow, hardKill, importPaths, launch, mainWindow, openItem, runMenuCommand, saveDialogLog, stubSaveDialog } from './helpers';
 
 const dirs = (i: { outputPath(...p: string[]): string }) => [i.outputPath('library'), i.outputPath('userdata')] as const;
 const fixture = (name: string): string => path.join(FIXTURES, name);
@@ -123,7 +123,7 @@ test('waitSaved waits for a save main committed, and fails when none came', asyn
     expect(await annotationSaves(s.app)).toEqual({ ok: since, failed: 1 });
     await expect(waitSaved(s.page, s.app, since, 700)).rejects.toThrow(/committed no new save/);
     const late = applyOps(s.page, item.id, [note(item.revisionId, 'y')]);
-    await waitSaved(s.page, s.app, since);
+    await waitSaved(s.page, s.app, since, 5_000, false); // made through the API, so no tab changed a mark and no chip stands
     expect(await late).toMatchObject({ ok: true });
   } finally {
     await s.app.close();
@@ -230,5 +230,258 @@ test('the context reports a PDF that takes marks with the select tool, and the a
     await expect.poll(() => s.page.evaluate((id) => (window as unknown as { __learnAnnotations: AnnStore }).__learnAnnotations.getState().items[id]?.records.size, item.id)).toBe(2);
   } finally {
     await s.app.close();
+  }
+});
+
+// ---- AC06 (M9a spec 20.2, Task 15 part B): what survives a kill, undo and redo, and the failure path through the chip ----
+
+interface Hook {
+  getState(): {
+    load(itemId: string): Promise<void>;
+    act(itemId: string, ops: unknown[], opts: { when: 'now' | 'debounce'; undo: boolean }): void;
+    items: Record<string, { records: Map<string, { id: string; color: number; version: number; body: unknown }>; save: { unsaved: number; state: string } } | undefined>;
+  };
+  drawn?(pageIndex: number): Array<{ id: string; type: string; box: { left: number; right: number; top: number; bottom: number } }>;
+  state?(itemId: string): { loaded: boolean; undo: number; redo: number; tool: string; popover: string | null; save: { unsaved: number; state: string } };
+}
+type AnnPage = { __learnAnnotations: Hook };
+const annState = (page: Page, itemId: string) => page.evaluate((id) => (window as unknown as AnnPage).__learnAnnotations.state!(id), itemId);
+const unsavedOf = (page: Page, itemId: string) => page.evaluate((id) => (window as unknown as AnnPage).__learnAnnotations.getState().items[id]?.save.unsaved, itemId);
+
+/** The PDF's tab open at 1440 x 900 with its pages drawn and its annotations read. */
+async function readerOf(s: Awaited<ReturnType<typeof launch>>) {
+  await (await mainWindow(s.app)).evaluate((w) => w.setContentSize(1440, 900));
+  const item = await pdfItem(s);
+  await openItem(s.page, item.title);
+  await expect(s.page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
+  await expect(s.page.getByTestId('pdf-viewer')).toHaveAttribute('data-rendered', /^[1-9]/);
+  await s.page.waitForFunction(() => (window as unknown as AnnPage).__learnAnnotations?.drawn !== undefined);
+  await expect.poll(() => s.page.evaluate((id) => (window as unknown as AnnPage).__learnAnnotations.state!(id).loaded, item.id)).toBe(true);
+  return item;
+}
+const noteRecord = (itemId: string, revisionId: string, id: string, text: string, at: [number, number] = [60, 700]) => ({
+  id, itemId, type: 'note', color: 1, anchorId: '', version: 0, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), originMessageId: null, image: null,
+  anchor: { kind: 'pdf', revisionId, precision: 'region', pageIndex: 0, quads: [[at[0], at[1], at[0], at[1], at[0], at[1], at[0], at[1]]], coordinateSpace: 'pdf-user-space' }, body: { text },
+});
+const act = (page: Page, itemId: string, ops: unknown[], when: 'now' | 'debounce' = 'now') =>
+  page.evaluate(([i, o, w]) => (window as unknown as AnnPage).__learnAnnotations.getState().act(i as string, o as unknown[], { when: w as 'now', undo: true }), [itemId, ops, when] as const);
+const live = async (app: ElectronApplication, itemId: string) => (await annotationRows(app, itemId)).filter((r) => r.deletedAt === null);
+const chip = (page: Page) => page.getByTestId('save-chip');
+
+test('AC06: after "저장됨" a SIGKILL loses nothing - the same note comes back with its id, its version and its text', async ({}, testInfo) => {
+  test.setTimeout(120_000);
+  const [lib, ud] = dirs(testInfo);
+  let s = await launch(lib, ud);
+  let killed = false;
+  try {
+    const item = await readerOf(s);
+    const id = randomUUID();
+    const since = (await annotationSaves(s.app)).ok;
+    await act(s.page, item.id, [{ kind: 'create', record: noteRecord(item.id, item.revisionId, id, '죽어도 남는 노트') }]);
+    await waitSaved(s.page, s.app, since);
+    await expect(chip(s.page)).toHaveAttribute('data-state', 'saved');
+    await expect(chip(s.page)).toHaveText('저장됨');
+    const before = await live(s.app, item.id);
+    expect(before).toHaveLength(1);
+    await hardKill(s.app);
+    killed = true;
+    s = await launch(lib, ud);
+    killed = false;
+    const after = await live(s.app, item.id);
+    expect(after.map((r) => ({ id: r.id, version: r.version, body: r.body }))).toEqual(before.map((r) => ({ id: r.id, version: r.version, body: r.body })));
+    expect(after[0]).toMatchObject({ id, body: { text: '죽어도 남는 노트' } });
+  } finally {
+    if (!killed) await s.app.close().catch(() => {});
+  }
+});
+
+test('AC06: a pen stroke drawn for 1.2 s and killed with the pen still down comes back with the points of its first second (saved every 500 ms)', async ({}, testInfo) => {
+  test.setTimeout(120_000);
+  const [lib, ud] = dirs(testInfo);
+  let s = await launch(lib, ud);
+  let killed = false;
+  try {
+    const item = await readerOf(s);
+    const box = (await s.page.locator('.pdfViewer .page[data-page-number="1"]').boundingBox())!;
+    await s.page.getByTestId('pdf-stage').focus();
+    await s.page.keyboard.press('p');
+    await expect.poll(() => s.page.evaluate((id) => (window as unknown as AnnPage).__learnAnnotations.state!(id).tool, item.id)).toBe('pen');
+    // A wave: every vertex is a turn, so the saved stroke keeps each point it was given.
+    const at = (i: number): [number, number] => [box.x + 60 + i * 20, box.y + 260 + (i % 2 === 0 ? -20 : 20)];
+    await s.page.mouse.move(...at(0));
+    await s.page.mouse.down();
+    const t0 = Date.now();
+    const fedAt: number[] = [0];
+    for (let i = 1; Date.now() - t0 < 1_200 && i < 60; i += 1) {
+      await s.page.mouse.move(...at(i), { steps: 2 });
+      fedAt.push(Date.now() - t0);
+      await s.page.waitForTimeout(55); // the pen is moved at a hand's pace; this is the stroke's own duration, not a wait for a state
+    }
+    await hardKill(s.app); // the pen is still down: nothing ran on release
+    killed = true;
+    s = await launch(lib, ud);
+    killed = false;
+    const rows = (await live(s.app, item.id)).filter((r) => r.type === 'ink');
+    expect(rows, 'the stroke is there').toHaveLength(1);
+    const points = (rows[0]!.body as { points: number[] }).points.length / 2;
+    const first = fedAt.filter((ms) => ms <= 1_000 - 150).length; // fed in the first second, less the slack of a save that ran a little late
+    expect(points, `at least the points of the first second (${first})`).toBeGreaterThanOrEqual(first);
+  } finally {
+    if (!killed) await s.app.close().catch(() => {});
+  }
+});
+
+test('AC06: undo and redo work in one session for create, edit, colour and delete; ⌘Z in the pop-over\'s note field undoes the text and not the mark (positive control: outside it, the mark); after a relaunch there is nothing to undo (positive control: before it there was)', async ({}, testInfo) => {
+  test.setTimeout(120_000);
+  const [lib, ud] = dirs(testInfo);
+  let s = await launch(lib, ud);
+  try {
+    const item = await readerOf(s);
+    const id = randomUUID();
+    const textOf = async () => (await live(s.app, item.id)).find((r) => r.id === id)?.body as { text?: string } | undefined;
+    const saved = async () => expect.poll(() => unsavedOf(s.page, item.id)).toBe(0);
+    // create, edit, colour, delete: four steps.
+    await act(s.page, item.id, [{ kind: 'create', record: noteRecord(item.id, item.revisionId, id, '처음') }]);
+    await act(s.page, item.id, [{ kind: 'update', id, body: { text: '고침' } }]);
+    await act(s.page, item.id, [{ kind: 'update', id, color: 3 }]);
+    await act(s.page, item.id, [{ kind: 'delete', id }]);
+    await saved();
+    expect(await live(s.app, item.id)).toHaveLength(0);
+    const undo = async (n: number, check: () => Promise<void>) => {
+      await runMenuCommand(s.app, 'edit.undo');
+      await expect.poll(() => s.page.evaluate((i) => (window as unknown as AnnPage).__learnAnnotations.state!(i).undo, item.id)).toBe(n);
+      await saved();
+      await check();
+    };
+    await undo(3, async () => expect((await textOf())?.text).toBe('고침')); // the delete
+    await undo(2, async () => expect((await live(s.app, item.id)).find((r) => r.id === id)?.color).toBe(1)); // the colour
+    await undo(1, async () => expect((await textOf())?.text).toBe('처음')); // the edit
+    await undo(0, async () => expect(await live(s.app, item.id)).toHaveLength(0)); // the create
+    for (const step of ['처음', '처음', '고침', '고침', null] as const) {
+      await runMenuCommand(s.app, 'edit.redo');
+      await saved();
+      if (step === null) expect(await live(s.app, item.id)).toHaveLength(0);
+    }
+    expect((await annState(s.page, item.id)).redo).toBe(0);
+    // Back to the live note for the text-field cases: undo the delete, and open its pop-over with a press.
+    await undo(3, async () => expect((await textOf())?.text).toBe('고침'));
+    const d = (await s.page.evaluate(() => (window as unknown as AnnPage).__learnAnnotations.drawn!(0))).find((x) => x.id === id)!;
+    const b = (await s.page.locator('.pdfViewer .page[data-page-number="1"]').boundingBox())!;
+    await s.page.mouse.click(b.x + (d.box.left + d.box.right) / 2, b.y + (d.box.top + d.box.bottom) / 2);
+    const field = s.page.getByTestId('annot-pop-note');
+    await expect(field).toBeVisible();
+    await field.focus();
+    await s.page.keyboard.press('End');
+    await s.page.keyboard.type(' 추가');
+    await expect(field).toHaveValue('고침 추가');
+    const mod = 'ControlOrMeta+z';
+    await s.page.keyboard.press(mod);
+    await expect(field, 'the text is undone in the field').not.toHaveValue('고침 추가');
+    expect((await textOf())?.text, 'and the note itself is not taken away').toMatch(/^고침/);
+    expect(await live(s.app, item.id)).toHaveLength(1);
+    // Outside the field (the stage focused, the pop-over gone) the same chord is the mark's undo: the control.
+    await s.page.keyboard.press('Escape');
+    await expect(s.page.getByTestId('annot-pop')).toHaveCount(0);
+    await s.page.getByTestId('pdf-stage').focus();
+    const undone = (await annState(s.page, item.id)).undo;
+    await runMenuCommand(s.app, 'edit.undo');
+    await expect.poll(() => s.page.evaluate((i) => (window as unknown as AnnPage).__learnAnnotations.state!(i).undo, item.id)).toBeLessThan(undone);
+    // A quit and a new run: the stacks are gone, so the command is on and does nothing.
+    await saved();
+    const rowsBefore = await annotationRows(s.app, item.id);
+    expect(rowsBefore.length).toBeGreaterThan(0);
+    await s.app.close();
+    s = await launch(lib, ud);
+    await runMenuCommand(s.app, 'edit.undo');
+    await expect.poll(() => annotationSaves(s.app).then((x) => x.ok)).toBe(0); // nothing was written by the undo
+    expect(await annotationRows(s.app, item.id)).toEqual(rowsBefore);
+  } finally {
+    await s.app.close().catch(() => {});
+  }
+});
+
+test('AC06: two failed saves show 저장하지 못함, whose pop-over names the cause and the count that stays, writes the temporary export, and 다시 시도 ends in 저장됨', async ({}, testInfo) => {
+  test.setTimeout(120_000);
+  const [lib, ud] = dirs(testInfo);
+  const s = await launch(lib, ud);
+  try {
+    const item = await readerOf(s);
+    const id = randomUUID();
+    await expect(chip(s.page), 'no chip before this tab changed a mark').toHaveCount(0);
+    await failAnnotationSaves(s.app, 2, 'DISK_FULL');
+    await act(s.page, item.id, [{ kind: 'create', record: noteRecord(item.id, item.revisionId, id, '저장하지 못한 노트') }]);
+    // The save, its one retry after 2 s, and then the state is failed.
+    await expect(chip(s.page)).toHaveAttribute('data-state', 'failed', { timeout: 10_000 });
+    await expect(chip(s.page)).toHaveText('저장하지 못함');
+    expect(await annotationSaves(s.app)).toMatchObject({ failed: 2 });
+    expect(await live(s.app, item.id)).toHaveLength(0);
+    await expect(s.page.getByTestId('save-chip-alert')).toHaveText('필기를 저장하지 못했습니다');
+    await chip(s.page).click();
+    const panel = s.page.getByTestId('save-panel');
+    await expect(panel).toBeVisible();
+    expect((await panel.boundingBox())!.width).toBeCloseTo(320, 0);
+    await expect(panel.getByRole('heading')).toHaveText('필기를 저장하지 못했습니다');
+    await expect(s.page.getByTestId('save-panel-cause')).toHaveText('디스크\u00a0공간이 부족합니다. 공간을 확보한 뒤 다시 시도하세요.');
+    await expect(s.page.getByTestId('save-panel-kept')).toHaveText('저장하지 못한 필기 1개는 이\u00a0창을 닫기 전까지 남아 있습니다.');
+    await expect(s.page.getByTestId('save-retry'), 'the default button holds the focus').toBeFocused();
+    // 임시 내보내기…: the JSON file holds the note.
+    const out = testInfo.outputPath('unsaved-note.json');
+    await stubSaveDialog(s.app, out);
+    await s.page.getByTestId('save-export').click();
+    await expect.poll(() => fs.existsSync(out)).toBe(true);
+    const file = JSON.parse(fs.readFileSync(out, 'utf8')) as { format: string; item: { id: string }; ops: Array<{ op: string; annotation?: { body: { text: string } } }> };
+    expect(file).toMatchObject({ format: 'learn-unsaved-annotations', item: { id: item.id } });
+    expect(JSON.stringify(file.ops)).toContain('저장하지 못한 노트');
+    // esc closes the pop-over and the chip is where the focus goes back.
+    await s.page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+    await expect(chip(s.page)).toBeFocused();
+    // 다시 시도: stored, and "저장됨".
+    await chip(s.page).click();
+    await s.page.getByTestId('save-retry').click();
+    await expect(chip(s.page)).toHaveAttribute('data-state', 'saved');
+    await expect(chip(s.page)).toHaveText('저장됨');
+    expect((await live(s.app, item.id)).map((r) => r.id)).toEqual([id]);
+    expect(fs.readdirSync(path.dirname(out)).filter((n) => n.includes('.part'))).toEqual([]);
+  } finally {
+    await s.app.close().catch(() => {});
+  }
+});
+
+test('AC06: a quit while a save has failed stops behind the sheet; 취소 keeps the window, 임시 내보내기… writes the file and comes back, 끝내기 quits', async ({}, testInfo) => {
+  test.setTimeout(120_000);
+  const [lib, ud] = dirs(testInfo);
+  const s = await launch(lib, ud);
+  try {
+    const item = await readerOf(s);
+    // The save, its retry and the flush of the quit: nothing is stored.
+    await failAnnotationSaves(s.app, 4, 'DISK_FULL');
+    await act(s.page, item.id, [{ kind: 'create', record: noteRecord(item.id, item.revisionId, randomUUID(), '끝내도 남길 노트') }]);
+    await expect(chip(s.page)).toHaveAttribute('data-state', 'failed', { timeout: 10_000 });
+    const quit = () => s.app.evaluate(({ app }) => app.quit());
+    let sheet = await expectWindow(s.app, 'sheet', quit);
+    await expect(sheet.getByTestId('sheet-root')).toHaveAttribute('data-kind', 'unsavedAnnotations');
+    await expect(sheet.getByTestId('unsaved-title')).toHaveText('필기 1개를 저장하지 못했습니다');
+    await expect(sheet.getByTestId('unsaved-text')).toHaveText('끝내면 저장하지 못한 필기를 잃습니다. 임시로 내보내 두면 파일에서 내용을 확인할 수 있습니다.');
+    await expect(sheet.getByTestId('unsaved-cancel'), '취소 is the default').toBeFocused();
+    await clickToCloseSheet(sheet, sheet.getByTestId('unsaved-cancel'));
+    await expect(s.page.getByTestId('pdf-viewer')).toBeVisible(); // still here
+    // Again: 임시 내보내기… writes the file, then the sheet is back.
+    const out = testInfo.outputPath('quit-unsaved.json');
+    await stubSaveDialog(s.app, out);
+    sheet = await expectWindow(s.app, 'sheet', quit);
+    const first = sheet;
+    const back = expectWindow(s.app, 'sheet', async () => {
+      await first.getByTestId('unsaved-export').click().catch(() => {});
+    });
+    sheet = await back;
+    await expect.poll(() => fs.existsSync(out)).toBe(true);
+    expect(fs.readFileSync(out, 'utf8')).toContain('끝내도 남길 노트');
+    // 끝내기 lets the app go.
+    const exited = s.app.waitForEvent('close');
+    await sheet.getByTestId('unsaved-quit').click().catch(() => {});
+    await exited;
+  } finally {
+    await s.app.close().catch(() => {});
   }
 });

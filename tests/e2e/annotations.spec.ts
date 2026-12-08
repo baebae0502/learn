@@ -1356,8 +1356,8 @@ test('⌫ and Delete delete the selected mark in one undo step with no sheet and
     await readerTab(page, itemId).focus();
     await page.keyboard.press('Backspace');
     await expect(readerTab(page, itemId)).toHaveCount(0);
-    const kept = await page.evaluate((id) => [...(window as unknown as { __learnAnnotations: { getState(): { items: Record<string, { records: Map<string, unknown> }> } } }).__learnAnnotations.getState().items[id]!.records.keys()].length, itemId);
-    expect(kept, 'the tab took the key, the mark was kept').toBe(2);
+    // The tab's close sends what waited and lets go of the item's store (spec 7.1, 7.8), so the library says what was kept.
+    await expect.poll(async () => (await annotationRows(app, itemId)).filter((r) => r.deletedAt === null).length, 'the tab took the key, the mark was kept').toBe(2);
   } finally {
     await app.close();
   }

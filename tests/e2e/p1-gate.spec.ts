@@ -101,7 +101,7 @@ test('P1 gate: killed imports → the library check after each relaunch → 임�
     await expect(sheet.getByTestId('check-row')).toHaveCount(2);
     const temp = checkRow(sheet, 'staging');
     await expect(temp.locator('.ci-title')).toHaveText('가져오다 멈춘 임시 파일 1개');
-    await expect(checkRow(sheet, 'records').locator('.ci-text')).toHaveText('자료 5개의 정보⁠·컬렉션⁠·태그가 그대로입니다.');
+    await expect(checkRow(sheet, 'records').locator('.ci-text')).toHaveText('자료 5개의 정보⁠·컬렉션⁠·태그와 필기 0개가 그대로입니다.');
     await sheet.getByTestId('check-cleanStaging').click();
     await expect(temp).toHaveAttribute('data-state', 'done');
     await expect(temp.locator('.ci-text')).toHaveText('정리했습니다.');

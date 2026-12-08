@@ -83,9 +83,9 @@ jobs:
   mac:
     needs: fixtures
     runs-on: ${{ inputs.runner }}
-    # Setup ≤ 5 (69 s in M3's last run, the display spike capped at 3) + evidence ≤ 85 + functional E2E ≤ 159 + 5 = 254 min (T1b's
-    # Mac all 1/2, run 47799817672, derived at the two steps below; GitHub's macOS job maximum is 360).
-    timeout-minutes: 254
+    # Setup ≤ 5 (69 s in M3's last run, the display spike capped at 3) + evidence ≤ 85 + functional E2E ≤ 189 + 5 = 284 min (M9a's
+    # midpoint, from T1b's measured Mac rate, derived at the two steps below; GitHub's macOS job maximum is 360).
+    timeout-minutes: 284
     env:
       SUITE: ${{ inputs.suite }}
       PACKAGED: ${{ inputs.packaged }}
@@ -262,10 +262,12 @@ jobs:
         # last 35, video 18, video-stage 4, view-modes 11) took 1,180 s in the midpoint's run, in that phase too (two newer ones at 17 s): 6,360 + 1,180 =
         # 7,540 s = 125.7 min, + 25 % = 9,425 s = 157.1 min. By the mean instead, the 898 tests that run × 7.65 s = 6,873 s, + 25 % = 143.2 min. The larger
         # is kept: the global timeout 158 min (9480 s, the first whole minute at or over 9,425 s), the step a minute over it (159).
-        timeout-minutes: 159
+        # M9a (midpoint, 2026-12-09): 1,146 tests listed, 72 of them the tour (skipped on macOS at once), so 1,074 run against T1b's 898: T1b's larger
+        # budget scaled by 1,074 / 898 = 9,425 × 1.196 = 11,272 s = 187.9 min. The global timeout is 188 min (11,280 s), the step a minute over it (189).
+        timeout-minutes: 189
         env:
           PLAYWRIGHT_JSON_OUTPUT_NAME: evidence-results/e2e-report.json
-        run: pnpm exec playwright test --reporter=list,json --global-timeout 9480000
+        run: pnpm exec playwright test --reporter=list,json --global-timeout 11280000
 
       - name: Upload evidence
         if: always()

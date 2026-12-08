@@ -16,7 +16,7 @@ interface AnnWin {
   __learnAnnotations?: {
     drawn?(pageIndex: number): Drawn[];
     toPdf?(pageIndex: number, x: number, y: number): [number, number];
-    state?(itemId: string): { loaded: boolean; selected: string | null; undo: number; redo: number; tool: string };
+    state?(itemId: string): { loaded: boolean; selected: string | null; undo: number; redo: number; tool: string; popover: string | null; draft: string | null; save: { unsaved: number; state: string } };
     getState(): {
       act(itemId: string, ops: unknown[], opts: { when: 'now'; undo: boolean }): void;
       flushItem(itemId: string): Promise<unknown>;
@@ -1260,7 +1260,7 @@ test('the selection menu: right-clicking selected text shows 하이라이트 ▸
     await page.mouse.click(at.x, at.y, { button: 'right' });
     await expect.poll(async () => (await recordedPopups(app)).length).toBe(1);
     const [menu] = await recordedPopups(app);
-    expect(labelsOf(menu!)).toEqual(['하이라이트', '밑줄', '-', '복사하기']);
+    expect(labelsOf(menu!)).toEqual(['하이라이트', '밑줄', '노트 추가', '-', '복사하기']);
     expect(menu![0]!.submenu!.map((r) => r.label)).toEqual(['노랑', '빨강', '초록', '파랑', '보라', '자홍', '주황', '회색']);
     expect(menu!.every((i) => i.type === 'separator' || i.enabled)).toBe(true);
     expect(menu!.at(-1), '복사하기 shows its key').toMatchObject({ label: '복사하기', accelerator: expect.stringMatching(/^(CmdOrCtrl|CommandOrControl|Ctrl|Cmd)\+C$/i) });
@@ -1297,7 +1297,7 @@ test('the annotation menu: right-clicking a mark selects it and shows 색 ▸ wi
     await page.mouse.click(at.x, at.y, { button: 'right' });
     await expect.poll(async () => (await recordedPopups(app)).length).toBe(1);
     const [menu] = await recordedPopups(app);
-    expect(labelsOf(menu!)).toEqual(['색', '-', '필기 삭제']);
+    expect(labelsOf(menu!)).toEqual(['색', '노트 편집', '-', '필기 삭제']);
     expect(menu![0]!.submenu!.filter((r) => r.checked).map((r) => r.label), 'its own colour is on').toEqual(['빨강']);
     expect(menu![0]!.submenu!.every((r) => r.type === 'radio')).toBe(true);
     expect((await stateOf(page, itemId)).selected, 'the right-click selected it').toBe(hl);
@@ -1740,7 +1740,7 @@ test('a right-click that the system turns into a selected word (the Mac) still o
     const plain = await page.locator('.pdfViewer .page[data-page-number="1"] .textLayer span:not(.markedContent)').filter({ hasText: /\S{6}/ }).nth(3).boundingBox();
     await page.mouse.click(plain!.x + 20, plain!.y + plain!.height / 2, { button: 'right' });
     await expect.poll(async () => (await recordedPopups(app)).length).toBe(4);
-    expect(labelsOf((await recordedPopups(app))[3]!)).toEqual(['하이라이트', '밑줄', '-', '복사하기']);
+    expect(labelsOf((await recordedPopups(app))[3]!)).toEqual(['하이라이트', '밑줄', '노트 추가', '-', '복사하기']);
     await page.waitForTimeout(700);
     await expect(chipsOf(page), 'a right-click selection is not read for the basket').toHaveCount(0);
     await expect(page.locator('.sel-popup')).toHaveCount(0);
@@ -1766,7 +1766,7 @@ test('with other text selected on the page, a right-click on a mark opens the an
     const r = await page.evaluate(() => { const b = window.getSelection()!.getRangeAt(0).getClientRects()[0]!; return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; });
     await page.mouse.click(r.x, r.y, { button: 'right' });
     await expect.poll(async () => (await recordedPopups(app)).length).toBe(2);
-    expect(labelsOf((await recordedPopups(app))[1]!)).toEqual(['하이라이트', '밑줄', '-', '복사하기']);
+    expect(labelsOf((await recordedPopups(app))[1]!)).toEqual(['하이라이트', '밑줄', '노트 추가', '-', '복사하기']);
   } finally {
     await app.close();
   }
@@ -1915,6 +1915,445 @@ test('at 150 % the pick\'s moving end is kept in view across as well as down: af
     expect(where.right, 'the end is not past the right edge (the scroll bar excluded)').toBeGreaterThanOrEqual(0);
     expect(where.left).toBeGreaterThanOrEqual(0);
     expect(where.bottom).toBeGreaterThanOrEqual(0);
+  } finally {
+    await app.close();
+  }
+});
+
+
+// ---- M9a Task 13 (spec 6.5, 6.2, 5.4; N13, N14): the annotation pop-over, point notes, N over a selection ----
+
+const T13_SHOTS = process.env['LEARN_T13_SHOTS'];
+interface Rec { id: string; type: string; color: number; version: number; body: { comment?: string; text?: string } }
+/** The annotations the window's store holds for the item, with their bodies, in the order they were made. */
+const recsOf = (page: Page, itemId: string): Promise<Rec[]> =>
+  page.evaluate(
+    (id) => [...((window as unknown as { __learnAnnotations: { getState(): { items: Record<string, { records: Map<string, Rec> } | undefined> } } }).__learnAnnotations.getState().items[id]?.records.values() ?? [])].map((r) => ({ id: r.id, type: r.type, color: r.color, version: r.version, body: r.body })),
+    itemId,
+  );
+const popOf = (page: Page) => page.getByTestId('annot-pop');
+const noteField = (page: Page) => page.getByTestId('annot-pop-note');
+const ownsFocus = (page: Page) => page.evaluate(() => document.querySelector('[data-testid="annot-pop"]')?.contains(document.activeElement) === true);
+const savedAll = (page: Page, itemId: string) => expect.poll(async () => (await stateOf(page, itemId)).save.unsaved).toBe(0);
+async function t13shot(page: Page, name: string, before?: () => Promise<void>): Promise<void> {
+  if (T13_SHOTS === undefined) return;
+  for (const theme of ['light', 'dark'] as const) {
+    await page.evaluate((t) => window.learn.prefs.set({ theme: t }), theme);
+    await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(theme === 'dark');
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+    });
+    await before?.();
+    await expect.poll(() => page.evaluate(() => document.querySelectorAll('[data-entering], [data-exiting]').length)).toBe(0);
+    await page.waitForTimeout(400); // the layers' last repaint after the theme change; there is no state to wait on
+    await page.screenshot({ path: path.join(T13_SHOTS, `${name}-${theme}.png`) });
+  }
+  await page.evaluate(() => window.learn.prefs.set({ theme: 'light' }));
+}
+/** A press (the select tool) on a planted mark opens its pop-over. */
+async function openPopOf(page: Page, id: string): Promise<void> {
+  const at = await centreOf(page, id);
+  await page.mouse.click(at.x, at.y);
+  await expect(popOf(page)).toBeVisible();
+}
+
+test('a press on a highlight chooses it and opens its pop-over: eight colours, a note field, 필기 삭제, 280 wide under the mark, no focus taken, Tab enters it; a colour is one undo step, the text is one step until it closes', async ({}, testInfo) => {
+  const { app, page, itemId, revisionId } = await open(testInfo);
+  try {
+    const [hl] = await plant(page, itemId, revisionId, [{ type: 'highlight', color: 1, words: [2, 5] }]);
+    await expect.poll(async () => (await drawn(page)).length).toBe(1);
+    await expect(popOf(page)).toHaveCount(0);
+    await openPopOf(page, hl!);
+    expect(await stateOf(page, itemId)).toMatchObject({ selected: hl, popover: hl });
+    const pop = (await popOf(page).boundingBox())!;
+    expect(pop.width).toBe(280);
+    const mark = (await drawn(page))[0]!;
+    const b = (await pageBox(page))!;
+    expect(pop.y, 'under the mark').toBeGreaterThanOrEqual(b.y + mark.box.bottom + 6);
+    expect(await popOf(page).getAttribute('data-flipped')).toBeNull();
+    expect(await ownsFocus(page), 'it takes no focus').toBe(false);
+    const group = popOf(page).getByRole('radiogroup', { name: /^필기\s색$/ });
+    await expect(group.getByRole('radio')).toHaveCount(8);
+    await expect(group.getByRole('radio', { checked: true })).toHaveAccessibleName('노랑');
+    await expect(noteField(page)).toHaveAttribute('placeholder', '노트 추가');
+    await expect(popOf(page).getByRole('button', { name: '필기 삭제' })).toBeVisible();
+    // Tab from the stage reaches it (the same rule as the selection pop-up).
+    await page.getByTestId('pdf-stage').focus();
+    await page.keyboard.press('Tab');
+    await expect(page.getByTestId('annot-pop-color-1')).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByTestId('annot-pop-color-2')).toBeFocused();
+    await expect.poll(async () => (await recsOf(page, itemId))[0]!.color).toBe(2);
+    await expect(group.getByRole('radio', { checked: true })).toHaveAccessibleName('빨강');
+    // A colour click is a step of its own.
+    await page.getByTestId('annot-pop-color-4').click();
+    await expect.poll(async () => (await recsOf(page, itemId))[0]!.color).toBe(4);
+    expect((await stateOf(page, itemId)).undo).toBe(3);
+    // Typing: saved after the debounce, one undo step however many keys.
+    await noteField(page).click();
+    await page.keyboard.type('증폭 배율 = 곱', { delay: 20 });
+    await expect.poll(async () => (await recsOf(page, itemId))[0]!.body.comment).toBe('증폭 배율 = 곱');
+    await savedAll(page, itemId);
+    expect((await stateOf(page, itemId)).undo, 'the text is one step').toBe(4);
+    // esc in the field closes the pop-over and leaves the text; the next esc lets go of the mark.
+    await page.keyboard.press('Escape');
+    await expect(popOf(page)).toHaveCount(0);
+    expect((await recsOf(page, itemId))[0]!.body.comment).toBe('증폭 배율 = 곱');
+    expect(await stateOf(page, itemId)).toMatchObject({ selected: hl, popover: null });
+    await expect(page.getByTestId('pdf-stage')).toBeFocused();
+    await page.keyboard.press('Escape');
+    expect((await stateOf(page, itemId)).selected).toBeNull();
+    // One undo takes all the text back; the colour is the step before.
+    await runMenuCommand(app, 'edit.undo');
+    await expect.poll(async () => (await recsOf(page, itemId))[0]!.body.comment).toBe('');
+    expect((await recsOf(page, itemId))[0]!.color).toBe(4);
+    await runMenuCommand(app, 'edit.undo');
+    await expect.poll(async () => (await recsOf(page, itemId))[0]!.color).toBe(2);
+  } finally {
+    await app.close();
+  }
+});
+
+test('the pop-over closes on esc, ⌘↩, a press outside it and another tab; the text stays; 필기 삭제 deletes the mark in one undo step', async ({}, testInfo) => {
+  const { app, page, itemId, revisionId } = await open(testInfo);
+  try {
+    const [hl] = await plant(page, itemId, revisionId, [{ type: 'highlight', color: 1, words: [2, 5] }]);
+    await expect.poll(async () => (await drawn(page)).length).toBe(1);
+    // ⌘↩ closes it, the text stays.
+    await openPopOf(page, hl!);
+    await noteField(page).click();
+    await page.keyboard.type('가나');
+    await page.keyboard.press('ControlOrMeta+Enter');
+    await expect(popOf(page)).toHaveCount(0);
+    await expect.poll(async () => (await recsOf(page, itemId))[0]!.body.comment).toBe('가나');
+    // Enter is a line break, not a close.
+    await openPopOf(page, hl!);
+    await noteField(page).click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('다');
+    await expect(popOf(page)).toBeVisible();
+    await expect(noteField(page)).toHaveValue('가나\n다');
+    // A press outside closes it (and a press on nothing lets go of the mark).
+    const b = (await pageBox(page))!;
+    await page.mouse.click(b.x + b.width - 30, b.y + 400);
+    await expect(popOf(page)).toHaveCount(0);
+    await expect.poll(async () => (await recsOf(page, itemId))[0]!.body.comment).toBe('가나\n다');
+    expect((await stateOf(page, itemId)).selected).toBeNull();
+    // Another tab: the choice is let go (the library tab is the other one).
+    await openPopOf(page, hl!);
+    await page.getByRole('tab', { name: /라이브러리/ }).click();
+    await expect.poll(async () => (await stateOf(page, itemId)).popover).toBeNull();
+    expect((await stateOf(page, itemId)).selected).toBeNull();
+    await page.getByRole('tab', { name: /paragraphs/ }).click();
+    await expect(popOf(page)).toHaveCount(0);
+    // 필기 삭제.
+    await openPopOf(page, hl!);
+    await popOf(page).getByRole('button', { name: '필기 삭제' }).click();
+    await expect.poll(async () => (await recsOf(page, itemId)).length).toBe(0);
+    await expect(popOf(page)).toHaveCount(0);
+    await runMenuCommand(app, 'edit.undo');
+    await expect.poll(async () => (await recsOf(page, itemId)).length).toBe(1);
+    expect((await recsOf(page, itemId))[0]!.body.comment).toBe('가나\n다');
+  } finally {
+    await app.close();
+  }
+});
+
+test('the count shows from 3,800 characters, the field grows to eight lines and scrolls, the limit is 4,000', async ({}, testInfo) => {
+  const { app, page, itemId, revisionId } = await open(testInfo);
+  try {
+    const [hl] = await plant(page, itemId, revisionId, [{ type: 'highlight', color: 1, words: [2, 5] }]);
+    await expect.poll(async () => (await drawn(page)).length).toBe(1);
+    await openPopOf(page, hl!);
+    await noteField(page).click();
+    await expect(page.getByTestId('annot-pop-count')).toHaveCount(0);
+    const short = (await noteField(page).boundingBox())!;
+    expect(short.height, 'one line has the mockup\'s 60').toBeGreaterThanOrEqual(60);
+    expect(short.height).toBeLessThan(80);
+    await noteField(page).fill('가'.repeat(3799));
+    await expect(page.getByTestId('annot-pop-count'), 'positive control below: 3,799 shows none').toHaveCount(0);
+    await noteField(page).fill('가'.repeat(3800));
+    await expect(page.getByTestId('annot-pop-count')).toHaveText('3,800/4,000');
+    const tall = (await noteField(page).boundingBox())!;
+    expect(tall.height, 'eight lines of 20 and 12 of padding, then it scrolls').toBe(172);
+    await noteField(page).fill('가'.repeat(4100));
+    await expect(page.getByTestId('annot-pop-count')).toHaveText('4,000/4,000');
+    await expect.poll(async () => (await recsOf(page, itemId))[0]!.body.comment!.length).toBe(4000);
+    await t13shot(page, 'count', async () => undefined);
+  } finally {
+    await app.close();
+  }
+});
+
+test('the pop-over turns over a mark that has no room under it, follows a scroll with it, and closes once the mark has left the view', async ({}, testInfo) => {
+  const { app, page, itemId, revisionId } = await open(testInfo);
+  try {
+    await setPdfZoom(page, 2);
+    const [hl] = await plant(page, itemId, revisionId, [{ type: 'highlight', color: 3, words: [100000, 100003] }]); // the last words of the page: far down at 200 %
+    await expect.poll(async () => (await drawn(page)).length).toBe(1);
+    // The stage is made short enough that the mark is 45 px above its bottom edge: the pop-over has no room under it.
+    // At 200 % the page is wider than the stage: the mark is brought across first.
+    const wide = (await page.getByTestId('pdf-stage').boundingBox())!;
+    await page.evaluate((dx) => { const s = document.querySelector('.pdf-scroll')!; s.scrollTop = 0; s.scrollLeft += dx; }, (await centreOf(page, hl!)).x - (wide.x + wide.width / 2));
+    await expect.poll(async () => { const x = (await centreOf(page, hl!)).x; return x > wide.x + 40 && x < wide.x + wide.width - 40; }).toBe(true);
+    const y = (await centreOf(page, hl!)).y;
+    const tall = (await page.getByTestId('pdf-stage').boundingBox())!;
+    await (await mainWindow(app)).evaluate((w, h) => w.setContentSize(1440, h), 900 - Math.round(tall.y + tall.height - (y + 45)));
+    await expect.poll(async () => { const s = (await page.getByTestId('pdf-stage').boundingBox())!; return Math.abs(s.y + s.height - ((await centreOf(page, hl!)).y + 45)) <= 2; }).toBe(true);
+    const stage = (await page.getByTestId('pdf-stage').boundingBox())!;
+    await openPopOf(page, hl!);
+    await expect(popOf(page)).toHaveAttribute('data-flipped', '');
+    const flipped = (await popOf(page).boundingBox())!;
+    const mark = (await drawn(page))[0]!;
+    const b = (await pageBox(page))!;
+    expect(flipped.y + flipped.height, 'over the mark').toBeLessThanOrEqual(b.y + mark.box.top - 6);
+    expect(flipped.y).toBeGreaterThanOrEqual(stage.y);
+    expect(flipped.y + flipped.height).toBeLessThanOrEqual(stage.y + stage.height);
+    await t13shot(page, 'flipped');
+    // Scrolled by 10: the pop-over goes with the mark.
+    await page.evaluate(() => { document.querySelector('.pdf-scroll')!.scrollTop += 10; });
+    await expect.poll(async () => Math.round((await popOf(page).boundingBox())!.y - flipped.y)).toBe(-10);
+    // Scrolled far away: the mark has left the view and the pop-over is closed.
+    await page.evaluate(() => { document.querySelector('.pdf-scroll')!.scrollTop += 4000; });
+    await expect(popOf(page)).toHaveCount(0);
+    expect((await stateOf(page, itemId)).popover).toBeNull();
+  } finally {
+    await app.close();
+  }
+});
+
+test('a pen stroke\'s pop-over has the colours and 필기 삭제 and no note field; an underline has the field; a colour does not change the colour in force', async ({}, testInfo) => {
+  const { app, page, itemId, revisionId } = await open(testInfo);
+  try {
+    const [ink, ul] = await plant(page, itemId, revisionId, [
+      { type: 'ink', color: 2, size: 3, points: [[200, 300], [240, 320], [280, 310], [320, 350]] },
+      { type: 'underline', color: 4, words: [12, 15] },
+    ]);
+    await expect.poll(async () => (await drawn(page)).length).toBe(2);
+    const stroke = (await drawn(page)).find((d) => d.id === ink)!;
+    const b = (await pageBox(page))!;
+    await page.mouse.click(b.x + stroke.points![1]![0], b.y + stroke.points![1]![1]);
+    await expect(popOf(page)).toBeVisible();
+    expect((await stateOf(page, itemId)).popover).toBe(ink);
+    await expect(noteField(page)).toHaveCount(0);
+    await expect(popOf(page).getByRole('radio')).toHaveCount(8);
+    await t13shot(page, 'ink');
+    await popOf(page).getByRole('radio', { name: '초록' }).click();
+    await expect.poll(async () => (await recsOf(page, itemId)).find((r) => r.id === ink)!.color).toBe(3);
+    expect(await setting(page, 'annotations.color'), 'the pop-over recolours the mark, not the colour of the next one').not.toBe(3);
+    await openPopOf(page, ul!);
+    await expect(noteField(page)).toBeVisible();
+    await expect(popOf(page).getByRole('radio', { checked: true })).toHaveAccessibleName('파랑');
+    await t13shot(page, 'underline');
+  } finally {
+    await app.close();
+  }
+});
+
+test('the note tool: a press makes a draft in memory with its pop-over and the focus in its note field; the first text saves it, the tool stays, a blank draft is never saved, emptied text deletes it on close and ⌘Z brings it back', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo);
+  try {
+    const b = (await pageBox(page))!;
+    const spot = { x: b.x + b.width - 34, y: b.y + 120 };
+    await page.getByTestId('pdf-stage').focus();
+    await page.keyboard.press('n');
+    expect(await toolOf(page, itemId)).toBe('note');
+    await page.mouse.click(spot.x, spot.y);
+    await expect(popOf(page)).toBeVisible();
+    await expect(noteField(page)).toBeFocused();
+    await expect(noteField(page)).toHaveAttribute('placeholder', '노트');
+    const st = await stateOf(page, itemId);
+    expect(st.draft).not.toBeNull();
+    expect(st.popover).toBe(st.draft);
+    expect(await recsOf(page, itemId), 'a draft is in memory only').toEqual([]);
+    const draftMark = (await drawn(page)).find((d) => d.id === st.draft)!;
+    expect(draftMark.type).toBe('note');
+    near(draftMark.mark![0], spot.x - b.x, 2);
+    near(draftMark.mark![1], spot.y - b.y, 2);
+    await t13shot(page, 'note-draft');
+    // A blank draft that is closed is gone and was never sent.
+    await page.keyboard.press('Escape');
+    await expect(popOf(page)).toHaveCount(0);
+    expect(await stateOf(page, itemId)).toMatchObject({ draft: null, selected: null, undo: 0, tool: 'note' });
+    expect(await drawn(page)).toEqual([]);
+    expect(await recsOf(page, itemId)).toEqual([]);
+    // Spaces alone are blank too.
+    await page.mouse.click(spot.x, spot.y);
+    await expect(noteField(page)).toBeFocused();
+    await page.keyboard.type('   ');
+    await page.waitForTimeout(700); // longer than the 500 ms of the save: a create would have been made by now (the negative below needs a quiet window)
+    expect(await recsOf(page, itemId)).toEqual([]);
+    // The first text makes the note; it is saved, one undo step.
+    await page.keyboard.type('교재 그림 6-4', { delay: 20 });
+    await expect.poll(async () => (await recsOf(page, itemId)).length).toBe(1);
+    await expect.poll(async () => (await recsOf(page, itemId))[0]!.body.text).toBe('   교재 그림 6-4');
+    await savedAll(page, itemId);
+    const made = (await recsOf(page, itemId))[0]!;
+    expect(made).toMatchObject({ type: 'note', color: 1, version: 1 });
+    expect(await stateOf(page, itemId)).toMatchObject({ draft: null, undo: 1, tool: 'note', popover: made.id });
+    await t13shot(page, 'note-typing');
+    await page.keyboard.press('Escape');
+    expect(await toolOf(page, itemId), 'the tool is still the note tool').toBe('note');
+    // A second note straight away (the tool stayed); its press closes the first pop-over.
+    await page.mouse.click(spot.x, spot.y + 120);
+    await expect(noteField(page)).toBeFocused();
+    await page.keyboard.type('둘째');
+    await expect.poll(async () => (await recsOf(page, itemId)).length).toBe(2);
+    await page.keyboard.press('Escape');
+    // The first note's mark, under the note tool, opens it (no new note); its text emptied and the pop-over closed deletes it.
+    const first = (await drawn(page)).find((d) => d.id === made.id)!;
+    await page.mouse.click(b.x + first.mark![0], b.y + first.mark![1]);
+    await expect(popOf(page)).toBeVisible();
+    expect((await recsOf(page, itemId)).length, 'a press on a note\'s mark makes no third note').toBe(2);
+    await noteField(page).click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press('Delete');
+    await expect(noteField(page)).toHaveValue('');
+    await page.waitForTimeout(700); // the emptied text is not sent while open (a note has no empty text): the saved text is still there
+    expect((await recsOf(page, itemId)).find((r) => r.id === made.id)!.body.text).toBe('   교재 그림 6-4');
+    await page.keyboard.press('Escape');
+    await expect.poll(async () => (await recsOf(page, itemId)).map((r) => r.id)).not.toContain(made.id);
+    expect((await recsOf(page, itemId)).length).toBe(1);
+    await runMenuCommand(app, 'edit.undo');
+    await expect.poll(async () => (await recsOf(page, itemId)).find((r) => r.id === made.id)?.body.text).toBe('   교재 그림 6-4');
+    // esc, with nothing open and nothing chosen, goes back to the select tool.
+    await page.getByTestId('pdf-stage').focus();
+    await page.keyboard.press('Escape'); // the chosen note
+    await page.keyboard.press('Escape');
+    expect(await toolOf(page, itemId)).toBe('select');
+  } finally {
+    await app.close();
+  }
+});
+
+test('↩ with the note tool and the stage focused puts a draft note at the middle of the visible part of the page at the stage\'s middle, its note field focused', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo);
+  try {
+    await page.getByTestId('pdf-stage').focus();
+    await page.keyboard.press('n');
+    await page.keyboard.press('Enter');
+    await expect(popOf(page)).toBeVisible();
+    await expect(noteField(page)).toBeFocused();
+    const st = await stateOf(page, itemId);
+    const mark = (await drawn(page)).find((d) => d.id === st.draft)!;
+    const b = (await pageBox(page))!;
+    const scroller = (await page.locator('.pdf-scroll').boundingBox())!;
+    // The visible part of page 1 is its top to the stage's bottom: its centre.
+    const top = Math.max(b.y, scroller.y);
+    const bottom = Math.min(b.y + b.height, scroller.y + scroller.height);
+    near(b.y + mark.mark![1], (top + bottom) / 2, 3);
+    near(b.x + mark.mark![0], b.x + b.width / 2, 3);
+    await page.keyboard.type('키보드로');
+    await expect.poll(async () => (await recsOf(page, itemId)).length).toBe(1);
+    // esc closes the pop-over; ↩ again (the stage has the focus) makes another note, not the first one's pop-over.
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('pdf-stage')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(noteField(page)).toBeFocused();
+    expect((await stateOf(page, itemId)).draft).not.toBeNull();
+  } finally {
+    await app.close();
+  }
+});
+
+test('N over selected text and 노트 추가 in the selection menu highlight it and open its note field; 노트 편집 in the annotation menu opens the pop-over of a mark (N13)', async ({}, testInfo) => {
+  const { app, page, itemId, revisionId } = await open(testInfo);
+  try {
+    // N over a selection: a highlight in the colour in force, the pop-over open with the focus in its field, the tool as it was.
+    const a = await spanOf(page, 0, [2, 5]);
+    await pick(page, 0, a.from, a.to);
+    await page.keyboard.press('n');
+    await expect.poll(async () => (await recsOf(page, itemId)).length).toBe(1);
+    const [hl] = await recsOf(page, itemId);
+    expect(hl).toMatchObject({ type: 'highlight', color: 1 });
+    await expect(popOf(page)).toBeVisible();
+    await expect(noteField(page)).toBeFocused();
+    expect(await stateOf(page, itemId)).toMatchObject({ selected: hl!.id, popover: hl!.id, tool: 'select' });
+    expect(await selectedString(page), 'the selection is let go').toBe('');
+    await page.keyboard.type('선택에 단 노트', { delay: 20 });
+    await expect.poll(async () => (await recsOf(page, itemId))[0]!.body.comment).toBe('선택에 단 노트');
+    await t13shot(page, 'n-over-selection');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    // The selection menu's 노트 추가 is the same.
+    const w = await spanOf(page, 0, [20, 23]);
+    await pick(page, 0, w.from, w.to);
+    await stubContextMenu(app, '노트 추가');
+    const r = await page.evaluate(() => { const x = window.getSelection()!.getRangeAt(0).getClientRects()[0]!; return { x: x.left + x.width / 2, y: x.top + x.height / 2 }; });
+    await page.mouse.click(r.x, r.y, { button: 'right' });
+    await expect.poll(async () => (await recsOf(page, itemId)).length).toBe(2);
+    expect(labelsOf((await recordedPopups(app))[0]!)).toEqual(['하이라이트', '밑줄', '노트 추가', '-', '복사하기']);
+    await expect(noteField(page)).toBeFocused();
+    expect((await recsOf(page, itemId))[1]).toMatchObject({ type: 'highlight' });
+    await page.keyboard.press('Escape');
+    // The annotation menu's 노트 편집 opens the pop-over of the mark under the pointer, the focus in its field.
+    await page.getByTestId('pdf-stage').focus();
+    await page.keyboard.press('Escape');
+    expect((await stateOf(page, itemId)).selected).toBeNull();
+    await stubContextMenu(app, '노트 편집');
+    const at = await centreOf(page, hl!.id);
+    await page.mouse.click(at.x, at.y, { button: 'right' });
+    await expect(popOf(page)).toBeVisible();
+    await expect(noteField(page)).toBeFocused();
+    expect(await noteField(page).inputValue()).toBe('선택에 단 노트');
+    // A pen stroke has no note to edit: its menu has no such row.
+    await page.keyboard.press('Escape');
+    const [ink] = await plant(page, itemId, revisionId, [{ type: 'ink', color: 2, size: 2, points: [[200, 400], [260, 420], [300, 410]] }]);
+    await stubContextMenu(app, null);
+    const stroke = (await drawn(page)).find((d) => d.id === ink)!;
+    const b = (await pageBox(page))!;
+    await page.mouse.click(b.x + stroke.points![1]![0], b.y + stroke.points![1]![1], { button: 'right' });
+    await expect.poll(async () => (await recordedPopups(app)).length).toBe(1);
+    expect(labelsOf((await recordedPopups(app))[0]!)).toEqual(['색', '-', '필기 삭제']);
+  } finally {
+    await app.close();
+  }
+});
+
+test('↩ on the focused stage while a mark is selected opens that mark\'s pop-over with the focus in its field and picks no line; with nothing selected it picks a line (control)', async ({}, testInfo) => {
+  const { app, page, itemId, revisionId } = await open(testInfo);
+  try {
+    const [hl] = await plant(page, itemId, revisionId, [{ type: 'highlight', color: 1, words: [2, 5] }]);
+    await expect.poll(async () => (await drawn(page)).length).toBe(1);
+    await openPopOf(page, hl!);
+    await page.getByTestId('pdf-stage').focus();
+    await page.keyboard.press('Escape'); // the pop-over closes, the mark stays chosen
+    await expect(popOf(page)).toHaveCount(0);
+    expect((await stateOf(page, itemId)).selected).toBe(hl);
+    await page.keyboard.press('Enter');
+    await expect(popOf(page)).toBeVisible();
+    await expect(noteField(page)).toBeFocused();
+    expect(await selectedString(page), 'no line was picked').toBe('');
+    // The control: nothing chosen, ↩ picks the line at the centre.
+    await page.keyboard.press('Escape');
+    await page.getByTestId('pdf-stage').focus();
+    await page.keyboard.press('Escape');
+    expect((await stateOf(page, itemId)).selected).toBeNull();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => selectedString(page)).not.toBe('');
+    expect(await popOf(page).count()).toBe(0);
+  } finally {
+    await app.close();
+  }
+});
+
+test('screens for the design critique (T13): the pop-over of a highlight, a highlight with a note, a note beside its mark', async ({}, testInfo) => {
+  test.skip(T13_SHOTS === undefined, 'written only for the critique (LEARN_T13_SHOTS)');
+  const { app, page, itemId, revisionId } = await open(testInfo);
+  try {
+    const [hl, other] = await plant(page, itemId, revisionId, [{ type: 'highlight', color: 1, words: [6, 12] }, { type: 'underline', color: 4, words: [30, 36] }]);
+    await openPopOf(page, hl!);
+    await page.mouse.move(1439, 899);
+    await t13shot(page, 'highlight');
+    await noteField(page).click();
+    await page.keyboard.type('증폭 배율 = 단계 배율의 곱', { delay: 10 });
+    await savedAll(page, itemId);
+    await t13shot(page, 'highlight-note');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    void other;
   } finally {
     await app.close();
   }

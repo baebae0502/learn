@@ -14,4 +14,14 @@ export const annotations = {
   select: '선택',
   /** Said politely to a screen reader (the stage's live region) as the keyboard picks and marks. */
   said: { picked: '줄을 골랐습니다', noTextInView: '화면에 고를 글이 없습니다', highlighted: '하이라이트했습니다', underlined: '밑줄을 그었습니다' },
+  /** The pop-over of an annotation (spec 6.5, 17): the colour group, the note field's name and its placeholders, the count past 3,800, the delete button. */
+  popover: {
+    label: '필기',
+    colors: '필기\u00a0색',
+    noteField: '노트',
+    /** A highlight's or underline's field asks for a note; a note's own field is the note. */
+    placeholder: { mark: '노트 추가', note: '노트' },
+    count: (n: number, max: number) => `${n.toLocaleString('en-US')}/${max.toLocaleString('en-US')}`,
+    delete: '필기 삭제',
+  },
 } as const;

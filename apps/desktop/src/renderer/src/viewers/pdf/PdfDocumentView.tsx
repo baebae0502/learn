@@ -17,6 +17,8 @@ import { drawPageAnnotations } from './annotationLayer';
 import { annotationsStore } from '../../annotations/annotationStore';
 import { releaseSelection } from '../../annotations/annotateSelection';
 import { hitAnnotation } from '../../annotations/hitTest';
+import { closePopover, openPopover } from '../../annotations/annotateTab';
+import { startNote } from '../../annotations/startNote';
 import { layerModel, pageTextOf, rangeOf, textRects, type PageView } from './selectionAnchor';
 import { dropOutline } from './outlineCache';
 import { goBack, goForward, recordJump } from './history';
@@ -621,7 +623,11 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
         /** The page's annotations in its three layers, for the page at scale 1 in its present rotation (spec 4.1). */
         const drawAnnotations = (pageIndex: number, view: AnnotatedView) => {
           if (!view.div || !view.viewport) return;
-          drawPageAnnotations(view.div, recordsOn(annotationsStore.getState().items[scope.id], pageIndex), view.viewport.clone({ scale: 1 }), {
+          const records = recordsOn(annotationsStore.getState().items[scope.id], pageIndex);
+          // A point note not yet saved (N14) is drawn from the tab, after the saved ones.
+          const draft = scope.annotate.getState().draft;
+          if (draft?.anchor.kind === 'pdf' && draft.anchor.pageIndex === pageIndex && !records.some((r) => r.id === draft.id)) records.push(draft);
+          drawPageAnnotations(view.div, records, view.viewport.clone({ scale: 1 }), {
             pageColor: pageColorRef.current,
             selected: scope.annotate.getState().selected,
             flash: flashId === null ? NONE : new Set([flashId]),
@@ -659,10 +665,13 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
         });
         // The ring of the selected annotation follows the tab's selection.
         const stopSelection = scope.annotate.subscribe((now, before) => {
+          if (now.draft !== before.draft) {
+            for (const d of [now.draft, before.draft]) if (d?.anchor.kind === 'pdf') redrawAnnotationsOn(d.anchor.pageIndex);
+          }
           if (now.selected === before.selected) return;
           const it = annotationsStore.getState().items[scope.id];
           for (const id of [now.selected, before.selected]) {
-            const page = id === null ? undefined : it?.records.get(id);
+            const page = id === null ? undefined : (it?.records.get(id) ?? (now.draft?.id === id ? now.draft : before.draft?.id === id ? before.draft : undefined));
             if (page?.anchor.kind === 'pdf') redrawAnnotationsOn(page.anchor.pageIndex);
           }
         });
@@ -692,18 +701,23 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
          * The annotation under a point of a page (spec 4.3): the first the hit test finds — a mark, a stroke, an underline, a highlight —, null when
          * there is none there, undefined when the point is not for the marks (no page, a link). The press and the right-click both ask.
          */
-        const annotationAt = (target: Element | null, clientX: number, clientY: number): string | null | undefined => {
-          if (target?.closest('a, .annotationLayer section')) return undefined;
+        /** The page a press fell on, with the point in that page's PDF points: measured in the page's own box, which is a few pixels off the viewport's size where the page is rounded. */
+        const pagePoint = (target: Element | null, clientX: number, clientY: number) => {
           const pageDiv = target?.closest<HTMLElement>('.page[data-page-number]');
-          if (!pageDiv) return undefined;
+          if (!pageDiv) return null;
           const pageIndex = Number(pageDiv.dataset['pageNumber']) - 1;
           const view = viewer.getPageView(pageIndex) as AnnotatedView | undefined;
-          const it = annotationsStore.getState().items[scope.id];
-          if (!view?.viewport || !it) return undefined;
           const box = pageDiv.getBoundingClientRect();
-          if (box.width === 0 || box.height === 0) return undefined;
-          // The page's box is a few pixels off the viewport's size where the page is rounded: measure in the page's own box.
+          if (!view?.viewport || box.width === 0 || box.height === 0) return null;
           const [x, y] = view.viewport.convertToPdfPoint(((clientX - box.left) * view.viewport.width) / box.width, ((clientY - box.top) * view.viewport.height) / box.height) as [number, number];
+          return { pageDiv, pageIndex, view: view as AnnotatedView & { viewport: NonNullable<AnnotatedView['viewport']> }, x, y };
+        };
+        const annotationAt = (target: Element | null, clientX: number, clientY: number): string | null | undefined => {
+          if (target?.closest('a, .annotationLayer section')) return undefined;
+          const at = pagePoint(target, clientX, clientY);
+          const it = annotationsStore.getState().items[scope.id];
+          if (!at || !it) return undefined;
+          const { pageDiv, pageIndex, view, x, y } = at;
           const onMark = (id: string): boolean => {
             for (const el of pageDiv.querySelectorAll(`[data-annot-mark="${CSS.escape(id)}"]`)) {
               const r = el.getBoundingClientRect();
@@ -717,11 +731,25 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
           const down = pressed;
           pressed = null;
           if (!down || e.button !== 0 || Math.hypot(e.clientX - down.x, e.clientY - down.y) >= 4) return;
-          if (scope.annotate.getState().tool !== 'select' || scope.reader.getState().regionMode) return;
+          const tool = scope.annotate.getState().tool;
+          if ((tool !== 'select' && tool !== 'note') || scope.reader.getState().regionMode) return;
           if (!window.getSelection()?.isCollapsed) return;
           const hit = annotationAt(e.target as Element | null, e.clientX, e.clientY);
           if (hit === undefined) return;
-          if (hit !== null || scope.annotate.getState().selected !== null) scope.annotate.getState().patch({ selected: hit });
+          const found = hit === null ? undefined : annotationsStore.getState().items[scope.id]?.records.get(hit);
+          if (tool === 'note') {
+            // A note's own mark is opened to be edited; anywhere else a press starts a new note (the tool stays for the next one).
+            if (found?.type === 'note') openPopover(scope.annotate, found.id);
+            else {
+              const at = pagePoint(e.target as Element | null, e.clientX, e.clientY);
+              if (at) startNote(scope, { revisionId, pageIndex: at.pageIndex, x: at.x, y: at.y });
+            }
+            return;
+          }
+          // The select tool: a mark under the press is chosen and its pop-over opens; a press on nothing lets go of both (spec 4.3, 6.5).
+          if (hit !== null) openPopover(scope.annotate, hit);
+          else if (scope.annotate.getState().selected !== null) scope.annotate.getState().patch({ selected: null });
+          if (hit === null) closePopover(scope.annotate);
         };
         // The native menus (spec 5.5). Where the system selects the word under a right-click (the Mac does, before `contextmenu` fires), the press is
         // judged against the selection as it stood BEFORE it: recorded on pointerdown, which comes ahead of that default.

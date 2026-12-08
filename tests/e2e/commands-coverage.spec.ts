@@ -171,6 +171,8 @@ const COVERED_ELSEWHERE: Partial<Record<CommandId, string>> = {
   'annotate.highlightSelection': 'annotations.spec.ts › the selection menu: right-clicking selected text shows 하이라이트 ▸ with the eight colours, 밑줄 and 복사하기 — not the page edit menu — and a row marks the selection',
   'annotate.underlineSelection': 'annotations.spec.ts › the selection menu: right-clicking selected text shows 하이라이트 ▸ with the eight colours, 밑줄 and 복사하기 — not the page edit menu — and a row marks the selection',
   'annotation.setColor': 'annotations.spec.ts › the annotation menu: right-clicking a mark selects it and shows 색 ▸ with its colour on and 필기 삭제 ⌫; a colour row recolours it in one undo step, 필기 삭제 deletes it, ⌘Z brings it back',
+  'annotate.noteSelection': 'annotations.spec.ts › N over selected text and 노트 추가 in the selection menu highlight it and open its note field; 노트 편집 in the annotation menu opens the pop-over of a mark (N13)',
+  'annotation.edit': 'annotations.spec.ts › N over selected text and 노트 추가 in the selection menu highlight it and open its note field; 노트 편집 in the annotation menu opens the pop-over of a mark (N13)',
   'annotation.delete': 'annotations.spec.ts › the palette offers 필기 삭제 only while a mark is selected, and it deletes that mark in one undo step',
   'view.nextPane': 'keyboard.spec.ts › F6 / ⇧F6 cycle sidebar ↔ content, also out of a text field; a folded sidebar is skipped',
   'view.previousPane': 'keyboard.spec.ts › F6 / ⇧F6 cycle sidebar ↔ content, also out of a text field; a folded sidebar is skipped',
@@ -1146,7 +1148,7 @@ test('every registry command runs without a page error (library and reader menus
     expect(M9A_COMMANDS.filter((id) => !ran.has(id)), 'M9a commands this test did not run itself from the menu bar').toEqual([]);
     expect(Object.keys(COVERED_ELSEWHERE).filter((id) => M9A_COMMANDS.includes(id as CommandId)), 'M9a commands left to another test').toEqual([]);
     // The tools and the undo pair run in the menu loop; the four rows of the selection and annotation menus are COVERED_ELSEWHERE (annotations.spec).
-    const M9A_ROWS = ['annotate.highlightSelection', 'annotate.underlineSelection', 'annotation.setColor', 'annotation.delete'];
+    const M9A_ROWS = ['annotate.highlightSelection', 'annotate.underlineSelection', 'annotate.noteSelection', 'annotation.setColor', 'annotation.edit', 'annotation.delete'];
     expect(all.filter((id) => id.startsWith('edit.') || id.startsWith('annotate.') || id.startsWith('annotation.')).sort(), 'the 편집 and annotation commands in the registry').toEqual([...M9A_COMMANDS, ...M9A_ROWS].sort());
     expect(M9A_ROWS.filter((id) => !(id in COVERED_ELSEWHERE)), 'the menu rows name their test').toEqual([]);
     expect(all.filter((id) => id.startsWith('tutor.attach')).sort(), 'the attach commands in the registry').toEqual([...M8B_COMMANDS, ...T1B_COMMANDS.filter((id) => id.startsWith('tutor.attach'))].sort());

@@ -20,7 +20,7 @@ export interface DrawnAnnotation {
 export interface LearnAnnotationsProbe {
   drawn(pageIndex: number): DrawnAnnotation[];
   toPdf(pageIndex: number, x: number, y: number): [number, number];
-  state(itemId: string): { loaded: boolean; save: SaveState; undo: number; redo: number; tool: AnnotationTool; selected: string | null };
+  state(itemId: string): { loaded: boolean; save: SaveState; undo: number; redo: number; tool: AnnotationTool; selected: string | null; popover: string | null; draft: string | null };
 }
 
 type PageView = { div?: HTMLElement; viewport?: { width: number; height: number; convertToPdfPoint(x: number, y: number): number[] } };
@@ -74,6 +74,8 @@ export default function installAnnotationProbe(o: { viewer: PDFViewer }): (() =>
         redo: it?.stacks.redo.length ?? 0,
         tool: tab?.tool ?? 'select',
         selected: tab?.selected ?? null,
+        popover: tab?.popover ?? null,
+        draft: tab?.draft?.id ?? null,
       };
     },
   };

@@ -233,3 +233,43 @@ test('the @ picker: the letters being composed are the query; ↓, ↩ and esc d
     await app.close();
   }
 });
+
+test('the annotation pop-over\'s note field: ↩ and esc during a composition neither add a line nor close it; ⌘↩ during one does not close it; the syllable is saved once it is committed, and esc then closes it', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'), { env: { LEARN_E2E_SETTINGS: '' } });
+  try {
+    const [doc] = await importPaths(page, [path.join(FIXTURES, 'paragraphs.pdf')]);
+    await openItem(page, 'paragraphs');
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-rendered', /^[1-9]/);
+    const records = () => page.evaluate((id) => [...((window as unknown as { __learnAnnotations: { getState(): { items: Record<string, { records: Map<string, { body: { text?: string } }> } | undefined> } } }).__learnAnnotations.getState().items[id]?.records.values() ?? [])].map((r) => r.body.text), doc!.id);
+    // A point note: the note tool, a press on the page.
+    await page.getByTestId('pdf-stage').focus();
+    await page.keyboard.press('n');
+    const box = (await page.locator('.pdfViewer .page[data-page-number="1"]').boundingBox())!;
+    await page.mouse.click(box.x + box.width - 34, box.y + 120);
+    const pop = page.getByTestId('annot-pop');
+    const field = page.getByTestId('annot-pop-note');
+    await expect(field).toBeFocused();
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.imeSetComposition', { text: '증', selectionStart: 1, selectionEnd: 1 });
+    // ↩ that confirms a syllable is the IME's: no line break and the pop-over stays; esc (keyCode 229) and ⌘↩ do not close it either.
+    for (const key of ['Enter', 'Escape'] as const) {
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code: key, windowsVirtualKeyCode: 229, nativeVirtualKeyCode: 229 });
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key, windowsVirtualKeyCode: 229, nativeVirtualKeyCode: 229 });
+    }
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 229, nativeVirtualKeyCode: 229, modifiers: process.platform === 'darwin' ? 4 : 2 }); // ⌘↩ / ctrl+↩ from the IME
+    await settled(page);
+    await expect(pop).toBeVisible();
+    expect(await field.inputValue()).not.toContain('\n');
+    expect(await records(), 'a syllable still being composed is not saved').toEqual([]);
+    // Committed: saved once, as written.
+    await cdp.send('Input.insertText', { text: '증폭' });
+    await expect(field).toHaveValue('증폭');
+    await expect.poll(records).toEqual(['증폭']);
+    // The same esc, with no composition, closes it (the control), and the text stays.
+    await page.keyboard.press('Escape');
+    await expect(pop).toHaveCount(0);
+    expect(await records()).toEqual(['증폭']);
+  } finally {
+    await app.close();
+  }
+});

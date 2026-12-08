@@ -33,6 +33,10 @@ import { spreadStep } from './spread';
 import { usePdfDocument } from './usePdfDocument';
 import { SepiaFilter } from './SepiaFilter';
 import { AnnotationTools } from './AnnotationTools';
+import { AnnotationPopover } from '../../annotations/AnnotationPopover';
+import { openPopover } from '../../annotations/annotateTab';
+import { startNote } from '../../annotations/startNote';
+import { visibleCentre } from '../../annotations/notePoint';
 import { annotateSelection, liveTextSelection } from '../../annotations/annotateSelection';
 import { createStageSelection, type FocusMove, type StageSelection } from './stageSelection';
 import { useToolbarFold } from './useToolbarFold';
@@ -74,7 +78,6 @@ export function PdfReader({ item }: { item: LibraryItem }) {
   const toolbarRef = useRef<HTMLDivElement>(null);
   const trashed = useReader((s) => s.noPages.host === 'trashed');
   const annotTool = useAnnotate((s) => s.tool);
-  /** The stage's keyboard selection (R-D21), made once per viewer: it keeps the end that ⇧ and an arrow move. (A hook: above the early returns.) */
   /** What the stage's polite live region says now (the keyboard's pick, a mark made); an alternating tail lets the same words be said twice. */
   const [said, setSaid] = useState('');
   useEffect(() => {
@@ -84,6 +87,7 @@ export function PdfReader({ item }: { item: LibraryItem }) {
       scope.say.current = null;
     };
   }, [scope]);
+  /** The stage's keyboard selection (R-D21), made once per viewer: it keeps the end that ⇧ and an arrow move. (A hook: above the early returns.) */
   const picked = useRef<{ viewer: unknown; selection: StageSelection } | null>(null);
   const fold = useToolbarFold(toolbarRef, shown && !locked && !broken);
   // The tab's annotations are read once it is open (spec 7.1); the page's layers draw from the store as it fills.
@@ -272,8 +276,15 @@ export function PdfReader({ item }: { item: LibraryItem }) {
   const keyboardSelection = (e: KeyboardEvent<HTMLDivElement>): boolean => {
     if (isComposingKey(e.nativeEvent) || e.altKey || e.ctrlKey || e.metaKey || isEditing(e.target as Element)) return false;
     const tool = scope.annotate.getState().tool;
-    if (tool !== 'select' && tool !== 'highlight' && tool !== 'underline') return false;
+    if (tool !== 'select' && tool !== 'highlight' && tool !== 'underline' && tool !== 'note') return false;
     if ((e.target as Element).closest('a, button, input, textarea, select, [contenteditable], [role="button"], [role="slider"]')) return false;
+    // The note tool's ↩ is a note at the middle of what the stage shows of the page at its middle (spec 5.4); it takes no text and no selected mark's pop-over, so a row of notes goes on.
+    if (tool === 'note') {
+      if (e.key !== 'Enter' || e.shiftKey) return false;
+      e.preventDefault();
+      if (!e.repeat) noteAtCentre();
+      return true;
+    }
     if (e.key === 'Escape') {
       if (!liveTextSelection()) return false;
       e.preventDefault();
@@ -285,6 +296,13 @@ export function PdfReader({ item }: { item: LibraryItem }) {
       if (e.repeat) return true;
       const pick = stageSelection();
       const held = pick?.heldRange() ?? null;
+      // A mark is selected and no pick is held: ↩ opens that mark's pop-over, with the focus in its note field (spec 6, carry-over of Task 12), and picks no line.
+      const chosen = scope.annotate.getState().selected;
+      const mark = chosen === null || held !== null ? undefined : annotationsStore.getState().items[item.id]?.records.get(chosen);
+      if (mark) {
+        openPopover(scope.annotate, mark.id, { focusNote: mark.type !== 'ink' });
+        return true;
+      }
       if (held === null) {
         scope.contextPress.end(); // a context press whose release the native menu swallowed: this pick is the user's own
         void pick?.selectLine().then((ok) => scope.say.current?.(ok ? t.annotations.said.picked : t.annotations.said.noTextInView));
@@ -299,7 +317,26 @@ export function PdfReader({ item }: { item: LibraryItem }) {
     void stageSelection()?.extend(move);
     return true;
   };
+  /** ↩ with the note tool: a note at the middle of the visible part of the page at the stage's middle (T1b L11's rule), its pop-over open for writing. */
+  const noteAtCentre = () => {
+    const viewer = handle?.viewer() as { _getVisiblePages(): { views: Array<{ id: number; view: { div: HTMLElement; viewport?: { width: number; height: number; convertToPdfPoint(x: number, y: number): number[] } } }> } } | null | undefined;
+    const scroller = stageRef.current?.querySelector<HTMLElement>('.pdf-scroll');
+    if (!viewer || !scroller) return;
+    const views = viewer._getVisiblePages().views;
+    const boxes = views.map((v) => {
+      const r = v.view.div.getBoundingClientRect();
+      return { pageIndex: v.id - 1, box: { left: r.left, top: r.top, width: r.width, height: r.height } };
+    });
+    const at = visibleCentre(boxes, scroller.getBoundingClientRect());
+    const view = at === null ? undefined : views.find((v) => v.id - 1 === at.pageIndex)?.view;
+    const box = at === null ? undefined : boxes.find((b) => b.pageIndex === at.pageIndex)?.box;
+    if (at === null || !view?.viewport || !box || box.width === 0 || box.height === 0) return;
+    const [x, y] = view.viewport.convertToPdfPoint((at.x * view.viewport.width) / box.width, (at.y * view.viewport.height) / box.height) as [number, number];
+    startNote(scope, { revisionId: item.revisionId, pageIndex: at.pageIndex, x, y });
+  };
   const onStageKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    // The pop-over is a child of the stage: its keys are its own (the colour dots' arrows, ↩ in its field), not the page's.
+    if ((e.target as Element).closest('.annot-pop')) return;
     // esc closes the pop-up first; the find bar keeps its own esc for the next press.
     if (e.key === 'Escape' && popupShown && !isComposingKey(e.nativeEvent)) {
       e.preventDefault();
@@ -423,6 +460,7 @@ export function PdfReader({ item }: { item: LibraryItem }) {
       <div ref={stageRef} className="pdf-stage" role="region" tabIndex={0} aria-label={t.reader.pdfStage} aria-description={t.reader.pdfStageKeys} data-testid="pdf-stage" data-annotation-keys="" data-annot-tool={annotTool} onKeyDown={onStageKey} onMouseDown={onStageMouseDown} onMouseUp={onStageMouseUp}>
         {findOpen && ready && <FindBar onClose={closeFind} />}
         {ready && <SelectionPopup stageRef={stageRef} />}
+        {ready && <AnnotationPopover stageRef={stageRef} itemId={item.id} />}
         {ready && <RegionTool revisionId={item.revisionId} stage={stageRef.current} />}
         {open.status === 'ready' && <PdfDocumentView doc={open.doc} revisionId={item.revisionId} restored={restored} onFailed={() => setViewFailed(true)} onScroller={setScroll} />}
       </div>

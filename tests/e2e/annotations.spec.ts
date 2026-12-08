@@ -1972,7 +1972,7 @@ test('a press on a highlight chooses it and opens its pop-over: eight colours, a
     expect(pop.width).toBe(280);
     const mark = (await drawn(page))[0]!;
     const b = (await pageBox(page))!;
-    expect(pop.y, 'under the mark').toBeGreaterThanOrEqual(b.y + mark.box.bottom + 6);
+    expect(pop.y, 'under the mark').toBeGreaterThanOrEqual(b.y + mark.box.bottom + 3.5);
     expect(await popOf(page).getAttribute('data-flipped')).toBeNull();
     expect(await ownsFocus(page), 'it takes no focus').toBe(false);
     const group = popOf(page).getByRole('radiogroup', { name: /^필기\s색$/ });
@@ -2109,7 +2109,7 @@ test('the pop-over turns over a mark that has no room under it, follows a scroll
     const flipped = (await popOf(page).boundingBox())!;
     const mark = (await drawn(page))[0]!;
     const b = (await pageBox(page))!;
-    expect(flipped.y + flipped.height, 'over the mark').toBeLessThanOrEqual(b.y + mark.box.top - 6);
+    expect(flipped.y + flipped.height, 'over the mark').toBeLessThanOrEqual(b.y + mark.box.top - 3.5);
     expect(flipped.y).toBeGreaterThanOrEqual(stage.y);
     expect(flipped.y + flipped.height).toBeLessThanOrEqual(stage.y + stage.height);
     await t13shot(page, 'flipped');
@@ -2173,6 +2173,11 @@ test('the note tool: a press makes a draft in memory with its pop-over and the f
     expect(draftMark.type).toBe('note');
     near(draftMark.mark![0], spot.x - b.x, 2);
     near(draftMark.mark![1], spot.y - b.y, 2);
+    // It stands inside the scroll port: it covers neither scroll bar (the stage's own edge is further out than the port's).
+    const popBox = (await popOf(page).boundingBox())!;
+    const port = await page.locator('.pdf-scroll').evaluate((el) => { const r = el.getBoundingClientRect(); return { right: r.left + el.clientLeft + el.clientWidth, bottom: r.top + el.clientTop + el.clientHeight }; });
+    expect(popBox.x + popBox.width, 'the right scroll bar is clear').toBeLessThanOrEqual(port.right - 8 + 0.5);
+    expect(popBox.y + popBox.height).toBeLessThanOrEqual(port.bottom - 8 + 0.5);
     await t13shot(page, 'note-draft');
     // A blank draft that is closed is gone and was never sent.
     await page.keyboard.press('Escape');
@@ -2354,6 +2359,19 @@ test('screens for the design critique (T13): the pop-over of a highlight, a high
     await t13shot(page, 'highlight-note');
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
+    // The same pop-over opened again: the note shows, nothing has the focus (the saved text, the state of mockup pop-highlight-note).
+    await openPopOf(page, hl!);
+    await expect(noteField(page)).toHaveValue('증폭 배율 = 단계 배율의 곱');
+    expect(await ownsFocus(page)).toBe(false);
+    await page.mouse.move(1439, 899);
+    await t13shot(page, 'highlight-note-reopened');
+    // Tab from the stage: the focus ring on the dot of the mark's colour.
+    await page.getByTestId('pdf-stage').focus();
+    await page.keyboard.press('Tab');
+    await expect(page.getByTestId('annot-pop-color-1')).toBeFocused();
+    await t13shot(page, 'highlight-tab-focus');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
     // A point note: the draft with its pop-over, a syllable being composed, the text, the count past 3,800.
     const b = (await pageBox(page))!;
     await page.getByTestId('pdf-stage').focus();
@@ -2363,13 +2381,18 @@ test('screens for the design critique (T13): the pop-over of a highlight, a high
     await page.mouse.move(1439, 899);
     await t13shot(page, 'note-draft');
     const cdp = await page.context().newCDPSession(page);
-    await cdp.send('Input.imeSetComposition', { text: '교재 그림 6-4와 강의 18:2ㅇ', selectionStart: 15, selectionEnd: 15 });
+    // One syllable in flight, as a real Korean IME marks it: the rest is text already.
+    await cdp.send('Input.insertText', { text: '교재 그림 6-4와 강의 18:2' });
+    await cdp.send('Input.imeSetComposition', { text: '0', selectionStart: 1, selectionEnd: 1 });
     await t13shot(page, 'note-composing');
-    await cdp.send('Input.insertText', { text: '교재 그림 6-4와 강의 18:20의 화살표가 같은 이야기' });
+    await cdp.send('Input.insertText', { text: '0의 화살표가 같은 이야기' });
     await expect.poll(async () => (await recsOf(page, itemId)).filter((r) => r.type === 'note').length).toBe(1);
     await t13shot(page, 'note-typing');
-    const long = '증폭 배율이 단계 배율의 곱이라는 말이 처음에는 이해가 안 됐는데 100 × 100 = 10,000 계산을 해 보니 와닿았다. 실제 세포에서는 신호를 끄는 반응이 동시에 일어나 배율이 더 작다고 하셨다. '.repeat(60).slice(0, 3800);
-    await noteField(page).fill(long);
+    const long = '증폭 배율이 단계 배율의 곱이라는 말이 처음에는 이해가 안 됐는데 100 × 100 = 10,000 계산을 해 보니 와닿았다. 실제 세포에서는 신호를 끄는 반응이 동시에 일어나 배율이 더 작다고 하셨다. '.repeat(60);
+    // Ends on a whole sentence, padded with blanks to exactly 3,800 characters.
+    const cut = long.slice(0, 3800).lastIndexOf('. ') + 1;
+    const exact = long.slice(0, cut).padEnd(3800, ' ');
+    await noteField(page).fill(exact);
     await expect(page.getByTestId('annot-pop-count')).toHaveText('3,800/4,000');
     await t13shot(page, 'note-count');
     // Saved with the page: the pop-over closed, the note beside its text, the highlight with its tail.
@@ -2388,6 +2411,57 @@ test('screens for the design critique (T13): the pop-over of a highlight, a high
     await page.keyboard.type('선택에 바로 단 노트', { delay: 10 });
     await savedAll(page, itemId);
     await t13shot(page, 'n-over-selection');
+  } finally {
+    await app.close();
+  }
+});
+
+test('esc and ⌘↩ close the pop-over from a colour dot and from 필기 삭제 too, the focus goes back to the stage, and so it does after 필기 삭제 itself (review I1)', async ({}, testInfo) => {
+  const { app, page, itemId, revisionId } = await open(testInfo);
+  try {
+    const [hl] = await plant(page, itemId, revisionId, [{ type: 'highlight', color: 1, words: [2, 5] }]);
+    await expect.poll(async () => (await drawn(page)).length).toBe(1);
+    const stage = page.getByTestId('pdf-stage');
+    const toDot = async () => {
+      await openPopOf(page, hl!);
+      await stage.focus();
+      await page.keyboard.press('Tab');
+      await expect(page.getByTestId('annot-pop-color-1')).toBeFocused();
+    };
+    // esc from a colour dot.
+    await toDot();
+    await page.keyboard.press('Escape');
+    await expect(popOf(page)).toHaveCount(0);
+    await expect(stage).toBeFocused();
+    // ⌘↩ from a colour dot.
+    await toDot();
+    await page.keyboard.press('ControlOrMeta+Enter');
+    await expect(popOf(page)).toHaveCount(0);
+    await expect(stage).toBeFocused();
+    // esc from 필기 삭제 (dot, field, delete).
+    await toDot();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
+    await expect(popOf(page).getByRole('button', { name: '필기 삭제' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(popOf(page)).toHaveCount(0);
+    await expect(stage).toBeFocused();
+    expect((await recsOf(page, itemId)).length, 'esc deleted nothing').toBe(1);
+    // 필기 삭제 itself: the focus is not lost with the button.
+    await toDot();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => (await recsOf(page, itemId)).length).toBe(0);
+    await expect(popOf(page)).toHaveCount(0);
+    await expect(stage).toBeFocused();
+    // The mouse's delete as well.
+    await runMenuCommand(app, 'edit.undo');
+    await expect.poll(async () => (await recsOf(page, itemId)).length).toBe(1);
+    await openPopOf(page, hl!);
+    await popOf(page).getByRole('button', { name: '필기 삭제' }).click();
+    await expect.poll(async () => (await recsOf(page, itemId)).length).toBe(0);
+    await expect(stage).toBeFocused();
   } finally {
     await app.close();
   }

@@ -67,6 +67,10 @@ export const failAnnotationSaves = (app: ElectronApplication, n: number, code: '
 export const seedAnnotations = (app: ElectronApplication, itemId: string, spec: Omit<SeedAnnotationsInput, 'itemId'>): Promise<{ ids: string[] }> =>
   whenFree(() => app.evaluate((_e, arg) => (globalThis as unknown as WithHooks).__learnTest.seedAnnotations(arg), { itemId, ...spec }));
 
+/** A still-frame card made in the app gets its strokes filled to its room (200 by default); the page reads it again with `reload` to see it. */
+export const fillFrameCard = (app: ElectronApplication, itemId: string, cardId: string, spec: { strokes?: number; points?: number } = {}): Promise<{ ids: string[] }> =>
+  whenFree(() => app.evaluate((_e, arg) => (globalThis as unknown as WithHooks).__learnTest.fillFrameCard(arg), { itemId, cardId, ...spec }));
+
 /** How many saves main has committed and how many it has refused since launch. */
 export const annotationSaves = (app: ElectronApplication): Promise<{ ok: number; failed: number }> =>
   whenFree(() => app.evaluate(() => (globalThis as unknown as WithHooks).__learnTest.annotationSaves()));

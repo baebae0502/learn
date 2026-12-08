@@ -7,7 +7,7 @@ import { ERROR_COPY, IDLE_BACKUP_PROGRESS, IDLE_IMPORT_STATE, IDLE_RESTORE_PROGR
 import { AnnotationsRepository, CollectionsRepository, ConversationsRepository, LibraryRepository, SubtitlesRepository, TagsRepository, TextRepository, migrate, openDatabase, readOrganizeSnapshot, type Db } from '@learn/db';
 import { checkLibrary, ensureLayout, libraryLayout, managedRelativePath, refreshLinkedAvailability, type BackupHooks } from '@learn/library';
 import {
-  createImportPause, fsyncProbe, installTestHooks, readFakeLog, seedAnnotations, seedAssets, seedItems, seedOrganize, seedSessions, stageCommitFailures,
+  createImportPause, fillFrameCard, fsyncProbe, installTestHooks, readFakeLog, seedAnnotations, seedAssets, seedItems, seedOrganize, seedSessions, stageCommitFailures,
   type LearnTestHooks, type OrganizeSeedDeps, type SeedAssetsInput, type SeedAssetsResult, type SeedOrganizeInput, type SeedRepo, type SeedRow, type TutorHooksDeps,
 } from './test-hooks';
 import type { TextScheduler } from './text/scheduler';
@@ -939,6 +939,28 @@ describe('the annotation hooks (spec 16)', () => {
     expect(() => seedAnnotations(p.deps, { itemId: p.itemId, highlights: -1 })).toThrow(/whole number/);
     const a = typed('audio');
     expect(seedAnnotations(a.deps, { itemId: a.itemId, memos: 2 }).ids).toHaveLength(2);
+  });
+
+  it('fills a still-frame card to its room: 200 strokes, kept in the card\'s own version, and refuses what is not a card', () => {
+    const { deps, itemId, revisionId, annotations } = typed('video');
+    const id = newId();
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+    annotations.apply(itemId, newId(), [{ op: 'create', annotation: { id, type: 'frame', color: 3, anchor: { kind: 'video', revisionId, startMs: 5_000, endMs: 5_000, frame: { atMs: 5_000, width: 1920, height: 1080 } } as never, body: { text: '칠판', strokes: [] } } }], nowIso(),
+      new Map([[id, { bytes: jpeg, sha256: 'd'.repeat(64), width: 1280, height: 720 }]]));
+    const { ids } = fillFrameCard(deps, { itemId, cardId: id });
+    expect(ids).toEqual([id]);
+    const card = annotations.list(itemId).annotations.find((a) => a.id === id)!;
+    const body = card.body as { text: string; strokes: Array<{ points: number[]; color: number; size: number }> };
+    expect(card.version).toBe(2);
+    expect(body.text).toBe('칠판');
+    expect(body.strokes).toHaveLength(200);
+    expect(body.strokes.every((s) => s.points.length === 4 && s.points.every((v) => v >= 0 && v <= 1))).toBe(true);
+    // The points count: 16,000 in all is the other limit.
+    const more = fillFrameCard(deps, { itemId, cardId: id, strokes: 4, points: 4_000 });
+    expect(more.ids).toEqual([id]);
+    expect((annotations.list(itemId).annotations.find((a) => a.id === id)!.body as { strokes: unknown[] }).strokes).toHaveLength(4);
+    expect(() => fillFrameCard(deps, { itemId, cardId: newId() })).toThrow(/no such card/);
+    expect(() => fillFrameCard(deps, { itemId, cardId: id, strokes: 201 })).toThrow(/whole number/);
   });
 
   it('reads every row back, the deleted too; the texts, the cards and a frame\'s picture', () => {

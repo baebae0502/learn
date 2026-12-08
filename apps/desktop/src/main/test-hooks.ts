@@ -540,6 +540,39 @@ export function seedAnnotations(deps: AnnotationSeedDeps, input: SeedAnnotations
   return { ids: ops.map((o) => (o.op === 'create' ? o.annotation.id : o.id)) };
 }
 
+export interface FillFrameCardInput {
+  itemId: string;
+  cardId: string;
+  /** How many strokes the card holds afterwards (200, the card's limit, by default: a full card). */
+  strokes?: number;
+  /** The points of each stroke (2 by default; 4,000 each of 4 strokes is the 16,000-point limit). */
+  points?: number;
+}
+export interface FillCardDeps {
+  annotations: Pick<AnnotationsRepository, 'apply' | 'withDeleted'>;
+}
+
+/**
+ * A still-frame card at its room (spec 10.3's limits; E2E only): the strokes of a card made in the app are replaced through the repository, in one update that keeps
+ * the card's words, so the next stroke drawn on it meets the limit. The page reads the card again (`reload`) to see it.
+ */
+export function fillFrameCard(deps: FillCardDeps, input: FillFrameCardInput): { ids: string[] } {
+  const count = input.strokes ?? 200;
+  const each = input.points ?? 2;
+  if (!Number.isInteger(count) || count < 0 || count > 200) throw new Error('fillFrameCard: strokes is a whole number of 0 to 200');
+  if (!Number.isInteger(each) || each < 2 || each > 4_000) throw new Error('fillFrameCard: points is a whole number of 2 to 4000');
+  const card = deps.annotations.withDeleted(input.itemId).annotations.find((a) => a.id === input.cardId && a.type === 'frame' && a.deletedAt === null);
+  if (!card) throw new Error('fillFrameCard: no such card');
+  const strokes = Array.from({ length: count }, (_, i) => ({
+    color: ((i % 8) + 1) as AnnotationColor,
+    size: 2 as const,
+    points: Array.from({ length: each * 2 }, (_v, k) => (k % 2 === 0 ? ((k / 2) % 100) / 100 : Math.round((((i % 100) + ((k / 2) % 2)) / 101) * 1_000) / 1_000)),
+  }));
+  const body = { text: (card.body as { text: string }).text, strokes };
+  deps.annotations.apply(input.itemId, newId(), [{ op: 'update', id: card.id, expectedVersion: card.version, body }], nowIso());
+  return { ids: [card.id] };
+}
+
 /** The fake agents' log (LEARN_FAKE_AGENT_LOG): one entry a line; a line still being written is left for the next read. */
 export function readFakeLog(file: string): FakeLogEntry[] {
   let text: string;
@@ -582,6 +615,8 @@ export interface LearnTestHooks {
   failAnnotationSaves(input: { n: number; code: 'DISK_FULL' | 'PERMISSION_DENIED' | 'INTERNAL' }): void;
   /** Seed-only: annotations on an item's original revision through the repository, 500 to a transaction (see seedAnnotations). */
   seedAnnotations(input: SeedAnnotationsInput): { ids: string[] };
+  /** Seed-only: a card made in the app gets 200 strokes (or the given), so the next one drawn meets the card's limit (see fillFrameCard). */
+  fillFrameCard(input: FillFrameCardInput): { ids: string[] };
   /** How many cue texts are stored for an item's subtitle files, or for one file content. */
   cueTextCount(input: { itemId: string } | { sha256: string }): number;
   /** The subtitle assets in the library: how many items link each, and whether its managed copy is on disk. */
@@ -848,6 +883,7 @@ export function installTestHooks(deps: {
       (globalThis as { __learnAnnotationFails?: unknown }).__learnAnnotationFails = { n, code };
     },
     seedAnnotations: (input) => seedAnnotations(annotationsOf('seedAnnotations'), input),
+    fillFrameCard: (input) => fillFrameCard(annotationsOf('fillFrameCard'), input),
     cueTextCount: (input) => subtitlesOf('cueTextCount').subtitles.cueTextCount(input),
     subtitleAssets() {
       const { db, layout } = subtitlesOf('subtitleAssets');

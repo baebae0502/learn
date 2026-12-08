@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { expectNoSeriousA11y } from './a11y';
-import { annotationImage, annotationRows } from './annotation-helpers';
+import { annotationImage, annotationRows, fillFrameCard } from './annotation-helpers';
 import { FIXTURES, importPaths, launch, mainWindow, menuItemEnabled, openItem, runMenuCommand, videoReady, videoState } from './helpers';
 
 const LECTURE = path.join(FIXTURES, 'lecture-60s.mp4');
@@ -258,8 +258,12 @@ test('the end conditions: [완료], esc ×3, a seek, the stage mode and a tab ch
     await expect.poll(async () => (await strokesOf(app, itemId)).length).toBe(1);
     // [완료]
     await page.getByTestId('frame-done').focus();
+    // While drawing the card is not the selected one (control); ending it with 완료 makes it so.
+    const selectedRows = page.locator('[data-testid="memo-row"][aria-current="true"]');
+    await expect(selectedRows).toHaveCount(0);
     await page.keyboard.press('Enter');
     await expect(bar(page)).toHaveCount(0);
+    await expect(selectedRows, 'the card it ended is the selected one').toHaveCount(1);
     await expect(page.getByTestId('video-frame-memo')).toBeFocused();
     expect(await strokesOf(app, itemId)).toHaveLength(1);
     await expect(page.getByTestId('video-frame-memo')).toBeEnabled();
@@ -276,6 +280,7 @@ test('the end conditions: [완료], esc ×3, a seek, the stage mode and a tab ch
     await expect(bar(page)).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(bar(page)).toHaveCount(0);
+    await expect(selectedRows, 'esc ended it: the card is the selection').toHaveCount(1);
     await expect(page.getByTestId('video-stage'), 'the focus was on the stage and stays there, not on the page').toBeFocused();
     // A seek (the scrubber's key), K and the stage mode.
     await seekTo(page, 7_000);
@@ -395,16 +400,104 @@ test('a press on the card\'s own row while drawing writes its words and neither 
     await seekTo(page, 5_000);
     await makeCard(page, app);
     const at = await timeMs(page);
+    const selectedRows = page.locator('[data-testid="memo-row"][aria-current="true"]');
     await rows(page).first().getByTestId('memo-text').click();
     await expect(page.getByTestId('memo-field')).toBeFocused();
     await expect(bar(page)).toBeVisible();
     expect(await timeMs(page)).toBe(at);
+    await expect(selectedRows, 'the drawn card\'s row is not selected by a press on its words').toHaveCount(0);
     await page.keyboard.insertText('칠판');
+    await page.keyboard.press('Enter');
+    await expect(bar(page)).toBeVisible();
+    // Nor by its dot (the colour menu opens: the control that the press itself works) or its pencil.
+    await rows(page).first().getByTestId('memo-color').click();
+    await expect(page.getByTestId('memo-color-list')).toBeVisible();
+    await expect(selectedRows).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('memo-color-list')).toHaveCount(0);
+    await rows(page).first().hover();
+    await rows(page).first().getByTestId('memo-edit').click();
+    await expect(page.getByTestId('memo-field')).toBeFocused();
+    await expect(selectedRows).toHaveCount(0);
     await page.keyboard.press('Enter');
     await expect(bar(page)).toBeVisible();
     await drag(page, ARROW);
     await expect.poll(async () => (await strokesOf(app, itemId)).length).toBe(1);
     await expect.poll(async () => ((await cardRowsOf(app, itemId))[0]!.body as { text: string }).text).toBe('칠판');
+    // So esc is tool, then drawing: two presses (the pen was on).
+    await page.getByTestId('video-stage').focus();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('frame-pen')).toHaveAttribute('aria-pressed', 'false');
+    await expect(bar(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(bar(page)).toHaveCount(0);
+    await expect(selectedRows).toHaveCount(1);
+  } finally {
+    await app.close();
+  }
+});
+
+test('the bar\'s pen, eraser and colour are one tab stop with the arrows between them, as the PDF toolbar\'s tools are; the arrows seek nothing and choose no tool, Enter does', async ({}, testInfo) => {
+  const { app, page } = await open(testInfo, LECTURE);
+  try {
+    await seekTo(page, 5_000);
+    await makeCard(page, app);
+    const pen = page.getByTestId('frame-pen');
+    const eraser = page.getByTestId('frame-eraser');
+    const colour = page.getByTestId('frame-tools').getByRole('button').last();
+    await expect(page.getByTestId('frame-tools')).toHaveAttribute('role', 'toolbar');
+    const at = await timeMs(page);
+    await pen.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(eraser).toBeFocused();
+    await expect(pen, 'an arrow moves the focus and chooses nothing').toHaveAttribute('aria-pressed', 'true');
+    await expect(bar(page), 'and does not seek the video (the drawing stands)').toBeVisible();
+    expect(await timeMs(page)).toBe(at);
+    // One tab stop: from the eraser the next stop is the bar's own 메모 쓰기, not the colour.
+    await page.keyboard.press('Tab');
+    await expect(page.getByTestId('frame-write')).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(eraser).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(colour).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(pen, 'the arrows wrap').toBeFocused();
+    await page.keyboard.press('End');
+    await expect(colour).toBeFocused();
+    await page.keyboard.press('Home');
+    await expect(pen).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Enter');
+    await expect(eraser).toHaveAttribute('aria-pressed', 'true');
+    await expect(pen).toHaveAttribute('aria-pressed', 'false');
+    expect(await timeMs(page)).toBe(at);
+    await expectNoSeriousA11y(page, 'the drawing bar with its tool group');
+  } finally {
+    await app.close();
+  }
+});
+
+test('a card with no room left: the stroke drawn on it is not kept and a toast says so; a card with room keeps its stroke (control)', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo, LECTURE);
+  try {
+    await seekTo(page, 5_000);
+    await makeCard(page, app);
+    await drag(page, ARROW);
+    await expect.poll(async () => (await strokesOf(app, itemId)).length).toBe(1);
+    await expect(page.getByTestId('frame-full'), 'a card with room says nothing').toHaveCount(0);
+    const [card] = await cardRowsOf(app, itemId);
+    await fillFrameCard(app, itemId, card!.id);
+    await page.evaluate((id) => (window as unknown as { __learnAnnotations: { getState(): { reload(i: string): Promise<void> } } }).__learnAnnotations.getState().reload(id), itemId);
+    await expect.poll(async () => (await strokesOf(app, itemId)).length).toBe(200);
+    await drag(page, [[0.1, 0.8], [0.4, 0.9], [0.6, 0.75]]);
+    const toast = page.getByTestId('frame-full');
+    await expect(toast).toBeVisible();
+    await expect(toast).toContainText('이\u00a0메모에는 획을 더 남길 수 없습니다');
+    expect((await strokesOf(app, itemId)).length, 'the stroke was not kept').toBe(200);
+    // The drawing goes on: the bar stays, and the refusal left no half-drawn stroke on the picture.
+    await expect(bar(page)).toBeVisible();
+    await expect(page.locator('canvas.learn-frame-live')).toHaveCount(0);
+    await expectNoSeriousA11y(page, 'the card-room toast');
   } finally {
     await app.close();
   }
@@ -422,11 +515,20 @@ test('⌘Z in the drawing takes back one stroke of the card, not the card; a sec
     await runMenuCommand(app, 'edit.undo');
     await expect.poll(async () => (await strokesOf(app, itemId)).length).toBe(1);
     await expect(bar(page)).toBeVisible();
+    // The undo rings the card's row, which is also the one drawn on: the flash's fill wins over the drawn row's (the order of the two rules).
+    const row = rows(page).first();
+    await expect(row).toHaveClass(/is-flash/);
+    await expect(row).toHaveClass(/is-drawn/);
+    const fill = () => row.evaluate((el) => getComputedStyle(el).backgroundColor);
+    const flashFill = await fill();
+    await expect(row).not.toHaveClass(/is-flash/, { timeout: 4_000 });
+    expect(flashFill, 'the flash\'s own fill, not the drawn row\'s').not.toBe(await fill());
     await runMenuCommand(app, 'edit.undo');
     await expect.poll(async () => (await strokesOf(app, itemId)).length).toBe(0);
     await runMenuCommand(app, 'edit.undo');
     await expect.poll(async () => (await cardRowsOf(app, itemId)).length).toBe(0);
     await expect(bar(page), 'the card is gone: the drawing is over').toHaveCount(0);
+    await expect(page.locator('[data-testid="memo-row"][aria-current="true"]'), 'a card that is gone is not selected').toHaveCount(0);
     await runMenuCommand(app, 'edit.redo');
     await expect.poll(async () => (await cardRowsOf(app, itemId)).length).toBe(1);
   } finally {

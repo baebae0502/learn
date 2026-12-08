@@ -288,6 +288,11 @@ function composed(lead: string, lines: readonly string[], length: number): strin
   return `${head}\n\n${room >= SAY.filler.length ? sentences(SAY.filler, room) : ''}${SAY.close}`;
 }
 
+/** The line for a page `read`, cited as a hit (or as the page itself): its first sentence in quotes, or "read before" when it has none. */
+export function pageLine(read: Pick<ReadPage, 'page' | 'pageCite' | 'first'>, cite: string | null): string {
+  return read.first === null ? SAY.pageAgain(read.page, cite ?? read.pageCite) : SAY.page(read.page, read.first, cite ?? read.pageCite);
+}
+
 /** About `length` characters: the lead, a quote and a cite for each page read, the extra lines, then whole filler sentences and the close. */
 function answerText(pages: readonly ReadPage[], extra: readonly string[], length: number): string {
   return composed(SAY.lead, [...pages.map((p) => (p.first === null ? SAY.pageAgain(p.page, p.cite) : SAY.page(p.page, p.first, p.cite))), ...extra], length);
@@ -910,7 +915,7 @@ function run(cfg: Config): void {
     if (docs[1] !== undefined) {
       const h = docs[1];
       const read = pagesOf(await tool(t, 'read_pdf_pages', forMaterial(scope, h.key, { from: h.page! })), false)[0];
-      if (read !== undefined) lines.push(SAY.page(read.page, read.first ?? read.pageCite, h.cite ?? read.pageCite));
+      if (read !== undefined) lines.push(pageLine(read, h.cite));
     }
     if (times[0] !== undefined) lines.push(SAY.searchUnreadCue(times[0].label, times[0].cite ?? ''));
     if (times[1] !== undefined) {

@@ -205,7 +205,7 @@ export const commandContextInput = z
     annotationTool: z.enum(ANNOTATION_TOOLS).optional(),
     /** An annotation is selected in the shown tab; absent otherwise. */
     annotationSelected: z.boolean().optional(),
-    /** A still-frame card is being drawn on in the shown tab; absent otherwise. */
+    /** A still-frame card is being drawn on in the shown video (never an audio or a PDF); absent otherwise. */
     frameDrawing: z.boolean().optional(),
     /** The open PDF can go back / forward in its history (⌘[ ⌘]); absent otherwise. */
     historyBack: z.boolean().optional(),

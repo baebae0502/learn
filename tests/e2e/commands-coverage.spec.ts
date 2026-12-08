@@ -151,9 +151,9 @@ const T1B_COMMANDS: readonly CommandId[] = ['tutor.attachRegion', 'tutor.addMate
  * M9a's commands. ⌘Z and ⇧⌘Z (spec 7.6, P-7) are 편집 menu items, enabled in both views and while blocked: the loops above run each from the menu bar
  * (a text field's undo, the item's annotations, and nothing to undo, are annotation-save.spec's and the field specs' cases). The six tool commands (spec 5.4,
  * Task 11) are the palette's and a PDF tab's keys, run in the PDF block below (the tool is read from the context main has been told). 필기 보기 (⌥⌘4, Task 16) is a PDF tab's 보기 item (and a time reader's, Task 17: 시간 메모 보기): the reader pass below runs it from the menu bar and the ledger reads it as a reader.* id.
- * 현재 시간에 메모 (⇧⌘M, Task 17) is the one video command with a menu item (편집 묶음 3): the video block runs it from the menu bar. Later M9a tasks add theirs.
+ * 현재 시간에 메모 (⇧⌘M, Task 17) and 정지 화면으로 메모 (Task 18, no key) are the video commands with a menu item (편집 묶음 3): the video block runs them from the menu bar. Later M9a tasks add theirs.
  */
-const M9A_COMMANDS: readonly CommandId[] = ['edit.undo', 'edit.redo', 'annotate.highlight', 'annotate.underline', 'annotate.note', 'annotate.pen', 'annotate.eraser', 'annotate.select', 'reader.showNotes', 'video.addMemo'];
+const M9A_COMMANDS: readonly CommandId[] = ['edit.undo', 'edit.redo', 'annotate.highlight', 'annotate.underline', 'annotate.note', 'annotate.pen', 'annotate.eraser', 'annotate.select', 'reader.showNotes', 'video.addMemo', 'video.frameMemo'];
 
 /**
  * Enabled in the library with one row selected, but running them here would trash the one sample the rest of the loop
@@ -1018,8 +1018,8 @@ test('every registry command runs without a page error (library and reader menus
       await openItem(page, 'lecture-60s');
       await expect.poll(async () => (await videoState(page))?.status).toBe('ready');
       const state = async () => (await videoState(page))!;
-      // Only 현재 시간에 메모 (⇧⌘M, a ⌘ chord) has a menu item: a bare letter is never an accelerator.
-      expect((await enabledMenuCommands(app)).filter((id) => id.startsWith('video.')), 'no video command but the memo is in the menu bar').toEqual(['video.addMemo']);
+      // Only the two memos (현재 시간에 메모, ⇧⌘M, a ⌘ chord; 정지 화면으로 메모, no key) have a menu item: a bare letter is never an accelerator.
+      expect((await enabledMenuCommands(app)).filter((id) => id.startsWith('video.')), 'no video command but the memos are in the menu bar').toEqual(['video.addMemo', 'video.frameMemo']);
       const run = async (query: string, id: CommandId) => {
         await runPalette(page, app, query, id);
         await expect(page.getByTestId('palette')).toHaveCount(0);
@@ -1035,6 +1035,13 @@ test('every registry command runs without a page error (library and reader menus
       await expect(page.getByTestId('memo-draft')).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(page.getByTestId('memo-draft')).toHaveCount(0);
+      // 정지 화면으로 메모 runs from the menu bar: the card is made and drawn on, so the command is off while it is (the context reports the drawing); esc takes the
+      // selection, then the pen, then the drawing away, one a press, and the command is on again.
+      await runMenuCommand(app, 'video.frameMemo');
+      ran.add('video.frameMemo');
+      await expect.poll(() => menuItemEnabled(app, 'video.frameMemo')).toBe(false);
+      for (let i = 0; i < 3; i++) await page.keyboard.press('Escape');
+      await expect.poll(() => menuItemEnabled(app, 'video.frameMemo')).toBe(true);
       // The memo pane is the sidebar's list now: the transcript's (the cases below) comes back with 목차 보기, 대본 보기 in a time reader.
       await runMenuCommand(app, 'reader.showOutline');
       await expect(page.getByTestId('reader-nav-transcript')).toBeChecked();

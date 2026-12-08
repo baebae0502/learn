@@ -132,7 +132,10 @@ function pairRow(p: PairSpec, platform: string, view?: 'library' | 'viewer'): Sh
   const keys = range ? [...first.keys.slice(0, -1), `${first.keys.at(-1)!}–${last}`] : first.keys;
   const spokenA = range ? `${first.spoken}${t.sheets.tabNumbersTo}${acceleratorLabel(accelOf('tab.goTo8'), platform)}` : first.spoken;
   const third = p.c === undefined ? null : chordOf(p.c, platform);
-  return { label: p.label(view), keys, pairKeys: second.keys, ...(third ? { moreKeys: [third.keys] } : {}), spoken: `${spokenA} / ${second.spoken}${third ? ` / ${third.spoken}` : ''}` };
+  const spoken = `${spokenA} / ${second.spoken}${third ? ` / ${third.spoken}` : ''}`;
+  // Three chords of one modifier set (⌥⌘2 / ⌥⌘3 / ⌥⌘4) are drawn as one range, "⌥⌘ 2–4", as ⌘1–8 is: three caps sets would not fit a column on Linux ("Ctrl Alt 2 / Ctrl Alt 3 / …"). Spoken still names each.
+  if (third) return { label: p.label(view), keys: [...first.keys.slice(0, -1), `${first.keys.at(-1)!}–${third.keys.at(-1)!}`], spoken };
+  return { label: p.label(view), keys, pairKeys: second.keys, spoken };
 }
 
 /**

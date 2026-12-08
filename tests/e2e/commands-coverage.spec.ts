@@ -150,9 +150,10 @@ const T1B_COMMANDS: readonly CommandId[] = ['tutor.attachRegion', 'tutor.addMate
 /**
  * M9a's commands. ⌘Z and ⇧⌘Z (spec 7.6, P-7) are 편집 menu items, enabled in both views and while blocked: the loops above run each from the menu bar
  * (a text field's undo, the item's annotations, and nothing to undo, are annotation-save.spec's and the field specs' cases). The six tool commands (spec 5.4,
- * Task 11) are the palette's and a PDF tab's keys, run in the PDF block below (the tool is read from the context main has been told). Later M9a tasks add theirs.
+ * Task 11) are the palette's and a PDF tab's keys, run in the PDF block below (the tool is read from the context main has been told). 필기 보기 (⌥⌘4, Task 16) is a PDF tab's 보기 item: the reader pass below runs it from the menu bar and the ledger reads it as a reader.* id.
+ * Later M9a tasks add theirs.
  */
-const M9A_COMMANDS: readonly CommandId[] = ['edit.undo', 'edit.redo', 'annotate.highlight', 'annotate.underline', 'annotate.note', 'annotate.pen', 'annotate.eraser', 'annotate.select'];
+const M9A_COMMANDS: readonly CommandId[] = ['edit.undo', 'edit.redo', 'annotate.highlight', 'annotate.underline', 'annotate.note', 'annotate.pen', 'annotate.eraser', 'annotate.select', 'reader.showNotes'];
 
 /**
  * Enabled in the library with one row selected, but running them here would trash the one sample the rest of the loop
@@ -294,6 +295,8 @@ test('every registry command runs without a page error (library and reader menus
     // sample.pdf has no outline: the sidebar says so.
     'reader.showOutline': () => expect(page.getByTestId('reader-sidebar-empty')).toContainText('이 PDF에는 목차가 없습니다'),
     // No question asked yet in this pass: the 세션 pane says where sessions come from.
+    // The sample has no annotations: the pane says where they come from.
+    'reader.showNotes': () => expect(page.getByTestId('notes-empty')).toContainText('필기가 없습니다'),
     'reader.showSessions': () => expect(page.getByTestId('reader-sessions-empty')).toContainText('세션이 없습니다'),
     // 보기 › 정렬 기준 ▸ 연도: the column row keeps the direction, so the table is sorted by 연도, newest first as it was.
     'library.sortBy': () => expect(page.locator('[data-testid="column-header"][data-col="year"]')).toHaveAttribute('aria-sort', 'descending'),
@@ -1149,7 +1152,7 @@ test('every registry command runs without a page error (library and reader menus
     expect(Object.keys(COVERED_ELSEWHERE).filter((id) => M9A_COMMANDS.includes(id as CommandId)), 'M9a commands left to another test').toEqual([]);
     // The tools and the undo pair run in the menu loop; the four rows of the selection and annotation menus are COVERED_ELSEWHERE (annotations.spec).
     const M9A_ROWS = ['annotate.highlightSelection', 'annotate.underlineSelection', 'annotate.noteSelection', 'annotation.setColor', 'annotation.edit', 'annotation.delete'];
-    expect(all.filter((id) => id.startsWith('edit.') || id.startsWith('annotate.') || id.startsWith('annotation.')).sort(), 'the 편집 and annotation commands in the registry').toEqual([...M9A_COMMANDS, ...M9A_ROWS].sort());
+    expect(all.filter((id) => id.startsWith('edit.') || id.startsWith('annotate.') || id.startsWith('annotation.')).sort(), 'the 편집 and annotation commands in the registry').toEqual([...M9A_COMMANDS.filter((id) => !id.startsWith('reader.')), ...M9A_ROWS].sort());
     expect(M9A_ROWS.filter((id) => !(id in COVERED_ELSEWHERE)), 'the menu rows name their test').toEqual([]);
     expect(all.filter((id) => id.startsWith('tutor.attach')).sort(), 'the attach commands in the registry').toEqual([...M8B_COMMANDS, ...T1B_COMMANDS.filter((id) => id.startsWith('tutor.attach'))].sort());
     expect(sessionWay, 'item.trash ran its session way (세션 삭제) from a session row\'s menu').toBe(true);
@@ -1158,7 +1161,7 @@ test('every registry command runs without a page error (library and reader menus
     expect(M7A_COMMANDS.filter((id) => !all.includes(id)), 'M7a commands gone from the registry').toEqual([]);
     const readerOrTranslation = all.filter((id) => id.startsWith('reader.') || id.startsWith('translation.')).sort();
     expect(readerOrTranslation, 'the reader and translation commands in the registry').toEqual(
-      [...M7A_COMMANDS, ...M7B_COMMANDS.filter((id) => id.startsWith('reader.')), ...M7C_COMMANDS, ...T1A_COMMANDS.filter((id) => id.startsWith('reader.'))].sort(),
+      [...M7A_COMMANDS, ...M7B_COMMANDS.filter((id) => id.startsWith('reader.')), ...M7C_COMMANDS, ...T1A_COMMANDS.filter((id) => id.startsWith('reader.')), ...M9A_COMMANDS.filter((id) => id.startsWith('reader.'))].sort(),
     );
     expect(all.filter((id) => (id.startsWith('tab.') || id === 'item.openInBackground' || id.startsWith('nav.history'))).sort(), 'the tab and history commands in the registry').toEqual([...M7B_COMMANDS.filter((id) => !id.startsWith('reader.'))].sort());
     expect(M7A_COMMANDS.filter((id) => !ran.has(id) && !(id in COVERED_ELSEWHERE)), 'M7a commands neither run here nor covered elsewhere').toEqual([]);

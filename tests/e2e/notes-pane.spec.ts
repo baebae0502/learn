@@ -527,7 +527,7 @@ test('screens for the design critique (T16): the pane empty, with a mix, a long 
       await expect(page.locator('.annot-ring.is-flash')).not.toHaveCount(0);
     });
     // The segment control at 13 and 15 pt.
-    for (const pt of [13, 15]) {
+    for (const pt of [13, 15] as const) {
       await page.evaluate((fontSize) => window.learn.prefs.set({ fontSize }), pt);
       await expect.poll(() => page.evaluate(() => document.documentElement.dataset['fontSize'])).toBe(String(pt));
       await page.mouse.move(1439, 899);

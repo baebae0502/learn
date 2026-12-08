@@ -2382,13 +2382,14 @@ test('the reader\'s 세션 pane (⌥⌘5): the item\'s sessions by day, the tab\
     await expect.poll(async () => (await tutorProcesses(app)).count).toBe(0);
     await tutorProcesses(app, { resetMax: true });
 
-    // ⌥⌘5, the 보기 menu's 세션 보기 after 목차 보기: the third segment and this item's two sessions, under 오늘, newest first.
+    // ⌥⌘5, the 보기 menu's 세션 보기 after 목차 보기: the fourth segment and this item's two sessions, under 오늘, newest first.
     const view = (await menuSnapshot(app)).find((m) => m.id === 'menu.view')!.submenu!.filter((n) => n.id !== null).map((n) => n.id);
-    expect(view.indexOf('reader.showSessions')).toBe(view.indexOf('reader.showOutline') + 1);
+    expect(view.indexOf('reader.showNotes')).toBe(view.indexOf('reader.showOutline') + 1); // ⌥⌘4 sits between them (M9a)
+    expect(view.indexOf('reader.showSessions')).toBe(view.indexOf('reader.showOutline') + 2);
     expect((await menuSnapshot(app)).flatMap((m) => m.submenu ?? []).find((n) => n.id === 'reader.showSessions')).toMatchObject({ label: '세션 보기', accelerator: 'Alt+CmdOrCtrl+5' });
     await runMenuAccelerator(app, 'reader.showSessions');
     await expect(page.getByTestId('reader-nav-sessions')).toHaveAttribute('data-selected', 'true');
-    await expect(page.getByTestId('reader-nav').locator('.seg')).toHaveText(['썸네일', '목차', '세션']);
+    await expect(page.getByTestId('reader-nav').locator('.seg')).toHaveText(['썸네일', '목차', '필기', '세션']);
     await expect(page.getByTestId('reader-sessions').getByTestId('session-group')).toHaveCount(1);
     await expect(page.getByTestId('reader-sessions').getByTestId('session-group')).toHaveAttribute('data-label', '오늘');
     await expect(readerRows(page)).toHaveText([Q_B, Q_A]);

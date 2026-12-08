@@ -14,6 +14,7 @@ import { drawAttached, type MarkViewport } from './attachedMark';
 import { drawRegionRing, drawRegions } from './regionMark';
 import { drawParagraph, mapParagraph, paragraphScroll } from './paragraphMark';
 import { drawPageAnnotations } from './annotationLayer';
+import { annotationBounds, stageDelta } from './annotationFocus';
 import { attachPen, type PenDeps } from './penInput';
 import { createEraserSession, deletesOf, type EraserSession } from './eraser';
 import { drawColorNow, inkSizeNow } from '../../annotations/drawSettings';
@@ -457,6 +458,7 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
             flashed = { div, timer: setTimeout(unflash, CITE_FLASH_MS) };
           },
           flashAnnotation: (ids) => flashAnnotation(ids),
+          goToAnnotation: (id, group) => goToAnnotation(id, group),
           flashRegion: (pageIndex, quad: Quad) => {
             unring();
             const view = viewer.getPageView(pageIndex) as { div?: HTMLElement; viewport?: MarkViewport } | undefined;
@@ -708,6 +710,42 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
           flashIds = new Set(list);
           for (const page of pages) redrawAnnotationsOn(page);
           flashTimer = setTimeout(unflashAnnotation, CITE_FLASH_MS);
+        };
+        /**
+         * The notes pane's press (spec 8.3): a jump to the annotation's page, then the stage scrolled so the annotation's top edge is a third of the way down,
+         * its ring flashing and it selected with no pop-over. The layout is read again a frame later: a page that was far off may have changed the room above it.
+         */
+        const goToAnnotation = (id: string, group?: readonly string[]) => {
+          const rec = annotationsStore.getState().items[scope.id]?.records.get(id);
+          const at = rec ? annotationBounds(rec) : null;
+          if (!at) return;
+          handle.jumpToPage(at.pageIndex + 1);
+          const scrollTo = () => {
+            const view = viewer.getPageView(at.pageIndex) as AnnotatedView | undefined;
+            const div = view?.div;
+            const viewport = view?.viewport;
+            if (!div || !viewport) return;
+            const box = div.getBoundingClientRect();
+            if (box.height === 0 || viewport.height === 0) return;
+            const stage = container.getBoundingClientRect();
+            // Corners through the viewport, so a turned page reads its own top; the page div is a few pixels off the viewport's size where it is rounded.
+            const corners = 'page' in at ? [[0, 0]] : [[at.x0, at.y0], [at.x1, at.y0], [at.x0, at.y1], [at.x1, at.y1]];
+            const ys = corners.map(([x, y]) => viewport.convertToViewportPoint(x!, y!)[1]!);
+            const xs = corners.map(([x, y]) => viewport.convertToViewportPoint(x!, y!)[0]!);
+            const top = box.top + (Math.min(...ys) * box.height) / viewport.height;
+            container.scrollTop += stageDelta(top, stage);
+            // The pages side by side: a mark out of the stage sideways comes to its middle.
+            const left = box.left + (Math.min(...xs) * box.width) / viewport.width;
+            const right = box.left + (Math.max(...xs) * box.width) / viewport.width;
+            if (left < stage.left || right > stage.right) container.scrollLeft += (left + right) / 2 - (stage.left + stage.right) / 2;
+            scrolled = { top: container.scrollTop, left: container.scrollLeft };
+          };
+          scrollTo();
+          requestAnimationFrame(() => {
+            if (!cancelled) scrollTo();
+          });
+          scope.annotate.getState().patch({ selected: id, group: group !== undefined && group.length > 1 ? group : null, popover: null, popoverFocus: false });
+          flashAnnotation(group ?? id);
         };
         // A press with the select tool on an annotation selects it (spec 4.3): the page's own pointerup, left button, little travel, no text selected;
         // a link takes its press first. The text layer is above the annotations, so they never get the event themselves.

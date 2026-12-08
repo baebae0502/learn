@@ -29,7 +29,7 @@ export const sheets = {
     tabNumbers: '라이브러리 · 2–8번째 탭 / 마지막 탭',
     find: '다음 / 이전 찾기',
     rotate: '시계 / 반시계 방향으로 회전',
-    nav: '썸네일 / 목차 보기',
+    nav: '썸네일 / 목차 / 필기 보기',
     /** A video's or an audio's sidebar has the transcript and the sessions (⌥⌘3 / ⌥⌘5). */
     timeNav: '대본 / 세션 보기',
     skip10: '10초 뒤로 / 앞으로',

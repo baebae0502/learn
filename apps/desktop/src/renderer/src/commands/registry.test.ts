@@ -1078,6 +1078,13 @@ describe('the session rows (T1a spec 8.9, 11)', () => {
     expect(e.showReaderNav).toHaveBeenCalledExactlyOnceWith('sessions');
     expect(runCommand('reader.showSessions', env({ view: 'viewer' }))).toBe(false);
   });
+  it('⌥⌘4 shows the notes in the PDF\'s sidebar, with a PDF open and in no other view', () => {
+    const e = env({ view: 'viewer', pdfOpen: true });
+    expect(runCommand('reader.showNotes', e)).toBe(true);
+    expect(e.showReaderNav).toHaveBeenCalledExactlyOnceWith('notes');
+    expect(runCommand('reader.showNotes', env({ view: 'viewer' }))).toBe(false);
+    expect(runCommand('reader.showNotes', env({ view: 'library' }))).toBe(false);
+  });
   it('reports a focused session row only while there is one', () => {
     expect(reportedContext(focused({ view: 'viewer', pdfOpen: true }))).toMatchObject({ sessionFocused: true });
     expect(reportedContext(env({ view: 'viewer', pdfOpen: true }))).not.toHaveProperty('sessionFocused');

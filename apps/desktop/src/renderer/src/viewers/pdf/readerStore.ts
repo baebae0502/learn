@@ -46,6 +46,12 @@ export interface PdfViewHandle {
   markParagraph(pageIndex: number, paragraph: { from: number; to: number; head: string }): Promise<ParagraphMark>;
   /** An annotation of this document ringed for CITE_FLASH_MS (`--accent-ring`): the place an undo or a jump from the notes pane took the reader to (spec 7.5). */
   flashAnnotation(ids: string | readonly string[]): void;
+  /**
+   * A press in the notes pane (spec 8.3): the annotation's page by a jump (the place left is recorded for back), the annotation's top edge a third of the way
+   * down the stage, its ring flashing for CITE_FLASH_MS, and it selected without its pop-over. `group`: a pen row's strokes, which flash and are selected together
+   * (`id` is the topmost). Nothing happens for an id the store does not hold or one that is not on a page.
+   */
+  goToAnnotation(id: string, group?: readonly string[]): void;
   /** A pressed region picture (spec 3.11): its rectangle on its page outlined for CITE_FLASH_MS (.cite-region), the page going nowhere else. */
   flashRegion(pageIndex: number, quad: Quad): void;
   historyBack(): void;

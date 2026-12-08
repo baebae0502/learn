@@ -58,4 +58,28 @@ export const annotations = {
     newer: '다른\u00a0곳에서 바뀐 글',
     takeNewer: '이\u00a0글로 바꾸기',
   },
+
+  /** The reader sidebar's 필기 pane (spec 8, 17): the segment, the head, the page heads, the rows and the empty states. */
+  pane: {
+    segment: '필기',
+    /** The list's accessible name. */
+    list: '필기',
+    kindButton: '종류로 거르기',
+    kindAll: '모든\u00a0종류',
+    /** The four kinds of the 종류 ▾ menu. */
+    kinds: { highlight: '하이라이트', underline: '밑줄', note: '노트', ink: '펜' },
+    colorsGroup: '색으로 거르기',
+    /** The count at the head's end: "필기 12개", and "5개 / 12개" while a filter is on. */
+    count: (n: number) => `필기\u00a0${n.toLocaleString('en-US')}개`,
+    countFiltered: (shown: number, total: number) => `${shown.toLocaleString('en-US')}개\u00a0/\u00a0${total.toLocaleString('en-US')}개`,
+    pageHead: (pageIndex: number) => `${pageIndex + 1}쪽`,
+    /** A page's pen strokes are one row. */
+    strokes: (n: number) => `펜\u00a0필기\u00a0${n}획`,
+    /** Read before a row's words (hidden on screen, the row's name is its content: the icon says the kind to the eye). */
+    rowKind: (kind: string) => `${kind}, `,
+    emptyTitle: '필기가 없습니다',
+    emptyText: '본문을 골라 하이라이트하거나 도구 막대의 노트와 펜으로 필기하세요.',
+    noneTitle: '맞는 필기가 없습니다',
+    clearFilter: '거름 지우기',
+  },
 } as const;

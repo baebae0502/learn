@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createAnnotateTab } from './annotateTab';
-import { deleteSelected, editSelected, recolorSelected } from './selectedActions';
+import { deleteIds, deleteSelected, editSelected, recolorSelected } from './selectedActions';
 import { ITEM, highlight } from './testkit';
 
 function setup(selected: string | null) {
@@ -60,5 +60,52 @@ describe('⌫ on a draft note that was never saved drops it and sends nothing', 
     expect(deleteSelected(ITEM, tab, annotations)).toBe(true);
     expect(tab.getState()).toMatchObject({ draft: null, selected: null, popover: null });
     expect(act).not.toHaveBeenCalled();
+  });
+});
+
+describe('a pen row of the notes pane selects its page\'s strokes together (N9b)', () => {
+  const A = '00000000-0000-4000-8000-0000000000a1';
+  const B = '00000000-0000-4000-8000-0000000000a2';
+  function strokes(color: 1 | 2 = 1) {
+    const ink = (id: string, c: 1 | 2) => ({ ...highlight({ id, color: c }), type: 'ink', body: { size: 2, points: [0, 0, 1, 1] } }) as never;
+    const act = vi.fn();
+    const tab = createAnnotateTab();
+    tab.getState().patch({ selected: A, group: [A, B] });
+    return { act, tab, annotations: { items: { [ITEM]: { records: new Map([[A, ink(A, color)], [B, ink(B, 2)]]) } }, act } as never };
+  }
+  it('⌫ deletes every stroke in one undo step', () => {
+    const { act, tab, annotations } = strokes();
+    expect(deleteSelected(ITEM, tab, annotations)).toBe(true);
+    expect(act).toHaveBeenCalledExactlyOnceWith(ITEM, [{ kind: 'delete', id: A }, { kind: 'delete', id: B }], { when: 'now', undo: true });
+    expect(tab.getState()).toMatchObject({ selected: null, group: null });
+  });
+  it('a colour recolours the strokes that have another, in one step', () => {
+    const { act, tab, annotations } = strokes();
+    expect(recolorSelected(ITEM, tab, annotations, 2)).toBe(true);
+    expect(act).toHaveBeenCalledExactlyOnceWith(ITEM, [{ kind: 'update', id: A, color: 2 }], { when: 'now', undo: true });
+    expect(tab.getState().selected).toBe(A);
+  });
+  it('a stroke selected on the page alone is one stroke', () => {
+    const { act, tab, annotations } = strokes();
+    tab.getState().patch({ selected: B });
+    deleteSelected(ITEM, tab, annotations);
+    expect(act).toHaveBeenCalledExactlyOnceWith(ITEM, [{ kind: 'delete', id: B }], { when: 'now', undo: true });
+  });
+});
+
+describe('deleteIds: the notes pane\'s ⌫ on a row', () => {
+  it('deletes the live ones in one undo step and lets go of a selection or a pop-over among them', () => {
+    const { rec, act, tab, annotations } = setup(null);
+    tab.getState().patch({ popover: rec.id });
+    expect(deleteIds(ITEM, tab, annotations, [rec.id, '00000000-0000-4000-8000-0000000000ee'])).toBe(true);
+    expect(act).toHaveBeenCalledExactlyOnceWith(ITEM, [{ kind: 'delete', id: rec.id }], { when: 'now', undo: true });
+    expect(tab.getState()).toMatchObject({ selected: null, popover: null });
+  });
+  it('keeps the selection of another annotation, and does nothing for ids that are gone', () => {
+    const { rec, act, tab, annotations } = setup('00000000-0000-4000-8000-0000000000bb');
+    expect(deleteIds(ITEM, tab, annotations, ['00000000-0000-4000-8000-0000000000ee'])).toBe(false);
+    expect(act).not.toHaveBeenCalled();
+    deleteIds(ITEM, tab, annotations, [rec.id]);
+    expect(tab.getState().selected).toBe('00000000-0000-4000-8000-0000000000bb');
   });
 });

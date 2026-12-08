@@ -357,4 +357,181 @@
     gap: var(--space-8);
     padding-top: var(--space-4);
   }
+
+  /* The reader sidebar's 필기 pane (spec 8, mockup .notes-pane): a 32 px head, a 28 px row of colour filters, then the rows by page. */
+  .notes-pane {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .notes-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    height: 32px; /* local: spec 8.2 — the first head line */
+    flex: none;
+    padding: 0 var(--space-12);
+  }
+  .notes-head .btn {
+    margin-left: calc(-1 * var(--space-6)); /* the label's own edge stands at the 12 px gutter */
+    gap: 2px; /* local: the label and its chevron, as the mockup draws them */
+  }
+  .notes-count {
+    margin-left: auto;
+    font: var(--type-footnote);
+    font-variant-numeric: tabular-nums;
+    color: var(--text-tertiary);
+    white-space: nowrap;
+  }
+  .notes-colors {
+    display: flex;
+    align-items: center;
+    height: 28px; /* local: spec 8.2 — the second head line */
+    flex: none;
+    padding: 0 var(--space-12);
+    gap: 0;
+  }
+  .notes-colors .cdot {
+    position: relative;
+    width: 18px; /* local: spec 8.2 — an 18 px button */
+    height: 18px; /* local: spec 8.2 */
+    padding: 0;
+    border: 0;
+    background: none;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    flex: none;
+    cursor: default;
+  }
+  .notes-colors .cdot::before {
+    content: '';
+    width: 10px; /* local: the dot inside its button */
+    height: 10px; /* local: the dot */
+    border-radius: 50%;
+    background: var(--c);
+    box-shadow: inset 0 0 0 0.5px oklch(0% 0 0 / 0.25); /* local: spec 3.2 — the dot's hairline */
+  }
+  .notes-colors .cdot.is-on::after {
+    content: '';
+    position: absolute;
+    inset: 1px; /* local: the ring stands just inside the button */
+    border-radius: 50%;
+    box-shadow: 0 0 0 1.5px var(--text-primary); /* local: the chosen colour's ring */
+  }
+  /* With a colour on, the others step back; with none on, all stand whole. */
+  .notes-colors[data-filter] .cdot:not(.is-on) {
+    opacity: 0.55; /* local: spec 8.2 */
+  }
+  .notes-colors .cdot:hover {
+    background: var(--fill-hover);
+  }
+  .notes-colors .cdot:focus-visible {
+    outline: var(--focus-ring-width) solid var(--focus);
+    outline-offset: 1px; /* local: the mockup's focus ring on a dot */
+  }
+  .notes-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0 var(--space-8) var(--space-8);
+    outline: none;
+  }
+  .notes-rows {
+    position: relative;
+    width: 100%;
+  }
+  .notes-slot,
+  .notes-page {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+  }
+  .notes-page {
+    padding: var(--space-8) var(--space-8) var(--space-4);
+    background: var(--bg-sidebar);
+    font: var(--type-caption);
+    font-weight: var(--weight-semibold);
+    color: var(--text-tertiary);
+  }
+  .notes-row {
+    position: relative;
+    display: flex;
+    gap: var(--space-8);
+    padding: var(--space-6) var(--space-8) var(--space-6) 11px; /* local: the bar's 3 px and 8 px of air */
+    border-radius: var(--radius-md);
+    min-width: 0;
+    outline: none;
+    cursor: default;
+  }
+  .notes-row::before {
+    content: '';
+    position: absolute;
+    left: 2px; /* local: spec 8.3 — the colour bar */
+    top: 6px; /* local: spec 8.3 */
+    bottom: 6px; /* local: spec 8.3 */
+    width: 3px; /* local: spec 8.3 */
+    border-radius: 2px; /* local: the bar's round end */
+    background: var(--c);
+  }
+  .notes-row > .icon {
+    width: 14px; /* local: spec 8.3 — the kind icon */
+    height: 14px; /* local: spec 8.3 */
+    margin-top: 2px; /* local: the icon sits on the first line */
+    color: var(--text-secondary);
+    flex: none;
+  }
+  .notes-row .nr-body {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    flex: 1 1 auto;
+  }
+  /* The user's and the document's words: no text-wrap: pretty (design-spec 4). */
+  .notes-row .nr-quote,
+  .notes-row .nr-text,
+  .notes-row .nr-pen {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+  .notes-row .nr-quote {
+    -webkit-line-clamp: 3;
+    font: var(--type-footnote);
+    color: var(--text-secondary);
+  }
+  .notes-row .nr-text {
+    -webkit-line-clamp: 4;
+    font: var(--type-paragraph);
+    color: var(--text-primary);
+  }
+  .notes-row .nr-pen {
+    font: var(--type-footnote);
+    color: var(--text-secondary);
+  }
+  .notes-row:hover {
+    background: var(--fill-hover);
+  }
+  .notes-row.is-selected {
+    background: var(--fill-selected);
+  }
+  .notes-row.is-cursor {
+    box-shadow: inset 0 0 0 2px var(--focus); /* local: the focus ring, inside the row */
+  }
+  .notes-row.is-cursor-blur {
+    box-shadow: inset 0 0 0 1.5px var(--separator-on-surface); /* local: the cursor row while the list is not focused */
+    background: var(--fill-hover);
+  }
+  .notes-row.is-flash {
+    box-shadow: inset 0 0 0 1.5px var(--accent-ring); /* local: the row flashes with its mark */
+    background: color-mix(in oklch, var(--accent-ring) 12%, transparent); /* local: the mockup's flash fill */
+  }
+  .notes-pane .pane-empty .btn {
+    margin-top: var(--space-8);
+  }
 }

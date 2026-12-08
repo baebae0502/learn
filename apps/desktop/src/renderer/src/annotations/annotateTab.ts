@@ -1,5 +1,6 @@
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import type { AnnotationRecord, AnnotationTool } from '@learn/domain';
+import { NO_FILTER, type PaneFilter } from './notesPaneRows';
 
 /** What one reader tab keeps of its annotating while it is open: never saved, gone with the tab (spec 7.6). */
 export interface AnnotateTab {
@@ -14,6 +15,10 @@ export interface AnnotateTab {
   draft: AnnotationRecord | null;
   /** The card (by id) a still frame is being drawn on, or null. */
   frameDrawing: string | null;
+  /** The notes pane's filter (spec 8.2): this tab's own, a transient state that is never saved. */
+  paneFilter: PaneFilter;
+  /** The pen strokes a pen row of the notes pane selected together (`selected` is the topmost); ⌫ and a colour act on all. Let go when the selection is set another way. */
+  group: readonly string[] | null;
 }
 
 export type AnnotateTabStore = StoreApi<AnnotateTab & { patch(p: Partial<AnnotateTab>): void }>;
@@ -26,7 +31,10 @@ export function createAnnotateTab(): AnnotateTabStore {
     popoverFocus: false,
     draft: null,
     frameDrawing: null,
-    patch: (p) => set(p),
+    paneFilter: NO_FILTER,
+    group: null,
+    // A selection set without its group (a press on the page, esc, the pop-over) is a selection of one.
+    patch: (p) => set('selected' in p && !('group' in p) ? { ...p, group: null } : p),
   }));
 }
 

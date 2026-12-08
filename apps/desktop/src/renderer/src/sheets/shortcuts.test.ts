@@ -142,7 +142,10 @@ describe('shortcut sheet content (design-spec 7.4 from the registry)', () => {
     const rows = shortcutGroups('darwin', 'viewer').find((g) => g.title === '리더')!.rows;
     const at = rows.findIndex((r) => r.label === '세션 보기');
     expect(rows[at]).toEqual({ label: '세션 보기', keys: ['⌥', '⌘', '5'], spoken: '⌥⌘5' });
-    expect(rows[at - 1]!.label).toBe('썸네일 / 목차 보기');
+    expect(rows[at - 1]!.label).toBe('썸네일 / 목차 / 필기 보기');
+    // ⌥⌘4 joins the ⌥⌘2 / ⌥⌘3 line as a third chord, so the sheet gains no row (R-X19).
+    expect(rows[at - 1]).toEqual({ label: '썸네일 / 목차 / 필기 보기', keys: ['⌥', '⌘', '2'], pairKeys: ['⌥', '⌘', '3'], moreKeys: [['⌥', '⌘', '4']], spoken: '⌥⌘2 / ⌥⌘3 / ⌥⌘4' });
+    expect(shortcutGroups('linux', 'viewer').flatMap((g) => g.rows).find((r) => r.label === '썸네일 / 목차 / 필기 보기')).toMatchObject({ keys: ['Ctrl', 'Alt', '2'], moreKeys: [['Ctrl', 'Alt', '4']], spoken: 'Ctrl+Alt+2 / Ctrl+Alt+3 / Ctrl+Alt+4' });
     expect(shortcutGroups('linux', 'viewer').flatMap((g) => g.rows).find((r) => r.label === '세션 보기')?.keys).toEqual(['Ctrl', 'Alt', '5']);
   });
   it('⌥⌘A is a PDF row only, in 리더 after ⌘F, and the PDF sheet keeps its 754 by moving ⌃⌘1 / ⌃⌘2 to 앱 after ⌃⌘S (R-D34b)', () => {

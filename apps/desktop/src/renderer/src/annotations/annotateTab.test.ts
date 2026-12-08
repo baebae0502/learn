@@ -86,3 +86,25 @@ describe('the pop-over of the tab (spec 6.5)', () => {
     expect(escapeStep(tab)).toBe('selection');
   });
 });
+
+describe('the notes pane\'s filter and a pen row\'s strokes (spec 8.2, N9b)', () => {
+  it('a tab starts with no filter and no group; the filter is the tab\'s own and never saved', () => {
+    const a = createAnnotateTab();
+    expect(a.getState().paneFilter).toEqual({ kind: 'all', colors: new Set() });
+    expect(a.getState().group).toBeNull();
+    a.getState().patch({ paneFilter: { kind: 'note', colors: new Set([3]) } });
+    expect(createAnnotateTab().getState().paneFilter.kind).toBe('all');
+  });
+  it('the group is let go whenever the selection is set another way, and kept by the patch that sets it', () => {
+    const tab = createAnnotateTab();
+    tab.getState().patch({ selected: 'a', group: ['a', 'b'] });
+    expect(tab.getState().group).toEqual(['a', 'b']);
+    tab.getState().patch({ popover: null });
+    expect(tab.getState().group).toEqual(['a', 'b']);
+    tab.getState().patch({ selected: 'b' });
+    expect(tab.getState().group).toBeNull();
+    tab.getState().patch({ selected: 'a', group: ['a', 'b'] });
+    tab.getState().patch({ selected: null });
+    expect(tab.getState().group).toBeNull();
+  });
+});

@@ -124,6 +124,7 @@ const VIEW = (platform: NodeJS.Platform): Shape => ({
     },
     { id: 'reader.showThumbnails', label: '썸네일 보기', accelerator: 'Alt+CmdOrCtrl+2' },
     { id: 'reader.showOutline', label: '목차 보기', accelerator: 'Alt+CmdOrCtrl+3' },
+    { id: 'reader.showNotes', label: '필기 보기', accelerator: 'Alt+CmdOrCtrl+4' },
     { id: 'reader.showSessions', label: '세션 보기', accelerator: 'Alt+CmdOrCtrl+5' },
     SEP,
     // ⌘+ / ⌘− / ⌘0; #1 is ⌘+'s hidden ⌘= twin (shape() does not carry `visible`).

@@ -325,6 +325,7 @@ export const COMMAND_HANDLERS: Record<CommandId, Handler> = {
   'translation.translateSelection': (env) => env.translateSelection(),
   'reader.showThumbnails': (env) => env.showReaderNav('thumbnails'),
   'reader.showOutline': (env) => env.showReaderNav('outline'),
+  'reader.showNotes': (env) => env.showReaderNav('notes'),
   'reader.showSessions': (env) => env.showReaderNav('sessions'),
   'session.rename': (env, t) => {
     const id = sessionOf(env, t, true);

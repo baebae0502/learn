@@ -82,6 +82,8 @@ interface PairSpec {
   /** The commands whose keys are the two chords. */
   a: CommandId;
   b: CommandId;
+  /** A third chord on the same line (⌥⌘2 / ⌥⌘3 / ⌥⌘4, R-X19): its keys come after the second's, as the reader's zoom line does. */
+  c?: CommandId;
 }
 const spec = (id: CommandId) => COMMANDS.find((c) => c.id === id)!;
 const accelOf = (id: CommandId): string => spec(id).accelerator!;
@@ -92,6 +94,7 @@ function chordOf(id: CommandId, platform: string): { keys: string[]; spoken: str
   return { keys, spoken: c.accelerator ? acceleratorLabel(c.accelerator, platform) : keys.join(platform === 'darwin' ? '' : '+') };
 }
 const pair = (anchor: CommandId, other: CommandId, label: PairSpec['label']): PairSpec => ({ anchor, takes: [anchor, other], label, a: anchor, b: other });
+const triple = (anchor: CommandId, other: CommandId, third: CommandId, label: PairSpec['label']): PairSpec => ({ anchor, takes: [anchor, other, third], label, a: anchor, b: other, c: third });
 const TAB_NUMBER_IDS = COMMANDS.filter((c) => c.menu?.hidden).map((c) => c.id);
 const PAIRS: readonly PairSpec[] = [
   pair('file.importManaged', 'file.importLinked', () => t.sheets.pairs.import),
@@ -101,7 +104,7 @@ const PAIRS: readonly PairSpec[] = [
   pair('tab.next', 'tab.previous', () => t.sheets.pairs.tabStep),
   pair('reader.findNext', 'reader.findPrevious', () => t.sheets.pairs.find),
   pair('reader.rotateCw', 'reader.rotateCcw', () => t.sheets.pairs.rotate),
-  pair('reader.showThumbnails', 'reader.showOutline', () => t.sheets.pairs.nav),
+  triple('reader.showThumbnails', 'reader.showOutline', 'reader.showNotes', () => t.sheets.pairs.nav),
   pair('video.back10', 'video.forward10', () => t.sheets.pairs.skip10),
   pair('video.back5', 'video.forward5', () => t.sheets.pairs.skip5),
   pair('video.frameBack', 'video.frameForward', () => t.sheets.pairs.frame),
@@ -128,7 +131,8 @@ function pairRow(p: PairSpec, platform: string, view?: 'library' | 'viewer'): Sh
   const last = acceleratorKeys(accelOf('tab.goTo8'), platform).at(-1)!;
   const keys = range ? [...first.keys.slice(0, -1), `${first.keys.at(-1)!}–${last}`] : first.keys;
   const spokenA = range ? `${first.spoken}${t.sheets.tabNumbersTo}${acceleratorLabel(accelOf('tab.goTo8'), platform)}` : first.spoken;
-  return { label: p.label(view), keys, pairKeys: second.keys, spoken: `${spokenA} / ${second.spoken}` };
+  const third = p.c === undefined ? null : chordOf(p.c, platform);
+  return { label: p.label(view), keys, pairKeys: second.keys, ...(third ? { moreKeys: [third.keys] } : {}), spoken: `${spokenA} / ${second.spoken}${third ? ` / ${third.spoken}` : ''}` };
 }
 
 /**

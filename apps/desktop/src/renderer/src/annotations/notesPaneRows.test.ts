@@ -1,0 +1,87 @@
+import { describe, expect, it } from 'vitest';
+import type { AnnotationRecord, AnnotationColor, PaneRow, Quad, SourceAnchor } from '@learn/domain';
+import { highlight, memo, uid } from './testkit';
+import { NO_FILTER, countText, isFiltered, paneLines, rowKey, rowRecords, rowText, type PaneFilter } from './notesPaneRows';
+
+const REV = 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d';
+const box = (x0: number, y0: number, x1: number, y1: number): Quad => [x0, y1, x1, y1, x0, y0, x1, y0];
+const region = (page: number, q: Quad): SourceAnchor => ({ kind: 'pdf', revisionId: REV, precision: 'region', pageIndex: page, quads: [q], coordinateSpace: 'pdf-user-space' }) as SourceAnchor;
+const at = (r: AnnotationRecord, page: number, top: number): AnnotationRecord => ({ ...r, anchor: { ...(r.anchor as object), pageIndex: page, quads: [box(10, top - 10, 50, top)] } as SourceAnchor });
+const ink = (id: string, page: number, top: number, color: AnnotationColor = 1): AnnotationRecord =>
+  ({ ...highlight({ id }), type: 'ink', color, anchor: region(page, box(10, top - 10, 50, top)), body: { size: 2, points: [10, top - 10, 50, top] } }) as AnnotationRecord;
+const note = (id: string, page: number, top: number, color: AnnotationColor = 3): AnnotationRecord =>
+  ({ ...highlight({ id }), type: 'note', color, anchor: region(page, box(100, top - 20, 120, top)), body: { text: `노트 ${id}` } }) as AnnotationRecord;
+const hl = (id: string, page: number, top: number, color: AnnotationColor = 1, comment = ''): AnnotationRecord => at(highlight({ id, color, comment }), page, top);
+const underline = (id: string, page: number, top: number, color: AnnotationColor = 2): AnnotationRecord => ({ ...hl(id, page, top, color), type: 'underline' }) as AnnotationRecord;
+const keys = (r: readonly AnnotationRecord[], f: PaneFilter = NO_FILTER) => paneLines(r, f).lines.map((l) => (l.kind === 'head' ? `${l.pageIndex + 1}쪽` : rowKey(l.row)));
+
+describe('paneLines', () => {
+  const all = [hl('b', 2, 300), hl('a', 0, 500), note('n', 0, 200), underline('u', 2, 700), ink('i1', 2, 100), ink('i2', 2, 600), hl('c', 0, 100)];
+  it('groups by page in page order, each group opens with its head, rows in reading order', () => {
+    // page 1: a (500), n (200), c (100); page 3: u (700), the pen row at its topmost stroke (600), b (300)
+    expect(keys(all)).toEqual(['1쪽', 'one:a', 'one:n', 'one:c', '3쪽', 'one:u', 'ink:2', 'one:b']);
+  });
+  it('folds a page\'s pen strokes into one row at the place of the topmost, holding every stroke of the page', () => {
+    const rows = paneLines(all, NO_FILTER).lines.filter((l) => l.kind === 'row' && l.type === 'ink');
+    expect(rows).toHaveLength(1);
+    expect(rowRecords(all, (rows[0] as unknown as { row: PaneRow }).row).map((r) => r.id)).toEqual(['i2', 'i1']);
+  });
+  it('carries the colour and the type of a row (a pen row: the topmost stroke\'s colour)', () => {
+    const lines = paneLines([ink('x', 0, 500, 5), ink('y', 0, 100, 2), note('n', 0, 300, 4)], NO_FILTER).lines;
+    expect(lines.filter((l) => l.kind === 'row').map((l) => (l.kind === 'row' ? [l.type, l.color] : null))).toEqual([['ink', 5], ['note', 4]]);
+  });
+  it('counts what is shown and what there is: every stroke is one annotation', () => {
+    const r = paneLines(all, NO_FILTER);
+    expect([r.shown, r.total]).toEqual([7, 7]);
+    expect(paneLines(all, { kind: 'highlight', colors: new Set() })).toMatchObject({ shown: 3, total: 7 });
+  });
+  it('filters by kind, by colour, and by both (a pen row keeps only the strokes that match)', () => {
+    expect(keys(all, { kind: 'note', colors: new Set() })).toEqual(['1쪽', 'one:n']);
+    expect(keys(all, { kind: 'ink', colors: new Set() })).toEqual(['3쪽', 'ink:2']);
+    expect(keys(all, { kind: 'all', colors: new Set<AnnotationColor>([2]) })).toEqual(['3쪽', 'one:u']);
+    const mixed = [ink('p', 0, 500, 1), ink('q', 0, 400, 6)];
+    const only = paneLines(mixed, { kind: 'all', colors: new Set<AnnotationColor>([6]) });
+    expect(only.shown).toBe(1);
+    expect(rowRecords(mixed, (only.lines[1] as unknown as { row: PaneRow }).row).map((r) => r.id)).toEqual(['q']);
+    expect(keys(all, { kind: 'underline', colors: new Set<AnnotationColor>([1]) })).toEqual([]);
+  });
+  it('a page with nothing left has no head', () => {
+    expect(keys(all, { kind: 'underline', colors: new Set() })).toEqual(['3쪽', 'one:u']);
+  });
+  it('leaves out what is not on a page (a time reader\'s memo is not for this pane)', () => {
+    const r = paneLines([memo({ id: 'm' }), hl('a', 0, 100)], NO_FILTER);
+    expect([r.shown, r.total]).toEqual([1, 1]);
+  });
+  it('keeps the order of two marks made at one place by the time made, then the id', () => {
+    const a = { ...hl('z', 0, 100), createdAt: '2026-12-01T00:00:02.000Z' };
+    const b = { ...hl('y', 0, 100), createdAt: '2026-12-01T00:00:01.000Z' };
+    expect(keys([a, b])).toEqual(['1쪽', 'one:y', 'one:z']);
+  });
+  it('an empty list has no lines', () => {
+    expect(paneLines([], NO_FILTER)).toEqual({ lines: [], shown: 0, total: 0 });
+  });
+});
+
+describe('the count and the filter', () => {
+  it('reads "필기 12개" unfiltered and "5개 / 12개" filtered, bound with U+00A0', () => {
+    expect(countText(12, 12, false)).toBe('필기 12개');
+    expect(countText(5, 12, true)).toBe('5개 / 12개');
+    expect(countText(0, 12, true)).toBe('0개 / 12개');
+  });
+  it('is filtered by a kind or a colour, not by the default', () => {
+    expect(isFiltered(NO_FILTER)).toBe(false);
+    expect(isFiltered({ kind: 'ink', colors: new Set() })).toBe(true);
+    expect(isFiltered({ kind: 'all', colors: new Set<AnnotationColor>([3]) })).toBe(true);
+  });
+});
+
+describe('rowText', () => {
+  it('a highlight or underline is its quote and its note; a note its text; a pen row says how many strokes', () => {
+    const h = { ...hl('h', 0, 100, 1, '생각'), anchor: { ...(hl('h', 0, 100).anchor as object), text: { quote: { exact: '인용 글', prefix: '', suffix: '' }, position: { start: 0, end: 3 } } } as SourceAnchor } as AnnotationRecord;
+    expect(rowText([h], { kind: 'one', id: 'h' })).toEqual({ quote: '인용 글', note: '생각', strokes: 0 });
+    expect(rowText([hl('e', 0, 100)], { kind: 'one', id: 'e' }).note).toBe('');
+    expect(rowText([note('n', 0, 100)], { kind: 'one', id: 'n' })).toEqual({ quote: '', note: '노트 n', strokes: 0 });
+    expect(rowText([ink('a', 0, 100), ink('b', 0, 200)], { kind: 'ink', pageIndex: 0, ids: ['b', 'a'] })).toEqual({ quote: '', note: '', strokes: 2 });
+  });
+});
+void uid;

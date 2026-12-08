@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { FileX, Image, Lock, Trash2, VideoOff, VolumeOff } from 'lucide-react';
 import { acceleratorLabel, commandById, commandLabel, type ReaderNav, type VideoNav } from '@learn/domain';
+import { NotesPane } from '../../annotations/NotesPane';
 import { saveSetting } from '../../data/saveSetting';
 import { t } from '../../strings';
 import { SessionsPane } from '../../tutor/sessions/SessionsPane';
@@ -43,6 +44,7 @@ export function ReaderSidebar({ video = false }: { video?: boolean }) {
   const ready = useReader((s) => s.pdf?.ready === true);
   const thumbnails = commandById('reader.showThumbnails');
   const outline = commandById('reader.showOutline');
+  const notes = commandById('reader.showNotes');
   const sessions = commandById('reader.showSessions');
   const empty = noPages ? EMPTY[noPages] : null;
   // A ⌘F that asked for the transcript's field while the sidebar shows only a notice has no pane to answer it: the request ends here, so it
@@ -92,11 +94,12 @@ export function ReaderSidebar({ video = false }: { video?: boolean }) {
           options={[
             { value: 'thumbnails', label: t.reader.thumbnails, title: `${thumbnails.label} ${hint(thumbnails.accelerator)}`, testId: 'reader-nav-thumbnails' },
             { value: 'outline', label: t.reader.outline, title: `${outline.label} ${hint(outline.accelerator)}`, testId: 'reader-nav-outline' },
+            { value: 'notes', label: t.annotations.pane.segment, title: `${notes.label} ${hint(notes.accelerator)}`, testId: 'reader-nav-notes' },
             { value: 'sessions', label: t.tutor.sessions.segment, title: `${sessions.label} ${hint(sessions.accelerator)}`, testId: 'reader-nav-sessions' },
           ]}
         />
       </div>
-      {nav === 'outline' ? <OutlineTree /> : nav === 'thumbnails' ? <ThumbnailList /> : nav === 'sessions' ? <SessionsPane /> : null}
+      {nav === 'outline' ? <OutlineTree /> : nav === 'thumbnails' ? <ThumbnailList /> : nav === 'notes' ? <NotesPane /> : nav === 'sessions' ? <SessionsPane /> : null}
     </div>
   );
 }

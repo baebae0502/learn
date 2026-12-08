@@ -164,7 +164,7 @@ describe('command registry', () => {
       'annotate.eraser', 'annotate.highlight', 'annotate.highlightSelection', 'annotate.note', 'annotate.noteSelection', 'annotate.pen', 'annotate.select', 'annotate.underline', 'annotate.underlineSelection', 'annotation.delete', 'annotation.edit', 'annotation.setColor',
       'app.palette', 'app.settings', 'app.shortcuts', 'collection.addItems', 'collection.delete', 'collection.importInto', 'collection.new', 'collection.newChild', 'collection.removeItems', 'collection.rename', 'duplicates.keepOne', 'duplicates.keepOneAll', 'edit.redo', 'edit.undo', 'file.backup', 'file.cancelImport', 'file.checkLibrary', 'file.importLinked', 'file.importManaged',
       'file.restore', 'item.editInfo', 'item.exportCopy', 'item.open', 'item.openExternally', 'item.openInBackground', 'item.relink', 'item.restore', 'item.showInFolder', 'item.trash', 'library.find', 'library.findEverywhere', 'library.sortBy', 'nav.back', 'nav.historyBack', 'nav.historyForward',
-      'reader.findNext', 'reader.findPrevious', 'reader.findSelection', 'reader.goToPage', 'reader.imageBackgroundChecker', 'reader.imageBackgroundDark', 'reader.imageBackgroundLight', 'reader.pageColorAuto', 'reader.pageColorDark', 'reader.pageColorOriginal', 'reader.pageColorSepia', 'reader.rotateCcw', 'reader.rotateCw', 'reader.scrollHorizontal', 'reader.scrollPage', 'reader.scrollVertical', 'reader.showOutline', 'reader.showSessions', 'reader.showThumbnails', 'reader.spreadEven', 'reader.spreadNone', 'reader.spreadOdd', 'reader.zoomAuto', 'reader.zoomPageFit', 'reader.zoomPageWidth',
+      'reader.findNext', 'reader.findPrevious', 'reader.findSelection', 'reader.goToPage', 'reader.imageBackgroundChecker', 'reader.imageBackgroundDark', 'reader.imageBackgroundLight', 'reader.pageColorAuto', 'reader.pageColorDark', 'reader.pageColorOriginal', 'reader.pageColorSepia', 'reader.rotateCcw', 'reader.rotateCw', 'reader.scrollHorizontal', 'reader.scrollPage', 'reader.scrollVertical', 'reader.showNotes', 'reader.showOutline', 'reader.showSessions', 'reader.showThumbnails', 'reader.spreadEven', 'reader.spreadNone', 'reader.spreadOdd', 'reader.zoomAuto', 'reader.zoomPageFit', 'reader.zoomPageWidth',
       'session.rename', 'tab.close', 'tab.closeOthers', 'tab.goTo2', 'tab.goTo3', 'tab.goTo4', 'tab.goTo5', 'tab.goTo6', 'tab.goTo7', 'tab.goTo8', 'tab.last', 'tab.moveLeft', 'tab.moveRight', 'tab.next', 'tab.previous', 'tab.reopenClosed', 'tab.revealInLibrary',
       'tag.clearColor', 'tag.color1', 'tag.color2', 'tag.color3', 'tag.color4', 'tag.color5', 'tag.color6', 'tag.color7', 'tag.color8', 'tag.delete', 'tag.rename', 'tag.setColor', 'tags.clearFilter', 'translation.translateSelection', 'trash.empty', 'tutor.addMaterial', 'tutor.attach', 'tutor.attachRegion', 'tutor.chooseAgent', 'tutor.newSession', 'tutor.stop',
       'video.addSubtitles', 'video.back10', 'video.back5', 'video.exitFullScreen', 'video.faster', 'video.forward10', 'video.forward5', 'video.frameBack', 'video.frameForward', 'video.playPause', 'video.slower', 'video.toggleCaptions', 'video.toggleFullScreen', 'video.toggleMute',
@@ -651,7 +651,7 @@ describe('the reader commands (P-9, P-14)', () => {
   });
   it('every reader.* command needs pdfOpen in the viewer, and exists nowhere else', () => {
     expect(READER.map((c) => c.id).sort()).toEqual([
-      'reader.findNext', 'reader.findPrevious', 'reader.findSelection', 'reader.goToPage', 'reader.pageColorAuto', 'reader.pageColorDark', 'reader.pageColorOriginal', 'reader.pageColorSepia', 'reader.rotateCcw', 'reader.rotateCw', 'reader.scrollHorizontal', 'reader.scrollPage', 'reader.scrollVertical', 'reader.showOutline', 'reader.showSessions', 'reader.showThumbnails', 'reader.spreadEven', 'reader.spreadNone', 'reader.spreadOdd', 'reader.zoomAuto', 'reader.zoomPageFit', 'reader.zoomPageWidth',
+      'reader.findNext', 'reader.findPrevious', 'reader.findSelection', 'reader.goToPage', 'reader.pageColorAuto', 'reader.pageColorDark', 'reader.pageColorOriginal', 'reader.pageColorSepia', 'reader.rotateCcw', 'reader.rotateCw', 'reader.scrollHorizontal', 'reader.scrollPage', 'reader.scrollVertical', 'reader.showNotes', 'reader.showOutline', 'reader.showSessions', 'reader.showThumbnails', 'reader.spreadEven', 'reader.spreadNone', 'reader.spreadOdd', 'reader.zoomAuto', 'reader.zoomPageFit', 'reader.zoomPageWidth',
     ]);
     for (const c of READER) {
       expect(c.contexts, c.id).toEqual(['viewer']);
@@ -898,7 +898,7 @@ describe('tab commands (M7b spec 3.4, 9)', () => {
 describe('the session list (T1a spec 8.9, 11)', () => {
   const PDF: CommandContextState = { ...VIEWER, pdfOpen: true };
   it('the reader\'s sidebar lists thumbnails, the outline or sessions; ⌥⌘5 is 세션 보기, after 목차 보기 in 보기, with a PDF open', () => {
-    expect(READER_NAVS).toEqual(['thumbnails', 'outline', 'sessions']);
+    expect(READER_NAVS).toEqual(['thumbnails', 'outline', 'notes', 'sessions']);
     const c = commandById('reader.showSessions');
     expect(c).toMatchObject({ label: '세션 보기', accelerator: 'Alt+CmdOrCtrl+5', menu: { menu: 'view', group: 2, order: 5.1 }, contexts: ['viewer'] });
     expect(acceleratorLabel(c.accelerator!, 'darwin')).toBe('⌥⌘5');
@@ -908,14 +908,27 @@ describe('the session list (T1a spec 8.9, 11)', () => {
     expect(isCommandAvailable('reader.showSessions', VIEWER)).toBe(false);
     expect(isCommandAvailable('reader.showSessions', { ...LIB, libraryCount: 3 })).toBe(false);
     const menu = availableMenuCommands(PDF);
-    expect(menu.indexOf('reader.showSessions')).toBe(menu.indexOf('reader.showOutline') + 1);
+    expect(menu.indexOf('reader.showSessions')).toBe(menu.indexOf('reader.showOutline') + 2);
   });
-  it('⌥⌘5 is one command\'s; ⌥⌘1 and ⌥⌘4 are no command\'s (필기 comes in M9)', () => {
+  it('⌥⌘4 is 필기 보기, between 목차 보기 and 세션 보기 in 보기, with a PDF open and no other reader (M9a spec 8.1)', () => {
+    const c = commandById('reader.showNotes');
+    expect(c).toMatchObject({ label: '필기 보기', accelerator: 'Alt+CmdOrCtrl+4', menu: { menu: 'view', group: 2, order: 5.05 }, contexts: ['viewer'] });
+    expect(acceleratorLabel(c.accelerator!, 'darwin')).toBe('⌥⌘4');
+    expect(inPalette(c)).toBe(true);
+    expect(c.keywords).toEqual(expect.arrayContaining(['필기', '하이라이트']));
+    expect(isCommandAvailable('reader.showNotes', PDF)).toBe(true);
+    expect(isCommandAvailable('reader.showNotes', VIEWER)).toBe(false);
+    expect(isCommandAvailable('reader.showNotes', { ...LIB, libraryCount: 3 })).toBe(false);
+    expect(isCommandAvailable('reader.showNotes', { ...PDF, blocked: true })).toBe(false);
+    const menu = availableMenuCommands(PDF);
+    expect(menu.indexOf('reader.showNotes')).toBe(menu.indexOf('reader.showOutline') + 1);
+  });
+  it('⌥⌘5 is one command\'s, and ⌥⌘4 another\'s; ⌥⌘1 is no command\'s', () => {
     for (const platform of ['darwin', 'linux', 'win32']) {
       const holders = (a: string) => COMMANDS.filter((c) => c.accelerator && acceleratorLabel(c.accelerator, platform) === acceleratorLabel(a, platform)).map((c) => c.id);
       expect(holders('Alt+CmdOrCtrl+5'), platform).toEqual(['reader.showSessions']);
       expect(holders('Alt+CmdOrCtrl+1'), platform).toEqual([]);
-      expect(holders('Alt+CmdOrCtrl+4'), platform).toEqual([]);
+      expect(holders('Alt+CmdOrCtrl+4'), platform).toEqual(['reader.showNotes']);
     }
   });
   it('a session row has its own context menu: 이름 바꾸기, then 세션 삭제 — the one ⌘⌫ command, item.trash', () => {

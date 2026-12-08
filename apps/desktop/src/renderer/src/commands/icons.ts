@@ -109,6 +109,7 @@ export const COMMAND_ICONS: Record<CommandId, LucideIcon> = {
   'translation.translateSelection': Languages,
   'reader.showThumbnails': GalleryVertical,
   'reader.showOutline': ListTree,
+  'reader.showNotes': StickyNote,
   'reader.showSessions': MessagesSquare,
   'session.rename': TextCursorInput,
   'reader.pageColorAuto': Palette,

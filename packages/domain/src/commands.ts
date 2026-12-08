@@ -120,6 +120,7 @@ export type CommandId =
   | 'reader.findSelection'
   | 'reader.showThumbnails'
   | 'reader.showOutline'
+  | 'reader.showNotes'
   | 'reader.showSessions'
   | 'session.rename'
   | 'reader.pageColorAuto'
@@ -157,7 +158,7 @@ export type PageColor = (typeof PAGE_COLORS)[number];
 export const IMAGE_BACKGROUNDS = ['light', 'dark', 'checker'] as const;
 export type ImageBackground = (typeof IMAGE_BACKGROUNDS)[number];
 /** What the reader's sidebar lists (settings 'reader.nav'): the pages, the outline, or this item's tutor sessions. */
-export const READER_NAVS = ['thumbnails', 'outline', 'sessions'] as const;
+export const READER_NAVS = ['thumbnails', 'outline', 'notes', 'sessions'] as const;
 export type ReaderNav = (typeof READER_NAVS)[number];
 /** What a video's or an audio's sidebar lists (settings 'video.nav'): the transcript or this item's tutor sessions. */
 export const VIDEO_NAVS = ['transcript', 'sessions'] as const;
@@ -651,7 +652,13 @@ export const COMMANDS: readonly CommandSpec[] = [
     stateLabels: { reader: { time: '대본 보기' } },
     keywords: ['목차', '차례', '장', '절', '사이드바', 'outline', 'contents', 'table of contents'],
   },
-  // This item's tutor sessions (T1a spec 8.9): the sidebar's third segment. ⌥⌘4 is left for the notes (M9), so the order sits after 목차 보기.
+  // The PDF's annotations by page (M9a spec 8): the sidebar's third segment, between 목차 and the sessions, on ⌥⌘4 (T1a left the key free). A time reader's
+  // sidebar gets its own list on this key later (시간 메모 보기), so the rule is the PDF's alone for now.
+  {
+    id: 'reader.showNotes', label: '필기 보기', accelerator: 'Alt+CmdOrCtrl+4', menu: { menu: 'view', group: 2, order: 5.05 }, contexts: ['viewer'],
+    keywords: ['필기', '하이라이트', '밑줄', '노트', '펜', '메모', '사이드바', 'notes', 'annotations', 'highlights'],
+  },
+  // This item's tutor sessions (T1a spec 8.9): the sidebar's last segment, after the notes.
   {
     id: 'reader.showSessions', label: '세션 보기', accelerator: 'Alt+CmdOrCtrl+5', menu: { menu: 'view', group: 2, order: 5.1 }, contexts: ['viewer'],
     keywords: ['세션', '튜터', '대화', '기록', '사이드바', 'sessions', 'tutor', 'history'],
@@ -1148,6 +1155,7 @@ const RULES: Partial<Record<CommandId, Rule>> = {
   // chooses in either is off there (⌃⌘S, ⌥⌘I, ⌃⌘1, ⌃⌘2, ⌥⌘3, ⌥⌘5, and the palette's 에이전트 고르기… · 새 세션 · 세션 이름 바꾸기).
   'view.toggleSidebar': (c) => c.videoStage !== true,
   'reader.showOutline': (c) => tutorMaterial(c) && c.videoStage !== true,
+  'reader.showNotes': pdfOpen,
   'reader.showSessions': (c) => tutorMaterial(c) && c.videoStage !== true,
   // A session row's (its menu, a focused row), or the session the tutor shows once it has a question (the palette). In the reader it
   // shows the 세션 pane first, which the stage hides; the library's section has no stage.

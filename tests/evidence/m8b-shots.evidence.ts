@@ -316,14 +316,19 @@ async function showTutor(s: Session): Promise<void> {
   await expect(s.page.getByTestId('tutor-empty')).toBeVisible();
 }
 
-/** A question typed and sent with ↩, its answer waited for. */
+/**
+ * A question typed and sent with ↩, and its own answer once it has ended. The answers already drawn are counted first: until this
+ * question's rows are read again and drawn, the last answer on screen is the one before it, ended, and a wait on `.last()` returned at
+ * once (Mac run 47842265195: the sent list then opened under the question before it).
+ */
 async function ask(page: Page, text: string): Promise<Locator> {
   await expect(tutorInput(page)).toBeEditable();
+  const before = await page.getByTestId('tutor-answer').count();
   await tutorInput(page).click();
   await page.keyboard.insertText(text);
   await expect(tutorInput(page)).toHaveValue(text);
   await page.keyboard.press('Enter');
-  const answer = page.getByTestId('tutor-answer').last();
+  const answer = page.getByTestId('tutor-answer').nth(before);
   await expect(answer).toHaveAttribute('data-status', 'complete', { timeout: 30_000 });
   await blur(page);
   return answer;

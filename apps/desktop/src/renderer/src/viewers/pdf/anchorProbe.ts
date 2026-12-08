@@ -25,6 +25,18 @@ export interface LearnPdfProbe {
   pageText(pageIndex: number): Promise<string>;
   /** `anchor` drawn back on the screen against the rectangles of the last selection. */
   screenBoxes(anchor: PdfAnchor): Promise<ScreenBoxes>;
+  /**
+   * Each span of the page's text layer against the run the canvas paints for its item (the item's start and advance along the baseline),
+   * in client pixels, the page unturned; items set at another angle are left out.
+   */
+  textRuns(pageIndex: number): Promise<TextRun[]>;
+}
+
+/** A text-layer span's box and its item's painted run, left to right edges in client pixels. */
+export interface TextRun {
+  str: string;
+  span: { left: number; right: number };
+  run: { left: number; right: number };
 }
 
 declare global {
@@ -138,6 +150,22 @@ export function installAnchorProbe(o: { doc: PDFDocumentProxy; viewer: PDFViewer
       if (!sel || sel.rangeCount === 0) throw new Error('nothing is selected');
       const rects = textRects(m.view.textLayer!.div, sel.getRangeAt(0)).filter((r) => r.width >= 0.5 && r.height >= 0.5);
       return { anchor: union(drawn), selection: union(rects), pxPerPt: m.view.viewport.scale };
+    },
+    async textRuns(pageIndex) {
+      const m = await model(pageIndex);
+      const { items } = await textOf(pageIndex);
+      const v = m.view.viewport;
+      if (v.rotation !== 0) throw new Error('textRuns reads an unturned page');
+      const origin = m.view.textLayer!.div.getBoundingClientRect();
+      const kx = origin.width / v.width;
+      return m.spans.flatMap((span, i) => {
+        const at = items[i]?.at;
+        if (!span || !at || at.turn !== 0 || at.w <= 0) return [];
+        const [x0 = 0] = v.convertToViewportPoint(at.x, at.y);
+        const [x1 = 0] = v.convertToViewportPoint(at.x + at.w, at.y);
+        const box = span.getBoundingClientRect();
+        return [{ str: span.textContent ?? '', span: { left: box.left, right: box.right }, run: { left: origin.left + x0 * kx, right: origin.left + x1 * kx } }];
+      });
     },
   };
 

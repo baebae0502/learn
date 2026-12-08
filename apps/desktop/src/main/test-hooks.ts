@@ -555,8 +555,8 @@ export function readFakeLog(file: string): FakeLogEntry[] {
 /** What the tutor hooks reach (index.ts, E2E only, once the library is open). */
 export interface TutorHooksDeps {
   service: Pick<TutorService, 'setTimeouts' | 'processes' | 'resetProcessMax' | 'killAgent' | 'failNextAgents'>;
-  /** The script the next fake start runs; a live fake that is not answering is closed. */
-  setFakeScript(name: FakeScript): void;
+  /** The script the next fake start runs; a fake that is not answering is closed, one still starting once it is ready (closeFakeAhead). */
+  setFakeScript(name: FakeScript): Promise<void>;
   fakeLog(): FakeLogEntry[];
   setNetwork(mode: 'online' | 'offline' | null): void;
   /** The nonce of every ACP scope opened from now; null: random again. */
@@ -671,8 +671,11 @@ export interface LearnTestHooks {
   translationCalls(): number;
   /** What the test's translation host took and refused (only when the app runs the real engine over it, LEARN_TRANSLATION_NET=intercept). */
   translationNet(): { requests: RecordedRequest[]; refused: string[] };
-  /** The script the next fake agent start runs (answer until set); a live fake that is not answering is closed, so none answers with an old one. */
-  tutorFakeScript(name: FakeScript): void;
+  /**
+   * The script the next fake agent start runs (answer until set); a fake that is not answering is closed — one still starting once it is
+   * ready — so none answers with an old one. Resolves when none is left.
+   */
+  tutorFakeScript(name: FakeScript): Promise<void>;
   /** Everything the fake agents of this run logged (<userData>/fake-agent.log), oldest first. */
   tutorFakeLog(): FakeLogEntry[];
   /** The network as the tutor sees it from now; null: Electron's net.isOnline() again. */

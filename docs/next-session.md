@@ -635,7 +635,7 @@ GitHub 러너로는 확인할 수 없다. Scaleway Mac mini나 사용자 Mac에�
 ## T1b 결과 (2026-12)
 
 계획 [`superpowers/plans/2026-11-26-t1b-tutor.md`](superpowers/plans/2026-11-26-t1b-tutor.md), 명세 [`superpowers/specs/2026-11-26-t1b-tutor-design.md`](superpowers/specs/2026-11-26-t1b-tutor-design.md), 브랜치 `t1b-tutor`(M8b까지 병합된 `main`을 병합했다 — 사전 점검 R-M1). 검증 숫자는 [`acceptance.md`](acceptance.md) "T1b 완료 조건"과 AC10 · AC11 · AC15 · AC16 · AC19, Mac 실행은 [`mac-verification.md`](mac-verification.md) "T1b", 명세를 바꾼 판정은 [`spec-amendments.md`](spec-amendments.md) 18절, 결정은 [ADR-0002](decisions/0002-anchor-coordinates.md) · [ADR-0003](decisions/0003-storage-layout.md)(스키마 v8) · [ADR-0005](decisions/0005-commands-menus-shortcuts.md) · [ADR-0008](decisions/0008-body-search.md) · [ADR-0009](decisions/0009-anchor-hub-and-links.md) "T1b 결과" · [ADR-0010](decisions/0010-tutor-backend-acp.md) "T1b 결과" · [ADR-0013](decisions/0013-presenting-material-to-agents.md) 1 · 2 · 3 · 4절.
-- **최종 Linux CI와 Mac `all`**: Linux CI ‹Linux CI run id — 컨트롤러가 채움›. Mac `all` ‹Mac all run id 둘 — 컨트롤러가 채움›. Mac PNG 비평 ‹blocker · major · minor 수 — 컨트롤러가 채움›. 간헐 실패가 있었다면 줄마다: ‹컨트롤러가 채움 — 원인과 함께›. 중간 Linux CI run 46431605719(`242e871`)는 Task 11이 바꾼 가짜 대본의 기대 셋(투어 2617 · 2696 · `t1a-shots:337`)으로 실패했고 Task 20에서 고쳤다. 중간 Mac `e2e`: ‹컨트롤러가 채움›.
+- **최종 Linux CI와 Mac `all`**: Linux CI ‹대기: 투어 기준 그림 허용 후 — 컨트롤러› — 돌리지 않았다(기준 그림 23곳이 소유자의 허용을 기다린다). Mac `all` 두 번: 47799817672(`f38340c`, 증거 119 통과 · 5 실패, E2E 한도 6,360 s에서 826 통과 · 5 실패) · 47842265195(`915e39b`, 증거 132 통과 · 3 실패, E2E 897 통과 · 1 실패 · 2.0시간). Mac PNG 비평 blocker 0 · major 1(M1 텍스트 층 너비, `41c0005`로 고침 — Mac 미증명) · minor 7. 간헐 실패는 모두 원인을 찾아 고쳤다(`acceptance.md` "T1b 완료 조건"과 `mac-verification.md` "T1b"의 줄마다). 앱 종료 15초의 트리거는 열려 있다. 중간 Linux CI run 46431605719(`242e871`)는 Task 11이 바꾼 가짜 대본의 기대 셋(투어 2617 · 2696 · `t1a-shots:337`)으로 실패했고 Task 20에서 고쳤다. 중간 Mac `e2e`: run 46592408115(`5a673ff`) 875 통과 · 67 건너뜀 · 12 실패, 원인 셋을 고쳤다(`41f3908` · `35189f1` · `d91b316`).
 - 이 서버(`taskset -c 0-3`): 단위 435 파일 · 4,990 통과 · 14 건너뜀, 성능 파일 16개 · 39 통과, `pnpm typecheck` · `pnpm tokens:check` · `pnpm build` 깨끗함(Task 21 부분 A의 마지막 실행). 전체 증거 구성 137개 중 129 통과 · 8 건너뜀(약 35.9분 — 첫 실행의 오래된 기대 다섯을 고친 뒤).
 
 ### T1b에서 해결한 것
@@ -660,6 +660,8 @@ GitHub 러너로는 확인할 수 없다. Scaleway Mac mini나 사용자 Mac에�
 ### 실기에서만 확인할 것 (T1b)
 - 사용하는 Mac에서 **영역 그림의 실제 크기**(Retina에서 `devicePixelRatio` 2의 캡처가 규칙대로 1280 이하 · JPEG 1 MiB 이하인지 — `t1b-region-size.json`)와 **문단 강조의 줄 사각형**(실제 Mac의 pdf.js 텍스트 층에서 하이픈 이음 · 단 넘김 문단이 줄마다 맞는지 — 사진 `t1b-para-*`).
 - **실제 논문의 문단 질**(P-23): 두 단 · 수식 · 표 · 각주가 많은 논문 20편에서 문단 수가 상식적인지 — 개발 서버에서 `LEARN_EVIDENCE_PAPERS=<폴더>`로 같은 사진을 찍어 컨트롤러가 본다(사진은 커밋하지 않는다).
+- **`lang=""` 고침(`41c0005`)의 Mac 증명**: Mac에서 라틴 줄의 텍스트 층 너비가 캔버스와 1 % 안인지(새 reader-pdf 검사는 Linux에서만 정본이다), 문단 · 붙인 구간 · P-23 사진을 다시 찍어 줄 끝 단어가 강조 안에 드는지, 세리프 논문과 네이티브 선택의 끌기 끝 위치.
+- 영역 그림 크기 기록(`t1b-region-size.json`)을 통과한 Mac 실행에서 얻기 — 실행 2/2는 `t1b-shots:515`가 먼저 떨어져 기록이 없다 — 그리고 **2× 화면**에서 한 번(규칙과 같은지).
 - 한글 IME 조합: 질문 판과 `@` 고르기에서 다크 테마의 조합 상자(Chromium의 시험용 조합 상자가 글을 읽기 어렵게 했다 — 실제 Mac IME로 본다), ⇧⌘A · ⌥⌘A가 한글 입력 상태에서도 닿는지.
 - 줄바꿈하는 툴팁이 첫 프레임에 전체 폭으로 그려졌다가 글에 맞게 좁아지지 않는지(Task 15 재검토가 넘긴 것).
 - 실제 Claude Code로 문단 · 두 자료 키 · 찾기 뒤 읽기 인용과 영역 그림(ADR-0010 "T1b 결과" — 모델이 키를 빼먹지 않고 `¶` 표기를 지키는지).
@@ -675,6 +677,14 @@ GitHub 러너로는 확인할 수 없다. Scaleway Mac mini나 사용자 Mac에�
 5. **선택 체류의 가장자리**(Task 14 · 15의 `tutor.spec:2232` 조사): 이미 시작된 300 ms 타이머가 끝나기 약 20 ms 안에 만든 선택은 제 체류 시간 없이 붙는다. 사용자가 고른 것은 사용자가 고른 것이고 줄어드는 것은 체류뿐이라 시험의 문제로 받았다(제품은 고치지 않았다).
 6. 시험 부채: 칩 누름마다 앞 표시의 3초 사라짐을 기다려 `t1b-shots`의 칩 시험이 3.7분이다(가장 길다). `seedBodyText` 훅이 창 질의 사이에 "database connection is busy"를 만날 수 있어 `tutor-perf`는 다시 시도하지만 E2E의 `seedBodyText` 도우미는 아니다. Mac 전용 경로(창 사진 · `m8b-shots`의 C3 '재질' 표본)는 Linux에서 돌지 않는다 — Mac `all`이 본다. 업그레이드에서 라이브러리 전체를 다시 뽑는 동안 튜터는 v1의 글로 쪽 인용만 한다.
 7. **알려진 한계**: 글도 읽기 위치도 없는 동안은 PDF 쪽 수가 1로 물러나 갓 가져온 PDF의 인용이 "길이 밖"으로 판정되고(`spec-amendments.md` 18절 F), 문단은 첫 실행의 v2 다시 뽑기가 그 자료를 끝내기 전에는 없다(그동안 튜터는 쪽 인용으로 답한다).
+
+8. **Mac 비평의 minor 일곱**(실행 2/2): m1 답을 받는 동안 칩의 툴팁이 질문 판이 안 열리는 이유를 말하지 않는다(`PassageChips.tsx:86` — 툴팁의 둘째 칸에 `words.panelReceiving`) · m2 344에서 `@` 판의 비활성 행 툴팁이 커서 행의 제목 끝을 가린다(`bottom end` 또는 `is-wrap`) · m3 칩이 네 줄을 넘으면 다섯째 칩의 윗부분이 6 px 안쪽 여백으로 비치고 막대가 없다(마스크를 안쪽 여백까지 투명으로) · m4 ⌘/ 시트 772가 Mac 802 pt 창에서 2 px 스크롤한다(768 이하로, `shortcuts.test.ts` · `sheets.spec.ts`의 상한 770 — 측정한 802를 18절에 적는다) · m5 자료 줄 툴팁이 패널 구분선에서 3 px, 대답의 복사 단추 위 — 패널 안 모든 툴팁에 16 px 충돌 여백 · m6 데모의 문단 칩이 2쪽의 머리글 ¶1에 닿는다(데모는 본문 문단을 인용하고 M1 고침과 함께 다시 녹화) · m7 증거가 못 본 상태들(영역 · 대본 장면, 380, P-23 가장자리, `basket-six-across-tabs-end`, `refused-chars`의 툴팁, 팔레트 끝, IME 상태).
+9. **Mac 고침 검토에서 받아들인 minor**(`915e39b` 앞 일곱 · 뒤 셋): `tutor-scope:427`의 30초 종료 기다림이 10–30초 멈춤을 주석으로만 남긴다(종료 15초의 원인이 열려 있는 동안 두었다 — 원인을 알면 20초쯤의 느슨한 상한을 단정) · `tutor-materials:834`가 복사 전에 클립보드를 비우지 않는다 · 투어(Mac에서 건너뜀)와 `shell.spec:~718`의 맨 `.close()` 탐침(`closeProbeWindow`로) · `palette-sessions:~92`의 `toBeCloseTo(reach, 0)`가 `border-box`를 가정 · `close-ps.txt`가 공개 증거 묶음에 모든 프로세스의 명령줄을 담는다(일회용 러너라 받아들임) · `closeFakeAhead`(`fake-ahead.ts:18-28`)는 자체 기한이 없다(감독자의 한도에만 묶임 — 30초 상한을 두면 분명해진다) · M1 너비 검사의 "너비가 어긋나는 조건" 보호는 Linux에서만 단정이고 Mac · Windows에서는 주석이다.
+10. **투어의 ↩ 뒤 blur 모양**: `tour.spec:3514` · `:3580` · `:3953`이 `t1b-shots`에서 고친 것(`88721a4`)과 같은 모양이다 — 칩이 ↩ 뒤 한 프레임 늦게 포커스를 되찾아 툴팁이 열리는데 먼저 blur한다. 투어 기준 그림을 다시 만드는 단계에서 `blurChipBody()` 식으로 고친다.
+11. **`lang=""`와 한자**: `.pdf-scroll`이 `lang=""`이므로 `/Lang`이 없는 PDF의 한자(Han)는 `ko`가 주던 한글 우선 글리프 꼴을 잃고 시스템 기본(macOS에서 일본어 · 중국어 꼴일 수 있다)을 따른다. 한글은 문자 계열로 글꼴이 정해져 그대로이고 너비도 같다(pdf.js가 같은 캔버스에서 잰다). 한자가 많은 PDF에서 모양을 보고 필요하면 따로 다룬다.
+12. **앱 종료 15초의 트리거**: 두 Mac 실행이 시험 #713(`tutor-frame.spec:480`)의 둘째 실행에서 같이 들어섰다. main의 종료는 0.25초이고 Electron Helper(추정 GPU)가 끝나는 중에 남는다 — Learn의 코드가 아니다. 무엇이 켜는지는 시험하지 않았다(`tutor-frame.spec`을 옮긴 실행, helper 종류 기록). 실행 하나에 약 25분을 더했다(실행 1/2의 추정).
+
+13. **팔레트 세션 묶음 예산 대 80 ms 디바운스**: 팔레트의 세션 묶음은 마지막 키 입력 80 ms 뒤에 물어본다(명세 9.2). 그림 시간을 키 입력부터 재면 디바운스만으로 80 ms 예산이 찬다 — 예산과 디바운스가 부딪친다. Mac의 146.3 ms(예산 80, 2배 선 안)를 회귀로 보기 전에 `palette-sessions-perf`가 시계를 어디서 시작하는지 확인한다. 같은 Mac 실행에서 `@` 고르기 61 ms(50) · v2 다시 뽑기 188.5쪽/초(290 이상, CI 바닥 145 지킴) · 다시 뽑는 중 표 스크롤 18.3 ms(16.7)도 예산 위다.
 
 ### T1b에서 나온 입력
 - **P-50 · P-51 · P-52**(T1a에서 옮김 — T1b가 건드리지 않는 자리라 그대로 미뤘다): P-50 강제로 끝낸 CLI의 `sessions/<pid>.*`가 남을 수 있다. P-51 에이전트가 시작하는 동안의 영구 삭제가 `Tutor/work/<id>/.git`을 남길 수 있다. P-52 프롬프트 밖의 잠금은 창에 알려지지 않는다.

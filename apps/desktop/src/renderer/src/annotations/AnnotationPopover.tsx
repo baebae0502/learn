@@ -9,7 +9,7 @@ import { useAnnotate, useReader, useReaderScope, useReaderShown } from '../viewe
 import { closePopover } from './annotateTab';
 import { annotationsStore } from './annotationStore';
 import { closeText, editText } from './popoverText';
-import { popoverPlace } from './popoverPlace';
+import { GAP_TEXT, popoverPlace } from './popoverPlace';
 import { deleteSelected } from './selectedActions';
 
 const COUNT_FROM = 3_800;
@@ -79,6 +79,13 @@ function PopoverBody({ rec, saved, stageRef, itemId }: { rec: AnnotationRecord; 
     editText(ctx(value));
   };
   // The close of any kind (esc, a press outside, another selection, the tab going) takes the pop-over off the screen and ends here.
+  // Whatever closes it (esc through the keymap, ⌘↩, 필기 삭제, a colour pick that unmounts nothing): the focus it held goes back to the stage, not to the document.
+  useLayoutEffect(
+    () => () => {
+      if (ref.current?.contains(document.activeElement)) stageRef.current?.focus({ preventScroll: true });
+    },
+    [stageRef],
+  );
   // (Deferred by a microtask: development's strict mode unmounts and mounts an effect at once, which is no close.)
   const alive = useRef(true);
   useEffect(() => {
@@ -100,16 +107,22 @@ function PopoverBody({ rec, saved, stageRef, itemId }: { rec: AnnotationRecord; 
       .filter((n) => !n.classList.contains('annot-ring') && !n.classList.contains('annot-tail'))
       .map((n) => n.getBoundingClientRect());
     if (rects.length === 0) return setPos(null);
-    const at = stage.getBoundingClientRect();
-    const [ox, oy] = [at.left + stage.clientLeft, at.top + stage.clientTop];
+    // The room is the scroll port (the pages' own box without its scroll bars), not the stage: a classic scroll bar is the stage's edge, not the pop-over's room.
+    const port = stage.querySelector<HTMLElement>('.pdf-scroll') ?? stage;
+    const at = port.getBoundingClientRect();
+    const [ox, oy] = [at.left + port.clientLeft, at.top + port.clientTop];
+    const origin = stage.getBoundingClientRect();
+    const [sx, sy] = [ox - (origin.left + stage.clientLeft), oy - (origin.top + stage.clientTop)];
     const box = {
       left: Math.min(...rects.map((r) => r.left)) - ox, top: Math.min(...rects.map((r) => r.top)) - oy,
       right: Math.max(...rects.map((r) => r.right)) - ox, bottom: Math.max(...rects.map((r) => r.bottom)) - oy,
     };
-    const spot = popoverPlace(box, { width: stage.clientWidth, height: stage.clientHeight }, { width: 280, height: el.offsetHeight });
+    const type = (scope.annotate.getState().draft?.id === id ? scope.annotate.getState().draft : annotationsStore.getState().items[itemId]?.records.get(id))?.type;
+    const spot0 = popoverPlace(box, { width: port.clientWidth, height: port.clientHeight }, { width: 280, height: el.offsetHeight }, type === 'highlight' || type === 'underline' ? GAP_TEXT : undefined);
+    const spot = spot0 === null ? null : { ...spot0, left: spot0.left + sx, top: spot0.top + sy };
     if (spot === null) return closePopover(scope.annotate);
     setPos((p) => (p && Math.abs(p.left - spot.left) < 0.5 && Math.abs(p.top - spot.top) < 0.5 && p.flipped === spot.flipped ? p : spot));
-  }, [stageRef, id, scope]);
+  }, [stageRef, id, scope, itemId]);
   useLayoutEffect(() => place());
   useLayoutEffect(() => {
     const stage = stageRef.current;
@@ -168,7 +181,8 @@ function PopoverBody({ rec, saved, stageRef, itemId }: { rec: AnnotationRecord; 
     closePopover(scope.annotate);
     stageRef.current?.focus({ preventScroll: true });
   };
-  const onFieldKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+  // esc and ⌘↩ close it from anywhere inside it (a dot, the field, the button); a composition's keys are the IME's.
+  const onRootKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (isComposingKey(e.nativeEvent)) return;
     if (e.key === 'Escape' || (e.key === 'Enter' && (e.metaKey || e.ctrlKey))) {
       e.preventDefault();
@@ -205,6 +219,7 @@ function PopoverBody({ rec, saved, stageRef, itemId }: { rec: AnnotationRecord; 
       data-testid="annot-pop"
       data-annot-for={id}
       data-flipped={pos?.flipped ? '' : undefined}
+      onKeyDown={onRootKey}
       data-placed={pos ? '' : undefined}
       style={{ left: pos?.left, top: pos?.top }}
     >
@@ -248,7 +263,6 @@ function PopoverBody({ rec, saved, stageRef, itemId }: { rec: AnnotationRecord; 
             latest.current = e.currentTarget.value;
             save(e.currentTarget.value);
           }}
-          onKeyDown={onFieldKey}
         />
       )}
       <div className="pop-foot">

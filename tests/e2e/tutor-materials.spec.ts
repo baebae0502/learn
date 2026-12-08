@@ -155,7 +155,7 @@ test('screen: @ and Korean letters list the matching materials with the match ma
     await expect(composer(page)).toHaveValue('이 강의와 함께 ');
     await expect(composer(page)).toHaveAttribute('aria-expanded', 'false');
     await expect(composer(page), 'a pick does not send the question').toBeFocused();
-    expect(await chipStates(page)).toEqual([['A', 'active'], ['B', 'pending']]);
+    await expect.poll(() => chipStates(page)).toEqual([['A', 'active'], ['B', 'pending']]);
     await expect(chipOf(page, 'B')).toContainText(TITLES.lecture);
     await expect(page.getByTestId('materials-row')).toHaveAccessibleName('이 세션의 자료');
     await expectNoSeriousA11y(page, 'the materials row with a pending material');
@@ -165,7 +165,7 @@ test('screen: @ and Korean letters list the matching materials with the match ma
     await clearComposer(page);
     const conversationId = await askInComposer(page, '첫 질문입니다.');
     expect((await sessionMaterials(app, conversationId)).map((m) => [m.key, m.itemId, m.state])).toEqual([['A', ids.home, 'active'], ['B', ids.lecture, 'active']]);
-    expect(await chipStates(page)).toEqual([['A', 'active'], ['B', 'active']]);
+    await expect.poll(() => chipStates(page)).toEqual([['A', 'active'], ['B', 'active']]);
     expect(await page.evaluate(() => window.learn.tutor.view({ view: null }))).toMatchObject({ ok: true });
   } finally {
     await app.close();
@@ -179,7 +179,7 @@ test('screen: a row the session cannot take is aria-disabled and its tooltip is 
     await expect(options(page).first()).toBeVisible();
     await cursorTo(page, ids.lecture);
     await page.keyboard.press('Enter');
-    expect(await chipStates(page)).toEqual([['A', 'active'], ['B', 'pending']]);
+    await expect.poll(() => chipStates(page)).toEqual([['A', 'active'], ['B', 'pending']]);
 
     await typeInComposer(page, '@세포');
     await expect(options(page)).toHaveCount(6);
@@ -220,7 +220,7 @@ test('screen: a row the session cannot take is aria-disabled and its tooltip is 
     await expectNoSeriousA11y(page, 'the picker with the disabled rows');
     // A press on a row that can be taken adds it as C.
     await optionOf(page, ids.review).click();
-    expect(await chipStates(page)).toEqual([['A', 'active'], ['B', 'pending'], ['C', 'pending']]);
+    await expect.poll(() => chipStates(page)).toEqual([['A', 'active'], ['B', 'pending'], ['C', 'pending']]);
     await expect(composer(page)).toHaveValue('');
   } finally {
     await app.close();
@@ -258,14 +258,14 @@ test('screen: five materials make the picker say so, the lines for no match, and
     await pickByKey('@세포막 강의 녹음', ids.audio);
     await pickByKey('@세포 신호 전달', ids.review);
     await pickByKey('@강의 04', ids.lecture4);
-    expect(await chipStates(page)).toEqual([['A', 'active'], ['B', 'pending'], ['C', 'pending'], ['D', 'pending']]);
+    await expect.poll(() => chipStates(page)).toEqual([['A', 'active'], ['B', 'pending'], ['C', 'pending'], ['D', 'pending']]);
     // Four materials: the picker still lists (the positive control for the line below).
     await typeInComposer(page, '@');
     await expect(options(page).first()).toBeVisible();
     await expect(page.getByTestId('material-note')).toHaveCount(0);
     await clearComposer(page);
     await pickByKey('@신호 증폭', ids.model);
-    expect(await chipStates(page)).toEqual([['A', 'active'], ['B', 'pending'], ['C', 'pending'], ['D', 'pending'], ['E', 'pending']]);
+    await expect.poll(() => chipStates(page)).toEqual([['A', 'active'], ['B', 'pending'], ['C', 'pending'], ['D', 'pending'], ['E', 'pending']]);
     await typeInComposer(page, '@');
     await expect(picker(page)).toBeVisible();
     await expect(page.getByTestId('material-note')).toHaveText('자료는 다섯 개까지 더할 수 있습니다');
@@ -289,7 +289,7 @@ test('screen: the chip of B opens B\'s tab on the same session; B\'s own × is o
   const { app, page, ids } = await atMaterials(testInfo);
   try {
     const conversationId = await sessionWithLecture(page, ids);
-    expect(await chipStates(page)).toEqual([['A', 'active'], ['B', 'active']]);
+    await expect.poll(() => chipStates(page)).toEqual([['A', 'active'], ['B', 'active']]);
     await expect(chipOf(page, 'A').getByTestId('material-remove'), 'the material the session was opened for has no ×').toHaveCount(0);
     await expect(chipOf(page, 'B').getByTestId('material-remove')).toBeVisible();
     await expectDisabledReason(chipOf(page, 'B').getByTestId('material-remove'), null);
@@ -317,7 +317,7 @@ test('screen: the chip of B opens B\'s tab on the same session; B\'s own × is o
     await expect(readerTab(page, ids.lecture)).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByTestId('tutor-input').and(page.locator(':visible'))).toBeVisible();
     await expect.poll(() => shownConversation(page), { message: 'the lecture\'s tutor shows the session of the PDF' }).toBe(conversationId);
-    expect(await chipStates(page)).toEqual([['A', 'active'], ['B', 'active']]);
+    await expect.poll(() => chipStates(page)).toEqual([['A', 'active'], ['B', 'active']]);
     // Here B is the tab's own material: its × is off with its reason, and a press does nothing.
     const own = chipOf(page, 'B').getByTestId('material-remove');
     await expectDisabledReason(own, '이 탭의 자료는 뺄 수 없습니다');
@@ -348,7 +348,7 @@ test('screen: the chip of B opens B\'s tab on the same session; B\'s own × is o
     await page.keyboard.press('Enter');
     await expect(composer(page)).toHaveValue('');
     await expect.poll(async () => (await sessionMaterials(app, conversationId)).map((m) => [m.key, m.state])).toEqual([['A', 'active'], ['B', 'active']]);
-    expect(await chipStates(page)).toEqual([['A', 'active'], ['B', 'active']]);
+    await expect.poll(() => chipStates(page)).toEqual([['A', 'active'], ['B', 'active']]);
     expect(await page.evaluate(() => window.learn.tutor.view({ view: null }))).toMatchObject({ ok: true });
   } finally {
     await app.close();
@@ -634,7 +634,7 @@ test('screen: a failure before the first answer gives the pending materials back
     await typeInComposer(page, '@세포막 강의 녹음');
     await cursorTo(page, ids.audio);
     await page.keyboard.press('Enter');
-    expect(await chipStates(page)).toEqual([['A', 'active'], ['B', 'pending']]);
+    await expect.poll(() => chipStates(page)).toEqual([['A', 'active'], ['B', 'pending']]);
     await nextFakeScript(page, app, 'fail-before');
     await composer(page).focus();
     await page.keyboard.insertText('답하기 전에 멈춥니다.');
@@ -642,7 +642,7 @@ test('screen: a failure before the first answer gives the pending materials back
     await expect(page.getByTestId('tutor-failure')).toBeVisible();
     // The question and the material are back, on the new empty session the tab is on again.
     await expect(composer(page)).toHaveValue('답하기 전에 멈춥니다.');
-    expect(await chipStates(page)).toEqual([['A', 'active'], ['B', 'pending']]);
+    await expect.poll(() => chipStates(page)).toEqual([['A', 'active'], ['B', 'pending']]);
     await expect(chipOf(page, 'B')).toContainText(TITLES.audio);
     expect(await shownConversation(page)).toBeNull();
     expect(await page.evaluate((id) => window.learn.sessions.list({ itemId: id }), ids.home)).toMatchObject({ ok: true, data: [] });
@@ -665,7 +665,7 @@ test('screen: the first question of a new session with a pending material says �
     await typeInComposer(page, '@세포막 강의 녹음');
     await cursorTo(page, ids.audio);
     await page.keyboard.press('Enter');
-    expect(await chipStates(page)).toEqual([['A', 'active'], ['B', 'pending']]);
+    await expect.poll(() => chipStates(page)).toEqual([['A', 'active'], ['B', 'pending']]);
     await nextFakeScript(page, app, 'hang');
     await composer(page).focus();
     await page.keyboard.insertText('천천히 답해 주세요.');
@@ -743,7 +743,7 @@ test('screen: an answer across materials — the out-of-scope read is refused; B
     await cursorTo(page, ids.lecture);
     await page.keyboard.press('Enter');
     await clearComposer(page);
-    expect(await chipStates(page)).toEqual([['A', 'active'], ['B', 'pending'], ['C', 'pending']]);
+    await expect.poll(() => chipStates(page)).toEqual([['A', 'active'], ['B', 'pending'], ['C', 'pending']]);
 
     // A passage of A's page in the basket of a session of three materials carries A's letter, and its focus ring clears it.
     await attachPassage(page);
@@ -760,7 +760,7 @@ test('screen: an answer across materials — the out-of-scope read is refused; B
     // A read of a material the session does not hold is refused, and says so in its chip (the positive control for the reads below).
     await tutorFakeScript(app, 'inject');
     const conversationId = await askInComposer(page, '자료를 읽어 주세요.');
-    expect(await chipStates(page)).toEqual([['A', 'active'], ['B', 'active'], ['C', 'active']]);
+    await expect.poll(() => chipStates(page)).toEqual([['A', 'active'], ['B', 'active'], ['C', 'active']]);
     const refused = lastAnswer(page).getByTestId('tool-chip').and(page.locator('[data-kind="refused"]'));
     await expect(refused).toHaveCount(1);
     await expect(refused).toHaveAccessibleName('범위 밖 요청을 거절함');

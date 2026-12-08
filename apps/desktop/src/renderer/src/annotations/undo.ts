@@ -5,7 +5,8 @@ import type { PendingOp } from './saveQueue';
 export interface UndoStep {
   forward: PendingOp[];
   inverse: PendingOp[];
-  focus: { id: string; pageIndex: number | null; atMs: number | null };
+  /** `ids`: every annotation of a step that touches more than one (an eraser drag), so an undo rings them all. */
+  focus: { id: string; pageIndex: number | null; atMs: number | null; ids?: string[] };
   /** A step that arrives with the top step's key is part of it (text typed in one popover, until it closes). */
   key?: string;
 }

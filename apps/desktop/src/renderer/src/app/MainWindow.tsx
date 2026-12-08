@@ -748,7 +748,7 @@ export function MainWindow(_props: { info: AppInfo }) {
             ...(pdf.handle ? { pageNumber: pdf.pdf?.pageNumber ?? 0, jumpToPage: (n: number) => pdf.handle!.jumpToPage(n) } : {}),
             ...(video.handle ? { timeMs: video.timeMs, seekTo: (ms: number) => video.handle!.seekTo(ms) } : {}),
           }),
-        flash: (id) => pdf.handle?.flashAnnotation(id),
+        flash: (ids) => pdf.handle?.flashAnnotation(ids),
       });
     },
     modal,

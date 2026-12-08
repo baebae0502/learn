@@ -19,6 +19,10 @@ export interface LayerOptions {
   flash: ReadonlySet<string>;
   /** The ones the eraser has under its stroke, left out (Task 14). */
   hidden: ReadonlySet<string>;
+  /** The strokes the eraser has passed over in a drag still on: drawn faded and dashed until the pen lifts (mockup `.going`), then gone (Task 14). */
+  going: ReadonlySet<string>;
+  /** The page's zoom (CSS px of the page div per page unit): a going stroke's dash is 3 on and 5 off in CSS px at any zoom. Left out, 1. */
+  scale?: number;
   /** The page's own /Rotate (`pdfPage.rotate`), which makes its text upright: the quads' corners are named in that frame. Left out, 0. */
   pageRotate?: number;
 }
@@ -26,7 +30,7 @@ export interface LayerOptions {
 type Point = [number, number];
 export interface WashShape { id: string; color: AnnotationColor; points: Point[] }
 export interface LineShape { id: string; color: AnnotationColor; x1: number; y1: number; x2: number; y2: number; width: number }
-export interface StrokeShape { id: string; color: AnnotationColor; points: Point[]; width: number }
+export interface StrokeShape { id: string; color: AnnotationColor; points: Point[]; width: number; going: boolean; /** The dash of a going stroke in page units, null for the others. */ dash: [number, number] | null }
 /** A mark at a share of the page (0–1 across, 0–1 down). */
 export interface MarkShape { id: string; color: AnnotationColor; at: Point }
 /** A tail stands on a corner of the last line and is pushed on along the reading direction (a unit vector on the viewport). */
@@ -143,7 +147,11 @@ export function pageShapes(records: readonly AnnotationRecord[], base: MarkViewp
         const p = base.convertToViewportPoint(r.body.points[i]!, r.body.points[i + 1]!);
         pts.push([p[0]!, p[1]!]);
       }
-      out.strokes.push({ id: r.id, color: r.color, points: pts, width: INK_SIZES.pdfPt[r.body.size - 1]! });
+      const width = INK_SIZES.pdfPt[r.body.size - 1]!;
+      const going = opts.going.has(r.id);
+      const k = opts.scale ?? 1;
+      // 3 px on and 5 px off; the round caps reach half the width into the gap from both sides, so the gap is let out by the whole width.
+      out.strokes.push({ id: r.id, color: r.color, points: pts, width, going, dash: going ? [3 / k, 5 / k + width] : null });
       if (pts.length > 0 && (r.id === opts.selected || opts.flash.has(r.id))) {
         // The ring goes round the points, not the anchor's box: a stroke saved while it was drawn (N15) was anchored on a box that holds it, not hugs it.
         const [xs, ys] = [pts.map((p) => p[0]), pts.map((p) => p[1])];
@@ -224,6 +232,10 @@ export function drawPageAnnotations(pageDiv: HTMLElement, records: readonly Anno
       path.setAttribute('stroke-linecap', 'round');
       path.setAttribute('stroke-linejoin', 'round');
       path.setAttribute('fill', 'none');
+      if (st.going) {
+        path.classList.add('is-going');
+        path.setAttribute('stroke-dasharray', st.dash!.map(num).join(' '));
+      }
       path.style.stroke = ink(st.color);
       tag(path, st.id, 'ink');
       svg.append(path);

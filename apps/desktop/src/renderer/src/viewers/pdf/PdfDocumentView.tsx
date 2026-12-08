@@ -456,7 +456,7 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
             div.classList.add('cite-page');
             flashed = { div, timer: setTimeout(unflash, CITE_FLASH_MS) };
           },
-          flashAnnotation: (id) => flashAnnotation(id),
+          flashAnnotation: (ids) => flashAnnotation(ids),
           flashRegion: (pageIndex, quad: Quad) => {
             unring();
             const view = viewer.getPageView(pageIndex) as { div?: HTMLElement; viewport?: MarkViewport } | undefined;
@@ -620,13 +620,13 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
             return r ? [r] : [];
           });
         /** The annotation ringed for a moment (an undo's), and the timer that takes its ring off. */
-        let flashId: string | null = null;
+        let flashIds: ReadonlySet<string> = new Set();
         let flashTimer: ReturnType<typeof setTimeout> | null = null;
         const NONE: ReadonlySet<string> = new Set();
-        /** The strokes the layer leaves out: the ones under the eraser, and the one the pen's live canvas is drawing (spec 6.3, 6.4). */
-        let eraserHidden: ReadonlySet<string> = NONE;
+        /** The stroke the layer leaves out because the pen's live canvas is drawing it (spec 6.3), and the ones the eraser has passed over, which it draws faded and dashed until the lift (spec 6.4, mockup ② `going`). */
+        let eraserGoing: ReadonlySet<string> = NONE;
         let penHidden: string | null = null;
-        const hiddenNow = (): ReadonlySet<string> => (penHidden === null ? eraserHidden : new Set([...eraserHidden, penHidden]));
+        const hiddenNow = (): ReadonlySet<string> => (penHidden === null ? NONE : new Set([penHidden]));
         /** The page's annotations in its three layers, for the page at scale 1 in its present rotation (spec 4.1). */
         const drawAnnotations = (pageIndex: number, view: AnnotatedView) => {
           if (!view.div || !view.viewport) return;
@@ -637,8 +637,10 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
           drawPageAnnotations(view.div, records, view.viewport.clone({ scale: 1 }), {
             pageColor: pageColorRef.current,
             selected: scope.annotate.getState().selected,
-            flash: flashId === null ? NONE : new Set([flashId]),
+            flash: flashIds,
             hidden: hiddenNow(),
+            going: eraserGoing,
+            scale: view.viewport.scale,
             pageRotate: view.pdfPage?.rotate ?? 0,
           });
         };
@@ -682,20 +684,29 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
             if (page?.anchor.kind === 'pdf') redrawAnnotationsOn(page.anchor.pageIndex);
           }
         });
+        /** The pages that have an annotation of `ids` on them (drawn again when a ring goes on or off them). */
+        const pagesOf = (ids: Iterable<string>): Set<number> => {
+          const pages = new Set<number>();
+          for (const id of ids) {
+            const rec = annotationsStore.getState().items[scope.id]?.records.get(id);
+            if (rec?.anchor.kind === 'pdf') pages.add((rec.anchor as { pageIndex: number }).pageIndex);
+          }
+          return pages;
+        };
         const unflashAnnotation = () => {
           if (flashTimer !== null) clearTimeout(flashTimer);
           flashTimer = null;
-          const was = flashId;
-          flashId = null;
-          const rec = was === null ? undefined : annotationsStore.getState().items[scope.id]?.records.get(was);
-          if (rec?.anchor.kind === 'pdf') redrawAnnotationsOn(rec.anchor.pageIndex);
+          const was = flashIds;
+          flashIds = NONE;
+          for (const page of pagesOf(was)) redrawAnnotationsOn(page);
         };
-        const flashAnnotation = (id: string) => {
+        const flashAnnotation = (ids: string | readonly string[]) => {
           unflashAnnotation();
-          const rec = annotationsStore.getState().items[scope.id]?.records.get(id);
-          if (rec?.anchor.kind !== 'pdf') return;
-          flashId = id;
-          redrawAnnotationsOn(rec.anchor.pageIndex);
+          const list = typeof ids === 'string' ? [ids] : ids;
+          const pages = pagesOf(list);
+          if (pages.size === 0) return;
+          flashIds = new Set(list);
+          for (const page of pages) redrawAnnotationsOn(page);
           flashTimer = setTimeout(unflashAnnotation, CITE_FLASH_MS);
         };
         // A press with the select tool on an annotation selects it (spec 4.3): the page's own pointerup, left button, little travel, no text selected;
@@ -866,13 +877,26 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
           }
         });
         const host: HTMLElement = viewerEl;
-        let erasing: { pointerId: number; session: EraserSession } | null = null;
+        let erasing: { pointerId: number; session: EraserSession; over: boolean } | null = null;
+        /** esc, or a tool put down, in the middle of a drag: what the eraser has passed over comes back, and the lift deletes nothing. */
+        const cancelErase = () => {
+          if (!erasing || erasing.over) return;
+          erasing.over = true;
+          erasing.session.cancel();
+        };
+        const onEraseKey = (e: KeyboardEvent) => {
+          if (e.key === 'Escape') cancelErase();
+        };
+        window.addEventListener('keydown', onEraseKey, true);
+        const stopEraseTool = scope.annotate.subscribe((now) => {
+          if (now.tool !== 'eraser') cancelErase();
+        });
         const eraserDeps = {
           records: (pageIndex: number) => recordsOn(annotationsStore.getState().items[scope.id], pageIndex),
           tolPt: (pageIndex: number) => 6 / ((viewer.getPageView(pageIndex) as AnnotatedView | undefined)?.viewport?.scale ?? 1),
           hide: (ids: ReadonlySet<string>) => {
-            const before = eraserHidden;
-            eraserHidden = ids.size === 0 ? NONE : ids;
+            const before = eraserGoing;
+            eraserGoing = ids.size === 0 ? NONE : ids;
             rehide([...before, ...ids]);
           },
           erase: (ids: string[]) => {
@@ -886,7 +910,7 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
           const at = pagePoint(e.target as Element | null, e.clientX, e.clientY);
           if (!at) return;
           const session = createEraserSession(eraserDeps);
-          erasing = { pointerId: e.pointerId, session };
+          erasing = { pointerId: e.pointerId, session, over: false };
           try {
             host.setPointerCapture(e.pointerId);
           } catch {
@@ -898,7 +922,7 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
           session.point(at.pageIndex, at.x, at.y);
         };
         function onEraseMove(e: PointerEvent) {
-          if (!erasing || e.pointerId !== erasing.pointerId) return;
+          if (!erasing || erasing.over || e.pointerId !== erasing.pointerId) return;
           const events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [];
           for (const ev of events.length > 0 ? events : [e]) {
             const at = pagePoint(document.elementFromPoint(ev.clientX, ev.clientY), ev.clientX, ev.clientY);
@@ -907,7 +931,7 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
         }
         function onEraseUp(e: PointerEvent) {
           if (!erasing || e.pointerId !== erasing.pointerId) return;
-          const { session } = erasing;
+          const { session, over } = erasing;
           erasing = null;
           host.removeEventListener('pointermove', onEraseMove);
           host.removeEventListener('pointerup', onEraseUp);
@@ -917,6 +941,7 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
           } catch {
             // Already released.
           }
+          if (over) return;
           if (e.type === 'pointercancel') session.cancel();
           else session.end();
         }
@@ -1040,7 +1065,9 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
           stopAnnotations();
           stopSelection();
           for (const stop of stopPens) stop();
-          erasing?.session.cancel();
+          cancelErase();
+          window.removeEventListener('keydown', onEraseKey, true);
+          stopEraseTool();
           viewerEl.removeEventListener('pointerdown', onEraseDown);
           viewerEl.removeEventListener('pointermove', onEraseMove);
           viewerEl.removeEventListener('pointerup', onEraseUp);

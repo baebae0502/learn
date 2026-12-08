@@ -421,7 +421,9 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
       },
 
       act(id, forward, opts) {
-        const focus = opts.focus ?? focusFor(id, forward);
+        const first = opts.focus ?? focusFor(id, forward);
+        const touched = [...new Set(forward.map(opId))];
+        const focus = touched.length > 1 && first.ids === undefined ? { ...first, ids: touched } : first;
         ensure(id);
         const done = apply(id, forward, opts.when);
         if (!done || !opts.undo) return;

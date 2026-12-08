@@ -390,6 +390,21 @@ describe('undo and redo', () => {
     expect(kinds(t.applied[1]!)).toEqual(['delete']);
   });
 
+  it('a step of several annotations names them all in its focus (undo rings each); one annotation names only itself', async () => {
+    const a = highlight({ version: 1 });
+    const b = highlight({ version: 1 });
+    const t = setup([a, b]);
+    await t.store.getState().load(ITEM);
+    t.store.getState().act(ITEM, [{ kind: 'delete', id: a.id }, { kind: 'delete', id: b.id }], { when: 'now', undo: true });
+    expect(t.store.getState().undo(ITEM)).toMatchObject({ id: a.id, ids: [a.id, b.id] });
+    await flushMicro();
+    expect(t.store.getState().redo(ITEM)).toMatchObject({ ids: [a.id, b.id] });
+    await flushMicro();
+    t.store.getState().undo(ITEM);
+    t.store.getState().act(ITEM, [{ kind: 'delete', id: a.id }], { when: 'now', undo: true });
+    expect(t.store.getState().undo(ITEM)).not.toHaveProperty('ids');
+  });
+
   it('a long stroke redoes as it was drawn: its last save undoes as a delete and a given forward brings the stroke back with its points', async () => {
     const t = setup();
     await t.store.getState().load(ITEM);

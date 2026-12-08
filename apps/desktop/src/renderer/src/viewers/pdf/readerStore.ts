@@ -45,7 +45,7 @@ export interface PdfViewHandle {
    */
   markParagraph(pageIndex: number, paragraph: { from: number; to: number; head: string }): Promise<ParagraphMark>;
   /** An annotation of this document ringed for CITE_FLASH_MS (`--accent-ring`): the place an undo or a jump from the notes pane took the reader to (spec 7.5). */
-  flashAnnotation(id: string): void;
+  flashAnnotation(ids: string | readonly string[]): void;
   /** A pressed region picture (spec 3.11): its rectangle on its page outlined for CITE_FLASH_MS (.cite-region), the page going nowhere else. */
   flashRegion(pageIndex: number, quad: Quad): void;
   historyBack(): void;

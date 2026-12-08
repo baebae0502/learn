@@ -18,7 +18,7 @@ function viewportAt(rotation: 0 | 90 | 180 | 270) {
   };
   return { width, height, scale: 1, convertToViewportPoint };
 }
-const opts = (over: Partial<LayerOptions> = {}): LayerOptions => ({ pageColor: 'original', selected: null, flash: new Set(), hidden: new Set(), ...over });
+const opts = (over: Partial<LayerOptions> = {}): LayerOptions => ({ pageColor: 'original', selected: null, flash: new Set(), hidden: new Set(), going: new Set(), ...over });
 const base = { itemId: 'i', color: 3 as const, anchorId: '', version: 1, createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-01T00:00:00.000Z', originMessageId: null, image: null };
 const anchor = (precision: 'span' | 'region', quads: Quad[]) => ({ kind: 'pdf' as const, revisionId: 'r', precision, pageIndex: 0, quads, coordinateSpace: 'pdf-user-space' as const, ...(precision === 'span' ? { text: { quote: { exact: 'x', prefix: '', suffix: '' }, position: { start: 0, end: 1 } } } : {}) });
 const box = (x0: number, y0: number, x1: number, y1: number): Quad => [x0, y1, x1, y1, x0, y0, x1, y0];
@@ -95,6 +95,17 @@ describe('pageShapes: the three layers of a page from its records (spec 4.2)', (
     expect(pageShapes(records, viewportAt(0), opts()).tails).toEqual([]);
     const hid = pageShapes(records, viewportAt(0), opts({ hidden: new Set(['h', 'n', 's']) }));
     expect([hid.wash, hid.strokes, hid.notes]).toEqual([[], [], []]);
+  });
+
+  it('a stroke the eraser is passing over is still drawn, marked as going, with a dash that keeps a gap open under its round caps; hidden is still left out', () => {
+    const records = [ink('s', [10, 10, 20, 10], 3), ink('t', [10, 30, 20, 30], 1), highlight('h', [box(10, 40, 110, 60)])];
+    const s = pageShapes(records, viewportAt(0), opts({ going: new Set(['s', 'h']), scale: 2 }));
+    expect(s.strokes.map((x) => [x.id, x.going])).toEqual([['s', true], ['t', false]]);
+    // 3 and 5 CSS px at twice the page's size are 1.5 and 2.5 page units, and the gap is let out by the width (4 pt for size 3) so the caps do not close it.
+    expect(s.strokes[0]!.dash).toEqual([1.5, 2.5 + 4]);
+    expect(s.strokes[1]!.dash).toBeNull();
+    expect(s.wash, 'only strokes go: a highlight is never given to the eraser').toHaveLength(1);
+    expect(pageShapes(records, viewportAt(0), opts({ going: new Set(['s']), hidden: new Set(['s']) })).strokes.map((x) => x.id)).toEqual(['t']);
   });
 
   it('rings: the selected one and the flashing ones, each around what it is — a ring for each line of a highlight, a stroke\'s box, a note\'s mark', () => {

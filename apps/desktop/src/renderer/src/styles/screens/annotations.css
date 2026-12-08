@@ -27,8 +27,16 @@
   .pdfViewer .learn-annot-ink line {
     stroke-linecap: butt;
   }
+  /* A stroke is cut to its page (spec 6.3): the live canvas stops at the page's edge, and so does the saved drawing, whose round edge would reach half its width onto the desk. */
+  .pdfViewer .learn-annot-ink {
+    overflow: hidden;
+  }
   .pdfViewer .learn-annot-ink path {
     fill: none;
+  }
+  /* A stroke the eraser has passed over in a drag still on (spec 6.4; mockup ② and ⑥ `.going`): the layer sets its dash (3 px on, 5 px off at any zoom). */
+  .pdfViewer .learn-annot-ink path.is-going {
+    opacity: 0.32; /* local: the approved mockup's .annot-pen .going */
   }
 
   /* The pen stroke being drawn (spec 6.3): a canvas as large as the page, in the ink's place under the text layer; it is taken off when the stroke is saved. */

@@ -17,7 +17,13 @@ describe('runAnnotationUndo: ⌘Z and ⇧⌘Z on the shown item', () => {
     runAnnotationUndo('undo', d);
     expect(d.step).toHaveBeenCalledWith('undo', 'item-1');
     expect(d.follow).toHaveBeenCalledWith(focus);
-    expect(d.flash).toHaveBeenCalledWith('a1');
+    expect(d.flash).toHaveBeenCalledWith(['a1']);
+  });
+
+  it('a step of several annotations rings every one of them (an eraser drag, a selection over two pages)', () => {
+    const d = deps({ step: vi.fn(() => ({ ...focus, ids: ['a1', 'a2', 'a3'] })) });
+    runAnnotationUndo('redo', d);
+    expect(d.flash).toHaveBeenCalledWith(['a1', 'a2', 'a3']);
   });
 
   it('an item in the trash takes no step either way: the store is not asked and nothing moves', () => {

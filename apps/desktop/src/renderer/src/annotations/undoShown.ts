@@ -7,7 +7,8 @@ export interface UndoShownDeps {
   trashed: boolean;
   step(action: 'undo' | 'redo', itemId: string): UndoStep['focus'] | null;
   follow(focus: UndoStep['focus']): void;
-  flash(id: string): void;
+  /** Every annotation the step touched (one for most). */
+  flash(ids: readonly string[]): void;
 }
 
 /** The shown item undoes (or redoes) its newest annotation step; the reader goes to its place and rings it (spec 7.5). Nothing for a trashed item, none shown, or no step left. */
@@ -16,5 +17,5 @@ export function runAnnotationUndo(action: 'undo' | 'redo', d: UndoShownDeps): vo
   const focus = d.step(action, d.itemId);
   if (!focus) return;
   d.follow(focus);
-  d.flash(focus.id);
+  d.flash(focus.ids ?? [focus.id]);
 }

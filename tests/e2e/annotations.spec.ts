@@ -2736,7 +2736,10 @@ test('the eraser: strokes under the pointer are hidden at once and a lift delete
     await page.mouse.down();
     await page.mouse.move(b.x + 300, b.y + 320, { steps: 10 });
     // Hidden at once, deleted not yet: the rows are in memory and the step is not on the stack.
-    await expect.poll(async () => (await drawn(page)).map((d) => d.id).includes(a!)).toBe(false);
+    // The stroke the pointer has passed is drawn as a ghost (32 %, dashed) until the lift, not gone (mockup ② `going`); the other is untouched.
+    await expect(page.locator(`.pdfViewer path[data-annot-id="${a}"].is-going`)).toHaveCount(1);
+    expect(await page.locator(`.pdfViewer path[data-annot-id="${a}"]`).evaluate((p) => [getComputedStyle(p).opacity, p.getAttribute('stroke-dasharray')])).toEqual(['0.32', expect.stringMatching(/^[\d.]+ [\d.]+$/)]);
+    await expect(page.locator(`.pdfViewer path[data-annot-id="${c}"]`)).not.toHaveClass(/is-going/);
     expect((await inks(page, itemId)).map((r) => r.id)).toContain(a);
     expect((await stateOf(page, itemId)).undo).toBe(undoBefore);
     await page.mouse.move(b.x + (hlBox.left + hlBox.right) / 2, b.y + (hlBox.top + hlBox.bottom) / 2, { steps: 10 });
@@ -2753,6 +2756,8 @@ test('the eraser: strokes under the pointer are hidden at once and a lift delete
     expect((await annotationRows(app, itemId)).filter((r) => r.type === 'ink' && r.deletedAt !== null), 'both rows are kept, deleted').toHaveLength(2);
     await runMenuCommand(app, 'edit.undo');
     await expect.poll(async () => (await inks(page, itemId)).map((r) => r.id).sort()).toEqual([a, c].sort());
+    // The undo of a drag rings every stroke it brings back (spec 7.5), not the first only.
+    await expect(page.locator('.pdfViewer .annot-ring.is-flash')).toHaveCount(2);
     // The same drag took the strokes and left the highlight, the underline and the note: that is the positive control of N10.
     // A press alone with the eraser takes the stroke under it and no other.
     await page.mouse.click(b.x + 160, b.y + 340);
@@ -2904,6 +2909,59 @@ test('screens for the design critique (T14): a stroke being drawn, the stroke sa
     await expect(page.getByRole('dialog', { name: '펜' })).toBeVisible();
     await page.mouse.move(1439, 899);
     await shoot('pen-popover');
+  } finally {
+    await app.close();
+  }
+});
+
+test('the eraser\'s ghost: what the drag has passed over is drawn faded and dashed, the lift deletes it, esc and a cancelled pointer bring it back whole, and a stroke is cut to its page when it is saved', async ({}, testInfo) => {
+  const { app, page, itemId, revisionId } = await open(testInfo);
+  try {
+    const [a] = await plant(page, itemId, revisionId, [{ type: 'ink', color: 2, size: 2, points: [[200, 300], [240, 340], [280, 300], [320, 340]] }]);
+    await expect.poll(async () => (await drawn(page)).length).toBe(1);
+    const b = (await pageBox(page))!;
+    const ghost = page.locator(`.pdfViewer path[data-annot-id="${a}"].is-going`);
+    await toolKey(page, 'e');
+    // esc in the middle of a drag: the ghost is whole again, nothing is deleted at the lift.
+    await page.mouse.move(b.x + 160, b.y + 320);
+    await page.mouse.down();
+    await page.mouse.move(b.x + 260, b.y + 320, { steps: 8 });
+    await expect(ghost).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(ghost).toHaveCount(0);
+    expect(await page.locator(`.pdfViewer path[data-annot-id="${a}"]`).evaluate((p) => [getComputedStyle(p).opacity, p.getAttribute('stroke-dasharray')])).toEqual(['1', null]);
+    await page.mouse.move(b.x + 300, b.y + 320, { steps: 4 });
+    await expect(ghost).toHaveCount(0);
+    await page.mouse.up();
+    expect((await inks(page, itemId)).length).toBe(1);
+    expect(await toolOf(page, itemId), 'esc also put the tool down, as it does outside a drag').toBe('select');
+    // A pointer that is cancelled in the middle of a drag: the same.
+    await toolKey(page, 'e');
+    await page.evaluate(() => {
+      (window as unknown as { __pid: number }).__pid = -1;
+      document.querySelector('.pdfViewer')!.addEventListener('pointerdown', (e) => ((window as unknown as { __pid: number }).__pid = (e as PointerEvent).pointerId), { once: true, capture: true });
+    });
+    await page.mouse.move(b.x + 160, b.y + 320);
+    await page.mouse.down();
+    await page.mouse.move(b.x + 260, b.y + 320, { steps: 8 });
+    await expect(ghost).toHaveCount(1);
+    await page.evaluate(() => {
+      const id = (window as unknown as { __pid: number }).__pid;
+      document.querySelector('.pdfViewer')!.dispatchEvent(new PointerEvent('pointercancel', { pointerId: id, bubbles: true }));
+    });
+    await expect(ghost).toHaveCount(0);
+    expect((await inks(page, itemId)).length, 'nothing was deleted').toBe(1);
+    await page.mouse.up();
+    // The lift of a drag that stays: the ghost is gone with the stroke.
+    await page.mouse.move(b.x + 160, b.y + 320);
+    await page.mouse.down();
+    await page.mouse.move(b.x + 260, b.y + 320, { steps: 8 });
+    await expect(ghost).toHaveCount(1);
+    // The saved drawing is cut to the page as the live canvas is: the ink layer clips.
+    expect(await page.locator('.pdfViewer .learn-annot-ink').first().evaluate((el) => getComputedStyle(el).overflow)).toBe('hidden');
+    await page.mouse.up();
+    await expect.poll(async () => (await inks(page, itemId)).length).toBe(0);
+    await expect(page.locator(`.pdfViewer path[data-annot-id="${a}"]`)).toHaveCount(0);
   } finally {
     await app.close();
   }

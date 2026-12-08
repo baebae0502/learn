@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createVideoStore, patchMemos } from './videoStore';
-import { closeMemo, memoRecord, revertMemo, typeMemo } from './memoText';
+import { closeCard, closeMemo, memoRecord, revertCard, revertMemo, typeCard, typeMemo } from './memoText';
 import type { PendingOp } from '../../annotations/saveQueue';
 
 const setup = (saved = false) => {
@@ -53,5 +53,28 @@ describe('a memo\'s field (spec 9.3, N14: the draft rule of the notes)', () => {
   });
   it('makes a record on one instant of the video or the audio', () => {
     expect(memoRecord({ id: 'x', itemId: 'i', revisionId: 'r', media: 'video', atMs: 9, color: 1, text: 't', now: 'n' })).toMatchObject({ type: 'memo', anchor: { kind: 'video', startMs: 9, endMs: 9 }, version: 0 });
+  });
+});
+
+describe('a card\'s words (spec 10.5): the words of the picture, which may be none', () => {
+  const strokes = [{ color: 2 as const, size: 1 as const, points: [0, 0, 1, 1] }];
+  it('an update carries the strokes with the words (the body is whole), 500 ms on, one undo key, and an emptied text is an update too', () => {
+    const { acts, base } = setup(true);
+    typeCard({ ...base, text: '화살표', strokes });
+    typeCard({ ...base, text: '', strokes });
+    expect(acts).toHaveLength(2);
+    expect(acts[0]!.opts).toEqual({ when: 'debounce', undo: true, key: 'memo:m1:7' });
+    expect(acts[0]!.ops).toEqual([{ kind: 'update', id: 'm1', body: { text: '화살표', strokes } }]);
+    expect(acts[1]!.ops).toEqual([{ kind: 'update', id: 'm1', body: { text: '', strokes } }]);
+  });
+  it('esc puts the words back as part of the same step; closing leaves a blank card in place (the picture is its content)', () => {
+    const { acts, video, base } = setup(true);
+    patchMemos(video, { draft: null, editing: 'm1' });
+    revertCard({ ...base, original: 'before', strokes });
+    expect(acts[0]!.opts).toEqual({ when: 'now', undo: true, key: 'memo:m1:7' });
+    expect(acts[0]!.ops).toEqual([{ kind: 'update', id: 'm1', body: { text: 'before', strokes } }]);
+    closeCard({ video, id: 'm1' });
+    expect(acts).toHaveLength(1);
+    expect(video.getState().memos.editing).toBeNull();
   });
 });

@@ -4,7 +4,7 @@ import { t } from '../../strings';
 import { Spinner } from '../../ui/Spinner';
 import { ratio, restoreVideoSeconds, videoLocator } from '../positionSaver';
 import { CodecNotice } from '../ReaderNotices';
-import { useReaderScope, useReaderShown } from '../readerScope';
+import { useAnnotate, useReaderScope, useReaderShown } from '../readerScope';
 import { keepsPendingJump, useReader } from '../pdf/readerStore';
 import { usePosition } from '../usePosition';
 import { useVideoStage } from '../../shell/videoStage';
@@ -20,6 +20,7 @@ import { useIdleControls } from './useIdleControls';
 import { useVideoSettings } from './useVideoSettings';
 import { VideoControls } from './VideoControls';
 import { VideoToolbar } from './VideoToolbar';
+import { FrameDraw } from './FrameDraw';
 import { annotationsStore } from '../../annotations/annotationStore';
 import { INITIAL_MEMOS, INITIAL_TRANSCRIPT, patchTranscript, useVideo, type VideoHandle } from './videoStore';
 
@@ -369,6 +370,9 @@ export function VideoReader({ item }: { item: LibraryItem }) {
   const press = () => {
     if (status === 'ready') store.getState().handle?.togglePlay();
   };
+  // A card is being drawn on: the stage is its surface and its bar, and a press on it plays nothing (spec 10.3).
+  const drawing = useAnnotate((s) => s.frameDrawing !== null) && !audio;
+  const tool = useAnnotate((s) => s.tool);
   const notice = final ? <CodecNotice item={item} unsupported={error.unsupported} /> : null;
   return (
     <div ref={readerRef} className="reader video-reader" data-idle={idle ? '' : undefined}>
@@ -381,15 +385,17 @@ export function VideoReader({ item }: { item: LibraryItem }) {
       ) : (
         <div
           ref={stageRef}
-          className="video-stage"
+          className={drawing ? 'video-stage is-drawing' : 'video-stage'}
+          data-annot-tool={drawing ? tool : undefined}
           data-testid="video-stage"
           // F6 lands on the stage, not on the subtitle menu that stands before it in the strip.
           {...(final ? {} : { role: 'region', tabIndex: 0, 'aria-label': item.title, 'aria-describedby': hintId, 'data-pane-landing': '' })}
           aria-busy={status === 'opening' || undefined}
-          onClick={press}
+          onClick={drawing ? undefined : press}
         >
           <video ref={setRef} data-testid="video" crossOrigin="anonymous" hidden={final} data-frame={frame || undefined} {...mediaProps} />
-          {!final && <SubtitleOverlay stage={stageRef} video={videoRef as RefObject<HTMLVideoElement | null>} cues={cues} />}
+          {!final && !drawing && <SubtitleOverlay stage={stageRef} video={videoRef as RefObject<HTMLVideoElement | null>} cues={cues} />}
+          {!final && <FrameDraw stage={stageRef} video={videoRef as RefObject<HTMLVideoElement | null>} itemId={item.id} />}
           {!final && <span id={hintId} className="visually-hidden">{t.video.stageHint}</span>}
           {!final && status === 'opening' && slow && (
             <div className="stage-center">

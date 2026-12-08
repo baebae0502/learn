@@ -91,6 +91,17 @@ export const annotations = {
     failed: '이\u00a0화면을 메모로 남기지 못했습니다. 잠시 뒤 다시 누르세요.',
     /** A stroke the card has no room for: 200 strokes, or 16,000 points. */
     full: '이\u00a0메모에는 획을 더 남길 수 없습니다',
+    /** The drawing bar's name for a screen reader, and its words (10.3): the clock is given, nothing follows it. */
+    bar: '정지\u00a0화면 그리기',
+    drawing: (clock: string) => `정지\u00a0화면 · ${clock} · 그리는 중`,
+    write: '메모\u00a0쓰기',
+    done: '완료',
+    doneTip: '그리기 끝내기',
+    writeTip: '카드의 글로 가기',
+    /** A card row's empty words (10.5) and its thumbnail's names. */
+    placeholder: '메모\u00a0쓰기',
+    thumb: (clock: string) => `정지\u00a0화면 · ${clock}`,
+    thumbFailed: '그림을 불러오지 못했습니다',
   },
   memos: {
     button: '시간\u00a0메모',

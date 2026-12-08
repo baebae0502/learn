@@ -34,6 +34,11 @@ describe('memoLines (spec 9.4)', () => {
     expect(memoLines([memo(5_000, 'a')], null, 4_000_000)[0]).toMatchObject({ clock: '0:00:05' });
     expect(memoLines([memo(5_000, 'a')], null)[0]).toMatchObject({ clock: '0:05' });
   });
+  it('a card row carries its strokes and the frame\'s own size, which its thumbnail is drawn from', () => {
+    const card = { ...memo(1_000, '', undefined, 1, 'frame'), anchor: { kind: 'video', revisionId: 'r', startMs: 1_000, endMs: 1_000, frame: { atMs: 1_000, width: 2560, height: 1080 } }, body: { text: '', strokes: [{ color: 2, size: 1, points: [0, 0, 1, 1] }] } } as unknown as AnnotationRecord;
+    expect(memoLines([card], null)[0]).toMatchObject({ kind: 'frame', size: { width: 2560, height: 1080 }, strokes: [{ color: 2, size: 1, points: [0, 0, 1, 1] }] });
+    expect(memoLines([memo(1, 'm')], null)[0]).not.toHaveProperty('strokes');
+  });
   it('leaves out what is not a time memo (a PDF mark)', () => {
     const pdf = { ...memo(1, 'x'), type: 'note', anchor: { kind: 'pdf', revisionId: 'r', pageIndex: 0, precision: 'page' } } as unknown as AnnotationRecord;
     expect(memoLines([pdf], null)).toEqual([]);

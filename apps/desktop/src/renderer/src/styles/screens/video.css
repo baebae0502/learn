@@ -698,4 +698,196 @@
     white-space: nowrap;
     pointer-events: none;
   }
+
+  /* ── A card's row (spec 10.5, mockup .frame-row): the clock and the dot, then in the words' column the tail, the thumbnail and the words. ───────── */
+  .memo-row .fr-body {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    align-items: flex-start;
+  }
+  .memo-row .mr-tail {
+    display: flex;
+    align-items: center;
+    height: 1lh; /* the first line, with the clock and the dot */
+    font: var(--type-paragraph);
+  }
+  .memo-row .mr-tail > span {
+    font: var(--type-footnote);
+    color: var(--text-secondary);
+  }
+  .memo-row .fr-body .mr-text {
+    align-self: stretch;
+  }
+  .memo-row .fr-body .mr-text::before {
+    content: none;
+  }
+  .memo-row .mr-text.is-placeholder {
+    color: var(--text-tertiary);
+  }
+  .memo-row .fr-body .mr-edit-box {
+    align-self: stretch;
+    width: auto;
+  }
+  .frame-thumb {
+    position: relative;
+    flex: none;
+    width: 112px; /* local: spec 10.5, 16:9 */
+    height: 63px; /* local: spec 10.5, 16:9 */
+    border-radius: var(--radius-sm);
+    background: var(--video-stage);
+    overflow: hidden;
+    box-shadow: inset 0 0 0 0.5px oklch(0% 0 0 / 0.25); /* local: the picture's hairline on a light page */
+  }
+  .frame-thumb > img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+  .frame-thumb > .frame-strokes {
+    position: absolute;
+    overflow: hidden;
+  }
+  .frame-thumb .frame-strokes path {
+    fill: none;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke; /* the viewBox is 0–1: a width of the box's height share is drawn in px */
+  }
+  .frame-thumb.is-fail {
+    display: grid;
+    place-items: center;
+    color: var(--text-tertiary);
+  }
+
+  /* ── Drawing on a still frame (spec 10.3, mockup .frame-bar / .frame-box) ───────────────────────────────────────────────────────────────────── */
+  /* The bar's 40 px is a band of the stage: the picture takes what is left, so the bar never covers the frame. */
+  .video-stage.is-drawing {
+    padding-top: 40px; /* local: spec 10.3, the bar's height */
+    cursor: crosshair;
+  }
+  .frame-bar {
+    position: absolute;
+    z-index: 8;
+    inset: 0 0 auto 0;
+    height: 40px; /* local: spec 10.3 */
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: var(--space-8);
+    padding: 0 var(--space-12);
+    background: var(--video-chrome-gap);
+    color: var(--video-chrome-text);
+    box-shadow: 0 1px 0 var(--video-chrome-hover);
+    cursor: default;
+    /* A fixed dark surface in both themes, as the stage's controls are. */
+    --text-primary: var(--video-chrome-text);
+    --text-secondary: var(--video-chrome-text2);
+    --fill-hover: var(--video-chrome-hover);
+    --fill-pressed: var(--video-chrome-pressed);
+    --focus: var(--image-focus-dark);
+  }
+  .frame-bar .fb-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font: var(--type-body);
+    font-variant-numeric: tabular-nums;
+  }
+  .frame-bar .fb-mid,
+  .frame-bar .fb-right {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+  }
+  .frame-bar .fb-right {
+    justify-content: flex-end;
+    gap: var(--space-8);
+  }
+  .frame-bar .icon-btn {
+    color: var(--video-chrome-text2);
+  }
+  .frame-bar .icon-btn[data-on] {
+    background: var(--video-chrome-pressed);
+    color: var(--video-chrome-text);
+  }
+  .frame-bar .btn-secondary {
+    background: var(--video-chrome-pressed);
+    color: var(--video-chrome-text);
+    box-shadow: none;
+  }
+  .frame-bar .fb-sep {
+    width: 1px; /* local: the hairline between the tools and the colour */
+    height: 16px; /* local: the hairline */
+    margin: 0 var(--space-4);
+    background: var(--video-chrome-border);
+  }
+  /* The surface and the overlay are the frame box itself: a press outside it (the bars of a letterbox) reaches nothing. */
+  .frame-surface,
+  .frame-overlay {
+    position: absolute;
+    z-index: 4;
+  }
+  .frame-surface {
+    touch-action: none;
+    user-select: none;
+    cursor: crosshair;
+  }
+  .video-stage[data-annot-tool='eraser'] .frame-surface {
+    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Ccircle cx='8' cy='8' r='6' fill='white' fill-opacity='.18' stroke='white' stroke-width='4'/%3E%3Ccircle cx='8' cy='8' r='6' fill='none' stroke='black' stroke-width='1.5'/%3E%3C/svg%3E") 8 8, crosshair; /* local: spec 5.4 — the eraser's 12 px ring, white under black */
+  }
+  .video-stage[data-annot-tool='select'] .frame-surface {
+    cursor: default;
+  }
+  .frame-surface > canvas.learn-frame-live {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    filter: drop-shadow(0 0 1px oklch(0% 0 0 / 0.5)); /* local: spec 3.2 — the stroke's 1 px shadow on a picture */
+  }
+  .frame-overlay {
+    pointer-events: none;
+    overflow: visible;
+  }
+  .frame-overlay path {
+    fill: none;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    filter: drop-shadow(0 0 1px oklch(0% 0 0 / 0.5)); /* local: spec 3.2 — on the video a stroke takes the -ink-dark value and a 1 px shadow */
+  }
+  .frame-overlay path.is-going {
+    opacity: 0.35; /* local: the mockup's .going */
+  }
+  .frame-note {
+    position: absolute;
+    z-index: 9;
+    top: var(--space-8);
+    inset-inline: 0;
+    margin-inline: auto;
+    width: fit-content;
+    max-width: calc(100% - 2 * var(--space-16));
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    padding: var(--space-6) var(--space-12);
+    border-radius: var(--radius-lg);
+    background: var(--video-chrome-gap);
+    color: var(--video-chrome-text);
+    box-shadow: var(--shadow-e1);
+    font: var(--type-body);
+    pointer-events: none;
+  }
+  .video-stage.is-drawing .frame-note {
+    top: 48px; /* local: under the drawing bar (40) with the same 8 */
+  }
+  .frame-note .icon {
+    flex: none;
+    color: oklch(76% 0.13 25); /* local: the danger text of the dark theme, the pill is dark in both */
+  }
 }

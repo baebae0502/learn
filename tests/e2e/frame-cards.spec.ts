@@ -1,0 +1,481 @@
+// M9a Task 18 (spec 10, 20.2, AC04): a still frame kept as a card and drawn on — the bar and the surface, the strokes in frame coordinates that stay on the subject
+// through every letterbox and pillarbox, the thumbnail's own strokes, the overlay at the card's time, the end conditions, the failure line. The shots for the
+// design critique are written only when LEARN_T18_SHOTS names a folder; never a check.
+import fs from 'node:fs';
+import path from 'node:path';
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { expectNoSeriousA11y } from './a11y';
+import { annotationImage, annotationRows } from './annotation-helpers';
+import { FIXTURES, importPaths, launch, mainWindow, menuItemEnabled, openItem, runMenuCommand, videoReady, videoState } from './helpers';
+
+const LECTURE = path.join(FIXTURES, 'lecture-60s.mp4');
+const MP3 = path.join(FIXTURES, 'lecture-60s.mp3');
+const WIDE = path.join(FIXTURES, 'wide-21x9.mp4');
+const PORTRAIT = path.join(FIXTURES, 'portrait-9x16.mp4');
+const SHOTS = process.env['LEARN_T18_SHOTS'];
+
+interface Box { left: number; top: number; width: number; height: number }
+interface Probe { box: Box; strokes: Array<Array<[number, number]>> }
+type FrameWin = { __learnAnnotations: { framePaths?: () => Probe | null } };
+
+const nb = (s: string) => s.replace(/\u00a0/g, ' ');
+
+async function open(testInfo: { outputPath(...p: string[]): string }, file: string, size: [number, number] = [1440, 900]): Promise<{ app: ElectronApplication; page: Page; itemId: string }> {
+  const s = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'), { env: { LEARN_E2E_SETTINGS: '' }, colorScheme: null });
+  await (await mainWindow(s.app)).evaluate((win, [a, b]) => win.setContentSize(a, b), size);
+  const [doc] = await importPaths(s.page, [file]);
+  await openItem(s.page, path.basename(file).replace(/\.[^.]+$/, ''));
+  await videoReady(s.page);
+  await s.page.waitForFunction(() => (window as unknown as Partial<FrameWin>).__learnAnnotations !== undefined);
+  return { app: s.app, page: s.page, itemId: doc!.id };
+}
+
+const resize = async (app: ElectronApplication, w: number, h: number) => (await mainWindow(app)).evaluate((win, [a, b]) => win.setContentSize(a, b), [w, h] as const);
+const probe = (page: Page) => page.evaluate(() => (window as unknown as FrameWin).__learnAnnotations.framePaths?.() ?? null);
+const stageBox = async (page: Page) => (await page.getByTestId('video-stage').boundingBox())!;
+const cardRowsOf = async (app: ElectronApplication, itemId: string) => (await annotationRows(app, itemId)).filter((r) => r.type === 'frame' && r.deletedAt === null);
+const strokesOf = async (app: ElectronApplication, itemId: string): Promise<Array<{ color: number; size: number; points: number[] }>> => {
+  const [card] = await cardRowsOf(app, itemId);
+  return card ? (card.body as { strokes: Array<{ color: number; size: number; points: number[] }> }).strokes : [];
+};
+const timeMs = async (page: Page) => (await videoState(page))!.timeMs;
+const bar = (page: Page) => page.getByTestId('frame-bar');
+const surface = (page: Page) => page.getByTestId('frame-surface');
+const rows = (page: Page) => page.getByTestId('memo-row');
+
+async function seekTo(page: Page, ms: number): Promise<void> {
+  await page.evaluate((t) => {
+    document.querySelector<HTMLVideoElement>('[data-testid="video"]')!.currentTime = t / 1000;
+  }, ms);
+  await expect.poll(() => timeMs(page)).toBeGreaterThanOrEqual(ms - 50);
+  await expect.poll(() => page.evaluate(() => document.querySelector<HTMLVideoElement>('[data-testid="video"]')!.seeking)).toBe(false);
+}
+
+/** The picture the card is made from, kept as the capture's blob: its bytes' checksum is what the library must hold. */
+async function watchCapture(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __blobs: Blob[] };
+    w.__blobs = [];
+    const make = URL.createObjectURL.bind(URL);
+    URL.createObjectURL = (b: Blob | MediaSource) => {
+      if (b instanceof Blob) w.__blobs.push(b);
+      return make(b);
+    };
+  });
+}
+const capturedSha = (page: Page) =>
+  page.evaluate(async () => {
+    const b = (window as unknown as { __blobs: Blob[] }).__blobs.find((x) => x.type === 'image/jpeg')!;
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', await b.arrayBuffer()));
+    return [...hash].map((x) => x.toString(16).padStart(2, '0')).join('');
+  });
+
+/** A drag through points given as shares of the frame box now, one event to each point (so the stroke has exactly those points). */
+async function drag(page: Page, shares: Array<[number, number]>): Promise<void> {
+  const box = (await surface(page).boundingBox())!;
+  const at = ([x, y]: [number, number]) => [box.x + x * box.width, box.y + y * box.height] as const;
+  await page.mouse.move(...at(shares[0]!));
+  await page.mouse.down();
+  for (const p of shares.slice(1)) await page.mouse.move(...at(p), { steps: 1 });
+  await page.mouse.up();
+}
+
+/** The largest distance, in shares of the box as it is now, between the overlay's stroke points and the shares the card keeps. */
+async function error(page: Page, kept: number[]): Promise<number> {
+  const p = await probe(page);
+  if (!p || p.strokes.length === 0) return Infinity;
+  let worst = 0;
+  p.strokes[0]!.forEach(([x, y], i) => {
+    worst = Math.max(worst, Math.abs((x - p.box.left) / p.box.width - kept[2 * i]!), Math.abs((y - p.box.top) / p.box.height - kept[2 * i + 1]!));
+  });
+  return worst;
+}
+
+const ARROW: Array<[number, number]> = [[0.2, 0.3], [0.55, 0.6], [0.82, 0.35]];
+
+async function makeCard(page: Page, app: ElectronApplication): Promise<void> {
+  await page.getByTestId('video-frame-memo').click();
+  await expect(bar(page)).toBeVisible();
+  await expect(surface(page)).toBeVisible();
+  void app;
+}
+
+test('AC04: a card is made at 0:12 and the arrow drawn on it stays on the subject through 1440×900, 1024×768 and 960×800; the thumbnail draws the same points; a play ends the drawing and takes the overlay away; the card brings it back; the picture is the capture', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo, LECTURE);
+  try {
+    await seekTo(page, 12_000);
+    await watchCapture(page);
+    expect((await videoState(page))!.paused).toBe(true);
+    await page.getByTestId('video-play').click();
+    await expect.poll(async () => (await videoState(page))!.paused).toBe(false);
+    // The camera button: the playing stops, the card is made with its picture, the memo pane shows it selected, the bar and the surface are up.
+    await page.getByTestId('video-frame-memo').click();
+    await expect(bar(page)).toBeVisible();
+    expect((await videoState(page))!.paused, 'the playing stopped').toBe(true);
+    const atMs = await timeMs(page);
+    await expect(rows(page)).toHaveCount(1);
+    await expect(rows(page).first()).toHaveAttribute('data-kind', 'frame');
+    await expect(rows(page).first()).toHaveAttribute('aria-current', 'true');
+    await expect(page.getByTestId('reader-nav-memos')).toBeChecked();
+    await expect(page.getByTestId('frame-title')).toHaveText(new RegExp(`^정지.화면 · 0:${String(Math.floor(atMs / 1000)).padStart(2, '0')} · 그리는 중$`));
+    await expect(page.getByTestId('frame-pen')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('video-frame-memo')).toBeDisabled();
+    await expect(page.getByTestId('memo-text').first()).toHaveText(/^메모.쓰기$/);
+    await expect(page.getByTestId('frame-thumb').first()).toHaveAttribute('data-loaded', '');
+    expect(await cardRowsOf(app, itemId)).toHaveLength(1);
+    // A press on the stage while drawing is not a play/pause; the bar's buttons are not either.
+    // Draw the arrow: three points, one stroke saved when the pen lifts.
+    await drag(page, ARROW);
+    await expect.poll(async () => (await strokesOf(app, itemId)).length).toBe(1);
+    const kept = (await strokesOf(app, itemId))[0]!;
+    expect(kept.points).toHaveLength(6);
+    ARROW.forEach(([x, y], i) => {
+      expect(Math.abs(kept.points[2 * i]! - x)).toBeLessThan(0.005);
+      expect(Math.abs(kept.points[2 * i + 1]! - y)).toBeLessThan(0.005);
+    });
+    expect((await videoState(page))!.paused, 'drawing is not a press that plays').toBe(true);
+    // The overlay draws the stroke over the box exactly where it was drawn.
+    await expect.poll(() => error(page, kept.points)).toBeLessThan(0.005);
+    const first = (await probe(page))!.box;
+    // 1024×768 and 960×800: the box changes and the stroke stands on the same part of the picture.
+    for (const [w, h] of [[1024, 768], [960, 800]] as const) {
+      await resize(app, w, h);
+      await expect.poll(async () => (await probe(page))!.box.width).not.toBe(first.width);
+      await expect.poll(() => error(page, kept.points)).toBeLessThan(0.005);
+      await expect(bar(page), 'a resize does not end the drawing').toBeVisible();
+      expect((await videoState(page))!.paused).toBe(true);
+    }
+    await resize(app, 1440, 900);
+    await expect.poll(async () => Math.abs((await probe(page))!.box.width - first.width)).toBeLessThan(1);
+    // The thumbnail's points are the same shares.
+    const thumb = await page.getByTestId('frame-thumb-strokes').locator('path').first().getAttribute('d');
+    const pts = [...thumb!.matchAll(/[ML]([-\d.]+) ([-\d.]+)/g)].flatMap((m) => [Number(m[1]), Number(m[2])]);
+    expect(pts).toHaveLength(6);
+    pts.forEach((v, i) => expect(Math.abs(v - kept.points[i]!)).toBeLessThan(0.0005));
+    // The eraser: the stroke under it goes on at once as a ghost, the lift takes it off in one step; ⌘Z brings it back.
+    await page.keyboard.press('e');
+    await expect(page.getByTestId('frame-eraser')).toHaveAttribute('aria-pressed', 'true');
+    const sb = (await surface(page).boundingBox())!;
+    await page.mouse.move(sb.x + 0.55 * sb.width, sb.y + 0.6 * sb.height);
+    await page.mouse.down();
+    await expect(page.getByTestId('frame-overlay').locator('path.is-going')).toHaveCount(1);
+    expect((await strokesOf(app, itemId)).length, 'nothing is taken before the lift').toBe(1);
+    await page.mouse.up();
+    await expect.poll(async () => (await strokesOf(app, itemId)).length).toBe(0);
+    await runMenuCommand(app, 'edit.undo');
+    await expect.poll(async () => (await strokesOf(app, itemId)).length).toBe(1);
+    await expect.poll(() => error(page, kept.points)).toBeLessThan(0.005);
+    // The picture in the library is the capture.
+    const [card] = await cardRowsOf(app, itemId);
+    const stored = await annotationImage(app, card!.id);
+    expect(stored).toMatchObject({ width: 1280, height: 720 });
+    expect(stored!.sha256).toBe(await capturedSha(page));
+    // The words: the pane's placeholder opens the field and a blank card is no memo to delete.
+    await page.getByTestId('frame-write').click();
+    await expect(page.getByTestId('memo-field')).toBeFocused();
+    await page.keyboard.insertText('화살표가 굵어지는 만큼');
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => ((await cardRowsOf(app, itemId))[0]!.body as { text: string }).text).toBe('화살표가 굵어지는 만큼');
+    expect(await strokesOf(app, itemId), 'the words are saved with the strokes').toHaveLength(1);
+    // A play ends the drawing (the stroke stays on the card); the overlay goes with the playing. Positive control: it was there while paused at the time.
+    expect((await probe(page))!.strokes).toHaveLength(1);
+    await page.getByTestId('video-play').click();
+    await expect.poll(async () => (await videoState(page))!.paused).toBe(false);
+    await expect(bar(page)).toHaveCount(0);
+    await expect(surface(page)).toHaveCount(0);
+    await expect.poll(async () => (await probe(page))!.strokes.length).toBe(0);
+    await expect.poll(() => timeMs(page)).toBeGreaterThan(atMs + 700);
+    await page.getByTestId('video-play').click();
+    await expect.poll(async () => (await videoState(page))!.paused).toBe(true);
+    expect((await probe(page))!.strokes, 'paused at another time: nothing over the frame').toHaveLength(0);
+    expect(await strokesOf(app, itemId)).toHaveLength(1);
+    // The card's row: paused at its time, with the overlay (and no bar).
+    await page.getByTestId('video-play').click();
+    await rows(page).first().click({ position: { x: 20, y: 8 } });
+    await expect.poll(async () => Math.abs((await timeMs(page)) - atMs), { timeout: 2_000 }).toBeLessThanOrEqual(500);
+    await expect.poll(async () => (await videoState(page))!.paused).toBe(true);
+    await expect.poll(async () => (await probe(page))!.strokes.length).toBe(1);
+    await expect(bar(page)).toHaveCount(0);
+    await expect.poll(() => error(page, kept.points)).toBeLessThan(0.005);
+    // The camera is free again.
+    await expect(page.getByTestId('video-frame-memo')).toBeEnabled();
+  } finally {
+    await app.close();
+  }
+});
+
+for (const [name, file, kind] of [['wide-21x9 (2560×1080)', WIDE, 'letterbox'], ['portrait-9x16 (720×1280)', PORTRAIT, 'pillarbox']] as const) {
+  test(`AC04: ${name} — the ${kind} at every window size, strokes on the same subject, and a press in the bars does nothing`, async ({}, testInfo) => {
+    const { app, page, itemId } = await open(testInfo, file);
+    try {
+      await seekTo(page, 4_000);
+      await makeCard(page, app);
+      const state = async () => {
+        const stage = await stageBox(page);
+        const b = (await probe(page))!.box;
+        return { stage, b, letter: b.width >= stage.width - 1 && b.height < stage.height - 41, pillar: b.height >= stage.height - 41 - 1 && b.width < stage.width - 1 };
+      };
+      const s0 = await state();
+      expect(kind === 'letterbox' ? s0.letter : s0.pillar, `${kind} at 1440×900 ${JSON.stringify(s0)}`).toBe(true);
+      await drag(page, ARROW);
+      await expect.poll(async () => (await strokesOf(app, itemId)).length).toBe(1);
+      const kept = (await strokesOf(app, itemId))[0]!.points;
+      await expect.poll(() => error(page, kept)).toBeLessThan(0.005);
+      // A press in the bars (a point of the stage outside the frame box) draws nothing and plays nothing.
+      const outside: [number, number] = kind === 'letterbox' ? [s0.b.left + s0.b.width / 2, s0.b.top - 6] : [s0.b.left - 6, s0.b.top + s0.b.height / 2];
+      expect(outside[1]).toBeGreaterThan(s0.stage.y + 40);
+      await page.mouse.move(...outside);
+      await page.mouse.down();
+      await page.mouse.move(outside[0] + 3, outside[1] + 3, { steps: 2 });
+      await page.mouse.up();
+      expect((await videoState(page))!.paused).toBe(true);
+      expect(await strokesOf(app, itemId)).toHaveLength(1);
+      await expect(bar(page)).toBeVisible();
+      for (const [w, h] of [[1024, 768], [960, 800]] as const) {
+        await resize(app, w, h);
+        await expect.poll(async () => (await probe(page))!.box.width).not.toBe(s0.b.width);
+        await expect.poll(() => error(page, kept)).toBeLessThan(0.005);
+        const s = await state();
+        expect(kind === 'letterbox' ? s.letter : s.pillar, `${kind} at ${w}×${h}`).toBe(true);
+      }
+      // The box keeps the picture's own ratio at every size.
+      const last = (await probe(page))!.box;
+      expect(last.width / last.height).toBeCloseTo(kind === 'letterbox' ? 2560 / 1080 : 720 / 1280, 2);
+    } finally {
+      await app.close();
+    }
+  });
+}
+
+test('the end conditions: [완료], esc ×3, a seek, the stage mode and a tab change each end the drawing and keep the strokes; P and E work in it', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo, LECTURE);
+  try {
+    await seekTo(page, 5_000);
+    await makeCard(page, app);
+    await drag(page, ARROW);
+    await expect.poll(async () => (await strokesOf(app, itemId)).length).toBe(1);
+    // [완료]
+    await page.getByTestId('frame-done').click();
+    await expect(bar(page)).toHaveCount(0);
+    expect(await strokesOf(app, itemId)).toHaveLength(1);
+    await expect(page.getByTestId('video-frame-memo')).toBeEnabled();
+    // esc ×3 (the card is selected and the pen is on): the selection, the tool, the drawing.
+    await seekTo(page, 6_000);
+    await makeCard(page, app);
+    await page.keyboard.press('p');
+    await expect(page.getByTestId('frame-pen')).toHaveAttribute('aria-pressed', 'false');
+    await page.keyboard.press('p');
+    await expect(page.getByTestId('frame-pen')).toHaveAttribute('aria-pressed', 'true');
+    await page.getByTestId('video-stage').focus();
+    await page.keyboard.press('Escape');
+    await expect(rows(page).nth(1)).not.toHaveAttribute('aria-current', 'true');
+    await expect(bar(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('frame-pen')).toHaveAttribute('aria-pressed', 'false');
+    await expect(bar(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(bar(page)).toHaveCount(0);
+    // A seek (the scrubber's key), K and the stage mode.
+    await seekTo(page, 7_000);
+    await makeCard(page, app);
+    await page.getByTestId('video-stage').focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(bar(page)).toHaveCount(0);
+    await seekTo(page, 8_000);
+    await makeCard(page, app);
+    await page.getByTestId('video-stage').focus();
+    await page.keyboard.press('k');
+    await expect(bar(page)).toHaveCount(0);
+    expect(await cardRowsOf(app, itemId)).toHaveLength(4);
+    await seekTo(page, 9_000);
+    await makeCard(page, app);
+    await page.getByTestId('video-stage').focus();
+    await page.keyboard.press('f');
+    await expect(page.locator('html')).toHaveAttribute('data-video-stage', '');
+    await expect(bar(page)).toHaveCount(0);
+    expect(await cardRowsOf(app, itemId)).toHaveLength(5);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('html')).not.toHaveAttribute('data-video-stage');
+  } finally {
+    await app.close();
+  }
+});
+
+test('a tab change ends the drawing and a return finds the card as it was', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo, LECTURE);
+  try {
+    await seekTo(page, 5_000);
+    await makeCard(page, app);
+    await drag(page, ARROW);
+    await expect.poll(async () => (await strokesOf(app, itemId)).length).toBe(1);
+    await page.getByRole('tab', { name: '라이브러리' }).click();
+    await page.getByRole('tab', { name: /lecture-60s/ }).click();
+    await expect(bar(page)).toHaveCount(0);
+    expect(await strokesOf(app, itemId)).toHaveLength(1);
+    await expect(page.getByTestId('video-frame-memo')).toBeEnabled();
+  } finally {
+    await app.close();
+  }
+});
+
+test('an audio has no camera button, and the menu item is off on it', async ({}, testInfo) => {
+  const s = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'), { env: { LEARN_E2E_SETTINGS: '' }, colorScheme: null });
+  try {
+    await importPaths(s.page, [MP3]);
+    await openItem(s.page, 'lecture-60s');
+    await expect(s.page.getByTestId('audio')).toBeAttached();
+    await expect(s.page.getByTestId('video-add-memo')).toBeVisible();
+    await expect(s.page.getByTestId('video-frame-memo')).toHaveCount(0);
+    expect(await menuItemEnabled(s.app, 'video.frameMemo')).toBe(false);
+  } finally {
+    await s.app.close();
+  }
+});
+
+test('a capture that fails says one line for 3 s over the stage and makes nothing; the same press then makes the card (control)', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo, LECTURE);
+  try {
+    await seekTo(page, 9_000);
+    await page.evaluate(() => {
+      (window as unknown as { __toBlob: typeof HTMLCanvasElement.prototype.toBlob }).__toBlob = HTMLCanvasElement.prototype.toBlob;
+      HTMLCanvasElement.prototype.toBlob = () => {
+        throw new DOMException('tainted', 'SecurityError');
+      };
+    });
+    await page.getByTestId('video-frame-memo').click();
+    const line = page.getByTestId('frame-note');
+    await expect(line).toBeVisible();
+    await expect(line).toHaveAttribute('role', 'status');
+    expect(nb(await line.innerText())).toBe('이 화면을 메모로 남기지 못했습니다. 잠시 뒤 다시 누르세요.');
+    await expect(bar(page)).toHaveCount(0);
+    expect(await cardRowsOf(app, itemId)).toHaveLength(0);
+    await expectNoSeriousA11y(page, 'the frame failure line');
+    await expect(line).toHaveCount(0, { timeout: 8_000 });
+    await page.evaluate(() => {
+      HTMLCanvasElement.prototype.toBlob = (window as unknown as { __toBlob: typeof HTMLCanvasElement.prototype.toBlob }).__toBlob;
+    });
+    await page.getByTestId('video-frame-memo').click();
+    await expect(bar(page)).toBeVisible();
+    expect(await cardRowsOf(app, itemId)).toHaveLength(1);
+  } finally {
+    await app.close();
+  }
+});
+
+test('⌘Z in the drawing takes back one stroke of the card, not the card; a second takes the card; the bar and the pane have no serious a11y findings', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo, LECTURE);
+  try {
+    await seekTo(page, 5_000);
+    await makeCard(page, app);
+    await drag(page, ARROW);
+    await drag(page, [[0.1, 0.8], [0.4, 0.9], [0.6, 0.75]]);
+    await expect.poll(async () => (await strokesOf(app, itemId)).length).toBe(2);
+    await expectNoSeriousA11y(page, 'the frame drawing');
+    await runMenuCommand(app, 'edit.undo');
+    await expect.poll(async () => (await strokesOf(app, itemId)).length).toBe(1);
+    await expect(bar(page)).toBeVisible();
+    await runMenuCommand(app, 'edit.undo');
+    await expect.poll(async () => (await strokesOf(app, itemId)).length).toBe(0);
+    await runMenuCommand(app, 'edit.undo');
+    await expect.poll(async () => (await cardRowsOf(app, itemId)).length).toBe(0);
+    await expect(bar(page), 'the card is gone: the drawing is over').toHaveCount(0);
+    await runMenuCommand(app, 'edit.redo');
+    await expect.poll(async () => (await cardRowsOf(app, itemId)).length).toBe(1);
+  } finally {
+    await app.close();
+  }
+});
+
+// ---- shots (design critique) -------------------------------------------------------------------------------------------------------------------------
+const shot = async (page: Page, name: string, theme: 'light' | 'dark') => {
+  await fs.promises.mkdir(SHOTS!, { recursive: true });
+  await page.screenshot({ path: path.join(SHOTS!, `${name}-${theme}.png`) });
+};
+const setTheme = async (app: ElectronApplication, page: Page, theme: 'light' | 'dark') => {
+  await app.evaluate(({ nativeTheme }, t) => void (nativeTheme.themeSource = t), theme);
+  await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(theme === 'dark');
+};
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`shots (${theme}): the bar, the pen sizes, the eraser ghost, the letterbox and the pillarbox, the card row, the overlay, the failure, an end`, async ({}, testInfo) => {
+    test.skip(!SHOTS, 'critique shots only');
+    const { app, page, itemId } = await open(testInfo, LECTURE);
+    try {
+      await setTheme(app, page, theme);
+      await runMenuCommand(app, 'view.toggleInspector');
+      await seekTo(page, 12_000);
+      await page.mouse.move(10, 10);
+      await makeCard(page, app);
+      await page.mouse.move(700, 700);
+      await shot(page, 'bar', theme);
+      await drag(page, [[0.2, 0.3], [0.55, 0.6], [0.82, 0.35]]);
+      await expect.poll(async () => (await strokesOf(app, itemId)).length).toBe(1);
+      // Three sizes in three colours: the app's setting, through the bar's colour menu, a stroke at each.
+      for (const [size, colour, points] of [['가늘게', '초록', [[0.12, 0.8], [0.4, 0.9], [0.6, 0.78]]], ['굵게', '파랑', [[0.62, 0.82], [0.8, 0.92], [0.9, 0.7]]]] as const) {
+        await page.getByTestId('annot-color').click();
+        await page.getByTestId('annot-color-list').getByRole('menuitemradio', { name: colour }).click();
+        await page.getByTestId('annot-color').click();
+        await page.getByTestId('annot-color-list').getByRole('menuitemradio', { name: size }).click();
+        await expect(page.locator('.menu-popover')).toHaveCount(0);
+        await drag(page, points as unknown as Array<[number, number]>);
+      }
+      await shot(page, 'drawing', theme);
+      await page.mouse.move(700, 700);
+      await page.keyboard.press('e');
+      const sb = (await surface(page).boundingBox())!;
+      await page.mouse.move(sb.x + 0.55 * sb.width, sb.y + 0.6 * sb.height);
+      await page.mouse.down();
+      await expect(page.getByTestId('frame-overlay').locator('path.is-going')).toHaveCount(1);
+      await shot(page, 'eraser', theme);
+      await page.mouse.up();
+      await runMenuCommand(app, 'edit.undo');
+      await page.keyboard.press('p');
+      await page.getByTestId('frame-done').click();
+      await page.mouse.move(700, 700);
+      await shot(page, 'row', theme);
+      await rows(page).first().click({ position: { x: 20, y: 8 } });
+      await expect.poll(async () => (await probe(page))!.strokes.length).toBe(3);
+      await page.mouse.move(700, 700);
+      await shot(page, 'overlay', theme);
+      // A play leaves the drawing: the bar is gone and the strokes with it.
+      await seekTo(page, 20_000);
+      await makeCard(page, app);
+      await page.getByTestId('video-play').click();
+      await expect(bar(page)).toHaveCount(0);
+      await page.mouse.move(700, 700);
+      await shot(page, 'end-play', theme);
+      await page.getByTestId('video-play').click();
+      // The failure line.
+      await page.evaluate(() => {
+        HTMLCanvasElement.prototype.toBlob = () => {
+          throw new DOMException('tainted', 'SecurityError');
+        };
+      });
+      await page.getByTestId('video-frame-memo').click();
+      await expect(page.getByTestId('frame-note')).toBeVisible();
+      await page.mouse.move(700, 700);
+      await shot(page, 'failed', theme);
+    } finally {
+      await app.close();
+    }
+  });
+
+  for (const [name, file] of [['letterbox', WIDE], ['pillarbox', PORTRAIT]] as const) {
+    test(`shots (${theme}): the ${name}`, async ({}, testInfo) => {
+      test.skip(!SHOTS, 'critique shots only');
+      const { app, page, itemId } = await open(testInfo, file);
+      try {
+        await setTheme(app, page, theme);
+        await runMenuCommand(app, 'view.toggleInspector');
+        await seekTo(page, 4_000);
+        await makeCard(page, app);
+        await drag(page, [[0.2, 0.3], [0.55, 0.6], [0.82, 0.35]]);
+        await expect.poll(async () => (await strokesOf(app, itemId)).length).toBe(1);
+        await page.mouse.move(700, 700);
+        await shot(page, name, theme);
+      } finally {
+        await app.close();
+      }
+    });
+  }
+}

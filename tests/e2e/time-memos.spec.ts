@@ -266,6 +266,29 @@ test('AC05: a row, ↩ on a row and a dot each seek within 500 ms of the memo, t
   }
 });
 
+test('G4 (P-21): a card\'s row seeks to its time and stands the video still there within 500 ms, whether it was playing or not', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo, { memos: 2 });
+  try {
+    await seekTo(page, 20_000);
+    await runMenuCommand(app, 'video.frameMemo');
+    await expect(page.getByTestId('frame-bar')).toBeVisible();
+    await page.getByTestId('frame-done').click();
+    const card = page.locator('[data-testid="memo-row"][data-kind="frame"]');
+    await expect(card).toHaveCount(1);
+    const at = Number(await card.getAttribute('data-at'));
+    // Control: the seeded memos (kind memo) leave the playing as it is.
+    await page.getByTestId('video-play').click();
+    await expect.poll(async () => (await videoState(page))!.paused).toBe(false);
+    await expect.poll(() => timeMs(page)).toBeGreaterThan(at + 1_000);
+    await card.click({ position: { x: 20, y: 8 } });
+    await expect.poll(async () => Math.abs((await timeMs(page)) - at), { timeout: 500 }).toBeLessThanOrEqual(500);
+    await expect.poll(async () => (await videoState(page))!.paused, { timeout: 500 }).toBe(true);
+    expect(await live(app, itemId)).toHaveLength(2);
+  } finally {
+    await app.close();
+  }
+});
+
 test('dots that overlap are both drawn and the later one is on top: the tip names it and a press on it is that memo\'s', async ({}, testInfo) => {
   const { app, page, itemId, revisionId } = await open(testInfo);
   try {

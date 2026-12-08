@@ -16,9 +16,10 @@ import { PaneEmpty } from '../../ui/PaneEmpty';
 import { Tooltip } from '../../ui/Tooltip';
 import { showToast } from '../../ui/toasts';
 import { colorEntries } from '../pdf/annotationToolDefs';
-import { useReaderScope } from '../readerScope';
+import { useAnnotate, useReaderScope } from '../readerScope';
 import { memoLines, timedRecords, type MemoLine } from './memoRows';
-import { closeMemo, revertMemo, typeMemo } from './memoText';
+import { FrameThumb } from './FrameThumb';
+import { closeCard, closeMemo, revertCard, revertMemo, typeCard, typeMemo } from './memoText';
 import { patchMemos, useVideo } from './videoStore';
 
 const words = t.annotations.memos;
@@ -58,6 +59,7 @@ export function MemosPane() {
   const lines = useMemo(() => memoLines(list, draft, durationMs), [list, draft, durationMs]);
   const keyOf = (l: MemoLine): string => (l.kind === 'draft' ? draft!.id : l.id);
   const [cursor, setCursor] = useState<string | null>(null);
+  const drawingId = useAnnotate((s) => s.frameDrawing);
   const listRef = useRef<HTMLDivElement>(null);
 
   const rows = lines.filter((l) => l.kind !== 'draft') as Array<Extract<MemoLine, { id: string }>>;
@@ -68,10 +70,17 @@ export function MemosPane() {
   useEffect(() => {
     if (flash !== null) rowEl(flash)?.scrollIntoView({ block: 'nearest' });
   }, [flash]);
-  const press = (id: string, atMs: number) => {
+  // A card just made is drawn on: its row comes into view (spec 10.2).
+  useEffect(() => {
+    if (drawingId !== null) rowEl(drawingId)?.scrollIntoView({ block: 'nearest' });
+  }, [drawingId, lines.length]);
+  const press = (id: string, atMs: number, kind: 'memo' | 'frame' = 'memo') => {
     setCursor(id);
     scope.annotate.getState().patch({ selected: id });
-    store.getState().handle?.seekTo(atMs);
+    const handle = store.getState().handle;
+    // A card stands still on its time (spec 10.4): the picture it was drawn on is under its strokes. A memo leaves the playing as it is.
+    if (kind === 'frame') handle?.pause();
+    handle?.seekTo(atMs);
   };
   const moveTo = (index: number) => {
     const to = rows[Math.max(0, Math.min(rows.length - 1, index))];
@@ -123,7 +132,7 @@ export function MemosPane() {
     else if (e.key === 'ArrowUp') moveTo(at - 1);
     else if (e.key === 'Home') moveTo(0);
     else if (e.key === 'End') moveTo(rows.length - 1);
-    else if (e.key === 'Enter') press(row.id, row.atMs);
+    else if (e.key === 'Enter') press(row.id, row.atMs, row.kind);
     else if (e.key === 'Backspace' || e.key === 'Delete') remove(row.id);
     else return;
     e.preventDefault();
@@ -171,7 +180,7 @@ export function MemosPane() {
         onClick={(e) => {
           const row = rowOf(e.target);
           if (!row || (e.target instanceof Element && e.target.closest('button, textarea'))) return;
-          press(row.id, row.atMs);
+          press(row.id, row.atMs, row.kind);
           // A press on the words changes them in place (spec 9.4).
           if (e.target instanceof Element && e.target.closest('.mr-text')) {
             patchMemos(store, { editing: row.id });
@@ -250,7 +259,7 @@ function MemoRow({ line, id, field, stop, flash, selected, color: rowColor, item
       role="listitem"
       aria-current={selected ? 'true' : undefined}
       tabIndex={stop && !field ? 0 : -1}
-      className={cx('memo-row', field && 'is-field', line.kind === 'draft' && 'is-draft', selected && 'is-selected', flash && 'is-flash')}
+      className={cx('memo-row', line.kind === 'frame' && 'frame-row', field && 'is-field', line.kind === 'draft' && 'is-draft', selected && 'is-selected', flash && 'is-flash')}
       data-testid={line.kind === 'draft' ? 'memo-draft' : 'memo-row'}
       data-row-id={id}
       data-at={line.atMs}
@@ -269,7 +278,19 @@ function MemoRow({ line, id, field, stop, flash, selected, color: rowColor, item
           <MemoColor color={rowColor} onPick={onColor} tab onPress={select} />
         </span>
       )}
-      {field ? <MemoField key="field" id={id} itemId={itemId} initial={text} clock={line.clock} fromDraft={line.kind === 'draft' || scope.video.getState().memos.draft?.id === id} /> : <div className="mr-text" data-testid="memo-text">{text}</div>}
+      {line.kind === 'frame' ? (
+        <div className="fr-body">
+          <span className="mr-tail">
+            <span>{t.annotations.memos.frameTail}</span>
+          </span>
+          <FrameThumb id={id} clock={line.clock} size={line.size} strokes={line.strokes} />
+          {field ? <MemoField key="field" id={id} itemId={itemId} initial={text} clock={line.clock} fromDraft={false} card /> : <div className={cx('mr-text', text === '' && 'is-placeholder')} data-testid="memo-text">{text === '' ? t.annotations.frame.placeholder : text}</div>}
+        </div>
+      ) : field ? (
+        <MemoField key="field" id={id} itemId={itemId} initial={text} clock={line.clock} fromDraft={line.kind === 'draft' || scope.video.getState().memos.draft?.id === id} />
+      ) : (
+        <div className="mr-text" data-testid="memo-text">{text}</div>
+      )}
       {!field && line.kind !== 'draft' && (
         <span className="mr-edit">
           <IconButton icon={Pencil} label={words.editButton} size="small" excludeFromTabOrder={!stop} onPress={edit} testId="memo-edit" />
@@ -308,7 +329,7 @@ function MemoColor({ color, onPick, tab, onPress }: { color: AnnotationColor; on
 }
 
 /** The words of a memo being written or changed (spec 9.3, 9.4): the draft rule of the notes, 500 ms saving, one undo step until it ends. */
-function MemoField({ id, itemId, initial, clock, fromDraft }: { id: string; itemId: string; initial: string; clock: string; fromDraft: boolean }) {
+function MemoField({ id, itemId, initial, clock, fromDraft, card = false }: { id: string; itemId: string; initial: string; clock: string; fromDraft: boolean; card?: boolean }) {
   const scope = useReaderScope();
   const store = scope.video;
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -326,11 +347,19 @@ function MemoField({ id, itemId, initial, clock, fromDraft }: { id: string; item
     el.setSelectionRange(el.value.length, el.value.length);
   }, []);
   const saved = () => annotationsStore.getState().items[itemId]?.records.has(id) === true;
+  /** A card's body is whole: its words are written with the strokes it has now. */
+  const strokesOf = () => {
+    const r = annotationsStore.getState().items[itemId]?.records.get(id);
+    return r?.type === 'frame' ? r.body.strokes : [];
+  };
   const finish = (how: 'commit' | 'esc', refocus: boolean) => {
     if (done.current) return;
     done.current = true;
     const acts = annotationsStore.getState();
-    if (how === 'esc' && original.current !== null && saved()) {
+    if (card) {
+      if (how === 'esc' && original.current !== null) revertCard({ acts, itemId, id, openNo, original: original.current, strokes: strokesOf() });
+      closeCard({ video: store, id });
+    } else if (how === 'esc' && original.current !== null && saved()) {
       revertMemo({ acts, itemId, id, openNo, original: original.current });
       patchMemos(store, { editing: null });
     } else if (how === 'esc' && !saved()) {
@@ -341,6 +370,10 @@ function MemoField({ id, itemId, initial, clock, fromDraft }: { id: string; item
   };
   const onChange = (value: string) => {
     setText(value);
+    if (card) {
+      typeCard({ acts: annotationsStore.getState(), itemId, id, openNo, text: value, strokes: strokesOf() });
+      return;
+    }
     const wasSaved = saved();
     typeMemo({ acts: annotationsStore.getState(), video: store, itemId, id, saved: wasSaved, draft: store.getState().memos.draft?.id === id ? store.getState().memos.draft : null, openNo, text: value, now: new Date().toISOString() });
     // A draft that has become a memo is the selected row, so the fill and the annotation menu are for the row being written.
@@ -352,7 +385,7 @@ function MemoField({ id, itemId, initial, clock, fromDraft }: { id: string; item
       className="mr-edit-box"
       rows={1}
       value={text}
-      placeholder={words.draftPlaceholder(clock)}
+      placeholder={card ? t.annotations.frame.placeholder : words.draftPlaceholder(clock)}
       aria-label={fromDraft ? words.draftName : words.fieldName}
       maxLength={4000}
       data-testid="memo-field"

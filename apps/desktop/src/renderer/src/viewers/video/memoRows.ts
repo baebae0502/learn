@@ -1,7 +1,9 @@
-import { compareReading, formatClock, type AnnotationColor, type AnnotationRecord } from '@learn/domain';
+import { compareReading, formatClock, type AnnotationColor, type AnnotationRecord, type FrameStroke } from '@learn/domain';
 
 export type MemoLine =
-  | { kind: 'memo' | 'frame'; id: string; atMs: number; clock: string; color: AnnotationColor; text: string }
+  | { kind: 'memo'; id: string; atMs: number; clock: string; color: AnnotationColor; text: string }
+  /** A card: its strokes and the decoded size of its frame, which the thumbnail is laid out from (spec 10.5). */
+  | { kind: 'frame'; id: string; atMs: number; clock: string; color: AnnotationColor; text: string; strokes: readonly FrameStroke[]; size: { width: number; height: number } }
   | { kind: 'draft'; atMs: number; clock: string };
 
 /** The clock as the rows spell it: the whole list takes the shape of the longest time (a recording of an hour or more is h:mm:ss throughout). */
@@ -20,7 +22,12 @@ export function timedRecords(records: readonly AnnotationRecord[]): Array<Extrac
  * what stands on the same instant, as the newest. The clock is of the stored time.
  */
 export function memoLines(records: readonly AnnotationRecord[], draft: { atMs: number } | null, durationMs = 0): MemoLine[] {
-  const lines: MemoLine[] = timedRecords(records).map((r) => ({ kind: r.type, id: r.id, atMs: atOf(r), clock: memoClock(atOf(r), durationMs), color: r.color, text: r.body.text }));
+  const lines: MemoLine[] = timedRecords(records).map((r): MemoLine => {
+    const line = { id: r.id, atMs: atOf(r), clock: memoClock(atOf(r), durationMs), color: r.color, text: r.body.text };
+    if (r.type !== 'frame') return { kind: 'memo', ...line };
+    const frame = r.anchor.kind === 'video' ? r.anchor.frame : undefined;
+    return { kind: 'frame', ...line, strokes: r.body.strokes, size: { width: frame?.width ?? 16, height: frame?.height ?? 9 } };
+  });
   if (!draft) return lines;
   let at = lines.length;
   while (at > 0 && lines[at - 1]!.atMs > draft.atMs) at--;

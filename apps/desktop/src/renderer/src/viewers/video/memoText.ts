@@ -1,4 +1,4 @@
-import type { AnnotationColor, AnnotationRecord } from '@learn/domain';
+import type { AnnotationColor, AnnotationRecord, FrameStroke } from '@learn/domain';
 import type { StoreApi } from 'zustand/vanilla';
 import type { AnnotationsState } from '../../annotations/annotationStore';
 import { draftStep } from '../../annotations/drafts';
@@ -55,4 +55,22 @@ export function closeMemo(c: Omit<FieldContext, 'now' | 'draft'> & { draft: bool
 /** esc on a memo that was being changed: its text goes back to what it was before the field opened, as part of the same undo step. */
 export function revertMemo(c: Pick<FieldContext, 'acts' | 'itemId' | 'id' | 'openNo'> & { original: string }): void {
   c.acts.act(c.itemId, [{ kind: 'update', id: c.id, body: { text: c.original } }], { when: 'now', undo: true, key: `memo:${c.id}:${c.openNo}` });
+}
+
+/**
+ * Words typed on a card (spec 10.5): the card's body is whole (words and strokes), so every update carries the strokes the card has now; the same 500 ms and one
+ * undo step as a memo's. A card has its picture, so words emptied are no reason to delete it.
+ */
+export function typeCard(c: Pick<FieldContext, 'acts' | 'itemId' | 'id' | 'openNo' | 'text'> & { strokes: readonly FrameStroke[] }): void {
+  c.acts.act(c.itemId, [{ kind: 'update', id: c.id, body: { text: c.text, strokes: [...c.strokes] } }], { when: 'debounce', undo: true, key: `memo:${c.id}:${c.openNo}` });
+}
+
+/** esc on a card's words: they go back to what they were before the field opened, in the same undo step. */
+export function revertCard(c: Pick<FieldContext, 'acts' | 'itemId' | 'id' | 'openNo'> & { original: string; strokes: readonly FrameStroke[] }): void {
+  c.acts.act(c.itemId, [{ kind: 'update', id: c.id, body: { text: c.original, strokes: [...c.strokes] } }], { when: 'now', undo: true, key: `memo:${c.id}:${c.openNo}` });
+}
+
+/** The card's field closes: nothing is deleted, only the editing ends. */
+export function closeCard(c: { video: StoreApi<VideoStore>; id: string }): void {
+  if (c.video.getState().memos.editing === c.id) patchMemos(c.video, { editing: null });
 }

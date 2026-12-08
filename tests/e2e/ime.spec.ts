@@ -225,7 +225,7 @@ test('the @ picker: the letters being composed are the query; ↓, ↩ and esc d
     await page.keyboard.press('Enter');
     await expect(picker(page)).toHaveCount(0);
     await expect(composer(page)).toHaveValue('');
-    expect(await chipStates(page)).toEqual([['A', 'active'], ['B', 'pending']]);
+    await expect.poll(() => chipStates(page)).toEqual([['A', 'active'], ['B', 'pending']]);
     expect(await page.locator('[data-testid="material-chip"][data-key="B"]').getAttribute('data-item-id')).toBe(picked);
     expect(Object.values(ids)).toContain(picked);
     await expect(optionOf(page, ids.home)).toHaveCount(0);

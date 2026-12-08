@@ -312,6 +312,9 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
           if (linkTarget !== null) abandoned.add(linkTarget);
           linkTarget = null;
           jumped = null;
+          // A chip's paragraph still on its way (its page's text comes from the worker) is left too: drawn late, it scrolled the reader
+          // back to the paragraph after back, forward or another jump had taken it elsewhere (CI 47986700431: back to page 1, then 41).
+          markTurn += 1;
         };
         eventBus.on('textlayerrendered', (e: { pageNumber: number }) => {
           // The last scroll event can be older than the stage: a scroll set in the task this notice came in is reported next frame.
@@ -395,6 +398,16 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
         };
         let markTurn = 0;
         /**
+         * The reader shows page `pageIndex` now: it is the page most in view (a spread's pages tie), as pdf.js picks the current page, but
+         * read from the stage at this moment — pdf.js updates its current page in a frame after the scroll, which a mark can run before.
+         * Not the scroll offset: a refit for a new stage size moves that and keeps the page.
+         */
+        const showsPage = (pageIndex: number): boolean => {
+          const { views } = viewer._getVisiblePages() as { views: Array<{ id: number; percent: number }> };
+          const most = views[0]?.percent;
+          return views.some((v) => v.id === pageIndex + 1 && v.percent === most);
+        };
+        /**
          * Spec 7.7 L35: the stored paragraph on this page's text layer — the page's items as the worker read them (normalized) against the
          * ones the layer was made from; false where they do not match (the caller outlines the page instead).
          */
@@ -424,9 +437,12 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
             const view = viewer.getPageView(pageIndex) as PageView;
             const model = layerModel(view, loaded);
             // The paragraph whole in view when it fits (a paragraph that goes on at the top of the next column has both halves shown), else
-            // its first line a third of the way down the stage.
-            const lines = textRects(view.textLayer!.div, rangeOf(model, range.start, range.end));
-            container.scrollTop += paragraphScroll(lines, container.getBoundingClientRect());
+            // its first line a third of the way down the stage — only while the reader still shows its page. A mark whose text came after the
+            // reader scrolled off that page by hand is drawn where it is and pulls nothing back (CI 48017954783). A resize keeps the page.
+            if (showsPage(pageIndex)) {
+              const lines = textRects(view.textLayer!.div, rangeOf(model, range.start, range.end));
+              container.scrollTop += paragraphScroll(lines, container.getBoundingClientRect());
+            }
             if (stale()) return 'superseded';
             paragraphMark = drawParagraph(view, model, range);
             return 'drawn';

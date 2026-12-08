@@ -1,4 +1,5 @@
 import { Check, ChevronDown, FlaskConical } from 'lucide-react';
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { Button as AriaButton, Menu, MenuItem, MenuSection, MenuTrigger, Popover, Separator, Text } from 'react-aria-components';
 import { commandById, type AgentId, type AgentStatus } from '@learn/domain';
 import { api, unwrap } from '../api';
@@ -7,6 +8,7 @@ import { t } from '../strings';
 import { cx } from '../ui/cx';
 import { Icon } from '../ui/Icon';
 import { Tooltip } from '../ui/Tooltip';
+import { stateWordsFit } from './agentFit';
 import { FLAG } from './agentRows';
 import { useAgents } from './useAgents';
 import { useTutorPrefs } from './useTutorPrefs';
@@ -35,10 +37,67 @@ function rowsOf(report: { agents: AgentStatus[]; fake: AgentStatus | null } | nu
 }
 
 /**
+ * Whether the button's state words fit whole in the foot it sits in: measured in the running window (the real font and 글자 크기) on
+ * every change of the foot, of its items, and of the words. The words keep their place in the button either way (they stay in its
+ * name); the button's `data-words="off"` steps them aside whole. Not measured while there are no words.
+ */
+function useStateWordsFit(button: RefObject<HTMLButtonElement | null>, active: boolean, words: string | null): boolean {
+  const [fits, setFits] = useState(true);
+  const shown = useRef(true);
+  useLayoutEffect(() => {
+    const el = button.current;
+    const foot = el?.closest<HTMLElement>('.foot');
+    const state = el?.querySelector<HTMLElement>('.state');
+    if (!active || !el || !foot || !state) {
+      shown.current = true;
+      setFits(true);
+      return;
+    }
+    const measure = () => {
+      const others = [...foot.children].filter((c): c is HTMLElement => c instanceof HTMLElement && c !== el && !c.contains(el) && getComputedStyle(c).display !== 'none' && getComputedStyle(c).position !== 'absolute');
+      const css = getComputedStyle(foot);
+      const gap = parseFloat(css.columnGap) || 0;
+      // The words take a negative margin (--space-6) in flow; hidden they are out of flow, and the button is its base alone.
+      const inFlow = shown.current && state.offsetWidth > 1;
+      const margin = -(parseFloat(css.getPropertyValue('--space-6')) || 6);
+      const stateWidth = state.scrollWidth + margin;
+      const baseWidth = el.offsetWidth - (inFlow ? state.offsetWidth + margin : 0);
+      const next = stateWordsFit({ footWidth: foot.clientWidth, otherWidths: others.map((c) => c.offsetWidth), gap, baseWidth, stateWidth, shown: shown.current });
+      if (next !== shown.current) {
+        shown.current = next;
+        setFits(next);
+      }
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    const watch = () => {
+      ro.disconnect();
+      ro.observe(foot);
+      for (const c of foot.children) ro.observe(c);
+      ro.observe(state);
+    };
+    watch();
+    const mo = new MutationObserver(() => {
+      watch();
+      measure();
+    });
+    mo.observe(foot, { childList: true });
+    // A change of font size or font settles after fonts load.
+    void document.fonts?.ready.then(measure);
+    return () => {
+      ro.disconnect();
+      mo.disconnect();
+    };
+  }, [button, active, words]);
+  return fits;
+}
+
+/**
  * The composer's agent button and its menu (spec 8.4, 8.7; design-spec 7.3): the chosen agent's name and ▾ when it is ready, its state
  * too in the warning colour when it is not ("Claude Code · 로그인 필요 ▾"), "가짜 에이전트 ▾" with its flask for the fake. The name is
  * one piece that never breaks or shortens; while the foot shows a status of the moment the state words step aside as a whole (the
- * flag, the colour and the tooltip keep it on screen, and it stays in the button's name), and a narrow composer drops the flag too.
+ * flag, the colour and the tooltip keep it on screen, and it stays in the button's name), as they do when they do not fit the foot
+ * (measured, `useStateWordsFit`); a narrow composer drops the flag too.
  * The menu: the agents (the chosen one ✓, kept on its row when that row is off), a separator, 에이전트 고르기… (the registry's
  * command). Another agent is chosen through main, which checks it is ready (the next question of this session goes to it). It opens
  * 4 px below the button, or above it when there is no room below. `visible`: the panel can be seen (the agents report is read only
@@ -48,6 +107,11 @@ export function AgentMenu({ visible, disabled = false }: { visible: boolean; dis
   const current = useTutorPrefs().agent;
   const { report } = useAgents(visible);
   const { run } = useCommands();
+  const button = useRef<HTMLButtonElement>(null);
+  const current_ = current;
+  const statusNow = report === null ? undefined : current_ === 'fake' ? report.fake : report.agents.find((a) => a.id === current_);
+  const wordsNow = current_ === null || current_ === 'fake' || (statusNow?.state ?? 'ready') === 'ready' ? null : words.stateAfterName(agents.flag[statusNow!.state]);
+  const fits = useStateWordsFit(button, wordsNow !== null, wordsNow);
   if (current === null) return null;
   const name = t.tutor.agentName(current);
   const status = current === 'fake' ? report?.fake : report?.agents.find((a) => a.id === current);
@@ -72,7 +136,9 @@ export function AgentMenu({ visible, disabled = false }: { visible: boolean; dis
       <Tooltip label={tip}>
         <AriaButton
           className={cx('btn', 'btn-plain', 'btn-small', 'has-menu', 'tutor-agent', flag !== null && 'has-icon', (fake || state !== 'ready') && 'warn')}
+          ref={button}
           isDisabled={disabled}
+          data-words={fits ? undefined : 'off'}
           data-testid="tutor-agent"
           data-state={fake ? 'fake' : state}
         >

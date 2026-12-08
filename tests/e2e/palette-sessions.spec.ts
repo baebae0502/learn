@@ -20,6 +20,10 @@ async function closeAndWait(page: Page): Promise<void> {
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('palette')).toHaveCount(0);
 }
+/** The palette has come in: pop-in slides it 4 px down over 160 ms, so a row's place read before the end is not where it stays. */
+async function poppedIn(page: Page): Promise<void> {
+  await expect.poll(() => page.locator('.palette-modal').evaluate((el) => el.getAnimations().length + (el.hasAttribute('data-entering') ? 1 : 0))).toBe(0);
+}
 
 test('screen: ⌘K lists the sessions of a query after the commands — the name marked by the first word, a question-only match unmarked, the home and the day, 외 N개, 가짜 에이전트; ↩ and a click open the home tab on that session', async ({}, testInfo) => {
   const { app, page, ids: item } = await atMaterials(testInfo);
@@ -172,6 +176,8 @@ test('a late answer moves nothing above it: the cursor stays on its command row,
     await page.keyboard.press('ArrowDown'); // the command row
     const command = page.locator('[data-testid="palette-item"][data-command-id="app.settings"]');
     await expect(command).toHaveAttribute('data-focused', 'true');
+    // The places compared are the ones the palette stays at: read mid pop-in, the row was 1.18 px above its place (CI 47986700431).
+    await poppedIn(page);
     const before = await command.boundingBox();
     const resultTop = await page.getByTestId('palette-result').boundingBox();
     await expect(rowOf(page, s)).toBeVisible({ timeout: 10_000 }); // the held answer came

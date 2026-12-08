@@ -3399,14 +3399,14 @@ const shownSession = async (page: Page): Promise<string | null> => {
 };
 
 /** A state in both themes: `subject` brought into view in its own scroll box first, `before` run after each theme is set (a state a theme change redraws). */
-async function t1bBoth(page: Page, name: string, o: { subject?: Locator; keepPointer?: boolean; before?: () => Promise<void>; mask?: Locator[] } = {}): Promise<void> {
+async function t1bBoth(page: Page, name: string, o: { subject?: Locator; keepPointer?: boolean; before?: () => Promise<void>; mask?: Locator[]; style?: string } = {}): Promise<void> {
   for (const theme of THEMES) {
     await setTheme(page, theme);
     await o.before?.();
     await fixClock(page);
     await o.subject?.first().scrollIntoViewIfNeeded();
     await nextFrame(page);
-    await shoot(page, `t1b-${name}-${theme}`, { style: T1B_OFF, ...(o.keepPointer === true ? { keepPointer: true } : {}), ...(o.mask ? { mask: o.mask } : {}) });
+    await shoot(page, `t1b-${name}-${theme}`, { style: o.style ? `${T1B_OFF}\n${o.style}` : T1B_OFF, ...(o.keepPointer === true ? { keepPointer: true } : {}), ...(o.mask ? { mask: o.mask } : {}) });
   }
 }
 
@@ -3420,6 +3420,7 @@ async function t1bHover(page: Page, name: string, target: Locator): Promise<void
       await target.hover();
       await expect(page.getByRole('tooltip')).toBeVisible({ timeout: 1500 });
     }).toPass({ timeout: 15_000 });
+    await fixClock(page);
     await nextFrame(page);
     await shoot(page, `t1b-${name}-${theme}`, { style: T1B_OFF, keepPointer: true });
   }
@@ -3450,6 +3451,40 @@ async function emptyBasket(page: Page): Promise<void> {
   }
 }
 const blurFocus2 = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+/**
+ * After ↩ closed a passage's panel: the chip's body takes the focus back a frame later (PassageChips' close), and that keyboard focus
+ * opens the chip's tooltip at once. Let the focus go only once it is there; a blur sent before that frame found nothing to blur, and
+ * the focus that came after it kept the tooltip in the picture (the same race as t1b-shots, Mac run 47842265195, 88721a4).
+ */
+async function blurChipBody2(page: Page, body: Locator): Promise<void> {
+  await expect(body).toBeFocused();
+  await blurFocus2(page);
+}
+/**
+ * A citation press outlines its page for CITE_FLASH_MS (1.5 s), then takes the outline off. A picture taken under load can come later
+ * than that: on 2026-12-08 the outline went between the theme change and the dark picture, and the scroll to it waited 30 s. Once the
+ * press is seen to outline a page, the picture holds that page's outline until `releasePageOutline`.
+ */
+async function holdPageOutline(page: Page): Promise<void> {
+  await page.locator('.pdfViewer').evaluate((viewer) => {
+    const el = viewer.querySelector<HTMLElement>('.page.cite-page');
+    if (el === null) throw new Error('the page outline was gone before it could be held');
+    const w = window as unknown as { __learnOutlineHold?: MutationObserver };
+    w.__learnOutlineHold?.disconnect();
+    const hold = new MutationObserver(() => {
+      if (!el.classList.contains('cite-page')) el.classList.add('cite-page');
+    });
+    hold.observe(el, { attributes: true, attributeFilter: ['class'] });
+    w.__learnOutlineHold = hold;
+  });
+}
+async function releasePageOutline(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __learnOutlineHold?: MutationObserver };
+    w.__learnOutlineHold?.disconnect();
+    delete w.__learnOutlineHold;
+  });
+}
 
 /** A point of page `n` in the page's own space (points of an A4 page, y up) as a point of the window. */
 async function pagePoint(page: Page, n: number, x: number, y: number): Promise<{ x: number; y: number }> {
@@ -3511,7 +3546,7 @@ test('T1b ① ②: the basket — chips with their marks, a chip\'s tooltip, the
     await expectNoSeriousA11y(page, 'tour: the question panel at 185 of 200');
     await page.keyboard.press('Enter');
     await expect(panel).toHaveCount(0);
-    await blurFocus2(page);
+    await blurChipBody2(page, passageChips(page).nth(1).getByTestId('passage-chip-body'));
     await t1bBoth(page, 'basket-chip-asks', { subject: passageChips(page) });
 
     // Eight chips of long labels scroll in their four rows; the ninth is refused with its line, which stands three seconds.
@@ -3577,7 +3612,7 @@ test('T1b ① ②: the basket — chips with their marks, a chip\'s tooltip, the
     await page.keyboard.insertText('이 그림은 무엇을 보여 주나요?');
     await page.keyboard.press('Enter');
     await expect(passageChips(page).first()).toContainText('‘이 그림은 무엇을 보여 주나요?’');
-    await blurFocus2(page);
+    await blurChipBody2(page, passageChips(page).first().getByTestId('passage-chip-body'));
 
     // Sent: the bubble carries the passages with what asks; the sent line says what went and its list is open.
     await tutorInputFocus(page);
@@ -3774,6 +3809,7 @@ test('T1b ④: an answer across three materials — keyed chips and their toolti
     const doubt = lastAnswer(page);
     const gone = doubt.locator('[data-testid="cite-chip"][data-key="B"]');
     await expect(gone).toHaveAttribute('data-cite', 'none');
+    await blurFocus2(page);
     await t1bHover(page, 'multi-tip-removed', gone);
     await t1bHover(page, 'multi-tip-no-key', doubt.locator('[data-testid="cite-chip"][data-key="F"]'));
     await t1bHover(page, 'multi-tip-outside-para', doubt.locator('[data-testid="cite-chip"][data-para="99"]').first());
@@ -3910,10 +3946,12 @@ test('T1b ⑤: a paragraph chip and its mark — the chip, its tooltip, a paragr
     await t1bBoth(page, 'para-fallback', {
       subject: page.locator('.pdfViewer .page.cite-page'), keepPointer: true,
       before: async () => {
-        if ((await page.locator('.pdfViewer .page.cite-page').count()) === 0) await again.click();
+        await again.click();
         await expect(page.locator('.pdfViewer .page.cite-page')).toHaveCount(1);
+        await holdPageOutline(page);
       },
     });
+    await releasePageOutline(page);
     await expectNoSeriousA11y(page, 'tour: the page outlined in place of a paragraph');
   } finally {
     await s.app.close();
@@ -3950,7 +3988,7 @@ test('T1b ⑨: a video\'s transcript — three rows marked beside the current on
     await page.keyboard.insertText('이 대목은 왜 이렇게 설명하나요?');
     await page.keyboard.press('Enter');
     await expect(body).toContainText('‘이 대목은 왜 이렇게 설명하나요?’');
-    await blurFocus2(page);
+    await blurChipBody2(page, body);
     await t1bBoth(page, 'cues-chip-asked', { subject: passageChips(page) });
 
     // The bar is off while an answer comes, and says why.
@@ -3959,6 +3997,7 @@ test('T1b ⑨: a video\'s transcript — three rows marked beside the current on
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('tutor-answer').last()).toHaveAttribute('data-status', 'streaming');
     await expect(bar).toHaveAttribute('aria-disabled', 'true');
+    await blurFocus2(page);
     await t1bHover(page, 'cues-bar-answering-tooltip', bar);
     await page.getByTestId('tutor-stop').click();
     await expect(page.getByTestId('tutor-answer').last()).toHaveAttribute('data-status', 'stopped');
@@ -4040,21 +4079,21 @@ test('T1b ⑦: ⌘K with sessions — sessions alone, five sessions with the fak
     await openPalette('배율');
     await expect(sessionRows).toHaveCount(1);
     await expect(page.getByTestId('palette-result')).toHaveCount(0);
-    await t1bBoth(page, 'palette-sessions-only', { keepPointer: true });
+    await t1bBoth(page, 'palette-sessions-only', { keepPointer: true, style: BEHIND_PALETTE });
     await expectNoSeriousA11y(page, 'tour: the palette with sessions alone');
     await closePalette();
 
     await openPalette('세포');
     await expect(sessionRows).toHaveCount(5);
     await expect(page.getByTestId('palette-search-library')).toBeVisible();
-    await t1bBoth(page, 'palette-sessions-fake', { keepPointer: true });
+    await t1bBoth(page, 'palette-sessions-fake', { keepPointer: true, style: BEHIND_PALETTE });
     await expectNoSeriousA11y(page, 'tour: the palette with items, sessions and the search row');
     for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowDown');
     await expect(rowOf(e)).toHaveAttribute('data-focused', 'true');
-    await t1bBoth(page, 'palette-sessions-multi', { keepPointer: true });
+    await t1bBoth(page, 'palette-sessions-multi', { keepPointer: true, style: BEHIND_PALETTE });
     await page.keyboard.press('ArrowDown');
     await expect(rowOf(c)).toHaveAttribute('data-focused', 'true');
-    await t1bBoth(page, 'palette-sessions-focus', { keepPointer: true });
+    await t1bBoth(page, 'palette-sessions-focus', { keepPointer: true, style: BEHIND_PALETTE });
     await closePalette();
 
     // The mixed scene: a material, a collection, a command and a session that hold one word, then the search row under a divider.
@@ -4067,7 +4106,7 @@ test('T1b ⑦: ⌘K with sessions — sessions alone, five sessions with the fak
     await expect(page.getByTestId('palette-result')).toHaveCount(1);
     await expect(sessionRows).toHaveCount(1);
     await expect(page.getByTestId('palette-search-library')).toBeVisible();
-    await t1bBoth(page, 'palette-mixed', { keepPointer: true });
+    await t1bBoth(page, 'palette-mixed', { keepPointer: true, style: BEHIND_PALETTE });
     await expectNoSeriousA11y(page, 'tour: the palette with a material, a collection, a command, a session and the search row');
     await closePalette();
 
@@ -4078,14 +4117,14 @@ test('T1b ⑦: ⌘K with sessions — sessions alone, five sessions with the fak
     await openPalette('세포 세 자료');
     await expect(sessionRows).toHaveCount(1);
     expect((await sessionRows.locator('.p-sub .ellipsis').boundingBox())!.width).toBeLessThanOrEqual(168.5);
-    await t1bBoth(page, 'palette-sessions-1024', { keepPointer: true });
+    await t1bBoth(page, 'palette-sessions-1024', { keepPointer: true, style: BEHIND_PALETTE });
     await expectNoSeriousA11y(page, 'tour: the palette with a long session row at 1024');
     await closePalette();
 
     await openPalette('없는말없는말');
     await expect(page.getByTestId('palette-empty')).toBeVisible();
     await expect(sessionRows).toHaveCount(0);
-    await t1bBoth(page, 'palette-sessions-none', { keepPointer: true });
+    await t1bBoth(page, 'palette-sessions-none', { keepPointer: true, style: BEHIND_PALETTE });
     await expectNoSeriousA11y(page, 'tour: the palette with no result');
     await closePalette();
   } finally {

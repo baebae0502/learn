@@ -528,7 +528,8 @@ for (const theme of ['light', 'dark'] as const) {
       await expect.poll(async () => (await probe(page))!.strokes.length).toBe(4);
       await page.mouse.move(700, 700);
       await shot(page, 'overlay', theme);
-      const dot = page.locator('.scrubber .memo-mark').first();
+      await seekTo(page, 40_000); // the knob stands over a dot at its own time
+      const dot = page.getByTestId('memo-dot').first();
       const d = (await dot.boundingBox())!;
       await page.mouse.move(d.x + d.width / 2, d.y - 40);
       await page.mouse.move(d.x + d.width / 2, d.y + d.height / 2, { steps: 4 });

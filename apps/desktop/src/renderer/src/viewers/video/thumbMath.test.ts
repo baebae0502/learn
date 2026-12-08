@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { imageBlob, thumbStrokeWidth } from './frameThumb';
+import { imageBlob, thumbStrokeWidth } from './thumbMath';
 
 describe('thumbStrokeWidth: a stroke of the 112 x 63 thumbnail in px (spec 10.5)', () => {
   it('is twice the share of the box height, never under one px', () => {

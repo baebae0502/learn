@@ -7,7 +7,7 @@ import { unfoldSidebar } from '../pdf/readerActions';
 import { annotationsStore } from '../../annotations/annotationStore';
 import { queryClient } from '../../data/query-client';
 import { currentScope } from '../readerScope';
-import { imageBlob, imageKey } from './frameThumb';
+import { imageBlob, imageKey } from './thumbMath';
 import { makeFrameCard } from './frameCard';
 import { useVideo } from './videoStore';
 

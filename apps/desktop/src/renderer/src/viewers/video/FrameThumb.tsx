@@ -5,7 +5,7 @@ import { frameBox, type FrameStroke } from '@learn/domain';
 import { api, unwrap } from '../../api';
 import { t } from '../../strings';
 import { Icon } from '../../ui/Icon';
-import { imageBlob, imageKey, thumbStrokeWidth } from './frameThumb';
+import { imageBlob, imageKey, thumbStrokeWidth } from './thumbMath';
 import { overlayDraw } from './frameStage';
 
 /** The thumbnail's own size (spec 10.5): a 16:9 box, the picture inside it as `object-fit: contain` leaves it. */

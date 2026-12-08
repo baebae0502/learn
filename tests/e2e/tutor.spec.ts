@@ -968,6 +968,62 @@ test('a paragraph chip whose page text comes late: back before it comes keeps th
   }
 });
 
+test('a paragraph chip whose page text comes late: a scroll of the reader\'s own off the page keeps the reader there, the paragraph marked where it is; a window resized meanwhile keeps the page, and the mark still brings the paragraph into view', async ({}, testInfo) => {
+  const { app, page, itemId } = await atSession(testInfo);
+  try {
+    const asked = await ask(page, { itemId, conversationId: null, text: '이 장은 무엇을 다루나요?', reader: READER_41 });
+    await turnEnded(page, asked.conversationId, asked.tutorMessageId);
+    const chip = page.getByTestId('tutor-answer').getByTestId('cite-chip').first();
+    await expect(chip).toHaveText('41쪽 ¶1');
+    const field = page.getByTestId('pdf-page-field');
+    const stage = page.getByTestId('pdf-scroll');
+    const stageTop = () => stage.evaluate((el) => el.scrollTop);
+    const marks = page.getByTestId('cite-para');
+    const layer41 = page.locator('.pdfViewer .page[data-page-number="41"] .textLayer .endOfContent');
+    await expect(field).toHaveValue('1');
+
+    // The positive control: the window resized while the text is held. The stage is fitted again, so its scroll offset moves, and the page
+    // stays 41: let through, the mark still scrolls to the paragraph and marks it in view.
+    await holdPageText(page, 41);
+    await chip.click();
+    await expect(field).toHaveValue('41');
+    await expect(layer41).toBeAttached();
+    const landed = await stageTop();
+    await (await mainWindow(app)).evaluate((w) => w.setContentSize(1280, w.getContentSize()[1]!));
+    await expect.poll(stageTop, { message: 'the refit moved the stage' }).not.toBe(landed);
+    await quiet(page);
+    await expect(field).toHaveValue('41');
+    const fitted = await stageTop();
+    await releasePageText(page);
+    await expect(marks.first()).toBeAttached();
+    expect(await stageTop(), 'the mark scrolled to its paragraph').not.toBe(fitted);
+    const shown = (await stage.boundingBox())!;
+    const mark = (await marks.first().boundingBox())!;
+    expect(mark.y >= shown.y && mark.y + mark.height <= shown.y + shown.height, 'the paragraph is in view').toBe(true);
+    await expect(field).toHaveValue('41');
+    await runMenuCommand(app, 'nav.historyBack');
+    await expect(field).toHaveValue('1');
+    await expect(marks).toHaveCount(0, { timeout: 8_000 }); // its 3 s are over
+
+    // A scroll of the reader's own off the page while the text is held (CI 48017954783): let through, the reader stays where it scrolled to
+    // and the paragraph is marked on page 41, out of view.
+    await holdPageText(page, 41);
+    await chip.click();
+    await expect(field).toHaveValue('41');
+    await expect(layer41).toBeAttached();
+    await stage.evaluate((el) => void (el.scrollTop += 3 * el.clientHeight));
+    await expect(field).not.toHaveValue('41');
+    const away = await field.inputValue();
+    const top = await stageTop();
+    await releasePageText(page);
+    await expect(field).toHaveValue(away);
+    expect(await stageTop()).toBe(top);
+    await expect(page.locator('.pdfViewer .page[data-page-number="41"] [data-testid="cite-para"]').first()).toBeAttached();
+  } finally {
+    await app.close();
+  }
+});
+
 test('a cite of a page the answer did not read: 확인 중 while it comes, 출처 없음 once it ended, its reason in the tooltip, and copied as (출처 없음)', async ({}, testInfo) => {
   const { app, page, itemId } = await atSession(testInfo);
   try {

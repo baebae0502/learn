@@ -85,6 +85,13 @@ export const annotations = {
     clearFilter: '거름 지우기',
   },
   /** The time memos (spec 9, 17): the toolbar button, the 시간 메모 pane of the video's sidebar, its rows and the scrubber's dots. */
+  /** A still frame kept as a card and drawn on (spec 10). */
+  frame: {
+    /** The one line over the stage for three seconds when the frame could not be kept (10.2). */
+    failed: '이\u00a0화면을 메모로 남기지 못했습니다. 잠시 뒤 다시 누르세요.',
+    /** A stroke the card has no room for: 200 strokes, or 16,000 points. */
+    full: '이\u00a0메모에는 획을 더 남길 수 없습니다',
+  },
   memos: {
     button: '시간\u00a0메모',
     segment: '시간\u00a0메모',

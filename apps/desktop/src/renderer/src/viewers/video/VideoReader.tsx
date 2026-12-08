@@ -185,6 +185,10 @@ export function VideoReader({ item }: { item: LibraryItem }) {
         if (v.paused) void v.play().catch(() => undefined);
         else v.pause();
       },
+      pause: () => {
+        const v = el();
+        if (v && !v.paused) v.pause();
+      },
       seekBy: (ms) => {
         const v = el();
         if (v) handle.seekTo(v.currentTime * 1000 + ms);

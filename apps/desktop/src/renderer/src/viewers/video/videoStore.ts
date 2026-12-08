@@ -9,6 +9,8 @@ export type VideoStatus = 'opening' | 'ready' | 'unplayable' | 'failed';
 /** What the commands and the controls do to the shown video, whoever presses. */
 export interface VideoHandle {
   togglePlay(): void;
+  /** Stops the playing (a paused video stays as it is): a still frame's card is made on a picture that does not move. */
+  pause(): void;
   seekBy(ms: number): void;
   seekTo(ms: number): void;
   /** The element's own time now, in ms (the store's `timeMs` follows it a frame or an event behind): what a memo stands on. */
@@ -92,6 +94,8 @@ export interface VideoStore {
   revisionId: string | null;
   /** ⌘F asked for the transcript search field's focus: the pane takes it and clears it, so a pane that is drawn only after the request (from 세션) answers too. */
   transcriptFocus: boolean;
+  /** A line over the stage for three seconds (spec 10.2: a frame that could not be kept as a card), or null; the reader draws it and the card's logic clears it. */
+  frameNote: string | null;
   handle: VideoHandle | null;
   patch(p: Partial<Omit<VideoStore, 'patch' | 'setHandle'>>): void;
   setHandle(h: VideoHandle | null): void;
@@ -117,6 +121,7 @@ export function createVideoStore(): StoreApi<VideoStore> {
     memos: INITIAL_MEMOS,
     revisionId: null,
     transcriptFocus: false,
+    frameNote: null,
     handle: null,
     patch: (p) => set(p),
     setHandle: (handle) => set({ handle }),

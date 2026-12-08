@@ -7,7 +7,7 @@ import type { TextSize, TextSizeUpdate } from '../settings/textSize';
 import type { PendingJump, ReaderNav, ZoomValue } from '../viewers/pdf/readerStore';
 
 /** What a video command does to the shown video (the video reader's handle runs it). */
-export type VideoAction = 'playPause' | 'back10' | 'forward10' | 'back5' | 'forward5' | 'frameBack' | 'frameForward' | 'slower' | 'faster' | 'toggleMute' | 'toggleFullScreen' | 'exitFullScreen' | 'toggleCaptions' | 'addSubtitles' | 'addMemo';
+export type VideoAction = 'playPause' | 'back10' | 'forward10' | 'back5' | 'forward5' | 'frameBack' | 'frameForward' | 'slower' | 'faster' | 'toggleMute' | 'toggleFullScreen' | 'exitFullScreen' | 'toggleCaptions' | 'addSubtitles' | 'addMemo' | 'frameMemo';
 
 /** What the main window can do now: its command context plus the handlers. Rebuilt every render; later tasks add handlers. */
 export interface CommandEnv extends CommandContextState {
@@ -149,7 +149,7 @@ export interface CommandEnv extends CommandContextState {
   deleteAnnotation(): void;
   /** esc with a keyboard pick held on the stage (↩ and the ⇧ arrows): the pick is let go, and nothing else happens in that press. False when none is held. */
   cancelKeyboardPick(): boolean;
-  /** esc on a card being drawn on, once nothing else was left to let go of: the drawing ends (Task 18; absent before). */
+  /** esc on a card being drawn on, once nothing else was left to let go of: the drawing ends. */
   endFrameDrawing?(): void;
   /** ⌘, (Task 10; main-owned: main opens the window, also from the palette). */
   openSettings(): void;
@@ -444,6 +444,7 @@ export const COMMAND_HANDLERS: Record<CommandId, Handler> = {
   'video.toggleCaptions': (env) => env.video('toggleCaptions'),
   'video.addSubtitles': (env) => env.video('addSubtitles'),
   'video.addMemo': (env) => env.video('addMemo'),
+  'video.frameMemo': (env) => env.video('frameMemo'),
   'trash.empty': (env) => env.emptyTrash(),
   'view.nextPane': (env) => env.focusPane(1),
   'view.previousPane': (env) => env.focusPane(-1),
@@ -479,7 +480,9 @@ export function contextOf(env: CommandEnv): CommandContextState {
     ...(env.videoOpen && env.attachTarget ? { attachTarget: env.attachTarget } : {}),
     ...(env.pdfOpen && env.regionMode ? { regionMode: true } : {}),
     ...(env.pdfOpen && env.pdfScroll ? { pdfScroll: env.pdfScroll } : {}),
-    ...(env.pdfOpen && env.pdfAnnotatable ? { pdfAnnotatable: true, ...(env.annotationTool && env.annotationTool !== 'select' ? { annotationTool: env.annotationTool } : {}), ...(env.annotationSelected ? { annotationSelected: true } : {}), ...(env.frameDrawing ? { frameDrawing: true } : {}) } : {}),
+    ...(env.pdfOpen && env.pdfAnnotatable ? { pdfAnnotatable: true, ...(env.annotationTool && env.annotationTool !== 'select' ? { annotationTool: env.annotationTool } : {}), ...(env.annotationSelected ? { annotationSelected: true } : {}) } : {}),
+    // A card being drawn on belongs to a video that has its picture (never an audio, never a PDF): the keys P, E and esc read it there.
+    ...(env.videoOpen && env.audioOpen !== true && env.frameDrawing ? { frameDrawing: true } : {}),
     ...(env.historyBack ? { historyBack: true } : {}),
     ...(env.historyForward ? { historyForward: true } : {}),
     ...(env.pdfSelection ? { pdfSelection: true } : {}),

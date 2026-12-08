@@ -105,6 +105,7 @@ import { useReader, type PendingJump } from '../viewers/pdf/readerStore';
 import { canGoBack, canGoForward } from '../viewers/pdf/history';
 import { reopenSelection, useSelection } from '../translation/useSelectionText';
 import { ReaderTabs } from '../viewers/ReaderTabs';
+import { endFrameDrawing } from '../annotations/annotateTab';
 import { currentScope, readerScopes, useAnnotate } from '../viewers/readerScope';
 import { annotationsStore, setAnnotationNoticeHandler, startAnnotationEvents } from '../annotations/annotationStore';
 import { closeAfterFlush, startAnnotationFlush } from '../annotations/flush';
@@ -535,10 +536,10 @@ export function MainWindow(_props: { info: AppInfo }) {
     restoreRunning,
     held,
     ...(pdfOpen ? { pdfOpen: true } : {}),
-    ...(pdfOpen && pdfAnnotatable ? { pdfAnnotatable: true, annotationTool, annotationSelected, frameDrawing } : {}),
+    ...(pdfOpen && pdfAnnotatable ? { pdfAnnotatable: true, annotationTool, annotationSelected } : {}),
     ...(imageDrawn && viewKind === 'reader' ? { imageOpen: true } : {}),
     // Named by the stage too (전체 화면으로 보기 / 끝내기): reported as true or false while a video is open, and as true alone when it is not.
-    ...(videoReady && viewKind === 'reader' ? { videoOpen: true, ...(audioReady ? { audioOpen: true } : {}), videoPlaying, videoMuted, videoStage, videoCaptions, videoCaptionsOn, ...(attachTarget ? { attachTarget } : {}) } : videoStage ? { videoStage: true } : {}),
+    ...(videoReady && viewKind === 'reader' ? { videoOpen: true, ...(audioReady ? { audioOpen: true } : {}), videoPlaying, videoMuted, videoStage, videoCaptions, videoCaptionsOn, ...(attachTarget ? { attachTarget } : {}), ...(frameDrawing && !audioReady ? { frameDrawing: true } : {}) } : videoStage ? { videoStage: true } : {}),
     ...(pdfOpen && regionMode ? { regionMode: true } : {}),
     ...(pdfOpen && pdfScroll ? { pdfScroll } : {}),
     ...(pdfOpen && historyBack ? { historyBack: true } : {}),
@@ -722,6 +723,7 @@ export function MainWindow(_props: { info: AppInfo }) {
     // ⌘Z / ⇧⌘Z away from a text field: the shown tab's item undoes its newest annotation step, and the reader goes to its page or time (spec 7.6).
     // H U N P E and esc act on the shown tab's annotating.
     annotateStore: () => currentScope().annotate,
+    endFrameDrawing: () => endFrameDrawing(currentScope().annotate),
     hasTextSelection: liveTextSelection,
     cancelKeyboardPick: () => cancelPick(currentScope()),
     annotateSelection: (type, color) => void annotateSelection(currentScope(), type, color === undefined ? {} : { color: color as AnnotationColor }),

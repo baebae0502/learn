@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { closePopover, createAnnotateTab, escapeStep, openPopover, pressTool } from './annotateTab';
+import { closePopover, createAnnotateTab, endFrameDrawing, escapeStep, openPopover, pressTool } from './annotateTab';
 import { createReaderScope } from '../viewers/readerScope';
 
 describe('annotateTab', () => {
@@ -14,6 +14,12 @@ describe('annotateTab', () => {
     a.getState().patch({ frameDrawing: 'card-1' });
     expect(a.getState()).toMatchObject({ tool: 'pen', selected: 'x', popover: null, frameDrawing: 'card-1' });
     expect(b.getState()).toMatchObject({ tool: 'select', selected: null });
+  });
+  it('endFrameDrawing puts the pen down and lets the card go, and leaves the card selected', () => {
+    const a = createAnnotateTab();
+    a.getState().patch({ tool: 'eraser', selected: 'card-1', frameDrawing: 'card-1' });
+    endFrameDrawing(a);
+    expect(a.getState()).toMatchObject({ tool: 'select', selected: 'card-1', frameDrawing: null });
   });
   it('every reader scope has one, never saved with the tab', () => {
     const scope = createReaderScope('t');

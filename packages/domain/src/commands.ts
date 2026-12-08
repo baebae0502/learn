@@ -150,7 +150,8 @@ export type CommandId =
   | 'video.exitFullScreen'
   | 'video.toggleCaptions'
   | 'video.addSubtitles'
-  | 'video.addMemo';
+  | 'video.addMemo'
+  | 'video.frameMemo';
 
 /** The colour of a PDF page (settings 'reader.pageColor'): 자동 follows the app theme. */
 export const PAGE_COLORS = ['auto', 'original', 'sepia', 'dark'] as const;
@@ -386,6 +387,12 @@ export const COMMANDS: readonly CommandSpec[] = [
   {
     id: 'video.addMemo', label: '현재 시간에 메모', accelerator: 'Shift+CmdOrCtrl+M', menu: { menu: 'edit', group: 3, order: 1 }, contexts: ['video'],
     keywords: ['시간 메모', '메모', '노트', '필기', '현재 시간', '영상', '동영상', '오디오', 'memo', 'note', 'time'],
+  },
+  // 정지 화면으로 메모 (M9a spec 10.1, N26): the frame under the playhead is kept as a card and drawn on. No key (⌥⌘M is macOS's own; the keyboard's way is the palette). A video's
+  // alone: an audio has no picture. Off on the stage and while a card is drawn.
+  {
+    id: 'video.frameMemo', label: '정지\u00a0화면으로 메모', menu: { menu: 'edit', group: 3, order: 2 }, contexts: ['video'],
+    keywords: ['정지 화면', '화면', '프레임', '캡처', '그리기', '펜', '메모', '필기', '동영상', 'frame', 'draw', 'still', 'screenshot', 'memo'],
   },
   {
     id: 'tutor.attachRegion', label: '영역\u00a0붙이기', accelerator: 'Alt+CmdOrCtrl+A', menu: { menu: 'edit', group: 2, order: 2 }, contexts: ['viewer'],
@@ -1293,6 +1300,7 @@ const RULES: Partial<Record<CommandId, Rule>> = {
   'video.toggleCaptions': videoCaptions,
   'video.addSubtitles': videoOpen,
   'video.addMemo': (c) => c.videoOpen === true && c.videoStage !== true && c.frameDrawing !== true,
+  'video.frameMemo': (c) => c.videoOpen === true && c.audioOpen !== true && c.videoStage !== true && c.frameDrawing !== true,
 };
 
 /**

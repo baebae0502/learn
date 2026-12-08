@@ -4,6 +4,9 @@ import { drawColorNow } from '../../annotations/drawSettings';
 import type { CommandEnv } from '../../commands/registry';
 import { saveSetting } from '../../data/saveSetting';
 import { unfoldSidebar } from '../pdf/readerActions';
+import { annotationsStore } from '../../annotations/annotationStore';
+import { currentScope } from '../readerScope';
+import { makeFrameCard } from './frameCard';
 import { useVideo } from './videoStore';
 
 /** What the video commands do to the shown video (the CommandEnv's video part): through its handle, so nothing runs without a player. */
@@ -39,6 +42,22 @@ export const videoActions: Pick<CommandEnv, 'video'> = {
         const atMs = h.nowMs();
         const draft = { id: crypto.randomUUID(), atMs, color: drawColorNow() };
         store.patch({ memos: { ...store.memos, draft, editing: null } });
+        return;
+      }
+      // 정지 화면으로 메모 (spec 10.2): the video stops, its frame is kept as a card with its picture, and the card is drawn on.
+      case 'frameMemo': {
+        void makeFrameCard({
+          scope: currentScope(),
+          act: (...a) => annotationsStore.getState().act(...a),
+          color: drawColorNow,
+          newId: () => crypto.randomUUID(),
+          now: () => new Date().toISOString(),
+          unfold: unfoldSidebar,
+          showNav: () => saveSetting('video.nav', 'memos'),
+          revoke: (url) => URL.revokeObjectURL(url),
+          setTimer: (fn, ms) => setTimeout(fn, ms),
+          clearTimer: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
+        });
         return;
       }
     }

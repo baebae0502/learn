@@ -100,6 +100,7 @@ const EDIT: Shape = {
     // 현재 시간에 메모 is the group after it (M9a spec 9.1).
     SEP,
     { id: 'video.addMemo', label: '현재 시간에 메모', accelerator: 'Shift+CmdOrCtrl+M' },
+    { id: 'video.frameMemo', label: '정지\u00a0화면으로 메모' },
   ],
 };
 const VIEW = (platform: NodeJS.Platform): Shape => ({

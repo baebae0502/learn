@@ -170,8 +170,15 @@ describe('renderer command registry', () => {
       const base = contextOf(env({ view: 'viewer', pdfOpen: true, pdfAnnotatable: true }));
       expect(base).toMatchObject({ pdfAnnotatable: true });
       for (const k of ['annotationTool', 'annotationSelected', 'frameDrawing']) expect(base).not.toHaveProperty(k);
-      expect(contextOf(env({ view: 'viewer', pdfOpen: true, pdfAnnotatable: true, annotationTool: 'pen', annotationSelected: true, frameDrawing: true }))).toMatchObject({ annotationTool: 'pen', annotationSelected: true, frameDrawing: true });
+      expect(contextOf(env({ view: 'viewer', pdfOpen: true, pdfAnnotatable: true, annotationTool: 'pen', annotationSelected: true }))).toMatchObject({ annotationTool: 'pen', annotationSelected: true });
       expect(contextOf(env({ view: 'viewer', annotationTool: 'pen', annotationSelected: true }))).not.toHaveProperty('annotationTool');
+    });
+    it('reports a card being drawn on only from a video that has a picture (Task 9 review): never with a PDF, an audio or nothing open', () => {
+      expect(contextOf(env({ view: 'viewer', videoOpen: true, frameDrawing: true }))).toMatchObject({ frameDrawing: true });
+      expect(contextOf(env({ view: 'viewer', videoOpen: true }))).not.toHaveProperty('frameDrawing');
+      expect(contextOf(env({ view: 'viewer', pdfOpen: true, pdfAnnotatable: true, frameDrawing: true }))).not.toHaveProperty('frameDrawing');
+      expect(contextOf(env({ view: 'viewer', videoOpen: true, audioOpen: true, frameDrawing: true }))).not.toHaveProperty('frameDrawing');
+      expect(contextOf(env({ view: 'viewer', frameDrawing: true }))).not.toHaveProperty('frameDrawing');
     });
   });
   describe('the annotation tools (M9a Task 11)', () => {
@@ -269,12 +276,6 @@ describe('renderer command registry', () => {
       runCommand('annotate.select', { ...e, annotationSelected: false });
       expect(tab.getState().tool).toBe('select');
       expect(runCommand('annotate.select', env({ view: 'viewer', pdfOpen: true, pdfAnnotatable: true, annotateStore: () => tab }))).toBe(false);
-    });
-    it('on a card being drawn on, esc past the tool asks Task 18\'s end of drawing', () => {
-      const { tab, e } = pdf({ frameDrawing: true }); // the context reports it with the PDF today; Task 18 moves the report to the video
-      tab.getState().patch({ frameDrawing: 'card' });
-      expect(runCommand('annotate.select', e)).toBe(true);
-      expect(e.endFrameDrawing).toHaveBeenCalledTimes(1);
     });
     it('with no tab store the key is available and changes nothing (no throw)', () => {
       const tab = createAnnotateTab();
@@ -1095,6 +1096,35 @@ describe('the session rows (T1a spec 8.9, 11)', () => {
     expect(runCommand('reader.showNotes', stage)).toBe(false);
     expect(runCommand('video.addMemo', stage)).toBe(false);
     expect(runCommand('video.addMemo', env({ view: 'viewer', pdfOpen: true }))).toBe(false);
+  });
+  it('정지 화면으로 메모 runs for a video with a picture, off the stage and not while a card is drawn (M9a spec 10.1)', () => {
+    const e = env({ view: 'viewer', videoOpen: true });
+    expect(runCommand('video.frameMemo', e)).toBe(true);
+    expect(e.video).toHaveBeenCalledWith('frameMemo');
+    expect(runCommand('video.frameMemo', env({ view: 'viewer', videoOpen: true, audioOpen: true }))).toBe(false);
+    expect(runCommand('video.frameMemo', env({ view: 'viewer', videoOpen: true, videoStage: true }))).toBe(false);
+    expect(runCommand('video.frameMemo', env({ view: 'viewer', videoOpen: true, frameDrawing: true }))).toBe(false);
+    expect(runCommand('video.frameMemo', env({ view: 'viewer', pdfOpen: true }))).toBe(false);
+  });
+  it('on a video\'s card being drawn on, P, E and esc are the annotate commands\' and the last esc ends the drawing', () => {
+    const tab = createAnnotateTab();
+    tab.getState().patch({ frameDrawing: 'card', tool: 'pen', selected: 'card' });
+    const e = env({ view: 'viewer', videoOpen: true, frameDrawing: true, annotateStore: () => tab, endFrameDrawing: vi.fn() });
+    expect(runCommand('annotate.eraser', e)).toBe(true);
+    expect(tab.getState().tool).toBe('eraser');
+    expect(runCommand('annotate.pen', e)).toBe(true);
+    expect(tab.getState().tool).toBe('pen');
+    // Esc: the selection, then the tool, then the drawing, one a press.
+    expect(runCommand('annotate.select', e)).toBe(true);
+    expect(tab.getState().selected).toBeNull();
+    runCommand('annotate.select', e);
+    expect(tab.getState().tool).toBe('select');
+    expect(e.endFrameDrawing).not.toHaveBeenCalled();
+    runCommand('annotate.select', e);
+    expect(e.endFrameDrawing).toHaveBeenCalledTimes(1);
+    // With no card drawn on, the same keys are not a video's.
+    expect(runCommand('annotate.pen', env({ view: 'viewer', videoOpen: true, annotateStore: () => tab }))).toBe(false);
+    expect(runCommand('annotate.select', env({ view: 'viewer', videoOpen: true, annotateStore: () => tab }))).toBe(false);
   });
   it('reports a focused session row only while there is one', () => {
     expect(reportedContext(focused({ view: 'viewer', pdfOpen: true }))).toMatchObject({ sessionFocused: true });

@@ -54,6 +54,11 @@ export function closePopover(tab: AnnotateTabStore): void {
   tab.getState().patch({ popover: null, popoverFocus: false });
 }
 
+/** The drawing on a still frame ends (spec 10.3): the card keeps its strokes, the pen is put down, and the card stays selected. */
+export function endFrameDrawing(tab: AnnotateTabStore): void {
+  tab.getState().patch({ frameDrawing: null, tool: 'select' });
+}
+
 /** What one esc did: the first of a list that applied, never two. `frame` is the end of a card's drawing, which Task 18 carries out. */
 export type EscapeStep = 'popover' | 'selection' | 'tool' | 'frame';
 

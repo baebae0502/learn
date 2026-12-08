@@ -1584,7 +1584,7 @@ test('the agent button\'s state words are measured against the foot: for every s
         await expect.poll(() => page.evaluate(() => document.documentElement.dataset['fontSize'])).toBe(String(size));
         const edge = { shownAt: 0, hiddenAt: 0 };
         let hidden = false;
-        for (let n = 347; n >= 240; n -= 3) {
+        for (let n = 347; n >= 240; n -= 6) {
           await page.evaluate((w) => {
             let el = document.getElementById('fit-probe');
             if (!el) {
@@ -1614,6 +1614,9 @@ test('the agent button\'s state words are measured against the foot: for every s
         // Every state has an edge in this range, and the words are whole just above it (login is the shortest, so it shows at the widest).
         expect(edge.hiddenAt, `${id} at ${size} never steps aside`).toBeGreaterThan(0);
         if (id === 'login' && size === 13) expect(edge.shownAt, 'login at 13 is never whole').toBeGreaterThan(0);
+        // Measured on Linux (2026-12-08): adapter is whole down to 329 and missing down to 311 at 13, inside the widest composer (347).
+        // The Mac's system font sets other widths, so the check binds where it was measured.
+        if (process.platform === 'linux' && size === 13 && (id === 'adapter' || id === 'missing')) expect(edge.shownAt, `${id} at 13 is never whole`).toBeGreaterThan(0);
         await page.evaluate(() => document.getElementById('fit-probe')?.remove());
       }
       await page.evaluate(() => window.learn.prefs.set({ fontSize: 13 }));

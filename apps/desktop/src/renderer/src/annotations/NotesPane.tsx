@@ -217,7 +217,7 @@ export function NotesPane() {
       <div className="notes-head" data-testid="notes-head">
         <MenuButton<PaneFilter['kind']>
           label={kindName}
-          ellipsis={{ title: kindName }}
+          ellipsis={{ full: kindName }}
           items={kindItems}
           onAction={(k) => setFilter({ kind: k })}
           variant="plain"

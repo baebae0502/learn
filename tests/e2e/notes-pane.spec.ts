@@ -551,11 +551,15 @@ test('at 180 px, 13 and 15 pt, the count is never cut: the kind button gives way
         const label = document.querySelector<HTMLElement>('[data-testid="notes-kind"] .btn-label-clip')!;
         const chevron = document.querySelector<SVGElement>('[data-testid="notes-kind"] svg')!.getBoundingClientRect();
         const button = document.querySelector<HTMLElement>('[data-testid="notes-kind"]')!.getBoundingClientRect();
-        return { cut: count.scrollWidth > count.clientWidth, countRight: count.getBoundingClientRect().right, headRight: head.getBoundingClientRect().right, title: label.title, labelCut: label.scrollWidth > label.clientWidth, chevronInside: chevron.right <= button.right + 0.5 && chevron.width > 0 };
+        return { cut: count.scrollWidth > count.clientWidth, countRight: count.getBoundingClientRect().right, headRight: head.getBoundingClientRect().right, title: labelTitle: label.title, labelCut: label.scrollWidth > label.clientWidth, chevronInside: chevron.right <= button.right + 0.5 && chevron.width > 0 };
       });
       expect(m.cut, `${pt} pt: the count is whole`).toBe(false);
       expect(m.countRight, `${pt} pt: the count stays inside the head`).toBeLessThanOrEqual(m.headRight);
-      expect(m.title).toBe('하이라이트');
+      expect(m.labelTitle, 'no native title: the app\'s tooltip names it').toBe('');
+      await page.getByTestId('notes-kind').hover();
+      await expect(page.getByRole('tooltip')).toHaveText('하이라이트');
+      await page.mouse.move(0, 0);
+      await expect(page.getByRole('tooltip')).toHaveCount(0);
       expect(m.chevronInside).toBe(true);
     }
   } finally {

@@ -375,8 +375,19 @@
     padding: 0 var(--space-12);
   }
   .notes-head .btn {
+    min-width: 0;
+    flex: 0 1 auto;
     margin-left: calc(-1 * var(--space-6)); /* the label's own edge stands at the 12 px gutter */
     gap: 2px; /* local: the label and its chevron, as the mockup draws them */
+  }
+  .notes-head .btn-label-clip {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .notes-head .btn .icon {
+    flex: none;
   }
   .notes-count {
     margin-left: auto;
@@ -384,9 +395,7 @@
     font-variant-numeric: tabular-nums;
     color: var(--text-secondary); /* 12 px text keeps 4.5:1, as the find bar's and the transcript's counts do */
     white-space: nowrap;
-    min-width: 0; /* at 180 and 15 pt a long count ends in an ellipsis rather than leaving the sidebar */
-    overflow: hidden;
-    text-overflow: ellipsis;
+    flex: none; /* the count is never cut: the kind button gives way */
   }
   .notes-colors {
     display: flex;
@@ -503,7 +512,7 @@
   }
   .notes-row .nr-none {
     font: var(--type-footnote);
-    color: var(--text-tertiary);
+    color: var(--text-secondary);
   }
   .notes-row .nr-body {
     min-width: 0;

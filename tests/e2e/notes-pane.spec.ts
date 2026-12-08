@@ -526,6 +526,43 @@ test('a protected PDF keeps the sidebar\'s own notice: no notes pane is drawn wh
   }
 });
 
+test('at 180 px, 13 and 15 pt, the count is never cut: the kind button gives way with an ellipsis, its chevron and a tooltip of the whole name', async ({}, testInfo) => {
+  test.setTimeout(120_000);
+  const { app, page, itemId } = await open(testInfo);
+  try {
+    await seedAnnotations(app, itemId, { highlights: 123, pages: 6 });
+    await runMenuCommand(app, 'reader.showNotes');
+    await page.evaluate((id) => (window as unknown as AnnWin).__learnAnnotations.getState().reload(id), itemId);
+    await expect(countOf(page)).toHaveText('필기\u00a0123개');
+    await page.locator('#pane-separator').focus();
+    const sidebarWidth = async () => Math.round((await page.locator('[data-pane="sidebar"]').boundingBox())!.width);
+    for (let i = 0; i < 40 && (await sidebarWidth()) > 190; i += 1) await page.keyboard.press('ArrowLeft');
+    expect(await sidebarWidth()).toBeLessThanOrEqual(190);
+    await page.getByTestId('notes-kind').click();
+    await page.getByTestId('notes-kind-highlight').click();
+    await page.getByTestId('notes-color-1').click();
+    await expect(countOf(page)).toHaveText(/^\d+개\u00a0\/\u00a0123개$/);
+    for (const pt of [13, 15] as const) {
+      await page.evaluate((fontSize) => window.learn.prefs.set({ fontSize }), pt);
+      await expect.poll(() => page.evaluate(() => document.documentElement.dataset['fontSize'])).toBe(String(pt));
+      const m = await page.evaluate(() => {
+        const count = document.querySelector<HTMLElement>('[data-testid="notes-count"]')!;
+        const head = document.querySelector<HTMLElement>('[data-testid="notes-head"]')!;
+        const label = document.querySelector<HTMLElement>('[data-testid="notes-kind"] .btn-label-clip')!;
+        const chevron = document.querySelector<SVGElement>('[data-testid="notes-kind"] svg')!.getBoundingClientRect();
+        const button = document.querySelector<HTMLElement>('[data-testid="notes-kind"]')!.getBoundingClientRect();
+        return { cut: count.scrollWidth > count.clientWidth, countRight: count.getBoundingClientRect().right, headRight: head.getBoundingClientRect().right, title: label.title, labelCut: label.scrollWidth > label.clientWidth, chevronInside: chevron.right <= button.right + 0.5 && chevron.width > 0 };
+      });
+      expect(m.cut, `${pt} pt: the count is whole`).toBe(false);
+      expect(m.countRight, `${pt} pt: the count stays inside the head`).toBeLessThanOrEqual(m.headRight);
+      expect(m.title).toBe('하이라이트');
+      expect(m.chevronInside).toBe(true);
+    }
+  } finally {
+    await app.close();
+  }
+});
+
 // ---- Screens for the design critique (T16): 1440 x 900, light and dark; written only when LEARN_T16_SHOTS names a folder, never a check ----
 
 async function shot(page: Page, name: string, before?: () => Promise<void>): Promise<void> {

@@ -199,6 +199,8 @@ export function MenuButton<K extends string>(props: {
   triggerClassName?: string;
   /** False: no ▾ after the label (the button names its value and the menu changes it). */
   chevron?: boolean;
+  /** The label may end in an ellipsis when the button is squeezed (its chevron stays); `title` then names it whole as a tooltip. */
+  ellipsis?: { title: string };
   /** The button's accessible name when the visible label alone does not say what it changes: it must contain the label ("재생 속도 1.25×"). */
   ariaLabel?: string;
   /** A tooltip for the button (name and keys, above it), for a button whose label is only its value. */
@@ -213,7 +215,7 @@ export function MenuButton<K extends string>(props: {
   const trigger = (
     <AriaButton className={cx('btn', `btn-${props.variant ?? 'secondary'}`, props.size === 'small' && 'btn-small', props.icon && 'has-icon', props.chevron !== false && 'has-menu', props.triggerClassName)} {...reason.controlProps} aria-label={props.ariaLabel} data-testid={props.testId}>
       {props.icon && <Icon icon={props.icon} size={props.size === 'small' ? 'sm' : 'md'} />}
-      {props.label}
+      {props.ellipsis ? <span className="btn-label-clip" title={props.ellipsis.title}>{props.label}</span> : props.label}
       {props.chevron !== false && <Icon icon={ChevronDown} size="xs" />}
     </AriaButton>
   );

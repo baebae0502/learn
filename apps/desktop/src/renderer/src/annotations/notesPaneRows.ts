@@ -27,7 +27,12 @@ export function paneLines(records: readonly AnnotationRecord[], filter: PaneFilt
   // `paneGroups` folds all of a page's strokes into one row; the fold here is per page and colour (at most 8 pen rows a page), so a row's bar is true,
   // it matches the colour filter, and the flash, the rings and ⌫ act on what the row names. Each partition is grouped on its own and the rows are merged by place.
   const strokes = new Map<AnnotationColor, AnnotationRecord[]>();
-  for (const r of keep) if (r.type === 'ink') strokes.set(r.color, [...(strokes.get(r.color) ?? []), r]);
+  for (const r of keep) {
+    if (r.type !== 'ink') continue;
+    const list = strokes.get(r.color);
+    if (list) list.push(r);
+    else strokes.set(r.color, [r]);
+  }
   const rest = keep.filter((r) => r.type !== 'ink');
   const pages = new Map<number, Array<{ row: PaneRow; first: AnnotationRecord }>>();
   const add = (list: readonly AnnotationRecord[], color?: AnnotationColor) => {
@@ -36,7 +41,9 @@ export function paneLines(records: readonly AnnotationRecord[], filter: PaneFilt
       for (const row of g.rows) {
         const first = byId.get(row.kind === 'one' ? row.id : row.ids[0]!)!;
         const pen = row.kind === 'ink' ? ({ ...row, color: color! } as PenRow) : row;
-        pages.set(g.pageIndex, [...(pages.get(g.pageIndex) ?? []), { row: pen, first }]);
+        const into = pages.get(g.pageIndex);
+        if (into) into.push({ row: pen, first });
+        else pages.set(g.pageIndex, [{ row: pen, first }]);
       }
     }
   };

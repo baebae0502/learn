@@ -384,6 +384,9 @@
     font-variant-numeric: tabular-nums;
     color: var(--text-secondary); /* 12 px text keeps 4.5:1, as the find bar's and the transcript's counts do */
     white-space: nowrap;
+    min-width: 0; /* at 180 and 15 pt a long count ends in an ellipsis rather than leaving the sidebar */
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .notes-colors {
     display: flex;

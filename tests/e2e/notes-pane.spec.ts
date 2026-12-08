@@ -552,6 +552,9 @@ test('screens for the design critique (T16): the pane empty, with a mix, a long 
   try {
     await runMenuCommand(app, 'reader.showNotes');
     await expect(page.getByTestId('notes-empty')).toBeVisible();
+    // The right panel closed: the stage is as wide as the mockup's.
+    await runMenuCommand(app, 'view.toggleInspector');
+    await expect(page.getByTestId('notes-empty')).toBeVisible();
     await page.mouse.move(1439, 899);
     await shot(page, 'empty');
     const m = mix(revisionId);
@@ -591,6 +594,9 @@ test('screens for the design critique (T16): the pane empty, with a mix, a long 
       await expect(page.locator('.annot-ring.is-flash')).not.toHaveCount(0);
     });
     // The segment control at 13 and 15 pt.
+    // The segment shots are the resting state: no flash, the focus off the list.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await expect(page.locator('.notes-row.is-flash')).toHaveCount(0, { timeout: 4_000 });
     for (const pt of [13, 15] as const) {
       await page.evaluate((fontSize) => window.learn.prefs.set({ fontSize }), pt);
       await expect.poll(() => page.evaluate(() => document.documentElement.dataset['fontSize'])).toBe(String(pt));
@@ -598,6 +604,45 @@ test('screens for the design critique (T16): the pane empty, with a mix, a long 
       await shot(page, `segments-${pt}pt`);
     }
     await page.evaluate(() => window.learn.prefs.set({ fontSize: 14 }));
+    // More states (critique 9): the filtered-empty result, the focus rings of a dot and of the kind button, a jump from another page, a pen row pressed and selected, a scrolled list.
+    await page.getByTestId('reader-nav-notes').click();
+    await page.getByTestId('notes-kind').click();
+    await page.getByTestId('notes-kind-note').click();
+    await page.getByTestId('notes-color-4').click();
+    await expect(page.getByTestId('notes-none')).toBeVisible();
+    await page.mouse.move(1439, 899);
+    await shot(page, 'filtered-empty');
+    await page.getByTestId('notes-clear').click();
+    await page.getByTestId('notes-color-2').focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    await shot(page, 'dot-focus');
+    await page.getByTestId('notes-kind').focus();
+    await shot(page, 'kind-focus');
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await runMenuCommand(app, 'nav.historyBack');
+    await page.evaluate(() => (window as unknown as { __learnReader: { getState(): { handle: { goToPage(n: number): void } } } }).__learnReader.getState().handle.goToPage(1));
+    await expect(field(page)).toHaveValue('1');
+    await shot(page, 'jump-from-1', async () => {
+      await rowWith(page, LONG_QUOTE.slice(0, 12)).click();
+      await expect(field(page)).toHaveValue('42');
+      await expect(page.locator('.annot-ring.is-flash')).not.toHaveCount(0);
+    });
+    await page.evaluate(() => (window as unknown as { __learnReader: { getState(): { handle: { goToPage(n: number): void } } } }).__learnReader.getState().handle.goToPage(1));
+    await shot(page, 'pen-row-pressed', async () => {
+      await rows(page).filter({ has: page.locator('.nr-pen') }).click();
+      await expect(page.locator('.annot-ring.is-flash')).not.toHaveCount(0);
+    });
+    await expect(page.locator('.annot-ring.is-flash')).toHaveCount(0, { timeout: 4_000 });
+    await page.mouse.move(1439, 899);
+    await shot(page, 'pen-row-selected');
+    await seedAnnotations(app, itemId, { highlights: 120, pages: 6 });
+    await page.evaluate((id) => (window as unknown as AnnWin).__learnAnnotations.getState().reload(id), itemId);
+    await expect(countOf(page)).toHaveText('필기\u00a0129개');
+    await page.getByTestId('notes-list').evaluate((el) => (el.scrollTop = 900));
+    await page.mouse.move(1439, 899);
+    await shot(page, 'scrolled');
     // The narrow sidebar (180) with the filter on.
     await page.locator('#pane-separator').focus();
     const sidebarWidth = async () => Math.round((await page.locator('[data-pane="sidebar"]').boundingBox())!.width);
@@ -609,6 +654,11 @@ test('screens for the design critique (T16): the pane empty, with a mix, a long 
     await page.mouse.move(1439, 899);
     await shot(page, 'narrow');
     await expect(page.getByTestId('notes-pane')).toBeVisible();
+    // 180 at 15 pt: the four segments and the head still fit.
+    await page.evaluate(() => window.learn.prefs.set({ fontSize: 15 }));
+    await expect.poll(() => page.evaluate(() => document.documentElement.dataset['fontSize'])).toBe('15');
+    await page.mouse.move(1439, 899);
+    await shot(page, 'narrow-15pt');
   } finally {
     await app.close();
   }

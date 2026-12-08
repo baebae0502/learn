@@ -536,7 +536,9 @@ test('screens for the design critique (T16): the pane empty, with a mix, a long 
     await page.evaluate(() => window.learn.prefs.set({ fontSize: 14 }));
     // The narrow sidebar (180) with the filter on.
     await page.locator('#pane-separator').focus();
-    for (let i = 0; i < 12; i += 1) await page.keyboard.press('ArrowLeft');
+    const sidebarWidth = async () => Math.round((await page.locator('[data-pane="sidebar"]').boundingBox())!.width);
+    for (let i = 0; i < 40 && (await sidebarWidth()) > 190; i += 1) await page.keyboard.press('ArrowLeft');
+    expect(await sidebarWidth()).toBeGreaterThanOrEqual(170);
     await page.getByTestId('notes-kind').click();
     await page.getByTestId('notes-kind-highlight').click();
     await page.getByTestId('notes-color-1').click();

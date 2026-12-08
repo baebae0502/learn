@@ -184,6 +184,16 @@ for (const theme of ['light', 'dark'] as const) {
       await s.page.waitForTimeout(700);
       await s.page.screenshot({ path: path.join(SHOTS!, `export-failure-${theme}.png`) });
       fs.chmodSync(locked, 0o700);
+      // Nothing to export: no panel, the notice (the failure toast first put away).
+      await s.page.getByTestId('export-notes-failed').getByRole('button').click();
+      await expect(s.page.getByTestId('export-notes-failed')).toHaveCount(0);
+      const [bare] = await importPaths(s.page, [fixture('sample.pdf')]);
+      await rowByTitle(s.page, bare!.title).click();
+      await runMenuCommand(s.app, 'item.exportNotes');
+      await expect(s.page.getByTestId('export-notes-none')).toBeVisible();
+      await s.page.mouse.move(700, 700);
+      await s.page.waitForTimeout(700);
+      await s.page.screenshot({ path: path.join(SHOTS!, `export-none-${theme}.png`) });
     } finally {
       await s.app.close();
     }

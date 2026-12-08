@@ -208,21 +208,25 @@
     cursor: default;
     outline: none;
   }
-  /* A video with several subtitles: a row's label is "18:14 · 한국어". The label column takes the widest label of the list (92 at least,
-     "18:14 · 한국어" is about 84; 144 at most), the rows sharing it by subgrid; past the cap only the track's name is cut. */
-  .inspector .match-list.tracks {
+  /* A list whose label column is fitted to its widest label, as a grid the rows share by subgrid (cap 144): a video with several subtitles (a row's label is
+     "18:14 · 한국어": 92 at least, "18:14 · 한국어" is about 84; past the cap only the track's name is cut), and a list with note rows (floor 48, the page column's,
+     so a note row's kind line does not move the sentences or the pages: "9999쪽" and "□ 필기" both fit). */
+  .inspector .match-list:is(.tracks, .fitted) {
     display: grid;
     grid-template-columns: fit-content(144px) minmax(0, 1fr); /* local: the label column's cap */
   }
-  .inspector .match-list.tracks .match-row {
+  .inspector .match-list:is(.tracks, .fitted) .match-row {
     grid-column: 1 / -1;
     grid-template-columns: subgrid;
   }
   .inspector .match-list.tracks .match-row .pg {
     display: flex;
-    min-width: 92px; /* local: the label column's floor */
+    min-width: 92px; /* local: the label column's floor with a track's name */
   }
-  /* A note's row: its place, and under it the note icon with what it is (필기 · 메모 · 정지 화면). */
+  .inspector .match-list.fitted .match-row .pg {
+    min-width: 48px; /* local: the page column's own width */
+  }
+  /* A note's row: its place, and under it the note icon with what it is (필기 · 메모 · 정지 화면), in the caption's type (mockup 9a). */
   .inspector .match-row .pg.note {
     display: flex;
     flex-direction: column;
@@ -230,8 +234,9 @@
   .inspector .match-row .pg .kind {
     display: inline-flex;
     align-items: center;
-    gap: var(--space-4);
-    color: var(--text-tertiary);
+    gap: 2px; /* local: the mockup's icon gap */
+    font: var(--type-caption);
+    color: var(--text-secondary); /* 4.5:1 at caption size, as the 필기 칸's count (T16) */
   }
   .inspector .match-row .clk {
     flex: none;

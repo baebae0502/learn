@@ -1459,6 +1459,60 @@ test('본문 일치 of a video lists its memos and frame cards among the sentenc
   }
 });
 
+test('본문 일치 of an audio lists its memos among the sentences, and a press stands the audio paused at the memo with its row chosen (review minor 2)', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+  try {
+    const [audio] = await importPaths(page, [pdf('lecture-60s.mp3')]);
+    const r = await page.evaluate((input) => window.learn.subtitles.attach(input), { itemId: audio!.id, paths: [KO] });
+    if (!r.ok) throw new Error(`subtitles.attach failed: ${r.code}`);
+    const m = randomUUID();
+    expect(await applyOps(page, audio!.id, [{ op: 'create', annotation: { id: m, type: 'memo', color: 2, anchor: { kind: 'audio', revisionId: audio!.revisionId, startMs: 27_000, endMs: 27_000 }, body: { text: '칼슘 펌프 복습' } } }])).toMatchObject({ ok: true });
+    await chooseScope(page, '정보와 본문');
+    await panelFor(app, page, '칼슘 펌프', audio!.title);
+    await expect(matches(page).getByTestId('matches-count')).toHaveText('문장 2개 · 필기 1개');
+    await expect.poll(() => rowLabels(page)).toEqual(['0:19', '0:27 · 메모', '0:34']);
+    await noteRows(page).first().click();
+    await expect(readerTab(page, audio!.id)).toBeVisible();
+    await expect.poll(async () => Math.abs((await videoAt(page))!.timeMs - 27_000)).toBeLessThanOrEqual(80);
+    expect((await videoAt(page))!.paused).toBe(true);
+    await expect(page.locator(`[data-testid="memo-row"][data-row-id="${m}"]`)).toHaveClass(/is-selected/);
+    await expect.poll(() => pendingJump(page)).toBeNull();
+  } finally {
+    await app.close();
+  }
+});
+
+test('the sentences keep their width when a note row comes and goes in a video list: the label column fits its widest label, floor 48 (critique major 1)', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+  try {
+    const video = await subtitleLibrary(page, [KO]);
+    const frame = fs.readFileSync(pdf('frame-1280x720.jpg')).toString('base64');
+    const m = randomUUID();
+    const c = randomUUID();
+    expect(await applyOps(page, video.id, [memoOp(video.revisionId, 27_000, '칼슘 펌프 복습', m), cardOp(video.revisionId, 45_000, '칼슘 펌프 그림', frame, c)])).toMatchObject({ ok: true });
+    await chooseScope(page, '정보와 본문');
+    await panelFor(app, page, '칼슘 펌프', video.title);
+    await expect(matches(page).getByTestId('matches-count')).toHaveText('문장 2개 · 필기 2개');
+    const snipLeft = () => matchList(page).locator('[data-testid="match-row"] .snip').first().evaluate((e) => e.getBoundingClientRect().left);
+    const label = () => matchList(page).locator('[data-testid="match-row"] .pg').first().evaluate((e) => e.getBoundingClientRect().width);
+    const withBoth = await snipLeft();
+    const labelWith = await label();
+    expect(labelWith).toBeGreaterThanOrEqual(48);
+    expect(labelWith).toBeLessThan(92); // the track floor is for a row that names a track
+    expect(await deleteNote(page, video.id, c)).toBe('saved'); // the card ("정지 화면", the widest label) goes
+    await expect(matches(page).getByTestId('matches-count')).toHaveText('문장 2개 · 필기 1개');
+    const memoOnly = await snipLeft();
+    expect(await deleteNote(page, video.id, m)).toBe('saved');
+    await expect(matches(page).getByTestId('matches-count')).toHaveText('문장 2개');
+    const none = await snipLeft();
+    expect(none).toBeLessThanOrEqual(withBoth);
+    expect(Math.abs(memoOnly - none)).toBeLessThanOrEqual(1); // "□ 메모" fits the page column: the sentences stay where they were
+    expect(withBoth - none).toBeLessThanOrEqual(12); // the widest label ("정지 화면") moves them by its overhang past 48, not by a 92 floor
+  } finally {
+    await app.close();
+  }
+});
+
 test('a deleted note, a trashed item and a purged one are no match: the rows follow the notes, the items follow the trash, and the text rows go with the item', async ({}, testInfo) => {
   const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
   try {
@@ -1503,65 +1557,145 @@ const shotPng = async (page: Page, name: string, theme: 'light' | 'dark') => {
 };
 const LONG_NOTE = '긴필기낱말 — 신호가 단계마다 증폭되는 까닭을 교재 6-4 그림과 함께 정리한 글. 수용체 하나가 여러 효소를 거치며 배율이 곱해지고, 마지막 단계에서 세포의 반응이 눈에 띄게 달라진다. 시험에는 단계별 배율을 직접 곱해 보는 문제가 나오니 계산 연습을 두 번 더 할 것. 증폭 배율이 같은 말인지 튜터에게 물어볼 것.';
 
+/** A video's frame has been painted at its place: not seeking, and a frame is there (the shot is not taken over a black stage). */
+const framePainted = (page: Page) =>
+  page.waitForFunction(() => {
+    const v = document.querySelector<HTMLVideoElement>('[data-testid="tab-panel"][data-active="true"] video');
+    return v !== null && !v.seeking && v.readyState >= 2;
+  });
+
 for (const theme of ['light', 'dark'] as const) {
-  test(`shots (${theme}): body search with note rows for a PDF and a video, a focused note row, the PDF still being indexed, a long note, and the jumps that land with their flash`, async ({}, testInfo) => {
+  test(`shots (${theme}): body search with note rows for a PDF, a video and an audio, a focused and a hovered note row, the PDF still being indexed, the more line, a long note, the empty note, the scope menu, and the jumps that land with their flash`, async ({}, testInfo) => {
     test.skip(!SHOTS, 'critique shots only');
     const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'), { env: { LEARN_E2E_SETTINGS: '' }, colorScheme: null });
     try {
       await (await mainWindow(app)).evaluate((win) => win.setContentSize(1440, 900));
-      const [korean] = await importPaths(page, [pdf('korean.pdf')]);
+      const [korean, search30] = await importPaths(page, [pdf('korean.pdf'), pdf('search-30.pdf')]);
       const video = await subtitleLibrary(page, [KO]);
-      // The theme once the window has settled (an earlier one is put back by the stored setting).
+      const [audioItem] = await importPaths(page, [pdf('lecture-60s.mp3')]);
+      const audio = await seedMetadata(page, audioItem!.id, { creators: [] }, '강의 04 음성');
+      const attached = await page.evaluate((input) => window.learn.subtitles.attach(input), { itemId: audio.id, paths: [KO] });
+      if (!attached.ok) throw new Error(`subtitles.attach failed: ${attached.code}`);
       await app.evaluate(({ nativeTheme }, t) => void (nativeTheme.themeSource = t), theme);
       await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(theme === 'dark');
-      const frame = fs.readFileSync(pdf('frame-1280x720.jpg')).toString('base64');
-      const [h2, h3] = [randomUUID(), randomUUID()];
+
+      // A highlight on real text: the run "왼쪽 단 주의 메커니즘은 중요합니다." of page 3, its box read from the text layer and put into PDF space.
+      await openItem(page, korean!.title);
+      await expect(page.getByTestId('pdf-scroll')).toHaveAttribute('data-restored', '');
+      await page.evaluate(() => (window as unknown as { __learnReader: { getState(): { handle: { jumpToPage(n: number): void } } } }).__learnReader.getState().handle.jumpToPage(3));
+      await expect.poll(() => readerPage(page)).toBe(3);
+      const run = page.locator('.page[data-page-number="3"] .textLayer span', { hasText: '왼쪽 단' }).first();
+      await expect(run).toBeVisible();
+      // Top-left, top-right, bottom-left, bottom-right, as the other highlights' quads run; the box and its conversion are read in one go (the page may still be settling).
+      const quad = await run.evaluate((e) => {
+        const r = e.getBoundingClientRect();
+        const page = e.closest('.page')!.getBoundingClientRect(); // toPdf takes a point of the page div
+        const toPdf = (window as unknown as { __learnAnnotations: { toPdf(p: number, x: number, y: number): [number, number] } }).__learnAnnotations.toPdf;
+        const at = (x: number, y: number) => toPdf(2, x - page.left, y - page.top);
+        return [at(r.left, r.top), at(r.right, r.top), at(r.left, r.bottom), at(r.right, r.bottom)].flat();
+      });
+      const h3 = randomUUID();
+      const lateNote = `메커니즘은 헷갈림. ${LONG_NOTE}`;
       expect(
         await applyOps(page, korean!.id, [
-          hlOp(korean!.revisionId, 1, '메커니즘은 발표 준비 때 다시 볼 것', h2),
-          hlOp(korean!.revisionId, 2, `메커니즘은 헷갈림. ${LONG_NOTE}`, h3),
+          hlOp(korean!.revisionId, 1, '메커니즘은 발표 준비 때 다시 볼 것'),
+          { op: 'create', annotation: { id: h3, type: 'highlight', color: 4, body: { comment: lateNote }, anchor: { kind: 'pdf', revisionId: korean!.revisionId, precision: 'span', pageIndex: 2, quads: [quad as [number, number, number, number, number, number, number, number]], coordinateSpace: 'pdf-user-space', text: { quote: { exact: '왼쪽 단 주의 메커니즘은 중요합니다.', prefix: '', suffix: '' } } } as SourceAnchor } },
         ]),
       ).toMatchObject({ ok: true });
-      const m = randomUUID();
-      const c = randomUUID();
-      expect(await applyOps(page, video.id, [memoOp(video.revisionId, 27_000, '칼슘 펌프 복습: 이온이 나가는 방향', m), cardOp(video.revisionId, 45_000, '칼슘 펌프 그림', frame, c)])).toMatchObject({ ok: true });
-      await chooseScope(page, '정보와 본문');
+      await page.evaluate((id) => (window as unknown as { __learnAnnotations: { getState(): { reload(i: string): Promise<void> } } }).__learnAnnotations.getState().reload(id), korean!.id);
+      await closeReaderTab(page);
+      expect(await applyOps(page, search30!.id, [hlOp(search30!.revisionId, 23, 'fluorescence 관찰 메모'), hlOp(search30!.revisionId, 25, 'fluorescence 다시 보기')])).toMatchObject({ ok: true });
+
+      const frame = fs.readFileSync(pdf('frame-1280x720.jpg')).toString('base64');
+      const [m, c, am] = [randomUUID(), randomUUID(), randomUUID()];
+      const arrow = { color: 1, size: 2, points: [0.25, 0.7, 0.45, 0.55, 0.62, 0.42] };
+      const framed = await applyOps(page, video.id, [
+          memoOp(video.revisionId, 27_000, '칼슘 펌프 복습: 이온이 나가는 방향', m),
+          { op: 'create', annotation: { id: c, type: 'frame', color: 1, anchor: { kind: 'video', revisionId: video.revisionId, startMs: 12_000, endMs: 12_000, frame: { atMs: 12_000, width: 1920, height: 1080 } }, body: { text: '칼슘 펌프 그림', strokes: [arrow] }, image: { width: 1280, height: 720, data: frame } } },
+      ]);
+      expect(framed).toMatchObject({ ok: true });
+      expect(await applyOps(page, audio.id, [{ op: 'create', annotation: { id: am, type: 'memo', color: 2, anchor: { kind: 'audio', revisionId: audio.revisionId, startMs: 27_000, endMs: 27_000 }, body: { text: '칼슘 펌프 복습' } } }])).toMatchObject({ ok: true });
       // The index has not been read yet: the note rows and the state line.
+      await chooseScope(page, '정보와 본문');
       await panelFor(app, page, '메커니즘은', korean!.title);
-      await expect(noteRows(page)).toHaveCount(2);
       await expect(matchStatus(page)).toBeVisible();
       await shotPng(page, 'indexing', theme);
       await textExtraction(app, 'now');
       await textIdle(app);
-      await expect(matchStatus(page)).toHaveCount(0);
+      // The scope menu with its description.
+      await scopeButton(page).click();
+      await expect(scopeMenu(page)).toBeVisible();
+      await expect(scopeRow(page, '정보와 본문')).toContainText('필기 포함');
+      await page.waitForTimeout(500); // the menu's entrance is over
+      await shotPng(page, 'scope-menu', theme);
+      await page.keyboard.press('Escape');
+      await expect(scopeMenu(page)).toHaveCount(0);
+
+      await panelFor(app, page, '메커니즘은', korean!.title);
       await expect(matches(page).getByTestId('matches-count')).toHaveText('쪽 3개 · 필기 2개');
       await page.mouse.move(700, 700);
       await shotPng(page, 'pdf-rows', theme);
+      await noteRows(page).first().hover();
+      await shotPng(page, 'pdf-row-hover', theme);
+      await page.mouse.move(700, 700);
       await noteRows(page).first().focus();
-      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Shift+Tab'); // off and on: the ring is the keyboard's, whatever the pointer did
+      await noteRows(page).first().focus();
       await shotPng(page, 'pdf-row-focus', theme);
       await panelFor(app, page, '긴필기낱말', korean!.title);
       await expect(matches(page).getByTestId('matches-count')).toHaveText('필기 1개');
       await shotPng(page, 'long-note', theme);
+      await panelFor(app, page, '튜터에게', korean!.title);
+      await expect(noteRows(page)).toHaveCount(1);
+      await shotPng(page, 'long-note-late', theme);
+      await panelFor(app, page, 'fluorescence', search30!.title);
+      await expect(matches(page).getByTestId('matches-more')).toContainText('필기');
+      await matches(page).getByTestId('matches-more').scrollIntoViewIfNeeded();
+      await shotPng(page, 'more-line', theme);
+
+      // The empty note: where the search looked, the notes among it.
+      await field(page).fill('없는낱말입니다');
+      await expect(page.getByTestId('search-empty').locator('.pe-text')).toContainText('필기에서 찾았습니다.');
+      await shotPng(page, 'search-none', theme);
 
       await panelFor(app, page, '칼슘 펌프', video.title);
       await expect(matches(page).getByTestId('matches-count')).toHaveText('문장 2개 · 필기 2개');
+      await expect(page.getByTestId('inspector-head')).toContainText('1:00'); // the file facts have come
       await page.mouse.move(700, 700);
       await shotPng(page, 'video-rows', theme);
+      await runMenuCommand(app, 'view.textBigger');
+      await runMenuCommand(app, 'view.textBigger');
+      await expect(matches(page).getByTestId('matches-count')).toBeVisible();
+      await shotPng(page, 'video-rows-15pt', theme);
+      await runMenuCommand(app, 'view.textReset');
+      await panelFor(app, page, '칼슘 펌프', audio.title);
+      await expect(matches(page).getByTestId('matches-count')).toHaveText('문장 2개 · 필기 1개');
+      await shotPng(page, 'audio-rows', theme);
 
-      // The jumps, each shot while its flash is on.
-      await noteRows(page).first().click();
-      await expect(page.locator(`[data-testid="memo-row"][data-row-id="${m}"]`)).toHaveClass(/is-flash/);
-      await shotPng(page, 'jump-memo', theme);
-      await libraryTab(page).click();
+      // The jumps, each shot while its flash is on and the frame is painted. The sidebar is folded for the first.
+      await panelFor(app, page, '칼슘 펌프', video.title);
+      await runMenuCommand(app, 'view.toggleSidebar');
       await noteRows(page).nth(1).click();
+      await expect(page.locator(`[data-testid="memo-row"][data-row-id="${m}"]`)).toHaveClass(/is-flash/);
+      await framePainted(page);
+      await expect(page.locator(`[data-testid="memo-row"][data-row-id="${m}"]`)).toHaveClass(/is-flash/);
+      await runMenuCommand(app, 'view.toggleInspector');
+      await shotPng(page, 'jump-memo-sidebar-folded', theme);
+      await libraryTab(page).click();
+      await runMenuCommand(app, 'view.toggleSidebar');
+      await panelFor(app, page, '칼슘 펌프', video.title);
+      await noteRows(page).first().click();
       await expect(page.locator(`[data-testid="memo-row"][data-row-id="${c}"]`)).toHaveClass(/is-flash/);
+      await framePainted(page);
+      await expect(page.locator(`[data-testid="memo-row"][data-row-id="${c}"]`)).toHaveClass(/is-flash/);
+      await runMenuCommand(app, 'view.toggleInspector');
       await shotPng(page, 'jump-frame', theme);
       await libraryTab(page).click();
       await panelFor(app, page, '메커니즘은', korean!.title);
       await noteRows(page).nth(1).click();
       await expect.poll(() => readerPage(page)).toBe(3);
       await expect(page.locator('.page[data-page-number="3"] .annot-ring.is-flash')).not.toHaveCount(0);
+      await runMenuCommand(app, 'view.toggleInspector');
       await shotPng(page, 'jump-highlight', theme);
     } finally {
       await app.close();

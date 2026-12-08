@@ -127,7 +127,7 @@ function MatchList({ itemId, query, rows }: { itemId: string; query: string; row
   const views = useMemo(() => matchRowViews(rows, { video: false, names: new Map() }), [rows]);
   const onAction = useRowAction(itemId, query, views);
   return (
-    <ListBox aria-label={t.inspector.sections.matches} className="match-list" data-testid="match-list" onAction={onAction}>
+    <ListBox aria-label={t.inspector.sections.matches} className={`match-list${views.some((r) => r.kind === 'note') ? ' fitted' : ''}`} data-testid="match-list" onAction={onAction}>
       {views.map((row) => (
         <ListBoxItem
           key={row.key}
@@ -162,7 +162,7 @@ function TimeList({ item, query, rows }: { item: LibraryItem; query: string; row
   return (
     <ListBox
       aria-label={t.inspector.sections.matches}
-      className={`match-list${views.some((r) => (r.kind === 'time' && r.track !== null) || r.kind === 'note') ? ' tracks' : ''}`}
+      className={`match-list${views.some((r) => r.kind === 'time' && r.trackName !== null) ? ' tracks' : views.some((r) => r.kind === 'note') ? ' fitted' : ''}`}
       data-testid="match-list"
       onAction={onAction}
     >

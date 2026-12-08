@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import {
-  FIXTURES, NativeInputNotPermitted, addToCollection, bringAppToFront, bringFinderToFront, assignTag, createCollection, createTag, drag, importPaths, ipcCalls, launch, mainWindow, makeTags, menuItemEnabled, organizeSnapshot, rowAt, rowByTitle, nativeKeystroke, runMenuCommand, seedLibrary, seedMetadata, selectRows,
+  FIXTURES, NativeInputNotPermitted, addToCollection, closeProbeWindow, bringAppToFront, bringFinderToFront, assignTag, createCollection, createTag, drag, importPaths, ipcCalls, launch, mainWindow, makeTags, menuItemEnabled, organizeSnapshot, rowAt, rowByTitle, nativeKeystroke, runMenuCommand, seedLibrary, seedMetadata, selectRows,
   setTagColor, showItemPanel, tagChip, tokenColor, treeRow, type Session,
 } from '../e2e/helpers';
 import { COMMANDS, SUBMENUS, itemTarget, type CommandContextState } from '../../packages/domain/src/commands';
@@ -290,7 +290,7 @@ test('M5 sidebar: header buttons and tag filter dim when not main — light and 
         same(v.newCollection, v.toggle) && same(v.more, v.toggle) &&
         same(v.filterGlass, v.launcherGlyph) && v.filterPlaceholder !== null && v.filterPlaceholder === v.launcherPlaceholder;
       check(`${NAME} (${theme})`, ok, value[theme]);
-      await s.app.evaluate(() => (globalThis as { __probeWindow?: { close(): void } }).__probeWindow?.close());
+      await closeProbeWindow(s.app);
       await (await mainWindow(s.app)).evaluate((w) => w.focus());
       await expect(s.page.locator('html')).not.toHaveAttribute('data-window-not-main', '', { timeout: 5_000 });
     }

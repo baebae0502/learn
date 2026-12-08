@@ -29,6 +29,12 @@ describe('the reading locator', () => {
     for (const spread of ['both', 'odds', 0]) expect(readingLocatorSchema.safeParse({ kind: 'pdf', pageIndex: 0, spread }).success, String(spread)).toBe(false);
     for (const pages of [0, -1, 1.5, Number.NaN, '3']) expect(readingLocatorSchema.safeParse({ kind: 'pdf', pageIndex: 0, pages }).success, String(pages)).toBe(false);
   });
+  it('reads a recording\'s length when it was saved, and a position saved before it was kept as it was', () => {
+    expect(readingLocatorSchema.parse({ kind: 'video', timeMs: 5, durationMs: 3_130_000 })).toEqual({ kind: 'video', timeMs: 5, durationMs: 3_130_000 });
+    expect(readingLocatorSchema.parse({ kind: 'video', timeMs: 5 })).not.toHaveProperty('durationMs');
+    for (const durationMs of [0, -1, 1.5, 86_400_001, Number.NaN, '3']) expect(readingLocatorSchema.safeParse({ kind: 'video', timeMs: 5, durationMs }).success, String(durationMs)).toBe(false);
+    expect(readingLocatorSchema.safeParse({ kind: 'video', timeMs: 5, durationMs: 86_400_000 }).success).toBe(true);
+  });
   it('reads the image position: all fields optional, zoom a name or 0.05 to 8, centre 0 to 1, quarter-turn rotation', () => {
     for (const v of [{ kind: 'image' }, { kind: 'image', zoom: 2.5, cx: 0.25, cy: 1, rotation: 270 }, { kind: 'image', zoom: 'width' }, { kind: 'image', zoom: 'fit' }, { kind: 'image', zoom: 0.05 }, { kind: 'image', zoom: 8 }] as const) {
       expect(readingLocatorSchema.parse(v)).toEqual(v);

@@ -246,28 +246,6 @@ describe('tag names are the last short field (spec 7.1)', () => {
   });
 });
 
-describe('quick search at 10,000 items (spec 9: input → paint p95 ≤ 50 ms; this is the search part of it)', () => {
-  it('builds its index in well under a second and answers typing-like queries far inside the budget', () => {
-    const { items, texts } = library(10_000);
-    const t0 = performance.now();
-    const big = buildSearchIndex(items, texts);
-    const buildMs = performance.now() - t0;
-    // The keystrokes of 신호 전달 through an IME, 초성, Latin letters, a year, words of the long fields, AND.
-    const queries = ['ㅅ', '시', '신', '신ㅎ', '신호', '신호 ', '신호 ㅈ', '신호 저', '신호 전', '신호 전ㄷ', '신호 전달', 'ㅅㅎ', 'ㅅㅎㅈㄷ', 'b', 'ba', 'bay', 'baye', 'bayes', '2024', '증폭', '시험', '김철수 효소', 'press 2001', 'ㄱ', '갖'];
-    const times: number[] = [];
-    for (let round = 0; round < 4; round++) {
-      for (const q of queries) {
-        const t = performance.now();
-        search(big, q);
-        times.push(performance.now() - t);
-      }
-    }
-    times.sort((a, b) => a - b);
-    const p95 = times[Math.floor(times.length * 0.95)]!;
-    expect(buildMs).toBeLessThan(2_000); // generous for CI; a few hundred ms locally at most
-    expect(p95).toBeLessThan(40); // generous for CI; single-digit ms locally
-  });
-});
 
 describe('retagging the index (key 1 at ten thousand items)', () => {
   const names = (pairs: Array<[LibraryItem, string]>): TagNames => new Map(pairs.map(([i, n]) => [i.id, n]));

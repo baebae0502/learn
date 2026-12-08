@@ -16,6 +16,7 @@ import { aboutPanelOptions } from './about';
 import { createActivateGate } from './activate-gate';
 import { APP_SCHEME, handleAppProtocol, registerAppScheme } from './app-protocol';
 import { isDemoOverlay } from './demo';
+import { registerQuitTrail } from './quit-trail';
 import { registerUncaughtLog } from './uncaught-log';
 import { DETERMINISTIC_SWITCHES, isDeterministic, isE2E, isTranslationNetIntercept } from './deterministic';
 import { createFlushGate } from './edit-flush';
@@ -71,6 +72,7 @@ import { createSupervisor, type Supervisor } from './tutor/agents/supervisor';
 import { createAcpBackend, type BackendConn, type TutorBackend } from './tutor/backend';
 import { tutorEnvPolicy } from './tutor/env-policy';
 import type { FakeScript } from './tutor/fake-agent/fake-agent';
+import { closeFakeAhead } from './tutor/fake-ahead';
 import { createMcpTransport, type McpTransport } from './tutor/mcp/http';
 import { createMcpServer } from './tutor/mcp/server';
 import { newNonce } from './tutor/boundary';
@@ -324,7 +326,7 @@ function setUiContext(next: CommandContextState): void {
   const reshape = submenuShapeKey(uiContext) !== submenuShapeKey(next);
   uiContext = next;
   if (!appMenu) return;
-  applyMenuEnabled(appMenu, new Set(availableMenuCommands(next)));
+  applyMenuEnabled(appMenu, new Set(availableMenuCommands(next)), COMMANDS, SUBMENUS, next);
   if (relabel) applyMenuLabels(appMenu, process.platform, menuLabelState(next));
   if (reshape) menuRebuild.request();
 }
@@ -567,16 +569,16 @@ if (!app.requestSingleInstanceLock()) {
       let e2eNonce: string | null = null;
       const scopes = createScopeRegistry(policy.e2e ? { nonce: () => e2eNonce ?? newNonce() } : {});
       const call = createTutorCall({
-        deps: { text: openCtx.text, cues: openCtx.subtitles, prioritize: (sha256) => text?.prioritize(sha256), delay: (ms) => new Promise((resolve) => setTimeout(resolve, ms)), now: () => Date.now() },
+        deps: { text: openCtx.text, search: openCtx.text, cues: openCtx.subtitles, prioritize: (sha256) => text?.prioritize(sha256), delay: (ms) => new Promise((resolve) => setTimeout(resolve, ms)), now: () => Date.now() },
         conversations: () => openCtx.conversations,
         emitTurn,
         now: nowIso,
       });
       const mcpServer = createMcpServer({
         version: app.getVersion(),
-        // A page or transcript read with its record, timed for tutor-perf (spec 15: the reads in main).
+        // A page or transcript read, or a search, with its record, timed for tutor-perf (spec 15: the reads in main).
         call: (scope, name, args) => {
-          const step = name === 'read_pdf_pages' ? 'tutorReadPages' : name === 'read_transcript' ? 'tutorReadTranscript' : null;
+          const step = name === 'read_pdf_pages' ? 'tutorReadPages' : name === 'read_transcript' ? 'tutorReadTranscript' : name === 'search_materials' ? 'tutorSearch' : null;
           return step === null ? call(scope, name, args) : timeLastAsync(step, () => call(scope, name, args));
         },
       });
@@ -608,9 +610,8 @@ if (!app.requestSingleInstanceLock()) {
           service,
           setFakeScript(name) {
             fakeScript = name;
-            // A fake started ahead would answer with the script it was started with.
-            const running = supervisor.current();
-            if (running?.agent === 'fake' && !running.streaming) void supervisor.close().catch((e: unknown) => tutorLog('supervisor-close-failed', { code: errorCode(e) }));
+            // A fake started ahead would answer with the script it was started with: one idle closes, one still starting once it is ready.
+            return closeFakeAhead(supervisor, (e: unknown) => tutorLog('supervisor-close-failed', { code: errorCode(e) }));
           },
           fakeLog: () => (fakeLog === null ? [] : readFakeLog(fakeLog)),
           setNetwork(mode) {
@@ -964,6 +965,8 @@ if (!app.requestSingleInstanceLock()) {
   // A quit that goes ahead stops the tutor's agent first, so the database closes after it; nothing of the tutor starts again.
   const tutorQuit = createTutorQuitGate({ tutor: () => tutor, quit: () => app.quit(), maxMs: TUTOR_TIMEOUTS.quitMs });
   app.on('before-quit', (event) => tutorQuit.onBeforeQuit(event));
+  // E2E: the quit's steps in the test's main.log, after every before-quit handler above (quit-trail.ts).
+  registerQuitTrail(isE2E(app.isPackaged, process.env), app, process, (line) => void process.stderr.write(line));
 
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit();

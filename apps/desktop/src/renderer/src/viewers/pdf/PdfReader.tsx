@@ -23,6 +23,7 @@ import { dispatchFind } from './findControl';
 import { useFind } from './findStore';
 import { furthestPageSeen, type PageSpan } from './furthestPage';
 import { PdfDocumentView } from './PdfDocumentView';
+import { RegionTool } from './RegionTool';
 import { keepsPendingJump, useReader, type PendingJump } from './readerStore';
 import { canGoBack, canGoForward } from './history';
 import { useReaderScope, useReaderShown } from '../readerScope';
@@ -33,6 +34,7 @@ import { SepiaFilter } from './SepiaFilter';
 import { ViewMenu } from './ViewMenu';
 import { ZoomField } from './ZoomField';
 import { clampZoom } from './zoom';
+import { currentCiteOfJump } from '../../tutor/tutorStore';
 
 type PageJump = Extract<PendingJump, { kind: 'page' }>;
 
@@ -181,6 +183,14 @@ export function PdfReader({ item }: { item: LibraryItem }) {
    */
   const showMatch = (j: PageJump) => {
     scope.reader.getState().setPendingJump(null);
+    // A tutor chip of another material (no query): no find bar; the paragraph is marked, else the page is outlined as a chip here does.
+    if (j.query === '') {
+      const ring = currentCiteOfJump(j);
+      if (ring !== null) scope.tutor.getState().setCurrentCite(ring);
+      if (j.paragraph) void handle?.markParagraph(j.pageIndex, j.paragraph).then((mark) => (mark === 'unmapped' ? handle.flashPage(j.pageIndex) : undefined));
+      else handle?.flashPage(j.pageIndex);
+      return;
+    }
     scope.find.getState().openBar(j.query);
     const bus = handle?.eventBus();
     if (bus) dispatchFind(bus, j.query, '');
@@ -339,6 +349,7 @@ export function PdfReader({ item }: { item: LibraryItem }) {
       <div ref={stageRef} className="pdf-stage" role="region" tabIndex={0} aria-label={t.reader.pdfStage} data-testid="pdf-stage" onKeyDown={onStageKey} onMouseDown={onStageMouseDown} onMouseUp={onStageMouseUp}>
         {findOpen && ready && <FindBar onClose={closeFind} />}
         {ready && <SelectionPopup stageRef={stageRef} />}
+        {ready && <RegionTool revisionId={item.revisionId} stage={stageRef.current} />}
         {open.status === 'ready' && <PdfDocumentView doc={open.doc} revisionId={item.revisionId} restored={restored} onFailed={() => setViewFailed(true)} onScroller={setScroll} />}
       </div>
     </div>

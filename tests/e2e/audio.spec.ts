@@ -229,7 +229,7 @@ test('the frame keys and F do nothing on an audio, and do their work on a video 
   }
 });
 
-test('the ⌘/ sheet from an audio names its group 오디오 and has no frame or full-screen line; the one from a video has them', async ({}, testInfo) => {
+test('the ⌘/ sheet from an audio names its group 오디오 and has no frame or full-screen line but has 붙이기 (its sentence now); the one from a video has them', async ({}, testInfo) => {
   const { app, page } = await launch(...dirs(testInfo));
   try {
     const items = await importPaths(page, [fixture('lecture-60s.mp4'), fixture('lecture-60s.mp3')]);
@@ -255,7 +255,7 @@ test('the ⌘/ sheet from an audio names its group 오디오 and has no frame or
     const audio = await labels('오디오');
     expect(audio.titles).toContain('오디오');
     expect(audio.titles).not.toContain('동영상');
-    expect(audio.rows).toEqual(expect.arrayContaining(['재생/일시정지', '자막 켜기/끄기', '찾기']));
+    expect(audio.rows).toEqual(expect.arrayContaining(['재생/일시정지', '자막 켜기/끄기', '찾기', '붙이기']));
     expect(audio.rows.filter((r) => /프레임|전체 화면/.test(r))).toEqual([]);
     // The panel and sidebar lines stand in 앱, after 사이드바 보기/가리기 (cut B′), and not in 오디오.
     const side = audio.appRows.findIndex((r) => r.includes('사이드바'));

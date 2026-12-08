@@ -29,6 +29,8 @@ export const readingLocatorSchema = z.discriminatedUnion('kind', [
      * reader then picks its default track. A track no longer attached reads the same way.
      */
     captions: z.object({ assetId: z.uuid(), on: z.boolean() }).optional(),
+    /** The recording's length when this was saved: what the tutor can say of a material the reader is not showing. */
+    durationMs: z.number().int().min(1).max(86_400_000).optional(),
   }),
   z.object({
     kind: z.literal('image'),

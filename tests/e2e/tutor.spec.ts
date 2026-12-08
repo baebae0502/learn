@@ -13,7 +13,7 @@ import type { PdfAnchor } from '../../packages/domain/src/anchors';
 import type { TutorAskInput } from '../../packages/domain/src/tutor';
 import {
   FIXTURES, assignTag, backFromReader, clickToCloseSheet, closeSheet, createCollection, createTag, distinctPdfs, dragSidebarTo, expectDisabledReason, expectNoteInsideSidebar, expectTooltipText, expectWindow, hoverLikeUser, importPaths, ipcCalls, launch, mainWindow, menuItemEnabled,
-  menuSnapshot, openItem, readClipboard, readerTab, recordedPopups, renderCounts, rowByTitle, runMenuAccelerator, runMenuCommand, runPalette, seedSessions, setPdfZoom, specialRow, stubContextMenu,
+  menuSnapshot, openItem, quiet, readClipboard, readerTab, recordedPopups, renderCounts, rowByTitle, runMenuAccelerator, runMenuCommand, runPalette, seedSessions, setPdfZoom, specialRow, stubContextMenu,
   stubFolderPicker, stubFolderPicks, textExtraction, textIdle, trashItems, tutorFailAgents, tutorFakeLog, tutorFakeScript, tutorProcesses, watchRenders, windowReach, type MenuNode, type Session,
 } from './helpers';
 import { READER_100, askViaApi, consentAndChoose, installFakeAgents, nextFakeScript, promptText, turnEnded } from './tutor-helpers';
@@ -208,10 +208,10 @@ const INSTALL_CMD = 'npm install -g @anthropic-ai/claude-code @agentclientprotoc
 const nb = (s: string) => s.replace(/ /g, ' ');
 
 /** A reader with the consent given, the chooser on screen, and Claude Code installed as `layout` says (null: nothing — an empty search folder). */
-async function atChooser(testInfo: { outputPath(...p: string[]): string }, layout: Layout | null, opts: { width?: number; failFirst?: boolean } = {}): Promise<Session & { reinstall(l: Layout): void }> {
+async function atChooser(testInfo: { outputPath(...p: string[]): string }, layout: Layout | null, opts: { width?: number; failFirst?: boolean; themes?: boolean } = {}): Promise<Session & { reinstall(l: Layout): void }> {
   const dir = testInfo.outputPath('npm');
   const env: Record<string, string> = layout === null ? {} : { LEARN_AGENT_SEARCH_PATH: installFakeAgents(dir, layout) };
-  const s = await launch(...dirs(testInfo), { env: { LEARN_E2E_SETTINGS: '', ...env } });
+  const s = await launch(...dirs(testInfo), { env: { LEARN_E2E_SETTINGS: '', ...env }, ...(opts.themes ? { colorScheme: null } : {}) });
   await (await mainWindow(s.app)).evaluate((w, width) => w.setContentSize(width, w.getContentSize()[1]!), opts.width ?? 1440);
   await openPaper(s.page);
   if (opts.failFirst) await tutorFailAgents(s.app, 1);
@@ -247,6 +247,31 @@ async function recordGlyphs(page: Page, selector: string): Promise<() => Promise
   }, [selector, key] as const);
   return () => page.evaluate((key) => (window as unknown as Record<string, string[]>)[key]!, key);
 }
+
+/** Screens for the design critique, written only when LEARN_T16_SHOTS names a folder; never a check. */
+const T16_SHOTS = process.env['LEARN_T16_SHOTS'];
+
+test('P-55: at 344 the chooser\'s 연결 도구 is one piece in the flag (and shot for the critique)', async ({}, testInfo) => {
+  const { app, page } = await atChooser(testInfo, { cli: '2.1.318', adapter: null }, { width: 1024, themes: T16_SHOTS !== undefined });
+  try {
+    // The slot is 344; the panel inside it is a pixel short of it.
+    expect(await page.getByTestId('tutor-panel').evaluate((el) => Math.ceil(el.getBoundingClientRect().width))).toBeGreaterThanOrEqual(343);
+    expect(await page.getByTestId('tutor-panel').evaluate((el) => el.getBoundingClientRect().width)).toBeLessThanOrEqual(344);
+    expect(await flagOf(page).textContent()).toBe('연결\u00a0도구 필요');
+    // It does not break inside the term.
+    expect(await flagOf(page).evaluate((el) => el.getClientRects().length)).toBe(1);
+    if (T16_SHOTS !== undefined) {
+      for (const theme of ['light', 'dark'] as const) {
+        await page.evaluate((t) => window.learn.prefs.set({ theme: t }), theme);
+        await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(theme === 'dark');
+        await page.mouse.move(2, 2);
+        await page.screenshot({ path: path.join(T16_SHOTS, `chooser-w344-${theme}.png`) });
+      }
+    }
+  } finally {
+    await app.close();
+  }
+});
 
 test('Claude Code\'s row in its five states: what to run in a terminal, copied as shown, and 다시 확인 and 다시 찾기 to see the change', async ({}, testInfo) => {
   const s = await atChooser(testInfo, { cli: '2.1.318', adapter: null });
@@ -634,7 +659,7 @@ test('a turn that fails on the login reads the agents again: the chooser then sh
     await runMenuCommand(app, 'view.inspectorInfo');
     await expect(page.getByTestId('tutor-chooser')).toHaveCount(0);
     s.reinstall({ ...READY, script: 'login' });
-    const a = await askViaApi(page, { itemId, conversationId: null, text: '이 자료는 무엇을 다루나요?', selection: null, reader: READER_100 });
+    const a = await askViaApi(page, { itemId, conversationId: null, text: '이 자료는 무엇을 다루나요?', reader: READER_100 });
     if ('busyWith' in a) throw new Error('the question waited for another answer');
     // (A question that fails before any answer leaves no session behind, so the chooser's own row is what shows it.)
     await runPalette(page, app, '에이전트', 'tutor.chooseAgent');
@@ -652,7 +677,7 @@ test('a turn that fails on the login reads the agents again: the chooser then sh
 
 /** paper-100.pdf on page 41 as the composer would send it: the answer script reads pages 41–42 and cites them. */
 const READER_41: TutorAskInput['reader'] = { ...READER_100, pageIndex: 40 };
-const EMPTY_TEXT = '이 자료에 대해 물어보세요. 본문에서 구간을 선택하면 질문에 붙고, 답에는 근거가 된 쪽이 함께 표시됩니다.';
+const EMPTY_TEXT = '이 자료에 대해 물어보세요. 본문에서 구간을 선택하면 질문에 붙고, @로 다른 자료를 더할 수 있습니다. 답에는 근거가 된 쪽과 문단이 함께 표시됩니다.';
 
 /** paper-100.pdf with its body text read, open; the consent given and the fake agent chosen: the tutor shows its new empty session. */
 async function atSession(testInfo: { outputPath(...p: string[]): string }, size: { width?: number; height?: number } = {}): Promise<Session & { itemId: string }> {
@@ -735,7 +760,7 @@ test('a conversation: the empty session, then a question\'s tool chips and its a
     await expectNoSeriousA11y(page, 'tutor empty session');
 
     const seen = await recordCites(page);
-    const asked = await ask(page, { itemId, conversationId: null, text: '이 장은 무엇을 다루나요?', selection: null, reader: READER_41 });
+    const asked = await ask(page, { itemId, conversationId: null, text: '이 장은 무엇을 다루나요?', reader: READER_41 });
     // The tab's tutor shows the session its question made: the question on the right, the tools over the answer.
     await expect(page.getByTestId('tutor-question').locator('.bubble')).toHaveText('이 장은 무엇을 다루나요?');
     const answer = page.getByTestId('tutor-answer');
@@ -743,10 +768,12 @@ test('a conversation: the empty session, then a question\'s tool chips and its a
     await turnEnded(page, asked.conversationId, asked.tutorMessageId);
     await expect(answer).toHaveAttribute('data-status', 'complete');
     const chips = answer.getByTestId('cite-chip');
-    await expect(chips).toHaveText(['41쪽', '42쪽']);
-    // While the answer came, a page this turn had read was a chip at once (never 확인 중), and it stayed one at the end.
-    expect(await seen()).toEqual(expect.arrayContaining(['streaming:go:41', 'streaming:go:42', 'complete:go:41', 'complete:go:42']));
-    expect((await seen()).filter((v) => !v.includes(':go:'))).toEqual([]);
+    // The fake cites the first paragraph of the page it read with marks, so the first chip says "41쪽 ¶1" (the P-4 form); the second page came whole.
+    await expect(chips).toHaveText(['41쪽 ¶1', '42쪽']);
+    // While the answer came, a page this turn had read was a chip at once (never 확인 중) — the first by its paragraph waits for the end, as a
+    // read's chip does not say whether it carried the marks — and every one was a chip at the end.
+    expect(await seen()).toEqual(expect.arrayContaining(['streaming:checking:41', 'streaming:go:42', 'complete:go:41', 'complete:go:42']));
+    expect((await seen()).filter((v) => !v.includes(':go:'))).toEqual(['streaming:checking:41']);
     await expect(page.getByTestId('tutor-said')).toHaveText('답을 받았습니다');
     await expect(page.getByTestId('tutor-session-head')).toHaveText(/^오늘 (오전|오후) \d{1,2}:\d{2}$/);
     await expect(newSession).not.toHaveAttribute('aria-disabled');
@@ -757,11 +784,11 @@ test('a conversation: the empty session, then a question\'s tool chips and its a
     await expect(log).toHaveAttribute('aria-live', 'off');
     await expect(log).toHaveAttribute('tabindex', '0');
     await expect(chips.first()).toHaveRole('link');
-    // Named by its words (label in name), "41쪽으로 이동" its description and tooltip.
-    await expect(chips.first()).toHaveAccessibleName('41쪽');
-    await expect(chips.first()).toHaveAccessibleDescription('41쪽으로 이동');
+    // Named by its words (label in name), "41쪽 문단 1로 이동" its description and tooltip.
+    await expect(chips.first()).toHaveAccessibleName('41쪽 ¶1');
+    await expect(chips.first()).toHaveAccessibleDescription('41쪽 문단 1로 이동');
     await hoverOver(page, chips.first());
-    await expectTooltipText(page, '41쪽으로 이동', 'cite-chip');
+    await expectTooltipText(page, '41쪽 문단 1로 이동', 'cite-chip');
     // The fake's band stays over the conversation, under the head.
     const band = (await page.getByTestId('tutor-fake-band').boundingBox())!;
     expect((await log.boundingBox())!.y).toBeGreaterThanOrEqual(band.y + band.height - 1);
@@ -802,20 +829,20 @@ test('a conversation: the empty session, then a question\'s tool chips and its a
     await runMenuCommand(app, 'nav.historyBack');
     await expect(field).toHaveValue('1');
 
-    // 답 복사: the answer's text with its cites as "(41쪽)", "(42쪽)"; the tooltip says it is copied, and the glyph is ✓ meanwhile.
+    // 답 복사: the answer's text with its cites as "(41쪽 ¶1)" (the first page came with its paragraphs, so it is cited by its first), "(42쪽)"; the tooltip says it is copied, and the glyph is ✓ meanwhile.
     const glyphs = await recordGlyphs(page, '[data-testid="tutor-answer"] [data-testid="tutor-copy"]');
     await answer.getByTestId('tutor-copy').click();
     await expect.poll(() => readClipboard(app)).toContain('(42쪽)');
     const copied = await readClipboard(app);
-    expect(copied).toContain('(41쪽)');
+    expect(copied).toContain('(41쪽 ¶1)');
     expect(copied).not.toContain('[[p');
     await expectTooltipText(page, '복사했습니다', 'tutor-copy');
     await expect.poll(glyphs).toEqual(['lucide-copy', 'lucide-check', 'lucide-copy']);
 
     // The sent-scope line under the question, and its list.
     const scope = page.getByTestId('tutor-question').getByTestId('sent-scope');
-    await expect(scope).toHaveAccessibleName(/^선택\s0\s·\s자료\s1$/);
-    await expect(scope).toHaveAccessibleDescription('보낸 것 선택 0개, 읽게 열어 둔 것 자료 1개 — 누르면 목록이 열립니다');
+    await expect(scope).toHaveAccessibleName(/^자료\s1$/);
+    await expect(scope).toHaveAccessibleDescription('읽게 열어 둔 것 자료 1개 — 누르면 목록이 열립니다');
     await expect(scope).toHaveAttribute('aria-expanded', 'false');
     await scope.click();
     await expect(scope).toHaveAttribute('aria-expanded', 'true');
@@ -838,7 +865,7 @@ test('a conversation: the empty session, then a question\'s tool chips and its a
     await page.reload();
     await expect(page.getByTestId('app-ready')).toBeAttached();
     const again = page.getByTestId('tutor-answer').getByTestId('cite-chip');
-    await expect(again).toHaveText(['41쪽', '42쪽']);
+    await expect(again).toHaveText(['41쪽 ¶1', '42쪽']);
     await expect.poll(() => again.evaluateAll((els) => els.map((e) => e.getAttribute('data-cite')))).toEqual(['go', 'go']);
 
     // 새 세션: the tab's tutor is on a new empty session; at most the one agent process of the run is left.
@@ -861,19 +888,155 @@ test('a conversation: the empty session, then a question\'s tool chips and its a
   }
 });
 
+/**
+ * The text of page `pageNumber` (pdf.js getTextContent, which a paragraph chip maps its paragraph with) waits for releasePageText, as a
+ * worker slowed by other work gives it. The page proxies share one prototype: its method is wrapped for that page only.
+ */
+async function holdPageText(page: Page, pageNumber: number): Promise<void> {
+  await page.evaluate(async (n) => {
+    type PageProxy = { pageNumber: number; getTextContent(...a: unknown[]): Promise<unknown> };
+    type Doc = { getPage(n: number): Promise<PageProxy> };
+    const w = window as unknown as { __learnReader: { getState(): { handle: { document(): Doc } } }; heldText: () => number; releaseText: () => Promise<void> };
+    const proto = Object.getPrototypeOf(await w.__learnReader.getState().handle.document().getPage(n)) as PageProxy;
+    const original = proto.getTextContent;
+    const held: Promise<unknown>[] = [];
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    proto.getTextContent = function (this: PageProxy, ...a: unknown[]) {
+      if (this.pageNumber !== n) return original.apply(this, a);
+      const text = gate.then(() => original.apply(this, a));
+      held.push(text);
+      return text;
+    };
+    w.heldText = () => held.length;
+    w.releaseText = async () => {
+      proto.getTextContent = original;
+      open();
+      await Promise.allSettled(held);
+    };
+  }, pageNumber);
+}
+
+/** Lets the held text through once a paragraph has asked for it; resolves when it has reached the page and the stage is quiet after. */
+async function releasePageText(page: Page): Promise<void> {
+  await expect.poll(() => page.evaluate(() => (window as unknown as { heldText: () => number }).heldText()), { message: 'the paragraph asked for its page\'s text' }).toBeGreaterThan(0);
+  await page.evaluate(() => (window as unknown as { releaseText: () => Promise<void> }).releaseText());
+  await quiet(page);
+}
+
+test('a paragraph chip whose page text comes late: back before it comes keeps the reader back, unmarked — the late mark does not take it to the paragraph; let through on the chip\'s page, it marks the paragraph', async ({}, testInfo) => {
+  const { app, page, itemId } = await atSession(testInfo);
+  try {
+    const asked = await ask(page, { itemId, conversationId: null, text: '이 장은 무엇을 다루나요?', reader: READER_41 });
+    await turnEnded(page, asked.conversationId, asked.tutorMessageId);
+    const chip = page.getByTestId('tutor-answer').getByTestId('cite-chip').first();
+    await expect(chip).toHaveText('41쪽 ¶1');
+    const field = page.getByTestId('pdf-page-field');
+    const stage = page.getByTestId('pdf-scroll');
+    const marks = page.getByTestId('cite-para');
+    // Page 41 drawn with its text layer, so the late text finds it at once (as in CI 47986700431, where the mark did land).
+    const layer41 = page.locator('.pdfViewer .page[data-page-number="41"] .textLayer .endOfContent');
+    await expect(field).toHaveValue('1');
+
+    // The positive control: held, then let through with the reader still on the chip's page — the paragraph is marked.
+    await holdPageText(page, 41);
+    await chip.click();
+    await expect(field).toHaveValue('41');
+    await expect(layer41).toBeAttached();
+    await expect(marks).toHaveCount(0);
+    await releasePageText(page);
+    await expect(marks.first()).toBeVisible();
+    await expect(field).toHaveValue('41');
+    await runMenuCommand(app, 'nav.historyBack');
+    await expect(field).toHaveValue('1');
+    await expect(marks).toHaveCount(0, { timeout: 8_000 }); // its 3 s are over
+
+    // Back while the text is held: the reader stays on page 1 and nothing is marked once it comes.
+    await holdPageText(page, 41);
+    await chip.click();
+    await expect(field).toHaveValue('41');
+    await expect(layer41).toBeAttached();
+    await runMenuCommand(app, 'nav.historyBack');
+    await expect(field).toHaveValue('1');
+    const top = await stage.evaluate((el) => el.scrollTop);
+    await releasePageText(page);
+    await expect(field).toHaveValue('1');
+    expect(await stage.evaluate((el) => el.scrollTop)).toBe(top);
+    await expect(marks).toHaveCount(0);
+  } finally {
+    await app.close();
+  }
+});
+
+test('a paragraph chip whose page text comes late: a scroll of the reader\'s own off the page keeps the reader there, the paragraph marked where it is; a window resized meanwhile keeps the page, and the mark still brings the paragraph into view', async ({}, testInfo) => {
+  const { app, page, itemId } = await atSession(testInfo);
+  try {
+    const asked = await ask(page, { itemId, conversationId: null, text: '이 장은 무엇을 다루나요?', reader: READER_41 });
+    await turnEnded(page, asked.conversationId, asked.tutorMessageId);
+    const chip = page.getByTestId('tutor-answer').getByTestId('cite-chip').first();
+    await expect(chip).toHaveText('41쪽 ¶1');
+    const field = page.getByTestId('pdf-page-field');
+    const stage = page.getByTestId('pdf-scroll');
+    const stageTop = () => stage.evaluate((el) => el.scrollTop);
+    const marks = page.getByTestId('cite-para');
+    const layer41 = page.locator('.pdfViewer .page[data-page-number="41"] .textLayer .endOfContent');
+    await expect(field).toHaveValue('1');
+
+    // The positive control: the window resized while the text is held. The stage is fitted again, so its scroll offset moves, and the page
+    // stays 41: let through, the mark still scrolls to the paragraph and marks it in view.
+    await holdPageText(page, 41);
+    await chip.click();
+    await expect(field).toHaveValue('41');
+    await expect(layer41).toBeAttached();
+    const landed = await stageTop();
+    await (await mainWindow(app)).evaluate((w) => w.setContentSize(1280, w.getContentSize()[1]!));
+    await expect.poll(stageTop, { message: 'the refit moved the stage' }).not.toBe(landed);
+    await quiet(page);
+    await expect(field).toHaveValue('41');
+    const fitted = await stageTop();
+    await releasePageText(page);
+    await expect(marks.first()).toBeAttached();
+    expect(await stageTop(), 'the mark scrolled to its paragraph').not.toBe(fitted);
+    const shown = (await stage.boundingBox())!;
+    const mark = (await marks.first().boundingBox())!;
+    expect(mark.y >= shown.y && mark.y + mark.height <= shown.y + shown.height, 'the paragraph is in view').toBe(true);
+    await expect(field).toHaveValue('41');
+    await runMenuCommand(app, 'nav.historyBack');
+    await expect(field).toHaveValue('1');
+    await expect(marks).toHaveCount(0, { timeout: 8_000 }); // its 3 s are over
+
+    // A scroll of the reader's own off the page while the text is held (CI 48017954783): let through, the reader stays where it scrolled to
+    // and the paragraph is marked on page 41, out of view.
+    await holdPageText(page, 41);
+    await chip.click();
+    await expect(field).toHaveValue('41');
+    await expect(layer41).toBeAttached();
+    await stage.evaluate((el) => void (el.scrollTop += 3 * el.clientHeight));
+    await expect(field).not.toHaveValue('41');
+    const away = await field.inputValue();
+    const top = await stageTop();
+    await releasePageText(page);
+    await expect(field).toHaveValue(away);
+    expect(await stageTop()).toBe(top);
+    await expect(page.locator('.pdfViewer .page[data-page-number="41"] [data-testid="cite-para"]').first()).toBeAttached();
+  } finally {
+    await app.close();
+  }
+});
+
 test('a cite of a page the answer did not read: 확인 중 while it comes, 출처 없음 once it ended, its reason in the tooltip, and copied as (출처 없음)', async ({}, testInfo) => {
   const { app, page, itemId } = await atSession(testInfo);
   try {
     await tutorFakeScript(app, 'unverified');
     const seen = await recordCites(page);
-    const asked = await ask(page, { itemId, conversationId: null, text: '이 장은 무엇을 다루나요?', selection: null, reader: READER_41 });
+    const asked = await ask(page, { itemId, conversationId: null, text: '이 장은 무엇을 다루나요?', reader: READER_41 });
     await turnEnded(page, asked.conversationId, asked.tutorMessageId);
     const answer = page.getByTestId('tutor-answer');
     await expect(answer).toHaveAttribute('data-status', 'complete');
-    // Read 41–42; it also pointed at 43 (not read) and 999 (past the last page).
+    // Read 41–42 (41 by its first paragraph); it also pointed at 43 (not read), 999 (past the last page) and a paragraph of 41 the page does not have.
     const chips = answer.getByTestId('cite-chip');
-    await expect(chips).toHaveText(['41쪽', '42쪽', '출처 없음', '출처 없음']);
-    expect(await chips.evaluateAll((els) => els.map((e) => `${e.getAttribute('data-cite')}:${e.getAttribute('data-page')}`))).toEqual(['go:41', 'go:42', 'none:43', 'none:999']);
+    await expect(chips).toHaveText(['41쪽 ¶1', '42쪽', '출처 없음', '출처 없음', '출처 없음']);
+    expect(await chips.evaluateAll((els) => els.map((e) => `${e.getAttribute('data-cite')}:${e.getAttribute('data-page')}`))).toEqual(['go:41', 'go:42', 'none:43', 'none:999', 'none:41']);
     // A chip with its glyph keeps the paragraph's 20 px lines: from one chip's line to the next chip's, whole lines of 20 ± 1 px each.
     const tops = (await chips.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().top))).sort((a, b) => a - b);
     let steps = 0;
@@ -887,7 +1050,7 @@ test('a cite of a page the answer did not read: 확인 중 while it comes, 출�
     }
     expect(steps).toBeGreaterThan(0);
     const states = await seen();
-    expect(states).toEqual(expect.arrayContaining(['streaming:go:41', 'streaming:checking:43', 'streaming:checking:999', 'complete:none:43', 'complete:none:999']));
+    expect(states).toEqual(expect.arrayContaining(['streaming:go:42', 'streaming:checking:43', 'streaming:checking:999', 'complete:none:43', 'complete:none:999', 'complete:none:41']));
     expect(states.filter((v) => v.startsWith('streaming:') && v.includes(':none:'))).toEqual([]); // no warning while it came (J41)
     // Not a link to anywhere: in the Tab order, its reason in the tooltip, a press goes nowhere.
     const unread = chips.nth(2);
@@ -907,7 +1070,7 @@ test('a cite of a page the answer did not read: 확인 중 while it comes, 출�
     await expect(page.getByTestId('pdf-page-field')).toHaveValue('1');
     await answer.getByTestId('tutor-copy').click();
     await expect.poll(() => readClipboard(app)).toContain('(출처 없음)');
-    expect(await readClipboard(app)).toContain('(41쪽)');
+    expect(await readClipboard(app)).toContain('(41쪽 ¶1)');
     await expectNoSeriousA11y(page, 'tutor answer with unverified cites');
   } finally {
     await app.close();
@@ -918,7 +1081,7 @@ test('an answer in Markdown is drawn as its blocks: the line before its page rea
   const { app, page, itemId } = await atSession(testInfo);
   try {
     await tutorFakeScript(app, 'markdown');
-    const asked = await ask(page, { itemId, conversationId: null, text: '정리해 주세요.', selection: null, reader: READER_41 });
+    const asked = await ask(page, { itemId, conversationId: null, text: '정리해 주세요.', reader: READER_41 });
     await turnEnded(page, asked.conversationId, asked.tutorMessageId);
     const body = page.getByTestId('tutor-answer-text');
     await expect(page.getByTestId('tutor-answer')).toHaveAttribute('data-status', 'complete');
@@ -944,7 +1107,7 @@ test('an answer in Markdown is drawn as its blocks: the line before its page rea
     const items = ol.locator(':scope > li');
     await expect(items).toHaveCount(3);
     await expect(items.nth(0).locator('code')).toHaveText(['query', 'key']);
-    await expect(items.nth(0).getByTestId('cite-chip')).toHaveText('41쪽');
+    await expect(items.nth(0).getByTestId('cite-chip')).toHaveText('41쪽 ¶1');
     await expect(items.nth(1).getByTestId('cite-chip')).toHaveText('42쪽');
     await expect(items.nth(1).locator('p')).toHaveText('예를 들면 다음과 같습니다.');
     const code = items.nth(1).locator('pre');
@@ -955,14 +1118,14 @@ test('an answer in Markdown is drawn as its blocks: the line before its page rea
     await expect(body.locator(':scope > ul > li > ul > li')).toHaveText('세 단계는 한 번에 계산됩니다.');
     await expect(body.locator('b')).toHaveCount(0);
     // A chip in an item stays on its word's line.
-    await expect(items.nth(0).locator('.cite-tail')).toHaveText('비교합니다41쪽.', { useInnerText: true });
+    await expect(items.nth(0).locator('.cite-tail')).toHaveText('비교합니다41쪽 ¶1.', { useInnerText: true });
     await expectNoSeriousA11y(page, 'tutor answer in Markdown');
   } finally {
     await app.close();
   }
 });
 
-test('a question with an attached passage: the quote in the bubble with its page chip, 선택 1, the list\'s 선택한 구간, and 선택한 구간 확인 over the answer', async ({}, testInfo) => {
+test('a question with an attached passage: the quote in the bubble with its page chip, 구간 1, the list\'s numbered row, and 붙인 것 확인 over the answer', async ({}, testInfo) => {
   const { app, page, itemId } = await atSession(testInfo);
   try {
     await page.waitForFunction(() => window.__learnPdf !== undefined);
@@ -974,15 +1137,15 @@ test('a question with an attached passage: the quote in the bubble with its page
       await window.__learnPdf!.selectText(0, s!, e!);
       return window.__learnPdf!.anchorOfSelection();
     }, [at, at + passage.length] as const);
-    const asked = await ask(page, { itemId, conversationId: null, text: '이 문장은 무슨 뜻인가요?', selection: { anchor: anchor as PdfAnchor & { precision: 'span' }, text: passage }, reader: READER_100 });
+    const asked = await ask(page, { itemId, conversationId: null, text: '이 문장은 무슨 뜻인가요?', passages: [{ kind: 'text', itemId, anchor: anchor as PdfAnchor & { precision: 'span' }, text: passage }], reader: READER_100 });
     await turnEnded(page, asked.conversationId, asked.tutorMessageId);
     const question = page.getByTestId('tutor-question');
-    await expect(question.locator('.tutor-quote .q')).toHaveText(passage);
-    await expect(question.locator('.tutor-quote').getByTestId('cite-chip')).toHaveText('1쪽');
-    await expect(question.getByTestId('sent-scope')).toHaveAccessibleName(/^선택\s1\s·\s자료\s1$/);
+    await expect(question.getByTestId('bubble-passage-quote')).toHaveText(passage);
+    await expect(question.getByTestId('bubble-passage').getByTestId('cite-chip')).toHaveText('1쪽');
+    await expect(question.getByTestId('sent-scope')).toHaveAccessibleName(/^구간\s1\s·\s자료\s1$/);
     await question.getByTestId('sent-scope').click();
-    await expect(question.getByTestId('sent-scope-list').locator('dd').first()).toHaveText('질문선택한 구간 · 1쪽');
-    await expect(page.getByTestId('tutor-answer').getByTestId('tool-chip').first()).toHaveText('선택한 구간 확인');
+    await expect(question.getByTestId('sent-scope-list').locator('dd').first()).toHaveText('질문1 · 1쪽 구간');
+    await expect(page.getByTestId('tutor-answer').getByTestId('tool-chip').first()).toHaveText('붙인 것 확인');
     await expectNoSeriousA11y(page, 'tutor question with an attached passage');
   } finally {
     await app.close();
@@ -993,7 +1156,7 @@ test('while an answer comes the column keeps to its bottom; scrolled up it stays
   const { app, page, itemId } = await atSession(testInfo, { height: 800 });
   try {
     await tutorFakeScript(app, 'slow');
-    const asked = await ask(page, { itemId, conversationId: null, text: '천천히 답해 주세요.', selection: null, reader: READER_41 });
+    const asked = await ask(page, { itemId, conversationId: null, text: '천천히 답해 주세요.', reader: READER_41 });
     const log = page.getByTestId('tutor-log');
     const latest = page.getByTestId('tutor-latest');
     // Following: once the answer is taller than the column, the column is at its bottom as it grows.
@@ -1079,7 +1242,7 @@ test('the session\'s name row comes and goes in the frame of the scroll that cro
   const { app, page, itemId } = await atSession(testInfo, { height: 800 });
   try {
     await tutorFakeScript(app, 'answer');
-    const asked = await ask(page, { itemId, conversationId: null, text: '이 장은 무엇을 다루나요?', selection: null, reader: READER_41 });
+    const asked = await ask(page, { itemId, conversationId: null, text: '이 장은 무엇을 다루나요?', reader: READER_41 });
     await turnEnded(page, asked.conversationId, asked.tutorMessageId);
     const log = page.getByTestId('tutor-log');
     const row = page.getByTestId('tutor-sticky');
@@ -1235,7 +1398,11 @@ test('the composer: ↩ sends and ⇧↩ breaks the line; the question shows at 
     await page.keyboard.insertText('더');
     await expect(box).toHaveValue('');
     await expectNoSeriousA11y(page, 'tutor composer while an answer comes');
-    // The keyboard on 중지 (text area → agent button → 중지), its tooltip open: one esc stops.
+    // The keyboard on 중지 (text area → 자료 더하기 (off while the answer comes, still a stop) → 영역 붙이기 (a PDF's, off too) → agent button → 중지), its tooltip open: one esc stops.
+    await page.keyboard.press('Tab');
+    await expect(page.getByTestId('add-material')).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(page.getByTestId('attach-region')).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(page.getByTestId('tutor-agent')).toBeFocused();
     await page.keyboard.press('Tab');
@@ -1257,6 +1424,9 @@ test('the composer: ↩ sends and ⇧↩ breaks the line; the question shows at 
     // Space on 보내기 sends, and the focus stays on the button that is now 중지; Space on it stops, and the focus is on 보내기 again.
     await box.click();
     await page.keyboard.insertText('한 번 더 천천히 답해 주세요.');
+    // 자료 더하기, 영역 붙이기 (a PDF's) and the agent button stand between the text and 보내기.
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
     await page.keyboard.press('Tab');
     await page.keyboard.press('Tab');
     await expect(send).toBeFocused();
@@ -1499,6 +1669,100 @@ test('the foot never overflows: while an answer comes, the agent button\'s longe
   }
 });
 
+test('the agent button\'s state words are measured against the foot: for every state (login, missing, old, adapter) at text sizes 13 and 15 they are whole while the composer has room for them and step aside whole, still in its name, as it narrows — never with an ellipsis, never flickering back', async ({}, testInfo) => {
+  test.setTimeout(240_000);
+  const dir = testInfo.outputPath('npm');
+  const install = (l: Layout) => {
+    fs.rmSync(dir, { recursive: true, force: true });
+    return installFakeAgents(dir, l);
+  };
+  const { app, page } = await launch(...dirs(testInfo), { env: { LEARN_E2E_SETTINGS: '', LEARN_AGENT_SEARCH_PATH: install(READY) } });
+  try {
+    const win = await mainWindow(app);
+    await win.evaluate((w) => w.setContentSize(1440, w.getContentSize()[1]!));
+    const [paper] = await importPaths(page, [PAPER]);
+    await importPaths(page, [path.join(FIXTURES, 'sample.pdf')]);
+    await openItem(page, 'paper-100');
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
+    await consentAndChoose(page, 'claude');
+    const button = page.getByTestId('tutor-agent');
+    const state = button.locator('.state');
+    const composer = page.getByTestId('tutor-composer');
+    const foot = composer.locator('.foot');
+
+    // The agent as another tab's chooser finds it: that report reaches this tab's button.
+    const asFoundBy = async (layout: Layout, wanted: string) => {
+      install(layout);
+      await backFromReader(page);
+      await openItem(page, 'sample');
+      await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
+      await runPalette(page, app, '에이전트', 'tutor.chooseAgent');
+      await page.getByTestId('agent-research').click();
+      await expect(flagOf(page)).toBeVisible();
+      await readerTab(page, paper!.id).click();
+      await expect(button).toHaveAttribute('data-state', wanted);
+    };
+    const states: [string, string, () => Promise<void>][] = [
+      ['login', '로그인 필요', async () => {
+        install({ ...READY, script: 'login' });
+        await sendFromComposer(page, '첫 질문입니다.');
+        await expect(button).toHaveAttribute('data-state', 'login');
+      }],
+      ['old', '지원하지 않는 버전', () => asFoundBy({ cli: '2.1.300', adapter: '0.103.0' }, 'old')],
+      ['adapter', '연결 도구 필요', () => asFoundBy({ cli: '2.1.318', adapter: null }, 'adapter')],
+      ['missing', '설치 안 됨', () => asFoundBy({ cli: null, adapter: null }, 'missing')],
+    ];
+    const seen: string[] = [];
+    for (const [id, words, set] of states) {
+      await set();
+      for (const size of [13, 15] as const) {
+        expect(await page.evaluate((n) => window.learn.prefs.set({ fontSize: n }), size)).toMatchObject({ ok: true });
+        await expect.poll(() => page.evaluate(() => document.documentElement.dataset['fontSize'])).toBe(String(size));
+        const edge = { shownAt: 0, hiddenAt: 0 };
+        let hidden = false;
+        for (let n = 347; n >= 240; n -= 6) {
+          await page.evaluate((w) => {
+            let el = document.getElementById('fit-probe');
+            if (!el) {
+              el = document.createElement('style');
+              el.id = 'fit-probe';
+              document.head.append(el);
+            }
+            el.textContent = `[data-testid=tutor-composer] { max-width: ${w}px !important; }`;
+          }, n);
+          await expect.poll(() => composer.evaluate((e) => Math.round(e.getBoundingClientRect().width))).toBe(n);
+          // The observer answers within a frame or two.
+          await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 60)))));
+          const shown = (await state.boundingBox())!.width > 1;
+          const where = `${id} at text size ${size}, composer ${n}`;
+          await expect(button, where).toHaveAccessibleName(`Claude Code · ${words}`);
+          expect(await foot.evaluate((e) => e.scrollWidth <= e.clientWidth), `${where}: the foot scrolls`).toBe(true);
+          if (shown) {
+            expect(hidden, `${where}: the words came back after they stepped aside`).toBe(false);
+            expect(await state.evaluate((e) => e.scrollWidth <= e.clientWidth), `${where}: the words are cut`).toBe(true);
+            edge.shownAt = n;
+          } else {
+            if (!hidden) edge.hiddenAt = n;
+            hidden = true;
+          }
+        }
+        seen.push(`${id}/${size}: whole down to ${edge.shownAt}, hidden from ${edge.hiddenAt}`);
+        // Every state has an edge in this range, and the words are whole just above it (login is the shortest, so it shows at the widest).
+        expect(edge.hiddenAt, `${id} at ${size} never steps aside`).toBeGreaterThan(0);
+        if (id === 'login' && size === 13) expect(edge.shownAt, 'login at 13 is never whole').toBeGreaterThan(0);
+        // Measured on Linux (2026-12-08): adapter is whole down to 329 and missing down to 311 at 13, inside the widest composer (347).
+        // The Mac's system font sets other widths, so the check binds where it was measured.
+        if (process.platform === 'linux' && size === 13 && (id === 'adapter' || id === 'missing')) expect(edge.shownAt, `${id} at 13 is never whole`).toBeGreaterThan(0);
+        await page.evaluate(() => document.getElementById('fit-probe')?.remove());
+      }
+      await page.evaluate(() => window.learn.prefs.set({ fontSize: 13 }));
+    }
+    console.log(seen.join('\n'));
+  } finally {
+    await app.close();
+  }
+});
+
 test('a draft stays with its tab and session while the app runs: across modes and tabs, each tab its own', async ({}, testInfo) => {
   const { app, page, itemId } = await atSession(testInfo);
   try {
@@ -1710,7 +1974,7 @@ async function smallTargets(page: Page, opts: { inline?: boolean } = {}): Promis
       return false;
     };
     const shown = (el: Element) => el.getClientRects().length > 0 && el.closest('[inert], .visually-hidden') === null && !clipped(el);
-    const inLine = (el: Element) => el.matches('.cite') && el.closest('[data-testid="tutor-answer-text"], .tutor-quote') !== null;
+    const inLine = (el: Element) => el.matches('.cite') && el.closest('[data-testid="tutor-answer-text"], .bubble-passage') !== null;
     const targets = [...new Set(roots.flatMap((r) => [...r.querySelectorAll<HTMLElement>(SEL)]))].filter(shown).filter((el) => inline || !inLine(el));
     const groupOf = (el: Element) => (el.matches(MEMBER) ? el.closest('[role="menu"], [role="listbox"], [role="grid"], [role="tree"], [role="treegrid"]') : null) ?? el.closest('.segmented');
     const group = (el: Element) => groupOf(el) ?? el;
@@ -1813,7 +2077,7 @@ test('every control of the tutor is a 28 px target or a small one with 4 px clea
     await expect(page.getByTestId('tutor-agent-menu')).toHaveCount(0);
 
     // A failure during the answer: its notice and 다시 보내기.
-    await page.getByTestId('tutor-attached-remove').click();
+    await page.getByTestId('passage-remove').click();
     await nextFakeScript(page, app, 'fail-mid');
     await sendFromComposer(page, '도중에 끊길 질문입니다.');
     await expect(page.getByTestId('tutor-answer').last()).toHaveAttribute('data-status', 'failed');
@@ -1859,7 +2123,11 @@ test('F6 into the tutor\'s panel and ⌃⌘2 land in the composer\'s text area, 
     await expect(page.getByTestId('tutor-panel')).toHaveCount(0);
     await runMenuCommand(app, 'view.inspectorTutor');
     await expect(box).toBeFocused();
-    // In the panel the Tab order goes 새 세션 → the conversation → … → the text area → the agent button → 보내기/중지.
+    // In the panel the Tab order goes 새 세션 → the conversation → … → the text area → 자료 더하기 → 영역 붙이기 → the agent button → 보내기/중지.
+    await page.keyboard.press('Tab');
+    await expect(page.getByTestId('add-material')).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(page.getByTestId('attach-region')).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(page.getByTestId('tutor-agent')).toBeFocused();
     await page.keyboard.press('Tab');
@@ -1874,7 +2142,7 @@ test('F6 into the tutor\'s panel and ⌃⌘2 land in the composer\'s text area, 
 
 // ---- The passage attached to a question, its page mark, and the outline a question carries (spec 5.1, 8.4) ----
 
-const attachedChip = (page: Page) => page.getByTestId('tutor-attached');
+const attachedChip = (page: Page) => page.getByTestId('passage-chip');
 /** The page mark of the attached passage on page `n` (1-based). */
 const pageMark = (page: Page, n: number) => page.locator(`.pdfViewer .page[data-page-number="${n}"] [data-testid="pdf-attached"]`);
 /** A selection in the reader's text layer as a person leaves one: the focus out of any field first (a field keeps what was selected before). */
@@ -1883,6 +2151,21 @@ async function selectInPage(page: Page, pageIndex: number, start: number, end: n
     (document.activeElement as HTMLElement | null)?.blur();
     await window.__learnPdf!.selectText(i!, s!, e!);
   }, [pageIndex, start, end] as const);
+}
+/**
+ * Page `pageIndex` scrolled to and settled (drawn at the viewer's zoom, its text layer laid out) with nothing left selected, so nothing of
+ * it goes into the basket. It waits for the reader to apply its saved place first: until then the stage is only hidden, and the restore
+ * takes a scroll made before it back to page 1. The probe settles a page through a selection, let go here in the same task: no timer runs
+ * in between. One left standing can be taken and marked even when the next selection comes within 300 ms: the scroll sets the toolbar's
+ * page and zoom fields, their selectionchange arms the reader's 300 ms timer, and that timer reads a selection made just before it fires,
+ * ahead of the selection's own selectionchange.
+ */
+async function pageInPlace(page: Page, pageIndex: number): Promise<void> {
+  await expect(page.locator('[data-testid="pdf-scroll"][data-restored]')).toBeAttached();
+  await page.evaluate(async (i) => {
+    await window.__learnPdf!.selectText(i, 0, 1);
+    window.getSelection()!.removeAllRanges();
+  }, pageIndex);
 }
 type Box = { left: number; top: number; right: number; bottom: number };
 /** The union of the boxes of `selector` (client px), and of the live selection's text in the page (client px). */
@@ -1963,7 +2246,7 @@ test('a selection in the reader attaches itself to the next question: one chip o
     await expect(attachedChip(page)).toHaveCount(0);
     await selectInPage(page, 0, at, at + passage.length);
     const chip = attachedChip(page);
-    await expect(chip.getByTestId('tutor-attached-label')).toHaveText(`1쪽 · ${passage}`);
+    await expect(chip.getByTestId('passage-chip-body')).toHaveText(`1쪽 · ${passage}`);
     await expect(chip).not.toHaveAttribute('data-multipage');
     await expect(chip).not.toHaveAttribute('data-long');
     // Marked on its page: one line's wash and the bar in the margin left of it.
@@ -1971,20 +2254,20 @@ test('a selection in the reader attaches itself to the next question: one chip o
     await expect(pageMark(page, 1).locator('.attach-bar')).toHaveCount(1);
     await expectMarkOn(page, 1, passage, '100 %');
     // The tooltip says it goes with the question; × says what it takes off.
-    await hoverOver(page, chip.getByTestId('tutor-attached-label'));
-    await expectTooltipText(page, '질문에 붙은 구간 · 1쪽 — 질문과 함께 보냅니다', 'tutor-attached-label');
+    await hoverOver(page, chip.getByTestId('passage-chip-body'));
+    await expectTooltipText(page, '질문에 붙은 구간 · 1쪽 — 질문과 함께 보냅니다', 'passage-chip-body');
     await expectTooltipOverChip(page);
-    const remove = chip.getByTestId('tutor-attached-remove');
+    const remove = chip.getByTestId('passage-remove');
     // Drawn 16 square, pressed 28 square (spec 8.11): a point 5 px past its drawn edges, either side, is still the ×.
     const x = (await remove.boundingBox())!;
     expect([Math.round(x.width), Math.round(x.height)]).toEqual([16, 16]);
     for (const [px, py] of [[x.x + x.width + 5, x.y + x.height / 2], [x.x + x.width / 2, x.y - 5], [x.x + x.width / 2, x.y + x.height + 5]] as const) {
-      expect(await page.evaluate(([px, py]) => document.elementFromPoint(px!, py!)?.closest('[data-testid="tutor-attached-remove"]') != null, [px, py] as const), `the × at ${px}, ${py}`).toBe(true);
+      expect(await page.evaluate(([px, py]) => document.elementFromPoint(px!, py!)?.closest('[data-testid="passage-remove"]') != null, [px, py] as const), `the × at ${px}, ${py}`).toBe(true);
     }
     await expect(remove).toHaveAccessibleName('구간 떼기');
     await expect(remove).toHaveAccessibleDescription('질문에 붙은 구간 · 1쪽 — 질문과 함께 보냅니다');
     await hoverOver(page, remove);
-    await expectTooltipText(page, '구간 떼기', 'tutor-attached-remove');
+    await expectTooltipText(page, '구간 떼기', 'passage-remove');
     await expectTooltipOverChip(page, 'end');
     await expectNoSeriousA11y(page, 'tutor composer with an attached passage');
 
@@ -2026,22 +2309,23 @@ test('a selection in the reader attaches itself to the next question: one chip o
     await expect(composerInput(page)).toBeFocused();
 
     // Selected again, and asked with ↩: the question carries it — the prompt's attached block, the quote and its page in the bubble,
-    // 선택한 구간 확인 over the answer — and the chip and its mark go with it.
+    // 붙인 것 확인 over the answer — and the chip and its mark go with it.
     await selectInPage(page, 0, at, at + passage.length);
     await expect(chip).toBeVisible();
     await sendFromComposer(page, '이 문장은 무슨 뜻인가요?');
     const question = page.getByTestId('tutor-question');
-    await expect(question.locator('.tutor-quote .q')).toHaveText(passage);
-    await expect(question.locator('.tutor-quote').getByTestId('cite-chip')).toHaveText('1쪽');
+    await expect(question.getByTestId('bubble-passage-quote')).toHaveText(passage);
+    await expect(question.getByTestId('bubble-passage').getByTestId('cite-chip')).toHaveText('1쪽');
     await expect(chip).toHaveCount(0);
     await expect(page.locator('[data-testid="pdf-attached"]')).toHaveCount(0);
     await expect(page.getByTestId('tutor-answer')).toHaveAttribute('data-status', 'complete');
     // A new session's first question: its answer was drawn as it came (the mark of its first text, made only for a live answer).
     expect(await page.evaluate(() => performance.getEntriesByName('learn:tutor:first-text-paint').length), 'the answer was drawn as it came').toBeGreaterThan(0);
-    await expect(page.getByTestId('tutor-answer').getByTestId('tool-chip').first()).toHaveText('선택한 구간 확인');
-    await expect(question.getByTestId('sent-scope')).toHaveAccessibleName(/^선택\s1\s·\s자료\s1$/);
+    await expect(page.getByTestId('tutor-answer').getByTestId('tool-chip').first()).toHaveText('붙인 것 확인');
+    await expect(question.getByTestId('sent-scope')).toHaveAccessibleName(/^구간\s1\s·\s자료\s1$/);
     const said = promptText((await tutorFakeLog(app)).filter((e) => e.t === 'prompt').at(-1)!);
-    expect(said).toContain('The user attached this passage from page 1. To cite page 1, read it with read_pdf_pages first:');
+    expect(said).toContain('The user attached 1 passage to this question, numbered as the user sees them.');
+    expect(said).toContain('Passage 1 · page 1:');
     expect(said).toContain(passage);
     await expectNoSeriousA11y(page, 'tutor question sent with an attached passage');
   } finally {
@@ -2056,7 +2340,7 @@ test('a selection across two pages attaches the first page\'s text only, and one
     const [text1, text2] = await page.evaluate(async () => [await window.__learnPdf!.pageText(0), await window.__learnPdf!.pageText(1)]);
     const from = text1.indexOf('We propose a new simple network architecture.');
     // From page 1's passage to a few characters into page 2: page 2's text layer drawn first, then the selection made across both.
-    await selectInPage(page, 1, 0, 10);
+    await pageInPlace(page, 1);
     await selectInPage(page, 0, from, from + 5);
     await page.evaluate(() => {
       const sel = window.getSelection()!;
@@ -2068,9 +2352,9 @@ test('a selection across two pages attaches the first page\'s text only, and one
     });
     const chip = attachedChip(page);
     await expect(chip).toHaveAttribute('data-multipage', '');
-    await expect(chip.getByTestId('tutor-attached-label')).toContainText('1쪽 · We propose a new simple network architecture.');
-    await hoverOver(page, chip.getByTestId('tutor-attached-label'));
-    await expectTooltipText(page, '질문에 붙은 구간 · 1쪽 — 질문과 함께 보냅니다여러 쪽에 걸친 선택은 첫 쪽의 글만 붙습니다.', 'tutor-attached-label');
+    await expect(chip.getByTestId('passage-chip-body')).toContainText('1쪽 · We propose a new simple network architecture.');
+    await hoverOver(page, chip.getByTestId('passage-chip-body'));
+    await expectTooltipText(page, '질문에 붙은 구간 · 1쪽 — 질문과 함께 보냅니다여러 쪽에 걸친 선택은 첫 쪽의 글만 붙습니다.', 'passage-chip-body');
     await expect(page.getByRole('tooltip').locator('.tooltip-note')).toHaveText('여러 쪽에 걸친 선택은 첫 쪽의 글만 붙습니다.');
     await expect(pageMark(page, 1).locator('.attached')).not.toHaveCount(0);
     await expect(pageMark(page, 2)).toHaveCount(0);
@@ -2079,7 +2363,7 @@ test('a selection across two pages attaches the first page\'s text only, and one
     const [first] = await answersOf(page, itemId);
     const thread = await page.evaluate((id) => window.learn.sessions.get({ conversationId: id }), first!.conversationId);
     if (!thread.ok) throw new Error(`sessions.get: ${thread.code}`);
-    const sent = thread.data.messages.find((m) => m.role === 'user')!.attached!;
+    const sent = thread.data.messages.find((m) => m.role === 'user')!.passages[0]!;
     expect(sent.pageIndex).toBe(0);
     expect(sent.quote!.startsWith('We propose a new simple network architecture.')).toBe(true);
     // The words as they go: white space folded to single spaces, a line ending with a hyphen joined to the next.
@@ -2095,10 +2379,10 @@ test('a selection across two pages attaches the first page\'s text only, and one
     await expect(chip).not.toHaveAttribute('data-multipage');
     // Page 2 opens with "transduc-" at a line's end: the chip reads "transduc-tion", as the quote and the agent will.
     expect(text2).toContain('transduc-\ntion');
-    await expect(chip.getByTestId('tutor-attached-label')).toContainText('The dominant sequence transduc-tion models');
-    await hoverOver(page, chip.getByTestId('tutor-attached-label'));
+    await expect(chip.getByTestId('passage-chip-body')).toContainText('The dominant sequence transduc-tion models');
+    await hoverOver(page, chip.getByTestId('passage-chip-body'));
     await expect(page.getByRole('tooltip').locator('.tooltip-note')).toHaveText('앞 4,000자만 보냅니다.');
-    await expect(chip.getByTestId('tutor-attached-remove')).toHaveAccessibleDescription('질문에 붙은 구간 · 2쪽 — 질문과 함께 보냅니다 앞 4,000자만 보냅니다.');
+    await expect(chip.getByTestId('passage-remove')).toHaveAccessibleDescription('질문에 붙은 구간 · 2쪽 — 질문과 함께 보냅니다 앞 4,000자만 보냅니다.');
     // The mark covers what goes: not the last lines of the page.
     const markBottom = (await boxesOf(page, '.pdfViewer .page[data-page-number="2"] [data-testid="pdf-attached"] .attached'))!.bottom;
     expect(markBottom).toBeLessThan((await selectionBox(page))!.bottom - 5);
@@ -2106,8 +2390,8 @@ test('a selection across two pages attaches the first page\'s text only, and one
     await page.mouse.move(5, 5);
     await composerInput(page).focus();
     await page.keyboard.press('Shift+Tab');
-    await expect(chip.getByTestId('tutor-attached-remove')).toBeFocused();
-    await expectTooltipText(page, '구간 떼기앞 4,000자만 보냅니다.', 'tutor-attached-remove');
+    await expect(chip.getByTestId('passage-remove')).toBeFocused();
+    await expectTooltipText(page, '구간 떼기앞 4,000자만 보냅니다.', 'passage-remove');
     await expectTooltipOverChip(page, 'end');
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await sendFromComposer(page, '이 쪽을 요약해 주세요.');
@@ -2115,7 +2399,7 @@ test('a selection across two pages attaches the first page\'s text only, and one
     await expect(page.getByTestId('tutor-answer').last()).toHaveAttribute('data-status', 'complete');
     const again = await page.evaluate((id) => window.learn.sessions.get({ conversationId: id }), first!.conversationId);
     if (!again.ok) throw new Error(`sessions.get: ${again.code}`);
-    const long = again.data.messages.filter((m) => m.role === 'user').at(-1)!.attached!;
+    const long = again.data.messages.filter((m) => m.role === 'user').at(-1)!.passages[0]!;
     expect(long.pageIndex).toBe(1);
     expect(long.quote).toBe(fold(text2).slice(0, 4000).normalize('NFC'));
     expect(long.quote).toContain('transduc-tion');
@@ -2140,7 +2424,7 @@ test('the chip is held with the question that waits for another session\'s answe
     const at = (await page.evaluate(() => window.__learnPdf!.pageText(0))).indexOf(passage);
     await selectInPage(page, 0, at, at + passage.length);
     const chip = attachedChip(page);
-    const remove = chip.getByTestId('tutor-attached-remove');
+    const remove = chip.getByTestId('passage-remove');
     await expect(chip).toBeVisible();
     await expect(remove).toBeEnabled();
     await sendFromComposer(page, '다음 질문입니다.');
@@ -2161,7 +2445,7 @@ test('the chip is held with the question that waits for another session\'s answe
     await turnEnded(page, first!.conversationId, first!.tutorMessageId, { timeout: 30_000 });
     await composerInput(page).focus();
     await page.keyboard.press('Enter');
-    await expect(page.getByTestId('tutor-question').locator('.tutor-quote .q')).toHaveText(passage);
+    await expect(page.getByTestId('tutor-question').getByTestId('bubble-passage-quote')).toHaveText(passage);
     await expect(chip).toHaveCount(0);
   } finally {
     await app.close();
@@ -2196,7 +2480,7 @@ test('the page mark stands a bar beside each run of attached lines: one left of 
     await page.waitForFunction(() => window.__learnPdf !== undefined);
     // Page 2 (drawn ahead with page 1; a page further on, drawn only once the probe scrolls to it, can stay paused in pdf.js's render
     // queue on a loaded machine): from the middle of column 1's third line from its foot into column 2's second line.
-    await selectInPage(page, 1, 0, 5);
+    await pageInPlace(page, 1);
     const spans = await spansOf(page, 2);
     const mid = (Math.min(...spans.map((x) => x.left)) + Math.max(...spans.map((x) => x.right))) / 2;
     const body = spans.slice(1).filter((x) => !x.words.includes('Footnote'));
@@ -2225,7 +2509,7 @@ test('the page mark stands a bar beside each run of attached lines: one left of 
     // Page 1, from "We propose…" on to page 2: the title is read after it (above it), then the columns. No bar runs beside the two
     // sentences before the passage; every washed line has a bar beside it.
     const text1 = await page.evaluate(() => window.__learnPdf!.pageText(0));
-    await selectInPage(page, 1, 0, 10);
+    await pageInPlace(page, 1);
     await selectInPage(page, 0, text1.indexOf('We propose'), text1.indexOf('We propose') + 5);
     await page.evaluate(() => {
       const sel = window.getSelection()!;
@@ -2234,7 +2518,8 @@ test('the page mark stands a bar beside each run of attached lines: one left of 
       sel.removeAllRanges();
       sel.addRange(range);
     });
-    await expect(attachedChip(page)).toHaveAttribute('data-multipage', '');
+    // The selections before it stay in the basket: the one just made is the last chip.
+    await expect(attachedChip(page).last()).toHaveAttribute('data-multipage', '');
     await expect.poll(async () => (await markBoxes(page, 1, 'attach-bar')).length).toBeGreaterThan(1);
     const bars = await markBoxes(page, 1, 'attach-bar');
     const washes = await markBoxes(page, 1, 'attached');
@@ -2306,12 +2591,12 @@ const shownQuestion = (page: Page) => page.getByTestId('tutor-question').first()
 
 /** Two sessions of paper-100 made by questions — A, then B in a new session, B the tab's — each answer ended. */
 async function twoSessions(s: Session & { itemId: string }): Promise<{ a: string; b: string }> {
-  const a = await ask(s.page, { itemId: s.itemId, conversationId: null, text: Q_A, selection: null, reader: READER_41 });
+  const a = await ask(s.page, { itemId: s.itemId, conversationId: null, text: Q_A, reader: READER_41 });
   await turnEnded(s.page, a.conversationId, a.tutorMessageId);
   await expect(shownQuestion(s.page)).toHaveText(Q_A);
   await s.page.getByTestId('tutor-new-session').click();
   await expect(s.page.getByTestId('tutor-empty')).toBeVisible();
-  const b = await ask(s.page, { itemId: s.itemId, conversationId: null, text: Q_B, selection: null, reader: READER_41 });
+  const b = await ask(s.page, { itemId: s.itemId, conversationId: null, text: Q_B, reader: READER_41 });
   await turnEnded(s.page, b.conversationId, b.tutorMessageId);
   await expect(shownQuestion(s.page)).toHaveText(Q_B);
   return { a: a.conversationId, b: b.conversationId };
@@ -2540,7 +2825,7 @@ test('영구 삭제… says how many tutor sessions go with the items, as main c
   const { app, page, itemId } = s;
   const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
   try {
-    const asked = await ask(page, { itemId, conversationId: null, text: Q_A, selection: null, reader: READER_41 });
+    const asked = await ask(page, { itemId, conversationId: null, text: Q_A, reader: READER_41 });
     await turnEnded(page, asked.conversationId, asked.tutorMessageId);
     const [outline] = await importPaths(page, [path.join(FIXTURES, 'long-outline.pdf')]);
     const seeded = await seedSessions(app, { itemId: outline!.id, sessions: 3, messagesPerSession: 2, citationsPerAnswer: 1 });
@@ -2651,7 +2936,7 @@ test('a session deleted while its answer comes: main stops the answer first, so 
   const { app, page, itemId } = s;
   try {
     await tutorFakeScript(app, 'slow');
-    const asked = await ask(page, { itemId, conversationId: null, text: Q_A, selection: null, reader: READER_41 });
+    const asked = await ask(page, { itemId, conversationId: null, text: Q_A, reader: READER_41 });
     await expect(page.getByTestId('tutor-answering')).toBeVisible();
     await runMenuCommand(app, 'reader.showSessions');
     await rowOf(page, asked.conversationId).click();
@@ -2662,7 +2947,7 @@ test('a session deleted while its answer comes: main stops the answer first, so 
     await expect(page.getByTestId('tutor-answering')).toHaveCount(0);
     // Nothing is left answering: a question in the new session is not held for another answer.
     await tutorFakeScript(app, 'answer');
-    const next = await askViaApi(page, { itemId, conversationId: null, text: Q_B, selection: null, reader: READER_41 });
+    const next = await askViaApi(page, { itemId, conversationId: null, text: Q_B, reader: READER_41 });
     expect('busyWith' in next, 'the next question waited for the deleted session\'s answer').toBe(false);
     if ('busyWith' in next) return;
     await turnEnded(page, next.conversationId, next.tutorMessageId);
@@ -2869,3 +3154,37 @@ test('the 세션 pane says when the list could not be read, and 다시 시도 re
   }
 });
 
+
+/** Main's answer of this channel comes `ms` after it was read: a state the window shows is one main has already left (the read ran, then the write and its notice came). */
+async function answerLate(app: ElectronApplication, channel: string, ms: number): Promise<void> {
+  await app.evaluate(({ ipcMain }, input) => {
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...a: unknown[]) => Promise<unknown>> })._invokeHandlers;
+    const original = handlers.get(input.channel)!;
+    ipcMain.removeHandler(input.channel);
+    ipcMain.handle(input.channel, async (...a) => {
+      const answer = await original(...(a as [unknown, unknown]));
+      await new Promise((resolve) => setTimeout(resolve, input.ms));
+      return answer;
+    });
+  }, { channel, ms });
+}
+
+for (const late of [false, true]) {
+  test(`P-54: a session made while the 세션 pane's first read is on its way is in the list once that read ends${late ? ' (the read\'s answer held 1.5 s after main read it)' : ' (positive control: no hold)'}`, async ({}, testInfo) => {
+    const s = await atSession(testInfo);
+    const { app, page } = s;
+    try {
+      if (late) await answerLate(app, 'sessions:list', 1500);
+      // The pane's first read starts as it is drawn (nothing read this item's list before) ...
+      await runMenuCommand(app, 'reader.showSessions');
+      if (late) await expect.poll(async () => (await ipcCalls(app))['sessions:list'] ?? 0, { message: 'main has read the first list' }).toBe(1);
+      // ... and a session is made by another path while it runs.
+      const a = await ask(page, { itemId: s.itemId, conversationId: null, text: Q_A, reader: READER_41 });
+      await turnEnded(page, a.conversationId, a.tutorMessageId);
+      await expect(readerRows(page)).toHaveText([Q_A], { timeout: 15_000 });
+      await expectNoSeriousA11y(page, 'the session pane after a notice that came during its first read');
+    } finally {
+      await app.close();
+    }
+  });
+}

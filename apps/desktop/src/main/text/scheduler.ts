@@ -234,9 +234,12 @@ export function createTextScheduler(d: TextSchedulerDeps): TextScheduler {
         },
         {
           opened: (pages) => void repo.opened(job.id, pages, now()),
-          pages: (from, texts) => {
+          outline: (o) => void repo.outline(job.id, o, now()),
+          pages: (from, texts, paras) => {
             const t0 = performance.now();
-            const written = repo.writePages(job.id, from, texts.map((t) => guardStoredText(t, TEXT_LIMITS.maxPageChars)), now());
+            // A page main had to change is stored without paragraphs: their ranges were cut for the text the worker sent.
+            const stored = texts.map((t) => guardStoredText(t, TEXT_LIMITS.maxPageChars));
+            const written = repo.writePages(job.id, from, stored, stored.map((t, k) => (t === texts[k] ? (paras[k] ?? []) : [])), now());
             if (!written) return false;
             stats.batchMs.push(performance.now() - t0);
             if (stats.batchMs.length > BATCH_TIMES_KEPT) stats.batchMs.splice(0, stats.batchMs.length - BATCH_TIMES_KEPT);

@@ -78,7 +78,10 @@ describe('isolation', () => {
     expect(isLearnToolCall('fake', call({ title: 'mcp__learn__get_context' }))).toBe(true);
     expect(isLearnToolCall('claude', call({ title: 'mcp__learn__read_transcript' }))).toBe(true);
     expect(isLearnToolCall('claude', call({ toolName: 'mcp__learn__read_transcript' }))).toBe(true);
+    expect(isLearnToolCall('claude', call({ title: 'mcp__learn__search_materials' }))).toBe(true);
+    expect(isLearnToolCall('claude', call({ toolName: 'mcp__learn__search_materials' }))).toBe(true);
     expect(isLearnToolCall('claude', call({ title: 'mcp__learn__read_transcript_x' }))).toBe(false);
+    expect(isLearnToolCall('claude', call({ title: 'mcp__learn__search_materials_x' }))).toBe(false);
     for (const c of [call({ title: 'Bash' }), call({ title: 'Read', kind: 'read' }), call({ title: 'mcp__learn__read_pdf_pages_x' }), call({ toolName: 'mcp__other__get_context' }), call({ rawInput: { tool: 'read_pdf_pages' } })]) expect(isLearnToolCall('claude', c)).toBe(false);
   });
 

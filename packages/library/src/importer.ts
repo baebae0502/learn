@@ -149,7 +149,7 @@ export class Importer {
       asset,
       assetIsNew: !reused,
       revision: reused ? null : { id: newId(), createdAt: now },
-      job: kind.type === 'pdf' ? { id: newId(), kind: 'extract', dedupeKey: extractKey(sha256), payload: { sha256, type: 'pdf', nextPage: 0, pages: null, chars: 0, truncated: false } } : null,
+      job: kind.type === 'pdf' ? { id: newId(), kind: 'extract', dedupeKey: extractKey(sha256), payload: { sha256, type: 'pdf', nextPage: 0, pages: null, numPages: null, chars: 0, truncated: false } } : null,
       collectionId,
     });
     const saved = repo.getItem(item.id);

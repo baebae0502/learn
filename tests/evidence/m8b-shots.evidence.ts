@@ -24,6 +24,8 @@ import {
 } from '../e2e/helpers';
 import { consentAndChoose, nextFakeScript } from '../e2e/tutor-helpers';
 import { EVIDENCE_ROOT, IS_MAC, focusApp, movePointer, nativeWindowShot, outFile, pageShot, record, writeJson } from './capture';
+import { decodePng } from './png';
+import { materialPoint, windowPixel } from './scroll-track';
 
 const TAG = { tag: '@m8b' };
 const LECTURE = path.join(FIXTURES, 'lecture-60s.mp4');
@@ -177,12 +179,16 @@ async function shoot(s: Session, theme: Theme, shot: Shot): Promise<string | nul
       expect.soft(entry.file, `${name}: the window shot (${entry.error ?? 'no error'})`).not.toBeNull();
       windowFile = entry.file ?? null;
     }
-    await pageShot(page, name, description);
+    const pageEntry = await pageShot(page, name, description);
+    lastPageShot = pageEntry.file;
   } finally {
     await style.evaluate((el) => (el as Element).remove());
   }
   return windowFile;
 }
+
+/** The page shot of the last picture `shoot` took: it shows the sidebar's material as transparent pixels (alpha 0), which the window shot holds composited. */
+let lastPageShot: string | null = null;
 
 /** What the transcript's scroll bar gutter looks like, per shot: measured in the page, and on a Mac sampled from the window shot (m8b-scroll-track.json). */
 const scrollTracks: Record<string, unknown> = {};
@@ -198,7 +204,7 @@ async function scrollTrackShot(s: Session, theme: Theme, kind: string): Promise<
   const geometry = await page.evaluate(() => {
     const el = document.querySelector<HTMLElement>('[data-testid="transcript"]')!;
     const r = el.getBoundingClientRect();
-    return { gutter: el.offsetWidth - el.clientWidth, overflow: el.scrollHeight - el.clientHeight, left: r.left, right: r.right, top: r.top, height: r.height, w: innerWidth, h: innerHeight };
+    return { gutter: el.offsetWidth - el.clientWidth, overflow: el.scrollHeight - el.clientHeight, left: r.left, right: r.right, top: r.top, height: r.height, w: innerWidth, h: innerHeight, scale: devicePixelRatio };
   });
   expect(geometry.overflow, 'the transcript overflows, so its bar is drawn').toBeGreaterThan(0);
   expect(geometry.gutter, 'a classic scroll bar is drawn (the gutter is not 0)').toBeGreaterThan(0);
@@ -210,21 +216,28 @@ async function scrollTrackShot(s: Session, theme: Theme, kind: string): Promise<
   const file = await shoot(s, theme, { name: `${kind}-transcript-scrollbar`, what: `the long transcript with its classic scroll bar over the sidebar material (the track must be transparent; gutter ${geometry.gutter} px)`, subjects: [['the transcript', page.getByTestId('transcript')]] });
   const entry: Record<string, unknown> = { ...geometry, window: file };
   if (file !== null) {
-    const sampled = await page.evaluate(async ({ rel, g }) => {
-      const img = new Image();
-      img.src = rel;
-      await img.decode();
-      const scale = img.naturalWidth / g.w;
-      const top = img.naturalHeight - g.h * scale;
-      const c = document.createElement('canvas');
-      c.width = img.naturalWidth;
-      c.height = img.naturalHeight;
-      const ctx = c.getContext('2d')!;
-      ctx.drawImage(img, 0, 0);
-      const at = (x: number, y: number) => [...ctx.getImageData(Math.round(x * scale), Math.round(top + y * scale), 1, 1).data.slice(0, 3)];
-      const y = g.top + g.height * 0.85;
-      return { track: at(g.right - g.gutter / 2, y), material: at(g.left - 5, y), scale };
-    }, { rel: `data:image/png;base64,${fs.readFileSync(path.join(EVIDENCE_ROOT, file)).toString('base64')}`, g: geometry });
+    // The material point is one the page shot shows as material (alpha 0), looked for inside the list's box from its left edge (the list
+    // starts at the sidebar's edge and its 8 px inset is its own padding: scroll-track.ts), at the sampled height; the window shot is read
+    // at the same point through its frame offset, and a point read as [0, 0, 0] is no sample of the material: it is asserted not to be
+    // (the positive control).
+    const y = geometry.top + geometry.height * 0.85;
+    const win = decodePng(fs.readFileSync(path.join(EVIDENCE_ROOT, file)));
+    const shown = lastPageShot === null ? null : decodePng(fs.readFileSync(path.join(EVIDENCE_ROOT, lastPageShot)));
+    const materialAt = shown === null ? null : materialPoint(shown, { left: geometry.left, right: geometry.right, gutter: geometry.gutter, y }, geometry.scale);
+    const sampled = {
+      track: windowPixel(win, { x: geometry.right - geometry.gutter / 2, y }, geometry, geometry.scale),
+      material: windowPixel(win, { x: materialAt ?? geometry.left + 1, y }, geometry, geometry.scale),
+      materialAt,
+      scale: geometry.scale,
+    };
+    // The positive control fails with its reason when it has nothing to look at: a window shot with no page shot beside it, or a page shot with no
+    // transparent point inside the list, is no control (Task 20 part A's review; it was skipped silently). It looked left of the list's box at
+    // first, where nothing is: the box starts at x 0 (Mac run 47799817672).
+    expect(
+      sampled.materialAt,
+      shown === null ? 'the control needs a page shot beside the window shot, and none was taken' : 'the control found no transparent point (the material) inside the list, left of its gutter, in the page shot',
+    ).not.toBeNull();
+    expect(sampled.material, 'the material beside the list is sampled where the page shot shows it (not [0, 0, 0])').not.toEqual([0, 0, 0]);
     const distance = Math.max(...sampled.track.map((v: number, i: number) => Math.abs(v - sampled.material[i]!)));
     // Recorded, not asserted: in dark the material (#383838) and an opaque classic track (#2B2B2B) differ by only 13 a
     // channel, so no fixed threshold tells them apart before a Mac run has been read; the controller judges the shot and
@@ -303,14 +316,19 @@ async function showTutor(s: Session): Promise<void> {
   await expect(s.page.getByTestId('tutor-empty')).toBeVisible();
 }
 
-/** A question typed and sent with ↩, its answer waited for. */
+/**
+ * A question typed and sent with ↩, and its own answer once it has ended. The answers already drawn are counted first: until this
+ * question's rows are read again and drawn, the last answer on screen is the one before it, ended, and a wait on `.last()` returned at
+ * once (Mac run 47842265195: the sent list then opened under the question before it).
+ */
 async function ask(page: Page, text: string): Promise<Locator> {
   await expect(tutorInput(page)).toBeEditable();
+  const before = await page.getByTestId('tutor-answer').count();
   await tutorInput(page).click();
   await page.keyboard.insertText(text);
   await expect(tutorInput(page)).toHaveValue(text);
   await page.keyboard.press('Enter');
-  const answer = page.getByTestId('tutor-answer').last();
+  const answer = page.getByTestId('tutor-answer').nth(before);
   await expect(answer).toHaveAttribute('data-status', 'complete', { timeout: 30_000 });
   await blur(page);
   return answer;
@@ -694,7 +712,7 @@ test('M8b ④: 지금 화면 붙이기 — the button and its tooltips, the chip
   const s = await launchM8b();
   let { app, page } = s;
   const button = () => s.page.getByTestId('attach-frame');
-  const chip = () => s.page.getByTestId('frame-chip');
+  const chip = () => s.page.locator('[data-testid="passage-chip"][data-kind="frame"]');
   try {
     const itemId = await openMedia(s, LECTURE, true);
     await tutorFakeScript(app, 'answer');
@@ -706,17 +724,17 @@ test('M8b ④: 지금 화면 붙이기 — the button and its tooltips, the chip
     await shootHoverBoth(s, { name: 'frame-button-tip', what: '4 the 지금 화면 붙이기 button with its tooltip and ⇧⌘A', subjects: [['the button', button()]] }, button);
     await button().click();
     await expect(chip()).toBeVisible();
-    await expect(page.getByTestId('frame-chip-thumb')).toHaveJSProperty('complete', true);
+    await expect(page.getByTestId('passage-thumb')).toHaveJSProperty('complete', true);
     await tutorInput(page).click();
     await page.keyboard.insertText('이 화면의 그림은 무엇인가요?');
     await shootBoth(s, { name: 'frame-chip', what: '4 the frame chip over the text area: its thumbnail, 지금 화면 · 0:18, ×', subjects: [['the chip', chip()], ['the composer', page.getByTestId('tutor-composer')]] });
 
     // The thumbnail of the canvas capture: a decoded video frame (the hardware decoder's picture on a Mac) drawn at the chip's size.
     const thumb = outFile('m8b-frame-thumb.png');
-    await page.getByTestId('frame-chip-thumb').screenshot({ path: thumb.abs });
+    await page.getByTestId('passage-thumb').screenshot({ path: thumb.abs });
     record({ file: thumb.rel, kind: 'page', description: 'M8b the thumbnail of the frame captured from the playing video: a decoded frame drawn on a canvas, in the chip (on a Mac, the hardware decoder\'s picture)' });
     await blur(page);
-    await shootHoverBoth(s, { name: 'frame-chip-tip', what: '4 the frame chip\'s tooltip: it goes with the question', subjects: [['the chip', page.getByTestId('frame-chip-label')]] }, () => page.getByTestId('frame-chip-label'));
+    await shootHoverBoth(s, { name: 'frame-chip-tip', what: '4 the frame chip\'s tooltip: it goes with the question', subjects: [['the chip', page.getByTestId('passage-chip-body')]] }, () => page.getByTestId('passage-chip-body'));
     await park(page);
 
     // A capture that fails says so for 3 s in one line (the chip keeps its frame).
@@ -746,7 +764,7 @@ test('M8b ④: 지금 화면 붙이기 — the button and its tooltips, the chip
     await videoReady(page);
     await expect(page.getByTestId('tutor-empty')).toBeVisible();
 
-    // Sent: the bubble's picture and its time chip, the sent line "화면 1 · 자료 1" and its open list.
+    // Sent: the bubble's picture and its time chip, the sent line "그림 1 · 자료 1" and its open list.
     await seek(page, 18_000);
     await atTime(page, 18_000);
     await expect.poll(() => page.evaluate(() => { const v = document.querySelector<HTMLVideoElement>('[data-testid="tab-panel"][data-active="true"] [data-testid="video"]')!; return !v.seeking && v.readyState >= 2; })).toBe(true);
@@ -757,8 +775,8 @@ test('M8b ④: 지금 화면 붙이기 — the button and its tooltips, the chip
     await shootBoth(s, { name: 'frame-bubble', what: '4 the question\'s bubble with its picture and the time chip under it, then the answer', subjects: [['the picture', page.getByTestId('bubble-frame')], ['the time chip', page.getByTestId('bubble-frame-time')]] });
     await shootHoverBoth(s, { name: 'frame-bubble-time-tip', what: '4 the bubble\'s time chip with its tooltip above it', subjects: [['the chip', page.getByTestId('bubble-frame-time')]] }, () => page.getByTestId('bubble-frame-time'));
     const scope = page.getByTestId('tutor-question').last().getByTestId('sent-scope');
-    await expect(scope).toContainText('화면');
-    await shootBoth(s, { name: 'frame-sent-line', what: '4 the sent line "화면 1 · 자료 1" under the question', subjects: [['the line', scope]] });
+    await expect(scope).toContainText('그림');
+    await shootBoth(s, { name: 'frame-sent-line', what: '4 the sent line "그림 1 · 자료 1" under the question', subjects: [['the line', scope]] });
     await scope.click();
     await expect(page.getByTestId('sent-scope-list').last()).toBeVisible();
     await shootBoth(s, { name: 'frame-sent-list', what: '4 the open list: the screen that went, the material, the pages read as transcript', subjects: [['the list', page.getByTestId('sent-scope-list').last()]] });

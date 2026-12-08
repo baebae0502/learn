@@ -7,9 +7,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
-import { distinctPdfs, importPaths, launch, seedBodyText, seedCues, textExtraction, textIdle, textState, textStats } from '../e2e/helpers';
+import { distinctPdfs, importPaths, launch, seedBodyText, seedCues, textAsV1, textExtraction, textIdle, textState, textStats } from '../e2e/helpers';
+import { shaOf } from '../e2e/tutor-helpers';
 import { writeJson } from './capture';
-import { limitFailures, type Limit } from './budget';
+import { T1B_EXTRACT_BUDGET, limitFailures, t1bExtractLimits, type Limit } from './budget';
 import { median, percentile } from './percentile';
 
 const BUDGET = { body: 300, pages: 100, bookPages: 100, cueMatches: 100, cueMatchesLate: 100, scrollP95: 16.7 } as const;
@@ -28,7 +29,8 @@ test('body search over 1,000 PDFs, and the table while twenty papers index', { t
   const s = await launch(library, testInfo.outputPath('userdata'));
   try {
     const t0 = Date.now();
-    const seeded = await seedBodyText(s.app, { docs: 1000, pages: 12, chars: 4000, seed: 42 });
+    // Seeded as v2-done (two paragraphs a page): a v1 library's v2 jobs would try the thousand files that are not there (R-D49).
+    const seeded = await seedBodyText(s.app, { docs: 1000, pages: 12, chars: 4000, seed: 42, paragraphs: { perPage: 2 } });
     const seedMs = Date.now() - t0;
     expect(seeded.itemIds).toHaveLength(1000);
     await expect(s.page.getByTestId('toolbar-count')).toContainText(/1,?000/);
@@ -133,7 +135,7 @@ test('body search over 1,000 PDFs, and the table while twenty papers index', { t
 
     // search.matches on one 1,000-page book of the same library, for a word the book has on its last page only: a plan whose cost
     // grows with the file's length pays here for every page, and the papers' matches of the word are many.
-    const book = await seedBodyText(s.app, { docs: 1, pages: 1000, chars: 4000, seed: 43, rare: BOOK_WORD });
+    const book = await seedBodyText(s.app, { docs: 1, pages: 1000, chars: 4000, seed: 43, rare: BOOK_WORD, paragraphs: { perPage: 2 } });
     const bookPages = await s.page.evaluate(
       async ({ itemId, query, repeats }) => {
         const values: number[] = [];
@@ -232,6 +234,78 @@ test('body search over 1,000 PDFs, and the table while twenty papers index', { t
       ];
       expect(limitFailures(limits)).toEqual([]);
     }
+  } finally {
+    await s.app.close();
+  }
+});
+
+// T1b spec 16 (R-D49): the table's scroll and the extraction's throughput while a v1 library is read again as v2. The library is the one above — 1,000
+// seeded PDFs of 12 pages and 20 real copies of paper-100.pdf — with the thousand seeded as v2-done (two paragraphs a page: a paragraph is 3,000 characters at most): their v2 jobs would try to
+// open files that are not there and fail inside the measured seconds (P-6 ②, proven by Task 5's E2E), and the real twenty, read once, turned back into
+// v1 with textAsV1 so only they are queued. The pages counted are those of the real twenty, paragraph marks and outline included.
+test('the table and the extraction while twenty papers of a v1 library are read again as v2', { tag: ['@perf', '@t1b'] }, async ({}, testInfo) => {
+  test.setTimeout(600_000);
+  const s = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+  try {
+    const seeded = await seedBodyText(s.app, { docs: 1000, pages: 12, chars: 4000, seed: 42, paragraphs: { perPage: 2 } });
+    expect(seeded.itemIds).toHaveLength(1000);
+    await expect(s.page.getByTestId('toolbar-count')).toContainText(/1,?000/);
+    const imported = await importPaths(s.page, distinctPdfs(testInfo.outputPath('copies'), 20, 'paper-100.pdf'));
+    expect(imported).toHaveLength(20);
+    // The twenty read once, then turned back into what the last release left: text with no paragraphs and no facts, a v2 job waiting.
+    await textExtraction(s.app, 'now');
+    await textIdle(s.app);
+    for (const item of imported) await textAsV1(s.app, await shaOf(s.page, item.id));
+    const before = await textStats(s.app);
+    await textExtraction(s.app, 'now');
+    const started = await textState(s.app);
+    const scroll = await s.page.evaluate(async () => {
+      const target = document.querySelector<HTMLElement>('[data-testid="library-scroller"]')!;
+      if (target.scrollHeight <= target.clientHeight + 1) throw new Error('the table does not scroll');
+      const deltas: number[] = [];
+      await new Promise<void>((done) => {
+        let last = 0;
+        let n = 0;
+        const step = (t: number) => {
+          if (last) deltas.push(t - last);
+          last = t;
+          target.scrollTop += 40;
+          if (++n < 150) requestAnimationFrame(step);
+          else done();
+        };
+        requestAnimationFrame(step);
+      });
+      return { deltas: deltas.slice(2), scrolledTo: Math.round(target.scrollTop) };
+    });
+    const during = await textStats(s.app);
+    expect(scroll.scrolledTo, 'the table scrolled').toBeGreaterThan(0);
+    await textIdle(s.app);
+    const after = await textStats(s.app);
+    const indexState = { started, idle: await textState(s.app) };
+    await testInfo.attach('textState', { body: JSON.stringify(indexState, null, 2), contentType: 'application/json' });
+    expect(after.pagesWritten - before.pagesWritten, 'the twenty papers\' 100 pages were written again').toBe(2000);
+    expect(during.pagesWritten - before.pagesWritten, 'the re-extraction was working while the table scrolled').toBeGreaterThan(0);
+
+    const scrollFrames = scroll.deltas.map(tenth);
+    const values = {
+      pagesPerSecond: tenth(((after.pagesWritten - before.pagesWritten) / (after.activeMs - before.activeMs)) * 1000),
+      scrollP95: tenth(percentile(scrollFrames, 95)),
+    };
+    const batchMs = after.batchMs.slice(before.batchMs.length);
+    const result = {
+      budget: T1B_EXTRACT_BUDGET,
+      values,
+      scrollFrames: scrollFrames.length,
+      pagesWrittenWhileScrolling: during.pagesWritten - before.pagesWritten,
+      activeMs: Math.round(after.activeMs - before.activeMs),
+      batchMs: { median: batchMs.length ? tenth(median(batchMs)) : null, max: batchMs.length ? tenth(Math.max(...batchMs)) : null, batches: batchMs.length },
+      textState: indexState,
+      platform: `${process.platform}-${process.arch}`,
+      ci: process.env['CI'] ?? null,
+    };
+    writeJson('search-perf-v2.json', result, 'T1b: the table\'s scroll frame gap and the extraction\'s throughput (paragraph marks and outline included) while twenty papers of a v1 library are read again as v2, a thousand seeded v2 beside them');
+    console.log('[measure] search-perf v2', JSON.stringify({ values, activeMs: result.activeMs, batchMs: result.batchMs, pagesWrittenWhileScrolling: result.pagesWrittenWhileScrolling }));
+    if (process.platform === 'linux' && process.env['CI']) expect(limitFailures(t1bExtractLimits(values))).toEqual([]);
   } finally {
     await s.app.close();
   }

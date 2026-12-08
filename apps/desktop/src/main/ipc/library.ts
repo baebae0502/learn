@@ -119,14 +119,23 @@ export function registerLibraryIpc(handle: Handle, deps: IpcDeps): void {
 
   // Only the items that actually moved are announced (already-trashed, live and unknown ids are skipped).
   handle(Channels.library.trash, itemIdsInput, ({ itemIds }) => {
-    const changed = deps.getContext().repo.trashChanged(itemIds);
-    if (changed.length > 0) broadcast('libraryChanged', { reason: 'trash', itemIds: changed });
+    const ctx = deps.getContext();
+    const changed = ctx.repo.trashChanged(itemIds);
+    if (changed.length > 0) {
+      broadcast('libraryChanged', { reason: 'trash', itemIds: changed });
+      // A session that holds a trashed item loses it from its live scope.
+      deps.tutor?.materialsChanged(ctx.conversations.sessionsOfItems(changed));
+    }
     return changed.length;
   });
 
   handle(Channels.library.restore, itemIdsInput, ({ itemIds }) => {
-    const changed = deps.getContext().repo.restoreChanged(itemIds);
-    if (changed.length > 0) broadcast('libraryChanged', { reason: 'restore', itemIds: changed });
+    const ctx = deps.getContext();
+    const changed = ctx.repo.restoreChanged(itemIds);
+    if (changed.length > 0) {
+      broadcast('libraryChanged', { reason: 'restore', itemIds: changed });
+      deps.tutor?.materialsChanged(ctx.conversations.sessionsOfItems(changed));
+    }
     return changed.length;
   });
 

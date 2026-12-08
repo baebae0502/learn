@@ -92,8 +92,10 @@ const EDIT: Shape = {
     { id: 'reader.findPrevious', label: '이전 찾기', accelerator: 'Shift+CmdOrCtrl+G' },
     { id: 'reader.findSelection', label: '선택한 글로 찾기', accelerator: 'CmdOrCtrl+E' },
     SEP,
-    // The video's frame for the next question (M8b): its own group after 찾기.
-    { id: 'tutor.attachFrame', label: '지금\u00a0화면 붙이기', accelerator: 'Shift+CmdOrCtrl+A' },
+    // What the next question takes from a time reader (M8b, T1b 3.6): its own group after 찾기, named by what the context attaches.
+    { id: 'tutor.attach', label: '붙이기', accelerator: 'Shift+CmdOrCtrl+A' },
+    // 영역 붙이기 follows it in the same group: a switch, drawn as a checkbox (T1b 4.1, 12).
+    { id: 'tutor.attachRegion', label: '영역\u00a0붙이기', accelerator: 'Alt+CmdOrCtrl+A' },
   ],
 };
 const VIEW = (platform: NodeJS.Platform): Shape => ({
@@ -456,6 +458,35 @@ describe('both panes\' state labels and the menu bar\'s item commands (P-2, P-3)
       expect(walk(find(menuLabelState(next({ view: 'viewer', videoOpen: true })))).find((i) => i.id === outline.id)?.label, platform).toBe('대본 보기');
       expect(walk(find(menuLabelState(next({ view: 'viewer' })))).find((i) => i.id === outline.id)?.label, platform).toBe('목차 보기');
     }
+  });
+  it('carries what 붙이기 attaches and renames the item when it changes (문장 · 지금 화면 · 지금 문장, D33)', () => {
+    expect(menuLabelState(next({ view: 'viewer', videoOpen: true, attachTarget: 'cues' })).attachTarget).toBe('cues');
+    expect(menuLabelState(next({ view: 'viewer', videoOpen: true })).attachTarget).toBeUndefined();
+    expect(menuLabelsChanged(menuLabelState(next({ view: 'viewer', videoOpen: true, attachTarget: 'frame' })), menuLabelState(next({ view: 'viewer', videoOpen: true, attachTarget: 'cues' })))).toBe(true);
+    expect(menuLabelsChanged(menuLabelState(next({ view: 'viewer', videoOpen: true, attachTarget: 'frame' })), menuLabelState(next({ view: 'viewer', videoOpen: true, attachTarget: 'frame', videoPlaying: true })))).toBe(false);
+    const attach = commandById('tutor.attach');
+    for (const [target, name] of [['cues', '문장\u00a0붙이기'], ['frame', '지금\u00a0화면 붙이기'], ['cueNow', '지금\u00a0문장\u00a0붙이기']] as const) {
+      const bar = buildAppMenu({ isDev: false, platform: 'darwin', commands: COMMANDS, enabled: ALL, onCommand: vi.fn(), labels: menuLabelState(next({ view: 'viewer', videoOpen: true, attachTarget: target })) });
+      expect(walk(bar).find((i) => i.id === attach.id)?.label, target).toBe(name);
+    }
+  });
+  it('영역 붙이기 is a checkbox that stands checked while the region mode is on, in a fresh build and when a report flips it in place (D35)', () => {
+    const region = commandById('tutor.attachRegion');
+    const bar = (context: CommandContextState) => buildAppMenu({ isDev: false, platform: 'darwin', commands: COMMANDS, enabled: ALL, onCommand: vi.fn(), context });
+    const item = (template: MenuItemConstructorOptions[]) => walk(template).find((i) => i.id === region.id)!;
+    expect(item(bar(next({ view: 'viewer', pdfOpen: true }))).type).toBe('checkbox');
+    expect(item(bar(next({ view: 'viewer', pdfOpen: true }))).checked).toBe(false);
+    expect(item(bar(next({ view: 'viewer', pdfOpen: true, regionMode: true }))).checked).toBe(true);
+    // An in-place report sets it too, with the enabled state (the menu is not rebuilt, so an open dropdown stays open).
+    const template = bar(next({ view: 'viewer', pdfOpen: true }));
+    const byId = byIdOf(template);
+    const lookup = { getMenuItemById: (id: string) => byId.get(id) ?? null };
+    const on = next({ view: 'viewer', pdfOpen: true, tutorConsented: true, regionMode: true });
+    applyMenuEnabled(lookup, new Set(availableMenuCommands(on)), COMMANDS, SUBMENUS, on);
+    expect(byId.get(region.id)).toMatchObject({ enabled: true, checked: true });
+    const off = next({ view: 'viewer', pdfOpen: true, tutorConsented: true });
+    applyMenuEnabled(lookup, new Set(availableMenuCommands(off)), COMMANDS, SUBMENUS, off);
+    expect(byId.get(region.id)).toMatchObject({ enabled: true, checked: false });
   });
   it('carries a focused session row and relabels when it comes or goes (⌘⌫ is 세션 삭제 then)', () => {
     expect(menuLabelState(next({ sessionFocused: true }))).toEqual({ sidebar: 'shown', inspector: 'shown', scope: 'all', view: 'library', sessionFocused: true });

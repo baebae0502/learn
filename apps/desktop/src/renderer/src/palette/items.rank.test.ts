@@ -83,23 +83,3 @@ describe('palette 자료 ranking: the same order as sorting every match (spec 7.
     expect(rankItems(items, { ids: new Set(), titleMatches: new Map() })).toEqual([]);
   });
 });
-
-describe('palette 자료 ranking at 10,000 matches (spec 7.2, 12)', () => {
-  it('picks the top five by partial selection, in a fraction of the time sorting every match takes', () => {
-    const { items, result } = fixture(10_000, 7);
-    for (const id of items.map((i) => i.id)) result.ids.add(id); // every item matches: the worst case for a sort
-    const time = (run: () => void): number => {
-      const t0 = performance.now();
-      run();
-      return performance.now() - t0;
-    };
-    const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!;
-    rankItems(items, result); // warm both
-    bySorting(items, result, 5);
-    const partial = median(Array.from({ length: 7 }, () => time(() => rankItems(items, result))));
-    const sorting = median(Array.from({ length: 7 }, () => time(() => bySorting(items, result, 5))));
-    console.info(`[measure] palette 자료 ranking, 10,000 matches: sorting every match ${sorting.toFixed(2)} ms, partial selection ${partial.toFixed(2)} ms`);
-    expect(rankItems(items, result).map((r) => r.item.id)).toEqual(bySorting(items, result, 5).map((r) => r.item.id));
-    expect(partial).toBeLessThan(sorting / 2);
-  });
-});

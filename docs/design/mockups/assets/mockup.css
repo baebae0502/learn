@@ -4993,3 +4993,564 @@ h2,
 .toast .t-fail.is-wrap .c {
   flex: 0 1 auto;
 }
+
+/* ── T1b (docs/superpowers/specs/2026-11-26-t1b-tutor-design.md §15, tutor.html ?m=t1b …) ─────────────────────────
+   The selection basket with a question per passage, the region tool, the @ material picker, the materials row, the keyed
+   citation marks, the paragraph highlight, the transcript's marked range, the palette's sessions. Tokens only; the rest say "local". */
+
+/* The material mark: the session's own letter (A, B, …), 14 × 14, radius 3. */
+.mat-badge {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 14px; /* local: spec 3.7 / 6.9 — 14 × 14 */
+  height: 14px;
+  border-radius: 3px; /* local: spec 6.9 — radius 3 */
+  background: var(--fill-pressed);
+  color: var(--text-secondary);
+  font: var(--type-caption);
+  font-weight: var(--weight-semibold);
+  line-height: 14px;
+  vertical-align: middle;
+}
+.cite .mat-badge {
+  margin-right: 2px;
+}
+.tool .mat-badge {
+  margin-right: -2px;
+}
+.cite.is-unverified .mat-badge {
+  background: var(--warning-soft);
+  box-shadow: inset 0 0 0 1px var(--warning-text);
+  color: var(--warning-text);
+}
+
+/* The materials row above the chips (spec 5.4): the session's materials, 22 high. */
+.materials-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+.mat-chip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 0;
+  max-width: 100%;
+  height: 22px;
+  padding: 0 var(--space-4) 0 var(--space-6);
+  border-radius: var(--radius-md);
+  box-shadow: inset 0 0 0 1px var(--separator-on-surface);
+  color: var(--text-secondary);
+  font: var(--type-footnote);
+}
+.mat-chip > .icon {
+  flex: none;
+  color: var(--text-tertiary);
+}
+.mat-chip .t {
+  min-width: 0;
+  max-width: 16em; /* local: spec 5.4 — the title stops at 16 characters */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+}
+.mat-chip .tail {
+  flex: none;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.mat-chip .x {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+}
+.mat-chip .x.is-disabled {
+  opacity: 0.45;
+}
+.mat-chip.is-gone {
+  padding-right: var(--space-8);
+  background: transparent;
+}
+.mat-chip.is-pending {
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.mat-chip.is-hover {
+  background: var(--fill-hover);
+}
+
+/* The basket's chips (spec 3.7): numbered, 22 high, wrapping; three rows (74), then the area scrolls on its own. */
+.passage-chips-wrap {
+  position: relative;
+}
+.passage-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: var(--space-4);
+  max-height: 100px; /* local: spec 3.7 — 4 × 22 + 3 × 4 (critique round 1: the five-passage basket shows whole at 380) */
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.passage-chips.is-scrolls {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 6px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 6px), transparent);
+}
+.passage-chips-wrap .sb {
+  position: absolute;
+  right: -6px;
+  width: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--border-strong);
+}
+.attach.passage-chip {
+  flex: 0 1 auto;
+  min-width: 0;
+  gap: var(--space-4);
+  padding-left: var(--space-4);
+}
+.passage-chip .passage-num {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 14px; /* local: spec 3.7 — a 14 circle */
+  height: 14px;
+  border-radius: var(--radius-pill);
+  background: var(--fill-pressed);
+  color: var(--text-secondary);
+  font: var(--type-caption);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+  line-height: 14px;
+}
+.passage-chip > .icon {
+  flex: none;
+}
+.passage-chip .q-ic {
+  color: var(--accent-text);
+}
+.passage-chip .lbl {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.passage-chip .thumb-region,
+.passage-chip .thumb-frame {
+  flex: none;
+  overflow: hidden;
+  border-radius: var(--radius-xs);
+  background: var(--bg-content);
+}
+.passage-chip .thumb-region {
+  width: 24px; /* local: spec 3.7 — a region's thumbnail 24 × 18 */
+  height: 18px;
+  margin-left: 1px;
+}
+.passage-chip .thumb-frame {
+  width: 32px; /* local: spec 3.7 — a frame's thumbnail 32 × 18 (M8b) */
+  height: 18px;
+  margin-left: 1px;
+  background: var(--video-stage);
+}
+.passage-chip .thumb-region > svg,
+.passage-chip .thumb-frame > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.passage-chip.is-hover {
+  background: var(--fill-pressed);
+}
+.passage-chip.is-hover .passage-num {
+  background: var(--fill-selected);
+}
+.passage-chip.is-open {
+  box-shadow: inset 0 0 0 1px var(--accent-ring);
+}
+
+/* Why nothing was attached: one line over the composer for three seconds (spec 14). */
+.tu-attach-fail {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  margin: 0 var(--space-16) var(--space-8);
+  color: var(--text-secondary);
+  font: var(--type-footnote);
+}
+
+/* The passage's question panel (spec 3.7): over its chip, min(320, panel − 32) wide, raised e2. */
+.passage-q {
+  position: absolute;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  width: min(320px, calc(var(--tutor-w, 380px) - 32px)); /* local: spec 3.7 */
+  padding: var(--space-8);
+  border-radius: var(--radius-lg);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-e2);
+}
+.passage-q .pq-head {
+  color: var(--text-secondary);
+  font: var(--type-caption);
+}
+.passage-q .field {
+  width: 100%;
+}
+.passage-q .field .value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.passage-q .field .value .ime {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.passage-q .field .pq-count {
+  flex: none;
+  color: var(--text-tertiary);
+  font: var(--type-caption);
+  font-variant-numeric: tabular-nums;
+}
+.passage-q .field .pq-count.is-near {
+  color: var(--text-secondary);
+}
+
+/* The @ picker (spec 5.1): over the text area, the composer's inner width, at most eight rows of 32. */
+.at-picker {
+  position: absolute;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-e2);
+}
+.at-picker .at-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  height: 32px; /* local: spec 5.1 — a row is 32 high */
+  padding: 0 var(--space-8);
+  border-radius: var(--radius-md);
+  font: var(--type-footnote);
+}
+.at-picker .at-row > .icon {
+  flex: none;
+  color: var(--text-secondary);
+}
+.at-picker .at-row .t {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+  font: var(--type-paragraph);
+}
+.at-picker .at-row .m {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+.at-picker .at-row mark {
+  background: none;
+  color: var(--accent-text);
+  font-weight: var(--weight-semibold);
+}
+.at-picker .at-row .ime {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.at-picker .at-row.is-active {
+  background: var(--fill-selected);
+}
+.at-picker .at-row.is-disabled {
+  opacity: 0.45;
+}
+.at-picker .at-note {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 var(--space-8);
+  color: var(--text-secondary);
+  font: var(--type-footnote);
+}
+
+/* The region tool (spec 4.2): the guide bar over the stage, the rectangle being dragged, the dashed mark of a region in the basket. */
+.region-bar {
+  position: absolute;
+  z-index: 20;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px; /* local: spec 4.2 — the guide bar is 32 high */
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-e1);
+  color: var(--text-secondary);
+  font: var(--type-footnote);
+}
+.tu-stage.is-region .pdf-page {
+  cursor: crosshair;
+  user-select: none;
+}
+.tu-stage.is-region .pdf-scroll {
+  margin-top: 32px;
+}
+.region-rect {
+  position: absolute;
+  z-index: 5;
+  border: 2px solid var(--accent);
+  background: var(--accent-soft);
+  border-radius: 1px;
+}
+.region-mark {
+  position: absolute;
+  z-index: 4;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.region-mark rect {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5px; /* local: spec 4.5 — dashed 1.5, dash 4 and gap 3 */
+  stroke-dasharray: 4 3;
+}
+.pdf-page figure.fig.has-region {
+  position: relative;
+}
+.icon-btn.attach-region.is-disabled,
+.icon-btn.attach-at.is-disabled {
+  opacity: 0.45;
+}
+.icon-btn.attach-region.is-pressed {
+  background: var(--fill-selected);
+  color: var(--accent-text);
+}
+.tu-composer .foot .attach-at,
+.tu-composer .foot .attach-region {
+  flex: none;
+}
+
+/* The paragraph a pressed chip points to (spec 7.7): a wash and a 2 px bar on each line block; fading for 300 ms. */
+/* The fill follows each line rect; the bar is one per block per column (`.para-bar`, placed by mockup.js, spec 7.7). */
+.pdf-page .cite-para {
+  background: var(--accent-soft);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.pdf-page .cite-para.is-fading {
+  background: color-mix(in oklch, var(--accent-soft) 40%, transparent);
+}
+.pdf-page .para-bar {
+  position: absolute;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--pg-attach-bar);
+}
+.pdf-page .para-bar.is-fading {
+  opacity: 0.4;
+}
+.pdf-page.cite-page.is-fallback {
+  box-shadow: 0 0 0 1.5px var(--accent), var(--shadow-page); /* local: spec 4.5 / 7.7 — the 1.5 px region ring */
+}
+.cite-region {
+  box-shadow: 0 0 0 1.5px var(--accent);
+}
+
+/* Messages: the user's bubble with its passages (spec 3.11). */
+.tu-msg.user .bubble.has-passages {
+  gap: var(--space-8);
+}
+.bubble-passage {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-8);
+}
+.bubble-passage .bp-marks {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex: none;
+  height: 16px;
+}
+.bubble-passage .bp-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-6);
+  min-width: 0;
+}
+.bubble-passage .bp-quote {
+  padding-left: var(--space-8);
+  border-left: 2px solid var(--border-strong);
+  color: var(--text-secondary);
+  font: var(--type-footnote);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.bubble-passage .bp-image {
+  width: 160px; /* local: spec 3.11 — a region 160 × 120 */
+  height: 120px;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--bg-content);
+}
+.bubble-passage .bp-image.is-frame {
+  height: 90px; /* local: spec 3.11 — a frame 160 × 90 (M8b) */
+  background: var(--video-stage);
+}
+.bubble-passage .bp-image > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.bubble-passage .bp-q {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-6);
+  color: var(--text-primary);
+  font: var(--type-paragraph);
+}
+.bubble-passage .bp-q > .icon {
+  flex: none;
+  margin-top: 3px;
+  color: var(--text-secondary);
+}
+.tu-msg.user .bubble .passage-more {
+  align-self: flex-start;
+}
+.tu-msg.user .bubble .bp-overall {
+  margin: 0;
+}
+
+/* The sent-scope list's quieter parts. */
+.tu-scope-list dd .qt {
+  color: var(--text-secondary);
+}
+.tu-scope-list dd .row + .row {
+  display: block;
+}
+
+/* A search chip's count stays in the chip's own colour (a status, spec 8.6). */
+.tool .num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* The transcript's marked range and the bar that attaches it (spec 3.4). */
+.cue.is-marked {
+  background: var(--fill-selected);
+}
+.attach-cues {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  height: 40px; /* local: spec 3.4 — the bar is 40 high */
+  padding: 0 var(--space-12);
+  border-top: 1px solid var(--separator);
+}
+.attach-cues .btn {
+  flex: none;
+}
+.attach-cues .btn.is-disabled {
+  opacity: 0.45;
+}
+
+/* The palette's 세션 rows: a fake session's tail, the name's own line. */
+.palette .p-item .p-title .tail {
+  color: var(--text-secondary);
+  font-weight: var(--weight-regular);
+}
+.palette .p-item.is-active .p-title .tail {
+  color: var(--text-on-accent);
+}
+
+/* Sessions: the multi-material row mark in the lists is the icon alone (spec 6.11). */
+.sim-menubar {
+  position: absolute;
+  z-index: 70;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 24px; /* local: the macOS menu bar's height, drawn only for the native-menu scene */
+  display: flex;
+  align-items: center;
+  gap: var(--space-16);
+  padding: 0 var(--space-12);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-e1);
+  font: var(--type-footnote);
+  color: var(--text-primary);
+}
+.sim-menubar .on {
+  padding: 1px var(--space-8);
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--text-on-accent);
+}
+
+/* Critique round 1. */
+.materials-row.is-narrow .mat-chip .t {
+  max-width: 8em; /* local: spec 5.4 — below 380 a title stops at 8 characters; the tooltip has the whole title */
+}
+.passage-q {
+  gap: var(--space-4);
+}
+.bubble-passage .bp-main {
+  gap: var(--space-4);
+}
+.passage-q .field .value.is-tail {
+  display: flex;
+  justify-content: flex-end;
+  text-overflow: clip;
+}
+.passage-q .field .caret {
+  flex: none;
+  margin-left: 1px;
+}
+.passage-q .field .pq-count,
+.passage-q .field .pq-count.is-near {
+  color: var(--text-secondary);
+}
+.tu-msg.user .bubble .passage-more {
+  margin-left: calc(var(--space-8) * -1);
+}
+.region-cursor {
+  position: absolute;
+  z-index: 6;
+  width: 20px;
+  height: 20px;
+  color: var(--text-primary);
+  filter: drop-shadow(0 0 1px var(--bg-content));
+}
+.region-cursor .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.tu-msg .bubble b,
+.tu-msg .body b {
+  font-weight: var(--weight-semibold); /* the app draws strong at 600 (tutor.css) */
+}

@@ -6,6 +6,8 @@ export interface Limit {
   budget: number;
   /** The value's unit in the failure line; 'ms' when absent (a rate says '/s'). */
   unit?: string;
+  /** A rate, where more is better: it fails when the value falls under the budget divided by the factor. */
+  floor?: true;
 }
 
 /**
@@ -14,10 +16,12 @@ export interface Limit {
  */
 export function limitFailures(limits: readonly Limit[], factor = 2): string[] {
   return limits
-    .filter((l) => l.value > factor * l.budget)
+    .filter((l) => (l.floor === true ? l.value < l.budget / factor : l.value > factor * l.budget))
     .map((l) => {
       const unit = l.unit ?? 'ms';
-      return `${l.what}: ${l.value} ${unit} against the Linux CI limit ${factor * l.budget} ${unit} (budget ${l.budget} ${unit})`;
+      return l.floor === true
+        ? `${l.what}: ${l.value} ${unit} against the Linux CI floor ${l.budget / factor} ${unit} (budget ${l.budget} ${unit})`
+        : `${l.what}: ${l.value} ${unit} against the Linux CI limit ${factor * l.budget} ${unit} (budget ${l.budget} ${unit})`;
     });
 }
 
@@ -74,5 +78,67 @@ export function videoTutorLimits(values: Readonly<Record<keyof typeof VIDEO_TUTO
   return [
     { what: 'transcript scroll frame gap p95 with the tutor open (2,000 cues, follow off)', value: values.transcriptScrollTutorP95, budget: VIDEO_TUTOR_BUDGET_MS.transcriptScrollTutorP95 },
     { what: 'frame gap p95 while playing at 2× for 20 s with the tutor open (follow on, overlay on)', value: values.playingFollowTutorP95, budget: VIDEO_TUTOR_BUDGET_MS.playingFollowTutorP95 },
+  ];
+}
+
+/**
+ * T1b spec 16, the extraction and the table: the throughput of a v2 re-extraction of 20 real papers (paragraph marks and outline included) is a floor,
+ * pages a second; the table's frame gap while it runs is the M7c line. search-perf.json, the second test.
+ */
+export const T1B_EXTRACT_BUDGET = { pagesPerSecond: 290, scrollP95: 16.7 } as const;
+
+export function t1bExtractLimits(values: Readonly<Record<keyof typeof T1B_EXTRACT_BUDGET, number>>): Limit[] {
+  return [
+    { what: 'v2 re-extraction throughput, 20 real papers over a v1 library (paragraphs and outline included)', value: values.pagesPerSecond, budget: T1B_EXTRACT_BUDGET.pagesPerSecond, unit: 'pages/s', floor: true },
+    { what: 'table scroll frame gap p95 while the v2 re-extraction runs', value: values.scrollP95, budget: T1B_EXTRACT_BUDGET.scrollP95 },
+  ];
+}
+
+/**
+ * T1b spec 16, the tutor's lines (tutor-perf.json, the third test); ms, p95 of 20 runs. The first five are main's own step times (`__learnLastMs`: the
+ * page reads, the search and the turn end's check on the fake turn, tutor:ask with eight passages and four pictures); the rest are page times: the ↩ to
+ * the user bubble with the same basket, a region dropped to its thumbnail in the composer, a paragraph chip to its drawn mark (the tab it is in, then
+ * another material's tab brought to the front), and the 세션 pane opened on 200 sessions of several materials.
+ */
+export const T1B_TUTOR_BUDGET_MS = {
+  readParagraphPagesMainP95: 20,
+  searchMaterialsMainP95: 60,
+  checkMainP95: 10,
+  askBasketMainP95: 40,
+  sendBasketToBubbleP95: 100,
+  regionToThumbP95: 250,
+  paragraphChipSameTabP95: 150,
+  paragraphChipOtherTabP95: 400,
+  sessionsPaneMultiP95: 100,
+} as const;
+
+const T1B_TUTOR_WHAT: Record<keyof typeof T1B_TUTOR_BUDGET_MS, string> = {
+  readParagraphPagesMainP95: 'read_pdf_pages in main p95 (5 pages × 4,000 characters, 12 paragraphs a page)',
+  searchMaterialsMainP95: 'search_materials in main p95 (5 materials: a 1,000-page book, three papers of 12 pages, 2,000 cues; two 3-letter words)',
+  checkMainP95: 'the turn end\'s check in main p95 (the fake turn)',
+  askBasketMainP95: 'tutor:ask in main p95 (8 passages, 4 pictures)',
+  sendBasketToBubbleP95: 'send → user bubble p95 (8 passages, 4 pictures)',
+  regionToThumbP95: 'region dropped → thumbnail in the composer p95 (half an A4 page → 1280)',
+  paragraphChipSameTabP95: 'paragraph chip → its mark drawn p95 (same tab, page drawn)',
+  paragraphChipOtherTabP95: 'chip of another material → its tab in front with the mark p95 (tab open)',
+  sessionsPaneMultiP95: '세션 pane opened → 200 multi-material session rows drawn p95',
+};
+
+/** The lines the values name (the tests of the tutor's T1b lines each measure some of them). */
+export function t1bTutorLimits(values: Readonly<Partial<Record<keyof typeof T1B_TUTOR_BUDGET_MS, number>>>): Limit[] {
+  return (Object.keys(T1B_TUTOR_BUDGET_MS) as Array<keyof typeof T1B_TUTOR_BUDGET_MS>).flatMap((k) => {
+    const value = values[k];
+    return value === undefined ? [] : [{ what: T1B_TUTOR_WHAT[k], value, budget: T1B_TUTOR_BUDGET_MS[k] }];
+  });
+}
+
+/** T1b spec 16, perf.evidence.ts: the palette's session group after an input (10,000 sessions; main's search step apart) and the `@` picker's list (10,000 items). */
+export const T1B_PALETTE_BUDGET_MS = { sessionsPaintP95: 80, sessionsSearchMainP95: 30, pickerPaintP95: 50 } as const;
+
+export function t1bPaletteLimits(values: Readonly<Record<keyof typeof T1B_PALETTE_BUDGET_MS, number>>): Limit[] {
+  return [
+    { what: 'palette input → session group drawn p95 (10,000 sessions)', value: values.sessionsPaintP95, budget: T1B_PALETTE_BUDGET_MS.sessionsPaintP95 },
+    { what: 'sessions:search in main p95 (10,000 sessions)', value: values.sessionsSearchMainP95, budget: T1B_PALETTE_BUDGET_MS.sessionsSearchMainP95 },
+    { what: '@ picker input → list drawn p95 (10,000 items)', value: values.pickerPaintP95, budget: T1B_PALETTE_BUDGET_MS.pickerPaintP95 },
   ];
 }

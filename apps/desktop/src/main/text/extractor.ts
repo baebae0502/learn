@@ -1,5 +1,5 @@
 import { TEXT_LIMITS } from '@learn/domain';
-import { checkWorkerMessage, type ExtractRequest, type WorkerMessage } from './messages';
+import { checkWorkerMessage, type ExtractRequest, type OutlineEntry, type WorkerMessage } from './messages';
 
 /** One worker process as the extractor sees it (fork.ts makes the real one; tests make a fake). */
 export interface WorkerPort {
@@ -12,8 +12,10 @@ export interface WorkerPort {
 
 export interface ExtractEvents {
   opened(pages: number): void;
-  /** false stops the job: the worker is killed and the run ends 'stopped'. */
-  pages(from: number, texts: string[]): boolean | Promise<boolean>;
+  /** The document's outline, once, right after `opened`: `total` entries of which the first 300 are listed. */
+  outline(outline: { total: number; entries: OutlineEntry[] }): void;
+  /** false stops the job: the worker is killed and the run ends 'stopped'. `paras[k]` are the paragraph ranges of `texts[k]`. */
+  pages(from: number, texts: string[], paras: Array<Array<[number, number]>>): boolean | Promise<boolean>;
 }
 
 export type ExtractOutcome =
@@ -46,6 +48,7 @@ interface Active {
   events: ExtractEvents;
   nextPage: number;
   pages: number | null;
+  outlined: boolean;
   queue: unknown[];
   pumping: boolean;
   exitedWith: number | null;
@@ -113,7 +116,7 @@ export function createTextExtractor(o: {
     a.pumping = true;
     try {
       while (!a.settled && a.queue.length > 0) {
-        const m: WorkerMessage | null = checkWorkerMessage(a.queue.shift(), { jobId: a.jobId, nextPage: a.nextPage, pages: a.pages });
+        const m: WorkerMessage | null = checkWorkerMessage(a.queue.shift(), { jobId: a.jobId, nextPage: a.nextPage, pages: a.pages, outlined: a.outlined });
         if (m === null) {
           killWorker();
           a.settle({ kind: 'bad-message' });
@@ -122,9 +125,12 @@ export function createTextExtractor(o: {
         if (m.type === 'opened') {
           a.pages = m.pages;
           a.events.opened(m.pages);
+        } else if (m.type === 'outline') {
+          a.outlined = true;
+          a.events.outline({ total: m.total, entries: m.entries });
         } else if (m.type === 'pages') {
           const from = m.from;
-          const keepGoing = await a.events.pages(from, m.texts);
+          const keepGoing = await a.events.pages(from, m.texts, m.paras);
           if (a.settled) return;
           a.nextPage = from + m.texts.length;
           if (!keepGoing) {
@@ -193,6 +199,7 @@ export function createTextExtractor(o: {
         events,
         nextPage: req.startPage,
         pages: null,
+        outlined: false,
         queue: [],
         pumping: false,
         exitedWith: null,

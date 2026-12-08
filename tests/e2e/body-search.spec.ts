@@ -8,6 +8,7 @@ import { holdReplies } from './dnd-helpers';
 import {
   FIXTURES,
   closeReaderTab,
+  paragraphs,
   cueTextCount,
   subtitleAssets,
   expectTooltipText,
@@ -31,6 +32,7 @@ import {
   textExtraction,
   textHeld,
   textHold,
+  textAsV1,
   textIdle,
   textJobs,
   stubOpenDialog,
@@ -187,6 +189,83 @@ test("the page's search API answers from the index", async ({}, testInfo) => {
     for (const p of pages) expect(p.snippet).toContain('\ue000');
 
     expect(await page.evaluate(() => window.learn.search.progress())).toEqual({ ok: true, data: { done: 20, total: 20 } });
+  } finally {
+    await app.close();
+  }
+});
+
+/** What 정보와 본문 shows for a word: the rows, and each row's pages. */
+async function bodyResult(page: Page, word: string): Promise<{ titles: string[]; pages: Record<string, number[]> }> {
+  const hit = await page.evaluate((q) => window.learn.search.body({ query: q }), word);
+  if (!hit.ok) throw new Error(`search.body failed: ${hit.code}`);
+  const pages: Record<string, number[]> = {};
+  for (const id of hit.data.itemIds) {
+    const m = await page.evaluate((a) => window.learn.search.matches(a), { itemId: id, query: word });
+    if (!m.ok) throw new Error(`search.matches failed: ${m.code}`);
+    pages[id] = m.data.matches.flatMap((x) => (x.kind === 'page' ? [x.pageIndex] : []));
+  }
+  return { titles: (await titles(page)).filter((t): t is string => t !== null), pages };
+}
+
+test('v1 to v2 in place: while the v2 run is held, the search answers as it did and shows no progress line; when it is done the paragraphs are there and the answer is the same', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+  try {
+    const [paper] = await importPaths(page, [pdf('paper-100.pdf')]);
+    const sha256 = (await detailOf(page, paper!.id)).file.sha256;
+    await textExtraction(app, 'now');
+    await textIdle(app);
+    await chooseScope(page, '정보와 본문');
+    await field(page).fill('transduction');
+    await expect.poll(() => titles(page)).toEqual([paper!.title]);
+    const r1 = await bodyResult(page, 'transduction');
+    expect(r1.pages[paper!.id]!.length).toBeGreaterThan(0); // positive control: the word is in the body
+    expect((await paragraphs(app, sha256, 0)).length).toBeGreaterThan(0); // v2 has been through it
+
+    await textAsV1(app, sha256);
+    expect(await paragraphs(app, sha256, 0)).toEqual([]);
+    expect(await bodyResult(page, 'transduction')).toEqual(r1);
+    await scopeButton(page).click();
+    await expect(scopeRow(page, '정보와 본문')).toBeVisible();
+    await expect(progressRow(page)).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
+    await textHold(app, 5);
+    await textExtraction(app, 'now');
+    await expect.poll(() => textHeld(app)).toBe(true);
+    expect((await textJobs(app)).find((j) => j.sha256 === sha256)?.state).toBe('running');
+    expect(await bodyResult(page, 'transduction')).toEqual(r1);
+    expect(await pageTextCount(app, { sha256 })).toBe(100); // none of v1's pages went while v2 was at its sixth
+    await scopeButton(page).click();
+    await expect(scopeRow(page, '정보와 본문')).toBeVisible();
+    await expect(progressRow(page)).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    expect(await paragraphs(app, sha256, 0)).toEqual([]); // not shown before v2 is done
+
+    await textHold(app, null);
+    await textIdle(app);
+    expect(await bodyResult(page, 'transduction')).toEqual(r1);
+    expect((await paragraphs(app, sha256, 0)).length).toBeGreaterThan(0);
+    expect(await pageTextCount(app, { sha256 })).toBe(100);
+  } finally {
+    await app.close();
+  }
+});
+
+test('v1 text over a file the v2 worker cannot open: the v2 run fails and the search answers as before (P-6)', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+  try {
+    const seeded = await seedBodyText(app, { docs: 3, pages: 4, chars: 400, seed: 1 });
+    await chooseScope(page, '정보와 본문');
+    await field(page).fill('transduction');
+    await expect.poll(async () => (await titles(page)).length).toBeGreaterThan(0);
+    const before = await bodyResult(page, 'transduction');
+    expect(before.titles.length).toBeGreaterThan(0); // positive control
+    await textExtraction(app, 'now');
+    await textIdle(app);
+    await expect.poll(async () => (await textJobs(app)).map((j) => j.state)).toEqual(['failed', 'failed', 'failed']);
+    expect(await bodyResult(page, 'transduction')).toEqual(before);
+    for (const sha of seeded.sha256) expect(await pageTextCount(app, { sha256: sha })).toBe(4);
+    expect(await page.evaluate(() => window.learn.search.progress())).toEqual({ ok: true, data: { done: 3, total: 3 } });
   } finally {
     await app.close();
   }

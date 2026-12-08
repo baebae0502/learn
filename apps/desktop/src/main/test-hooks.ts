@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import {
-  SUBTITLE_MIMES, TEXT_LIMITS, TUTOR_LIMITS, citeToken, newId, nowIso, type ImportQueueState, type JobProgress, type LibraryCheck, type ImportReport, type LearnEventMap, type StorageMode,
-  type AgentId, type TagColorId,
+  PDF_TEXT_EXTRACTOR_V1, SUBTITLE_MIMES, TEXT_LIMITS, TUTOR_LIMITS, citeToken, extractKey, newId, nowIso, type ImportQueueState, type JobProgress, type LibraryCheck, type ImportReport, type LearnEventMap, type StorageMode,
+  type AgentId, type SessionMaterial, type TagColorId,
 } from '@learn/domain';
 import {
   SqliteError, type CollectionsRepository, type ConversationsRepository, type Db, type LibraryRepository, type SubtitlesRepository, type TagsRepository, type TextRepository, type ToolReadInput,
@@ -403,6 +403,10 @@ export interface SeedSessionsInput {
   questions?: readonly string[];
   /** Whose answers they are: the fake agent's unless named. */
   agent?: AgentId;
+  /** Items added to every seeded session as B, C, … with its first question (documents or recordings, not the home's own file). */
+  materials?: readonly string[];
+  /** A second line of the first question of the first sessions, one each: a word the name does not hold. */
+  searchable?: readonly string[];
 }
 export interface SessionSeedDeps {
   db: Db;
@@ -430,7 +434,12 @@ export function seedSessions(deps: SessionSeedDeps, input: SeedSessionsInput): {
   if (!item || (!timed && item.type !== 'pdf')) throw new Error('seedSessions: the item must be a PDF, a video or an audio in the library');
   if (timed && citationsPerAnswer > 0) throw new Error('seedSessions: a video or an audio has no pages to cite');
   const pages = Array.from({ length: citationsPerAnswer }, (_, p) => p);
-  const verified = pages.map((p) => ({ kind: 'page' as const, pageIndex: p, label: mainStrings.tutor.pageLabel(p + 1) }));
+  const verified = pages.map((p) => ({ kind: 'page' as const, key: 'A' as const, revisionId: item.revisionId, pageIndex: p, para: null, chunkId: null, label: mainStrings.tutor.pageLabel(p + 1) }));
+  const materials = (input.materials ?? []).map((id) => {
+    const m = deps.repo.getItem(id);
+    if (!m) throw new Error('seedSessions: a material must be an item in the library');
+    return { itemId: id, title: m.title };
+  });
   const base = input.startedAt === undefined ? Date.now() : Date.parse(input.startedAt);
   if (!Number.isFinite(base)) throw new Error('seedSessions: startedAt is an ISO time');
   let tick = 0;
@@ -442,12 +451,14 @@ export function seedSessions(deps: SessionSeedDeps, input: SeedSessionsInput): {
       for (let k = 0; k < messagesPerSession / 2; k += 1) {
         const b = deps.conversations.beginTurn({
           conversationId, itemId: item.id, revisionId: item.revisionId, agent: input.agent ?? 'fake', openedAt: timed ? { kind: 'time', ms: 0 } : { kind: 'page', pageIndex: 0 },
-          user: { kind: 'question', text: (k === 0 ? input.questions?.[s] : undefined) ?? `Seeded question ${k + 1} of session ${s + 1}`, sent: { selection: 0, replayedTurns: 0, preamble: k === 0 }, attached: null },
+          materials: k === 0 ? materials : [],
+          user: { kind: 'question', text: [(k === 0 ? input.questions?.[s] : undefined) ?? `Seeded question ${k + 1} of session ${s + 1}`, ...(k === 0 && input.searchable?.[s] !== undefined ? [input.searchable[s]!] : [])].join('\n'),
+            sent: { selection: 0, replayedTurns: 0, preamble: k === 0, materials: 1 + materials.length }, passages: [] },
           now: at(),
         });
         conversationId = b.conversationId;
         const text = [`Seeded answer ${k + 1} of session ${s + 1}.`, ...pages.map((p) => `Page ${p + 1} says so ${citeToken(p)}.`)].join(' ');
-        deps.conversations.finishTurn(b.tutorMessageId, { status: 'complete', text, stopReason: 'end_turn', errorCode: null, revisionId: item.revisionId, verified }, at());
+        deps.conversations.finishTurn(b.tutorMessageId, { status: 'complete', text, stopReason: 'end_turn', errorCode: null, verified }, at());
       }
       conversationIds.push(conversationId!);
     }
@@ -470,13 +481,13 @@ export function readFakeLog(file: string): FakeLogEntry[] {
 /** What the tutor hooks reach (index.ts, E2E only, once the library is open). */
 export interface TutorHooksDeps {
   service: Pick<TutorService, 'setTimeouts' | 'processes' | 'resetProcessMax' | 'killAgent' | 'failNextAgents'>;
-  /** The script the next fake start runs; a live fake that is not answering is closed. */
-  setFakeScript(name: FakeScript): void;
+  /** The script the next fake start runs; a fake that is not answering is closed, one still starting once it is ready (closeFakeAhead). */
+  setFakeScript(name: FakeScript): Promise<void>;
   fakeLog(): FakeLogEntry[];
   setNetwork(mode: 'online' | 'offline' | null): void;
   /** The nonce of every ACP scope opened from now; null: random again. */
   setNonce(nonce: string | null): void;
-  sessions(): Pick<ConversationsRepository, 'toolReads'>;
+  sessions(): Pick<ConversationsRepository, 'toolReads' | 'materials'>;
   images(): Pick<ConversationsRepository, 'messageImage'>;
   /** seedSessions in the open library, announced once. */
   seed(input: SeedSessionsInput): { conversationIds: string[] };
@@ -537,7 +548,12 @@ export interface LearnTestHooks {
   /** A fresh check, then recovery:show to the main window: the automatic sheet again (the tour, after it sized the window). */
   requestLibraryCheck(): Promise<void>;
   /** Reads one PDF's body text through the app's worker and returns what it sent; nothing is written to the library. */
-  extractFile(input: { file: string; startPage?: number; limits?: Partial<ExtractLimits> }): Promise<{ outcome: ExtractOutcome; opened: number | null; batches: Array<{ from: number; texts: string[] }> }>;
+  extractFile(input: { file: string; startPage?: number; limits?: Partial<ExtractLimits> }): Promise<{
+    outcome: ExtractOutcome;
+    opened: number | null;
+    outline: { total: number; entries: Array<{ title: string; depth: number; pageIndex: number | null }> } | null;
+    batches: Array<{ from: number; texts: string[]; paras: Array<Array<[number, number]>> }>;
+  }>;
   /** PDF items with their body text already stored: `docs` × `pages` pages of `chars` characters, finished jobs. */
   seedBodyText(input: SeedBodyTextInput): { itemIds: string[]; sha256: string[] };
   /** Video items with a subtitle track of `cuesEach` cues each, written to the tables with no files. */
@@ -549,6 +565,12 @@ export interface LearnTestHooks {
   /** How many pages of text are stored for an item's file, or for a file content. */
   pageTextCount(input: { itemId: string } | { sha256: string }): number;
   textJobs(): ReturnType<TextRepository['jobs']>;
+  /** The page's paragraphs with their text; none until the file's v2 job is done. */
+  paragraphs(input: { sha256: string; pageIndex: number }): Array<{ index: number; from: number; to: number; text: string }>;
+  /** What the extractor found for a file; null before a v2 run opened it. */
+  extractedDoc(sha256: string): { pageCount: number; outlineTotal: number; extractor: string } | null;
+  /** A library as v1 left it: this file's v2 job becomes a v1 job, its paragraphs and extracted_docs row go, and a new v2 job is queued as the startup's backfill would. */
+  textAsV1(sha256: string): void;
   /** Holds the write of the next batch once a job has written `afterPages` pages or more; null lets go and forgets. */
   textHold(input: { afterPages: number | null }): void;
   textHeld(): boolean;
@@ -561,8 +583,11 @@ export interface LearnTestHooks {
   translationCalls(): number;
   /** What the test's translation host took and refused (only when the app runs the real engine over it, LEARN_TRANSLATION_NET=intercept). */
   translationNet(): { requests: RecordedRequest[]; refused: string[] };
-  /** The script the next fake agent start runs (answer until set); a live fake that is not answering is closed, so none answers with an old one. */
-  tutorFakeScript(name: FakeScript): void;
+  /**
+   * The script the next fake agent start runs (answer until set); a fake that is not answering is closed — one still starting once it is
+   * ready — so none answers with an old one. Resolves when none is left.
+   */
+  tutorFakeScript(name: FakeScript): Promise<void>;
   /** Everything the fake agents of this run logged (<userData>/fake-agent.log), oldest first. */
   tutorFakeLog(): FakeLogEntry[];
   /** The network as the tutor sees it from now; null: Electron's net.isOnline() again. */
@@ -581,8 +606,12 @@ export interface LearnTestHooks {
   seedSessions(input: SeedSessionsInput): { conversationIds: string[] };
   /** The tool reads recorded on an answer, in order. */
   toolReads(messageId: string): Array<ToolReadInput & { seq: number }>;
-  /** The frame a message carried, as what main stored of it (never its bytes), or null. */
-  messageImage(messageId: string): { sha256: string; width: number; height: number; bytes: number } | null;
+  /** The picture a message carried at a passage's number, as what main stored of it (never its bytes), or null. */
+  messageImage(input: { messageId: string; ordinal: number }): { sha256: string; width: number; height: number; bytes: number } | null;
+  /** Every material row of a session with its state now (active, removed, trashed, purged). */
+  sessionMaterials(conversationId: string): SessionMaterial[];
+  /** A stored page whose text no longer matches its PDF (the highlight's fallback test): the text is replaced, its paragraph rows kept. */
+  replacePageText(input: { sha256: string; pageIndex: number; text: string }): void;
   /** The main window's video stage, its full screen, and whether a full-screen change is in flight (video-stage.ts). */
   stageState(): StageHookState;
 }
@@ -742,21 +771,25 @@ export function installTestHooks(deps: {
     },
     async extractFile({ file, startPage = 0, limits }) {
       if (!deps.text) throw new Error('extractFile: no extractor');
-      const batches: Array<{ from: number; texts: string[] }> = [];
+      const batches: Array<{ from: number; texts: string[]; paras: Array<Array<[number, number]>> }> = [];
       let opened: number | null = null;
+      let outline: { total: number; entries: Array<{ title: string; depth: number; pageIndex: number | null }> } | null = null;
       const outcome = await deps.text.extractor.run(
         { jobId: newId(), file, startPage, limits: { ...TEXT_LIMITS_FOR_HOOK, ...limits }, assetsDir: deps.text.assetsDir },
         {
           opened: (pages) => {
             opened = pages;
           },
-          pages: (from, texts) => {
-            batches.push({ from, texts });
+          outline: (o) => {
+            outline = o;
+          },
+          pages: (from, texts, paras) => {
+            batches.push({ from, texts, paras });
             return true;
           },
         },
       );
-      return { outcome, opened, batches };
+      return { outcome, opened, outline, batches };
     },
     seedBodyText(input) {
       if (!deps.seedFiles) throw new Error('seedBodyText: no library to seed');
@@ -778,6 +811,29 @@ export function installTestHooks(deps: {
       return textRepo().pageCount(sha256);
     },
     textJobs: () => textRepo().jobs(),
+    paragraphs({ sha256, pageIndex }) {
+      const text = textRepo().pages(sha256, pageIndex, pageIndex)[0]?.text ?? '';
+      return textRepo().paragraphs(sha256, pageIndex).map((p) => ({ index: p.index, from: p.from, to: p.to, text: text.slice(p.from, p.to) }));
+    },
+    extractedDoc(sha256) {
+      if (!deps.seedFiles) throw new Error('extractedDoc: no library');
+      const r = deps.seedFiles().db.prepare('SELECT page_count, outline_total, extractor FROM extracted_docs WHERE sha256 = ?').get(sha256) as
+        | { page_count: number; outline_total: number; extractor: string }
+        | undefined;
+      return r ? { pageCount: r.page_count, outlineTotal: r.outline_total, extractor: r.extractor } : null;
+    },
+    textAsV1(sha256) {
+      if (!deps.seedFiles) throw new Error('textAsV1: no library');
+      const { db } = deps.seedFiles();
+      db.transaction(() => {
+        db.prepare('DELETE FROM jobs WHERE dedupe_key = ?').run(extractKey(sha256, PDF_TEXT_EXTRACTOR_V1));
+        db.prepare('UPDATE jobs SET dedupe_key = ? WHERE dedupe_key = ?').run(extractKey(sha256, PDF_TEXT_EXTRACTOR_V1), extractKey(sha256));
+        db.prepare('DELETE FROM extracted_chunks WHERE sha256 = ?').run(sha256);
+        db.prepare('DELETE FROM extracted_docs WHERE sha256 = ?').run(sha256);
+      })();
+      // The startup's backfill, run now: the file gets the v2 job the next textExtraction('now') takes.
+      textRepo().backfill(nowIso());
+    },
     textHold: ({ afterPages }) => textScheduler().hold(afterPages),
     textHeld: () => textScheduler().held(),
     textStats: () => textScheduler().stats(),
@@ -907,9 +963,15 @@ export function installTestHooks(deps: {
     tutorFailAgents: (n) => tutor('tutorFailAgents').service.failNextAgents(n),
     seedSessions: (input) => tutor('seedSessions').seed(input),
     toolReads: (messageId) => tutor('toolReads').sessions().toolReads(messageId),
-    messageImage(messageId) {
-      const image = tutor('messageImage').images().messageImage(messageId);
+    messageImage({ messageId, ordinal }) {
+      const image = tutor('messageImage').images().messageImage(messageId, ordinal);
       return image && { sha256: image.sha256, width: image.width, height: image.height, bytes: image.bytes.byteLength };
+    },
+    sessionMaterials: (conversationId) => tutor('sessionMaterials').sessions().materials(conversationId),
+    replacePageText({ sha256, pageIndex, text }) {
+      if (!deps.seedFiles) throw new Error('replacePageText: no library');
+      const r = deps.seedFiles().db.prepare('UPDATE page_texts SET text = ? WHERE sha256 = ? AND page_index = ?').run(text, sha256, pageIndex);
+      if (r.changes !== 1) throw new Error('replacePageText: no such page');
     },
     stageState() {
       if (!deps.stage) throw new Error('stageState: no stage to read');

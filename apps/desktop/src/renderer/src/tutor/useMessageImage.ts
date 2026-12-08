@@ -9,15 +9,15 @@ const bytesOf = (base64: string): Uint8Array<ArrayBuffer> => Uint8Array.from(ato
 /**
  * The picture a question carried, for its bubble: while the tab's turn for it is sent, the address its chip had (nothing is read); else
  * the stored one (sessions:image), as a blob: address that is let go when the bubble leaves the screen. Null while it is read, and when
- * there is none. `enabled`: only a question that sent a picture has one to read.
+ * there is none. `ordinal`: the passage's 0-based number in the question (none: the first, and a sent picture is the question's one). `enabled`: only a question that sent a picture has one to read.
  */
-export function useMessageImage(messageId: string, enabled: boolean): string | null {
-  const sent = useTutorTab((s) => sentFrameUrl(s, messageId));
+export function useMessageImage(messageId: string, enabled: boolean, ordinal?: number): string | null {
+  const sent = useTutorTab((s) => sentFrameUrl(s, messageId, ordinal));
   const read = useQuery({
-    queryKey: keys.sessionImage(messageId),
+    queryKey: keys.sessionImage(messageId, ordinal ?? 0),
     // The bytes are kept as a blob, not as the base64 the IPC carries: a thread of pictures would hold every string.
     queryFn: async () => {
-      const image = await unwrap(api().sessions.image({ messageId }));
+      const image = await unwrap(api().sessions.image({ messageId, ordinal: ordinal ?? 0 }));
       return new Blob([bytesOf(image.data)], { type: image.mime });
     },
     enabled: enabled && sent === null,

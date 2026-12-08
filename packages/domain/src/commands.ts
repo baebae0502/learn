@@ -82,7 +82,9 @@ export type CommandId =
   | 'tutor.chooseAgent'
   | 'tutor.newSession'
   | 'tutor.stop'
-  | 'tutor.attachFrame'
+  | 'tutor.attach'
+  | 'tutor.attachRegion'
+  | 'tutor.addMaterial'
   | 'app.shortcuts'
   | 'app.palette'
   | 'app.settings'
@@ -177,6 +179,8 @@ export interface CommandArgs {
   direction?: 'asc' | 'desc';
   /** collection.addItems without a collectionId: a new collection that takes the selection. */
   addSelection?: true;
+  /** tutor.attach from the composer's 지금 화면 붙이기 button: the frame, whatever the context names. */
+  attach?: 'frame';
 }
 /** What a native menu answers, and what a menu-bar click sends the renderer. */
 export interface PickedCommand {
@@ -230,6 +234,8 @@ export interface CommandSpec {
     reader?: Readonly<{ image?: string; time?: string }>;
     /** By the video's state (spec 10): the name says what the command does now — 재생 while paused, 일시정지 while playing. */
     video?: Readonly<{ field: VideoLabelField; on: string; off: string }>;
+    /** By what the context attaches (spec 3.6): the sentences marked or in focus, the still frame, an audio's sentence now. */
+    attach?: Readonly<Record<'cues' | 'frame' | 'cueNow', string>>;
   };
   /** Label off macOS when the macOS one names a macOS app (Finder). */
   labelOff?: string;
@@ -260,6 +266,8 @@ export interface CommandSpec {
    */
   submenu?: SubmenuSource;
   contexts: CommandContext[];
+  /** A command that is a switch: the menu draws it as a checked item while this holds of the reported context (영역 붙이기 while the region mode is on, spec 12). */
+  checked?(c: CommandContextState): boolean;
   /** In the ⌘K palette while available. Default: yes, unless the command needs item targets. */
   palette?: boolean;
   /** Extra palette search words: Korean first (초성 search applies), English for habit. */
@@ -342,10 +350,23 @@ export const COMMANDS: readonly CommandSpec[] = [
     id: 'reader.findSelection', label: '선택한 글로 찾기', accelerator: 'CmdOrCtrl+E', menu: { menu: 'edit', group: 1, order: 4 }, contexts: ['viewer'],
     keywords: ['찾기', '검색', '선택', '선택한 글', 'use selection for find'],
   },
-  // 지금 화면 붙이기 (M8b spec 9.1): a ⌘ chord, so the menu owns it and it reaches a text area that has the focus; 편집, in a group after 찾기.
+  // 붙이기 (T1b spec 3.6, M8b 9.1): one command for the one key, named by what the context attaches (stateLabels.attach): a run of the transcript's
+  // sentences, the still frame, or an audio's sentence now. A ⌘ chord, so the menu owns it and it reaches a text area that has the focus; 편집, in a group after 찾기.
   {
-    id: 'tutor.attachFrame', label: '지금\u00a0화면 붙이기', accelerator: 'Shift+CmdOrCtrl+A', menu: { menu: 'edit', group: 2, order: 1 }, contexts: ['viewer'],
-    keywords: ['화면', '지금 화면', '붙이기', '캡처', '프레임', '튜터', '질문', 'frame', 'screenshot', 'attach', 'tutor'],
+    id: 'tutor.attach', label: '붙이기', accelerator: 'Shift+CmdOrCtrl+A', menu: { menu: 'edit', group: 2, order: 1 }, contexts: ['viewer'],
+    stateLabels: { attach: { cues: '문장\u00a0붙이기', frame: '지금\u00a0화면 붙이기', cueNow: '지금\u00a0문장\u00a0붙이기' } },
+    keywords: ['화면', '지금 화면', '문장', '지금 문장', '대본', '붙이기', '캡처', '프레임', '튜터', '질문', 'frame', 'screenshot', 'attach', 'tutor', 'sentence'],
+  },
+  // 영역 붙이기 (T1b spec 4.1, 12): a switch for the region mode of the PDF tab shown — ✓ in the menu while it is on. ⌥⌘A is the neighbour of ⇧⌘A.
+  {
+    id: 'tutor.attachRegion', label: '영역\u00a0붙이기', accelerator: 'Alt+CmdOrCtrl+A', menu: { menu: 'edit', group: 2, order: 2 }, contexts: ['viewer'],
+    checked: (c) => c.regionMode === true,
+    keywords: ['영역', '그림', '캡처', '사각형', '붙이기', '튜터', '질문', 'region', 'screenshot', 'attach', 'tutor', 'figure'],
+  },
+  // 자료 더하기 (T1b spec 5.1, 12): the palette's way to the `@` picker, as the composer's own button; no key and no menu item.
+  {
+    id: 'tutor.addMaterial', label: '자료\u00a0더하기…', contexts: ['viewer'],
+    keywords: ['자료 더하기', '자료', '더하기', '추가', '튜터', '세션', '질문', '골라', 'material', 'add', 'tutor', 'session'],
   },
   // 내 라이브러리 전체에서 찾기 (spec 7.1): the no-results state's second button and a palette command — the view returns to
   // 내 라이브러리 and the query stays. No menu bar item, key or context menu: the design spec draws none for it.
@@ -754,7 +775,7 @@ export function paletteListed(spec: CommandSpec, ctx: Pick<CommandContextState, 
   return slot === null || hasTagPosition(ctx.tagPositions, slot);
 }
 /** What a state label follows: the pane states and the view's scope, as reported (absent ones name nothing). */
-export type LabelState = Partial<Pick<CommandContextState, 'sidebar' | 'inspector' | 'scope' | 'duplicateGroups' | 'view' | 'selectionCount' | 'imageOpen' | 'sessionFocused' | 'videoOpen'>> & Partial<Record<VideoLabelField, boolean>>;
+export type LabelState = Partial<Pick<CommandContextState, 'sidebar' | 'inspector' | 'scope' | 'duplicateGroups' | 'view' | 'selectionCount' | 'imageOpen' | 'sessionFocused' | 'videoOpen' | 'attachTarget'>> & Partial<Record<VideoLabelField, boolean>>;
 
 /**
  * The label a menu, tooltip or palette shows: the state label when the command has one and the state is known (`state`
@@ -771,6 +792,7 @@ export function commandLabel(c: CommandSpec, platform: string, state: LabelState
   if (labels?.reader?.image !== undefined && state.imageOpen === true) return labels.reader.image;
   if (labels?.reader?.time !== undefined && state.videoOpen === true) return labels.reader.time;
   if (labels?.view && state.view) return labels.view[state.view];
+  if (labels?.attach && state.attachTarget !== undefined) return labels.attach[state.attachTarget];
   if (labels?.video && state[labels.video.field] !== undefined) return state[labels.video.field] ? labels.video.on : labels.video.off;
   if (c.countLabel?.selection && state.selectionCount !== undefined && state.selectionCount > 1) return c.countLabel.selection(state.selectionCount);
   if (c.countLabel?.duplicateGroups && state.duplicateGroups !== undefined && state.duplicateGroups > 0) return c.countLabel.duplicateGroups(state.duplicateGroups);
@@ -813,6 +835,10 @@ export interface CommandContextState {
   tutorStreaming?: boolean;
   /** A tutor session row of the sidebar has the focus (the reader's 세션 pane, the library's 세션 section): ⌘⌫ is 세션 삭제. Absent otherwise. */
   sessionFocused?: boolean;
+  /** What the next attach goes to while the tutor waits for a selection; absent otherwise. */
+  attachTarget?: 'cues' | 'frame' | 'cueNow';
+  /** The reader is in region mode, where keys mean the region's; absent otherwise. */
+  regionMode?: boolean;
   /** UI text size in pt (prefs.fontSize, Task 10): ⌘+ / ⌘− stop at 15 / 12, ⌘0 only away from 13. */
   textSize: 12 | 13 | 14 | 15;
   /** Items in the library; 0 is the empty library (nothing to find or inspect). */
@@ -1073,7 +1099,11 @@ const RULES: Partial<Record<CommandId, Rule>> = {
   'tutor.newSession': (c) => c.inspectorMode === 'tutor' && c.tutorHasMessages === true && c.videoStage !== true,
   'tutor.stop': (c) => c.tutorStreaming === true,
   // Only a video's own picture is taken (an audio has none; the stage hides the panel the chip stands in), once the tutor is consented to, and not while an answer comes.
-  'tutor.attachFrame': (c) => c.videoOpen === true && c.audioOpen !== true && c.videoStage !== true && c.tutorConsented === true && c.tutorStreaming !== true,
+  'tutor.attach': (c) => c.attachTarget !== undefined && c.tutorConsented === true && c.tutorStreaming !== true && c.videoStage !== true,
+  // A PDF's page is drawn again as a picture (spec 4.1): the document is open, the tutor consented to, and no answer comes. The switch itself stays available while on, so it can be turned off.
+  'tutor.attachRegion': (c) => c.pdfOpen === true && c.tutorConsented === true && c.tutorStreaming !== true,
+  // The picker opens over the composer: the panel shows the tutor, it is consented to, no answer comes, and (as 에이전트 고르기…) the stage hides the panel it would focus.
+  'tutor.addMaterial': (c) => tutorMaterial(c) && c.inspectorMode === 'tutor' && c.tutorConsented === true && c.tutorStreaming !== true && c.videoStage !== true,
   'translation.translateSelection': (c) => c.pdfOpen === true && c.pdfSelection === true && c.translationOff !== true,
   // The sort acts on the table, which the empty library does not have (its first-run screen replaces it).
   'library.sortBy': (c) => c.libraryCount > 0,

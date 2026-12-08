@@ -47,6 +47,13 @@ export const pdfSpanAnchor = pdfAnchor.refine(
 );
 export type PdfSpanAnchor = z.infer<typeof pdfSpanAnchor>;
 
+/** A dragged rectangle of one page (spec 4.5): a pdfAnchor with region precision, one quad and no text. */
+export const pdfRegionAnchor = pdfAnchor.refine(
+  (a): a is PdfAnchor & { precision: 'region' } => a.precision === 'region' && a.quads.length === 1 && a.text === undefined,
+  { message: 'a region anchor has region precision, one quad and no text' },
+);
+export type PdfRegionAnchor = z.infer<typeof pdfRegionAnchor>;
+
 export const videoAnchor = z
   .object({
     kind: z.literal('video'),

@@ -1,4 +1,4 @@
-import { TEXT_LIMITS, ftsMatch, likePattern, likeSnippet, type BodyWords } from '@learn/domain';
+import { MARK_START, TEXT_LIMITS, firstLikeAt, ftsMatch, likePattern, likeSnippet, type BodyWords } from '@learn/domain';
 import type { Db } from './connection';
 
 /** Page texts of the PDF items outside the trash. */
@@ -42,7 +42,7 @@ export type PagesPlan = 'pages' | 'index';
 /** The longest file walked page by page; a longer one is read from the index. */
 export const PAGE_WALK_MAX = 64;
 
-const PAGES_FROM = (likes: number, plan: PagesPlan): string =>
+export const PAGES_FROM = (likes: number, plan: PagesPlan): string =>
   `FROM ${plan === 'pages' ? 'page_texts p CROSS JOIN page_texts_fts f ON f.rowid = p.id' : 'page_texts_fts f CROSS JOIN page_texts p ON p.id = f.rowid'}
    WHERE p.sha256 = ? AND page_texts_fts MATCH ?${LIKE_CLAUSE.repeat(likes)}`;
 /** The statements of each plan (exported for their query-plan tests). */
@@ -82,4 +82,37 @@ export function bodyPages(
     .all(sha256, ...likes) as Array<{ pageIndex: number; text: string }>;
   const total = db.prepare(`SELECT COUNT(*) FROM page_texts p WHERE ${where}`).pluck().get(sha256, ...likes) as number;
   return { pages: rows.map((r) => ({ pageIndex: r.pageIndex, snippet: likeSnippet(r.text, words.like) })), total };
+}
+
+/** The place of the first mark of each row of an index, counted without the marks: the marks of one text lie after it. */
+export function markedPlaces(db: Db, table: 'page_texts_fts' | 'cue_texts_fts', match: string, ids: readonly number[]): Map<number, number> {
+  const places = new Map<number, number>();
+  if (ids.length === 0) return places;
+  const rows = db
+    .prepare(`SELECT rowid AS id, highlight(${table}, 0, char(57344), char(57345)) AS whole FROM ${table} WHERE ${table} MATCH ? AND rowid IN (${ids.map(() => '?').join(',')})`)
+    .all(match, ...ids) as Array<{ id: number; whole: string }>;
+  for (const r of rows) places.set(r.id, Math.max(0, r.whole.indexOf(MARK_START)));
+  return places;
+}
+
+/**
+ * The pages of one file that match, in page order (the plan and the count are bodyPages'), each with where its first match lies:
+ * in the highlighted row when a word goes to the index, else the earliest of the two-letter words as the scan reads them.
+ */
+export function bodyHits(db: Db, sha256: string, words: BodyWords, limit: number): { hits: Array<{ pageIndex: number; at: number }>; total: number } {
+  const likes = words.like.map(likePattern);
+  if (words.fts.length > 0) {
+    const how = pagesPlan(db, sha256);
+    const match = ftsMatch(words.fts);
+    const args = [sha256, match, ...likes];
+    const rows = db.prepare(`SELECT p.id AS id, p.page_index AS pageIndex ${PAGES_FROM(likes.length, how)} ORDER BY p.page_index LIMIT ?`).all(...args, limit) as Array<{ id: number; pageIndex: number }>;
+    const total = rows.length < limit ? rows.length : (db.prepare(PAGES_COUNT_SQL(likes.length, how)).pluck().get(...args) as number);
+    const places = markedPlaces(db, 'page_texts_fts', match, rows.map((r) => r.id));
+    return { hits: rows.map((r) => ({ pageIndex: r.pageIndex, at: places.get(r.id) ?? 0 })), total };
+  }
+  if (likes.length === 0) return { hits: [], total: 0 };
+  const where = `p.sha256 = ?${LIKE_CLAUSE.repeat(likes.length)}`;
+  const rows = db.prepare(`SELECT p.page_index AS pageIndex, p.text AS text FROM page_texts p WHERE ${where} ORDER BY p.page_index LIMIT ?`).all(sha256, ...likes, limit) as Array<{ pageIndex: number; text: string }>;
+  const total = rows.length < limit ? rows.length : (db.prepare(`SELECT COUNT(*) FROM page_texts p WHERE ${where}`).pluck().get(sha256, ...likes) as number);
+  return { hits: rows.map((r) => ({ pageIndex: r.pageIndex, at: Math.max(0, firstLikeAt(r.text, words.like)) })), total };
 }

@@ -74,7 +74,8 @@ kind별 타입 유니언이 정본이고, 좌표는 ADR-0002 그대로다. 그 �
 
   | 추가 | 내용 |
   |---|---|
-  | `conversation_context` | `(conversation_id, anchor_id, role)`. `role`은 `opened_from`(세션을 연 위치) / `attached`(붙인 맥락) |
+  | `conversation_context` | `(conversation_id, anchor_id, role)`. `role`은 `opened_from`(세션을 연 위치)이다. 붙인 맥락(`attached`)은 이 표에 두지 않는다 — 붙인 것은 질문마다의 것이라 `message_sources(role = 'attached')`가 맡는다(T1a · T1b) |
+  | `conversation_materials`(T1b, 스키마 v8) | `(conversation_id, key, item_id, title_snapshot, added_at, removed_at)`. 세션의 자료와 그 자료 키(`A`–`Z`). **자료는 앵커가 아니라 자료 id로 범위에 든다**(앵커는 자료 안의 위치이고, 범위는 자료 전체다). 키는 세션 안에서 영구이고 `A`는 집이며, 빼도 행과 키가 남아(`removed_at`) 옛 답의 `[[B:…]]`가 그 자료를 계속 가리킨다. `title_snapshot`은 자료가 영구 삭제된 뒤에도 칩과 자료 줄이 이름을 말하게 하는 제목 사본이다(`item_id`는 `SET NULL`). 이 표가 ADR이 처음 그린 `conversation_context(role = 'attached')`를 대신한다 |
   | `annotations.origin_message_id` | 튜터 제안(`propose_note`, "노트로 저장")으로 만든 노트의 출처 메시지 |
   | `conversations.parent_id` | 부모 세션 |
 
@@ -86,12 +87,13 @@ kind별 타입 유니언이 정본이고, 좌표는 ADR-0002 그대로다. 그 �
 | 마일스톤 | 마이그레이션 |
 |---|---|
 | M7 | 앵커 확장: `precision`, `text`, 새 kind, `'slides'`/`'slide'` 정리 |
-| T1 | 튜터 테이블: `conversations`(`parent_id` 포함)·`messages`·`message_sources`·`conversation_context` |
+| T1a | 튜터 테이블: `conversations`(`parent_id` 포함)·`messages`·`message_sources`·`conversation_context`·`tool_reads`(스키마 v5) |
+| T1b | 스키마 v8(008 `tutor-materials`): `conversation_materials`(세션의 자료, 5절) · `extracted_chunks`(문단) · `extracted_docs`(쪽 수 · 목차), `message_sources`에 `material_key` · `para_index` · `chunk_id` · `passage` · `question`, `tool_reads`에 `material_key` · `chunker` · `query` · `places` — 열 더하기 · 새 표 · 색인 바꾸기뿐이라 외래 키를 켠 채 돈다(ADR-0003 "스키마 v8") |
 | M9 | `annotations.origin_message_id`(노트 제안 카드가 생기는 곳) |
 | M10 | 기억·복습: `study_events`·`concepts`·`memory_claims`·`memory_evidence`·`reviews`·`review_attempts` |
 
 - 새 kind 값을 `anchors.kind` CHECK에 M7에서 한 번에 넣을지, kind를 처음 쓰는 마일스톤마다 넣을지는 M7 스파이크에서 정한다.
-- `extracted_chunks`(인용 가능한 최소 단위, FTS 연동)의 시점은 검색 ADR(ADR-0008, 예약)과 함께 정한다. → M7c의 [ADR-0008](0008-body-search.md)(본문 검색, 2026-11-10)이 쪽 글 표와 FTS를 정하고 `extracted_chunks`는 T1로 미뤘다(그 ADR 8절).
+- `extracted_chunks`(인용 가능한 최소 단위, FTS 연동)의 시점은 검색 ADR(ADR-0008, 예약)과 함께 정한다. → M7c의 [ADR-0008](0008-body-search.md)(본문 검색, 2026-11-10)이 쪽 글 표와 FTS를 정하고 `extracted_chunks`는 T1로 미뤘다(그 ADR 8절). → **T1b에서 정함 — 쪽 앵커 + 문단 행**: 문단 인용은 새 앵커 종류가 아니라 쪽 앵커와 `extracted_chunks`의 행(sha + 쪽 + 번호, 글자 범위)이다(아래 "T1b 결과", ADR-0008 8절). FTS는 문단에 걸지 않는다(찾기는 쪽 · 큐 단위의 기존 FTS를 쓴다).
 
 ### 7. 채택 조건 — M7 첫 작업의 스파이크
 - (1) PDF 선택 → 앵커 → 확대·회전 뒤 다시 표시(AC03, 허용 오차 2pt). (2) Claude의 쪽 단위 인용 → 앵커. T1의 인용은 Citations API가 아니라, 프롬프트로 받은 인용을 그 턴의 도구 기록으로 검증한 것이다(ADR-0010 3절).
@@ -194,3 +196,16 @@ M8b는 앵커를 처음으로 시간 계열에서 만든다 — 튜터의 시간
 | 그림은 앵커가 아니라 메시지의 것 | 그림 바이트는 앵커에 두지 않고 `message_images(message_id, ordinal, …)`에 둔다(ADR-0003). 앵커는 "어디의 화면인가"를, 그림은 "그 질문에 실제로 간 것"을 말한다 — 같은 시각의 화면을 다시 붙여도 그림은 질문마다 따로이고, 세션을 지우면 그림이 함께 지워지며 앵커는 다른 데서 쓰이지 않을 때만 지워진다 |
 | 대본 읽기 | 판본 + 큐 번호 범위 + 자막 sha(`tool_reads`). 필요할 때 시간 앵커로 가리킬 수 있다 — 지금은 화면에 앵커로 보이지 않는다 |
 | T1b | `[[<자료 키>:p42]]`의 키 문법이 `t숫자`를 받으면 시간 표기 `[[t18:20]]`과 섞인다 — T1b가 키 문법을 정할 때 M8b 명세 8.1을 본다([`next-session.md`](../next-session.md) "M8b에서 나온 입력") |
+
+## T1b 결과 (2026-12)
+
+T1b는 앵커 종류를 새로 만들지 않았다 — 영역은 ADR-0002의 `region`을 처음 쓰고, 문단은 쪽 앵커 위의 행이다. 이 ADR의 규칙(새 데이터 객체는 모두 앵커로 주소를 가질 수 있다)을 이렇게 지킨다.
+
+| 항목 | 결정 |
+|---|---|
+| 붙인 구간 · 영역 | 구간은 `pdf` `span`(T1a 그대로), 영역은 `pdf` `region`(quad 하나, `coordinateSpace: 'pdf-user-space'`, 글 없음 — ADR-0002). 붙인 문장은 M8b의 시간 앵커(`timeAnchorIn`, 첫 큐 시작 – 끝 큐 끝)이고 붙인 화면은 M8b의 `frame` 앵커다. 붙인 것마다 `message_sources(role = 'attached', ordinal, material_key, passage, anchor_id, question)` 행이 하나다 |
+| 문단 인용 | 쪽 앵커(`pageAnchor`) + 문단 행: `message_sources(cited, material_key, page_index, para_index, chunk_id)`. 라벨은 "42쪽 ¶3". `chunk_id`는 `extracted_chunks(id)`에 `SET NULL`이라 문단 행이 사라져도(자료의 영구 삭제, v2 다시 뽑기의 뒤 쪽 지우기) 칩은 쪽으로만 간다. `ANCHOR_SCHEMA_VERSION`은 2 그대로 |
+| 세션의 자료 | 앵커가 아니라 자료 id(`conversation_materials.item_id`). 집(`A`)은 `conversations.item_id`와 같고 영구 삭제하면 세션이 함께 간다(T1a J34) |
+| 찾은 곳 | 앵커가 아니다. `search_materials`의 결과는 단서라 `tool_reads`에 질의와 찾은 곳 수만 남고 위치는 남기지 않으며, 인용 검증에 쓰이지 않는다(ADR-0013 3절, ADR-0010) |
+| P-9 앵커 쓸기 | 답 전 실패와 세션의 영구 삭제가 지우는 붙인 것의 앵커는 `precision IN ('span','region')`이다(T1a는 `span`만). 다른 데서 쓰는 앵커(시간 앵커는 인용과 나눌 수 있다)는 지금처럼 `ANCHOR_IN_USE`가 남긴다(`DB/anchor-sweep.ts`) |
+| 그림 | 영역 그림도 앵커가 아니라 메시지의 것이다: `message_images(message_id, ordinal)`(M8b 표 그대로, `ordinal` 0–7이 붙인 것의 번호) |

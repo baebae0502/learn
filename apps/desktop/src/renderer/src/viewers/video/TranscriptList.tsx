@@ -6,6 +6,7 @@ import { cx } from '../../ui/cx';
 import { useReaderScope } from '../readerScope';
 import { activeCues, cueIndexAt, type CueIndex } from './activeCues';
 import { cursorAfter, segments } from './transcriptRows';
+import { markRange } from './transcriptMarks';
 import { formatClock } from './videoTime';
 import { patchTranscript, useVideo } from './videoStore';
 
@@ -54,6 +55,10 @@ function useCueClock(ix: CueIndex): Clock {
   return clock.ix === ix ? clock : { ix, active: NONE, at: -1 };
 }
 
+/** Where row `i` stands in the marked run: its first row, one inside, its last, or the only one. */
+const markOf = (run: { from: number; to: number } | null, i: number): RowProps['marked'] =>
+  run === null || i < run.from || i > run.to ? null : run.from === run.to ? 'only' : i === run.from ? 'start' : i === run.to ? 'end' : 'mid';
+
 const reducedMotion = (): boolean => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 interface RowProps {
@@ -65,19 +70,22 @@ interface RowProps {
   ranges: ReadonlyArray<readonly [number, number]> | undefined;
   matchCurrent: boolean;
   stop: boolean;
+  /** The row's place in the marked run, if it is in it (the run is drawn as one shape). */
+  marked: 'start' | 'mid' | 'end' | 'only' | null;
 }
 
 /** One sentence: its time over its text; the matches are marks, everything is a text node. */
-const Row = memo(function Row({ cue, index, clockText, current, past, ranges, matchCurrent, stop }: RowProps) {
+const Row = memo(function Row({ cue, index, clockText, current, past, ranges, matchCurrent, stop, marked }: RowProps) {
   return (
     <div
       role="option"
-      aria-selected={false}
+      aria-selected={marked !== null}
       aria-current={current ? 'true' : undefined}
       tabIndex={stop ? 0 : -1}
-      className={cx('cue', current && 'is-current', past && 'is-past')}
+      className={cx('cue', current && 'is-current', past && 'is-past', marked !== null && 'is-marked')}
       data-testid="cue-row"
       data-index={index}
+      data-mark={marked ?? undefined}
       data-current={current ? 'true' : undefined}
     >
       <span className="ts num">{clockText}</span>
@@ -100,12 +108,14 @@ const Row = memo(function Row({ cue, index, clockText, current, past, ranges, ma
  * The transcript's list (spec 7.2, 7.3): every sentence of the track, virtualised, rows of any height. The sentences on at the playhead are
  * current, the ones before are past. A press or ↩ on a row goes there; ↑↓ Home End PageUp PageDown move the cursor row, which is always drawn
  * so it keeps the focus. While `follow` is on the current sentence is kept in the upper third; a wheel, a drag of the bar or a scrolling key
- * of the list turns it off (our own scrolls never do: they are not those inputs).
+ * of the list turns it off (our own scrolls never do: they are not those inputs). ⇧↑ ⇧↓ and a ⇧-click mark a run of sentences (spec 3.4, at most
+ * 60) from the cursor row, which a press, ↩, esc, another cursor move and a track change clear; the run is what 문장 붙이기 attaches.
  */
 export function TranscriptList({ ix, ranges, hitIndex, handleRef }: { ix: CueIndex; ranges: ReadonlyMap<number, ReadonlyArray<readonly [number, number]>>; hitIndex: number; handleRef: RefObject<TranscriptListHandle | null> }) {
   const store = useReaderScope().video;
   const follow = useVideo((s) => s.transcript.follow);
   const cursor = useVideo((s) => s.transcript.cursor);
+  const marked = useVideo((s) => s.transcript.marked);
   const durationMs = useVideo((s) => s.durationMs);
   const clock = useCueClock(ix);
   const cues = ix.cues;
@@ -194,6 +204,9 @@ export function TranscriptList({ ix, ranges, hitIndex, handleRef }: { ix: CueInd
     return () => cancelAnimationFrame(id);
   }, [follow, clock.at, count, virtualizer]);
 
+  // The list leaves while it holds the focus (the sidebar goes to 세션, the pane folds): no blur comes, so what ⇧⌘A attaches is told here.
+  useEffect(() => () => patchTranscript(store, { listFocused: false }), [store]);
+
   const stopFollowing = () => {
     if (store.getState().transcript.follow) patchTranscript(store, { follow: false });
   };
@@ -211,7 +224,28 @@ export function TranscriptList({ ix, ranges, hitIndex, handleRef }: { ix: CueInd
     if (e.key === 'Enter' || e.key === ' ') {
       if (row === null) return;
       e.preventDefault();
+      patchTranscript(store, { marked: null });
       seekTo(row);
+      return;
+    }
+    if (e.key === 'Escape') {
+      if (store.getState().transcript.marked === null) return;
+      e.preventDefault();
+      patchTranscript(store, { marked: null });
+      return;
+    }
+    if (e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      e.preventDefault();
+      const anchor = row ?? cursor;
+      if (anchor < 0 || anchor >= count) return;
+      const next = markRange(store.getState().transcript.marked, anchor, { by: e.key === 'ArrowDown' ? 1 : -1 }, count);
+      patchTranscript(store, { marked: next });
+      // The end that moved comes into view: a scroll the user asked for with a key, as the cursor's move is.
+      const end = next.from === anchor ? next.to : next.from;
+      const at = virtualizer.measurementsCache[end];
+      const view = scroller.current;
+      if (view && at && (at.start < view.scrollTop || at.end > view.scrollTop + view.clientHeight)) stopFollowing();
+      virtualizer.scrollToIndex(end, { align: 'auto' });
       return;
     }
     const view = scroller.current;
@@ -219,6 +253,7 @@ export function TranscriptList({ ix, ranges, hitIndex, handleRef }: { ix: CueInd
     const to = cursorAfter(e.key, row ?? cursor, count, page);
     if (to === null) return;
     e.preventDefault();
+    patchTranscript(store, { marked: null });
     // A move that has to scroll the list is a scroll the user asked for with a key; one between rows in view is not.
     const at = virtualizer.measurementsCache[to];
     if (view && at && (at.start < view.scrollTop || at.end > view.scrollTop + view.clientHeight)) stopFollowing();
@@ -231,6 +266,7 @@ export function TranscriptList({ ix, ranges, hitIndex, handleRef }: { ix: CueInd
       ref={scroller}
       className="transcript"
       role="listbox"
+      aria-multiselectable="true"
       aria-label={t.video.transcript}
       data-testid="transcript"
       data-count={count}
@@ -241,14 +277,28 @@ export function TranscriptList({ ix, ranges, hitIndex, handleRef }: { ix: CueInd
         if (e.target === e.currentTarget) stopFollowing();
       }}
       onKeyDown={onKeyDown}
+      // A ⇧-press marks and does not move the focus, so the cursor row it marks from stays the cursor row (and a text selection is not begun).
+      onMouseDown={(e) => {
+        if (e.shiftKey && rowOf(e.target) !== null) e.preventDefault();
+      }}
       onFocus={(e) => {
         const row = rowOf(e.target);
-        if (row !== null && row !== store.getState().transcript.cursor) patchTranscript(store, { cursor: row });
+        const now = store.getState().transcript;
+        if (row !== null && row !== now.cursor) patchTranscript(store, { cursor: row });
+        if (!now.listFocused) patchTranscript(store, { listFocused: true });
+      }}
+      onBlur={(e) => {
+        if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) patchTranscript(store, { listFocused: false });
       }}
       onClick={(e) => {
         const row = rowOf(e.target);
         if (row === null) return;
-        patchTranscript(store, { cursor: row });
+        const from = store.getState().transcript.cursor;
+        if (e.shiftKey) {
+          patchTranscript(store, { marked: markRange(null, from >= 0 ? from : row, { to: row }, count), ...(from < 0 ? { cursor: row } : {}) });
+          return;
+        }
+        patchTranscript(store, { cursor: row, marked: null });
         seekTo(row);
       }}
     >
@@ -259,7 +309,7 @@ export function TranscriptList({ ix, ranges, hitIndex, handleRef }: { ix: CueInd
           const current = clock.active.includes(i);
           return (
             <div key={item.key} ref={virtualizer.measureElement} data-index={item.index} role="presentation" className="transcript-slot" style={{ transform: `translateY(${item.start}px)` }}>
-              <Row cue={cue} index={i} clockText={clockTexts[i]!} current={current} past={!current && i <= clock.at} ranges={ranges.get(i)} matchCurrent={i === hitIndex} stop={i === stop} />
+              <Row cue={cue} index={i} clockText={clockTexts[i]!} current={current} past={!current && i <= clock.at} ranges={ranges.get(i)} matchCurrent={i === hitIndex} stop={i === stop} marked={markOf(marked, i)} />
             </div>
           );
         })}

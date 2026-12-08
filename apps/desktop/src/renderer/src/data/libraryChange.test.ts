@@ -161,6 +161,31 @@ describe('the library list after a change notice (spec 10.3)', () => {
     expect(list()![0]).toBe(LIST[0]); // the other rows keep their identity, so they do not redraw
   });
 
+  it('a metadata change makes the sessions stale only when it can show in their rows: a new title, or a change it cannot tell (no ids, a fallback to the whole list)', async () => {
+    const renamed = setup({ fresh: async () => [item('a', { title: '새 제목' })] });
+    renamed.handle({ reason: 'metadata', itemIds: ['a'] });
+    const sameTitle = setup({ fresh: async () => [item('a', { year: 2020 })] });
+    sameTitle.handle({ reason: 'metadata', itemIds: ['a'] });
+    const unchanged = setup();
+    unchanged.handle({ reason: 'metadata', itemIds: ['a'] });
+    const noIds = setup();
+    noIds.handle({ reason: 'metadata' });
+    const failing = setup({ fresh: () => Promise.reject(new Error('x')) });
+    failing.handle({ reason: 'metadata', itemIds: ['a'] });
+    const unknown = setup({ fresh: async () => [item('zzz')] });
+    unknown.handle({ reason: 'metadata', itemIds: ['zzz'] });
+    const relinked = setup({ fresh: async () => [item('a', { title: '새 제목' })] });
+    relinked.handle({ reason: 'relink', itemIds: ['a'] });
+    await settle();
+    expect(renamed.calls.sessions).toBe(1);
+    expect(sameTitle.calls.sessions).toBe(0);
+    expect(unchanged.calls.sessions).toBe(0);
+    expect(noIds.calls.sessions).toBe(1);
+    expect(failing.calls.sessions).toBe(1);
+    expect(unknown.calls.sessions).toBe(1);
+    expect(relinked.calls.sessions).toBe(0);
+  });
+
   it('relink, availability and metadata are narrowed too; only metadata makes the search texts stale', async () => {
     for (const reason of ['relink', 'availability', 'metadata'] as const) {
       const { handle, calls } = setup({ fresh: async () => [item('a', { title: '새 제목' })] });

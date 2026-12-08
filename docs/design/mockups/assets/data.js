@@ -412,5 +412,35 @@ window.MockupData = (() => {
   ];
   const matchPages = [12, 14, 15, 21, 22, 27, 28, 30, 31, 33, 35, 36, 38, 40, 41, 44, 47, 49, 52, 55];
 
-  return { imageRows, imageItem, snippets, matchPages, tags, plainTags, dimTags, collections, items, selectedItem, outline, cues, cues8a, cues8b, audio8b, timeSessions, cueLong, cueLong3, cuesEn, timeMany, timeTwoTracks, memos, tutor, trash, duplicates, edited };
+  // ── T1b (docs/superpowers/specs/2026-11-26-t1b-tutor-design.md §15) ─────────────────────────────────────────────
+  // One session over three materials: A = the open PDF (68 pages, the session's home), B = the lecture recording (a video), C = a second
+  // PDF (12 pages). Keys are the session's own and never change (spec 5.2). The five passages are what the basket holds, in the order
+  // they were attached; each may carry its own question (spec 3.1, the controller's review ①).
+  const t1b = {
+    A: tutor.item,
+    B: '세포막 강의',
+    C: '세포 신호 전달 리뷰',
+    pagesC: 12,
+    // `text`: a PDF span · `cues`: transcript sentences · `region`: a drawn region of a page · `frame`: the playing video's picture.
+    passages: [
+      { n: 1, kind: 'text', key: 'A', page: 42, label: '42쪽', text: '전체 증폭 배율은 각 단계 배율의 곱으로 근사할 수 있다.', q: '이 근사는 언제까지 맞나요?' },
+      { n: 2, kind: 'region', key: 'A', page: 7, label: '7쪽 영역', text: '', q: null },
+      { n: 3, kind: 'frame', key: 'B', at: '18:20', label: '지금 화면 · 18:20', text: '', q: null },
+      { n: 4, kind: 'cues', key: 'B', label: '18:20–18:42', text: '그래서 이 단계에서 신호가 수백 배로 증폭됩니다. 교과서 42쪽 그림 6-4를 같이 보시면 단계마다 화살표가 굵어지죠. 이게 바로 증폭 배율이 곱해진다는 뜻입니다.', q: '강의의 수백 배와 교재의 만 배는 어떻게 다른가요?' },
+      { n: 5, kind: 'text', key: 'A', page: 41, label: '41쪽', text: '경로의 각 단계는 신호를 키우거나, 다른 경로의 신호와 합치거나, 신호를 세포의 여러 부분으로 나누어 보내는 역할을 한다.', q: null },
+    ],
+    // The overall question, and the passages' own questions as the user's bubble shows them.
+    overall: '두 자료가 증폭을 같은 방식으로 설명하나요?',
+    // Sessions seen by the palette and the lists: one over three materials, and the ordinary ones.
+    multi: { title: '교재의 증폭 배율과 강의의 설명을 비교해 주세요', at: '오늘 오전 9:31', n: 3 },
+    paletteSessions: [
+      { name: '세포막 강의와 교재가 신호 증폭을 어떻게 설명하는지 비교해 주세요', kind: 'multi', home: '분자생물학 6장 · 신호 전달', others: 2, at: '오늘 오전 9:31' },
+      { name: '신호를 끄는 반응이 없으면 배율이 끝없이 커지나요?', kind: 'single', home: '분자생물학 6장 · 신호 전달', others: 0, at: '오늘 오전 8:50' },
+      { name: '‘각 단계 배율의 곱’이 무슨 뜻인지 예를 들어 설명해 주세요', kind: 'single', home: '분자생물학 6장 · 신호 전달', others: 0, at: '어제 오후 9:12', byQuestion: true },
+      { name: '신호 전달 경로를 세 줄로 정리해 주세요', kind: 'fake', home: '강의 04 · 세포 신호', others: 0, at: '2026. 10. 12.' },
+      { name: '수용체가 신호를 받는 순서를 알려 주세요', kind: 'single', home: '강의 04 · 세포 신호', others: 0, at: '2026. 10. 12.' },
+    ],
+  };
+
+  return { t1b, imageRows, imageItem, snippets, matchPages, tags, plainTags, dimTags, collections, items, selectedItem, outline, cues, cues8a, cues8b, audio8b, timeSessions, cueLong, cueLong3, cuesEn, timeMany, timeTwoTracks, memos, tutor, trash, duplicates, edited };
 })();

@@ -277,9 +277,16 @@ async function hoverOver(page: Page, target: Locator): Promise<void> {
   }).toPass({ timeout: 10_000 });
 }
 
+/**
+ * A question sent from the composer, and its own answer once it has ended. The answers already drawn are counted first: until this
+ * question's rows are read again and drawn, the last answer on screen is the one before it, ended, and a wait on `.last()` would return
+ * while this answer still comes.
+ */
 async function ask(page: Page, text: string): Promise<Locator> {
+  await expect(composerInput(page)).toBeEditable();
+  const before = await page.getByTestId('tutor-answer').count();
   await sendFromComposer(page, text);
-  const answer = page.getByTestId('tutor-answer').last();
+  const answer = page.getByTestId('tutor-answer').nth(before);
   await expect(answer).toHaveAttribute('data-status', 'complete');
   return answer;
 }
@@ -289,7 +296,7 @@ for (const { kind, file } of KINDS) {
     const { app, page } = await atTutor(testInfo, file);
     try {
       const empty = page.getByTestId('tutor-empty');
-      await expect(empty).toContainText(kind === 'video' ? '이 동영상에 대해 물어보세요. 지금 화면을 붙여 물을 수 있고, 답에는 근거가 된 대본의 시간이 함께 표시됩니다.' : '이 오디오에 대해 물어보세요. 답에는 근거가 된 대본의 시간이 함께 표시됩니다.');
+      await expect(empty).toContainText(kind === 'video' ? '이 동영상에 대해 물어보세요. 지금 화면을 붙여 물을 수 있고, 답에는 근거가 된 대본의 시간이 함께 표시됩니다. @로 다른 자료를 더할 수 있습니다.' : '이 오디오에 대해 물어보세요. 답에는 근거가 된 대본의 시간이 함께 표시됩니다. @로 다른 자료를 더할 수 있습니다.');
       await expect(empty.getByRole('heading').or(empty)).toContainText('lecture-60s');
       await expect(page.getByTestId('tutor-no-subtitles')).toHaveCount(0);
       await expectNoSeriousA11y(page, 'time empty session');
@@ -328,7 +335,7 @@ for (const { kind, file } of KINDS) {
     try {
       await ask(page, '세포막은 무엇인가요?');
       const scope = page.getByTestId('sent-scope');
-      await expect(scope).toHaveText(nb(kind === 'video' ? '화면 0 · 자료 1' : '자료 1'));
+      await expect(scope).toHaveText(nb('자료 1'));
       await scope.click();
       const list = page.getByTestId('sent-scope-list');
       await expect(list).toContainText('읽은 대본');
@@ -516,6 +523,9 @@ test('a list the user opens under the last question is brought into view; the lo
   const { app, page } = await atTutor(testInfo, 'lecture-60s.mp4');
   try {
     for (const q of ['첫 질문', '둘째 질문', '셋째 질문']) await ask(page, q);
+    // Each answer has ended before the list opens, so its rows are final: an answer's end adds 읽은 대본 at the list's foot, below a list
+    // that was brought into view mid-answer, and the log holds the place the user opened (it does not follow the list as it grows).
+    expect(await page.getByTestId('tutor-answer').evaluateAll((els) => els.map((e) => e.getAttribute('data-status')))).toEqual(['complete', 'complete', 'complete']);
     const log = page.getByTestId('tutor-log');
     const near = () => log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
     // Control: the log overflows and was held at its bottom while the answers came.
@@ -650,7 +660,7 @@ test('a video without subtitles: the line over the session and its own empty-ses
   try {
     const notice = page.getByTestId('tutor-no-subtitles');
     await expect(notice).toHaveText('자막이 없어 튜터가 대본을 읽을 수 없습니다. 자막 파일을 붙이면 대본을 읽고 시간을 인용합니다.');
-    await expect(page.getByTestId('tutor-empty')).toContainText('이 동영상에 대해 물어보세요. 자막이 없어 튜터는 일반 지식과 붙인 화면으로 답하고, 답의 시간은 확인되지 않습니다.');
+    await expect(page.getByTestId('tutor-empty')).toContainText('이 동영상에 대해 물어보세요. 자막이 없어 튜터는 일반 지식과 붙인 화면으로 답하고, 답의 시간은 확인되지 않습니다. @로 다른 자료를 더할 수 있습니다.');
     await expectNoSeriousA11y(page, 'no-subtitles line');
     const answer = await ask(page, '이 영상은 무엇인가요?');
     await expect(answer).toContainText('자막이 없어 대본을 읽지 못했습니다');
@@ -672,8 +682,8 @@ test('the consent card says what a video or an audio sends and does not send', a
   try {
     await openTime(page, app, 'lecture-60s.mp4');
     await runMenuCommand(app, 'view.inspectorTutor');
-    expect(nb((await page.getByTestId('tutor-consent-sends').textContent()) ?? '')).toContain('지금 질문, 질문에 붙인 구간이나 동영상 화면, 이 세션의 앞선 대화, 자료의 이름과 목차, 지금 보는 쪽이나 재생 위치와 그때의 자막, 튜터가 이 자료에서 찾아 읽은 쪽과 대본');
-    expect(nb((await page.getByTestId('tutor-consent-not-sent').textContent()) ?? '')).toContain('다른 자료와 라이브러리 전체는 보내지 않습니다. 동영상 화면은 ‘지금 화면 붙이기’를 누른 질문에만 보냅니다.');
+    expect(nb((await page.getByTestId('tutor-consent-sends').textContent()) ?? '')).toContain('지금 질문, 질문에 붙인 구간·문장·영역·화면, 이 세션의 앞선 대화, 세션 자료의 이름과 목차, 지금 보는 쪽이나 재생 위치와 그때의 자막, 튜터가 세션의 자료에서 찾아 읽은 쪽과 대본');
+    expect(nb((await page.getByTestId('tutor-consent-not-sent').textContent()) ?? '')).toContain('세션에 더하지 않은 자료와 라이브러리 전체는 보내지 않습니다. 영역과 동영상 화면은 붙이기를 누른 질문에만 보냅니다.');
     await expectNoSeriousA11y(page, 'consent card (time)');
   } finally {
     await app.close();

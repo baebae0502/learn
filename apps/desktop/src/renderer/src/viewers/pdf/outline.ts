@@ -1,35 +1,9 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist';
+import { flattenOutline, outlineRows, pageOfDestination, type OutlineRow } from '@learn/domain';
 
 export type PdfOutlineNode = NonNullable<Awaited<ReturnType<PDFDocumentProxy['getOutline']>>>[number];
 
-export interface OutlineRow {
-  /** The path from the top: '0.2.1' is the second child's third child... of the first entry. */
-  id: string;
-  title: string;
-  depth: number;
-  dest: string | unknown[] | null;
-  url: string | null;
-  children: OutlineRow[];
-}
-
-/** An entry without a title is still an entry the reader can go to. */
-const UNTITLED = '–';
-
-export function outlineRows(nodes: readonly PdfOutlineNode[] | null, parent = '', depth = 0): OutlineRow[] {
-  if (!nodes) return [];
-  return nodes.map((node, i) => {
-    const id = parent === '' ? String(i) : `${parent}.${i}`;
-    const title = node.title.trim();
-    return {
-      id,
-      title: title === '' ? UNTITLED : title,
-      depth,
-      dest: node.dest ?? null,
-      url: node.url ?? null,
-      children: outlineRows(node.items, id, depth + 1),
-    };
-  });
-}
+export { flattenOutline, outlineRows, pageOfDestination, type OutlineRow };
 
 const fold = (s: string) => s.normalize('NFC').toLowerCase();
 
@@ -45,11 +19,6 @@ export function filterOutline(rows: readonly OutlineRow[], query: string): Outli
   return keep(rows);
 }
 
-/** Every row in reading order, children after their parent. */
-export function flattenOutline(rows: readonly OutlineRow[]): OutlineRow[] {
-  return rows.flatMap((row) => [row, ...flattenOutline(row.children)]);
-}
-
 /** The last entry, in reading order, that starts on or before the page: where the reader is in the outline. */
 export function currentOutlineId(rows: readonly OutlineRow[], pages: ReadonlyMap<string, number>, page: number): string | null {
   let current: string | null = null;
@@ -58,16 +27,6 @@ export function currentOutlineId(rows: readonly OutlineRow[], pages: ReadonlyMap
     if (at !== undefined && at <= page) current = row.id;
   }
   return current;
-}
-
-/** The page number (from 1) a destination points at, or null when it names none. */
-async function pageOfDestination(doc: PDFDocumentProxy, dest: string | unknown[]): Promise<number | null> {
-  const explicit = typeof dest === 'string' ? await doc.getDestination(dest) : dest;
-  const target = explicit?.[0];
-  if (target === null || target === undefined) return null;
-  if (typeof target === 'number') return target + 1;
-  if (typeof target === 'object') return (await doc.getPageIndex(target as Parameters<PDFDocumentProxy['getPageIndex']>[0])) + 1;
-  return null;
 }
 
 /** Entries asked at once: a long outline fills in a batch at a time instead of one answer after another. */

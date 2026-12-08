@@ -86,7 +86,7 @@ async function unverifiedAnswer(page: Page, app: ElectronApplication, opts: { at
       (document.activeElement as HTMLElement | null)?.blur();
       await window.__learnPdf!.selectText(0, s!, e!);
     }, [at, at + passage.length] as const);
-    await expect(page.getByTestId('tutor-attached')).toBeVisible();
+    await expect(page.getByTestId('passage-chip')).toBeVisible();
   }
   await sendFromComposer(page, '이 문장은 무슨 뜻인가요?');
   const answer = page.getByTestId('tutor-answer').first();
@@ -98,9 +98,10 @@ test('cites the answer did not read are 출처 없음; the notice under it asks 
   const { app, page, itemId } = await atSession(testInfo);
   try {
     const answer = await unverifiedAnswer(page, app, { attach: true });
-    // It read 2–3 and cited them; it cited the attached page 1 without reading it, and page 999, past the last.
+    // It read 2–3 and cited them (page 2 by its first paragraph); it cited the attached page 1 without reading it, page 999, past the last,
+    // and a paragraph of page 2 that it does not have.
     const chips = await chipsOf(answer);
-    expect(chips).toEqual(expect.arrayContaining(['go:2', 'go:3', 'none:1', 'none:999']));
+    expect(chips).toEqual(expect.arrayContaining(['go:2', 'go:3', 'none:1', 'none:999', 'none:2']));
     const outside = answer.locator('[data-testid="cite-chip"][data-page="999"]');
     await expect(outside).toHaveText('출처 없음');
     await expect(outside).toHaveAttribute('aria-disabled', 'true');
@@ -111,7 +112,7 @@ test('cites the answer did not read are 출처 없음; the notice under it asks 
 
     // The notice under it: how many, what that means, and the button.
     const notice = answer.getByTestId('tutor-unverified');
-    await expect(notice.getByTestId('tutor-unverified-title')).toHaveText('인용 2개를 확인하지 못했습니다');
+    await expect(notice.getByTestId('tutor-unverified-title')).toHaveText('인용 3개를 확인하지 못했습니다');
     expect(nb(await notice.locator('.nt-text').innerText())).toBe('튜터가 이번 답에서 읽지 않은 쪽을 가리켰습니다. 원문 근거로 다시 물으면 튜터가 먼저 그 쪽을 읽고 답하게 합니다. 이번에도 읽지 않은 쪽을 가리키면 다시 표시합니다.');
     // The column's width, under the answer's foot.
     const [n, log] = [(await notice.boundingBox())!, (await page.locator('.tutor-log-content').boundingBox())!];
@@ -138,7 +139,7 @@ test('cites the answer did not read are 출처 없음; the notice under it asks 
     await expect(asked.getByTestId('sent-scope-list').locator('dd').first()).toHaveText('원문 근거 요청');
     // The earlier answer's notice keeps its title only, and its chips stay as they were; the composer was never involved.
     await expect(notice).toHaveClass(/\bis-brief\b/);
-    await expect(notice.getByTestId('tutor-unverified-title')).toHaveText('인용 2개를 확인하지 못했습니다');
+    await expect(notice.getByTestId('tutor-unverified-title')).toHaveText('인용 3개를 확인하지 못했습니다');
     await expect(notice.locator('.nt-text')).toHaveCount(0);
     await expect(notice.getByTestId('tutor-reground')).toHaveCount(0);
     expect(await chipsOf(answer)).toEqual(chips);
@@ -181,7 +182,7 @@ test('a PDF without readable text is named over the session, its empty session s
     const line = page.getByTestId('tutor-no-text');
     await expect(line).toHaveAttribute('data-kind', 'empty');
     expect(nb(await line.innerText())).toBe('이 PDF에서 글자를 찾지 못해 튜터가 쪽을 읽을 수 없습니다. 스캔한 PDF일 수 있습니다.');
-    expect(nb(await page.getByTestId('tutor-empty').locator('.pe-text').innerText())).toBe('이 자료에 대해 물어보세요. 튜터는 일반 지식으로 답하고, 답의 쪽은 확인되지 않습니다.');
+    expect(nb(await page.getByTestId('tutor-empty').locator('.pe-text').innerText())).toBe('이 자료에 대해 물어보세요. 튜터는 일반 지식으로 답하고, 답의 쪽은 확인되지 않습니다. @로 다른 자료를 더할 수 있습니다.');
     // Over the session, under the panel's head (and the fake's band).
     const [l, band] = [(await line.boundingBox())!, (await page.getByTestId('tutor-fake-band').boundingBox())!];
     expect(l.y).toBeGreaterThanOrEqual(band.y + band.height - 1);
@@ -208,7 +209,7 @@ test('before pdf.js has the document the notice counts against the body index\'s
   try {
     const answer = await unverifiedAnswer(page, app, { attach: true });
     const notice = answer.getByTestId('tutor-unverified');
-    await expect(notice.getByTestId('tutor-unverified-title')).toHaveText('인용 2개를 확인하지 못했습니다');
+    await expect(notice.getByTestId('tutor-unverified-title')).toHaveText('인용 3개를 확인하지 못했습니다');
     const conversationId = await page.evaluate(async (id) => {
       const r = await window.learn.sessions.list({ itemId: id });
       return r.ok ? r.data[0]!.id : '';
@@ -232,15 +233,15 @@ test('before pdf.js has the document the notice counts against the body index\'s
     await page.evaluate(([k, v]) => sessionStorage.setItem(k!, v!), [`learn.tutor.session.${itemId}`, conversationId] as const);
     await openItem(page, 'paper-100');
     await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
-    await expect(page.getByTestId('tutor-unverified-title')).toHaveText('인용 2개를 확인하지 못했습니다');
+    await expect(page.getByTestId('tutor-unverified-title')).toHaveText('인용 3개를 확인하지 못했습니다');
     const seen = await page.evaluate(() => (window as unknown as { __notices: string[] }).__notices);
     // Drawn while the PDF still opened and once it was open, with the one right count each time.
-    expect([...new Set(seen.map((v) => v.replace(/^\w+:/, '')))]).toEqual(['인용 2개를 확인하지 못했습니다']);
-    expect(seen).toContain('loaded:인용 2개를 확인하지 못했습니다');
+    expect([...new Set(seen.map((v) => v.replace(/^\w+:/, '')))]).toEqual(['인용 3개를 확인하지 못했습니다']);
+    expect(seen).toContain('loaded:인용 3개를 확인하지 못했습니다');
     // The reader's count gone again (as before pdf.js has the document): the body index's 100 pages still tell 999 from 1.
     await page.evaluate(() => (window as unknown as { __learnReader: { getState(): { setPdf(p: { pagesCount: number }): void } } }).__learnReader.getState().setPdf({ pagesCount: 0 }));
     await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', '0');
-    await expect(page.getByTestId('tutor-unverified-title')).toHaveText('인용 2개를 확인하지 못했습니다');
+    await expect(page.getByTestId('tutor-unverified-title')).toHaveText('인용 3개를 확인하지 못했습니다');
     await expect(page.getByTestId('tutor-reground')).toHaveCount(1);
   } finally {
     await app.close();
@@ -288,7 +289,7 @@ test('a locked PDF is named over the session as such, and its empty session says
     const line = page.getByTestId('tutor-no-text');
     await expect(line).toHaveAttribute('data-kind', 'locked');
     expect(nb(await line.innerText())).toBe('암호로 보호된 PDF라 튜터가 본문을 읽을 수 없습니다.');
-    expect(nb(await page.getByTestId('tutor-empty').locator('.pe-text').innerText())).toBe('이 자료에 대해 물어보세요. 본문에서 구간을 선택하면 질문에 붙지만, 답의 쪽은 확인되지 않습니다.');
+    expect(nb(await page.getByTestId('tutor-empty').locator('.pe-text').innerText())).toBe('이 자료에 대해 물어보세요. 본문에서 구간을 선택하면 질문에 붙지만, 답의 쪽은 확인되지 않습니다. @로 다른 자료를 더할 수 있습니다.');
   } finally {
     await app.close();
   }

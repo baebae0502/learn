@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   APP_ORIGIN, ANCHOR_SCHEMA_VERSION, ERROR_CODES, type ErrorCode, ERROR_COPY, IDLE_IMPORT_STATE, LIBRARY_COLUMN_IDS, LearnError, assetUrl, commandContextInput, createCollectionInput, createTagInput, fail, failureFrom, getItemsInput, importPathsInput,
-  VIDEO_FORMATS, absolutePathSchema, nameSchema, newId, nowIso, ok, pickAndImportInput, renameCollectionInput, renameTagInput, sheetResultInput, sourceAnchor, titleSchema, toLearnError, updateMetadataInput,
+  VIDEO_FORMATS, absolutePathSchema, nameSchema, newId, nowIso, ok, pickAndImportInput, renameCollectionInput, renameTagInput, sheetResultInput, pdfRegionAnchor, sourceAnchor, titleSchema, toLearnError, updateMetadataInput,
 } from '../src/index';
 
 describe('ids', () => {
@@ -74,6 +74,14 @@ describe('anchors (spec 08 examples)', () => {
       text: { quote: { exact: 'A signaling cascade', prefix: '', suffix: ' can amplify' } },
     });
     expect(r.success).toBe(true);
+  });
+  it('accepts a region anchor of one quad and no text, and the source union takes it', () => {
+    const region = { kind: 'pdf', revisionId, precision: 'region', pageIndex: 3, quads: [[0, 0, 1, 0, 0, 1, 1, 1]], coordinateSpace: 'pdf-user-space' };
+    expect(pdfRegionAnchor.safeParse(region).success).toBe(true);
+    expect(sourceAnchor.safeParse(region).success).toBe(true);
+    expect(pdfRegionAnchor.safeParse({ ...region, precision: 'span', text: { quote: { exact: 'x', prefix: '', suffix: '' } } }).success).toBe(false);
+    expect(pdfRegionAnchor.safeParse({ ...region, quads: [region.quads[0], region.quads[0]] }).success).toBe(false);
+    expect(pdfRegionAnchor.safeParse({ ...region, text: { quote: { exact: 'x', prefix: '', suffix: '' } } }).success).toBe(false);
   });
   it('accepts a video anchor with normalized rect', () => {
     const r = sourceAnchor.safeParse({

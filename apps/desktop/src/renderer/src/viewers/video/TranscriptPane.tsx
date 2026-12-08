@@ -9,6 +9,7 @@ import { PaneEmpty } from '../../ui/PaneEmpty';
 import { SearchField } from '../../ui/SearchField';
 import { Switch } from '../../ui/Switch';
 import { useReaderScope } from '../readerScope';
+import { AttachCuesBar } from './AttachCuesBar';
 import { indexCues } from './activeCues';
 import { TranscriptList, type TranscriptListHandle } from './TranscriptList';
 import { findInCues, hitAtOrAfter, hitBefore } from './transcriptSearch';
@@ -124,7 +125,7 @@ export function TranscriptPane() {
   useEffect(() => {
     if (lastTrack.current === trackId) return;
     lastTrack.current = trackId;
-    patchTranscript(store, { cursor: -1 });
+    patchTranscript(store, { cursor: -1, marked: null });
   }, [trackId, store]);
 
   const ranges = useMemo(() => new Map(hits.map((h) => [h.index, h.ranges] as const)), [hits]);
@@ -166,9 +167,12 @@ export function TranscriptPane() {
 
   if (noSubtitles) {
     return (
-      <PaneEmpty icon={CaptionsOff} title={t.video.noSubtitlesTitle} top testId="transcript-empty" action={<Button testId="transcript-add" onPress={() => run('video.addSubtitles')}>{t.video.addSubtitles}</Button>}>
-        {t.video.noSubtitlesText}
-      </PaneEmpty>
+      <>
+        <PaneEmpty icon={CaptionsOff} title={t.video.noSubtitlesTitle} top testId="transcript-empty" action={<Button testId="transcript-add" onPress={() => run('video.addSubtitles')}>{t.video.addSubtitles}</Button>}>
+          {t.video.noSubtitlesText}
+        </PaneEmpty>
+        <AttachCuesBar cues="none" />
+      </>
     );
   }
   return (
@@ -224,6 +228,7 @@ export function TranscriptPane() {
       ) : (
         <TranscriptList key={trackId} ix={ix} ranges={ranges} hitIndex={hit >= 0 ? (hits[hit]?.index ?? -1) : -1} handleRef={list} />
       )}
+      <AttachCuesBar cues={opening || !ix ? 'opening' : ix.cues.length === 0 ? 'none' : 'ready'} />
       {/* No sentence is listed while a search found nothing, so there is nothing to follow: the bar goes (the switch keeps its value). */}
       {!noMatch && (
         <div className="transcript-foot">

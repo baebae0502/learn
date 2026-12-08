@@ -45,9 +45,13 @@ export interface TranscriptState {
   arrived: boolean;
   cursor: number;
   wrapped: boolean;
+  /** The sentences marked to attach (spec 3.4), by cue number, at most 60 rows; null when none is. Click, ↩, esc, a track change and an attach clear it. */
+  marked: { from: number; to: number } | null;
+  /** The list holds the focus now: what makes ⇧⌘A attach sentences (spec 3.6). */
+  listFocused: boolean;
 }
 
-export const INITIAL_TRANSCRIPT: TranscriptState = { follow: true, query: '', hits: [], hit: -1, arrived: false, cursor: -1, wrapped: false };
+export const INITIAL_TRANSCRIPT: TranscriptState = { follow: true, query: '', hits: [], hit: -1, arrived: false, cursor: -1, wrapped: false, marked: null, listFocused: false };
 
 export interface VideoStore {
   /** What the reader plays: the picture's stage or the audio's. Set when the reader mounts; the commands' rules and the controls read it. */
@@ -66,6 +70,8 @@ export interface VideoStore {
   trackId: string | null;
   captionsOn: boolean;
   cueText: string | null;
+  /** The cues on at the playhead as the run they span, written beside `cueText` while the lines are drawn (spec 3.4 ③); null when none is on. */
+  activeCueRange: { from: number; to: number } | null;
   transcript: TranscriptState;
   /** ⌘F asked for the transcript search field's focus: the pane takes it and clears it, so a pane that is drawn only after the request (from 세션) answers too. */
   transcriptFocus: boolean;
@@ -89,6 +95,7 @@ export function createVideoStore(): StoreApi<VideoStore> {
     trackId: null,
     captionsOn: false,
     cueText: null,
+    activeCueRange: null,
     transcript: INITIAL_TRANSCRIPT,
     transcriptFocus: false,
     handle: null,

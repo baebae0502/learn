@@ -107,13 +107,36 @@ window.Mockup = (() => {
    * Tooltips open 6 px below their target, centred on it and kept inside their container (design-spec 6).
    */
   function placeMenus() {
-    for (const tip of document.querySelectorAll('.tooltip[data-anchor]')) {
-      const anchor = document.getElementById(tip.dataset.anchor);
+    // T1b: a passage's question panel stands 6 px over its chip (kept inside the panel's 16 gutters); the @ picker takes the composer's
+    // width and stands 4 px over the text area (`data-above`, the field's id).
+    for (const f of document.querySelectorAll('.passage-q[data-anchor], .at-picker[data-anchor]')) {
+      const anchor = document.getElementById(f.dataset.anchor);
       if (!anchor) continue;
       const r = anchor.getBoundingClientRect();
-      const host = tip.offsetParent.getBoundingClientRect();
+      const host = f.offsetParent.getBoundingClientRect();
+      if (f.classList.contains('at-picker')) {
+        const above = document.getElementById(f.dataset.above).getBoundingClientRect();
+        f.style.left = `${Math.round(r.left - host.left)}px`;
+        f.style.width = `${Math.round(r.width)}px`;
+        f.style.top = `${Math.round(above.top - host.top - f.offsetHeight - 4)}px`;
+      } else {
+        const w = f.offsetWidth;
+        f.style.left = `${Math.round(Math.max(16, Math.min(r.left - host.left, host.width - w - 16)))}px`;
+        f.style.top = `${Math.round(r.top - host.top - f.offsetHeight - 6)}px`;
+      }
+    }
+    for (const tip of document.querySelectorAll('.tooltip[data-anchor]')) {
+      const anchor = document.getElementById(tip.dataset.anchor);
+      if (!anchor) {
+        if (params.get('m') === 't1b') tip.remove(); // a tooltip whose target is not drawn is not drawn either
+        continue;
+      }
+      const r = anchor.getBoundingClientRect();
+      const hostEl = tip.offsetParent;
+      const host = hostEl.getBoundingClientRect();
       const w = tip.offsetWidth;
-      const gut = tip.classList.contains('is-wrap') ? 16 : 4; // a wrapping tooltip stays inside the panel's 16 gutter
+      // T1b: inside the tutor panel a tooltip keeps the panel's 16 px margin; elsewhere 8 px from the window's edge.
+      const gut = tip.classList.contains('is-wrap') ? 16 : params.get('m') === 't1b' ? (hostEl.classList.contains('inspector') ? 16 : 8) : 4; // a wrapping tooltip stays inside the panel's 16 gutter
       const left = Math.max(gut, Math.min(r.left + r.width / 2 - w / 2 - host.left, host.width - w - gut));
       // data-place="above": a target at the window's bottom (the composer's chip) — open 6 px over it instead.
       tip.style.top = `${Math.round(tip.dataset.place === 'above' ? r.top - host.top - tip.offsetHeight - 6 : r.bottom - host.top + 6)}px`;
@@ -200,7 +223,7 @@ window.Mockup = (() => {
     '.zoom-btn', '.speed-btn', '.mi', '.p-item', '.switch', '.checkbox', '.theme-tile', '.scrubber', '.drop-mode',
     '.collection-path', '.volume', '.toast', '.scope-btn',
     // Tutor (tutor.html)
-    '.cite', '.tool', '.tu-scope', '.tu-composer', '.attach', '.agent-row', '.radio', '.proposal',
+    '.cite', '.tool', '.tu-scope', '.tu-composer', '.attach', '.agent-row', '.radio', '.proposal', '.mat-chip', '.at-row',
   ].join(',');
 
   /**
@@ -254,7 +277,9 @@ window.Mockup = (() => {
     // M7b
     '.reading-line, .native-note, ' +
     // M7c
-    '.match-status, .match-more';
+    '.match-status, .match-more, ' +
+    // T1b
+    '.pq-head, .region-bar, .at-picker .at-note, .tu-attach-fail span, .tooltip .why';
   const COMPOUNDS = ['쪽 번호', '디스크 공간', '필기와 태그', '지운 것', '새 위치', 'G 단백질', '새 컬렉션', '어느 쪽', '원본 파일', '자막 파일', '현재 위치', '본문 일치', '끌어 놓', '지금 화면', '읽은 대본'];
   function copyLint() {
     const issues = [];
@@ -302,6 +327,35 @@ window.Mockup = (() => {
     }
   }
 
+
+  /**
+   * T1b paragraph highlight (spec 7.7): the fill follows each line rect; the 2 px bar is one per contiguous block per column, in the
+   * margin 6 px left of the column's text start (the attach mark's grammar, design-spec 2.6) — never one bar per line.
+   */
+  function paraBars() {
+    for (const hl of document.querySelectorAll('.cite-para')) {
+      const page = hl.closest('.pdf-page');
+      if (!page) continue;
+      const pr = page.getBoundingClientRect();
+      const k = pr.width / page.offsetWidth || 1;
+      const rects = [...hl.getClientRects()].filter((r) => r.width > 2);
+      const cols = [];
+      for (const r of rects) {
+        const c = cols.find((g) => Math.abs(g.mid - (r.left + r.right) / 2) < (pr.width * 0.18));
+        if (c) { c.left = Math.min(c.left, r.left); c.top = Math.min(c.top, r.top); c.bottom = Math.max(c.bottom, r.bottom); }
+        else cols.push({ mid: (r.left + r.right) / 2, left: r.left, top: r.top, bottom: r.bottom });
+      }
+      for (const c of cols) {
+        const bar = document.createElement('span');
+        bar.className = `para-bar ${hl.classList.contains('is-fading') ? 'is-fading' : ''}`;
+        bar.style.left = `${(c.left - pr.left) / k - 16}px`; // the attach bar's own offset (`.attach-bar { left: -16px }`)
+        bar.style.top = `${(c.top - pr.top) / k + 2}px`;
+        bar.style.height = `${(c.bottom - c.top) / k - 4}px`;
+        page.appendChild(bar);
+      }
+    }
+  }
+
   async function mount(html) {
     document.body.innerHTML = html;
     await document.fonts.ready;
@@ -309,6 +363,7 @@ window.Mockup = (() => {
     scrollLists();
     scrollInto();
     placeMenus();
+    paraBars();
     milestones();
     copyLint();
     root.dataset.ready = '1';

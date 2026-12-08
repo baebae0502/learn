@@ -1,4 +1,4 @@
-import { extractKey, nowIso, newId, type ExtractPayload } from '@learn/domain';
+import { PDF_CHUNKER, PDF_TEXT_EXTRACTOR, PDF_TEXT_EXTRACTOR_V1, extractKey, nowIso, newId, type ExtractPayload } from '@learn/domain';
 import { seedAssets, type SeedAssetsDeps } from '../test-hooks';
 
 export interface SeedBodyTextInput {
@@ -10,6 +10,8 @@ export interface SeedBodyTextInput {
   truncated?: boolean;
   /** A word left out of every page but the last, which begins with it: a word of the whole library that is rare in these documents. */
   rare?: string;
+  /** A v2 library: finished v2 jobs, a file's page count, and `perPage` paragraphs of one length on each page. Absent: a v1 library, as the upgrade finds it. */
+  paragraphs?: { perPage: number };
 }
 
 const EN = ['signal', 'transduction', 'protein', 'receptor', 'membrane', 'kinase', 'pathway', 'expression', 'cellular', 'molecular',
@@ -46,7 +48,10 @@ const COMMIT_EVERY = 1000;
  * finished extract job, written in transactions of 1,000 pages. E2E only: a library of any size to search without waiting for the worker.
  */
 export function seedBodyText(deps: SeedAssetsDeps, input: SeedBodyTextInput): { itemIds: string[]; sha256: string[] } {
-  const { docs, pages, chars, seed, truncated = false, rare } = input;
+  const { docs, pages, chars, seed, truncated = false, rare, paragraphs } = input;
+  if (paragraphs !== undefined && (!Number.isInteger(paragraphs.perPage) || paragraphs.perPage < 1 || paragraphs.perPage > 400 || paragraphs.perPage > chars)) {
+    throw new Error('seedBodyText: paragraphs.perPage must be a whole number from 1 to 400 and no more than chars');
+  }
   if (rare !== undefined && !/^\S+$/u.test(rare)) throw new Error('seedBodyText: rare must be one word');
   for (const [name, v] of Object.entries({ docs, pages, chars })) if (!Number.isInteger(v) || v < 0) throw new Error(`seedBodyText: ${name} must be a whole number`);
   const base = Date.now();
@@ -62,6 +67,11 @@ export function seedBodyText(deps: SeedAssetsDeps, input: SeedBodyTextInput): { 
   const insertJob = deps.db.prepare(
     `INSERT INTO jobs (id, kind, dedupe_key, state, attempts, progress, payload_json, created_at, updated_at) VALUES (?, 'extract', ?, 'done', 1, 1, ?, ?, ?)`,
   );
+  const insertChunk = deps.db.prepare(
+    'INSERT INTO extracted_chunks (sha256, page_index, chunk_index, char_from, char_to, chunker) VALUES (?, ?, ?, ?, ?, ?)',
+  );
+  const insertDoc = deps.db.prepare('INSERT INTO extracted_docs (sha256, extractor, page_count) VALUES (?, ?, ?)');
+  const extractor = paragraphs ? PDF_TEXT_EXTRACTOR : PDF_TEXT_EXTRACTOR_V1;
   const now = nowIso();
   let inBatch = 0;
   let open: (() => void) | null = null;
@@ -73,15 +83,25 @@ export function seedBodyText(deps: SeedAssetsDeps, input: SeedBodyTextInput): { 
     made.sha256.forEach((sha256, doc) => {
       for (let page = 0; page < pages; page++) {
         const text = bodyTextPage(seed, doc, page, chars, rare);
-        insertPage.run(sha256, page, rare !== undefined && page === pages - 1 ? `${rare} ${text}`.slice(0, chars) : text);
+        const stored = rare !== undefined && page === pages - 1 ? `${rare} ${text}`.slice(0, chars) : text;
+        insertPage.run(sha256, page, stored);
+        if (paragraphs) {
+          // Equal parts, the last one running to the end of the text.
+          const len = Math.floor(stored.length / paragraphs.perPage);
+          for (let k = 0; k < paragraphs.perPage; k++) {
+            insertChunk.run(sha256, page, k, k * len, k === paragraphs.perPage - 1 ? stored.length : (k + 1) * len, PDF_CHUNKER);
+          }
+          inBatch += paragraphs.perPage;
+        }
         if (++inBatch >= COMMIT_EVERY) {
           commit();
           begin();
           inBatch = 0;
         }
       }
-      const payload: ExtractPayload = { sha256, type: 'pdf', nextPage: pages, pages, chars: pages * chars, truncated };
-      insertJob.run(newId(), extractKey(sha256), JSON.stringify(payload), new Date(base - doc * 1000).toISOString(), now);
+      const payload: ExtractPayload = { sha256, type: 'pdf', nextPage: pages, pages, numPages: pages, chars: pages * chars, truncated };
+      insertJob.run(newId(), extractKey(sha256, extractor), JSON.stringify(payload), new Date(base - doc * 1000).toISOString(), now);
+      if (paragraphs && pages >= 1) insertDoc.run(sha256, extractor, pages);
     });
     commit();
     open = null;

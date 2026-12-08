@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { wrapGeometry } from './Tooltip';
+import { hugWidth, wrapGeometry } from './Tooltip';
 
 const PANEL = { left: 1060, right: 1440 }; // the 380 panel at a 1440 window
 
@@ -22,5 +22,24 @@ describe('a wrapping tooltip stays inside the right panel\'s 16 px gutters', () 
   });
   it('has nothing to keep it in outside a panel: centred, 300', () => {
     expect(wrapGeometry({ left: 10, width: 10 }, null)).toEqual({ width: 300, crossOffset: 0 });
+  });
+});
+
+describe('a wrapping tooltip measured to its lines keeps inside the gutters', () => {
+  it('takes the measured width under the column\'s, and is centred or kept at the gutter by that width', () => {
+    expect(wrapGeometry({ left: 1220, width: 40 }, PANEL, 212).width).toBe(212);
+    expect(wrapGeometry({ left: 1220, width: 40 }, PANEL, 400).width).toBe(300);
+    const g = wrapGeometry({ left: 1090, width: 50 }, PANEL, 212);
+    expect(1090 + 25 - g.width / 2 + g.crossOffset).toBe(1076);
+    expect(wrapGeometry({ left: 10, width: 10 }, null, 212)).toEqual({ width: 212, crossOffset: 0 });
+  });
+});
+
+describe('a tooltip that wrapped hugs its widest line (critique 4)', () => {
+  it('is the widest line plus the padding when that is under the box, and is left alone when the box already hugs, or has one line', () => {
+    expect(hugWidth(300, [195, 188], 16)).toBe(212);
+    expect(hugWidth(300, [284, 120], 16)).toBeNull();
+    expect(hugWidth(300, [250], 16)).toBeNull();
+    expect(hugWidth(300, [], 16)).toBeNull();
   });
 });

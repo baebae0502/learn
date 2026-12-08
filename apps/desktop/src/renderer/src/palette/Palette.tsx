@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useMemo, useState, type KeyboardEvent, type Rea
 import { flushSync } from 'react-dom';
 import { Folder, ListFilter, Search } from 'lucide-react';
 import { Dialog, Modal, ModalOverlay } from 'react-aria-components';
-import { COMMANDS, commandById, commandMention, inPalette, paletteLabel, paletteListed, type CommandId, type CommandSpec, type LibraryItem } from '@learn/domain';
+import { COMMANDS, commandById, commandMention, inPalette, paletteLabel, paletteListed, type CommandId, type CommandSpec, type LibraryItem, type SessionHit } from '@learn/domain';
 import { useCommands } from '../commands/CommandProvider';
 import type { CommandTarget } from '../commands/registry';
 import { COMMAND_ICONS } from '../commands/icons';
@@ -21,12 +21,17 @@ import { Kbd } from '../ui/Kbd';
 import { currentPlatform } from '../ui/platform';
 import { setTooltipBlock } from '../ui/tooltipGate';
 import { rankCollections, type RankedCollection } from './collections';
-import { highlight } from './highlight';
+import { SESSION_GLYPHS } from '../tutor/sessions/SessionRow';
+import { sessionIcon } from '../tutor/sessions/sessionGroups';
+import { useNow } from '../useNow';
+import { firstWordMatch, highlight } from './highlight';
 import { initialsExample, itemMeta, itemMetaMatch, rankItems, type RankedItem } from './items';
 import { rankCommands, type RankedCommand } from './rank';
 import { itemIcon } from '../library/itemIcon';
 import { usePaletteRecent } from './recent';
 import { searchLibrary, showCollection } from './searchRow';
+import { sessionRowTailParts, useSessionHits } from './sessions';
+
 
 const NO_ITEMS: readonly LibraryItem[] = [];
 
@@ -93,11 +98,12 @@ export function Palette() {
   );
 }
 
-/** A row under the one cursor: an item (↩ opens it), a collection (↩ shows it), a command (↩ runs it), or the hand-off to the quick search. */
+/** A row under the one cursor: an item (↩ opens it), a collection (↩ shows it), a command (↩ runs it), a session (↩ opens it in its home's tab), or the hand-off to the quick search. */
 type Row =
   | { kind: 'item'; key: string; ranked: RankedItem }
   | { kind: 'collection'; key: string; ranked: RankedCollection }
   | { kind: 'command'; key: string; ranked: RankedCommand }
+  | { kind: 'session'; key: string; hit: SessionHit }
   | { kind: 'search'; key: 'search' };
 
 /**
@@ -121,7 +127,7 @@ function PaletteDialog({ recent, remember }: { recent: readonly CommandId[]; rem
   const settingsName = commandMention(commandById('app.settings'), platform);
   // The labels follow the pane states, the view and a drawn picture (사이드바 가리기 / 사이드바 보기; ⌘⌫ is 영구 삭제… in the trash; the
   // fit is 창에 맞춤 for a picture), as the menu bar's.
-  const state = { sidebar: env.sidebar, inspector: env.inspector, scope: env.scope, duplicateGroups: env.duplicateGroups, view: env.view, imageOpen: env.imageOpen, videoOpen: env.videoOpen, videoPlaying: env.videoPlaying, videoMuted: env.videoMuted, videoStage: env.videoStage, videoCaptionsOn: env.videoCaptionsOn };
+  const state = { sidebar: env.sidebar, inspector: env.inspector, scope: env.scope, duplicateGroups: env.duplicateGroups, view: env.view, imageOpen: env.imageOpen, videoOpen: env.videoOpen, videoPlaying: env.videoPlaying, videoMuted: env.videoMuted, videoStage: env.videoStage, videoCaptionsOn: env.videoCaptionsOn, attachTarget: env.attachTarget };
   // Item commands (Finder에서 보기, 기본 앱으로 열기, 사본 내보내기… and 정보 편집) are judged and run on the table
   // selection, which only the library view shows. Judged once per env rather than on every keystroke: a selection can
   // hold every row (⌘A).
@@ -171,20 +177,31 @@ function PaletteDialog({ recent, remember }: { recent: readonly CommandId[]; rem
   const items = found.filter((r) => isEnabled('item.open', { itemIds: [r.item.id] }));
   // 라이브러리에서 ‘…’ 검색: only where the quick search is (a library with items) and nothing holds the window.
   const searchRow = q !== '' && !env.blocked && env.libraryCount > 0;
+  // 세션 (spec 9): asked of main 80 ms after the last keystroke, listed after the commands; the rows before them never move when the answer comes late.
+  const sessions = useSessionHits(q, env.blocked).filter((hit) => isEnabled('item.open', { itemIds: [hit.home.id] }));
+  const now = useNow();
   const rows: Row[] = [
     ...items.map((ranked): Row => ({ kind: 'item', key: `item:${ranked.item.id}`, ranked })),
     ...collections.map((ranked): Row => ({ kind: 'collection', key: `collection:${ranked.node.id}`, ranked })),
     ...commands.map((ranked): Row => ({ kind: 'command', key: `command:${ranked.command.id}`, ranked })),
+    ...sessions.map((hit): Row => ({ kind: 'session', key: `session:${hit.session.id}`, hit })),
     ...(searchRow ? [{ kind: 'search', key: 'search' } as const] : []),
   ];
   /** Nothing matched (the search row may still be there: palette.html ?state=none). */
-  const none = items.length === 0 && collections.length === 0 && commands.length === 0;
-  /** The groups in the order the list shows them, each with where its rows start: 자료 → 컬렉션 → 명령 (spec 7.2). */
+  const none = items.length === 0 && collections.length === 0 && commands.length === 0 && sessions.length === 0;
+  /**
+   * The groups in the order the list shows them, each with where its rows start: 자료 → 컬렉션 → 명령 → 세션 (spec 7.2, 9.2). The search
+   * row ends the last group: 명령's while no session is listed; else a group of its own — under the 명령 header when no command matched, headless
+   * behind a divider when one did (`tail`).
+   */
+  const searchOwn = searchRow && sessions.length > 0;
   const sections = [
-    { id: 'items', label: t.palette.groups.items, count: items.length },
-    { id: 'collections', label: t.palette.groups.collections, count: collections.length },
-    { id: 'commands', label: t.palette.groups.commands, count: rows.length - items.length - collections.length },
-  ].reduce<Array<{ id: string; label: string; count: number; from: number }>>((out, section) => {
+    { id: 'items', label: t.palette.groups.items, count: items.length, tail: false },
+    { id: 'collections', label: t.palette.groups.collections, count: collections.length, tail: false },
+    { id: 'commands', label: t.palette.groups.commands, count: commands.length + (searchRow && !searchOwn ? 1 : 0), tail: false },
+    { id: 'sessions', label: t.palette.groups.sessions, count: sessions.length, tail: false },
+    { id: 'search', label: t.palette.groups.commands, count: searchOwn ? 1 : 0, tail: commands.length > 0 },
+  ].reduce<Array<{ id: string; label: string; count: number; tail: boolean; from: number }>>((out, section) => {
     if (section.count === 0) return out;
     const last = out.at(-1);
     return [...out, { ...section, from: last ? last.from + last.count : 0 }];
@@ -207,7 +224,7 @@ function PaletteDialog({ recent, remember }: { recent: readonly CommandId[]; rem
       : t.palette.busyTitle
     : none
       ? t.palette.emptyTitle(q)
-      : t.palette.resultCount(items.length, collections.length, commands.length);
+      : t.palette.resultCount(items.length, collections.length, commands.length, sessions.length);
   // An import or a sheet holds the window (not "no match"). Alone when nothing is listed: nothing can run until it ends.
   // Above the commands that still run (설정…): a header — not an option, never under the cursor — that says the others
   // come back when the work ends.
@@ -236,6 +253,7 @@ function PaletteDialog({ recent, remember }: { recent: readonly CommandId[]; rem
   const execute = (row: Row, background = false) => {
     if (row.kind === 'item') closePalette(() => (background ? useShell.getState().openTab(row.ranked.item.id, { background: true }) : run('item.open', { itemIds: [row.ranked.item.id] })));
     else if (row.kind === 'collection') closePalette(() => showCollection(row.ranked.node.id, run, env.view));
+    else if (row.kind === 'session') closePalette(() => env.openSession(row.hit.home.id, row.hit.session.id));
     else if (row.kind === 'search') closePalette(() => searchLibrary(q, run, env.view));
     else {
       const { command } = row.ranked;
@@ -305,6 +323,28 @@ function PaletteDialog({ recent, remember }: { recent: readonly CommandId[]; rem
             <span className="p-sub p-where">
               {parent !== null && <span className="ellipsis">{parent}</span>}
               <span className="p-count">{t.palette.collectionCount(parent !== null, count)}</span>
+            </span>
+            {index === cursor && <Kbd accelerator="Enter" />}
+          </span>
+        </>
+      ));
+    }
+    if (row.kind === 'session') {
+      const { session } = row.hit;
+      const [home, when] = sessionRowTailParts(row.hit, now);
+      const Glyph = SESSION_GLYPHS[sessionIcon(session)];
+      return option(row, index, { 'data-testid': 'palette-session', 'data-conversation-id': session.id }, (
+        <>
+          <Icon icon={Glyph} />
+          <span className="p-title ellipsis">
+            {highlight(session.title, firstWordMatch(session.title, q))}
+          </span>
+          {session.agent === 'fake' && <span className="p-fake">{t.palette.sessionFake}</span>}
+          <span className="p-meta">
+            {/* The home's name gives way, " · when" never does (as a collection row's count). */}
+            <span className="p-sub p-where p-session-where">
+              <span className="ellipsis">{home}</span>
+              <span className="p-count">{when}</span>
             </span>
             {index === cursor && <Kbd accelerator="Enter" />}
           </span>
@@ -383,10 +423,18 @@ function PaletteDialog({ recent, remember }: { recent: readonly CommandId[]; rem
               {/* A listbox holds options and groups only: a heading names its group and is no element of its own (role
                   presentation, as RAC's ListBoxSection draws it; axe aria-required-children). */}
               {sections.map((section) => (
-                <section key={section.id} role="group" aria-labelledby={`${ids}-${section.id}`}>
-                  <header className="p-group" id={`${ids}-${section.id}`} role="presentation">
-                    {section.label}
-                  </header>
+                <section
+                  key={section.id}
+                  role="group"
+                  className={section.tail ? 'p-tail' : undefined}
+                  aria-labelledby={section.tail ? undefined : `${ids}-${section.id}`}
+                  aria-label={section.tail ? section.label : undefined}
+                >
+                  {!section.tail && (
+                    <header className="p-group" id={`${ids}-${section.id}`} role="presentation">
+                      {section.label}
+                    </header>
+                  )}
                   {rows.slice(section.from, section.from + section.count).map((row, i) => renderRow(row, section.from + i))}
                 </section>
               ))}
@@ -411,7 +459,7 @@ function PaletteDialog({ recent, remember }: { recent: readonly CommandId[]; rem
         {cursor >= 0 && (
           <span className="row">
             <Kbd accelerator="Enter" />
-            {rows[cursor]!.kind === 'item' || rows[cursor]!.kind === 'collection' ? t.palette.footOpen : t.palette.footRun}
+            {rows[cursor]!.kind === 'item' || rows[cursor]!.kind === 'collection' || rows[cursor]!.kind === 'session' ? t.palette.footOpen : t.palette.footRun}
           </span>
         )}
         <span className="row">

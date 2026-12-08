@@ -1,6 +1,6 @@
 // V/budget.test.ts
 import { describe, expect, it } from 'vitest';
-import { limitFailures, tutorTimeLimits, videoLimits, videoTutorLimits } from './budget';
+import { limitFailures, t1bExtractLimits, t1bPaletteLimits, t1bTutorLimits, tutorTimeLimits, videoLimits, videoTutorLimits } from './budget';
 
 describe('the Linux CI limit is twice the budget', () => {
   it('passes at the limit and fails above it, naming the measurement, its value and both numbers', () => {
@@ -56,5 +56,32 @@ describe('the tutor lines for a recording (M8b spec 16)', () => {
   it('holds the transcript lines with the tutor open to one frame, failing beyond two', () => {
     expect(limitFailures(videoTutorLimits({ transcriptScrollTutorP95: 33.4, playingFollowTutorP95: 16.7 }))).toEqual([]);
     expect(limitFailures(videoTutorLimits({ transcriptScrollTutorP95: 16.7, playingFollowTutorP95: 33.5 }))).toHaveLength(1);
+  });
+});
+
+describe('the T1b lines (spec 16)', () => {
+  it('holds the extraction throughput as a floor: half the budget passes, under it fails, and the table line is an ordinary limit', () => {
+    expect(limitFailures(t1bExtractLimits({ pagesPerSecond: 145, scrollP95: 33.4 }))).toEqual([]);
+    expect(limitFailures(t1bExtractLimits({ pagesPerSecond: 144.9, scrollP95: 16.7 }))).toEqual([
+      'v2 re-extraction throughput, 20 real papers over a v1 library (paragraphs and outline included): 144.9 pages/s against the Linux CI floor 145 pages/s (budget 290 pages/s)',
+    ]);
+    expect(limitFailures(t1bExtractLimits({ pagesPerSecond: 400, scrollP95: 33.5 }))).toHaveLength(1);
+  });
+  it('names the nine tutor lines with their budgets and fails each beyond twice its own', () => {
+    const ok = { readParagraphPagesMainP95: 20, searchMaterialsMainP95: 60, checkMainP95: 10, askBasketMainP95: 40, sendBasketToBubbleP95: 100, regionToThumbP95: 250, paragraphChipSameTabP95: 150, paragraphChipOtherTabP95: 400, sessionsPaneMultiP95: 100 };
+    expect(t1bTutorLimits(ok).map((l) => l.budget)).toEqual([20, 60, 10, 40, 100, 250, 150, 400, 100]);
+    expect(limitFailures(t1bTutorLimits({ ...ok, searchMaterialsMainP95: 120, paragraphChipOtherTabP95: 800 }))).toEqual([]);
+    expect(limitFailures(t1bTutorLimits({ ...ok, searchMaterialsMainP95: 121, regionToThumbP95: 501 }))).toHaveLength(2);
+  });
+  it('judges only the lines a test measured', () => {
+    expect(t1bTutorLimits({ checkMainP95: 21, regionToThumbP95: 100 }).map((l) => [l.budget, l.value])).toEqual([[10, 21], [250, 100]]);
+    expect(t1bTutorLimits({})).toEqual([]);
+  });
+  it('names the palette and picker lines', () => {
+    expect(t1bPaletteLimits({ sessionsPaintP95: 80, sessionsSearchMainP95: 30, pickerPaintP95: 50 }).map((l) => l.budget)).toEqual([80, 30, 50]);
+    expect(limitFailures(t1bPaletteLimits({ sessionsPaintP95: 161, sessionsSearchMainP95: 60, pickerPaintP95: 101 })).map((f) => f.split(':')[0])).toEqual([
+      'palette input → session group drawn p95 (10,000 sessions)',
+      '@ picker input → list drawn p95 (10,000 items)',
+    ]);
   });
 });

@@ -152,7 +152,7 @@ describe('library:purge and library:emptyTrash (spec 4.5)', () => {
     const ask = (itemId: string, revisionId: string) =>
       ctx.conversations.beginTurn({
         conversationId: null, itemId, revisionId, agent: 'fake', openedAt: { kind: 'page', pageIndex: 0 },
-        user: { kind: 'question', text: '질문', sent: { selection: 0, replayedTurns: 0, preamble: true }, attached: null }, now: nowIso(),
+        user: { kind: 'question', text: '질문', sent: { selection: 0, replayedTurns: 0, preamble: true }, passages: [] }, now: nowIso(),
       }).conversationId;
     const sessions = [ask(a.item.id, a.item.revisionId), ask(a.item.id, a.item.revisionId)];
     const kept = ask(b.item.id, b.item.revisionId);
@@ -258,5 +258,31 @@ describe('the purge is timed in main for the evidence (spec 14)', () => {
     await purgeFilesSettled();
     expect(lastMs.purge).toBeGreaterThanOrEqual(0);
     expect(lastMs.purgeFiles).toBeUndefined();
+  });
+});
+
+describe('a trash that keeps one and its undo tell the tutor which sessions hold the items that moved', () => {
+  it('materialsChanged hears of the sessions of the trashed copy, and of the restored one on the undo', async () => {
+    const file = pdf('a.pdf', 'dup');
+    const first = await imported(file);
+    const second = await imported(file, 'managed', true);
+    // A session whose home is the first copy holds the second as its material B.
+    const other = await imported(pdf('b.pdf', 'other'));
+    const turn = ctx.conversations.beginTurn({
+      conversationId: null, itemId: other.item.id, revisionId: other.item.revisionId, agent: 'fake', openedAt: { kind: 'page', pageIndex: 0 },
+      materials: [{ itemId: second.item.id, title: 'B' }], user: { kind: 'question', text: 'q', sent: { selection: 0, replayedTurns: 0, preamble: false }, passages: [] }, now: nowIso(),
+    });
+    const materialsChanged = vi.fn();
+    deps.tutor = { materialsChanged } as unknown as TutorService;
+    try {
+      const result = await call<KeepOneResult>('library:keepOneOfDuplicates', { itemIds: [second.item.id] });
+      expect(result.trashed).toEqual([second.item.id]);
+      expect(materialsChanged.mock.calls).toEqual([[[turn.conversationId]]]);
+      expect(await call<number>('library:undoKeepOne', result.undo)).toBe(1);
+      expect(materialsChanged.mock.calls.at(-1)).toEqual([[turn.conversationId]]);
+      expect(first.item.id).not.toBe(second.item.id);
+    } finally {
+      deps.tutor = null;
+    }
   });
 });

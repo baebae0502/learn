@@ -149,6 +149,8 @@ const BackupManifestSchema = z.object({
     messages: z.number().int().nonnegative().optional(),
     messageSources: z.number().int().nonnegative().optional(),
     messageImages: z.number().int().nonnegative().optional(),
+    paragraphs: z.number().int().nonnegative().optional(),
+    conversationMaterials: z.number().int().nonnegative().optional(),
     subtitleTracks: z.number().int().nonnegative().optional(),
   }),
   databaseSha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),

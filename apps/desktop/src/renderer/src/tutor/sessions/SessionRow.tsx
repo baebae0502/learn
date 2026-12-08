@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { FlaskConical, MessageSquare } from 'lucide-react';
+import { FlaskConical, MessageSquare, MessagesSquare } from 'lucide-react';
 import { mergeProps, useFocusRing, useHover } from 'react-aria';
 import type { ItemType, SessionSummary } from '@learn/domain';
 import { api, unwrap } from '../../api';
@@ -16,10 +16,12 @@ import { showActionFailed } from '../../ui/toasts';
 import { TooltipText } from '../../ui/Tooltip';
 import { useTooltipsBlocked } from '../../ui/tooltipGate';
 import { useNow } from '../../useNow';
+import { neighborOf, sessionIcon } from './sessionGroups';
 import { cancelRename, finishRename, startRename, type NextRow } from './sessionActions';
 import { titleTooLong, useSessionEdit } from './sessionEdit';
 
 const words = t.tutor.sessions;
+export const SESSION_GLYPHS = { 'messages-square': MessagesSquare, 'message-square': MessageSquare, 'flask-conical': FlaskConical } as const;
 /** The hover before a row's tooltip, as every tooltip of the app waits (ui/Tooltip.tsx). */
 const TIP_DELAY_MS = 600;
 /** The tooltip's distance from the sidebar's edge, and the room it keeps from the window's edges (ui/Tooltip.tsx's offset). */
@@ -66,6 +68,8 @@ export interface SessionGroupView {
   key: string;
   label: string;
   item?: true;
+  /** The item of an item group: the tab a row of it opens (a session of several materials is under each of its materials). */
+  itemId?: string;
   /** The item's kind, for the glyph of its line (the sessions of one item, grouped by date, have no item line). */
   type?: ItemType;
   sessions: readonly SessionSummary[];
@@ -73,17 +77,19 @@ export interface SessionGroupView {
 
 /**
  * The row after the session's own in the tree that holds it (the one before it when it is the last): where the focus goes once the
- * session is deleted — while the focus is still on that tree, or was dropped to nowhere with the row.
+ * session is deleted — while the focus is still on that tree, or was dropped to nowhere with the row. `rowKey` is the row the delete
+ * acts from (the one last pressed, focused or given a menu), not the focused one: a menu on a row that is not focused still finds its neighbour.
  */
-export function neighborRow(conversationId: string): NextRow | null {
-  const row = document.querySelector<HTMLElement>(`[data-session-row][data-conversation-id="${CSS.escape(conversationId)}"]`);
-  const tree = row?.closest('[role="tree"]') ?? null;
-  const rows = [...(tree?.querySelectorAll<HTMLElement>('[data-session-row]') ?? [])];
-  const at = row ? rows.indexOf(row) : -1;
-  const id = at < 0 ? undefined : (rows[at + 1] ?? rows[at - 1])?.dataset['conversationId'];
-  if (id === undefined || tree === null) return null;
+export function neighborRow(conversationId: string, rowKey: string): NextRow | null {
+  const own = [...document.querySelectorAll<HTMLElement>('[data-session-row]')].find((r) => r.dataset['rowKey'] === rowKey && r.dataset['conversationId'] === conversationId);
+  const tree = own?.closest('[role="tree"]') ?? null;
+  if (own === undefined || tree === null) return null;
+  const rows = [...tree.querySelectorAll<HTMLElement>('[data-session-row]')].map((r) => ({ conversationId: r.dataset['conversationId']!, rowKey: r.dataset['rowKey']! }));
+  const next = neighborOf(rows, conversationId, rowKey);
+  if (next === null) return null;
   return {
-    id,
+    id: next.conversationId,
+    rowKey: next.rowKey,
     stillHere: () => {
       const now = document.activeElement;
       return now === null || now === document.body || tree.contains(now);
@@ -153,6 +159,8 @@ function SessionNameField({ session }: { session: SessionSummary }) {
 
 interface RowProps {
   session: SessionSummary;
+  /** The row's own key in its tree: a session of several materials has a row in each material's group. */
+  rowKey: string;
   /** When it was last talked in, and whose agent it was when that is the fake: the row's description and its tooltip's second part. */
   when: string;
   indent: number;
@@ -160,7 +168,7 @@ interface RowProps {
   selected: boolean | undefined;
   tabStop: boolean;
   renaming: boolean;
-  register(id: string, el: HTMLElement | null): void;
+  register(rowKey: string, el: HTMLElement | null): void;
   onPress(session: SessionSummary): void;
   onDoubleClick(session: SessionSummary): void;
   onMenu(session: SessionSummary, at: { x: number; y: number }): void;
@@ -172,8 +180,9 @@ interface RowProps {
  * A session row (spec 8.9 — the collection rows' grammar): `message-square` (a fake agent's session `flask-conical`) and the name
  * on one line; no time (the day group says the day), no hover buttons.
  */
-export function SessionRow({ session, when, indent, selected, tabStop, renaming, register, onPress, onDoubleClick, onMenu, onRest }: RowProps) {
+export function SessionRow({ session, rowKey, when, indent, selected, tabStop, renaming, register, onPress, onDoubleClick, onMenu, onRest }: RowProps) {
   const fake = session.agent === 'fake';
+  const glyph = sessionIcon(session);
   const described = useId();
   const own = useRef<HTMLDivElement | null>(null);
   const { focusProps, isFocusVisible } = useFocusRing();
@@ -202,7 +211,7 @@ export function SessionRow({ session, when, indent, selected, tabStop, renaming,
         {...mergeProps(focusProps, hoverProps, handlers)}
         ref={(el) => {
           own.current = el;
-          register(session.id, el);
+          register(rowKey, el);
         }}
         role="treeitem"
         aria-selected={selected}
@@ -212,13 +221,15 @@ export function SessionRow({ session, when, indent, selected, tabStop, renaming,
         style={{ '--indent': indent } as CSSProperties}
         data-session-row=""
         data-conversation-id={session.id}
+        data-row-key={rowKey}
         data-selected={selected === true || undefined}
         data-hovered={(isHovered && !renaming) || undefined}
         data-focus-visible={isFocusVisible || undefined}
         data-fake={fake || undefined}
+        data-icon={glyph}
         data-testid="session-row"
       >
-        <Icon icon={fake ? FlaskConical : MessageSquare} />
+        <Icon icon={SESSION_GLYPHS[glyph]} />
         {renaming ? <SessionNameField session={session} /> : <span className="label ellipsis">{session.title}</span>}
       </div>
       {/* Beside the row, not in it: the row's text is its name alone. */}
@@ -241,18 +252,22 @@ export function SessionTree(props: {
   selectedId?: string | null;
   /** `browse`: the arrows, or a right click before its menu — the sidebar is never folded for it; `press`: a click. */
   onSelect?(session: SessionSummary, how: 'browse' | 'press'): void;
-  onOpen?(session: SessionSummary): void;
+  /** `itemId`: the item of the group the row is in (the tab to open). */
+  onOpen?(session: SessionSummary, itemId: string): void;
   className: string;
   testId: string;
 }) {
   const { groups, mode, selectedId = null } = props;
   const { env } = useCommands();
   const now = useNow();
-  const rows = groups.flatMap((g) => g.sessions);
-  const when = (s: SessionSummary) => words.when(formatDayAndTime(s.updatedAt, now), s.agent === 'fake');
+  // A session of several materials has a row under each material's group, so a row is told apart by its group too.
+  const rows = groups.flatMap((g) => g.sessions.map((s) => ({ groupKey: g.key, s, rowKey: g.item ? `${g.key}|${s.id}` : s.id, itemId: g.itemId ?? s.itemId })));
+  const when = (s: SessionSummary) => words.when(formatDayAndTime(s.updatedAt, now), s.agent === 'fake', s.materials);
   const indent = (g: SessionGroupView) => (g.item ? 1 : 0);
   const renaming = useSessionEdit((s) => s.renaming);
   const focusRow = useSessionEdit((s) => s.focusRow);
+  const focusKey = useSessionEdit((s) => s.focusKey);
+  const renamingRow = useSessionEdit((s) => s.renamingRow);
   const elements = useRef(new Map<string, HTMLElement>());
   const register = (id: string, el: HTMLElement | null) => {
     if (el) elements.current.set(id, el);
@@ -260,21 +275,23 @@ export function SessionTree(props: {
   };
   // A list that goes (another segment, its item's sessions all deleted) takes an open edit of its rows with it.
   const shown = useRef<string[]>([]);
-  shown.current = rows.map((s) => s.id);
+  shown.current = rows.map((r) => r.s.id);
   useEffect(() => () => useSessionEdit.getState().releaseRows(shown.current), []);
   // The keyboard's place: the row it was last on while that row is listed, else the selected row, else the first.
   const [cursor, setCursor] = useState<string | null>(null);
-  const listed = (id: string | null) => id !== null && rows.some((s) => s.id === id);
-  const tabStop = listed(cursor) ? cursor : listed(selectedId) ? selectedId : (rows[0]?.id ?? null);
-  const focus = (id: string) => {
-    setCursor(id);
-    elements.current.get(id)?.focus();
+  const tabStop = rows.some((r) => r.rowKey === cursor) ? cursor : (rows.find((r) => r.s.id === selectedId) ?? rows[0])?.rowKey;
+  const focus = (rowKey: string) => {
+    setCursor(rowKey);
+    const on = rows.find((r) => r.rowKey === rowKey);
+    if (on) useSessionEdit.getState().noteRow(on.s.id, rowKey);
+    elements.current.get(rowKey)?.focus();
   };
   // A rename that ended with ↩ or esc, or a delete, hands the focus to a row once it is drawn.
   useEffect(() => {
-    if (focusRow === null || !elements.current.has(focusRow)) return;
+    const row = rows.find((r) => r.rowKey === focusKey && r.s.id === focusRow) ?? rows.find((r) => r.s.id === focusRow);
+    if (row === undefined || !elements.current.has(row.rowKey)) return;
     useSessionEdit.getState().focus(null);
-    focus(focusRow);
+    focus(row.rowKey);
   });
 
   const [tip, setTip] = useState<{ session: SessionSummary; el: HTMLElement } | null>(null);
@@ -309,39 +326,45 @@ export function SessionTree(props: {
       showActionFailed(e);
     }
   };
-  const press = (session: SessionSummary) => {
+  // The row that the session's rename or delete is of is the one last pressed, focused or opened a menu on.
+  const note = (row: (typeof rows)[number]) => useSessionEdit.getState().noteRow(row.s.id, row.rowKey);
+  const press = (row: (typeof rows)[number]) => {
     hideTip();
-    setCursor(session.id);
-    if (mode === 'select') props.onSelect?.(session, 'press');
-    else props.onOpen?.(session);
+    note(row);
+    setCursor(row.rowKey);
+    if (mode === 'select') props.onSelect?.(row.s, 'press');
+    else props.onOpen?.(row.s, row.itemId);
   };
-  const menu = (session: SessionSummary, at: { x: number; y: number }) => {
+  const menu = (row: (typeof rows)[number], at: { x: number; y: number }) => {
+    const session = row.s;
+    note(row);
     if (isKeyMenuEcho(performance.now(), menuAt.current)) return;
     // A right click selects first in the reader (design-spec 7.1) and takes the focus, as the menu's ⌘⌫ acts on the focused row.
     if (mode === 'select' && session.id !== selectedId) props.onSelect?.(session, 'browse');
-    focus(session.id);
+    focus(row.rowKey);
     void openMenu(session, at);
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const row = (e.target as HTMLElement).closest<HTMLElement>('[data-session-row]');
     if (!row || e.target !== row || isComposingKey(e)) return;
-    const id = row.dataset['conversationId']!;
-    const at = rows.findIndex((s) => s.id === id);
+    const at = rows.findIndex((r) => elements.current.get(r.rowKey) === row);
+    if (at < 0) return;
+    const id = rows[at]!.s.id;
     if (isContextMenuKey(e)) {
       e.preventDefault();
       menuAt.current = performance.now();
-      void openMenu(rows[at]!, menuPointFor(row));
+      void openMenu(rows[at]!.s, menuPointFor(row));
       return;
     }
     if (e.altKey || e.ctrlKey || e.metaKey) return;
     const to = (k: number) => {
-      const s = rows[Math.max(0, Math.min(rows.length - 1, k))];
-      if (!s) return;
+      const target = rows[Math.max(0, Math.min(rows.length - 1, k))];
+      if (!target) return;
       e.preventDefault();
       hideTip();
-      focus(s.id);
-      if (mode === 'select' && s.id !== selectedId) props.onSelect?.(s, 'browse');
+      focus(target.rowKey);
+      if (mode === 'select' && target.s.id !== selectedId) props.onSelect?.(target.s, 'browse');
     };
     if (e.key === 'ArrowDown') to(at + 1);
     else if (e.key === 'ArrowUp') to(at - 1);
@@ -350,11 +373,17 @@ export function SessionTree(props: {
     else if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       hideTip();
-      if (mode === 'select') startRename(id);
-      else props.onOpen?.(rows[at]!);
+      if (mode === 'select') {
+        note(rows[at]!);
+        startRename(id);
+      }
+      else props.onOpen?.(rows[at]!.s, rows[at]!.itemId);
     }
   };
 
+  // A session of several materials is named in one row: the one it was asked on, else its first.
+  const named = rows.filter((r) => r.s.id === renaming);
+  const nameRow = (named.find((r) => r.rowKey === renamingRow) ?? named[0])?.rowKey ?? null;
   const tipSession = tip && tip.session.id !== renaming && !blocked && tip.el.isConnected ? tip : null;
   return (
     <div className={props.className} role="tree" aria-label={words.tree} onKeyDown={onKeyDown} data-testid={props.testId}>
@@ -370,24 +399,27 @@ export function SessionTree(props: {
               {g.label}
             </div>
           )}
-          {g.sessions.map((s) => (
-            <SessionRow
-              key={s.id}
-              session={s}
-              when={when(s)}
-              indent={indent(g)}
-              selected={mode === 'select' ? s.id === selectedId : undefined}
-              tabStop={s.id === tabStop}
-              renaming={s.id === renaming}
-              register={register}
-              onPress={press}
-              onDoubleClick={(session) => {
-                if (mode === 'select') startRename(session.id);
-              }}
-              onMenu={menu}
-              onRest={onRest}
-            />
-          ))}
+          {rows
+            .filter((r) => r.groupKey === g.key)
+            .map((r) => (
+              <SessionRow
+                key={r.rowKey}
+                session={r.s}
+                rowKey={r.rowKey}
+                when={when(r.s)}
+                indent={indent(g)}
+                selected={mode === 'select' ? r.s.id === selectedId : undefined}
+                tabStop={r.rowKey === tabStop}
+                renaming={r.rowKey === nameRow}
+                register={register}
+                onPress={() => press(r)}
+                onDoubleClick={(session) => {
+                  if (mode === 'select') startRename(session.id);
+                }}
+                onMenu={(_s, at) => menu(r, at)}
+                onRest={onRest}
+              />
+            ))}
         </div>
       ))}
       {tipSession && <RowTip row={tipSession.el} text={words.tip(tipSession.session.title, when(tipSession.session))} />}

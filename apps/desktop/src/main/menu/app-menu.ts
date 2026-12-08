@@ -78,7 +78,7 @@ export function menuLabelState<T extends LabelState>(ctx: T): MenuLabelState {
   return {
     ...(ctx.sidebar ? { sidebar: ctx.sidebar } : {}), ...(ctx.inspector ? { inspector: ctx.inspector } : {}), ...(ctx.scope ? { scope: ctx.scope } : {}), ...(ctx.view ? { view: ctx.view } : {}),
     ...(several ? { selectionCount: ctx.selectionCount } : {}), ...(ctx.imageOpen ? { imageOpen: true } : {}), ...(ctx.sessionFocused ? { sessionFocused: true } : {}),
-    ...(ctx.videoOpen ? { videoOpen: true } : {}),
+    ...(ctx.videoOpen ? { videoOpen: true } : {}), ...(ctx.attachTarget ? { attachTarget: ctx.attachTarget } : {}),
   };
 }
 
@@ -89,7 +89,7 @@ const manyOf = (s: MenuLabelState): number | undefined => (s.selectionCount !== 
 export function menuLabelsChanged(before: MenuLabelState, after: MenuLabelState): boolean {
   return (
     before.sidebar !== after.sidebar || before.inspector !== after.inspector || before.scope !== after.scope || before.view !== after.view || manyOf(before) !== manyOf(after) ||
-    (before.imageOpen === true) !== (after.imageOpen === true) || (before.sessionFocused === true) !== (after.sessionFocused === true) || (before.videoOpen === true) !== (after.videoOpen === true)
+    (before.imageOpen === true) !== (after.imageOpen === true) || (before.sessionFocused === true) !== (after.sessionFocused === true) || (before.videoOpen === true) !== (after.videoOpen === true) || before.attachTarget !== after.attachTarget
   );
 }
 
@@ -141,7 +141,7 @@ function commandItems(c: CommandSpec, opts: AppMenuOptions): Item[] {
   const click: NonNullable<Item['click']> = (_item, _window, event) => (event?.triggeredByAccelerator ? opts.onCommand(c.id, undefined, true) : opts.onCommand(c.id));
   const [id, ...twinIds] = menuItemIds(c);
   // A hidden item (⌘2…⌘9) is not drawn and its key works.
-  const item: Item = { id, label, enabled, click, ...(c.menu?.hidden ? { visible: false } : {}) };
+  const item: Item = { id, label, enabled, click, ...(c.menu?.hidden ? { visible: false } : {}), ...(c.checked ? { type: 'checkbox' as const, checked: c.checked(opts.context ?? DEFAULT_CONTEXT) } : {}) };
   if (c.accelerator) item.accelerator = platformAccelerator(c.accelerator, opts.platform);
   return [item, ...twinAccelerators(c).map((acc, i): Item => ({ id: twinIds[i], label, enabled, visible: false, accelerator: platformAccelerator(acc, opts.platform), click }))];
 }
@@ -238,7 +238,7 @@ export function buildAppMenu(opts: AppMenuOptions): Item[] {
 
 /** What applyMenuEnabled / applyMenuLabels need from Electron's Menu (a plain lookup in unit tests). */
 export interface MenuItemLookup {
-  getMenuItemById(id: string): { enabled?: boolean; label?: string } | null;
+  getMenuItemById(id: string): { enabled?: boolean; label?: string; checked?: boolean } | null;
 }
 
 /**
@@ -252,6 +252,7 @@ export function applyMenuEnabled(
   enabled: ReadonlySet<CommandId>,
   commands: readonly CommandSpec[] = COMMANDS,
   submenus: readonly SubmenuSpec[] = SUBMENUS,
+  context?: CommandContextState,
 ): void {
   const grouped = new Set<CommandId>(submenus.flatMap((s) => (s.menu ? s.commands : [])));
   for (const c of commands) {
@@ -259,7 +260,11 @@ export function applyMenuEnabled(
     const on = isEnabled(c.id, enabled);
     for (const id of menuItemIds(c)) {
       const item = menu.getMenuItemById(id);
-      if (item) item.enabled = on;
+      if (item) {
+        item.enabled = on;
+        // A switch's ✓ follows the reported context (영역 붙이기 while its mode is on).
+        if (c.checked && context) item.checked = c.checked(context);
+      }
     }
   }
   for (const s of submenus) {

@@ -12,18 +12,18 @@ export const useRecentSessions = () => useQuery({ queryKey: keys.sessionsRecent,
 
 /** The section's groups: one an item, its line a label, its sessions under it. */
 export const recentGroups = (recent: RecentSessions | undefined): SessionGroupView[] =>
-  (recent?.groups ?? []).filter((g) => g.sessions.length > 0).map((g) => ({ key: g.item.id, label: g.item.title, item: true as const, type: g.item.type, sessions: g.sessions }));
+  (recent?.groups ?? []).filter((g) => g.sessions.length > 0).map((g) => ({ key: g.item.id, label: g.item.title, item: true as const, itemId: g.item.id, type: g.item.type, sessions: g.sessions }));
 
 /**
  * The library sidebar's 세션 section (T1a spec 8.9; the approved mockup's place, under the collections): the five items talked about
- * last, each with its three newest sessions. A row opens its item in a reader tab the way 열기 does (an open edit asked first) with
- * that session in the tab's tutor; its menu is the reader's. Drawn only while there is a session.
+ * last, each with its three newest sessions. A row opens the item of its group (a session of several materials is under each of
+ * them) in a reader tab the way 열기 does (an open edit asked first) with that session in the tab's tutor; its menu is the reader's. Drawn only while there is a session.
  */
 export function LibrarySessions({ groups }: { groups: readonly SessionGroupView[] }) {
   const { env } = useCommands();
   // Only while 열기 could run (a sheet or a panel holding the window refuses it); the rest waits on the edit check (openSession).
-  const open = (s: SessionSummary) => {
-    if (isCommandEnabled('item.open', env, { itemIds: [s.itemId] })) env.openSession(s.itemId, s.id);
+  const open = (s: SessionSummary, itemId: string) => {
+    if (isCommandEnabled('item.open', env, { itemIds: [itemId] })) env.openSession(itemId, s.id);
   };
   return (
     <div className="library-sessions" data-testid="library-sessions">

@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { FIXTURES, importPaths, ipcCalls, launch, openDialogCalls, openItem, runMenuCommand, settled, stubOpenDialog, tutorFakeLog, tutorFakeScript } from './helpers';
-import { consentAndChoose } from './tutor-helpers';
+import { attachPassage, consentAndChoose } from './tutor-helpers';
+import { atMaterials, chipStates, clearComposer, composer, optionOf, options, picker, typeInComposer } from './tutor-scene';
 
 test('palette: ↓, Enter and Escape during a composition neither move, run nor close; after commit ↩ runs once', async ({}, testInfo) => {
   const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
@@ -139,6 +140,95 @@ test('the tutor composer: ↩ during a composition sends nothing and after the c
     await page.keyboard.press('Escape');
     await expect(answer).toHaveAttribute('data-status', 'stopped');
     expect((await ipcCalls(app))['tutor:stop']).toBe(1);
+  } finally {
+    await app.close();
+  }
+});
+
+test('a passage\'s question panel: ↩ and esc during a composition neither save nor close; after the commit ↩ saves once and closes', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'), { env: { LEARN_E2E_SETTINGS: '' } });
+  try {
+    await importPaths(page, [path.join(FIXTURES, 'paper-100.pdf')]);
+    await openItem(page, 'paper-100');
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
+    await consentAndChoose(page, 'fake');
+    await attachPassage(page);
+    const body = page.getByTestId('passage-chip-body');
+    const field = page.getByTestId('passage-question-input');
+    await body.click();
+    await expect(field).toBeFocused();
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.imeSetComposition', { text: '질문', selectionStart: 2, selectionEnd: 2 });
+    // ↩ that confirms a syllable is the IME's: nothing is saved and the panel stays. A save would have been drawn at once.
+    await page.keyboard.press('Enter');
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 229, nativeVirtualKeyCode: 229 });
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 229, nativeVirtualKeyCode: 229 });
+    await settled(page);
+    await expect(page.getByTestId('passage-question')).toBeVisible();
+    await expect(page.getByTestId('passage-chip')).not.toHaveAttribute('data-asked');
+    // The same key once the composition is committed saves it, once, and the panel goes (the control).
+    await cdp.send('Input.insertText', { text: '질문' });
+    await expect(field).toHaveValue('질문');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('passage-question')).toHaveCount(0);
+    await expect(page.getByTestId('passage-chip')).toHaveAttribute('data-asked', '');
+    await expect(body).toContainText('‘질문’');
+  } finally {
+    await app.close();
+  }
+});
+
+test('the @ picker: the letters being composed are the query; ↓, ↩ and esc during a composition (or as keyCode 229) neither move, pick nor close; after the commit ↩ picks once', async ({}, testInfo) => {
+  const { app, page, ids } = await atMaterials(testInfo);
+  try {
+    const cdp = await page.context().newCDPSession(page);
+    const stands = () => composer(page).getAttribute('aria-activedescendant');
+    const compose = async () => {
+      await clearComposer(page);
+      await typeInComposer(page, '@');
+      await cdp.send('Input.imeSetComposition', { text: 'ㅅㅍ', selectionStart: 2, selectionEnd: 2 });
+      // The composing text filters while it is still composing (spec 5.1): the six rows of the initials.
+      await expect(composer(page)).toHaveValue('@ㅅㅍ');
+      await expect(options(page)).toHaveCount(6);
+    };
+    await compose();
+    const first = await stands();
+    expect(first).not.toBeNull();
+    // Each key of the composition is the IME's: it ends or moves the composition, never the picker (one composition each: ↩ commits it, esc cancels it).
+    for (const key of ['ArrowDown', 'Enter', 'Escape'] as const) {
+      await compose();
+      await page.keyboard.press(key);
+      // Chromium's synthetic ↩ commits the composition and then breaks the line (a real IME's does not), and a line break closes the picker on
+      // its own: the picker is asked about for the keys that do not.
+      if (key !== 'Enter') await expect(picker(page), `${key} during the composition leaves the picker open`).toBeVisible();
+      expect(await chipStates(page), `${key} during the composition picked nothing`).toEqual([]);
+      await expect(page.getByTestId('tutor-conversation'), 'and sent nothing').toHaveCount(0);
+    }
+    await compose();
+    expect(await stands(), '↓ during the composition moved nothing').toBe(first);
+    // A keyCode 229 key (a macOS IME's ↩ that confirms a syllable) is the IME's too, composing flag or not.
+    await cdp.send('Input.insertText', { text: 'ㅅㅍ' }); // commits the composition
+    await expect(composer(page)).toHaveValue('@ㅅㅍ');
+    await expect(options(page)).toHaveCount(6);
+    expect(await stands()).toBe(first);
+    for (const key of ['ArrowDown', 'Enter', 'Escape'] as const) {
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code: key, windowsVirtualKeyCode: 229, nativeVirtualKeyCode: 229 });
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key, windowsVirtualKeyCode: 229, nativeVirtualKeyCode: 229 });
+    }
+    await expect(picker(page)).toBeVisible();
+    expect(await stands(), 'a 229 ↓ moved nothing').toBe(first);
+    expect(await chipStates(page)).toEqual([]);
+    // The same keys without 229 do act (the control): ↓ moves the cursor, ↩ picks the row it stands on.
+    await page.keyboard.press('ArrowDown');
+    expect(await stands()).not.toBe(first);
+    const picked = await page.locator('[data-testid="material-option"][aria-selected="true"]').getAttribute('data-item-id');
+    await page.keyboard.press('Enter');
+    await expect(picker(page)).toHaveCount(0);
+    await expect(composer(page)).toHaveValue('');
+    await expect.poll(() => chipStates(page)).toEqual([['A', 'active'], ['B', 'pending']]);
+    expect(await page.locator('[data-testid="material-chip"][data-key="B"]').getAttribute('data-item-id')).toBe(picked);
+    expect(Object.values(ids)).toContain(picked);
+    await expect(optionOf(page, ids.home)).toHaveCount(0);
   } finally {
     await app.close();
   }

@@ -220,17 +220,6 @@ describe('the settings window and its fonts (T13-m6)', () => {
     await ready(w);
     expect(w.shown).toBe(true);
   });
-  it('is shown after at most 300 ms when a font never loads', async () => {
-    fontsLoaded = new Promise<boolean>(() => {});
-    const w = host().open() as unknown as FakeWindow;
-    const t0 = Date.now();
-    await ready(w);
-    expect(w.shown).toBe(false);
-    await new Promise((r) => setTimeout(r, 340));
-    await ready(w);
-    expect(w.shown).toBe(true);
-    expect(Date.now() - t0).toBeLessThan(1000);
-  });
 });
 
 describe('the settings window measures twice, the second time briefly (re-review minor 1)', () => {

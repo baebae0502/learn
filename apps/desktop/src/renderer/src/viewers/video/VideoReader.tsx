@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import { PLAYBACK_RATES, RATE_STEP, assetUrl, isPlaybackRate, type LibraryItem, type PlaybackRate, type ReadingLocator } from '@learn/domain';
 import { t } from '../../strings';
 import { Spinner } from '../../ui/Spinner';
-import { ratio, restoreVideoSeconds } from '../positionSaver';
+import { ratio, restoreVideoSeconds, videoLocator } from '../positionSaver';
 import { CodecNotice } from '../ReaderNotices';
 import { useReaderScope, useReaderShown } from '../readerScope';
 import { keepsPendingJump, useReader } from '../pdf/readerStore';
@@ -72,8 +72,7 @@ export function VideoReader({ item }: { item: LibraryItem }) {
   // The saved place carries the subtitle choice (spec 4.4): the track and whether it shows, once the video has tracks.
   const captionsRef = useRef<() => { assetId: string; on: boolean } | undefined>(() => undefined);
   const locatorAt = (v: HTMLMediaElement): ReadingLocator => {
-    const captions = captionsRef.current();
-    return { kind: 'video', timeMs: Math.round(v.currentTime * 1000), ...(captions ? { captions } : {}) };
+    return videoLocator(v.currentTime, v.duration, captionsRef.current());
   };
   const pos = usePosition(item, TIME_SAVE, () => {
     const v = videoRef.current;
@@ -102,7 +101,7 @@ export function VideoReader({ item }: { item: LibraryItem }) {
     const seconds = pending?.kind === 'time' && Number.isFinite(v.duration) ? clamp(pending.startMs / 1000, 0, v.duration) : restoreVideoSeconds(pos.saved?.locator, v.duration);
     if (seconds > 0) v.currentTime = seconds;
     const savedCaptions = pos.saved?.locator.kind === 'video' ? pos.saved.locator.captions : undefined;
-    pos.markRestored({ kind: 'video', timeMs: Math.round(seconds * 1000), ...(savedCaptions ? { captions: savedCaptions } : {}) });
+    pos.markRestored(videoLocator(seconds, v.duration, savedCaptions));
     restored.current = true;
     store.getState().patch({ timeMs: Math.round(seconds * 1000) });
     setPlaced(true);
@@ -239,7 +238,7 @@ export function VideoReader({ item }: { item: LibraryItem }) {
       store.getState().setHandle(null);
       scope.videoProbe.current = null;
       clearTimeout(metadataAt.current ?? undefined);
-      store.getState().patch({ status: 'opening', playing: false, timeMs: 0, durationMs: 0, bufferedMs: 0, tracks: [], trackId: null, captionsOn: false, cueText: null, transcript: INITIAL_TRANSCRIPT });
+      store.getState().patch({ status: 'opening', playing: false, timeMs: 0, durationMs: 0, bufferedMs: 0, tracks: [], trackId: null, captionsOn: false, cueText: null, activeCueRange: null, transcript: INITIAL_TRANSCRIPT });
     };
   }, [scope, store]);
 

@@ -12,7 +12,7 @@ import { settingsContentHeight } from '../../apps/desktop/src/main/settings-geom
 import type { FsyncProbeInput, FsyncProbeResult, LearnTestHooks, SeedAssetsInput, SeedAssetsResult, SeedSessionsInput } from '../../apps/desktop/src/main/test-hooks';
 import type { FakeScript } from '../../apps/desktop/src/main/tutor/fake-agent/fake-agent';
 import type { SeedBodyTextInput } from '../../apps/desktop/src/main/text/seed-body-text';
-import { keepMainLog, nextLogFile } from './main-log';
+import { closedLine, keepMainLog, nextLogFile, watchSlowClose } from './main-log';
 import { compareShots, isTranslucent, sidebarFallback, type Pixels } from './shot-compare';
 import { describeTextState, jobCounts, type TextStateSnapshot } from './text-state';
 
@@ -139,14 +139,26 @@ export async function launch(libraryDir: string | null, userDataDir: string | nu
   // The app refuses to quit while an edited field is invalid, so a test that failed in that state would wait on close()
   // until the worker's teardown timeout and take the rest of the run with it. A close that has not finished by then is
   // killed, so the test's own failure is what gets reported.
+  // A close still going after half the grace leaves the process list and a sample of main beside its log (macOS), and every close
+  // ends the log with how long it took and how the process ended (main-log.ts).
   const close = app.close.bind(app);
   app.close = async () => {
     const child = app.process();
+    const started = Date.now();
     const timer = setTimeout(() => child.kill('SIGKILL'), CLOSE_GRACE_MS);
+    const slow = logFile === null ? () => {} : watchSlowClose(child.pid, logFile, { afterMs: CLOSE_GRACE_MS / 2 });
     try {
       await close();
     } finally {
       clearTimeout(timer);
+      slow();
+      if (logFile !== null) {
+        try {
+          fs.appendFileSync(logFile, closedLine(Date.now() - started, child.exitCode, child.signalCode));
+        } catch {
+          // The log is evidence, never a reason for a test to fail.
+        }
+      }
     }
   };
   try {
@@ -195,6 +207,28 @@ export function mainWindow(app: ElectronApplication) {
     const w = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && !x.webContents.isDestroyed() && x.webContents.getURL().includes('window=main'));
     if (!w) throw new Error('no main window (window=main)');
     return w;
+  });
+}
+
+/**
+ * Closes the probe window a test opened in main as `globalThis.__probeWindow` (another window of ours with the key) and waits for its
+ * 'closed'. Electron's BrowserWindow re-reads itself on show, hide, minimize, maximize and restore (its visibilityChanged calls
+ * isVisible()), and macOS can deliver one of those for a window closed right after it came up once the window is destroyed: the
+ * "Object has been destroyed" TypeError is uncaught in main, and the error box it opens holds main until someone answers it (Mac run
+ * 47799817672: organize.evidence.ts:245 closed its probe 50 ms after showing it, and main answered nothing for the test's 3 min). The
+ * probe's page needs no visibility state, so those listeners go before the close.
+ */
+export async function closeProbeWindow(app: ElectronApplication): Promise<void> {
+  await app.evaluate(async () => {
+    type Probe = { isDestroyed(): boolean; removeAllListeners(event: string): void; once(event: 'closed', listener: () => void): void; close(): void };
+    const g = globalThis as { __probeWindow?: Probe };
+    const w = g.__probeWindow;
+    delete g.__probeWindow;
+    if (!w || w.isDestroyed()) return;
+    for (const event of ['show', 'hide', 'minimize', 'maximize', 'restore']) w.removeAllListeners(event);
+    const closed = new Promise<boolean>((resolve) => w.once('closed', () => resolve(true)));
+    w.close();
+    if (!(await Promise.race([closed, new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 5_000))]))) throw new Error('the probe window did not close in 5 s');
   });
 }
 
@@ -1929,7 +1963,8 @@ export const isCloseNoise = (text: string): boolean => CLOSE_NOISE.test(text);
 export interface ExtractFileResult {
   outcome: { kind: 'done'; pages: number; truncated: boolean } | { kind: 'failed'; reason: 'locked' | 'damaged' | 'too-large' } | { kind: 'crashed' | 'timeout' | 'bad-message' | 'stopped' };
   opened: number | null;
-  batches: Array<{ from: number; texts: string[] }>;
+  outline: { total: number; entries: Array<{ title: string; depth: number; pageIndex: number | null }> } | null;
+  batches: Array<{ from: number; texts: string[]; paras: Array<Array<[number, number]>> }>;
 }
 type WithTextHooks = {
   __learnTest: { extractFile(input: { file: string; startPage?: number; limits?: Partial<{ maxPages: number; maxPageChars: number; maxDocChars: number; maxFileBytes: number }> }): Promise<ExtractFileResult> };
@@ -1951,6 +1986,9 @@ type WithTextSchedulerHooks = {
     textIdle(): Promise<void>;
     pageTextCount(input: { itemId: string } | { sha256: string }): number;
     textJobs(): TextJobRow[];
+    paragraphs(input: { sha256: string; pageIndex: number }): Array<{ index: number; from: number; to: number; text: string }>;
+    extractedDoc(sha256: string): { pageCount: number; outlineTotal: number; extractor: string } | null;
+    textAsV1(sha256: string): void;
     textHold(input: { afterPages: number | null }): void;
     textHeld(): boolean;
     textStats(): { batchMs: number[]; pagesWritten: number; activeMs: number };
@@ -2014,8 +2052,16 @@ async function textReport(app: ElectronApplication): Promise<string> {
 }
 /** The body-text scheduler's flags and trail, and main's steps its first start waits on (codes only). */
 export const textState = (app: ElectronApplication): Promise<TextStateSnapshot> => app.evaluate(() => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.textState());
-export const pageTextCount = (app: ElectronApplication, input: { itemId: string } | { sha256: string }) => app.evaluate((_e, arg) => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.pageTextCount(arg), input);
-export const textJobs = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.textJobs());
+export const pageTextCount = (app: ElectronApplication, input: { itemId: string } | { sha256: string }) => whenFree(() => app.evaluate((_e, arg) => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.pageTextCount(arg), input));
+export const textJobs = (app: ElectronApplication) => whenFree(() => app.evaluate(() => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.textJobs()));
+/** The page's paragraphs with their text; none until the file's v2 job is done. */
+export const paragraphs = (app: ElectronApplication, sha256: string, pageIndex: number) =>
+  whenFree(() => app.evaluate((_e, arg) => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.paragraphs(arg), { sha256, pageIndex }));
+export const extractedDoc = (app: ElectronApplication, sha256: string) =>
+  whenFree(() => app.evaluate((_e, arg) => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.extractedDoc(arg), sha256));
+/** A library as v1 left it: the file's text stays, its paragraphs and facts go, and a v2 job waits for the next textExtraction('now'). */
+export const textAsV1 = (app: ElectronApplication, sha256: string) =>
+  app.evaluate((_e, arg) => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.textAsV1(arg), sha256);
 export const textHold = (app: ElectronApplication, afterPages: number | null) => app.evaluate((_e, arg) => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.textHold({ afterPages: arg }), afterPages);
 export const textHeld = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.textHeld());
 export const textStats = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.textStats());
@@ -2089,25 +2135,39 @@ export async function expectNoteInsideSidebar(note: Locator): Promise<void> {
   }).toPass({ timeout: 5_000 });
 }
 /**
+ * A hook that reads the library runs in main through the inspector, which can land it inside a query the window is running;
+ * better-sqlite3 then refuses it ("busy executing a query") before it reads anything, and it is asked again, a few times.
+ */
+async function whenFree<T>(run: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await run();
+    } catch (e) {
+      if (attempt >= 5 || !/busy executing a query/.test(String(e))) throw e;
+      await new Promise((resolve) => setTimeout(resolve, 50 * attempt));
+    }
+  }
+}
+/**
  * Finished sessions of one PDF (the performance fixture, the session list's days), announced once. The hook runs in main through the
  * inspector, which can land it inside a query the window is running; better-sqlite3 then refuses it before anything is written (one
  * transaction), and it is asked again.
  */
 export async function seedSessions(app: ElectronApplication, input: SeedSessionsInput): Promise<{ conversationIds: string[] }> {
-  for (let attempt = 1; ; attempt += 1) {
-    try {
-      return await app.evaluate((_e, arg) => (globalThis as unknown as WithTutorHooks).__learnTest.seedSessions(arg), input);
-    } catch (e) {
-      if (attempt >= 5 || !/busy executing a query/.test(String(e))) throw e;
-      // The window's query ends within its task: a moment later the hook finds the connection free.
-      await new Promise((resolve) => setTimeout(resolve, 50 * attempt));
-    }
-  }
+  return whenFree(() => app.evaluate((_e, arg) => (globalThis as unknown as WithTutorHooks).__learnTest.seedSessions(arg), input));
 }
 /** The tool reads recorded on an answer, in order. */
-export const toolReads = (app: ElectronApplication, messageId: string) => app.evaluate((_e, arg) => (globalThis as unknown as WithTutorHooks).__learnTest.toolReads(arg), messageId);
-/** The frame a message carried as main stored it (sha, size, byte count — not the bytes), or null. */
-export const messageImage = (app: ElectronApplication, messageId: string) => app.evaluate((_e, arg) => (globalThis as unknown as WithTutorHooks).__learnTest.messageImage(arg), messageId);
+export const toolReads = (app: ElectronApplication, messageId: string) => whenFree(() => app.evaluate((_e, arg) => (globalThis as unknown as WithTutorHooks).__learnTest.toolReads(arg), messageId));
+/** The picture a message carried at a passage's number as main stored it (sha, size, byte count — not the bytes), or null. */
+export const messageImage = (app: ElectronApplication, messageId: string, ordinal = 0) =>
+  // The hook can land inside a query the window is running (see whenFree).
+  whenFree(() => app.evaluate((_e, arg) => (globalThis as unknown as WithTutorHooks).__learnTest.messageImage(arg), { messageId, ordinal }));
+/** Every material row of a session with its state now (active, removed, trashed, purged). */
+export const sessionMaterials = (app: ElectronApplication, conversationId: string) =>
+  whenFree(() => app.evaluate((_e, arg) => (globalThis as unknown as WithTutorHooks).__learnTest.sessionMaterials(arg), conversationId));
+/** A stored page whose text no longer matches its PDF: the text is replaced, its paragraph rows kept. */
+export const replacePageText = (app: ElectronApplication, input: { sha256: string; pageIndex: number; text: string }) =>
+  whenFree(() => app.evaluate((_e, arg) => (globalThis as unknown as WithTutorHooks).__learnTest.replacePageText(arg), input));
 
 /** The reader toolbar's smallest width (what READER_CONTENT_MIN must hold), at one text size. */
 export interface ToolbarMin {
@@ -2177,7 +2237,7 @@ type WithSubtitleHooks = {
 };
 /** How many cue texts are stored for an item's subtitle files, or for one file content. */
 export const cueTextCount = (app: ElectronApplication, input: { itemId: string } | { sha256: string }): Promise<number> =>
-  app.evaluate((_e, arg) => (globalThis as unknown as WithSubtitleHooks).__learnTest.cueTextCount(arg), input);
+  whenFree(() => app.evaluate((_e, arg) => (globalThis as unknown as WithSubtitleHooks).__learnTest.cueTextCount(arg), input));
 /** The subtitle assets of the library: how many items link each, and whether its managed copy is on disk. */
 export const subtitleAssets = (app: ElectronApplication): Promise<Array<{ id: string; sha256: string; links: number; file: boolean }>> =>
-  app.evaluate(() => (globalThis as unknown as WithSubtitleHooks).__learnTest.subtitleAssets());
+  whenFree(() => app.evaluate(() => (globalThis as unknown as WithSubtitleHooks).__learnTest.subtitleAssets()));

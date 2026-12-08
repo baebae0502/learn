@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock, type MockInstance } from 'vitest';
 import { newId, type TutorEnvelope } from '@learn/domain';
 import { createScopeRegistry, type AcpScope, type ScopeRegistry } from '../scope';
+import { initOf, pdfInit } from '../scope-kit';
 import type { ToolCallResult } from '../tools';
 import { createMcpTransport, type AcpMcpServer, type McpTransport } from './http';
 import { createMcpServer } from './server';
@@ -10,8 +11,8 @@ import { createMcpServer } from './server';
 const ITEM = newId();
 const REVISION = newId();
 const ENVELOPE: TutorEnvelope = {
-  tool: 'get_outline', item: { id: ITEM, title: 'Paper' }, outline: [], returned: 0, total: 0, limited: false, next: null,
-  provenance: { revisionId: REVISION, sha256: 'a'.repeat(64), parser: 'pdf-text-1' },
+  tool: 'get_outline', item: { id: ITEM, title: 'Paper', key: 'A' }, outline: [], returned: 0, total: 0, limited: false, next: null,
+  provenance: { revisionId: REVISION, sha256: 'a'.repeat(64), parser: 'pdf-text-2' },
 };
 
 type RequestRecord = { method: string; path: string; headerNames: string[]; status: number };
@@ -24,11 +25,8 @@ let created: MockInstance<typeof http.createServer>;
 let call: Mock<() => Promise<ToolCallResult>>;
 
 function open(bindMcpSession = true): AcpScope {
-  const s = reg.open({
-    conversationId: newId(), itemId: ITEM, revisionId: REVISION, sha256: 'a'.repeat(64), title: 'Paper',
-    material: { kind: 'pdf', pageCount: 12, outline: { entries: [], complete: true, total: 0 }, readerPage: 0 }, bindMcpSession,
-  });
-  s.activeTurn = { tutorMessageId: newId(), selection: null, pagesReturned: 0, cuesReturned: 0, frame: null };
+  const s = reg.open(initOf([pdfInit('A', { itemId: ITEM, revisionId: REVISION, sha256: 'a'.repeat(64), title: 'Paper', pageCount: 12 })], { bindMcpSession }));
+  s.activeTurn = { tutorMessageId: newId(), passages: [], pagesReturned: 0, cuesReturned: 0, searches: 0 };
   return s;
 }
 
@@ -117,7 +115,7 @@ describe('createMcpTransport', () => {
     const { post, v } = await bind(entry);
     const list = await post({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, v);
     expect(list.headers.get('content-type')).toBe('application/json');
-    expect(((await list.json()) as { result: { tools: Array<{ name: string }> } }).result.tools.map((t) => t.name)).toEqual(['get_context', 'get_outline', 'read_pdf_pages']);
+    expect(((await list.json()) as { result: { tools: Array<{ name: string }> } }).result.tools.map((t) => t.name)).toEqual(['get_context', 'get_outline', 'read_pdf_pages', 'search_materials']);
     const r = await post({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'get_outline', arguments: {} } }, v);
     expect(await r.json()).toEqual({ jsonrpc: '2.0', id: 3, result: { content: [{ type: 'text', text: 'get_outline · ok' }], isError: false, structuredContent: ENVELOPE } });
     expect((await post({ jsonrpc: '2.0', id: 4, method: 'ping' }, v)).status).toBe(200);

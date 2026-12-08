@@ -1,6 +1,7 @@
 import { CircleHelp } from 'lucide-react';
-import { formatClock } from '@learn/domain';
+import type { CitationCheck } from '@learn/domain';
 import { t } from '../strings';
+import { unverifiedBody } from './failureCopy';
 import { SendingButton, TutorNotice } from './TurnFailure';
 
 const { unverified: words } = t.tutor;
@@ -11,11 +12,11 @@ const { unverified: words } = t.tutor;
  * Otherwise (`outside`: a time material's last answer with only times past its end — the cause, no button; `title`: an older answer, the asked-again turn after it, only pages past the last) the title line alone: the fact stays, the
  * chips keep their 출처 없음.
  */
-export function UnverifiedNotice({ count, form, durationMs = null, onReground }: { count: number; form: 'title' | 'full' | 'outside'; durationMs?: number | null; onReground(): void }) {
-  // A time material (durationMs: its length) says times; with only times past its end there is nothing to read again: the cause, no button.
-  const body = durationMs === null ? words.body : form === 'outside' ? words.outsideTime(formatClock(durationMs, durationMs)) : words.bodyTime;
+export function UnverifiedNotice({ check, form, onReground }: { check: Pick<CitationCheck, 'unverified'>; form: 'title' | 'full' | 'outside'; onReground(): void }) {
+  // The words come from what main judged: pages alone, times alone or paragraphs and mixes say their own; with every cite outside, the cause.
+  const body = unverifiedBody(check, form);
   return (
-    <TutorNotice icon={CircleHelp} tone="warning" title={words.title(count)} brief={form === 'title'} testId="tutor-unverified" data={{ 'data-form': form }}>
+    <TutorNotice icon={CircleHelp} tone="warning" title={words.title(check.unverified.length)} brief={form === 'title'} testId="tutor-unverified" data={{ 'data-form': form }}>
       <div className="nt-text">{body}</div>
       {form === 'full' && (
         <div className="nt-actions">

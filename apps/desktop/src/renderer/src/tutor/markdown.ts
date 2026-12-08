@@ -1,9 +1,9 @@
-import { DAY_MS, type Cite } from '@learn/domain';
+import { CITE_MAX, CITE_RE, citeOfMatch, type Cite } from '@learn/domain';
 
 /**
  * The answer's small Markdown (spec 8.3): paragraphs and their line breaks, bulleted and numbered lists two levels deep, bold,
  * italic, inline code, code blocks and quotes. A heading is a bold paragraph; tables, HTML, links and images stay the text they are,
- * so a model's output never makes something to follow or to load. `[[pN]]` outside code is a citation (spec 7). The result is data
+ * so a model's output never makes something to follow or to load. `[[pN]]` outside code (with a key or a paragraph, or a time) is a citation (spec 7). The result is data
  * that AnswerText draws as React elements only.
  */
 export type Inline = { kind: 'text'; text: string } | { kind: 'strong' | 'em'; children: Inline[] } | { kind: 'code'; text: string } | { kind: 'cite'; cite: Cite } | { kind: 'break' };
@@ -22,17 +22,9 @@ const QUOTE = /^ {0,3}> ?(.*)$/;
 /** A list item: its indent, its marker (and the number of a numbered one), the spaces after it, and its text. */
 const ITEM = /^( *)([-*+]|(\d{1,9})[.)])([ \t]+)(.*)$/;
 const indentOf = (line: string): number => /^ */.exec(line)![0].length;
-/** A page cite or a time cite (`m:ss`, `h:mm:ss`, minutes up to three digits) at the start of the text; the rules of D/citations. */
-const CITE_AT = /^\[\[(?:p([1-9][0-9]{0,5})|t(?:([0-9]{1,2}):([0-5][0-9])|([0-9]{1,3})):([0-5][0-9]))\]\]/;
-/** The longest cite token, [[t23:59:59]]: the slice a token is looked for in. */
-const CITE_MAX = 13;
+/** A cite token at the start of the text: the one grammar of D/citations (a key, a page with a paragraph, or a time). */
+const CITE_AT = new RegExp(`^${CITE_RE.source}`);
 
-/** The cite a token stands for; null for a time of a day or more, which is text. */
-function citeOf(m: RegExpExecArray): Cite | null {
-  if (m[1] !== undefined) return { kind: 'page', pageIndex: Number(m[1]) - 1 };
-  const seconds = m[4] === undefined ? Number(m[2]) * 3600 + Number(m[3]) * 60 + Number(m[5]) : Number(m[4]) * 60 + Number(m[5]);
-  return seconds * 1000 >= DAY_MS ? null : { kind: 'time', atMs: seconds * 1000 };
-}
 const WORD = /[\p{L}\p{N}]/u;
 
 /** A list item line that may cut a paragraph short: a bullet, or a numbered item that starts at 1 (so "2026. 10. 12." inside a paragraph stays text). */
@@ -84,7 +76,7 @@ function parseInline(s: string): Inline[] {
       }
     } else if (ch === '[') {
       const m = CITE_AT.exec(s.slice(i, i + CITE_MAX));
-      const cite = m === null ? null : citeOf(m);
+      const cite = m === null ? null : citeOfMatch(m);
       if (m && cite) {
         flush();
         out.push({ kind: 'cite', cite });
@@ -224,7 +216,7 @@ export function parseAnswer(text: string): AnswerBlock[] {
 }
 
 /** A cite token not closed yet at the text's end: "[[", "[[p", "[[p2", "[[p2]", "[[t1:0", or the "[" it starts with. */
-const OPEN_CITE = /\[(?:\[(?:p\d{0,6}\]?|t[0-9:]{0,8}\]?)?)?$/;
+const OPEN_CITE = /\[(?:\[(?:[A-Z]:?)?(?:(?:p\d{0,6}(?: ?(?:¶ ?\d{0,3})?)?|t[0-9:]{0,8})\]?)?)?$/;
 /**
  * A streaming answer as it is drawn: a chunk may end inside a cite token, which is held back until it closes, so its "[[" never shows
  * as text for a moment. An answer that ended is drawn whole, an unclosed remainder as text.

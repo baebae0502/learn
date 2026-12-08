@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LibraryRepository, TextRepository, migrate, openDatabase, type Db } from '@learn/db';
-import { TEXT_LIMITS, newId } from '@learn/domain';
+import { MARK_START, TEXT_LIMITS, newId } from '@learn/domain';
 import type { ExtractEvents, ExtractOutcome, TextExtractor } from './extractor';
 import type { ExtractRequest } from './messages';
 import { createThrottle } from '../jobs/throttle';
@@ -39,13 +39,15 @@ function addPdf(day: number): { itemId: string; sha: string } {
 
 type Step = (req: Omit<ExtractRequest, 'type'>, events: ExtractEvents) => Promise<ExtractOutcome> | ExtractOutcome;
 const pageTexts = (from: number, n: number) => Array.from({ length: n }, (_, k) => `page ${from + k}`);
+const noParas = (texts: readonly string[]): Array<Array<[number, number]>> => texts.map(() => []);
 /** Opens a file of `pages` pages and sends it in batches of `size`, from the request's start page. */
 const reads =
   (pages: number, size = 20, truncated = false): Step =>
   async (req, events) => {
     events.opened(pages);
+    events.outline({ total: 0, entries: [] });
     for (let from = req.startPage; from < pages; from += size) {
-      if (!(await events.pages(from, pageTexts(from, Math.min(size, pages - from))))) return { kind: 'stopped' };
+      if (!(await events.pages(from, pageTexts(from, Math.min(size, pages - from)), noParas(pageTexts(from, Math.min(size, pages - from)))))) return { kind: 'stopped' };
     }
     return { kind: 'done', pages, truncated };
   };
@@ -228,7 +230,7 @@ describe('the work line', () => {
     const first: Step = async (req, events) => {
       events.opened(2);
       await new Promise<void>((go) => (continueFirst = go));
-      await events.pages(0, pageTexts(0, 2));
+      await events.pages(0, pageTexts(0, 2), [[], []]);
       return { kind: 'done', pages: 2, truncated: false };
     };
     const r = rig([first, reads(2)]);
@@ -305,7 +307,7 @@ describe('order and results', () => {
     const j = repo.next()!;
     repo.start(j.id, T(1));
     repo.opened(j.id, 60, T(1));
-    repo.writePages(j.id, 0, ['x'.repeat(100), 'y'.repeat(100)], T(1));
+    repo.writePages(j.id, 0, ['x'.repeat(100), 'y'.repeat(100)], [[], []], T(1));
     repo.release(j.id, T(1));
     const r = rig([reads(60)]);
     await startUp(r);
@@ -319,7 +321,7 @@ describe('order and results', () => {
     const marked = `abc${'z'.repeat(TEXT_LIMITS.maxPageChars + 5)}`;
     const r = rig([async (_req, events) => {
       events.opened(1);
-      await events.pages(0, [marked]);
+      await events.pages(0, [marked], [[]]);
       return { kind: 'done', pages: 1, truncated: true };
     }]);
     await startUp(r);
@@ -327,6 +329,24 @@ describe('order and results', () => {
     expect(text.startsWith('abc')).toBe(true);
     expect(text).toHaveLength(TEXT_LIMITS.maxPageChars);
     expect(repo.stateOf(a.sha)).toMatchObject({ state: 'done', truncated: true });
+  });
+
+  it('the worker\'s outline, page count and paragraphs go to the repository; a page main changed gets none (P-7)', async () => {
+    const a = addPdf(1);
+    const entries = [{ title: 'Intro', depth: 0, pageIndex: 0 }];
+    const marked = `ab${MARK_START}cd`;
+    const r = rig([async (_req, events) => {
+      events.opened(2);
+      events.outline({ total: 1, entries });
+      await events.pages(0, ['aaaa bbbb', marked], [[[0, 4], [5, 9]], [[0, 2], [2, 5]]]);
+      return { kind: 'done', pages: 2, truncated: false };
+    }]);
+    await startUp(r);
+    expect(repo.docFacts(a.sha)).toEqual({ pageCount: 2, outline: { total: 1, entries } });
+    expect(repo.paragraphsReady(a.sha)).toBe(true);
+    expect(repo.paragraphs(a.sha, 0).map((p) => [p.from, p.to])).toEqual([[0, 4], [5, 9]]); // positive control: the clean page keeps its paragraphs
+    expect(db.prepare('SELECT text FROM page_texts WHERE sha256 = ? AND page_index = 1').pluck().get(a.sha)).toBe('abcd');
+    expect(repo.paragraphs(a.sha, 1)).toEqual([]);
   });
 
   it('a crash puts the job back in the queue with its attempt counted (and no announcement)', async () => {
@@ -367,7 +387,7 @@ describe('order and results', () => {
     const r = rig([async (_req, events) => {
       events.opened(40);
       db.prepare(`UPDATE jobs SET state = 'interrupted'`).run();
-      const keep = await events.pages(0, pageTexts(0, 20));
+      const keep = await events.pages(0, pageTexts(0, 20), noParas(pageTexts(0, 20)));
       if (!keep) stops += 1;
       return keep ? { kind: 'done', pages: 40, truncated: false } : { kind: 'stopped' };
     }]);
@@ -475,7 +495,7 @@ describe('prioritize (a question about a PDF whose text is pending)', () => {
     const first: Step = async (_req, events) => {
       events.opened(2);
       await new Promise<void>((go) => (continueFirst = go));
-      await events.pages(0, pageTexts(0, 2));
+      await events.pages(0, pageTexts(0, 2), [[], []]);
       return { kind: 'done', pages: 2, truncated: false };
     };
     const r = rig([first, reads(1), reads(1)], { files: fileOf });

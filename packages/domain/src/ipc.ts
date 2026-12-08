@@ -19,7 +19,7 @@ import { translationFromSchema, translationToSchema, type TranslationResult } fr
 import type { AgentsReport } from './agents';
 import type { AttachResult, Cue, RemovedTrack, SubtitleTrack } from './subtitles';
 import type {
-  RecentSessions, SessionIdInput, SessionImage, SessionsImageInput, SessionsListInput, SessionsRenameInput, SessionSummary, SessionThread, TutorAgentsInput, TutorAskAnswer, TutorAskInput,
+  RecentSessions, SessionHit, SessionIdInput, SessionImage, SessionMaterial, SessionsAddMaterialInput, SessionsImageInput, SessionsListInput, SessionsRemoveMaterialInput, SessionsRenameInput, SessionsSearchInput, SessionSummary, SessionThread, TutorAgentsInput, TutorAskAnswer, TutorAskInput,
   TutorChooseAgentInput, TutorConsentInput, TutorRetryInput, TutorStopInput, TutorViewInput, TutorWarmInput,
 } from './tutor';
 
@@ -154,6 +154,10 @@ export const commandContextInput = z
     tutorStreaming: z.boolean().optional(),
     /** A tutor session row of the sidebar has the focus: ⌘⌫ is 세션 삭제; absent otherwise. */
     sessionFocused: z.boolean().optional(),
+    /** What the next attach goes to while the tutor waits for a selection; absent otherwise. */
+    attachTarget: z.enum(['cues', 'frame', 'cueNow']).optional(),
+    /** The reader is in region mode, where keys mean the region's; absent otherwise. */
+    regionMode: z.boolean().optional(),
     textSize: z.union([z.literal(12), z.literal(13), z.literal(14), z.literal(15)]),
     libraryCount: contextCount,
     selectionCount: contextCount,
@@ -535,8 +539,13 @@ export interface LearnApi {
     /** Marked deleted: purged at a later start unless restored first. */
     delete(input: SessionIdInput): Promise<Result<void>>;
     restore(input: SessionIdInput): Promise<Result<void>>;
-    /** The frame an asked message carried, for the main window's bubble; NOT_FOUND when the message has none or its session is deleted or in the trash. */
+    /** The picture an asked message carried at that passage number, for the main window's bubble; NOT_FOUND when the message has none or its session is deleted or in the trash. */
     image(input: SessionsImageInput): Promise<Result<SessionImage>>;
+    /** The user's material for a session (spec 5.2): its key, a removed one revived under its own; AGENT_BUSY while the session's answer is coming. */
+    addMaterial(input: SessionsAddMaterialInput): Promise<Result<SessionMaterial>>;
+    removeMaterial(input: SessionsRemoveMaterialInput): Promise<Result<void>>;
+    /** Sessions whose name or first question holds the words, newest first (spec 12). */
+    search(input: SessionsSearchInput): Promise<Result<SessionHit[]>>;
   };
   /** Only callable from an open sheet window. */
   sheet: {

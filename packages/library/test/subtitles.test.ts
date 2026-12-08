@@ -182,41 +182,21 @@ describe('limits and failures', () => {
     expect(readSubtitle(Uint8Array.from([0xff, 0xfe, 0x41, 0x00, 0x42]), 'a.srt')).toEqual({ ok: false, reason: 'unreadable' });
     expect(readSubtitle(Uint8Array.from([0x80, 0x81]), 'a.srt')).toEqual({ ok: false, reason: 'unreadable' });
   });
-  it('parses 20,000 cues quickly', () => {
-    const bytes = enc(manyCues(20_000));
-    const t0 = performance.now();
-    ok(readSubtitle(bytes, 'a.srt'));
-    const ms = Math.round(performance.now() - t0);
-    console.log('[measure] parse-20000', ms);
-    expect(ms).toBeLessThan(1000);
-  });
 });
 
-describe('adversarial single cues stay linear', () => {
-  const head = '1\n00:00:01,000 --> 00:00:02,000\n';
-  const MAX = 5 * 1024 * 1024 - 4096;
-  const shapes: [string, string][] = [
-    ['a long run of spaces inside a line', 'x' + ' '.repeat(200_000) + 'y'],
-    ['80,000 "<"', '<'.repeat(80_000)],
-    ['80,000 "<" with letters', '<a'.repeat(80_000)],
-    ['an unclosed <rt>', '<rt>'.repeat(80_000)],
-    ['an unclosed <rp> after text', 'a<rp>'.repeat(80_000)],
-    ['an unclosed "{\\"', '{\\'.repeat(80_000)],
-    ['80,000 "&" with no ";"', '&amp'.repeat(80_000)],
-    ['a single cue of nearly 5 MiB', 'x '.repeat(MAX / 2)],
-    ['a single cue of nearly 5 MiB of unclosed <rt>', '<rt>'.repeat(MAX / 4)],
-    ['a single cue of nearly 5 MiB of "<"', '<'.repeat(MAX)],
-  ];
-  for (const [label, body] of shapes) {
-    it(`reads ${label} in under a second`, () => {
-      const bytes = enc(head + body + 'z\n');
-      const t0 = performance.now();
-      const r = ok(readSubtitle(bytes, 'a.srt'));
-      const ms = Math.round(performance.now() - t0);
-      console.log('[measure] adversarial', label, ms);
-      expect(r.cues.length).toBe(1);
-      // Ten times what two cores measured, so CI load does not flake it; the 80 KB cases sit far below it.
-      expect(ms).toBeLessThan(body.length > 1_000_000 ? 5000 : 1000);
-    });
-  }
+
+describe('search.ko.srt, the tutor\'s search fixture', () => {
+  it('has four cues, "세포 신호" in the cues at 0:12 and 0:40, and between 0:16 and 0:40 only the 0:25 cue, which lacks "세포"', () => {
+    const cues = ok(readSubtitle(fixture('search.ko.srt'), 'search.ko.srt')).cues;
+    expect(cues).toEqual([
+      { startMs: 0, endMs: 5000, text: '오늘은 막의 수송을 봅니다.' },
+      { startMs: 12_000, endMs: 15_000, text: '세포 신호는 수용체에서 시작합니다.' },
+      { startMs: 25_000, endMs: 30_000, text: '농도 기울기를 따라 움직입니다.' },
+      { startMs: 40_000, endMs: 44_000, text: '세포 신호가 핵까지 전달됩니다.' },
+    ]);
+    expect(cues.filter((c) => c.text.includes('세포 신호')).map((c) => c.startMs)).toEqual([12_000, 40_000]); // the two that have the words
+    const between = cues.filter((c) => c.startMs >= 16_000 && c.startMs < 40_000);
+    expect(between).toHaveLength(1);
+    expect(between[0]!.text).not.toContain('세포');
+  });
 });

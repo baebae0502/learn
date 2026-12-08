@@ -23,7 +23,11 @@ jobs:
     # and the rest (setup and the evidence harness, 10.4) by 13.6 / 11.4 = 1.19 (12.4): 60.6, + 25 % = 76.
     # M8b: run 46310231688 took about 75 min (E2E 43.1, evidence 16.6, setup and unit tests about 15) and run 46320240080 was
     # cut at 76 inside the evidence step: about 80, + 25 % = 100.
-    timeout-minutes: 100
+    # T1b (Task 20, measured on Linux at 1440x900 under taskset -c 0-3): the full local E2E took 1.4 h for 963 tests against 1.2 h for M8b's 872, so
+    # the CI E2E, 43.1 min then, is 43.1 × 1.4 / 1.2 = 50.3. The whole evidence config took 35.9 min (137 tests: 129 passed, 8 skipped) against M8b's
+    # 21.8 (106 passed, 8 skipped), so its CI step, 16.6 min then, is 16.6 × 35.9 / 21.8 = 27.3. Setup and the unit tests, 15 then, grew with the
+    # 5,000 unit tests of the tutor (× 1.2): 18. Together 95.6, + 25 % = 119.5, so 120.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

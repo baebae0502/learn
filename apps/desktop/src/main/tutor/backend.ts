@@ -11,7 +11,7 @@ import { timeLastAsync } from '../perf';
 import type { Supervisor } from './agents/supervisor';
 import { codeOf, tutorLog } from './log';
 import type { McpTransport } from './mcp/http';
-import { INSTRUCTIONS, promptMaterialOf } from './prompts';
+import { INSTRUCTIONS, promptMaterialsOf } from './prompts';
 import type { AcpScope, ScopeRegistry } from './scope';
 import { copyKey, type SessionKey } from './session-key';
 
@@ -179,7 +179,7 @@ export function createAcpBackend(d: AcpBackendDeps): TutorBackend {
       const cwd = workDir(d.userData, conv.id);
       scope = d.scopes.open({ ...conv.scopeInit, bindMcpSession: entry?.mcpSessionBinding ?? true });
       // The lock and the instructions go with a resume too: whether they survive one is not known.
-      const setup = { cwd, mcpServers: [await d.transport.serverEntry(scope)], meta: sessionMeta(s.agent), systemPrompt: systemPromptParam(INSTRUCTIONS(scope.nonce, promptMaterialOf(scope))) };
+      const setup = { cwd, mcpServers: [await d.transport.serverEntry(scope)], meta: sessionMeta(s.agent), systemPrompt: systemPromptParam(INSTRUCTIONS(scope.nonce, promptMaterialsOf(scope))) };
       const stored = conv.agentSessionId !== null && conv.agentOfSession === s.agent ? conv.agentSessionId : null;
       const way = stored === null ? null : conn.info.resume && can.resume ? 'resume' : conn.info.loadSession && can.load ? 'load' : null;
       let sessionId: string | null = null;

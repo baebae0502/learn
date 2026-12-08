@@ -6,6 +6,7 @@ import { createVideoStore, type VideoProbe, type VideoStore } from './video/vide
 import { readWindowParams } from '../ui/platform';
 import { createSelectionStore, type SelectionStore } from '../translation/useSelectionText';
 import { createTranslationStore, type TranslationStore } from '../translation/store';
+import { basketKeyOf, basketStore } from '../tutor/basketStore';
 import { createTutorTabStore, forgetTutorTab, type TutorTabStore } from '../tutor/tutorStore';
 
 /**
@@ -54,6 +55,8 @@ export const readerScopes = (() => {
       if (!scope) return;
       all.delete(id);
       forgetTutorTab(id, scope.tutor.getState());
+      // The new empty session this tab showed is gone with it; the pictures of its basket go too.
+      basketStore.getState().dropKey(basketKeyOf(null, id));
       if (active === scope) setActiveReaderScope(null);
     },
     ids: (): string[] => [...all.keys()],

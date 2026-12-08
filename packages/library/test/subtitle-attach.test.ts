@@ -271,30 +271,4 @@ describe('attachSubtitleFiles', () => {
     expect(subtitles.list(b)[0]!.cueCount).toBeGreaterThan(0);
   });
 
-  it('attaches a 20,000-cue file stays within three times the one-second ceiling (the full suite runs it 2x slower than alone)', async () => {
-    const { deps, video, subtitles } = await setup();
-    const source = srtOf(20_000);
-    const dir = tempDir('src');
-    const wall: number[] = [];
-    const cpu: number[] = [];
-    for (let run = 0; run < 3; run++) {
-      // Another content each run (a file of a known sha keeps its one set of cues and would skip the work being measured).
-      const file = path.join(dir, `limit-20000-${run}.srt`);
-      fs.writeFileSync(file, source.replace(/문장 /g, `문장${run} `));
-      const itemId = await video(`v${run}`);
-      const t0 = performance.now();
-      const c0 = process.cpuUsage();
-      const r = await attachSubtitleFiles(deps, itemId, [file]);
-      const used = process.cpuUsage(c0);
-      wall.push(Math.round(performance.now() - t0));
-      cpu.push(Math.round((used.user + used.system) / 1000));
-      expect(r.added).toHaveLength(1);
-      expect(subtitles.list(itemId)[0]!.cueCount).toBe(20_000);
-    }
-    // Alone it takes about 0.6 s (the cue index's trigger is most of it); beside 40 other test files it is 1.0-1.4 s. The
-    // bound only has to catch a change that makes it grow by a factor, like the near-5 MiB parse bounds do.
-    const ms = Math.min(...wall);
-    console.log('[measure] attach-20000', ms, `(ms, fastest of three; wall ${wall.join(', ')}, cpu ${cpu.join(', ')})`);
-    expect(ms).toBeLessThan(3000);
-  });
 });

@@ -234,6 +234,17 @@ describe('closeAfterFlush: a second close while the first waits (review minor 1)
   });
 });
 
+describe('closeAfterFlush: a close that throws (review minor 4)', () => {
+  it('still tells the listeners, so a dimmed tab is not left dimmed', async () => {
+    const t = rig();
+    const seen: boolean[] = [];
+    t.flush.subscribeClosing(() => seen.push(t.flush.isClosing(B)));
+    expect(() => t.flush.closeAfterFlush([B], () => { throw new Error('close failed'); })).toThrow('close failed');
+    expect(seen.at(-1)).toBe(false);
+    expect(seen.length).toBeGreaterThan(0);
+  });
+});
+
 describe('flushItems (a trash, a keep-one: spec 7.2 last row)', () => {
   it('sends what the given items have waiting before it answers, whatever the outcome', async () => {
     const t = rig();

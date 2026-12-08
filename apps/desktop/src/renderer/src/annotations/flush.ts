@@ -106,8 +106,12 @@ export function createFlush(deps: FlushDeps): Flush {
       if (itemIds.some((id) => closing.has(id))) return;
       const done = (): void => {
         for (const id of itemIds) closing.delete(id);
-        close();
-        tell();
+        try {
+          close();
+        } finally {
+          // A close that throws must not leave the tab dimmed: the views are told either way.
+          tell();
+        }
         // After the close, so the views that were showing the item are gone before its store is.
         setTimeout(() => {
           for (const id of itemIds) if (nothingLeft(id)) deps.store.getState().drop(id);

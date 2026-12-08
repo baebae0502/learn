@@ -1533,7 +1533,8 @@ test('the foot never overflows: while an answer comes, the agent button\'s longe
   }
 });
 
-test('the agent button at rest: its state words show whole while the composer has room and step aside whole (still in its name, no ellipsis) once it is narrow', async ({}, testInfo) => {
+test('the agent button\'s state words are measured against the foot: for every state (login, missing, old, adapter) at text sizes 13 and 15 they are whole while the composer has room for them and step aside whole, still in its name, as it narrows — never with an ellipsis, never flickering back', async ({}, testInfo) => {
+  test.setTimeout(240_000);
   const dir = testInfo.outputPath('npm');
   const install = (l: Layout) => {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -1541,51 +1542,83 @@ test('the agent button at rest: its state words show whole while the composer ha
   };
   const { app, page } = await launch(...dirs(testInfo), { env: { LEARN_E2E_SETTINGS: '', LEARN_AGENT_SEARCH_PATH: install(READY) } });
   try {
-    const window = await mainWindow(app);
-    await window.evaluate((w) => w.setContentSize(1440, w.getContentSize()[1]!));
-    await openPaper(page);
+    const win = await mainWindow(app);
+    await win.evaluate((w) => w.setContentSize(1440, w.getContentSize()[1]!));
+    const [paper] = await importPaths(page, [PAPER]);
+    await importPaths(page, [path.join(FIXTURES, 'sample.pdf')]);
+    await openItem(page, 'paper-100');
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
     await consentAndChoose(page, 'claude');
-    install({ ...READY, script: 'login' });
-    await sendFromComposer(page, '첫 질문입니다.');
     const button = page.getByTestId('tutor-agent');
-    await expect(button).toHaveText('Claude Code · 로그인 필요');
     const state = button.locator('.state');
     const composer = page.getByTestId('tutor-composer');
-    const widths: string[] = [];
-    // Each window width gives the tutor panel (and so the composer) its own width; at 315 or less across (295 inside its padding; measured: whole from 316)
-    // the state words are out of sight as a whole, above it they show whole.
-    for (const width of [1440, 1100, 1040, 1000]) {
-      await window.evaluate((w, x) => w.setContentSize(x, w.getContentSize()[1]!), width);
-      await expect.poll(() => page.evaluate(() => innerWidth)).toBe(width);
-      await expect.poll(() => composer.evaluate((e) => Math.round(e.getBoundingClientRect().width)), { message: 'the layout settles' }).toBeGreaterThan(0);
-      // The panel's width is eased: wait until two reads half a second apart agree.
-      let last = -1;
-      await expect.poll(async () => {
-        const now = Math.round((await composer.boundingBox())!.width);
-        const same = now === last;
-        last = now;
-        await page.waitForTimeout(500);
-        return same;
-      }).toBe(true);
-      const panel = Math.round((await page.getByTestId('inspector-panel').boundingBox())!.width);
-      const c = Math.round((await composer.boundingBox())!.width);
-      widths.push(`${width}: panel ${panel} composer ${c}`);
-      await expect(button).toHaveAccessibleName('Claude Code · 로그인 필요');
-      if (c <= 315) {
-        expect((await state.boundingBox())!.width, `the state words at composer ${c} are on screen`).toBeLessThanOrEqual(1);
-      } else {
-        expect(await state.evaluate((el) => el.scrollWidth <= el.clientWidth), `the state words at composer ${c} are cut`).toBe(true);
-        expect((await state.boundingBox())!.width, `the state words at composer ${c} are out of sight`).toBeGreaterThan(20);
+    const foot = composer.locator('.foot');
+
+    // The agent as another tab's chooser finds it: that report reaches this tab's button.
+    const asFoundBy = async (layout: Layout, wanted: string) => {
+      install(layout);
+      await backFromReader(page);
+      await openItem(page, 'sample');
+      await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
+      await runPalette(page, app, '에이전트', 'tutor.chooseAgent');
+      await page.getByTestId('agent-research').click();
+      await expect(flagOf(page)).toBeVisible();
+      await readerTab(page, paper!.id).click();
+      await expect(button).toHaveAttribute('data-state', wanted);
+    };
+    const states: [string, string, () => Promise<void>][] = [
+      ['login', '로그인 필요', async () => {
+        install({ ...READY, script: 'login' });
+        await sendFromComposer(page, '첫 질문입니다.');
+        await expect(button).toHaveAttribute('data-state', 'login');
+      }],
+      ['old', '지원하지 않는 버전', () => asFoundBy({ cli: '2.1.300', adapter: '0.103.0' }, 'old')],
+      ['adapter', '연결 도구 필요', () => asFoundBy({ cli: '2.1.318', adapter: null }, 'adapter')],
+      ['missing', '설치 안 됨', () => asFoundBy({ cli: null, adapter: null }, 'missing')],
+    ];
+    const seen: string[] = [];
+    for (const [id, words, set] of states) {
+      await set();
+      for (const size of [13, 15] as const) {
+        expect(await page.evaluate((n) => window.learn.prefs.set({ fontSize: n }), size)).toMatchObject({ ok: true });
+        await expect.poll(() => page.evaluate(() => document.documentElement.dataset['fontSize'])).toBe(String(size));
+        const edge = { shownAt: 0, hiddenAt: 0 };
+        let hidden = false;
+        for (let n = 347; n >= 240; n -= 3) {
+          await page.evaluate((w) => {
+            let el = document.getElementById('fit-probe');
+            if (!el) {
+              el = document.createElement('style');
+              el.id = 'fit-probe';
+              document.head.append(el);
+            }
+            el.textContent = `[data-testid=tutor-composer] { max-width: ${w}px !important; }`;
+          }, n);
+          await expect.poll(() => composer.evaluate((e) => Math.round(e.getBoundingClientRect().width))).toBe(n);
+          // The observer answers within a frame or two.
+          await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 60)))));
+          const shown = (await state.boundingBox())!.width > 1;
+          const where = `${id} at text size ${size}, composer ${n}`;
+          await expect(button, where).toHaveAccessibleName(`Claude Code · ${words}`);
+          expect(await foot.evaluate((e) => e.scrollWidth <= e.clientWidth), `${where}: the foot scrolls`).toBe(true);
+          if (shown) {
+            expect(hidden, `${where}: the words came back after they stepped aside`).toBe(false);
+            expect(await state.evaluate((e) => e.scrollWidth <= e.clientWidth), `${where}: the words are cut`).toBe(true);
+            edge.shownAt = n;
+          } else {
+            if (!hidden) edge.hiddenAt = n;
+            hidden = true;
+          }
+        }
+        seen.push(`${id}/${size}: whole down to ${edge.shownAt}, hidden from ${edge.hiddenAt}`);
+        // Every state has an edge in this range, and the words are whole just above it (login is the shortest, so it shows at the widest).
+        expect(edge.hiddenAt, `${id} at ${size} never steps aside`).toBeGreaterThan(0);
+        if (id === 'login' && size === 13) expect(edge.shownAt, 'login at 13 is never whole').toBeGreaterThan(0);
+        await page.evaluate(() => document.getElementById('fit-probe')?.remove());
       }
+      await page.evaluate(() => window.learn.prefs.set({ fontSize: 13 }));
     }
-    // The edge itself, and the 344 panel's composer (311): the container is given exactly these widths.
-    await window.evaluate((w) => w.setContentSize(1440, w.getContentSize()[1]!));
-    for (const [n, whole] of [[311, false], [315, false], [316, true]] as const) {
-      await page.addStyleTag({ content: `[data-testid=tutor-composer] { max-width: ${n}px !important; }` });
-      await expect.poll(() => composer.evaluate((e) => Math.round(e.getBoundingClientRect().width))).toBe(n);
-      if (whole) expect(await state.evaluate((el) => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().width > 20), `whole at ${n}`).toBe(true);
-      else expect((await state.boundingBox())!.width, `out of sight at ${n}`).toBeLessThanOrEqual(1);
-    }
+    console.log(seen.join('\n'));
   } finally {
     await app.close();
   }

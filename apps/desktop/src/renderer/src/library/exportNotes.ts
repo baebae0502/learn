@@ -1,6 +1,10 @@
+import { safeBaseName } from '@learn/domain';
 import { ApiError } from '../api';
 import { t } from '../strings';
 import type { ToastData } from '../ui/toasts';
+
+/** The file name the save panel offers for an item's notes (main's own rule: "<제목> 필기.md" through safeBaseName), the busy toast's second line. */
+export const notesFileName = (title: string): string => `${safeBaseName(`${title} ${t.annotations.exportNotes.nameTail}`)}.md`;
 
 export interface ExportNotesDeps {
   /** The save panel is up (a sheet that holds the window) or gone. */

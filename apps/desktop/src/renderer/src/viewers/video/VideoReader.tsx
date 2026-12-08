@@ -21,7 +21,10 @@ import { useVideoSettings } from './useVideoSettings';
 import { VideoControls } from './VideoControls';
 import { VideoToolbar } from './VideoToolbar';
 import { FrameDraw } from './FrameDraw';
-import { annotationsStore } from '../../annotations/annotationStore';
+import { annotationsStore, useItemAnnotations } from '../../annotations/annotationStore';
+import { saveSetting } from '../../data/saveSetting';
+import { unfoldSidebar } from '../pdf/readerActions';
+import { flashMemo } from './memoFlash';
 import { INITIAL_MEMOS, INITIAL_TRANSCRIPT, patchTranscript, useVideo, type VideoHandle } from './videoStore';
 
 const TIME_SAVE = { kind: 'throttle', ms: 2000 } as const;
@@ -154,6 +157,28 @@ export function VideoReader({ item }: { item: LibraryItem }) {
     patchTranscript(store, { query: found.query, hits: found.hits, hit: found.hit, arrived: false, wrapped: false, follow: true, cursor: -1 });
     reader.setPendingJump(null);
   }, [jump, placed, handle, item.revisionId, listed, shownTracks, trackId, cues, error, scope, store]);
+
+  // A note row of 본문 일치 (spec 11.3): once the reader is placed and the item's annotations are read, the video stands at that memo's or frame's time
+  // (paused: the row never starts playback), the sidebar shows the memos with that row chosen and ringed (flashMemo). The reader is placed at its saved
+  // place first; no transcript search is made (a memo's words are no sentence's). A memo that is gone (deleted since the search) drops the jump.
+  const noteJump = useReader((s) => (s.pendingJump?.kind === 'annotation' ? s.pendingJump : null));
+  const noteRecord = useItemAnnotations(item.id, (s) => (noteJump === null || !s?.loaded ? undefined : (s.records.get(noteJump.annotationId) ?? null)));
+  useEffect(() => {
+    if (!noteJump) return;
+    const reader = scope.reader.getState();
+    if (!keepsPendingJump(error ? 'failed' : 'ready', false)) {
+      reader.setPendingJump(null);
+      return;
+    }
+    if (!placed || !handle || noteRecord === undefined) return;
+    reader.setPendingJump(null);
+    if (noteRecord === null || (noteRecord.anchor.kind !== 'video' && noteRecord.anchor.kind !== 'audio')) return;
+    handle.pause();
+    handle.seekTo(noteRecord.anchor.startMs);
+    saveSetting('video.nav', 'memos');
+    unfoldSidebar();
+    flashMemo(store, scope.annotate, [noteJump.annotationId]);
+  }, [noteJump, noteRecord, placed, handle, error, scope, store]);
 
   // Metadata can arrive before the saved position does (or the other way round).
   useEffect(() => {

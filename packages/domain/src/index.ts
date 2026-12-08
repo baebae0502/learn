@@ -13,6 +13,7 @@ export * from './commands';
 export * from './errors';
 export * from './event-channels';
 export * from './events';
+export * from './file-names';
 export * from './ids';
 export * from './ipc';
 export * from './ipc-channels';

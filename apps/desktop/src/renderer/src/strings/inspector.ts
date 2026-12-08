@@ -44,6 +44,15 @@ export const inspector = {
     time: (clock: string, track?: string | null) => (track ? `${clock}\u00a0· ${track}` : clock),
     /** A time row's name: its label and the snippet's text. */
     timeRowName: (label: string, snippet: string) => `${label}, ${snippet}`,
+    /** The head's count of notes ("필기 2개"), said after the pages' or sentences': "쪽 3개 · 필기 2개". */
+    noteCount: (n: number) => `필기\u00a0${n}개`,
+    /** The notes past the twenty shown, after the pages' line ("외 14쪽 · 필기 2개") or alone ("외 필기 2개"). */
+    moreNotes: (n: number) => `필기\u00a0${n}개`,
+    moreOnlyNotes: (n: number) => `외 필기\u00a0${n}개`,
+    /** What a note row calls what it matched, under its place: a PDF's notes, a memo, a frame card (spec 11.3). */
+    noteKind: { pdf: '필기', memo: '메모', frame: '정지\u00a0화면' },
+    /** A note row's name: its place and kind, then the snippet's text ("42쪽 · 필기, ..."). */
+    noteRowName: (label: string, kind: string, snippet: string) => `${label} · ${kind}, ${snippet}`,
     searching: '찾는 중…',
     /** A row's name: its page and the snippet's text (the typeahead's text too). */
     rowName: (page: number, snippet: string) => `${page}쪽, ${snippet}`,

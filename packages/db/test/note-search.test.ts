@@ -75,6 +75,23 @@ describe('noteItemIds and noteLikeChunks', () => {
     expect(noteMatches(db, a.itemId, bodyQueryWords('세포막'))).toEqual({ matches: [], total: 0 });
   });
 
+  it('does not list an item whose only matching notes have an anchor that no longer parses (the rows leave it out too)', () => {
+    const bad = seedItem(db);
+    const mixed = seedItem(db);
+    const nb = create('note', region(bad.revisionId), { text: '세포막 형광' });
+    const m1 = create('note', region(mixed.revisionId, 0), { text: '세포막 형광' });
+    const m2 = create('note', region(mixed.revisionId, 1), { text: '세포막 형광 둘' });
+    write(bad.itemId, nb);
+    write(mixed.itemId, m1, m2);
+    expect(find('세포막')).toEqual([bad.itemId, mixed.itemId].sort()); // positive control
+    const corrupt = (annotationId: string) => db.prepare("UPDATE anchors SET locator_json = '{\"kind\":\"nope\"}' WHERE id = (SELECT anchor_id FROM annotations WHERE id = ?)").run(annotationId);
+    corrupt(idOf(nb));
+    corrupt(idOf(m1));
+    for (const q of ['세포막', '형광']) expect(find(q), q).toEqual([mixed.itemId]);
+    expect(noteMatches(db, bad.itemId, bodyQueryWords('세포막'))).toEqual({ matches: [], total: 0 });
+    expect(noteMatches(db, mixed.itemId, bodyQueryWords('세포막')).total).toBe(1);
+  });
+
   it('scans in chunks to the same answer', () => {
     for (let i = 0; i < 6; i += 1) {
       const s = seedItem(db);

@@ -336,6 +336,9 @@ describe('annotations:exportMarkdown', () => {
       panel.answer = out(`again ${n}.md`);
       expect(await call('annotations:exportMarkdown', { itemId: v.itemId })).toMatchObject({ ok: true });
       expect(listing(out(name))).toEqual(['00-05-000.jpg', '18-20-000.jpg']);
+      // Which bytes landed in which file: each card's own picture, in the folder this export claimed.
+      expect(fs.readFileSync(out(name, '18-20-000.jpg')).equals(a)).toBe(true);
+      expect(fs.readFileSync(out(name, '00-05-000.jpg')).equals(b)).toBe(true);
       expect(fs.readFileSync(panel.answer, 'utf8')).toContain(`(<${name}/18-20-000.jpg>)`);
     }
     // The first export is untouched, and the second panel opened where the first one saved.

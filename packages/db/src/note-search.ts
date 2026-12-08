@@ -9,16 +9,34 @@ const LIVE_JOIN = `JOIN annotations n ON n.id = t.annotation_id AND n.deleted_at
 const CHUNK_JOIN = LIVE_JOIN.replace(/\bJOIN\b/g, 'CROSS JOIN');
 const LIKE_CLAUSE = " AND t.text LIKE ? ESCAPE '\\'";
 
-/** The items with a note that holds every word: one note must have them all. */
+/** What the id statements read of each matching note: its item and its anchor's row, to see that the note can be shown. */
+const ANCHOR_COLUMNS = 'i.id AS itemId, a.id AS aId, a.locator_json, a.text_json, a.status AS aStatus, a.schema_version AS aSchema';
+interface ItemNote { itemId: string; aId: string; locator_json: string; text_json: string | null; aStatus: AnchorDbRow['status']; aSchema: number }
+
+/**
+ * The items among `rows` with a note whose anchor still reads: the match rows leave out a note whose anchor does not (noteMatches), so an item
+ * with only such notes is no match (it would show 0 matches). An item is parsed until one of its notes reads.
+ */
+function itemsWithShownNote(rows: readonly ItemNote[]): string[] {
+  const ok = new Set<string>();
+  for (const r of rows) {
+    if (ok.has(r.itemId)) continue;
+    if (anchorOfRow({ id: r.aId, locator_json: r.locator_json, text_json: r.text_json, status: r.aStatus, schema_version: r.aSchema })) ok.add(r.itemId);
+  }
+  return [...ok];
+}
+
+/** The items with a note that holds every word: one note must have them all, and its anchor must read (as the rows' own). */
 export function noteItemIds(db: Db, words: BodyWords): string[] {
-  const sql = `SELECT DISTINCT i.id FROM annotation_texts_fts f JOIN annotation_texts t ON t.id = f.rowid ${LIVE_JOIN}
+  const sql = `SELECT ${ANCHOR_COLUMNS} FROM annotation_texts_fts f JOIN annotation_texts t ON t.id = f.rowid ${LIVE_JOIN}
+               JOIN anchors a ON a.id = n.anchor_id
                WHERE annotation_texts_fts MATCH ?${LIKE_CLAUSE.repeat(words.like.length)}`;
-  return db.prepare(sql).pluck().all(ftsMatch(words.fts), ...words.like.map(likePattern)) as string[];
+  return itemsWithShownNote(db.prepare(sql).all(ftsMatch(words.fts), ...words.like.map(likePattern)) as ItemNote[]);
 }
 
 /** The statement of one id range (exported for its query-plan test). */
 export const NOTE_LIKE_CHUNK_SQL = (likes: number): string =>
-  `SELECT DISTINCT i.id FROM annotation_texts t ${CHUNK_JOIN} WHERE t.id > ? AND t.id <= ?${LIKE_CLAUSE.repeat(likes)}`;
+  `SELECT ${ANCHOR_COLUMNS} FROM annotation_texts t ${CHUNK_JOIN} CROSS JOIN anchors a ON a.id = n.anchor_id WHERE t.id > ? AND t.id <= ?${LIKE_CLAUSE.repeat(likes)}`;
 
 /** Two-letter words cannot use the index: the texts are scanned in id ranges so the caller can look at its abort signal between them. */
 export function* noteLikeChunks(db: Db, like: readonly string[], chunk: number = TEXT_LIMITS.likeChunk): Generator<string[], void, void> {
@@ -26,7 +44,7 @@ export function* noteLikeChunks(db: Db, like: readonly string[], chunk: number =
   const max = (db.prepare('SELECT MAX(id) FROM annotation_texts').pluck().get() as number | null) ?? 0;
   const stmt = db.prepare(NOTE_LIKE_CHUNK_SQL(like.length));
   const patterns = like.map(likePattern);
-  for (let lo = 0; lo < max; lo += chunk) yield stmt.pluck().all(lo, lo + chunk, ...patterns) as string[];
+  for (let lo = 0; lo < max; lo += chunk) yield itemsWithShownNote(stmt.all(lo, lo + chunk, ...patterns) as ItemNote[]);
 }
 
 /**

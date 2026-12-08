@@ -40,6 +40,8 @@ export const annotations = {
     saved: '필기를 내보냈습니다',
     failed: '필기를 내보내지 못했습니다',
     none: '내보낼 필기가 없습니다',
+    /** The file name's tail: "<제목> 필기.md" (main's panel says the same). */
+    nameTail: '필기',
     failedBody: '내보내는 중에 문제가 생겼습니다. 잠시 뒤에 다시 내보내 보세요.',
   },
   unsavedSheet: {

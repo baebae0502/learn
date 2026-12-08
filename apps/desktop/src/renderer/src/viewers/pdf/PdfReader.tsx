@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Search } from 'lucide-react';
 import type { LibraryItem } from '@learn/domain';
-import { annotationsStore } from '../../annotations/annotationStore';
+import { annotationsStore, useItemAnnotations } from '../../annotations/annotationStore';
+import { annotationBounds } from './annotationFocus';
 import { useCommands } from '../../commands/CommandProvider';
 import { usePrefs } from '../../data/queries';
 import { isEditing } from '../../commands/keymap';
@@ -71,6 +72,9 @@ export function PdfReader({ item }: { item: LibraryItem }) {
   const history = useReader((s) => s.history);
   // A time jump is a video's: this reader takes only the page ones.
   const pendingJump = useReader((s) => (s.pendingJump?.kind === 'page' ? s.pendingJump : null));
+  // A note row of 본문 일치: the annotation to go to; its record once the item's annotations are read (undefined before, null when it is gone).
+  const noteJump = useReader((s) => (s.pendingJump?.kind === 'annotation' ? s.pendingJump : null));
+  const noteRecord = useItemAnnotations(item.id, (s) => (noteJump === null || !s?.loaded ? undefined : (s.records.get(noteJump.annotationId) ?? null)));
   const { run } = useCommands();
   const locked = open.status === 'password';
   const broken = open.status === 'failed' || viewFailed;
@@ -204,8 +208,8 @@ export function PdfReader({ item }: { item: LibraryItem }) {
 
   // A document that cannot be shown drops the page a 본문 일치 row left, also one left while this notice is up.
   useEffect(() => {
-    if (pendingJump && !keepsPendingJump(open.status, viewFailed)) scope.reader.getState().setPendingJump(null);
-  }, [pendingJump, open.status, viewFailed]);
+    if ((pendingJump || noteJump) && !keepsPendingJump(open.status, viewFailed)) scope.reader.getState().setPendingJump(null);
+  }, [pendingJump, noteJump, open.status, viewFailed]);
 
   /**
    * A 본문 일치 row's page is shown: the find bar opens on its query and searches, and pdf.js starts at the current page, so its
@@ -233,21 +237,32 @@ export function PdfReader({ item }: { item: LibraryItem }) {
   // scroll", CI 42447621731), and the saved place would count as applied.
   useEffect(() => {
     if (!shown || !ready || !pdf?.sized || !stageSettled || !pos.loaded || restored || !handle) return;
+    // A note row opened this reader: its page is read from the annotation, so the restore waits for the records (a gone one is no jump).
+    if (noteJump && noteRecord === undefined) return;
     const saved = pos.saved?.locator.kind === 'pdf' ? pos.saved.locator : undefined;
     // A 본문 일치 row opened this reader: it is placed at that page (in the saved zoom, rotation and modes), never first at the saved place.
     const pending = scope.reader.getState().pendingJump;
     const jump = pending?.kind === 'page' ? pending : null;
-    const index = jump ? restorePageIndex({ kind: 'pdf', pageIndex: jump.pageIndex }, pdf.pagesCount) : restorePageIndex(pos.saved?.locator, pdf.pagesCount);
+    const notePage = noteRecord ? (annotationBounds(noteRecord)?.pageIndex ?? null) : null;
+    const index = jump ? restorePageIndex({ kind: 'pdf', pageIndex: jump.pageIndex }, pdf.pagesCount) : notePage !== null ? restorePageIndex({ kind: 'pdf', pageIndex: notePage }, pdf.pagesCount) : restorePageIndex(pos.saved?.locator, pdf.pagesCount);
     place.current = null;
     // restore() ends in viewer.update(), which dispatches updateviewarea at once (pdf.js 6.4.299), so `place` is the real place here.
     // Were it not (no visible page), the saver would start from a page-only locator and the first report would write one full row.
-    handle.restore(saved, index, jump ? 'page' : 'saved');
+    handle.restore(saved, index, jump || notePage !== null ? 'page' : 'saved');
     const start = place.current as LatestPosition | null;
     pos.markRestored(start?.locator ?? { kind: 'pdf', pageIndex: index });
     restoredRef.current = true;
     setRestored(true);
     if (jump) showMatch(jump);
-  }, [shown, ready, stageSettled, pos.loaded, pos.saved, pos.markRestored, restored, pdf, handle]);
+  }, [shown, ready, stageSettled, pos.loaded, pos.saved, pos.markRestored, restored, pdf, handle, noteJump, noteRecord]);
+
+  // A note row of 본문 일치 for a reader that is placed: the notes pane's press on that annotation (its page, its top edge a third down the stage, its
+  // flash, selected). Only while shown and settled, as the restore. An annotation that is gone (deleted since the search) drops the jump.
+  useEffect(() => {
+    if (!noteJump || noteRecord === undefined || !shown || !restored || !stageSettled || !handle) return;
+    scope.reader.getState().setPendingJump(null);
+    if (noteRecord !== null) handle.goToAnnotation(noteJump.annotationId);
+  }, [noteJump, noteRecord, shown, restored, stageSettled, handle]);
 
   // A row of 본문 일치 for a reader already placed: a jump (recorded for back, as the page field's), then the find bar. Only while
   // shown and settled, as the restore: pdf.js cannot scroll a hidden stage.

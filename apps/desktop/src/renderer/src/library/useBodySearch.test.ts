@@ -65,7 +65,7 @@ describe('the body answer as the readers see it', () => {
 
 describe("본문 일치's pages as the item panel reads them (keyed as the table's body answer)", () => {
   const ITEM = '7d3f3c3e-8a51-4f7e-9d7c-2b1f0f6f8f10';
-  const pages = (n: number): BodyPages => ({ pages: Array.from({ length: n }, (_, i) => ({ pageIndex: i, snippet: `\ue000형광\ue001 ${i}` })), times: [], total: n });
+  const pages = (n: number): BodyPages => ({ rows: Array.from({ length: n }, (_, i) => ({ kind: 'page' as const, pageIndex: i, snippet: `\ue000형광\ue001 ${i}` })), total: n, noteTotal: 0 });
   /** One reader of the pages of `target` while the settled query is `settled`: what it holds once nothing is fetched any more. */
   async function readPages(c: QueryClient, target: string, settled: string, read: boolean, search: BodyPagesCall) {
     const observer = new QueryObserver(c, bodyPagesOptions(ITEM, target, settled, read, search));
@@ -112,8 +112,8 @@ describe("본문 일치's pages as the item panel reads them (keyed as the table
   });
 });
 
-describe('splitMatches: what search:matches answers, as page rows and time rows', () => {
-  it('keeps each kind in its order with the total of the whole answer', () => {
+describe('splitMatches: what search:matches answers, as rows in the answer order', () => {
+  it('keeps each row in its order with the total of the pages or sentences', () => {
     const answer = splitMatches({
       matches: [
         { kind: 'time', startMs: 19_000, snippet: 'a', track: null },
@@ -122,15 +122,15 @@ describe('splitMatches: what search:matches answers, as page rows and time rows'
       total: 34,
       noteTotal: 0,
     });
-    expect(answer).toEqual({ pages: [], times: [{ startMs: 19_000, snippet: 'a', track: null }, { startMs: 19_000, snippet: 'b', track: 'asset-en' }], total: 34 });
-    expect(splitMatches({ matches: [{ kind: 'page', pageIndex: 2, snippet: 's' }], total: 1, noteTotal: 0 })).toEqual({ pages: [{ pageIndex: 2, snippet: 's' }], times: [], total: 1 });
+    expect(answer).toEqual({ rows: [{ kind: 'time', startMs: 19_000, snippet: 'a', track: null }, { kind: 'time', startMs: 19_000, snippet: 'b', track: 'asset-en' }], total: 34, noteTotal: 0 });
+    expect(splitMatches({ matches: [{ kind: 'page', pageIndex: 2, snippet: 's' }], total: 1, noteTotal: 0 })).toEqual({ rows: [{ kind: 'page', pageIndex: 2, snippet: 's' }], total: 1, noteTotal: 0 });
   });
 
-  it('leaves note rows out and counts without them, until the item panel draws notes', () => {
+  it('keeps the note rows between the page rows and counts the notes apart (total is without them)', () => {
     const note = { kind: 'note' as const, annotationId: 'n1', type: 'note' as const, pageIndex: 2, atMs: null, snippet: 'x' };
     expect(splitMatches({ matches: [{ kind: 'page', pageIndex: 1, snippet: 'a' }, note, { kind: 'page', pageIndex: 5, snippet: 'b' }], total: 5, noteTotal: 3 })).toEqual({
-      pages: [{ pageIndex: 1, snippet: 'a' }, { pageIndex: 5, snippet: 'b' }], times: [], total: 2,
+      rows: [{ kind: 'page', pageIndex: 1, snippet: 'a' }, note, { kind: 'page', pageIndex: 5, snippet: 'b' }], total: 2, noteTotal: 3,
     });
-    expect(splitMatches({ matches: [note], total: 1, noteTotal: 1 })).toEqual({ pages: [], times: [], total: 0 });
+    expect(splitMatches({ matches: [note], total: 1, noteTotal: 1 })).toEqual({ rows: [note], total: 0, noteTotal: 1 });
   });
 });

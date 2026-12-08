@@ -17,7 +17,7 @@ import { useBusyScreen } from '../library/busyScreen';
 import { visibleColumns } from '../library/columns';
 import { sortFromArgs } from '../library/sort';
 import { createExportCopy } from '../library/exportCopy';
-import { createExportNotes } from '../library/exportNotes';
+import { createExportNotes, notesFileName } from '../library/exportNotes';
 import { whenPanelCloses } from '../library/fileActions';
 import { runFileAction } from '../library/runFileAction';
 import { EmptyLibrary } from '../library/EmptyLibrary';
@@ -132,7 +132,7 @@ const fileNameOf = (itemId: string): string => queryClient.getQueryData<LibraryI
 /** The file 필기 내보내기… writes, as the panel names it by default: the busy toast's second line. */
 const notesFileNameOf = (itemId: string): string => {
   const title = queryClient.getQueryData<LibraryItem[]>(keys.items)?.find((i) => i.id === itemId)?.title;
-  return title === undefined ? '' : `${title} 필기.md`;
+  return title === undefined ? '' : notesFileName(title);
 };
 const fileAction = (kind: 'open' | 'reveal', itemId: string, call: () => Promise<Result<void>>): void => void runFileAction(kind, fileNameOf(itemId), call).catch(actionFailed);
 /** A window that paints no frame after a drop (hidden at once) still starts the import after this long. */

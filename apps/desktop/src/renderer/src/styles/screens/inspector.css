@@ -222,6 +222,17 @@
     display: flex;
     min-width: 92px; /* local: the label column's floor */
   }
+  /* A note's row: its place, and under it the note icon with what it is (필기 · 메모 · 정지 화면). */
+  .inspector .match-row .pg.note {
+    display: flex;
+    flex-direction: column;
+  }
+  .inspector .match-row .pg .kind {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    color: var(--text-tertiary);
+  }
   .inspector .match-row .clk {
     flex: none;
   }

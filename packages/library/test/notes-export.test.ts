@@ -214,4 +214,8 @@ describe('notesMarkdown', () => {
     const out = md(video, [frame(5000, 'a')], [], { imageDir: 'R&amp;D 필기 그림' });
     expect(out).toContain('(<R&amp;amp;D 필기 그림/00-05-000.jpg>)');
   });
+  it('leaves an ampersand that starts no entity as it is in the link folder, as inline() does', () => {
+    expect(md(video, [frame(5000, 'a')], [], { imageDir: 'R&D 필기 그림' })).toContain('(<R&D 필기 그림/00-05-000.jpg>)');
+    expect(md(video, [frame(5000, 'a')], [], { imageDir: 'A & B; &#65; &c' })).toContain('(<A & B; &amp;#65; &c/00-05-000.jpg>)');
+  });
 });

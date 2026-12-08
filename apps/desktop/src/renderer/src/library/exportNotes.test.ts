@@ -3,7 +3,7 @@ import { ApiError } from '../api';
 import { mainStrings } from '../../../main/strings';
 import { t } from '../strings';
 import type { ToastData } from '../ui/toasts';
-import { createExportNotes, type ExportNotesDeps } from './exportNotes';
+import { createExportNotes, notesFileName, type ExportNotesDeps } from './exportNotes';
 
 function setup(run: ExportNotesDeps['run'], flush: ExportNotesDeps['flush'] = async () => {}) {
   const shown: ToastData[] = [];
@@ -89,5 +89,14 @@ describe('필기 내보내기…', () => {
 
   it('keeps the renderer\'s words for "nothing to export" the same as main\'s, and the toasts plain 합니다체', () => {
     expect(t.annotations.exportNotes.none).toBe(mainStrings.notesExport.none);
+  });
+});
+
+describe('the busy toast names the file as the save panel does (safeBaseName)', () => {
+  it('writes the panel default name: characters a file name cannot hold become spaces, and the name is cut', () => {
+    expect(notesFileName('분자생물학 6장')).toBe('분자생물학 6장 필기.md');
+    expect(notesFileName('A/B: C?')).toBe('A B C 필기.md');
+    expect(notesFileName('.hidden')).toBe('hidden 필기.md');
+    expect(notesFileName('가'.repeat(100))).toBe(`${'가'.repeat(60)}.md`); // 180 bytes before the extension
   });
 });

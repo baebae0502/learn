@@ -96,7 +96,7 @@ interface Entry { at: ReadingPlace; order: { anchor: AnnotationRecord['anchor'];
 export function notesMarkdown(item: NotesExportItem, rows: AnnotationsList, o: NotesExportOptions): string {
   const names = cardImageNames(rows, o.imageName);
   // A destination in <...> still decodes entities, so a folder named `R&amp;D` must be written with its own ampersand escaped.
-  const dir = o.imageDir.replace(/[<>\r\n]/g, ' ').replace(/&/g, '&amp;');
+  const dir = o.imageDir.replace(/[<>\r\n]/g, ' ').replace(/&(?=#?[A-Za-z0-9]+;)/g, '&amp;');
   const entries: Entry[] = [];
 
   const inkByPage = new Map<number, AnnotationRecord[]>();

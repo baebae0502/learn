@@ -552,11 +552,11 @@
   }
   /* The longest clock form of the list ("00:00") keeps its width, right-aligned, so the dot and the words stand still. */
   .memo-row .mr-time > .num {
-    min-width: 34px; /* local: a clock of five digits at footnote size */
+    min-width: 5ch; /* local: the longest clock form of the list, in the clock's own size (a fixed width crowded the dot at 15 pt) */
     text-align: right;
   }
   .memo-row .mr-time.is-draft {
-    min-width: 46px; /* local: the clock's and the dot's width, so the field does not move when the draft becomes a memo */
+    min-width: calc(5ch + var(--space-4) + 12px); /* local: the clock's, the gap's and the dot's width, so the field does not move when the draft becomes a memo */
     justify-content: flex-end;
   }
   .memo-row .mr-dot {
@@ -582,6 +582,7 @@
     overflow: hidden;
     overflow-wrap: anywhere;
     white-space: pre-wrap;
+    padding-right: 22px; /* local: the edit button's room, so the words never run under it */
     font: var(--type-paragraph);
     color: var(--text-primary);
     /* The user's own words: no text-wrap: pretty (design-spec 4). */

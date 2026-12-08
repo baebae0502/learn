@@ -1035,6 +1035,9 @@ test('every registry command runs without a page error (library and reader menus
       await expect(page.getByTestId('memo-draft')).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(page.getByTestId('memo-draft')).toHaveCount(0);
+      // The memo pane is the sidebar's list now: the transcript's (the cases below) comes back with 목차 보기, 대본 보기 in a time reader.
+      await runMenuCommand(app, 'reader.showOutline');
+      await expect(page.getByTestId('reader-nav-transcript')).toBeChecked();
       await run('10초 앞으로', 'video.forward10');
       await expect.poll(async () => (await state()).timeMs).toBeGreaterThanOrEqual(10_000);
       await run('10초 뒤로', 'video.back10');

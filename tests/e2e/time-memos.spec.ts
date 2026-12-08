@@ -212,7 +212,10 @@ test('the annotation menu of a row: 메모 편집 opens the field, 필기 삭제
     await expect(fieldOf(page)).toBeFocused();
     await expect(fieldOf(page)).toHaveValue('seed memo 1');
     await page.keyboard.press('Escape');
-    await runMenuCommand(app, 'annotation.delete');
+    await expect(fieldOf(page)).toHaveCount(0);
+    // The same menu again, this time the stub picks 필기 삭제.
+    await stubContextMenu(app, '필기 삭제');
+    await rows(page).nth(1).click({ button: 'right' });
     await expect(rows(page)).toHaveCount(1);
     await expect.poll(() => textsOf(app, itemId)).toEqual(['seed memo 0']);
   } finally {
@@ -429,8 +432,9 @@ for (const theme of ['light', 'dark'] as const) {
       await rows(page).nth(1).hover();
       await shot(page, 'row-hover', theme);
       // The dots, hovered with the tip.
-      const d = (await dots(page).nth(3).boundingBox())!;
-      await page.mouse.move(d.x + d.width / 2, d.y + d.height / 2);
+      const d = (await dots(page).nth(5).boundingBox())!;
+      await page.mouse.move(d.x + d.width / 2, d.y - 40);
+      await page.mouse.move(d.x + d.width / 2, d.y + d.height / 2, { steps: 4 });
       await expect(page.getByTestId('memo-tip')).toBeVisible();
       await shot(page, 'dots-tip', theme);
       await page.mouse.move(700, 300);
@@ -455,6 +459,7 @@ for (const theme of ['light', 'dark'] as const) {
       await page.keyboard.press('Enter');
       await rows(page).nth(1).getByTestId('memo-color').click();
       await expect(page.getByTestId('memo-color-list')).toBeVisible();
+      await expect.poll(() => page.locator('.menu-popover').evaluate((el) => getComputedStyle(el).opacity)).toBe('1'); // not mid-fade
       await shot(page, 'color-menu', theme);
       await page.keyboard.press('Escape');
       // The segments at 13 and 15 pt.

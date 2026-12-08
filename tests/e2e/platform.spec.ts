@@ -340,6 +340,9 @@ test('menu: 편집 carries the native edit roles with Korean labels', async ({},
       // No attach target in a library window: the neutral 붙이기 (spec 12, tutor.attach) and the region's.
       [null, '붙이기'],
       [null, '영역\u00a0붙이기'],
+      // 현재 시간에 메모 (M9a spec 9.1) is the group after it; its rule needs a time reader, and the menu draws it disabled here.
+      ['-', ''],
+      [null, '현재 시간에 메모'],
     ]);
   } finally {
     await app.close();

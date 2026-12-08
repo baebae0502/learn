@@ -314,6 +314,8 @@ test('a press with the select tool selects what it lands on — a mark first, th
     const middle = (id: string): [number, number] => [(at(id).box.left + at(id).box.right) / 2, (at(id).box.top + at(id).box.bottom) / 2];
     /** A press at a point of the page div (CSS px): the page's box is read at the press, since a selection scrolls the stage. */
     const press = async (x: number, y: number) => {
+      // The chosen mark's pop-over stands over its neighbours: it is closed (esc) before the next press, which is about the hit test.
+      if ((await popOf(page).count()) > 0) await page.keyboard.press('Escape');
       const b = (await pageBox(page))!;
       await page.mouse.click(b.x + x, b.y + y);
     };
@@ -1716,7 +1718,7 @@ test('a right-click that the system turns into a selected word (the Mac) still o
     const at = await centreOf(page, hl!);
     await page.mouse.click(at.x, at.y, { button: 'right' });
     await expect.poll(async () => (await recordedPopups(app)).length).toBe(1);
-    expect(labelsOf((await recordedPopups(app))[0]!), 'the annotation menu, not the word\'s').toEqual(['색', '-', '필기 삭제']);
+    expect(labelsOf((await recordedPopups(app))[0]!), 'the annotation menu, not the word\'s').toEqual(['색', '노트 편집', '-', '필기 삭제']);
     expect((await stateOf(page, itemId)).selected).toBe(hl);
     expect(await selectedString(page), 'the word the system selected is let go').toBe('');
     await page.waitForTimeout(700); // past the 300 ms a read waits
@@ -1727,13 +1729,13 @@ test('a right-click that the system turns into a selected word (the Mac) still o
     await toolBtn(page, 'highlight').click();
     await page.mouse.click(at.x, at.y, { button: 'right' });
     await expect.poll(async () => (await recordedPopups(app)).length).toBe(2);
-    expect(labelsOf((await recordedPopups(app))[1]!)).toEqual(['색', '-', '필기 삭제']);
+    expect(labelsOf((await recordedPopups(app))[1]!)).toEqual(['색', '노트 편집', '-', '필기 삭제']);
     await page.waitForTimeout(700);
     expect(await madeOf(page, itemId)).toHaveLength(1);
     await toolBtn(page, 'pen').click();
     await page.mouse.click(at.x, at.y, { button: 'right' });
     await expect.poll(async () => (await recordedPopups(app)).length).toBe(3);
-    expect(labelsOf((await recordedPopups(app))[2]!), 'under the pen too').toEqual(['색', '-', '필기 삭제']);
+    expect(labelsOf((await recordedPopups(app))[2]!), 'under the pen too').toEqual(['색', '노트 편집', '-', '필기 삭제']);
     await toolBtn(page, 'pen').click();
     expect(await toolOf(page, itemId)).toBe('select');
     // A plain word: the system's selection of it gets the selection menu, and the basket does not take it.
@@ -1760,7 +1762,7 @@ test('with other text selected on the page, a right-click on a mark opens the an
     const at = await centreOf(page, hl!);
     await page.mouse.click(at.x, at.y, { button: 'right' });
     await expect.poll(async () => (await recordedPopups(app)).length).toBe(1);
-    expect(labelsOf((await recordedPopups(app))[0]!)).toEqual(['색', '-', '필기 삭제']);
+    expect(labelsOf((await recordedPopups(app))[0]!)).toEqual(['색', '노트 편집', '-', '필기 삭제']);
     // Inside a selection: the selection menu.
     await pick(page, 0, w.from, w.to);
     const r = await page.evaluate(() => { const b = window.getSelection()!.getRangeAt(0).getClientRects()[0]!; return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; });

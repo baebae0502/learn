@@ -6,6 +6,7 @@ import {
 } from '@learn/domain';
 import { unwrap } from '../api';
 import { queryClient } from '../data/query-client';
+import { createSearchWords } from './searchWords';
 import { readWindowParams } from '../ui/platform';
 import type { LearnAnnotationsProbe } from '../viewers/pdf/annotationProbe';
 import type { FrameProbe } from '../viewers/video/FrameDraw';
@@ -507,7 +508,10 @@ export const annotationsStore: StoreApi<AnnotationsState> = createAnnotationsSto
   list: (itemId) => unwrap(window.learn.annotations.list({ itemId })),
   apply: async (input) => {
     const applied = await unwrap(window.learn.annotations.apply(input));
-    searchWordsChanged();
+    searchWords.saved(input.ops, (id) => {
+      const it = annotationsStore.getState().items[input.itemId];
+      return it?.records.get(id) ?? it?.stash.get(id);
+    });
     return applied;
   },
   newId: () => crypto.randomUUID(),
@@ -518,16 +522,18 @@ export const annotationsStore: StoreApi<AnnotationsState> = createAnnotationsSto
   notice: (itemId, n) => noticeHandler(itemId, n),
 });
 
-/**
- * A note's words changed (a save of this window, or of another one): the body search's answers — the table's and the item panel's 본문 일치 — are read
- * again where they are shown. Main pushes nothing of the kind to the window that saved, and the cache is never stale by itself (query-client.ts).
- */
-const searchWordsChanged = (): void => void queryClient.invalidateQueries({ queryKey: ['search'] });
+/** The body search's answers follow a note's words (searchWords.ts): main pushes nothing to the window that saved, and the cache is never stale by itself. */
+const searchWords = createSearchWords({
+  invalidate: () => void queryClient.invalidateQueries({ queryKey: ['search'] }),
+  setTimer: (fn, ms) => setTimeout(fn, ms),
+  clearTimer: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
+  ms: 300,
+});
 
 /** Starts listening to main's events for this window; the caller keeps the stop function (the app's start). */
 export function startAnnotationEvents(): () => void {
   const stop = bindAnnotationEvents(annotationsStore, window.learn.on);
-  const offWords = window.learn.on('annotations:changed', searchWordsChanged);
+  const offWords = window.learn.on('annotations:changed', searchWords.changedElsewhere);
   return () => {
     stop();
     offWords();

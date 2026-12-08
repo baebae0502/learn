@@ -2081,7 +2081,6 @@ test('the count shows from 3,800 characters, the field grows to eight lines and 
     await noteField(page).fill('가'.repeat(4100));
     await expect(page.getByTestId('annot-pop-count')).toHaveText('4,000/4,000');
     await expect.poll(async () => (await recsOf(page, itemId))[0]!.body.comment!.length).toBe(4000);
-    await t13shot(page, 'count', async () => undefined);
   } finally {
     await app.close();
   }
@@ -2339,11 +2338,11 @@ test('↩ on the focused stage while a mark is selected opens that mark\'s pop-o
   }
 });
 
-test('screens for the design critique (T13): the pop-over of a highlight, a highlight with a note, a note beside its mark', async ({}, testInfo) => {
+test('screens for the design critique (T13): the pop-over of a highlight, a highlight with a note, a point note — draft, composing, typing, the count, saved with the page — and N over a selection', async ({}, testInfo) => {
   test.skip(T13_SHOTS === undefined, 'written only for the critique (LEARN_T13_SHOTS)');
   const { app, page, itemId, revisionId } = await open(testInfo);
   try {
-    const [hl, other] = await plant(page, itemId, revisionId, [{ type: 'highlight', color: 1, words: [6, 12] }, { type: 'underline', color: 4, words: [30, 36] }]);
+    const [hl] = await plant(page, itemId, revisionId, [{ type: 'highlight', color: 1, words: [6, 12] }, { type: 'underline', color: 4, words: [30, 36] }]);
     await openPopOf(page, hl!);
     await page.mouse.move(1439, 899);
     await t13shot(page, 'highlight');
@@ -2353,7 +2352,40 @@ test('screens for the design critique (T13): the pop-over of a highlight, a high
     await t13shot(page, 'highlight-note');
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
-    void other;
+    // A point note: the draft with its pop-over, a syllable being composed, the text, the count past 3,800.
+    const b = (await pageBox(page))!;
+    await page.getByTestId('pdf-stage').focus();
+    await page.keyboard.press('n');
+    await page.mouse.click(b.x + b.width - 34, b.y + 120);
+    await expect(noteField(page)).toBeFocused();
+    await page.mouse.move(1439, 899);
+    await t13shot(page, 'note-draft');
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.imeSetComposition', { text: '교재 그림 6-4와 강의 18:2ㅇ', selectionStart: 15, selectionEnd: 15 });
+    await t13shot(page, 'note-composing');
+    await cdp.send('Input.insertText', { text: '교재 그림 6-4와 강의 18:20의 화살표가 같은 이야기' });
+    await expect.poll(async () => (await recsOf(page, itemId)).filter((r) => r.type === 'note').length).toBe(1);
+    await t13shot(page, 'note-typing');
+    const long = '증폭 배율이 단계 배율의 곱이라는 말이 처음에는 이해가 안 됐는데 100 × 100 = 10,000 계산을 해 보니 와닿았다. 실제 세포에서는 신호를 끄는 반응이 동시에 일어나 배율이 더 작다고 하셨다. '.repeat(60).slice(0, 3800);
+    await noteField(page).fill(long);
+    await expect(page.getByTestId('annot-pop-count')).toHaveText('3,800/4,000');
+    await t13shot(page, 'note-count');
+    // Saved with the page: the pop-over closed, the note beside its text, the highlight with its tail.
+    await noteField(page).fill('교재 그림 6-4와 강의 18:20의 화살표가 같은 이야기');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await savedAll(page, itemId);
+    await page.mouse.move(1439, 899);
+    await t13shot(page, 'point-note-on-page');
+    // N over a selection.
+    const sel = await spanOf(page, 0, [44, 50]);
+    await pick(page, 0, sel.from, sel.to);
+    await page.keyboard.press('n');
+    await expect(noteField(page)).toBeFocused();
+    await page.keyboard.type('선택에 바로 단 노트', { delay: 10 });
+    await savedAll(page, itemId);
+    await t13shot(page, 'n-over-selection');
   } finally {
     await app.close();
   }

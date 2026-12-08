@@ -42,7 +42,7 @@ describe('strokePaths: strokes as paths over the frame box (AC04)', () => {
   it('puts a share of the box at that place of the stage, whatever the letterbox', () => {
     const box = { left: 100, top: 50, width: 800, height: 450 };
     const [p] = strokePaths([stroke([0, 0, 1, 1, 0.5, 0.5])], box);
-    expect(p!.d).toBe('M100 50L900 500L500 275');
+    expect(p!.d).toBe('M100 50Q900 500 700 387.5L500 275');
     expect(p!.color).toBe(3);
   });
   it('the width is the size\'s share of the box\'s height', () => {

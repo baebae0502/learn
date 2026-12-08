@@ -1,3 +1,4 @@
+import { inkPathD } from '../inkSmooth';
 import { INK_SIZES, type AnnotationColor, type AnnotationRecord, type FrameBox, type FrameStroke } from '@learn/domain';
 
 /**
@@ -25,7 +26,7 @@ const num = (v: number): string => String(Math.round(v * 10_000) / 10_000 + 0);
  * The strokes of a card as SVG paths over the frame box (spec 10.3-10.5): a share is placed at `box.left + share × box.width`, so a stroke stays on the subject
  * through any letterbox or pillarbox, and its width is the size's share of the box's height. The paths are in the box's own coordinate space (the stage's, for
  * an overlay as large as the stage); the unit box `{ left: 0, top: 0, width: 1, height: 1 }` gives the shares themselves, for a thumbnail drawn in a `0 0 1 1`
- * viewBox. Draw them with round caps and joins: a dot is a line to the same place. A box of no size and a stroke of one point give no path.
+ * viewBox. Draw them with round caps and joins: the path is the midpoint-smoothed one of `inkPathD`, and a dot is a line to the same place. A box of no size and a stroke of one point give no path.
  */
 export function strokePaths(strokes: readonly FrameStroke[], box: FrameBox): Array<{ d: string; width: number; color: AnnotationColor }> {
   if (!(box.width > 0 && box.height > 0)) return [];
@@ -33,8 +34,9 @@ export function strokePaths(strokes: readonly FrameStroke[], box: FrameBox): Arr
   for (const s of strokes) {
     const n = Math.floor(s.points.length / 2);
     if (n < 2) continue;
-    let d = '';
-    for (let i = 0; i < n; i++) d += `${i === 0 ? 'M' : 'L'}${num(box.left + s.points[2 * i]! * box.width)} ${num(box.top + s.points[2 * i + 1]! * box.height)}`;
+    const xy: number[] = [];
+    for (let i = 0; i < n; i++) xy.push(box.left + s.points[2 * i]! * box.width, box.top + s.points[2 * i + 1]! * box.height);
+    const d = inkPathD(xy, num);
     out.push({ d, width: Math.round(INK_SIZES.frameShare[s.size - 1]! * box.height * 10_000) / 10_000, color: s.color });
   }
   return out;

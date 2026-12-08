@@ -86,7 +86,7 @@ describe('attachPen: a stroke is saved at the size of the page it was drawn on (
       releasePointerCapture() {},
       insertBefore() {},
     };
-    const ctx = { scale() {}, beginPath() {}, arc() {}, fill() {}, moveTo() {}, lineTo() {}, stroke() {} };
+    const ctx = { scale() {}, beginPath() {}, arc() {}, fill() {}, moveTo() {}, lineTo() {}, quadraticCurveTo() {}, stroke() {} };
     vi.stubGlobal('document', { createElement: () => ({ setAttribute() {}, getContext: () => ctx, remove() {}, isConnected: true, classList: [], className: '' }) });
     vi.stubGlobal('window', { devicePixelRatio: 1 });
     vi.stubGlobal('requestAnimationFrame', () => 1);

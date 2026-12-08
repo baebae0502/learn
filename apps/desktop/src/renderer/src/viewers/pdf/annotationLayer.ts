@@ -1,6 +1,7 @@
 import { INK_SIZES, type AnnotationColor, type AnnotationRecord, type PdfAnchor, type Quad } from '@learn/domain';
 import { MESSAGE_SQUARE, STICKY_NOTE, iconElement } from '../../annotations/iconPaths';
 import type { MarkViewport, PageShare } from './attachedMark';
+import { inkPathD } from '../inkSmooth';
 import { placeLayer } from './pageLayers';
 
 /**
@@ -230,7 +231,7 @@ export function drawPageAnnotations(pageDiv: HTMLElement, records: readonly Anno
     }
     for (const st of s.strokes) {
       const path = document.createElementNS(SVG, 'path');
-      path.setAttribute('d', st.points.map((p, i) => `${i === 0 ? 'M' : 'L'}${num(p[0])} ${num(p[1])}`).join(' '));
+      path.setAttribute('d', inkPathD(st.points.flat(), num));
       path.setAttribute('stroke-width', num(st.width));
       path.setAttribute('stroke-linecap', 'round');
       path.setAttribute('stroke-linejoin', 'round');

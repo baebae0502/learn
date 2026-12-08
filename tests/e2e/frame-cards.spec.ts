@@ -151,7 +151,7 @@ test('AC04: a card is made at 0:12 and the arrow drawn on it stays on the subjec
     await expect.poll(async () => Math.abs((await probe(page))!.box.width - first.width)).toBeLessThan(1);
     // The thumbnail's points are the same shares.
     const thumb = await page.getByTestId('frame-thumb-strokes').locator('path').first().getAttribute('d');
-    const pts = [...thumb!.matchAll(/[ML]([-\d.]+) ([-\d.]+)/g)].flatMap((m) => [Number(m[1]), Number(m[2])]);
+    const pts = [...thumb!.matchAll(/[MQL]([-\d.]+) ([-\d.]+)/g)].flatMap((m) => [Number(m[1]), Number(m[2])]);
     expect(pts).toHaveLength(6);
     pts.forEach((v, i) => expect(Math.abs(v - kept.points[i]!)).toBeLessThan(0.0005));
     // The eraser: the stroke under it goes on at once as a ghost, the lift takes it off in one step; ⌘Z brings it back.

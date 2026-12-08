@@ -72,7 +72,7 @@ describe('attachFramePen: the pen on a still frame', () => {
       releasePointerCapture() {},
       appendChild() {},
     };
-    const ctx = { scale() {}, beginPath() {}, arc() {}, fill() {}, moveTo() {}, lineTo() {}, stroke() {} };
+    const ctx = { scale() {}, beginPath() {}, arc() {}, fill() {}, moveTo() {}, lineTo() {}, quadraticCurveTo() {}, stroke() {} };
     vi.stubGlobal('document', { createElement: () => { const c = { removed: false, className: '', setAttribute() {}, getContext: () => ctx, remove() { c.removed = true; }, isConnected: true }; canvases.push(c); return c; } });
     vi.stubGlobal('window', { devicePixelRatio: 1 });
     vi.stubGlobal('requestAnimationFrame', () => 1);

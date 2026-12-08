@@ -2,6 +2,7 @@ import { INK_SIZES, ANNOTATION_LIMITS, inkQuad, roundPoints, simplifyPoints, toF
 import { annotationsStore } from '../../annotations/annotationStore';
 import type { MarkViewport } from './attachedMark';
 import { placeLayer } from './pageLayers';
+import { paintInk } from '../inkSmooth';
 
 /** One pen stroke while the pointer is down (spec 6.3). `points` are CSS pixels of the page div, cut to its box. */
 export interface PenSession {
@@ -93,7 +94,7 @@ export function attachPen(pageDiv: HTMLElement, deps: PenDeps): () => void {
     ctx: CanvasRenderingContext2D;
     width: number;
     height: number;
-    /** Points already drawn (an index into `s.points` in pairs), and the stamps of those drawn next. */
+    /** Ops of the smoothed path already drawn (see `paintInk`), and the stamps of those drawn next. */
     drawn: number;
     stamps: number[];
     frame: number;
@@ -131,26 +132,14 @@ export function attachPen(pageDiv: HTMLElement, deps: PenDeps): () => void {
 
   const pxPerPt = (r: DOMRect): number => r.width / deps.viewport().width;
 
-  /** Draws the points not yet drawn: from the one before the first new, so the line is whole. */
+  /** Draws the strokes' settled curves not yet drawn (midpoint smoothing, the saved path's own); the pen's newest half segment waits for the next point. */
   const paint = (ts: number) => {
     const l = live;
     if (!l) return;
     l.frame = 0;
     if (!l.canvas.isConnected) placeLayer(pageDiv, l.canvas, 'learn-annot-live');
     const { s, ctx } = l;
-    const n = s.points.length / 2;
-    if (l.drawn >= n) return;
-    ctx.beginPath();
-    if (l.drawn === 0) {
-      ctx.arc(s.points[0]!, s.points[1]!, ctx.lineWidth / 2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-    }
-    const from = Math.max(l.drawn - 1, 0);
-    ctx.moveTo(s.points[2 * from]!, s.points[2 * from + 1]!);
-    for (let i = from + 1; i < n; i++) ctx.lineTo(s.points[2 * i]!, s.points[2 * i + 1]!);
-    ctx.stroke();
-    l.drawn = n;
+    l.drawn = paintInk(ctx, s.points, s.points.length / 2, l.drawn);
     if (logging) {
       for (const eventMs of l.stamps) latencyLog.push({ eventMs, frameMs: ts });
       if (latencyLog.length > LATENCY_CAP) latencyLog.splice(0, latencyLog.length - LATENCY_CAP);
@@ -390,20 +379,7 @@ export function attachFramePen(surface: HTMLElement, deps: FramePenDeps): () => 
     const l = live;
     if (!l) return;
     l.frame = 0;
-    const { ctx } = l;
-    const n = l.points.length / 2;
-    if (l.drawn >= n) return;
-    ctx.beginPath();
-    if (l.drawn === 0) {
-      ctx.arc(l.points[0]!, l.points[1]!, ctx.lineWidth / 2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-    }
-    const from = Math.max(l.drawn - 1, 0);
-    ctx.moveTo(l.points[2 * from]!, l.points[2 * from + 1]!);
-    for (let i = from + 1; i < n; i++) ctx.lineTo(l.points[2 * i]!, l.points[2 * i + 1]!);
-    ctx.stroke();
-    l.drawn = n;
+    l.drawn = paintInk(l.ctx, l.points, l.points.length / 2, l.drawn);
     if (logging) {
       for (const eventMs of l.stamps) latencyLog.push({ eventMs, frameMs: ts });
       if (latencyLog.length > LATENCY_CAP) latencyLog.splice(0, latencyLog.length - LATENCY_CAP);

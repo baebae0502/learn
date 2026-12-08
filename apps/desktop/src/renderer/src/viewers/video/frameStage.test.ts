@@ -28,7 +28,7 @@ describe('overlayDraw: which strokes of a card the overlay draws, and how', () =
   it('draws every stroke with its index, in the box\'s own space', () => {
     const out = overlayDraw([s(1), s(2)], null, new Set(), box);
     expect(out.map((p) => p.index)).toEqual([0, 1]);
-    expect(out[0]!.d.startsWith('M0 0L500 50')).toBe(true);
+    expect(out[0]!.d.startsWith('M0 0Q500 50 750 275')).toBe(true);
     expect(out.every((p) => !p.going)).toBe(true);
   });
   it('leaves out the stroke the live canvas shows, and marks the ones under the eraser as going', () => {

@@ -395,9 +395,7 @@ test('the words take the row\'s width but for the first line (a float, no paddin
     const wide = await probe();
     expect(wide).toMatchObject({ pad: '0px', float: 'right', room: '22px' });
     // The sidebar at its least (180) and the text at 15 pt: the words still have more than the clock column and a spacer leave.
-    await page.locator('#pane-separator').focus();
-    const width = async () => Math.round((await page.locator('[data-pane="sidebar"]').boundingBox())!.width);
-    for (let i = 0; i < 40 && (await width()) > 190; i += 1) await page.keyboard.press('ArrowLeft');
+    await narrowest(page);
     await page.evaluate(() => window.learn.prefs.set({ fontSize: 15 }));
     await expect.poll(() => page.evaluate(() => document.documentElement.dataset['fontSize'])).toBe('15');
     const narrow = await probe();
@@ -501,91 +499,177 @@ const setTheme = async (app: ElectronApplication, page: Page, theme: 'light' | '
   await app.evaluate(({ nativeTheme }, t) => void (nativeTheme.themeSource = t), theme);
   await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(theme === 'dark');
 };
+/** No popup is left fading in or out: a shot never catches one half drawn. */
+const settled = (page: Page) => expect(page.locator('.menu-popover')).toHaveCount(0);
+const mk = (revisionId: string, kind: 'video' | 'audio', startMs: number, text: string, color: number) => ({ op: 'create', annotation: { id: randomUUID(), type: 'memo', color, anchor: { kind, revisionId, startMs, endMs: startMs }, body: { text } } });
+const reload = (page: Page, itemId: string) => page.evaluate((id) => (window as unknown as AnnWin).__learnAnnotations.getState().reload(id), itemId);
+/** The sidebar at its narrowest (180): the pane separator moved by keys, as a hand would. */
+async function narrowest(page: Page): Promise<void> {
+  // The video's keymap takes ← on the separator (5 s back), so the edge is dragged, as a hand does.
+  const sep = (await page.locator('#pane-separator').boundingBox())!;
+  await page.mouse.move(sep.x + sep.width / 2, sep.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(100, sep.y + 200, { steps: 12 });
+  await page.mouse.up();
+  const width = async () => Math.round((await page.locator('[data-pane="sidebar"]').boundingBox())!.width);
+  await expect.poll(width).toBeLessThanOrEqual(190);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+}
 
 for (const theme of ['light', 'dark'] as const) {
-  test(`shots (${theme}): the pane, a draft, the dots and the segments`, async ({}, testInfo) => {
+  test(`shots (${theme}): the pane, a draft, editing, the dots, undo, focus, 180 px`, async ({}, testInfo) => {
     test.skip(!SHOTS, 'critique shots only');
     const { app, page, itemId, revisionId } = await open(testInfo);
     try {
       await setTheme(app, page, theme);
-      await page.getByTestId('reader-nav-memos').click();
+      await runMenuCommand(app, 'view.toggleInspector'); // the tutor's consent card is not what these shots are about
       await page.mouse.move(700, 300);
       await shot(page, 'empty', theme);
-      // Several memos, one long, close dots and one under the handle.
-      const mk = (startMs: number, text: string, color: number) => ({ op: 'create', annotation: { id: randomUUID(), type: 'memo', color, anchor: { kind: 'video', revisionId, startMs, endMs: startMs }, body: { text } } });
       await applyOps(page, itemId, [
-        mk(3_000, '수용체와 리간드가 열쇠와 자물쇠처럼 맞아야 한다고 설명. 시험에 비유로 나온다고 함.', 1),
-        mk(8_000, 'G 단백질이 GDP를 놓고 GTP를 잡는 단계. 다시 볼 것.', 4),
-        mk(18_000, '100 × 100 = 10,000배 — 교재 42쪽과 같은 계산', 7),
-        mk(18_400, '같은 자리 근처의 두 번째 메모', 2),
-        mk(18_700, '세 번째', 3),
-        mk(46_000, '끝 부분', 5),
+        mk(revisionId, 'video', 3_000, '수용체와 리간드가 열쇠와 자물쇠처럼 맞아야 한다고 설명. 시험에 비유로 나온다고 함.', 1),
+        mk(revisionId, 'video', 8_000, 'G 단백질이 GDP를 놓고 GTP를 잡는 단계. 다시 볼 것.', 4),
+        mk(revisionId, 'video', 18_000, '100 × 100 = 10,000배 — 교재 42쪽과 같은 계산', 7),
+        mk(revisionId, 'video', 18_400, '같은 자리 근처의 두 번째 메모', 2),
+        mk(revisionId, 'video', 18_700, '세 번째', 3),
+        mk(revisionId, 'video', 46_000, '끝 부분', 5),
       ] as never);
-      await page.evaluate((id) => (window as unknown as AnnWin).__learnAnnotations.getState().reload(id), itemId);
+      await reload(page, itemId);
       await expect(rows(page)).toHaveCount(6);
-      await seekTo(page, 18_000);
+      await seekTo(page, 10_000);
       await page.mouse.move(700, 300);
       await shot(page, 'list', theme);
-      // Row selected and focused: a press seeks.
+      // The overlap away from the handle: the pointer on the top dot of the cluster, its tip.
+      const top = (await dots(page).nth(4).boundingBox())!;
+      await page.mouse.move(top.x + top.width / 2, top.y - 40);
+      await page.mouse.move(top.x + top.width / 2 + 1, top.y + top.height / 2, { steps: 4 });
+      await expect(page.getByTestId('memo-tip')).toBeVisible();
+      await shot(page, 'overlap-tip', theme);
+      await page.mouse.move(700, 300);
+      // A row pressed: the video seeks to it.
       await rows(page).nth(2).click({ position: { x: 20, y: 8 } });
-      await rows(page).nth(2).focus();
-      await page.keyboard.press('Tab');
-      await page.keyboard.press('Shift+Tab');
+      await expect.poll(async () => Math.abs((await timeMs(page)) - 18_000)).toBeLessThanOrEqual(500);
+      await shot(page, 'row-pressed', theme);
+      // Keyboard: the row, then its dot and its pencil.
+      await rows(page).nth(1).focus();
       await shot(page, 'row-focused', theme);
-      await rows(page).nth(1).hover();
-      await shot(page, 'row-hover', theme);
-      // The dots, hovered with the tip.
+      await page.keyboard.press('Tab');
+      await shot(page, 'focus-dot', theme);
+      await page.keyboard.press('Tab');
+      await shot(page, 'focus-pencil', theme);
+      await page.mouse.move(700, 300);
+      // Editing a saved memo.
+      await rows(page).nth(1).getByTestId('memo-text').click();
+      await expect(fieldOf(page)).toBeFocused();
+      await shot(page, 'editing', theme);
+      await page.keyboard.press('Escape');
+      // The tip of the dot at 46 s, and the toolbar button's tooltip.
       const d = (await dots(page).nth(5).boundingBox())!;
       await page.mouse.move(d.x + d.width / 2, d.y - 40);
       await page.mouse.move(d.x + d.width / 2, d.y + d.height / 2, { steps: 4 });
       await expect(page.getByTestId('memo-tip')).toBeVisible();
       await shot(page, 'dots-tip', theme);
       await page.mouse.move(700, 300);
-      // A long memo: six lines then an ellipsis.
-      await applyOps(page, itemId, [mk(30_000, '아주 긴 메모입니다. '.repeat(30), 6)] as never);
-      await page.evaluate((id) => (window as unknown as AnnWin).__learnAnnotations.getState().reload(id), itemId);
+      await page.getByTestId('video-add-memo').hover();
+      await expect(page.getByRole('tooltip')).toBeVisible();
+      await shot(page, 'button-tip', theme);
+      await page.mouse.move(700, 300);
+      // The colour popup, settled; then undo rings the row.
+      await rows(page).nth(1).getByTestId('memo-color').click();
+      await expect(page.getByTestId('memo-color-list')).toBeVisible();
+      await expect.poll(() => page.locator('.menu-popover').evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
+      await shot(page, 'color-menu', theme);
+      await page.getByTestId('memo-color-list').getByRole('menuitemradio', { name: '초록' }).click();
+      await settled(page);
+      await runMenuCommand(app, 'edit.undo');
+      await expect(rows(page).nth(1)).toHaveClass(/is-flash/);
+      await shot(page, 'undo-flash', theme);
+      await expect(rows(page).nth(1)).not.toHaveClass(/is-flash/, { timeout: 4_000 });
+      // A long memo, then the draft while playing: one syllable being composed, then the saved memo.
+      await applyOps(page, itemId, [mk(revisionId, 'video', 30_000, '아주 긴 메모입니다 '.repeat(30).trim(), 6)] as never);
+      await reload(page, itemId);
       await expect(rows(page)).toHaveCount(7);
+      await page.mouse.move(700, 300);
       await shot(page, 'long', theme);
-      // A draft while the video plays; Korean typing.
       await page.getByTestId('video-play').click();
       await runMenuAccelerator(app, 'video.addMemo');
       await expect(fieldOf(page)).toBeFocused();
       await shot(page, 'draft', theme);
       const cdp = await page.context().newCDPSession(page);
-      await cdp.send('Input.imeSetComposition', { text: '시험', selectionStart: 2, selectionEnd: 2 });
+      await cdp.send('Input.imeSetComposition', { text: '시', selectionStart: 1, selectionEnd: 1 });
       await shot(page, 'draft-typing', theme);
       await cdp.send('Input.insertText', { text: '시험 중인 한글 메모' });
       await cdp.detach();
       await page.getByTestId('video-play').click();
       await shot(page, 'draft-text', theme);
-      // The colour popup.
-      await page.keyboard.press('Enter');
-      await rows(page).nth(1).getByTestId('memo-color').click();
-      await expect(page.getByTestId('memo-color-list')).toBeVisible();
-      await expect.poll(() => page.locator('.menu-popover').evaluate((el) => getComputedStyle(el).opacity)).toBe('1'); // not mid-fade
-      await shot(page, 'color-menu', theme);
-      await page.keyboard.press('Escape');
-      // The segments at 13 and 15 pt.
+      // The segments at 13 and 15 pt, and the narrowest sidebar at both.
       for (const pt of [13, 15]) {
         await page.evaluate((n) => window.learn.prefs.set({ fontSize: n as 13 }), pt);
         await expect.poll(() => page.evaluate(() => document.documentElement.dataset['fontSize'])).toBe(String(pt));
         await page.mouse.move(700, 300);
         await shot(page, `segments-${pt}pt`, theme);
       }
+      await runMenuCommand(app, 'view.toggleInspector'); // the pane separator is the sidebar's edge beside the panel
+      await narrowest(page);
+      await page.mouse.move(700, 300);
+      await shot(page, 'narrow-15pt', theme);
+      await page.evaluate(() => window.learn.prefs.set({ fontSize: 13 }));
+      await expect.poll(() => page.evaluate(() => document.documentElement.dataset['fontSize'])).toBe('13');
+      await page.mouse.move(700, 300);
+      await shot(page, 'narrow-13pt', theme);
     } finally {
       await app.close();
     }
   });
 
-  test(`shots (${theme}): an audio with memos`, async ({}, testInfo) => {
+  test(`shots (${theme}): ⇧⌘M with the sidebar folded, and the pane at 1024 and 960 beside the tutor`, async ({}, testInfo) => {
     test.skip(!SHOTS, 'critique shots only');
-    const { app, page } = await open(testInfo, { file: MP3, memos: 4 });
+    const { app, page, itemId, revisionId } = await open(testInfo, { size: [1440, 900] });
     try {
       await setTheme(app, page, theme);
-      await page.getByTestId('reader-nav-memos').click();
-      await expect(rows(page)).toHaveCount(4);
+      await applyOps(page, itemId, [mk(revisionId, 'video', 8_000, 'G 단백질이 GDP를 놓고 GTP를 잡는 단계. 다시 볼 것.', 4), mk(revisionId, 'video', 18_000, '100 × 100 = 10,000배', 7)] as never);
+      await reload(page, itemId);
+      await runMenuCommand(app, 'view.toggleInspector');
+      await runMenuCommand(app, 'view.toggleSidebar');
+      await expect.poll(async () => (await page.locator('[data-pane="sidebar"]').boundingBox())?.width ?? 0).toBeLessThan(40);
+      await runMenuAccelerator(app, 'video.addMemo');
+      await expect(fieldOf(page)).toBeFocused();
+      await shot(page, 'folded-then-memo', theme);
+      await page.keyboard.press('Escape');
+      for (const [w, h, name] of [[1024, 768, 'w1024'], [960, 800, 'w960-tutor']] as const) {
+        await (await mainWindow(app)).evaluate((win, [a, b]) => win.setContentSize(a, b), [w, h] as const);
+        await expect.poll(() => page.evaluate(() => innerWidth)).toBe(w);
+        if (name === 'w960-tutor') await runMenuCommand(app, 'view.toggleInspector');
+        // A narrow window folds the sidebar by itself: the shot is of the pane opened over it, as the mockup's w960-open.
+        if (((await page.locator('[data-pane="sidebar"]').boundingBox())?.width ?? 0) < 40) await runMenuCommand(app, 'view.toggleSidebar');
+        await expect.poll(async () => (await page.locator('[data-pane="sidebar"]').boundingBox())?.width ?? 0).toBeGreaterThan(150);
+        await page.mouse.move(500, 300);
+        await shot(page, `list-${name}`, theme);
+      }
+    } finally {
+      await app.close();
+    }
+  });
+
+  test(`shots (${theme}): an audio with memos, its draft and its empty pane`, async ({}, testInfo) => {
+    test.skip(!SHOTS, 'critique shots only');
+    const { app, page, itemId, revisionId } = await open(testInfo, { file: MP3 });
+    try {
+      await setTheme(app, page, theme);
+      await runMenuCommand(app, 'view.toggleInspector');
+      await page.mouse.move(700, 300);
+      await shot(page, 'audio-empty', theme);
+      await applyOps(page, itemId, [
+        mk(revisionId, 'audio', 4_000, '개념 정의는 교재 12쪽을 그대로 읽어 줌.', 1),
+        mk(revisionId, 'audio', 21_000, '예제 풀이 순서를 다시 들을 것', 4),
+        mk(revisionId, 'audio', 47_000, '시험 범위 안내', 2),
+      ] as never);
+      await reload(page, itemId);
+      await expect(rows(page)).toHaveCount(3);
       await page.mouse.move(700, 300);
       await shot(page, 'audio', theme);
+      await runMenuAccelerator(app, 'video.addMemo');
+      await expect(fieldOf(page)).toBeFocused();
+      await shot(page, 'audio-draft', theme);
     } finally {
       await app.close();
     }

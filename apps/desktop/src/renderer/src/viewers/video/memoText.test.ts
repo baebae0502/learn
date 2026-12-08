@@ -21,7 +21,7 @@ describe('a memo\'s field (spec 9.3, N14: the draft rule of the notes)', () => {
     expect(acts).toHaveLength(1);
     expect(acts[0]!.opts).toEqual({ when: 'debounce', undo: true, key: 'memo:m1:7' });
     expect(acts[0]!.ops[0]).toMatchObject({ kind: 'create', record: { id: 'm1', type: 'memo', color: 3, body: { text: 'ㅎ' }, anchor: { kind: 'audio', revisionId: 'rev', startMs: 4_200, endMs: 4_200 } } });
-    expect(video.getState().memos).toEqual({ draft: null, editing: 'm1' });
+    expect(video.getState().memos).toEqual({ draft: null, editing: 'm1', flash: null });
   });
   it('updates a saved memo with later text, and keeps the last saved text when it is emptied', () => {
     const { acts, base } = setup();

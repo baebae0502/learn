@@ -2,7 +2,7 @@ import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { VIDEO_TIMING } from '@learn/domain';
 import { t } from '../../strings';
 import { cx } from '../../ui/cx';
-import { MemoDots, type MemoTip } from './MemoDots';
+import { MemoDots, type MemoTip } from './MemoDotsLayer';
 import { formatClock, spokenClock } from './videoTime';
 import { useVideo } from './videoStore';
 

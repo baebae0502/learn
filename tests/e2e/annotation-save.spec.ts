@@ -394,8 +394,20 @@ test('AC06: undo and redo work in one session for create, edit, colour and delet
     expect(rowsBefore.length).toBeGreaterThan(0);
     await s.app.close();
     s = await launch(lib, ud);
+    // The tab is opened again so the store is loaded, with empty stacks; the attempt is made there and given longer than the 500 ms debounce
+    // to write, so a late write from the undo would show (a poll that reads 0 at once could not fail).
+    // The kept tab comes back open, or the library shows its row: either way the PDF is in front.
+    await expect.poll(async () => (await s.page.getByTestId('pdf-viewer').count()) + (await s.page.getByTestId('item-row').count())).toBeGreaterThan(0);
+    if ((await s.page.getByTestId('pdf-viewer').count()) === 0) await openItem(s.page, item.title);
+    await expect(s.page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
+    await s.page.waitForFunction(() => (window as unknown as AnnPage).__learnAnnotations?.drawn !== undefined);
+    await expect.poll(() => s.page.evaluate((id) => (window as unknown as AnnPage).__learnAnnotations.state!(id).loaded, item.id)).toBe(true);
+    expect(await annState(s.page, item.id)).toMatchObject({ undo: 0, redo: 0 });
+    await s.page.getByTestId('pdf-stage').focus();
     await runMenuCommand(s.app, 'edit.undo');
-    await expect.poll(() => annotationSaves(s.app).then((x) => x.ok)).toBe(0); // nothing was written by the undo
+    await s.page.waitForTimeout(1_500);
+    expect(await annState(s.page, item.id)).toMatchObject({ undo: 0, redo: 0, save: { unsaved: 0 } });
+    expect((await annotationSaves(s.app)).ok, 'nothing was written by the undo').toBe(0);
     expect(await annotationRows(s.app, item.id)).toEqual(rowsBefore);
   } finally {
     await s.app.close().catch(() => {});
@@ -443,6 +455,8 @@ test('AC06: two failed saves show 저장하지 못함, whose pop-over names the 
     await s.page.getByTestId('save-retry').click();
     await expect(chip(s.page)).toHaveAttribute('data-state', 'saved');
     await expect(chip(s.page)).toHaveText('저장됨');
+    // The failed chip that held the focus is gone: the focus goes to its successor, not to the page's body.
+    await expect(chip(s.page), 'after 다시 시도 the focus stays on the chip').toBeFocused();
     expect((await live(s.app, item.id)).map((r) => r.id)).toEqual([id]);
     expect(fs.readdirSync(path.dirname(out)).filter((n) => n.includes('.part'))).toEqual([]);
   } finally {
@@ -511,6 +525,10 @@ test('the chip: nothing until this tab changes a mark; a save under 300 ms goes 
     await waitSaved(s.page, s.app, since);
     await expect(chip(s.page)).toHaveText('저장됨');
     expect(await s.page.evaluate(() => (window as unknown as { __chipStates: string[] }).__chipStates)).not.toContain('saving');
+    // Only the failure speaks (spec 7.7): the saving and saved chip is no live region, and a Tab onto it reads its state and time.
+    await expect(chip(s.page)).not.toHaveAttribute('role', 'status');
+    await expect(s.page.getByTestId('reader-toolbar').locator('[aria-live], [role="status"], [role="alert"]').and(s.page.locator(':not([data-testid="save-chip-alert"])'))).toHaveCount(0);
+    await expect(chip(s.page)).toHaveAttribute('aria-label', /^필기를 모두 저장했습니다 · (오전|오후) \d{1,2}:\d{2}$/);
     // The tooltip says when.
     await hoverLikeUser(s.page, 'save-chip');
     await expectTooltipText(s.page, /^필기를 모두 저장했습니다 · (오전|오후) \d{1,2}:\d{2}$/, 'save-chip');
@@ -524,6 +542,63 @@ test('the chip: nothing until this tab changes a mark; a save under 300 ms goes 
     await holdReplies(s.app, ['annotations:apply'], 0);
     await expect(chip(s.page)).toHaveText('저장됨');
     expect(await s.page.evaluate(() => (window as unknown as { __chipStates: string[] }).__chipStates)).toContain('saving');
+  } finally {
+    await s.app.close().catch(() => {});
+  }
+});
+
+/** The left edge of every control of a bar except the chip's own, by test id or role+name: what must not move when the chip first appears. */
+const barXs = (bar: import('@playwright/test').Locator) =>
+  bar.evaluate((el) => [...el.querySelectorAll('button, input, [role="separator"], [role="spinbutton"]')]
+    .filter((c) => !c.closest('.save-chip'))
+    .map((c) => `${c.getAttribute('data-testid') ?? c.getAttribute('aria-label') ?? c.getAttribute('role')}@${Math.round(c.getBoundingClientRect().left)}`));
+
+for (const width of [1440, 960]) {
+  test(`nothing in the PDF toolbar moves when the chip first appears, at ${width} (the slot is reserved from the start)`, async ({}, testInfo) => {
+    test.setTimeout(120_000);
+    const s = await launch(...dirs(testInfo));
+    try {
+      await (await mainWindow(s.app)).evaluate((w, wd) => w.setContentSize(wd, 900), width);
+      const item = await readerOf(s);
+      await (await mainWindow(s.app)).evaluate((w, wd) => w.setContentSize(wd, 900), width);
+      const bar = s.page.getByTestId('reader-toolbar');
+      await expect(chip(s.page)).toHaveCount(0);
+      const before = await barXs(bar);
+      expect(before.length).toBeGreaterThan(6);
+      const since = (await annotationSaves(s.app)).ok;
+      await act(s.page, item.id, [{ kind: 'create', record: noteRecord(item.id, item.revisionId, randomUUID(), '자리') }]);
+      await waitSaved(s.page, s.app, since);
+      await expect(chip(s.page)).toHaveText(width === 1440 ? '저장됨' : /^(저장됨)?$/);
+      expect(await barXs(bar), 'every control stands where it stood').toEqual(before);
+    } finally {
+      await s.app.close().catch(() => {});
+    }
+  });
+}
+
+test('nothing in the video toolbar moves when the chip first appears', async ({}, testInfo) => {
+  test.setTimeout(120_000);
+  const s = await launch(...dirs(testInfo));
+  try {
+    await (await mainWindow(s.app)).evaluate((w) => w.setContentSize(1440, 900));
+    const [video] = await importPaths(s.page, [fixture('lecture-60s.mp4')]);
+    await openItem(s.page, video!.title);
+    const bar = s.page.getByTestId('video-toolbar');
+    await expect(bar).toBeVisible();
+    await s.page.evaluate((id) => (window as unknown as AnnPage).__learnAnnotations.getState().load(id), video!.id);
+    const before = await barXs(bar);
+    expect(before.length).toBeGreaterThan(2);
+    const since = (await annotationSaves(s.app)).ok;
+    await act(s.page, video!.id, [{
+      kind: 'create',
+      record: {
+        id: randomUUID(), itemId: video!.id, type: 'memo', color: 1, anchorId: '', version: 0, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), originMessageId: null, image: null,
+        anchor: { kind: 'video', revisionId: video!.revisionId, startMs: 1000, endMs: 1000 }, body: { text: '시간 메모' },
+      },
+    }]);
+    await waitSaved(s.page, s.app, since);
+    await expect(bar.getByTestId('save-chip')).toHaveText('저장됨');
+    expect(await barXs(bar)).toEqual(before);
   } finally {
     await s.app.close().catch(() => {});
   }

@@ -137,7 +137,7 @@
     z-index: 15; /* local: above the page layers and the selection pop-up (10), under the find bar (20) */
     box-sizing: border-box;
     width: 280px; /* local: spec 6.5 */
-    padding: var(--space-12);
+    padding: var(--space-12) var(--space-16);
     border-radius: var(--radius-lg);
     background: var(--bg-raised);
     box-shadow: var(--shadow-e2);
@@ -286,11 +286,9 @@
   .save-chip.is-failed {
     color: var(--danger-text);
   }
-  .save-chip.is-failed:is([data-hovered]):not([aria-disabled='true']) {
-    background: var(--fill-hover);
-  }
+  .save-chip.is-failed:is([data-hovered]):not([aria-disabled='true']),
   .save-chip.is-failed:is([data-pressed], [aria-expanded='true']) {
-    background: var(--fill-pressed);
+    background: var(--danger-soft); /* the mockup's tint: the red word and its panel are one thing (③ failed-pop) */
   }
   .save-chip.is-failed[data-focus-visible] {
     outline: var(--focus-ring-width) solid var(--focus);
@@ -336,7 +334,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-8);
-    padding: var(--space-12);
+    padding: var(--space-12) var(--space-16);
     border-radius: var(--radius-lg);
     background: var(--bg-raised);
     box-shadow: var(--shadow-e2);

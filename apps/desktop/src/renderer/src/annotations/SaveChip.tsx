@@ -39,26 +39,41 @@ export function SaveChip({ itemId, narrow }: { itemId: string; narrow?: boolean 
     setAnnounced(failed ? t.annotations.save.announceFailed : '');
   }, [failed]);
   const s = t.annotations.save;
+  // After 다시 시도 the failed chip that held the focus is replaced by its successor (or is gone while the retry runs): the focus goes to the
+  // chip's place and not to the body, as soon as a chip stands again.
+  const refocus = useRef(false);
+  const chipId = `save-chip-${itemId}`;
+  useEffect(() => {
+    if (!refocus.current || view.kind === 'none') return;
+    const el = document.getElementById(chipId);
+    if (!el) return;
+    if (document.activeElement === null || document.activeElement === document.body || !document.activeElement.isConnected) el.focus();
+    if (view.kind !== 'saving') refocus.current = false;
+  });
+  const tip = view.kind === 'saving' ? s.tipSaving : view.kind === 'saved' ? s.tipSaved(formatTimeOfDay(new Date(view.at))) : '';
   return (
     <>
       {view.kind === 'failed' ? (
-        <FailedChip itemId={itemId} narrow={narrow === true} cause={view.cause} unsaved={unsaved} />
+        <FailedChip id={chipId} itemId={itemId} narrow={narrow === true} cause={view.cause} unsaved={unsaved} onRetry={() => void (refocus.current = true)} />
       ) : view.kind !== 'none' ? (
-        <Tooltip label={view.kind === 'saving' ? s.tipSaving : s.tipSaved(formatTimeOfDay(new Date(view.at)))}>
+        <Tooltip label={tip}>
           <Focusable>
-            <span className="save-chip" data-state={view.kind} {...(narrow ? { 'data-narrow': '' } : {})} role="status" data-testid="save-chip">
+            <span id={chipId} className="save-chip" data-state={view.kind} {...(narrow ? { 'data-narrow': '' } : {})} role="group" aria-label={tip} data-testid="save-chip">
               {view.kind === 'saving' ? <Spinner /> : <Icon icon={Check} size="xs" />}
               <span className="save-chip-text" data-testid="save-chip-text">{view.kind === 'saving' ? s.saving : s.saved}</span>
             </span>
           </Focusable>
         </Tooltip>
-      ) : null}
+      ) : (
+        // The slot is laid out from the start (nothing in the bar moves when the chip first appears), drawn as nothing.
+        <span className="save-chip save-chip-slot" aria-hidden="true" {...(narrow ? { 'data-narrow': '' } : {})} data-testid="save-chip-slot" />
+      )}
       <span className="visually-hidden" role="alert" aria-live="assertive" data-testid="save-chip-alert">{announced}</span>
     </>
   );
 }
 
-function FailedChip({ itemId, cause, unsaved, narrow }: { itemId: string; cause: SaveFailureCause; unsaved: number; narrow: boolean }) {
+function FailedChip({ id, itemId, cause, unsaved, narrow, onRetry }: { id: string; itemId: string; cause: SaveFailureCause; unsaved: number; narrow: boolean; onRetry: () => void }) {
   const s = t.annotations.save;
   const [open, setOpen] = useState(false);
   // A second press while the panel is up is ignored; the button stays enabled so the focus stays in the pop-over (esc closes it from there).
@@ -77,7 +92,7 @@ function FailedChip({ itemId, cause, unsaved, narrow }: { itemId: string; cause:
   return (
     <DialogTrigger isOpen={open} onOpenChange={setOpen}>
       <Tooltip label={s.tipFailed}>
-        <AriaButton className="save-chip is-failed" data-state="failed" {...(narrow ? { 'data-narrow': '' } : {})} data-testid="save-chip" aria-label={`${s.failed}. ${s.tipFailed}`}>
+        <AriaButton id={id} className="save-chip is-failed" data-state="failed" {...(narrow ? { 'data-narrow': '' } : {})} data-testid="save-chip" aria-label={`${s.failed}. ${s.tipFailed}`}>
           <Icon icon={CircleAlert} size="xs" />
           <span className="save-chip-text" data-testid="save-chip-text">{s.failed}</span>
         </AriaButton>
@@ -85,8 +100,8 @@ function FailedChip({ itemId, cause, unsaved, narrow }: { itemId: string; cause:
       <Popover className="menu-popover save-panel" placement="bottom end" offset={4} data-testid="save-panel">
         <Dialog className="save-panel-body" aria-labelledby="save-panel-title">
           <Heading slot="title" id="save-panel-title" className="save-panel-title">{s.panelTitle}</Heading>
-          <p className="save-panel-cause" data-testid="save-panel-cause">{s.cause[cause]}</p>
-          <p className="save-panel-kept" data-testid="save-panel-kept">{s.kept(unsaved)}</p>
+          <p className="save-panel-cause ui-prose" data-testid="save-panel-cause">{s.cause[cause]}</p>
+          <p className="save-panel-kept ui-prose" data-testid="save-panel-kept">{s.kept(unsaved)}</p>
           <div className="save-panel-foot">
             <Button size="small" testId="save-export" onPress={() => void doExport()}>{s.export}</Button>
             <Button
@@ -96,6 +111,7 @@ function FailedChip({ itemId, cause, unsaved, narrow }: { itemId: string; cause:
               testId="save-retry"
               onPress={() => {
                 setOpen(false);
+                onRetry();
                 annotationsStore.getState().retry(itemId);
               }}
             >

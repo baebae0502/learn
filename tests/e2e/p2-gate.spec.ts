@@ -261,7 +261,8 @@ test('P2 gate: annotate a PDF and a video, kill, relaunch, ask, jump, search, ba
     expect(stored).toMatchObject({ width: 1280, height: 720 });
     cardSha = stored!.sha256;
     expect(await cardRows(s.app, videoId), 'the frame card is an annotation row; the review-card table is M9b\'s').toEqual([]);
-    await positionStored(s.page, videoId, (l) => l !== null);
+    // The position saved at the card's time, not only the one written at open: the save is throttled, and the relaunch reads what was stored.
+    await positionStored(s.page, videoId, (l) => l !== null && (l as { kind?: string; timeMs?: number }).kind === 'video' && Math.abs(((l as { timeMs?: number }).timeMs ?? -1) - cardAt) <= 500);
 
     // 5. SIGKILL: the same time, the same card and memo, the same stroke, drawn over the frame at the card's time.
     await hardKill(s.app);

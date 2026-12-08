@@ -323,28 +323,33 @@ describe('availability (one predicate for the menu bar, palette, toolbar and con
     });
     expect(inPalette(commandById('item.exportNotes'))).toBe(true);
     expect(isCommandAvailable('item.exportNotes', LIB, [managedOk])).toBe(true);
-    expect(isCommandAvailable('item.exportNotes', LIB, [linkedMissing])).toBe(false);
     expect(isCommandAvailable('item.exportNotes', LIB, [managedOk, managedOk])).toBe(false);
     expect(isCommandAvailable('item.exportNotes', LIB)).toBe(false);
-    // A reader: the shown tab's item, when it is a PDF with its pages (not in the trash) or a recording that plays; nothing else of a reader's.
+    // A reader: the shown tab's item, when a PDF with its pages or a recording that plays is shown and its item is outside the trash (notesShown says so).
     const shown = [{ kind: 'item', storageMode: 'managed', availability: 'available' }] as const;
-    expect(isCommandAvailable('item.exportNotes', { ...VIEWER, pdfOpen: true, pdfAnnotatable: true }, shown)).toBe(true);
-    expect(isCommandAvailable('item.exportNotes', { ...VIEWER, videoOpen: true }, shown)).toBe(true);
-    expect(isCommandAvailable('item.exportNotes', { ...VIEWER, pdfOpen: true }, shown)).toBe(false); // a PDF in the trash
+    const reader = { ...VIEWER, notesShown: true };
+    expect(isCommandAvailable('item.exportNotes', reader, shown)).toBe(true);
+    expect(isCommandAvailable('item.exportNotes', { ...VIEWER, pdfOpen: true, pdfAnnotatable: true }, shown)).toBe(false); // the context says it, not a side effect of another field
+    expect(isCommandAvailable('item.exportNotes', { ...VIEWER, videoOpen: true }, shown)).toBe(false);
     expect(isCommandAvailable('item.exportNotes', { ...VIEWER, imageOpen: true }, shown)).toBe(false);
     expect(isCommandAvailable('item.exportNotes', VIEWER, shown)).toBe(false);
-    expect(isCommandAvailable('item.exportNotes', { ...VIEWER, pdfOpen: true, pdfAnnotatable: true }, [{ ...shown[0], trashed: true }])).toBe(false);
-    // The menu bar knows no target in a reader: it judges the shown tab as one available item, for this command only.
-    expect(availableMenuCommands({ ...VIEWER, pdfOpen: true, pdfAnnotatable: true })).toContain('item.exportNotes');
-    expect(availableMenuCommands({ ...VIEWER, videoOpen: true })).toContain('item.exportNotes');
-    expect(availableMenuCommands({ ...VIEWER, pdfOpen: true })).not.toContain('item.exportNotes');
+    // The trash: a shown recording or PDF whose item is in it, whichever way the target says so.
+    expect(isCommandAvailable('item.exportNotes', reader, [{ ...shown[0], trashed: true }])).toBe(false);
+    expect(isCommandAvailable('item.exportNotes', { ...LIB }, [{ ...shown[0], trashed: true }])).toBe(false);
+    // A missing file still has its notes in the database (spec 12.1): the library judges the trash only.
+    expect(isCommandAvailable('item.exportNotes', LIB, [linkedMissing])).toBe(true);
+    expect(isCommandAvailable('item.exportNotes', LIB, [{ kind: 'item', storageMode: 'managed', availability: 'missing' }])).toBe(true);
+    // The menu bar knows no target in a reader: it judges the shown tab as one item, for this command only.
+    expect(availableMenuCommands(reader)).toContain('item.exportNotes');
+    expect(availableMenuCommands({ ...VIEWER, pdfOpen: true, pdfAnnotatable: true })).not.toContain('item.exportNotes');
     expect(availableMenuCommands(VIEWER)).not.toContain('item.exportNotes');
-    expect(availableMenuCommands({ ...VIEWER, pdfOpen: true, pdfAnnotatable: true, blocked: true })).not.toContain('item.exportNotes');
-    for (const id of ['item.exportCopy', 'item.showInFolder', 'item.openExternally'] as const) expect(availableMenuCommands({ ...VIEWER, pdfOpen: true, pdfAnnotatable: true })).not.toContain(id);
+    expect(availableMenuCommands({ ...reader, blocked: true })).not.toContain('item.exportNotes');
+    for (const id of ['item.exportCopy', 'item.showInFolder', 'item.openExternally'] as const) expect(availableMenuCommands(reader)).not.toContain(id);
     expect([...SHOWN_ITEM_COMMANDS]).toEqual(['item.exportNotes']);
     // The library: one selected item, its file there.
     const one: CommandContextState = { ...LIB, libraryCount: 3, selectionCount: 1, selectionAvailable: 1 };
     expect(availableMenuCommands(one)).toContain('item.exportNotes');
+    expect(availableMenuCommands({ ...one, selectionAvailable: 0, selectionRelinkable: 1 })).toContain('item.exportNotes'); // a file that went missing
     expect(availableMenuCommands({ ...one, selectionCount: 2, selectionAvailable: 2 })).not.toContain('item.exportNotes');
     expect(availableMenuCommands(LIB)).not.toContain('item.exportNotes');
   });

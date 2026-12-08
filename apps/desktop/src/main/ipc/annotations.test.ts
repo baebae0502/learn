@@ -439,6 +439,30 @@ describe('annotations:exportMarkdown', () => {
     expect(text).not.toMatch(/<(img|script)/);
   });
 
+  it('gives a write that failed for no known cause the notes\' own words, not the copy\'s, and leaves the next panel\'s folder where it was', async () => {
+    await saveNote();
+    panel.answer = out('first.md');
+    expect(await call('annotations:exportMarkdown', { itemId: item.itemId })).toMatchObject({ ok: true });
+    fs.writeFileSync(out('plain-file'), 'x');
+    panel.answer = out('plain-file', 'inside.md'); // a file where the folder should be: ENOTDIR
+    const failed = await call('annotations:exportMarkdown', { itemId: item.itemId });
+    expect(failed).toMatchObject({ ok: false, code: 'INTERNAL', message: mainStrings.notesExport.failed });
+    expect(mainStrings.notesExport.failed).not.toContain('사본');
+    panel.answer = null;
+    await call('annotations:exportMarkdown', { itemId: item.itemId });
+    expect(path.dirname(panel.calls.at(-1)!.options.defaultPath!)).toBe(out()); // the failed one did not move it
+  });
+
+  it('writes two cards at one time as two files, -2 after the first, and links each', async () => {
+    const v = await videoWithCards('같은 시각', [{ atMs: 7000 }, { atMs: 7000, bytes: Buffer.concat([jpeg(640, 360).subarray(0, -2), Buffer.from([9, 0xff, 0xd9])]) }]);
+    panel.answer = out('same.md');
+    expect(await call('annotations:exportMarkdown', { itemId: v.itemId })).toMatchObject({ ok: true });
+    expect(listing(out('같은 시각 필기 그림'))).toEqual(['00-07-000-2.jpg', '00-07-000.jpg']);
+    const text = fs.readFileSync(panel.answer, 'utf8');
+    expect(text).toContain('/00-07-000.jpg>)');
+    expect(text).toContain('/00-07-000-2.jpg>)');
+  });
+
   it('is for the main window and the schema only, and leaves the texts out of the log', async () => {
     await saveNote('비밀 노트');
     expect(await call('annotations:exportMarkdown', { itemId: item.itemId }, SETTINGS_PAGE)).toMatchObject({ ok: false });

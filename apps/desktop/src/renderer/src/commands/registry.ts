@@ -488,6 +488,7 @@ export function contextOf(env: CommandEnv): CommandContextState {
     ...(env.pdfOpen && env.pdfAnnotatable ? { pdfAnnotatable: true, ...(env.annotationTool && env.annotationTool !== 'select' ? { annotationTool: env.annotationTool } : {}), ...(env.annotationSelected ? { annotationSelected: true } : {}) } : {}),
     // A card being drawn on belongs to a video that has its picture (never an audio, never a PDF): the keys P, E and esc read it there.
     ...(env.videoOpen && env.audioOpen !== true && env.frameDrawing ? { frameDrawing: true } : {}),
+    ...(env.notesShown ? { notesShown: true } : {}),
     ...(env.historyBack ? { historyBack: true } : {}),
     ...(env.historyForward ? { historyForward: true } : {}),
     ...(env.pdfSelection ? { pdfSelection: true } : {}),

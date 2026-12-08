@@ -35,7 +35,7 @@ describe('context menu entries (registry + isCommandAvailable)', () => {
     // No file to reveal or copy; the item can still go to the trash.
     expect(missing.slice(-5)).toEqual([
       { id: 'item.showInFolder', label: 'Finder에서 보기', enabled: false },
-      { id: 'item.exportCopy', label: '사본 내보내기…', enabled: false }, { id: 'item.exportNotes', label: '필기\u00a0내보내기…', enabled: false },
+      { id: 'item.exportCopy', label: '사본 내보내기…', enabled: false }, { id: 'item.exportNotes', label: '필기\u00a0내보내기…', enabled: true }, // its notes are in the database
       'separator',
       { id: 'item.trash', label: '휴지통으로 이동', enabled: true },
     ]);

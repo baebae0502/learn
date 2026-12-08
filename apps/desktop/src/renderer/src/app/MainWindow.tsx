@@ -129,6 +129,11 @@ const actionFailed = (e: unknown) => showToast({ kind: 'error', title: t.toast.a
 const fileNameOf = (itemId: string): string => queryClient.getQueryData<LibraryItem[]>(keys.items)?.find((i) => i.id === itemId)?.originalName ?? '';
 
 /** Finder에서 보기 / 기본 앱으로 열기: main re-checks the file and makes its named copy (busy past 300 ms); a failure is a toast. */
+/** The file 필기 내보내기… writes, as the panel names it by default: the busy toast's second line. */
+const notesFileNameOf = (itemId: string): string => {
+  const title = queryClient.getQueryData<LibraryItem[]>(keys.items)?.find((i) => i.id === itemId)?.title;
+  return title === undefined ? '' : `${title} 필기.md`;
+};
 const fileAction = (kind: 'open' | 'reveal', itemId: string, call: () => Promise<Result<void>>): void => void runFileAction(kind, fileNameOf(itemId), call).catch(actionFailed);
 /** A window that paints no frame after a drop (hidden at once) still starts the import after this long. */
 const DROP_CLEAR_FALLBACK_MS = 250;
@@ -311,7 +316,7 @@ export function MainWindow(_props: { info: AppInfo }) {
         setPanel: setExportPanel,
         watchPanel: () => whenPanelCloses((cb) => api().on('windowState', cb)),
         flush: (itemId) => flushItems([itemId]),
-        run: (itemId, countFrom) => runFileAction('export', fileNameOf(itemId), () => api().annotations.exportMarkdown({ itemId }), { countFrom }),
+        run: (itemId, countFrom) => runFileAction('export', notesFileNameOf(itemId), () => api().annotations.exportMarkdown({ itemId }), { countFrom }),
         revealLabel: commandLabel(commandById('item.showInFolder'), currentPlatform()),
         reveal: () => void unwrap(api().library.revealExport()).catch(actionFailed),
         show: showToast,
@@ -445,6 +450,7 @@ export function MainWindow(_props: { info: AppInfo }) {
   // A PDF with its pages whose item is outside the trash takes marks (M9): the annotation commands need it. Its tab's tool, selection and card drawn on are the
   // tab's own (annotations/annotateTab.ts).
   const pdfAnnotatable = useReader((s) => s.pdf?.ready === true && s.noPages.host !== 'trashed');
+  const shownTrashed = useReader((s) => s.noPages.host === 'trashed');
   const annotationTool = useAnnotate((s) => s.tool);
   const annotationSelected = useAnnotate((s) => s.selected !== null);
   const frameDrawing = useAnnotate((s) => s.frameDrawing !== null);
@@ -553,6 +559,7 @@ export function MainWindow(_props: { info: AppInfo }) {
     held,
     ...(pdfOpen ? { pdfOpen: true } : {}),
     ...(pdfOpen && pdfAnnotatable ? { pdfAnnotatable: true, annotationTool, annotationSelected } : {}),
+    ...(viewKind === 'reader' && !shownTrashed && (pdfOpen || videoReady) ? { notesShown: true } : {}),
     ...(imageDrawn && viewKind === 'reader' ? { imageOpen: true } : {}),
     // Named by the stage too (전체 화면으로 보기 / 끝내기): reported as true or false while a video is open, and as true alone when it is not.
     ...(videoReady && viewKind === 'reader' ? { videoOpen: true, ...(audioReady ? { audioOpen: true } : {}), videoPlaying, videoMuted, videoStage, videoCaptions, videoCaptionsOn, ...(attachTarget ? { attachTarget } : {}), ...(frameDrawing && !audioReady ? { frameDrawing: true } : {}) } : videoStage ? { videoStage: true } : {}),
@@ -788,7 +795,7 @@ export function MainWindow(_props: { info: AppInfo }) {
       });
     },
     modal,
-  }), [viewKind, blocked, held, pdfOpen, pdfAnnotatable, annotationTool, annotationSelected, frameDrawing, imageDrawn, videoReady, audioReady, videoPlaying, videoMuted, videoStage, videoCaptions, videoCaptionsOn, attachTarget, regionMode, pdfScroll, historyBack, historyForward, pdfSelection, translationOff, sidebarHidden, showsInspector, inspectorHidden, inspectorMode, tutorConsented, tutorHasMessages, tutorStreaming, sessionFocused, textSize, count, imports, importRunning, backupRunning, startBackup, restoreRunning, startRestore, selectTab, openItems, openAt, revealInLibrary, tabCount, closedOpenable, relink, exportCopy, toggleSidebar, toggleInspector, showShortcuts, checkLibrary, setTextSize, modal, selection.count, selection.available, selection.relinkable, sharedTagPositions, scopeKind, collectionCount, duplicateGroupCount, tagPositions, tagCount, searching, sort.column, sort.direction, columnsShown, trashCount, setSort]);
+  }), [viewKind, blocked, held, pdfOpen, pdfAnnotatable, shownTrashed, annotationTool, annotationSelected, frameDrawing, imageDrawn, videoReady, audioReady, videoPlaying, videoMuted, videoStage, videoCaptions, videoCaptionsOn, attachTarget, regionMode, pdfScroll, historyBack, historyForward, pdfSelection, translationOff, sidebarHidden, showsInspector, inspectorHidden, inspectorMode, tutorConsented, tutorHasMessages, tutorStreaming, sessionFocused, textSize, count, imports, importRunning, backupRunning, startBackup, restoreRunning, startRestore, selectTab, openItems, openAt, revealInLibrary, tabCount, closedOpenable, relink, exportCopy, toggleSidebar, toggleInspector, showShortcuts, checkLibrary, setTextSize, modal, selection.count, selection.available, selection.relinkable, sharedTagPositions, scopeKind, collectionCount, duplicateGroupCount, tagPositions, tagCount, searching, sort.column, sort.direction, columnsShown, trashCount, setSort]);
   useStageLeaves(videoStage, videoReady && viewKind === 'reader' ? (view.kind === 'reader' ? view.itemId : null) : null);
   useMenuCommands(env);
   // What main and the library say about annotations reaches this window's store (another window's save, a restore, a purge); its notices are toasts.

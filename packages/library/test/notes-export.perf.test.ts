@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AnnotationRecord } from '@learn/domain';
-import { imageFileName, notesMarkdown } from '../src/notes-export';
+import { escapeLine, imageFileName, notesMarkdown } from '../src/notes-export';
 import { writeNotesExport } from '../src/notes-export-write';
 import { cleanupTemp, tempDir } from './helpers';
 afterEach(cleanupTemp);
@@ -12,6 +12,13 @@ const base = (i: number) => ({ id: `id-${String(i).padStart(6, '0')}`, itemId: '
 
 /** Spec 19: 2,000 notes of a PDF and the 50 pictures of a video's cards, to the file and the folder, within 2 s (the budget is 1 s; the bound is for a loaded host). */
 describe('notes export (P-18)', () => {
+  it('escapes a 12,000-character line with long runs of spaces in linear time (a crafted quote cannot freeze main)', () => {
+    const lines = [`x${' '.repeat(11_990)}y`, `${'a '.repeat(3_000)}b`, `${'x'.repeat(100)}${' '.repeat(11_900)}`, `${' '.repeat(11_999)}z`, `${'\t '.repeat(5_000)}q`];
+    const t0 = performance.now();
+    for (const l of lines) escapeLine(l);
+    expect(performance.now() - t0).toBeLessThan(10);
+  });
+
   it('writes 2,000 notes as Markdown in a blink', () => {
     const rows: AnnotationRecord[] = Array.from({ length: 2000 }, (_, i): AnnotationRecord => i % 4 === 3
       ? { ...base(i), type: 'ink', image: null, anchor: { kind: 'pdf', revisionId: REV, precision: 'region', pageIndex: i % 200, quads: [[1, 2, 3, 4, 5, 6, 7, 8]], coordinateSpace: 'pdf-user-space' }, body: { size: 2, points: [1, 2, 3, 4] } }

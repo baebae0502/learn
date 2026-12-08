@@ -49,7 +49,10 @@ function inline(text: string): string {
  * space that is not one, and a line's end its hard break; `<` is `&lt;`, so the text never reads as HTML.
  */
 export function escapeLine(line: string): string {
-  const text = line.replace(/ {2,}$/, ' ');
+  // A loop from the end, not a regex: ` {2,}$` backtracks from every run of spaces in a long line, which a crafted quote could use to hold main.
+  let end = line.length;
+  while (end > 0 && line.charCodeAt(end - 1) === 0x20) end -= 1;
+  const text = line.length - end >= 2 ? `${line.slice(0, end)} ` : line;
   const indent = /^[ \t]*/.exec(text)![0];
   const rest = text.slice(indent.length);
   if (indent.replace(/\t/g, '    ').length >= 4) return `&#32;${indent.slice(1)}${inline(rest)}`;
@@ -92,7 +95,8 @@ interface Entry { at: ReadingPlace; order: { anchor: AnnotationRecord['anchor'];
  */
 export function notesMarkdown(item: NotesExportItem, rows: AnnotationsList, o: NotesExportOptions): string {
   const names = cardImageNames(rows, o.imageName);
-  const dir = o.imageDir.replace(/[<>\r\n]/g, ' ');
+  // A destination in <...> still decodes entities, so a folder named `R&amp;D` must be written with its own ampersand escaped.
+  const dir = o.imageDir.replace(/[<>\r\n]/g, ' ').replace(/&/g, '&amp;');
   const entries: Entry[] = [];
 
   const inkByPage = new Map<number, AnnotationRecord[]>();
@@ -159,7 +163,7 @@ export function notesMarkdown(item: NotesExportItem, rows: AnnotationsList, o: N
   if (item.authors !== null && oneLine(item.authors) !== '') made.push(inline(oneLine(item.authors)));
   if (item.year !== null && oneLine(item.year) !== '') made.push(inline(oneLine(item.year)));
   out.push(`- 자료: ${made.join(' · ')}`);
-  out.push(`- 내보냄: ${inline(oneLine(o.exportedAt))} · 필기${NB}${rows.annotations.length}개${rows.cards.length > 0 ? ` · 확인${NB}문제${NB}${rows.cards.length}개` : ''}`);
+  out.push(`- 내보냄: ${inline(oneLine(o.exportedAt))} · 필기${NB}${rows.annotations.length.toLocaleString('en-US')}개${rows.cards.length > 0 ? ` · 확인${NB}문제${NB}${rows.cards.length.toLocaleString('en-US')}개` : ''}`);
 
   let place: string | null = null;
   for (const e of entries) {

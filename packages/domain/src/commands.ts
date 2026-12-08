@@ -966,6 +966,8 @@ export interface CommandContextState {
   pdfScroll?: ScrollModeName;
   /** A PDF with its pages is shown and its item is not in the trash: the annotation commands need it. Absent otherwise. */
   pdfAnnotatable?: boolean;
+  /** A PDF with its pages or a recording that plays is shown and its item is outside the trash: 필기 내보내기… takes the shown tab then. Absent otherwise. */
+  notesShown?: boolean;
   /** The shown tab's annotation tool (the PDF's bar); absent while it is the select tool. */
   annotationTool?: AnnotationTool;
   /** An annotation is selected in the shown tab. Absent otherwise. */
@@ -1230,8 +1232,9 @@ const RULES: Partial<Record<CommandId, Rule>> = {
   'item.showInFolder': (_ctx, t) => t.items.length === 1 && t.items[0]!.availability === 'available' && t.items[0]!.trashed !== true,
   'item.openExternally': (_ctx, t) => t.items.length === 1 && t.items[0]!.availability === 'available',
   'item.exportCopy': (_ctx, t) => t.items.length === 1 && t.items[0]!.availability === 'available',
-  // The library's selection, or a reader's shown tab (SHOWN_ITEM_COMMANDS) when it has notes to take (a PDF not in the trash, a recording that plays).
-  'item.exportNotes': (c, t) => t.items.length === 1 && t.items[0]!.availability === 'available' && t.items[0]!.trashed !== true && (c.view === 'library' || c.pdfAnnotatable === true || c.videoOpen === true),
+  // The library's selection, or a reader's shown tab (SHOWN_ITEM_COMMANDS) that has notes to take. One item outside the trash: its notes and pictures are in
+  // the database, so a file that went missing still exports (spec 12.1).
+  'item.exportNotes': (c, t) => t.items.length === 1 && t.items[0]!.trashed !== true && (c.view === 'library' || c.notesShown === true),
   // The reader's panel carries the pencil too (its target is the open item); the palette gives the reader no target.
   'item.editInfo': (c, t) => t.items.length === 1 && (c.view === 'library' || tutorMaterial(c)),
   // Filing needs the selection only (any file state: the file is not touched); the library view, as the menu bar judges it.

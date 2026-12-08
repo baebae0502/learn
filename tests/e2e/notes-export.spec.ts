@@ -8,7 +8,7 @@ import { expect, test } from '@playwright/test';
 import type { AnnotationOp } from '../../packages/domain/src/annotations';
 import type { SourceAnchor } from '../../packages/domain/src/anchors';
 import { applyOps } from './annotation-helpers';
-import { FIXTURES, backFromReader, importPaths, launch, menuItemEnabled, openItem, rowByTitle, runMenuCommand, saveDialogCalls, saveDialogLog, shellCalls, stubSaveDialog, stubShell, videoReady } from './helpers';
+import { FIXTURES, backFromReader, trashItems, importPaths, launch, menuItemEnabled, openItem, rowByTitle, runMenuCommand, saveDialogCalls, saveDialogLog, shellCalls, stubSaveDialog, stubShell, videoReady } from './helpers';
 
 const dirs = (i: { outputPath(...p: string[]): string }) => [i.outputPath('library'), i.outputPath('userdata')] as const;
 const fixture = (name: string): string => path.join(FIXTURES, name);
@@ -89,6 +89,12 @@ test('a reader exports the shown tab\'s notes: a video\'s card pictures land in 
     const text = fs.readFileSync(out, 'utf8');
     expect(text).toContain(`## 0:01\n\n### 시간${NB}메모 · 빨강\n처음 메모\n`);
     expect(text).toContain(`## 0:05\n\n### 정지${NB}화면\n![정지${NB}화면 0:05](<${folder}/00-05-000.jpg>)\n\n카드 글\n`);
+
+    // A shown recording whose item goes to the trash: the item is off before any click (the context says so, not the unmounted reader).
+    await expect.poll(() => menuItemEnabled(s.app, 'item.exportNotes')).toBe(true);
+    expect(await trashItems(s.page, [video!.id])).toBe(1);
+    await expect(s.page.getByTestId('reader-trashed')).toBeVisible();
+    await expect.poll(() => menuItemEnabled(s.app, 'item.exportNotes')).toBe(false);
 
     // The same menu item on an item with no notes: no panel, the notice.
     await stubSaveDialog(s.app, path.join(dir, 'never.md'));

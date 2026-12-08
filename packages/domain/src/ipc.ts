@@ -207,6 +207,7 @@ export const commandContextInput = z
     annotationSelected: z.boolean().optional(),
     /** A still-frame card is being drawn on in the shown video (never an audio or a PDF); absent otherwise. */
     frameDrawing: z.boolean().optional(),
+    notesShown: z.boolean().optional(),
     /** The open PDF can go back / forward in its history (⌘[ ⌘]); absent otherwise. */
     historyBack: z.boolean().optional(),
     historyForward: z.boolean().optional(),

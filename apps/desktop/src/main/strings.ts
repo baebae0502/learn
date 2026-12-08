@@ -86,6 +86,8 @@ export const mainStrings = {
     folderTail: '필기 그림',
     /** NOT_FOUND before any panel; the renderer shows it as a notice, not a failure (it knows these words: strings.test). */
     none: '내보낼 필기가 없습니다',
+    /** A write that failed for no cause the person can act on: the generic line of the notes' own. */
+    failed: '필기를 쓰지 못했습니다. 잠시 뒤에 다시 내보내거나 다른\u00a0폴더를 고르세요.',
   },
   /** 임시 내보내기 (ipc/annotations.ts exportUnsaved): the save panel's title and filter, and the file's default name before its date. */
   unsavedExport: { title: '저장하지 못한 필기\u00a0내보내기', filterName: 'JSON', nameTail: '저장하지 못한 필기' },

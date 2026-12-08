@@ -36,6 +36,13 @@ function stamp(d: Date): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}${p(d.getMinutes())}`;
 }
 
+/** `exportError`, with the notes' own words where it has only the copy's generic line (a cause the person can act on keeps its text). */
+function notesExportError(e: unknown): unknown {
+  const mapped = exportError(e);
+  if (mapped instanceof LearnError && mapped.code === 'INTERNAL' && mapped.message === mainStrings.exportCopy.failed) return new LearnError('INTERNAL', mainStrings.notesExport.failed, { cause: e, retryable: true });
+  return mapped;
+}
+
 /** The local time as it is read in the file ("2026. 12. 2. 오후 3:12"). */
 function shownTime(d: Date): string {
   return d.toLocaleString('ko-KR', { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' });
@@ -154,34 +161,38 @@ export function registerAnnotationsIpc(handle: Handle, deps: IpcDeps): void {
     try {
       const root = deps.getContext().layout.root;
       if ((await exportDestinationRefusal(root, res.filePath, root)) !== null) throw new LearnError('VALIDATION_FAILED', mainStrings.exportCopy.inLibrary);
-      // The pictures are the stored bytes, checked again (their header and size) before they are written; a card whose picture does not pass is written without it.
+      // The pictures are the stored bytes, checked again (their header and size) as each is written, one in memory at a time; a card whose picture does not
+      // pass is written without it.
       const names = cardImageNames(rows, imageFileName);
-      const pictures: Array<{ name: string; bytes: Buffer }> = [];
-      const withPicture = new Set<string>();
-      for (const r of rows.annotations) {
-        if (r.type !== 'frame' || r.image === null) continue;
-        const stored = repo().image(r.id);
-        const checked = stored ? checkImageBytes(stored.bytes as Buffer<ArrayBuffer>, stored.width, stored.height) : null;
-        if (checked) {
-          pictures.push({ name: names.get(r.id)!, bytes: checked.bytes });
-          withPicture.add(r.id);
-        }
-      }
+      const owners = new Map<string, string>();
+      const pictures = rows.annotations.flatMap((r) => {
+        if (r.type !== 'frame' || r.image === null) return [];
+        const name = names.get(r.id)!;
+        owners.set(r.id, name);
+        return [{
+          name,
+          bytes: () => {
+            const stored = repo().image(r.id);
+            return stored ? (checkImageBytes(stored.bytes as Buffer<ArrayBuffer>, stored.width, stored.height)?.bytes ?? null) : null;
+          },
+        }];
+      });
       const written = await writeNotesExport({
         file: res.filePath,
         folderName: safeBaseName(`${item.title} ${words.folderTail}`),
         pictures,
-        markdown: (folder) =>
+        markdown: (folder, done) =>
           notesMarkdown(
             { title: item.title, type: item.type as 'pdf' | 'video' | 'audio', authors: item.creators.length > 0 ? item.creators.join(', ') : null, year: item.year === null ? null : String(item.year) },
             rows,
-            { exportedAt: shownTime(new Date()), imageDir: folder ?? '', imageName: imageFileName, hasImage: (id) => withPicture.has(id) },
+            { exportedAt: shownTime(new Date()), imageDir: folder ?? '', imageName: imageFileName, hasImage: (id) => done.has(owners.get(id) ?? '') },
           ),
       });
-      console.log(`[annotations] export ok notes=${rows.annotations.length} cards=${rows.cards.length} pictures=${pictures.length} folder=${written.folder !== null} ms=${Math.round(performance.now() - started)}`);
+      console.log(`[annotations] export ok notes=${rows.annotations.length} cards=${rows.cards.length} pictures=${written.written.length} folder=${written.folder !== null} ms=${Math.round(performance.now() - started)}`);
     } catch (e) {
-      console.log(`[annotations] export failed code=${toLearnError(exportError(e)).code}`);
-      throw exportError(e);
+      const failure = notesExportError(e);
+      console.log(`[annotations] export failed code=${toLearnError(failure).code}`);
+      throw failure;
     }
     rememberExport(res.filePath);
     return { path: res.filePath };

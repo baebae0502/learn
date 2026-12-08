@@ -85,4 +85,29 @@ describe('writeNotesExport', () => {
     await expect(writeNotesExport({ file: path.join(dir, 'a.md'), folderName: 'g', pictures: [pic('00-01-000.jpg'), pic('00-01-000.jpg')], markdown: () => 'x' })).rejects.toThrow();
     expect(listing(dir)).toEqual([]);
   });
+
+  it('reads each picture when it writes it (one in memory at a time), leaves out one that gives nothing, and says which were written', async () => {
+    const dir = tempDir();
+    let live = 0;
+    let most = 0;
+    const lazy = (name: string, bytes: Buffer | null) => ({ name, bytes: () => { live += 1; most = Math.max(most, live); const b = bytes; live -= 1; return b; } });
+    const seen: string[][] = [];
+    const r = await writeNotesExport({
+      file: path.join(dir, 'a.md'), folderName: 'a 그림',
+      pictures: [lazy('00-01-000.jpg', JPEG), lazy('00-02-000.jpg', null), lazy('00-03-000.jpg', JPEG)],
+      markdown: (_f, written) => (seen.push([...written]), 'x'),
+    });
+    expect(r).toEqual({ folder: 'a 그림', written: ['00-01-000.jpg', '00-03-000.jpg'] });
+    expect(seen).toEqual([['00-01-000.jpg', '00-03-000.jpg']]);
+    expect(listing(path.join(dir, 'a 그림'))).toEqual(['00-01-000.jpg', '00-03-000.jpg']);
+    expect(most).toBe(1);
+  });
+
+  it('makes no folder when no picture gives anything', async () => {
+    const dir = tempDir();
+    const r = await writeNotesExport({ file: path.join(dir, 'a.md'), folderName: 'a 그림', pictures: [{ name: '00-01-000.jpg', bytes: () => null }], markdown: (f) => `folder=${f}` });
+    expect(r).toEqual({ folder: null, written: [] });
+    expect(listing(dir)).toEqual(['a.md']);
+    expect(fs.readFileSync(path.join(dir, 'a.md'), 'utf8')).toBe('folder=null');
+  });
 });

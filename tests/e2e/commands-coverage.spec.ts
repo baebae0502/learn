@@ -153,7 +153,7 @@ const T1B_COMMANDS: readonly CommandId[] = ['tutor.attachRegion', 'tutor.addMate
  * Task 11) are the palette's and a PDF tab's keys, run in the PDF block below (the tool is read from the context main has been told). 필기 보기 (⌥⌘4, Task 16) is a PDF tab's 보기 item (and a time reader's, Task 17: 시간 메모 보기): the reader pass below runs it from the menu bar and the ledger reads it as a reader.* id.
  * 현재 시간에 메모 (⇧⌘M, Task 17) and 정지 화면으로 메모 (Task 18, no key) are the video commands with a menu item (편집 묶음 3): the video block runs them from the menu bar. Later M9a tasks add theirs.
  */
-const M9A_COMMANDS: readonly CommandId[] = ['edit.undo', 'edit.redo', 'annotate.highlight', 'annotate.underline', 'annotate.note', 'annotate.pen', 'annotate.eraser', 'annotate.select', 'reader.showNotes', 'video.addMemo', 'video.frameMemo'];
+const M9A_COMMANDS: readonly CommandId[] = ['edit.undo', 'edit.redo', 'annotate.highlight', 'annotate.underline', 'annotate.note', 'annotate.pen', 'annotate.eraser', 'annotate.select', 'reader.showNotes', 'video.addMemo', 'video.frameMemo', 'item.exportNotes'];
 
 /**
  * Enabled in the library with one row selected, but running them here would trash the one sample the rest of the loop
@@ -1173,7 +1173,7 @@ test('every registry command runs without a page error (library and reader menus
     expect(Object.keys(COVERED_ELSEWHERE).filter((id) => M9A_COMMANDS.includes(id as CommandId)), 'M9a commands left to another test').toEqual([]);
     // The tools and the undo pair run in the menu loop; the four rows of the selection and annotation menus are COVERED_ELSEWHERE (annotations.spec).
     const M9A_ROWS = ['annotate.highlightSelection', 'annotate.underlineSelection', 'annotate.noteSelection', 'annotation.setColor', 'annotation.edit', 'annotation.delete'];
-    expect(all.filter((id) => id.startsWith('edit.') || id.startsWith('annotate.') || id.startsWith('annotation.')).sort(), 'the 편집 and annotation commands in the registry').toEqual([...M9A_COMMANDS.filter((id) => !id.startsWith('reader.') && !id.startsWith('video.')), ...M9A_ROWS].sort());
+    expect(all.filter((id) => id.startsWith('edit.') || id.startsWith('annotate.') || id.startsWith('annotation.')).sort(), 'the 편집 and annotation commands in the registry').toEqual([...M9A_COMMANDS.filter((id) => !id.startsWith('reader.') && !id.startsWith('video.') && !id.startsWith('item.')), ...M9A_ROWS].sort());
     expect(M9A_ROWS.filter((id) => !(id in COVERED_ELSEWHERE)), 'the menu rows name their test').toEqual([]);
     expect(all.filter((id) => id.startsWith('tutor.attach')).sort(), 'the attach commands in the registry').toEqual([...M8B_COMMANDS, ...T1B_COMMANDS.filter((id) => id.startsWith('tutor.attach'))].sort());
     expect(sessionWay, 'item.trash ran its session way (세션 삭제) from a session row\'s menu').toBe(true);

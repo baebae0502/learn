@@ -404,6 +404,7 @@ test('missing linked original: 다시 연결… first in the context menu and in
       ['새\u00a0탭에서 열기', true],
       [REVEAL, false],
       ['사본 내보내기…', false],
+      ['필기\u00a0내보내기…', true], // its notes are in the database
       ['컬렉션에 추가', true], // filing needs no file
       ['휴지통으로 이동', true], // nor does the trash
     ]); // 기본 앱으로 열기 is not a context-menu item (design-spec 7.3)

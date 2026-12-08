@@ -832,11 +832,12 @@ describe('renderer command registry', () => {
     const e = env({ targetsOf: available });
     expect(runCommand('item.exportNotes', e, { itemIds: [ID] })).toBe(true);
     expect(e.exportNotes).toHaveBeenCalledWith(ID);
-    expect(runCommand('item.exportNotes', env(), { itemIds: [ID] })).toBe(false); // the factory's target has no file
+    expect(runCommand('item.exportNotes', env({ targetsOf: () => [missingLinked] }), { itemIds: [ID] })).toBe(true); // a missing file: its notes are in the database
+    expect(runCommand('item.exportNotes', env({ targetsOf: () => [{ kind: 'item', storageMode: 'managed', availability: 'available', trashed: true }] }), { itemIds: [ID] })).toBe(false);
     const sel = vi.fn(() => ['table-row']);
     // The library: the table's selection. A reader: its shown item, never the table's.
     expect(menuTarget('item.exportNotes', env({ selection: sel }))).toEqual({ itemIds: ['table-row'] });
-    const reader = env({ view: 'viewer', selection: sel, shownItem: () => 'shown-tab', pdfOpen: true, pdfAnnotatable: true, targetsOf: available });
+    const reader = env({ view: 'viewer', selection: sel, shownItem: () => 'shown-tab', notesShown: true, targetsOf: available });
     expect(menuTarget('item.exportNotes', reader)).toEqual({ itemIds: ['shown-tab'] });
     expect(sel).toHaveBeenCalledTimes(1);
     expect(menuTarget('item.exportNotes', env({ view: 'viewer', shownItem: () => null }))).toEqual({ itemIds: [] });

@@ -204,4 +204,14 @@ describe('notesMarkdown', () => {
   it('says only the item line and the export line for an item with nothing (the IPC never asks for that)', () => {
     expect(md(pdf, [])).toBe(['# 세포 생물학', '', '- 자료: PDF · 김하나, 이둘 · 2024', `- 내보냄: 2026. 12. 2. 오후 3:12 · 필기${NB}0개`, ''].join('\n'));
   });
+
+  it('counts as the notes pane does: 12,000, with the separator', () => {
+    const many = Array.from({ length: 12_000 }, (_, i) => note(i % 50, `n${i}`));
+    expect(md(pdf, many)).toContain(`필기${NB}12,000개\n`);
+  });
+
+  it('writes a folder name with an ampersand so the link still names it (entities decode inside <...>)', () => {
+    const out = md(video, [frame(5000, 'a')], [], { imageDir: 'R&amp;D 필기 그림' });
+    expect(out).toContain('(<R&amp;amp;D 필기 그림/00-05-000.jpg>)');
+  });
 });

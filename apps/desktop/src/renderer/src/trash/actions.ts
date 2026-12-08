@@ -2,6 +2,7 @@ import type { LibraryItem } from '@learn/domain';
 import { api, unwrap } from '../api';
 import { keys, putItems } from '../data/queries';
 import { queryClient } from '../data/query-client';
+import { flushItems } from '../annotations/flush';
 import { inChunks } from '../organize/membership';
 import { askInSheet } from '../ui/sheetAsk';
 import { closeToast, showActionFailed, showToast, showUndoableError, showUndoToast } from '../ui/toasts';
@@ -22,6 +23,7 @@ export const trashActions = createTrashActions({
   purge: (rows) => unwrap(api().library.purge(rows)),
   readTrash: () => queryClient.fetchQuery({ queryKey: keys.trash, queryFn: () => unwrap(api().library.trashView()), staleTime: 0 }),
   confirmPurge: (input) => askInSheet(() => unwrap(api().ui.confirmPurge(input))),
+  flushItems: (itemIds) => flushItems(itemIds),
   titleOf: (itemId) => queryClient.getQueryData<LibraryItem[]>(keys.items)?.find((i) => i.id === itemId)?.title,
   dropFromList: (itemIds) => {
     const prev = queryClient.getQueryData<LibraryItem[]>(keys.items);

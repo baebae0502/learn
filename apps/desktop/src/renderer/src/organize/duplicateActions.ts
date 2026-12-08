@@ -6,6 +6,8 @@ import { SCOPE_ALL } from './scope';
 export interface DuplicateActionDeps {
   keepOne(itemIds: readonly string[]): Promise<KeepOneResult>;
   keepAll(): Promise<KeepOneResult>;
+  /** Sends the waiting annotations of every item the window has read (null) before the clean-up trashes some of them (annotations/flush.ts). */
+  flushItems(itemIds: readonly string[] | null): Promise<void>;
   undo(token: KeepOneUndo): Promise<number>;
   model(): OrganizeModel | undefined;
   scope(): LibraryScope;
@@ -35,6 +37,8 @@ export function createDuplicateActions(deps: DuplicateActionDeps): DuplicateActi
   async function clean(run: () => Promise<KeepOneResult>): Promise<void> {
     let result: KeepOneResult;
     try {
+      // The items it trashes are chosen by main; the ones open here are sent first (an apply after the trash is refused).
+      await deps.flushItems(null).catch(() => undefined);
       result = await run();
     } catch (e) {
       deps.failed(e);

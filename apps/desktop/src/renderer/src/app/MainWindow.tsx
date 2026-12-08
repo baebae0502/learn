@@ -106,6 +106,7 @@ import { reopenSelection, useSelection } from '../translation/useSelectionText';
 import { ReaderTabs } from '../viewers/ReaderTabs';
 import { currentScope, readerScopes, useAnnotate } from '../viewers/readerScope';
 import { annotationsStore, setAnnotationNoticeHandler, startAnnotationEvents } from '../annotations/annotationStore';
+import { closeAfterFlush, startAnnotationFlush } from '../annotations/flush';
 import { followUndo } from '../annotations/followUndo';
 import { runAnnotationUndo } from '../annotations/undoShown';
 import { setDrawColor } from '../annotations/drawSettings';
@@ -611,8 +612,9 @@ export function MainWindow(_props: { info: AppInfo }) {
       // handler (the edit flush), so the open edit form is asked here: invalid changes keep the window, valid ones are saved.
       if (id === 'library') afterEditing(() => window.close());
       // The shown tab leaves with its tab: an open 정보 편집 is asked first (a tab behind it leaves nothing).
-      else if (id === shell.tabs.active) afterEditing(() => useShell.getState().closeTab(id));
-      else shell.closeTab(id);
+      // The tab's annotations are sent first (spec 7.8): the close waits for them, 3 s at most, and goes on whatever came of it.
+      else if (id === shell.tabs.active) afterEditing(() => closeAfterFlush([id], () => useShell.getState().closeTab(id)));
+      else closeAfterFlush([id], () => useShell.getState().closeTab(id));
     },
     reopenClosedTab: () => afterEditing(() => useShell.getState().reopenClosedTab((id) => listRef.current.some((i) => i.id === id))),
     selectRelativeTab: (delta) => afterEditing(() => useShell.getState().selectRelativeTab(delta)),
@@ -629,8 +631,10 @@ export function MainWindow(_props: { info: AppInfo }) {
       const id = itemId ?? shell.tabs.active;
       if (id === 'library') return;
       // Closing the others shows this one: when another is shown now, it leaves with its tab.
-      if (shell.tabs.active !== id) afterEditing(() => useShell.getState().closeOtherTabs(id));
-      else shell.closeOtherTabs(id);
+      const others = shell.tabs.tabs.filter((other) => other !== id);
+      const go = () => closeAfterFlush(others, () => useShell.getState().closeOtherTabs(id));
+      if (shell.tabs.active !== id) afterEditing(go);
+      else go();
     },
     revealInLibrary: (itemId) => revealInLibrary(itemId),
     relink: (itemId) => void relink(itemId),
@@ -758,11 +762,14 @@ export function MainWindow(_props: { info: AppInfo }) {
   // What main and the library say about annotations reaches this window's store (another window's save, a restore, a purge); its notices are toasts.
   useEffect(() => {
     const stop = startAnnotationEvents();
+    // A close or a quit sends every item's annotations first (spec 7.8); main reads what is left and asks.
+    const stopFlush = startAnnotationFlush((itemId) => queryClient.getQueryData<LibraryItem[]>(keys.items)?.find((i) => i.id === itemId)?.title);
     setAnnotationNoticeHandler((_itemId, notice) =>
       showToast({ kind: 'info', title: notice === 'reloaded' ? t.toast.annotationsReloaded : t.toast.annotationsLimit, testId: `annotation-notice-${notice}` }),
     );
     return () => {
       stop();
+      stopFlush();
       setAnnotationNoticeHandler(() => undefined);
     };
   }, []);

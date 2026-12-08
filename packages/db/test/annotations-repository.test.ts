@@ -396,7 +396,8 @@ describe('AnnotationsRepository.list and exportRows', () => {
   it('exportRows runs in reading order: page, higher edge first', () => {
     const r = setup();
     const low = create('ink', region(r.revisionId, 1, 0), { size: 2, points: [0, 0, 1, 1] });
-    const high = create('ink', region(r.revisionId, 1, 500), { size: 2, points: [0, 0, 1, 1] });
+    // An ink is placed by the top left of the box of its points (review I2), so the two differ in their points as well as in their anchors.
+    const high = create('ink', region(r.revisionId, 1, 500), { size: 2, points: [0, 500, 1, 501] });
     const first = create('note', region(r.revisionId, 0, 0), { text: 'p0' });
     apply(r, [low, high, first]);
     expect(r.repo.exportRows(r.itemId).annotations.map((x) => x.id)).toEqual([idOf(first), idOf(high), idOf(low)]);

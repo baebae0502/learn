@@ -24,6 +24,7 @@ function harness(start: LibraryScope, over: Partial<DuplicateActionDeps> = {}, a
       log.push('keepAll');
       return answer(['p2', 'p3', 'q2'], ['p1', 'q1']);
     }),
+    flushItems: vi.fn(async () => {}),
     undo: vi.fn(async () => {
       log.push('undo');
       return 3;
@@ -48,6 +49,23 @@ function harness(start: LibraryScope, over: Partial<DuplicateActionDeps> = {}, a
   };
   return { deps, actions: createDuplicateActions(deps), log, toasts };
 }
+
+describe('the clean-up sends the annotations of the open items first (M9a spec 7.2, R-X16)', () => {
+  it('keepOne and keepAll wait for the flush of every item the window has read, then clean up', async () => {
+    const h = harness({ kind: 'duplicates' }, {}, (set) => set(without(['p2', 'p3'])));
+    await h.actions.keepOne(['p2']);
+    expect(h.deps.flushItems).toHaveBeenCalledWith(null);
+    expect(vi.mocked(h.deps.flushItems).mock.invocationCallOrder[0]!).toBeLessThan(vi.mocked(h.deps.keepOne).mock.invocationCallOrder[0]!);
+    const all = harness({ kind: 'all' });
+    await all.actions.keepAll();
+    expect(vi.mocked(all.deps.flushItems).mock.invocationCallOrder[0]!).toBeLessThan(vi.mocked(all.deps.keepAll).mock.invocationCallOrder[0]!);
+  });
+  it('a flush that fails does not stop the clean-up', async () => {
+    const h = harness({ kind: 'all' }, { flushItems: vi.fn(async () => Promise.reject(new Error('x'))) });
+    await h.actions.keepOne(['p2']);
+    expect(h.log).toContain('keepOne p2');
+  });
+});
 
 describe('하나만 남기고 휴지통으로 (M6 spec 5)', () => {
   it('cleans the groups of the rows handed over; the view stays while a group is left; 실행 취소 hands main its token', async () => {

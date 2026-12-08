@@ -9,6 +9,7 @@ import { useAnnotate, useReader, useReaderScope, useReaderShown } from '../viewe
 import { closePopover } from './annotateTab';
 import { annotationsStore } from './annotationStore';
 import { closeText, editText } from './popoverText';
+import { popoverRefresh } from './popoverRefresh';
 import { GAP_TEXT, popoverPlace } from './popoverPlace';
 import { deleteSelected } from './selectedActions';
 
@@ -59,6 +60,9 @@ function PopoverBody({ rec, saved, stageRef, itemId }: { rec: AnnotationRecord; 
   /** The text in the field, and the text last handed to the store: a composition in flight is the first without being the second. */
   const latest = useRef(text);
   const sent = useRef(text);
+  /** The store's text when this pop-over last looked, and the newer text a typist was told about instead of being given it. */
+  const known = useRef(text);
+  const [newer, setNewer] = useState<string | null>(null);
   const id = rec.id;
   const hasField = rec.type !== 'ink';
 
@@ -97,6 +101,20 @@ function PopoverBody({ rec, saved, stageRef, itemId }: { rec: AnnotationRecord; 
       });
     };
   }, []);
+
+  // The record's text changed under the open pop-over (an undo, another window's save): the field takes it, or while someone types the newer text is offered (Task 13).
+  const storedText = textOf(rec);
+  useEffect(() => {
+    const move = popoverRefresh({ field: latest.current, sent: sent.current, known: known.current, focused: field.current !== null && document.activeElement === field.current, stored: storedText });
+    known.current = storedText;
+    if (move.kind === 'adopt') {
+      latest.current = move.text;
+      sent.current = move.text;
+      setText(move.text);
+      setNewer(null);
+    } else if (move.kind === 'notice') setNewer(move.text);
+    else if (storedText === latest.current) setNewer(null);
+  }, [storedText]);
 
   // The place: under the annotation's box, in the stage's own coordinates. Elements not found (the page is being drawn again) hide it; a box outside the stage closes it.
   const place = useCallback(() => {
@@ -264,6 +282,27 @@ function PopoverBody({ rec, saved, stageRef, itemId }: { rec: AnnotationRecord; 
             save(e.currentTarget.value);
           }}
         />
+      )}
+      {newer !== null && (
+        <div className="pop-newer" role="status" data-testid="annot-pop-newer">
+          <span className="pop-newer-label">{t.annotations.popover.newer}</span>
+          <span className="pop-newer-text" data-testid="annot-pop-newer-text">{newer}</span>
+          <Button
+            variant="plain-accent"
+            size="small"
+            testId="annot-pop-newer-take"
+            onPress={() => {
+              // The store has this text already: it becomes the field's, with nothing to send.
+              latest.current = newer;
+              sent.current = newer;
+              setText(newer);
+              setNewer(null);
+              field.current?.focus({ preventScroll: true });
+            }}
+          >
+            {t.annotations.popover.takeNewer}
+          </Button>
+        </div>
       )}
       <div className="pop-foot">
         {over && (

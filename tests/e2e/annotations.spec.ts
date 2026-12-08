@@ -3,9 +3,9 @@
 // a press with the select tool picks one; an undo rings it. The shots for the design critique are written only when LEARN_T10_SHOTS names a folder.
 import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import { FIXTURES, expectTooltipText, hoverLikeUser, importPaths, launch, mainWindow, openItem, paragraphs, readerTab, recordedPopups, runMenuAccelerator, runMenuCommand, runPalette, setPdfZoom, stubContextMenu, textExtraction, textIdle, trashItems } from './helpers';
+import { FIXTURES, expectWindow, libraryTab, rowByTitle, expectTooltipText, hoverLikeUser, importPaths, launch, mainWindow, openItem, paragraphs, readerTab, recordedPopups, runMenuAccelerator, runMenuCommand, runPalette, setPdfZoom, stubContextMenu, textExtraction, textIdle, trashItems } from './helpers';
 import { consentAndChoose, shaOf } from './tutor-helpers';
-import { annotationRows, seedAnnotations } from './annotation-helpers';
+import { annotationRows, failAnnotationSaves, seedAnnotations } from './annotation-helpers';
 
 const PARAGRAPHS = path.join(FIXTURES, 'paragraphs.pdf');
 const UNSET = { LEARN_E2E_SETTINGS: '' };
@@ -3165,5 +3165,172 @@ test('screens for the design critique (T14, fix round): the live stroke pressed 
     });
   } finally {
     await app.close();
+  }
+});
+
+test('Task 13 carry: a record that changes under its open pop-over refreshes the note field (an undo, another window); while the field has the focus the draft stays and the newer text is offered', async ({}, testInfo) => {
+  const { app, page, itemId, revisionId } = await open(testInfo);
+  try {
+    const [hl] = await plant(page, itemId, revisionId, [{ type: 'highlight', color: 1, words: [2, 5] }]);
+    await expect.poll(async () => (await drawn(page)).length).toBe(1);
+    await openPopOf(page, hl!);
+    await noteField(page).click();
+    await page.keyboard.type('첫 글', { delay: 20 });
+    await expect.poll(async () => (await recsOf(page, itemId))[0]!.body.comment).toBe('첫 글');
+    await savedAll(page, itemId);
+    await expect(page.getByTestId('annot-pop-newer')).toHaveCount(0);
+    // An undo while the field is not being used: the field shows what the record says now (nothing from this pop-over came back as news).
+    await page.getByTestId('pdf-stage').focus();
+    await runMenuCommand(app, 'edit.undo');
+    await expect.poll(async () => (await recsOf(page, itemId))[0]!.body.comment).toBe('');
+    await expect(noteField(page)).toHaveValue('');
+    await expect(page.getByTestId('annot-pop-newer')).toHaveCount(0);
+    // A change made elsewhere (the store is told as another window's save would tell it) while nobody types: taken into the field.
+    const elsewhere = (text: string) => page.evaluate(([id, rid, body]) => (window as unknown as AnnWin).__learnAnnotations!.getState().act(id!, [{ kind: 'update', id: rid, body: { comment: body } }], { when: 'now', undo: false }), [itemId, hl!, text] as const);
+    await elsewhere('다른 창의 글');
+    await expect(noteField(page)).toHaveValue('다른 창의 글');
+    await expect(page.getByTestId('annot-pop-newer')).toHaveCount(0);
+    // While the field has the focus (a typist): the draft stays, the newer text is a notice, one button takes it.
+    await noteField(page).click();
+    await page.keyboard.type('!', { delay: 20 });
+    await expect(noteField(page)).toHaveValue('다른 창의 글!');
+    await savedAll(page, itemId);
+    await elsewhere('더 새로운 글');
+    await expect(page.getByTestId('annot-pop-newer-text')).toHaveText('더 새로운 글');
+    await expect(noteField(page)).toHaveValue('다른 창의 글!');
+    await expect(noteField(page)).toBeFocused();
+    await page.getByTestId('annot-pop-newer-take').click();
+    await expect(noteField(page)).toHaveValue('더 새로운 글');
+    await expect(page.getByTestId('annot-pop-newer')).toHaveCount(0);
+    // Closing with the draft taken writes nothing more than the store already has.
+    await page.keyboard.press('Escape');
+    await expect(popOf(page)).toHaveCount(0);
+    expect((await recsOf(page, itemId))[0]!.body.comment).toBe('더 새로운 글');
+  } finally {
+    await app.close();
+  }
+});
+
+test('R-X16: a note typed a moment before its item is trashed is stored first; restored, the note is there (spec 7.2, the trash row)', async ({}, testInfo) => {
+  const { app, page, itemId, revisionId } = await open(testInfo);
+  try {
+    const [hl] = await plant(page, itemId, revisionId, [{ type: 'highlight', color: 1, words: [2, 5] }]);
+    await expect.poll(async () => (await annotationRows(app, itemId)).filter((r) => r.deletedAt === null).length).toBe(1);
+    await savedAll(page, itemId);
+    // The 500 ms debounce is held, so "within 500 ms" is not a race against the machine: the change is in memory only, until the trash asks for it.
+    await page.evaluate(() => {
+      const w = window as unknown as { __held: Array<() => void>; __setTimeout: typeof setTimeout };
+      w.__held = [];
+      w.__setTimeout = window.setTimeout;
+      window.setTimeout = ((fn: () => void, ms?: number, ...rest: unknown[]) => (ms === 500 ? (w.__held.push(() => fn(...(rest as []))), 0) : w.__setTimeout(fn, ms, ...rest))) as typeof setTimeout;
+    });
+    try {
+      await page.evaluate(([id, rid]) => (window as unknown as AnnWin).__learnAnnotations!.getState().act(id!, [{ kind: 'update', id: rid, body: { comment: '휴지통 직전의 글' } }], { when: 'debounce', undo: true } as never), [itemId, hl!] as const);
+      expect((await stateOf(page, itemId)).save.unsaved).toBe(1);
+      expect(JSON.stringify((await annotationRows(app, itemId))[0]!.body ?? ''), 'not stored yet').not.toContain('휴지통 직전의 글');
+      await libraryTab(page).click();
+      await rowByTitle(page, 'paragraphs').click();
+      await runMenuCommand(app, 'item.trash');
+      await expect(page.getByTestId('trash-undo')).toContainText('휴지통으로 옮겼습니다');
+      expect(JSON.stringify((await annotationRows(app, itemId))[0]!.body), 'stored before the item left').toContain('휴지통 직전의 글');
+    } finally {
+      await page.evaluate(() => {
+        const w = window as unknown as { __held?: Array<() => void>; __setTimeout?: typeof setTimeout };
+        if (w.__setTimeout) window.setTimeout = w.__setTimeout;
+        for (const run of w.__held ?? []) run();
+      });
+    }
+    expect(await page.evaluate((id) => window.learn.library.restore({ itemIds: [id] }), itemId)).toMatchObject({ ok: true, data: 1 });
+    await expect.poll(async () => (await recsOf(page, itemId))[0]?.body.comment).toBe('휴지통 직전의 글');
+    const rows = (await annotationRows(app, itemId)).filter((r) => r.deletedAt === null);
+    expect(rows).toHaveLength(1);
+    expect(JSON.stringify(rows[0]!.body)).toContain('휴지통 직전의 글');
+  } finally {
+    await app.close();
+  }
+});
+
+/** Holds the 500 ms debounce of the page's annotation store (window.setTimeout with 500 ms is kept, not run), so "within 500 ms" is not a race. */
+const holdDebounce = (page: Page) =>
+  page.evaluate(() => {
+    const w = window as unknown as { __held: Array<() => void>; __setTimeout: typeof setTimeout };
+    w.__held = [];
+    w.__setTimeout = window.setTimeout;
+    window.setTimeout = ((fn: () => void, ms?: number, ...rest: unknown[]) => (ms === 500 ? (w.__held.push(() => fn(...(rest as []))), 0) : w.__setTimeout(fn, ms, ...rest))) as typeof setTimeout;
+  });
+const releaseDebounce = (page: Page) =>
+  page.evaluate(() => {
+    const w = window as unknown as { __held?: Array<() => void>; __setTimeout?: typeof setTimeout };
+    if (w.__setTimeout) window.setTimeout = w.__setTimeout;
+    for (const run of w.__held ?? []) run();
+  });
+const setComment = (page: Page, itemId: string, id: string, comment: string) =>
+  page.evaluate(([i, r, c]) => (window as unknown as AnnWin).__learnAnnotations!.getState().act(i!, [{ kind: 'update', id: r, body: { comment: c } }], { when: 'debounce', undo: true } as never), [itemId, id, comment] as const);
+
+test('spec 7.8: closing a tab sends its annotations first (tab.close waits), then closes and lets go of the item\'s store', async ({}, testInfo) => {
+  const { app, page, itemId, revisionId } = await open(testInfo);
+  try {
+    const [hl] = await plant(page, itemId, revisionId, [{ type: 'highlight', color: 1, words: [2, 5] }]);
+    await expect.poll(async () => (await annotationRows(app, itemId)).filter((r) => r.deletedAt === null).length).toBe(1);
+    await savedAll(page, itemId);
+    await holdDebounce(page);
+    try {
+      await setComment(page, itemId, hl!, '탭을 닫기 직전의 글');
+      expect((await stateOf(page, itemId)).save.unsaved).toBe(1);
+      expect(JSON.stringify((await annotationRows(app, itemId))[0]!.body)).not.toContain('탭을 닫기 직전의 글');
+      await runMenuCommand(app, 'tab.close');
+      await expect(page.getByTestId('pdf-viewer')).toHaveCount(0);
+      expect(JSON.stringify((await annotationRows(app, itemId))[0]!.body), 'stored before the tab went').toContain('탭을 닫기 직전의 글');
+    } finally {
+      await releaseDebounce(page);
+    }
+    // Nothing was left to send: the window's store let go of the item (spec 7.1).
+    await expect.poll(() => page.evaluate((id) => (window as unknown as AnnWin).__learnAnnotations!.getState().items[id] === undefined, itemId)).toBe(true);
+  } finally {
+    await app.close();
+  }
+});
+
+test('spec 7.8: a quit over annotations not yet sent sends them first and quits; nothing is asked (R-X28: unsaved is for what could not be sent)', async ({}, testInfo) => {
+  const lib = testInfo.outputPath('library');
+  const ud = testInfo.outputPath('userdata');
+  let { app, page, itemId, revisionId } = await open(testInfo);
+  try {
+    const [hl] = await plant(page, itemId, revisionId, [{ type: 'highlight', color: 1, words: [2, 5] }]);
+    await expect.poll(async () => (await annotationRows(app, itemId)).filter((r) => r.deletedAt === null).length).toBe(1);
+    await savedAll(page, itemId);
+    await holdDebounce(page);
+    await setComment(page, itemId, hl!, '끝내기 직전의 글');
+    expect((await stateOf(page, itemId)).save.unsaved).toBe(1);
+    const exited = app.waitForEvent('close');
+    await app.evaluate(({ app: electronApp }) => electronApp.quit());
+    await exited;
+    ({ app, page } = await launch(lib, ud, { env: UNSET, colorScheme: null }));
+    expect(JSON.stringify((await annotationRows(app, itemId))[0]!.body)).toContain('끝내기 직전의 글');
+  } finally {
+    await app.close().catch(() => {});
+  }
+});
+
+test('spec 7.8, R-X28: a quit over annotations that cannot be saved stops behind a sheet carrying their count; leaving it unanswered keeps the app, and the gate says why', async ({}, testInfo) => {
+  const { app, page, itemId, revisionId } = await open(testInfo);
+  try {
+    const [hl] = await plant(page, itemId, revisionId, [{ type: 'highlight', color: 1, words: [2, 5] }]);
+    await expect.poll(async () => (await annotationRows(app, itemId)).filter((r) => r.deletedAt === null).length).toBe(1);
+    await savedAll(page, itemId);
+    // The call, its retry after 2 s and the flush of the quit: three failures, so nothing is stored and the chip's state is failed.
+    await failAnnotationSaves(app, 3, 'DISK_FULL');
+    await page.evaluate(([i, r]) => (window as unknown as AnnWin).__learnAnnotations!.getState().act(i!, [{ kind: 'update', id: r!, body: { comment: '저장되지 않을 글' } }], { when: 'now', undo: true }), [itemId, hl!] as const);
+    await expect.poll(async () => (await stateOf(page, itemId)).save.state, { timeout: 10_000 }).toBe('failed');
+    expect(await page.evaluate(() => (window as unknown as { __learnUnsaved?: () => unknown }).__learnUnsaved?.())).toMatchObject({ count: 1, items: [{ itemId }] });
+    const sheet = await expectWindow(app, 'sheet', () => app.evaluate(({ app: electronApp }) => electronApp.quit()));
+    // Whatever draws the sheet (its page comes with the sheet component), one that closes unanswered is a 취소: nothing quits.
+    await sheet.waitForLoadState();
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed() && /[?&]window=sheet\b/.test(w.webContents.getURL()) && w.isVisible()).forEach((w) => w.close()));
+    await expect.poll(() => app.evaluate(() => (globalThis as { __learnEditFlushLog?: unknown[] }).__learnEditFlushLog ?? [])).toEqual([{ action: 'quit', result: 'unsaved', choice: 'cancel' }]);
+    expect((await stateOf(page, itemId)).save.unsaved, 'still held in the window').toBe(1);
+    await expect(page.getByTestId('pdf-viewer')).toBeVisible();
+  } finally {
+    await app.close().catch(() => {});
   }
 });

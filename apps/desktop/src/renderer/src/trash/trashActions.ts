@@ -15,6 +15,8 @@ export interface TrashDeps {
   readTrash(): Promise<TrashView>;
   /** The purge sheet: true when its destructive button was pressed. `itemIds`: an items or mixed purge's items. */
   confirmPurge(input: ConfirmPurgeInput): Promise<boolean>;
+  /** Sends the waiting annotations of these items and waits for it, 3 s at most (annotations/flush.ts): a note typed a moment ago must be stored before its item is. */
+  flushItems(itemIds: readonly string[]): Promise<void>;
   /** A live item's title, for the toast that names one item. */
   titleOf(itemId: string): string | undefined;
   /** Takes the trashed items out of the cached list at once (spec 14: ⌘⌫ → the redrawn table ≤ 300 ms); the notice's read follows. */
@@ -90,6 +92,8 @@ export function createTrashActions(deps: TrashDeps): TrashActions {
       const one = ids.length === 1 ? deps.titleOf(ids[0]!) : undefined;
       let moved = 0;
       const sent: string[] = [];
+      // An apply that comes after the trash is refused (the item is deleted), so what is waiting goes first; if it cannot, the chip says so.
+      await deps.flushItems(ids).catch(() => undefined);
       try {
         for (const part of inChunks(ids)) {
           moved += await deps.trash(part);

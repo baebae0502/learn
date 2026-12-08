@@ -1,4 +1,5 @@
 import { api, unwrap } from '../api';
+import { flushItems } from '../annotations/flush';
 import { keys } from '../data/queries';
 import { queryClient } from '../data/query-client';
 import { LIST_REFRESH_WAIT_MS, settledWithin } from '../library/import-flow';
@@ -27,6 +28,7 @@ export const membershipCommands = createMembershipCommands({
 export const duplicateActions = createDuplicateActions({
   keepOne: (itemIds) => unwrap(api().library.keepOneOfDuplicates({ itemIds: [...itemIds] })),
   keepAll: () => unwrap(api().library.keepOneOfAllDuplicates()),
+  flushItems: (itemIds) => flushItems(itemIds, 3000),
   undo: (token) => unwrap(api().library.undoKeepOne(token)),
   model: currentModel,
   scope: () => useLibrary.getState().scope,

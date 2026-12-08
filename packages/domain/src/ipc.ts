@@ -237,6 +237,7 @@ export const sheetResultInput = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('libraryCheck') }),
   z.object({ kind: z.literal('backupDone') }),
   z.object({ kind: z.literal('restoreDone'), switch: z.boolean() }),
+  z.object({ kind: z.literal('unsavedAnnotations'), choice: z.enum(['quit', 'cancel', 'export']) }),
 ]);
 /** A native question with the renderer's words (collection delete, tag merge and delete): spec 3.4. */
 export const confirmInput = z.object({ message: z.string().min(1).max(300), detail: z.string().max(600).optional(), confirm: z.string().min(1).max(40), caution: z.boolean().optional() }).strict();

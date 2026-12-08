@@ -18,6 +18,7 @@ import { t } from '../strings';
 import { cx } from '../ui/cx';
 import { Icon } from '../ui/Icon';
 import { itemIcon } from '../library/itemIcon';
+import { closeAfterFlush } from '../annotations/flush';
 import { SidebarToggle } from './SidebarToggle';
 import { useSidebarHidden } from './useSidebar';
 
@@ -35,7 +36,12 @@ export function TabBar({ trailing }: { trailing: ReactNode }) {
   const closeTab = useShell((s) => s.closeTab);
   /** Leaving the shown tab, or closing it, asks an open 정보 편집 first (editGuard); a tab behind the shown one leaves nothing. */
   const choose = (id: TabId) => (id === useShell.getState().tabs.active ? selectTab(id) : afterEditing(() => selectTab(id)));
-  const close = (id: string) => (id === useShell.getState().tabs.active ? afterEditing(() => closeTab(id)) : closeTab(id));
+  // The tab's annotations are sent first (spec 7.8): the close waits for them, 3 s at most, and goes on whatever came of it.
+  const close = (id: string) => {
+    const go = () => closeAfterFlush([id], () => closeTab(id));
+    if (id === useShell.getState().tabs.active) afterEditing(go);
+    else go();
+  };
   const moveTab = useShell((s) => s.moveTab);
   const { env } = useCommands();
   const envRef = useRef(env);

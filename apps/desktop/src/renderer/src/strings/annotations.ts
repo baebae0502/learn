@@ -25,5 +25,8 @@ export const annotations = {
     placeholder: { mark: '노트 추가', note: '노트' },
     count: (n: number, max: number) => `${n.toLocaleString('en-US')}/${max.toLocaleString('en-US')}`,
     delete: '필기 삭제',
+    /** The note changed elsewhere while it is being typed here: the newer text is shown, and one button takes it. */
+    newer: '다른\u00a0곳에서 바뀐 글',
+    takeNewer: '이\u00a0글로 바꾸기',
   },
 } as const;

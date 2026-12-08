@@ -3,7 +3,7 @@ import type { PendingOp } from '../../annotations/saveQueue';
 
 /**
  * The pen strokes a path of the eraser passes (spec 6.4, N10), by id in the order of `records`. `path` is a flat list of points of the page in PDF
- * points; `tolPt` is the reach of 6 CSS pixels in points, and a thicker stroke reaches half its own width. A highlight, an underline and a note are not
+ * points; `tolPt` is the ring's reach of 6 CSS pixels in points, and the stroke adds half its own width: a ring that touches the ink takes it. A highlight, an underline and a note are not
  * pen strokes and are never taken. The path is walked at no more than half the reach between samples, so a quick drag does not step over a thin stroke.
  */
 export function eraseHits(records: readonly AnnotationRecord[], path: readonly number[], tolPt: number): string[] {
@@ -19,7 +19,7 @@ export function eraseHits(records: readonly AnnotationRecord[], path: readonly n
   const hits: string[] = [];
   for (const r of records) {
     if (r.type !== 'ink') continue;
-    const reach = Math.max(INK_SIZES.pdfPt[r.body.size - 1]! / 2, tolPt);
+    const reach = tolPt + INK_SIZES.pdfPt[r.body.size - 1]! / 2;
     for (let i = 0; i + 1 < samples.length; i += 2) {
       if (distanceToPolyline(samples[i]!, samples[i + 1]!, r.body.points) <= reach) {
         hits.push(r.id);

@@ -20,14 +20,16 @@ describe('eraseHits: the strokes a drag of the eraser passes (spec 6.4, N10)', (
   });
 
   it('a point within the tolerance takes it, a point beyond does not', () => {
-    expect(eraseHits([line], [40, 52], 2)).toEqual(['s']);
-    expect(eraseHits([line], [40, 52.1], 2)).toEqual([]);
+    // The reach is the tolerance and half the stroke's width (1 pt: 0.5): the ring that touches the ink takes it.
+    expect(eraseHits([line], [40, 52.4], 2)).toEqual(['s']);
+    expect(eraseHits([line], [40, 52.6], 2)).toEqual([]);
   });
 
-  it('half the stroke\'s width is the reach when it is more than the tolerance', () => {
-    const thick = ink('t', [0, 50, 100, 50], 3); // 4 pt: 2 pt either side
-    expect(eraseHits([thick], [40, 51.9], 1)).toEqual(['t']);
-    expect(eraseHits([thick], [40, 52.1], 1)).toEqual([]);
+  it('the reach is the tolerance plus half the stroke\'s width: a ring that touches a thick stroke\'s edge takes it', () => {
+    const thick = ink('t', [0, 50, 100, 50], 3); // 4 pt: 2 pt either side of the line
+    expect(eraseHits([thick], [40, 52.9], 1)).toEqual(['t']); // 1 + 2 = 3
+    expect(eraseHits([thick], [40, 53.1], 1)).toEqual([]);
+    expect(eraseHits([thick], [40, 47.1], 1)).toEqual(['t']);
   });
 
   it('a drag that jumps over a stroke between two samples still takes it', () => {

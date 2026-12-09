@@ -513,11 +513,15 @@ test('under a sidebar of about 200 px the clock and the dot stand on their own l
     const wide = await geometry();
     expect(wide.text.left, 'wide: the words are beside the clock').toBeGreaterThan(wide.time.left + 40);
     expect(wide.text.top).toBeLessThan(wide.time.bottom);
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector('[data-testid="memo-row"] .mr-text')!, '::before').content), 'wide: the spacer is there (control)').toBe('""');
     await narrowest(page);
     const narrow = await geometry();
     expect(narrow.text.top, 'narrow: the words start under the clock and the dot').toBeGreaterThanOrEqual(narrow.time.bottom - 1);
     expect(narrow.text.left, 'at the row\'s own left edge').toBeLessThan(narrow.time.left + 4);
     expect(narrow.wrap).toBe('break-word');
+    // No spacer for the pencil on the first line: the pencil is on the clock line here (the wide row's float is the control).
+    const spacer = () => page.evaluate(() => getComputedStyle(document.querySelector('[data-testid="memo-row"] .mr-text')!, '::before').content);
+    expect(await spacer(), 'narrow: no spacer before the words').toBe('none');
     const long = await page.evaluate(() => {
       const row = document.querySelectorAll<HTMLElement>('[data-testid="memo-row"]')[1]!;
       const t = row.querySelector<HTMLElement>('.mr-text')!;

@@ -595,6 +595,14 @@
     color: var(--text-primary);
     /* The user's own words: no text-wrap: pretty (design-spec 4). */
   }
+  /* Only the first line makes room for the edit button: a float that holds its place at rest and on hover, so nothing reflows. */
+  .memo-row .mr-text::before {
+    content: '';
+    float: right;
+    width: 22px; /* local: the edit button's room */
+    height: 1lh;
+  }
+  /* After the base rules it overrides (same weight, so the order decides). */
   /* Under a sidebar of about 200 px the clock and the dot stand on their own line and the words have the row's whole width (the edit button keeps the clock line's end). */
   @container (max-width: 199px) { /* local: the list's own width at a sidebar of about 200 px */
     .memo-row {
@@ -603,13 +611,6 @@
     .memo-row .mr-text::before {
       content: none;
     }
-  }
-  /* Only the first line makes room for the edit button: a float that holds its place at rest and on hover, so nothing reflows. */
-  .memo-row .mr-text::before {
-    content: '';
-    float: right;
-    width: 22px; /* local: the edit button's room */
-    height: 1lh;
   }
   .memo-row .mr-edit {
     position: absolute;

@@ -557,7 +557,13 @@ test('at 180 px, 13 and 15 pt, the count is never cut: the kind button gives way
       expect(m.countRight, `${pt} pt: the count stays inside the head`).toBeLessThanOrEqual(m.headRight);
       expect(m.labelTitle, 'no native title: the app\'s tooltip names it').toBe('');
       await page.getByTestId('notes-kind').hover();
-      await expect(page.getByRole('tooltip')).toHaveText('하이라이트');
+      if (m.labelCut) {
+        await expect(page.getByRole('tooltip'), `${pt} pt: the cut label has the full name`).toHaveText('하이라이트');
+      } else {
+        // Not cut: a tooltip would only say the label again. A poll that passes at once could not fail, so the hover is given the tooltip's own delay first.
+        await page.waitForTimeout(900);
+        await expect(page.getByRole('tooltip'), `${pt} pt: the label is whole, so no tooltip`).toHaveCount(0);
+      }
       await page.mouse.move(0, 0);
       await expect(page.getByRole('tooltip')).toHaveCount(0);
       expect(m.chevronInside).toBe(true);

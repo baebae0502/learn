@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type RefObject } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { Check, ChevronDown, ChevronRight, type LucideIcon } from 'lucide-react';
 import { Button as AriaButton, Header, Menu, MenuItem, MenuSection, MenuTrigger, Popover, Separator, SubmenuTrigger, Text } from 'react-aria-components';
 import { acceleratorLabel } from '@learn/domain';
@@ -212,10 +212,23 @@ export function MenuButton<K extends string>(props: {
   const reason = useDisabledReason(props.isDisabled, props.disabledReason);
   // Controlled, so a soft-disabled trigger (focusable, aria-disabled) can never open the menu.
   const [isOpen, setOpen] = useState(false);
+  // The full name is a tooltip only while the label is cut (macOS's own expansion tooltip is the same): read from the label as it is drawn, and again when it resizes.
+  const clip = useRef<HTMLSpanElement>(null);
+  const [clipped, setClipped] = useState(false);
+  const hasClip = props.ellipsis !== undefined;
+  useEffect(() => {
+    const el = clip.current;
+    if (!el) return;
+    const read = () => setClipped(el.scrollWidth > el.clientWidth);
+    read();
+    const watch = new ResizeObserver(read);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [hasClip, props.label]);
   const trigger = (
     <AriaButton className={cx('btn', `btn-${props.variant ?? 'secondary'}`, props.size === 'small' && 'btn-small', props.icon && 'has-icon', props.chevron !== false && 'has-menu', props.triggerClassName)} {...reason.controlProps} aria-label={props.ariaLabel} data-testid={props.testId}>
       {props.icon && <Icon icon={props.icon} size={props.size === 'small' ? 'sm' : 'md'} />}
-      {props.ellipsis ? <span className="btn-label-clip">{props.label}</span> : props.label}
+      {props.ellipsis ? <span ref={clip} className="btn-label-clip">{props.label}</span> : props.label}
       {props.chevron !== false && <Icon icon={ChevronDown} size="xs" />}
     </AriaButton>
   );
@@ -228,7 +241,7 @@ export function MenuButton<K extends string>(props: {
               {trigger}
             </Tooltip>
           ) : props.ellipsis ? (
-            <Tooltip label={props.ellipsis.full}>{trigger}</Tooltip>
+            <Tooltip label={props.ellipsis.full} isDisabled={!clipped}>{trigger}</Tooltip>
           ) : (
             trigger
           )

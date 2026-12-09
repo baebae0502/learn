@@ -49,4 +49,12 @@ describe('the flash of an undone or redone memo (spec 7.5)', () => {
     vi.advanceTimersByTime(5_000);
     expect(video.getState().memos.flash).toBeNull();
   });
+  it('the card being drawn on rings but is not selected (esc stays tool, then drawing)', () => {
+    const video = createVideoStore();
+    const annotate = createAnnotateTab();
+    annotate.getState().patch({ frameDrawing: 'card', tool: 'pen' });
+    flashMemo(video, annotate, ['card']);
+    expect(video.getState().memos.flash).toBe('card');
+    expect(annotate.getState().selected).toBeNull();
+  });
 });

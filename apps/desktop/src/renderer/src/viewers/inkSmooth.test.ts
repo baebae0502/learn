@@ -16,7 +16,7 @@ describe('inkPathD: midpoint quadratic smoothing', () => {
     // 0,0 -> 10,0 -> 10,10 -> 20,10: knots at (10,5) and (15,10).
     expect(inkPathD([0, 0, 10, 0, 10, 10, 20, 10], fmt)).toBe('M0 0Q10 0 10 5Q10 10 15 10L20 10');
   });
-  it('passes through the first and last points and never leaves the polyline\'s hull on sparse input', () => {
+  it('starts and ends at the first and last points and has one line (the last), curves between', () => {
     const p = [0, 0, 100, 0, 100, 100, 0, 100];
     const d = inkPathD(p, fmt);
     expect(d.startsWith('M0 0')).toBe(true);

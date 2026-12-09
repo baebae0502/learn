@@ -81,6 +81,7 @@ const takenByFold = (el: Element): boolean =>
  * that is gone left for its own reasons — a blank draft ended with ⎋ — and a fold that comes later must not take its focus to a toggle (T17 critique: a ring on the
  * sidebar toggle at 960 px beside the tutor).
  */
+// The list of what a fold unmounts is this one: a control a fold comes to unmount must be added here.
 const takenAway = (el: Element): boolean =>
   el.isConnected ? el.closest('[inert]') !== null : el.id === TOGGLE_IDS.toolbar || el.matches('.launcher, .pane-separator');
 

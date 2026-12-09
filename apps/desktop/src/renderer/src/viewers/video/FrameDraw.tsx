@@ -117,7 +117,7 @@ export function FrameDraw({ stage, video, itemId }: { stage: RefObject<HTMLDivEl
   useEffect(() => {
     const v = video.current;
     if (!drawing || !v) return;
-    const seeking = () => endFrameDrawing(tab);
+    const seeking = () => endFrameDrawing(tab, () => true);
     v.addEventListener('seeking', seeking);
     return () => v.removeEventListener('seeking', seeking);
   }, [drawing, video, tab]);

@@ -518,6 +518,7 @@ test('⌘Z in the drawing takes back one stroke of the card, not the card; a sec
     // The undo rings the card's row, which is also the one drawn on: the flash's fill wins over the drawn row's (the order of the two rules).
     const row = rows(page).first();
     await expect(row).toHaveClass(/is-flash/);
+    await expect(page.locator('[data-testid="memo-row"][aria-current="true"]'), 'the flash does not select the card being drawn on').toHaveCount(0);
     await expect(row).toHaveClass(/is-drawn/);
     const fill = () => row.evaluate((el) => getComputedStyle(el).backgroundColor);
     const flashFill = await fill();

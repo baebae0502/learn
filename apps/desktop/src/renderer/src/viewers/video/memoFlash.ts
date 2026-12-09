@@ -23,7 +23,8 @@ export function flashMemo(video: StoreApi<VideoStore>, annotate: AnnotateTabStor
     patchMemos(video, { flash: null });
     return;
   }
-  annotate.getState().patch({ selected: id });
+  // The card being drawn on rings but is not selected: a selection would add a step to esc (tool, then drawing).
+  if (annotate.getState().frameDrawing !== id) annotate.getState().patch({ selected: id });
   patchMemos(video, { flash: id });
   timers.set(video, setTimeout(() => {
     timers.delete(video);

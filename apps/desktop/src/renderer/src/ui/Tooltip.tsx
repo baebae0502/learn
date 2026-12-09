@@ -156,10 +156,13 @@ export function Tooltip({
       const rows = new Map<number, number>();
       if (el?.querySelector('.tooltip-hint')) return; // its words are measured on their own (above)
       if (el) {
-        const range = document.createRange();
-        range.selectNodeContents(el);
-        // One width per line of text: an element's rectangle and its text's stand on the same row, so the widest of a row is its line.
-        for (const r of range.getClientRects()) if (r.width > 0 && r.height > 0) rows.set(Math.round(r.top), Math.max(rows.get(Math.round(r.top)) ?? 0, r.width));
+        // One width per line of text, from the text nodes alone: an element's own box (a label that wraps fills the whole box) is not the width of its text.
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          for (const r of range.getClientRects()) if (r.width > 0 && r.height > 0) rows.set(Math.round(r.top), Math.max(rows.get(Math.round(r.top)) ?? 0, r.width));
+        }
       }
       if (el && rows.size >= 2) {
         const cs = getComputedStyle(el);

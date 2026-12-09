@@ -431,6 +431,38 @@ test('AC06: undo and redo work in one session for create, edit, colour and delet
   }
 });
 
+test('a wrapped label-only tooltip (the failed chip\'s) hugs its longest line', async ({}, testInfo) => {
+  const [lib, ud] = dirs(testInfo);
+  const s = await launch(lib, ud);
+  try {
+    const item = await readerOf(s);
+    await failAnnotationSaves(s.app, 2, 'DISK_FULL');
+    await act(s.page, item.id, [{ kind: 'create', record: noteRecord(item.id, item.revisionId, randomUUID(), '저장하지 못한 노트') }]);
+    await expect(chip(s.page)).toHaveAttribute('data-state', 'failed', { timeout: 10_000 });
+    await s.page.mouse.move(700, 500);
+    await chip(s.page).hover();
+    const tip = s.page.getByRole('tooltip');
+    await expect(tip).toBeVisible();
+    // The box settles once measured: its width is its longest line plus its padding (and the 1 px the measure adds), not the 280 maximum.
+    await expect.poll(async () => {
+      return tip.evaluate((el) => {
+        const lines = new Map<number, number>();
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          const r = document.createRange();
+          r.selectNodeContents(n);
+          for (const q of r.getClientRects()) if (q.width > 0) lines.set(Math.round(q.top), Math.max(lines.get(Math.round(q.top)) ?? 0, q.width));
+        }
+        const cs = getComputedStyle(el);
+        const slack = el.getBoundingClientRect().width - Math.max(...lines.values()) - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+        return lines.size === 2 && slack >= 0 && slack <= 3;
+      });
+    }, { message: 'two lines, the box within 3 px of its longest' }).toBe(true);
+  } finally {
+    await s.app.close();
+  }
+});
+
 test('AC06: two failed saves show 저장하지 못함, whose pop-over names the cause and the count that stays, writes the temporary export, and 다시 시도 ends in 저장됨', async ({}, testInfo) => {
   test.setTimeout(120_000);
   const [lib, ud] = dirs(testInfo);

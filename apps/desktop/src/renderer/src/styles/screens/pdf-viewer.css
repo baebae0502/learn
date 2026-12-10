@@ -264,13 +264,12 @@
   .textLayer .highlight.middle {
     border-radius: 0;
   }
+  /* The current match's fill is as thin as the others' on every page colour (alpha at most .3, T10's rule for the washes): a thicker one over a highlight left the word under 4.5:1; the outline marks it. */
   .textLayer .highlight.selected {
-    background-color: var(--find-match-current);
+    background-color: color-mix(in oklch, var(--find-match-current-on-dark-page) 60%, transparent); /* local: alpha .18, so the word over a highlight keeps 4.5:1 (measured on the picture) */
+    outline: 1.5px solid var(--find-match-current);
+    outline-offset: 0;
     scroll-margin-top: 50px; /* local: pdf.js keeps the current match clear of the stage's edge */
-  }
-  /* The fill lies over the light glyphs of the dark page: a thin one keeps the word 6:1, and the ring below marks the current match. */
-  .pdfViewer[data-page-color='dark'] .textLayer .highlight.selected {
-    background-color: var(--find-match-current-on-dark-page);
   }
   .textLayer ::selection {
     background: color-mix(in srgb, var(--focus) 28%, transparent); /* local: a tint over the page image */

@@ -3,6 +3,7 @@
 // hands it to `shoot`, which takes the picture in each theme (a consumer's own; the state is asserted again in each theme by `check`).
 import path from 'node:path';
 import { expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
+import { fixedSizeCopy, TOUR_VIDEO_BYTES } from './visual/tour';
 import { FIXTURES, clickToCloseSheet, expectWindow, importPaths, seedSessions, libraryTab, mainWindow, openItem, textExtraction, textIdle, rowByTitle, runMenuCommand, showItemPanel, specialRow, stubSaveDialog, stubShell, trashItems, videoReady, type Session } from './helpers';
 import { consentAndChoose } from './tutor-helpers';
 import { holdReplies } from './dnd-helpers';
@@ -31,6 +32,8 @@ export interface SceneShot {
   axe?: boolean;
   /** The pointer is where the state needs it (a hover): it is not parked. */
   keepPointer?: boolean;
+  /** A menu or palette floats over the library's dates: the tour hides them (a mask would paint over the menu) instead of masking them. */
+  behindPalette?: boolean;
 }
 export type Shoot = (shot: SceneShot) => Promise<void>;
 export interface SceneCtx {
@@ -165,6 +168,15 @@ async function drawCursorAt(page: Page, x: number, y: number): Promise<string> {
     document.getElementById('m9a-cursor')?.remove();
     const cursor = getComputedStyle(document.elementFromPoint(px!, py!)!).cursor;
     const m = /url\("(.+?)"\)\s+(\d+)\s+(\d+)/.exec(cursor);
+    if (!m && cursor.startsWith('crosshair')) {
+      // The note's and the pen's cursor is the system cross, which a screenshot does not take: a stand-in, 15 px, black on white like the OS's.
+      const cross = document.createElement('div');
+      cross.id = 'm9a-cursor';
+      cross.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15"><path d="M7.5 0v15M0 7.5h15" stroke="white" stroke-width="3"/><path d="M7.5 0v15M0 7.5h15" stroke="black" stroke-width="1"/></svg>';
+      Object.assign(cross.style, { position: 'fixed', left: `${px! - 7}px`, top: `${py! - 7}px`, zIndex: '99999', pointerEvents: 'none', lineHeight: '0' });
+      document.body.append(cross);
+      return cursor;
+    }
     if (!m) return cursor;
     const img = new Image();
     img.id = 'm9a-cursor';
@@ -351,10 +363,14 @@ const pdfGroup: SceneGroup = {
       await page.waitForTimeout(60);
     }
     await expect.poll(inksInLibrary, { timeout: 3_000 }).toBe(before + 1);
-    await shoot({ name: 'long-stroke-saving', what: 'a long stroke drawn for over 500 ms: its first points are saved while the pen is still down (the live canvas holds all of it)', keepPointer: true, check: async () => {
+    // The pen's own cursor is drawn at the pointer (a screenshot does not take the OS cursor), so the picture shows the pen is still down and differs from the saved one.
+    const lastPoint = long[li - 1]!;
+    await shoot({ name: 'long-stroke-saving', what: 'a long stroke drawn for over 500 ms: its first points are saved while the pen is still down (the live canvas holds all of it, the pen\'s cursor is at its end)', keepPointer: true, before: async () => { await drawCursorAt(page, lastPoint[0], lastPoint[1]); }, check: async () => {
+      expect(await page.evaluate(() => document.querySelector('#m9a-cursor') !== null), 'the pen cursor is drawn').toBe(true);
       await expect(page.locator('.pdfViewer canvas.learn-annot-live')).toHaveCount(1);
       expect(await inksInLibrary(), 'one row of it in the library').toBe(before + 1);
     } });
+    await dropCursor(page);
     await page.mouse.up();
     await savedNow(page, itemId);
     await unfocus(page);
@@ -414,9 +430,15 @@ const pdfGroup: SceneGroup = {
     await page.keyboard.press('Escape');
     await page.mouse.click(box.x + 6, box.y + 6); // let go of the selection
     await key(page, 'n');
-    await page.mouse.click(box.x + 330, box.y + 470);
+    // Where the pop-over (below the press) covers no other mark: the pen wave ends at x 908 and the long stroke begins at y 795.
+    await page.mouse.click(box.x + 750, box.y + 470);
     await shoot({ name: 'pop-note-draft', what: 'the empty draft of a new note: its mark and the field with the cursor, nothing saved yet', check: async () => {
       await expect(page.getByTestId('annot-pop')).toBeVisible();
+      const pop = (await page.getByTestId('annot-pop').boundingBox())!;
+      const pg = (await pageBox(page))!;
+      const draftId = (await stateOf(page, itemId)).draft;
+      const covered = (await drawn(page)).filter((d) => d.id !== draftId && pg.x + d.box.right > pop.x && pg.x + d.box.left < pop.x + pop.width && pg.y + d.box.bottom > pop.y && pg.y + d.box.top < pop.y + pop.height);
+      expect(covered.map((d) => d.type), 'the pop-over covers no other mark').toEqual([]);
       await expect(page.getByTestId('annot-pop-note')).toHaveValue('');
       expect((await stateOf(page, itemId)).draft).not.toBeNull();
     } });
@@ -485,9 +507,15 @@ const pdfGroup: SceneGroup = {
     await expect(page.getByRole('menu')).toHaveCount(0);
     await page.getByTestId('notes-row').nth(2).focus();
     await page.keyboard.press('ArrowDown');
-    await page.getByTestId('pdf-page-field').focus();
-    await shoot({ name: 'notes-row-blurred', what: 'the pane\'s cursor row while the focus is elsewhere: marked, with no focus ring', check: async () => {
+    await page.keyboard.press('Enter'); // the row is pressed: it is selected (no pop-over), the page jumps and flashes
+    await expect(page.locator('.notes-row.is-selected')).toHaveCount(1);
+    await expect(page.locator('.annot-ring.is-flash')).toHaveCount(0, { timeout: 5_000 });
+    await expect(page.locator('.notes-row.is-flash')).toHaveCount(0, { timeout: 5_000 });
+    await unfocus(page);
+    await shoot({ name: 'notes-row-blurred', what: 'the pane\'s selected row while the focus is elsewhere: marked with the selected fill, with no focus ring', check: async () => {
       expect(await page.evaluate(() => document.activeElement?.closest('[data-testid="notes-pane"]') === null)).toBe(true);
+      await expect(page.locator('.notes-row.is-selected')).toHaveCount(1);
+      await expect(page.locator('.notes-row.is-cursor')).toHaveCount(0);
     } });
     await unfocus(page);
     await page.getByTestId('notes-kind').click();
@@ -553,7 +581,8 @@ const narrowGroup: SceneGroup = {
     await expect.poll(() => page.evaluate(() => innerWidth)).toBe(1024);
     await page.evaluate(() => window.learn.prefs.set({ fontSize: 15 }));
     await expect.poll(() => page.evaluate(() => document.documentElement.dataset['fontSize'])).toBe('15');
-    await shoot({ name: 'folded-none-15pt', what: 'the folded PDF bar at 15 pt on an item with nothing changed: 필기 ▾ and the empty chip slot, nothing cut', axe: true, check: async () => {
+    await shoot({ name: 'folded-none-15pt', what: 'the folded PDF bar at 15 pt on an item with nothing changed: 필기 ▾ and the empty chip slot, nothing cut', axe: true, before: async () => { await unfocus(page); }, check: async () => {
+      expect(await page.evaluate(() => document.activeElement?.closest('[data-testid="tutor-input"]') ?? null), 'the composer holds no focus').toBeNull();
       await expect(page.getByTestId('annot-folded')).toBeVisible();
       await expect(page.getByTestId('save-chip')).toHaveCount(0);
       await expect(page.getByTestId('save-chip-slot')).toHaveCount(1);
@@ -573,9 +602,20 @@ const narrowGroup: SceneGroup = {
       } });
       if (w === 1024) {
         await page.getByTestId('annot-folded').click();
-        await page.getByRole('menuitem', { name: /필기 색/ }).first().hover().catch(() => undefined);
-        await shoot({ name: 'folded-menu-open', what: '필기 ▾ open at 1024: the five tools, and 필기 색 with what it holds', focus: true, check: async () => {
-          await expect(page.getByRole('menu').first()).toBeVisible();
+        // The fly-out is opened by the keyboard, in each theme (a theme change closes it): focus 필기 색, ArrowRight. No hover timing is in the picture.
+        const openFlyout = async () => {
+          if ((await page.getByRole('menu').count()) === 0) await page.getByTestId('annot-folded').click();
+          await page.getByRole('menuitem', { name: /필기 색/ }).first().focus();
+          await page.keyboard.press('ArrowRight');
+          await expect(page.getByRole('menu', { name: '필기 색' })).toBeVisible();
+        };
+        await openFlyout();
+        await shoot({ name: 'folded-menu-open', what: '필기 ▾ open at 1024: the five tools, and 필기 색 with what it holds', focus: true, keepPointer: true, before: openFlyout, check: async () => {
+          await expect(page.getByRole('menu')).toHaveCount(2);
+          await expect(page.getByRole('menu', { name: '필기 색' })).toBeVisible();
+          await expect(page.getByRole('menu', { name: '필기 색' }).getByRole('menuitemradio')).toHaveCount(8);
+          await expect(page.getByRole('menu', { name: '필기 색' }).getByRole('menuitemradio', { checked: true })).toHaveCount(1);
+          await expect(page.getByRole('menu', { name: '필기 색' }).getByRole('menuitemradio', { checked: true })).toHaveAccessibleName(/노랑/);
         } });
         await page.keyboard.press('Escape');
         await page.keyboard.press('Escape');
@@ -709,13 +749,16 @@ const videoGroup: SceneGroup = {
       await expect(page.getByTestId('frame-note')).toBeVisible();
     };
     const cardsBefore = (await annotationRows(app, lecture!.id)).filter((r) => r.type === 'frame').length;
-    await shoot({ name: 'frame-failed', what: 'a capture that fails: the line "이 화면을 메모로 남기지 못했습니다…" over the stage for 3 s, no card made', transient: true, before: failCapture, check: async () => {
-      await expect(page.getByTestId('frame-note')).toBeVisible();
-      expect((await page.getByTestId('frame-note').innerText()).replace(/\u00a0/g, ' ')).toBe('이 화면을 메모로 남기지 못했습니다. 잠시 뒤 다시 누르세요.');
-      await expect(page.getByTestId('frame-bar')).toHaveCount(0);
-      expect((await annotationRows(app, lecture!.id)).filter((r) => r.type === 'frame').length).toBe(cardsBefore);
-    } });
-    await page.evaluate(() => { const w = window as unknown as { __toBlob?: typeof HTMLCanvasElement.prototype.toBlob }; if (w.__toBlob) HTMLCanvasElement.prototype.toBlob = w.__toBlob; });
+    try {
+      await shoot({ name: 'frame-failed', what: 'a capture that fails: the line "이 화면을 메모로 남기지 못했습니다…" over the stage for 3 s, no card made', transient: true, before: failCapture, check: async () => {
+        await expect(page.getByTestId('frame-note')).toBeVisible();
+        expect((await page.getByTestId('frame-note').innerText()).replace(/\u00a0/g, ' ')).toBe('이 화면을 메모로 남기지 못했습니다. 잠시 뒤 다시 누르세요.');
+        await expect(page.getByTestId('frame-bar')).toHaveCount(0);
+        expect((await annotationRows(app, lecture!.id)).filter((r) => r.type === 'frame').length).toBe(cardsBefore);
+      } });
+    } finally {
+      await page.evaluate(() => { const w = window as unknown as { __toBlob?: typeof HTMLCanvasElement.prototype.toBlob }; if (w.__toBlob) HTMLCanvasElement.prototype.toBlob = w.__toBlob; });
+    }
     await expect(page.getByTestId('frame-note')).toHaveCount(0, { timeout: 5_000 });
     // The undo flash over a card being drawn on (carry: flash-drawn): a second card is drawn on, a stroke is undone, and its row rings and keeps its drawn fill without being selected.
     await page.evaluate(() => { document.querySelector<HTMLVideoElement>('[data-testid="video"]')!.currentTime = 30; });
@@ -791,7 +834,7 @@ const libraryGroup: SceneGroup = {
     const noteOp = (pageIndex: number, text: string, color: number) => ({ op: 'create' as const, annotation: { id: randomUUID(), type: 'note' as const, color: color as 1, anchor: { kind: 'pdf' as const, revisionId: paper!.revisionId, precision: 'region' as const, pageIndex, quads: [[100, 500, 100, 500, 100, 500, 100, 500]], coordinateSpace: 'pdf-user-space' as const }, body: { text } } });
     expect(await applyOps(page, paper!.id, [noteOp(0, '세포 신호 전달의 개요를 다시 읽을 것', 2), noteOp(2, '두 단 본문: 세포 신호의 단계별 정리', 4), noteOp(2, '세포 밖 신호와 수용체', 5)] as never)).toMatchObject({ ok: true });
     await seedAnnotations(app, sample!.id, { highlights: 2, notes: 1, pages: 1 });
-    const [lecture] = await importPaths(page, [LECTURE]);
+    const [lecture] = await importPaths(page, [fixedSizeCopy(LECTURE, fs.mkdtempSync(path.join(os.tmpdir(), 'm9a-lecture-')), TOUR_VIDEO_BYTES.h264)]);
     await koreanMemos(page, lecture!.id, [[15_000, '세포막의 구조: 인지질 이중층과 막단백질'], [32_000, '세포 밖으로 나가는 신호는 따로 정리']]);
     // A still-frame card with words of its own (its picture is the fixture's 1280 x 720 frame): the search finds it as "정지 화면".
     const { revisionId: lectureRevision } = await openPdfIds(page, lecture!.id);
@@ -871,7 +914,7 @@ const libraryGroup: SceneGroup = {
     // ⑦ the scope menu's explanation and the note of a search that finds nothing.
     await specialRow(page, 'all').click().catch(() => page.getByTestId('nav-scope-all').click());
     await page.getByTestId('search-scope').click();
-    await shoot({ name: 'search-scope-menu', what: 'the 범위 ▾ menu with its explanation of what is searched', axe: true, check: async () => {
+    await shoot({ name: 'search-scope-menu', behindPalette: true, what: 'the 범위 ▾ menu with its explanation of what is searched', axe: true, check: async () => {
       await expect(page.getByRole('menu', { name: '검색 범위' })).toBeVisible();
     } });
     await page.keyboard.press('Escape');
@@ -926,11 +969,14 @@ const boardGroup: SceneGroup = {
     await holdReplies(app, ['annotations:apply'], 12_000);
     await plant(page, itemId, revisionId, [{ type: 'note', color: 6, at: [520, 430], text: '아직 저장 중인 노트' }]);
     await expect(page.locator('[data-testid="save-chip"]').filter({ visible: true })).toHaveAttribute('data-state', 'saving', { timeout: 5_000 });
-    await shoot({ name: 'chip-saving', what: 'the save chip while a save is on its way: "저장하는 중" with its spinner', check: async () => {
-      await expect(page.locator('[data-testid="save-chip"]').filter({ visible: true })).toHaveAttribute('data-state', 'saving');
-      await expect(page.getByTestId('save-chip-text').filter({ visible: true })).toHaveText('저장하는 중');
-    } });
-    await holdReplies(app, ['annotations:apply'], 0);
+    try {
+      await shoot({ name: 'chip-saving', what: 'the save chip while a save is on its way: "저장하는 중" with its spinner', check: async () => {
+        await expect(page.locator('[data-testid="save-chip"]').filter({ visible: true })).toHaveAttribute('data-state', 'saving');
+        await expect(page.getByTestId('save-chip-text').filter({ visible: true })).toHaveText('저장하는 중');
+      } });
+    } finally {
+      await holdReplies(app, ['annotations:apply'], 0);
+    }
     await savedNow(page, itemId);
     await expectNoSeriousA11y(page, 'm9a board');
   },
@@ -949,6 +995,7 @@ const toolsGroup: SceneGroup = {
     // ④ the empty pane: an item with no annotation.
     await importPaths(page, [path.join(FIXTURES, 'sample.pdf')]);
     await openItem(page, 'sample');
+    await closePanel(app, page); // the first-run translation card and the indexing line are not part of the state
     await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
     await runMenuCommand(app, 'reader.showNotes');
     await shoot({ name: 'notes-empty', what: 'the 필기 칸 of an item with no annotation: where they come from', axe: true, check: async () => {
@@ -1060,6 +1107,11 @@ const toolsGroup: SceneGroup = {
     await shoot({ name: 'notes-jump-flash', what: 'a row of the pane pressed: the page jumps and the mark flashes', transient: true, before: flash, check: async () => {
       await expect(page.locator('.annot-ring.is-flash')).not.toHaveCount(0);
     } });
+    // What the jump left on the page (a flash, a selection) is not part of the 960 picture: wait the flash out and let go of the mark.
+    await expect(page.locator('.annot-ring.is-flash')).toHaveCount(0, { timeout: 5_000 });
+    await key(page, 'Escape');
+    await unfocus(page);
+    await expect.poll(async () => (await stateOf(page, itemId)).selected).toBeNull();
     // ① 960: the tutor folded and shown.
     // The tutor's choice made off and the sidebar folded at 1440, as a person who wants the room does; at 960 the tutor is then shown on demand.
     await win.evaluate((x) => x.setContentSize(1440, 800));
@@ -1077,6 +1129,8 @@ const toolsGroup: SceneGroup = {
       await expect(page.getByTestId('shell')).toHaveAttribute('data-inspector', 'shown');
       const fit = await page.getByTestId('reader-toolbar').evaluate((bar) => ({ over: bar.scrollWidth - bar.clientWidth, reader: Math.round(bar.closest('.reader')!.getBoundingClientRect().width), folded: bar.querySelector('[data-testid="annot-folded"]') !== null }));
       expect(fit.over, `the bar fits: ${JSON.stringify(fit)}`).toBeLessThanOrEqual(0);
+      await expect(page.locator('.pdfViewer .annot-ring')).toHaveCount(0);
+      expect((await stateOf(page, itemId)).selected, 'nothing left selected by the scene before').toBeNull();
     } });
     await win.evaluate((x) => x.setContentSize(1440, 900));
     // ⑧ the sheet for a quit with notes that could not be saved.

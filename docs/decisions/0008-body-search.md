@@ -1,6 +1,6 @@
 # ADR-0008: 본문 검색 — PDF 쪽 글 표, FTS5 trigram, 빠른 검색의 범위
 
-- 상태: 채택 (2026-11-10) · M7c · 번호는 ADR-0009 6절이 예약해 두었다(계획 P-28) · 관련: 명세 [`2026-11-08-m7c-images-search-perf-design.md`](../superpowers/specs/2026-11-08-m7c-images-search-perf-design.md) 5·10·13·17절, ADR-0003 "스키마 v4", ADR-0006(휴지통·영구 삭제), ADR-0007(`library.searchScope`), ADR-0009 6절(`extracted_chunks`의 시점), [`spec-amendments.md`](../spec-amendments.md) 8·14절 · 자막 큐 반영 (2026-11, M8a, 결정 9절) · 문단 · `pdf-text-2` · 판 올림 규칙 · `search_materials` (2026-12, T1b, 결정 1 · 3 · 4 · 8절)
+- 상태: 채택 (2026-11-10) · M7c · 번호는 ADR-0009 6절이 예약해 두었다(계획 P-28) · 관련: 명세 [`2026-11-08-m7c-images-search-perf-design.md`](../superpowers/specs/2026-11-08-m7c-images-search-perf-design.md) 5·10·13·17절, ADR-0003 "스키마 v4", ADR-0006(휴지통·영구 삭제), ADR-0007(`library.searchScope`), ADR-0009 6절(`extracted_chunks`의 시점), [`spec-amendments.md`](../spec-amendments.md) 8·14절 · 자막 큐 반영 (2026-11, M8a, 결정 9절) · 문단 · `pdf-text-2` · 판 올림 규칙 · `search_materials` (2026-12, T1b, 결정 1 · 3 · 4 · 8절) · 필기 글 (2026-12, M9a, 결정 11절)
 - 근거: 소유자 결정 2026-11-08(Q3 "빠른 검색에 범위 추가(Zotero식)", 설계안 3절 "너의 '추천안'대로 진행해"), 명세 5절의 컨트롤러 판정 J13–J26·J34·J35, 구현 중 판정 R29–R31·R56·R59·R63·R65·R66·R68(`spec-amendments.md` 14절)
 
 ## 맥락
@@ -104,6 +104,16 @@
 - 화면: 항목 패널 '본문 일치'가 오디오에도 켜지고(시간 행 · "문장 N개"), 행을 누르면 그 시각에서 오디오가 정지한 채 열리며 대본 검색에 질의가 들어간다. 라이브러리 드롭 요약은 영상이나 오디오와 함께 끌린, 형식이 빈 파일을 '자막'으로 센다.
 - 읽기 위치의 시작 locator는 오디오도 `{ kind: 'video', timeMs: 0 }`다(오디오 리더는 동영상 리더의 한 갈래 — K11).
 - 튜터의 `read_transcript`는 같은 `cue_texts`를 시간 범위로 읽는다(`cue_texts_time(sha256, start_ms)`, ADR-0010 "M8b 결과").
+
+### 11. 필기 글 (M9a — M9 명세 11절, spec-amendments 8절 "노트(M9)")
+- **색인하는 글은 사용자가 쓴 글뿐이다**(명세 N27): 하이라이트 · 밑줄의 노트, 노트, 시간 메모, 정지 화면 카드의 글. 하이라이트의 인용은 이미 그 쪽의 쪽 글(`page_texts`)에 있어 PDF 본문으로 찾히고, 펜 획에는 글이 없으며, 확인 문제(M9b)는 튜터가 지은 글이라 색인하지 않는다(그 자리는 M10의 복습).
+- **표**: `annotation_texts`(정수 기본 키) + 외부 내용 FTS5 `annotation_texts_fts`(trigram `remove_diacritics 2` — `page_texts` · `cue_texts`와 같은 세 트리거). 글 기본 키 표 `annotations`의 rowid는 `VACUUM`에서 바뀔 수 있어 열쇠로 쓰지 않는다(N27b, ADR-0003 "스키마 v9").
+- **쓸 때 색인한다**(9절의 자막과 같은 이유): 저장소가 `annotations:apply`의 트랜잭션 안에서 만들기 · 고치기의 글 행을 쓰고(빈 글이면 행을 지움) 행은 필기와 함께 `CASCADE`로 간다. 작업 길(`jobs`, 4절)을 쓰지 않으므로 "색인 중" 상태가 없고, 진행 줄("본문 색인 37 / 120")은 그대로 PDF만 센다.
+- **질의**: `searchBody`의 셋째 원천 — 살아 있는 자료(`items.deleted_at IS NULL`)의 **지우지 않은** 필기(`annotations.deleted_at IS NULL`; 지운 필기의 글 행은 다음 시작의 쓸기까지 남으므로 거른다 — M9a Task 4). 낱말 규칙은 3절 그대로(3글자 이상은 FTS, 2글자는 부분 일치 훑기를 덩어리로, 1글자는 정보만)이고 여러 낱말은 **필기 하나 안의 AND**다. `DB/note-search.ts`의 `noteItemIds` · `noteLikeChunks`(`bodyItemIds`와 같은 꼴) · `noteMatches`.
+- **`search:matches`의 필기 행**: `{ kind: 'note', annotationId, type, pageIndex: number | null, atMs: number | null, snippet }`(`NoteMatch`, 조각 표시 `U+E000`/`U+E001` 그대로)와 `BodyMatches.noteTotal`. PDF는 쪽 순서로 쪽 행과 섞고(같은 쪽이면 쪽 행 다음), 시간 자료는 시각 순으로 섞는다. 20행 상한은 합친 수라 필기 행이 쪽 행을 밀어낼 수 있다(받아들임, Task 7). 20행 너머의 "외 N개"는 갈래마다 말한다 — "외 14쪽 · 필기 2개" · "외 14문장 · 필기 2개" · "외 필기 2개"(Task 19 부분 B 판정). 앵커를 읽지 못하는 노트는 행과 수에서 빠진다.
+- **화면**: 범위 설명 "PDF 본문·자막·필기 포함", 결과 없음 덧붙임 "·PDF 본문·자막·필기". 항목 패널 '본문 일치'의 필기 행은 자리("42쪽" · "18:20") 아래에 종류 낱말("필기" · "메모" · "정지 화면", caption `--text-secondary`)을 쌓고 조각을 잇는다(접근성 이름 "42쪽 · 필기, <조각>"). 라벨 열은 가장 넓은 라벨에 맞추고 바닥은 48이다(목업의 고정 56은 15pt에서 맞지 않았다 — Task 19 부분 B 비평). 행 누름 · ↩는 `PendingJump`의 `annotation` 갈래로 그 필기에 간다(PDF: 쪽 + 깜박임 + 고름, 시간: 멈춘 채 그 시각 + 시간 메모 칸의 그 행). 찾기 막대 · 대본 검색에는 질의를 넣지 않는다.
+- **다시 묻기**: 답(`['search']`)은 글을 가진 종류의 본문이 바뀐 저장에서만 300 ms 디바운스로 다시 묻는다(펜 획 · 색만의 저장은 묻지 않는다; 글을 비운 고치기는 묻는다). 자료의 쪽 글 색인이 끝나면 그 자료의 일치를 바로 다시 읽는다(Task 19 부분 B 리뷰 I2 · 고침 2회).
+- **측정**(Linux `taskset -c 0-1`, 다섯 번의 중앙값 — Task 7): `noteItemIds` 3글자 두 낱말 · 필기 글 2만 **8.5 ms**, `noteMatches` 필기 1,000개 자료 FTS 낱말 **29 ms** · 2글자 **16 ms**(단위 상한 안). 증거 `search-perf`의 필기 시드 줄(`search:body` PDF 1,000 + 동영상 200 × 큐 1,000 + 필기 글 2만, `search:matches` 필기 1,000개 자료): ‹대기: Task 21 부분 B — 컨트롤러›.
 
 ## 미채택과 이유
 - **판본으로 열쇠 두기**: 사본과 외부 연결처럼 같은 내용이 두 벌 저장된다(J35).

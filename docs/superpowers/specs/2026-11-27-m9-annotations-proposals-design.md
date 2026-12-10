@@ -60,7 +60,7 @@
 | G4 | **AC05**: 시간 메모 · 카드 · 메모 점을 누르면 그 시각으로 가고, `seeked` 뒤 위치 오차 ≤ 500ms(기준 MP4) | AC05 |
 | G5 | **AC06**: "저장됨" 뒤 SIGKILL하면 필기 · 메모 · 카드 · 위치가 돌아오고, 긴 획은 그리는 도중 SIGKILL해도 마지막 500ms 저장까지의 점이 돌아온다. 되돌리기 · 다시 하기가 같은 세션에서 만들기 · 고치기 · 지우기 모두에 된다 | AC06, 06절 저장 규칙 |
 | G6 | **AC17**: 60Hz 펜 입력 → 화면 반응 p95 ≤ 50ms, 1,000쪽 PDF의 본문 추출이 도는 동안 그리기 프레임 p95 ≤ 16.7ms · 가장 긴 프레임 ≤ 100ms(UI 멈춤 없음). 기준 자료: `paper-100.pdf` 3쪽 위 300점 획 20개 + `big-1000.pdf` 추출 | AC17 |
-| G7 | **AC18의 필기 몫**: 키보드만으로 자료 열기 → 글 고르기 → H로 하이라이트 → N과 ↩로 노트 → 글 쓰기 → ⌥⌘4 필기 칸 → ↓ ↩로 그 필기로 → ⌘Z, 새 상태마다 axe(심각 이상 0) | 디자인 명세 8.3 "가져오기 → … → 필기(M9) → 백업까지 완주" |
+| G7 | **AC18의 필기 몫**: 키보드만으로 자료 열기 → 글 고르기(F6이 쪽 필드에 선 뒤 Tab으로 무대, ↩로 가운데 줄 · ⇧→로 늘이기 — 사전 점검 R-D21의 결과, 정본은 spec-amendments §19 A) → H로 하이라이트 → N과 ↩로 노트 → 글 쓰기 → ⌥⌘4 필기 칸 → ↓ ↩로 그 필기로 → ⌘Z, 새 상태마다 axe(심각 이상 0) | 디자인 명세 8.3 "가져오기 → … → 필기(M9) → 백업까지 완주" |
 
 - 원본 명세 04절 여정 3의 "짧은 확인 문제 풀이 → 학습 기억 후보"는 P4(M10)다. 확인 문제를 **저장하는** 몫은 M9b(P3)다 — 게이트에 들지 않는다.
 - (자율 판정 N39: 컨트롤러의 넷(AC03 · AC04 · AC06 · AC17)에 AC05를 더한다 — 원본 명세 13절이 시간 메모를 P2 작업에 넣었고, AC05의 대상이 바로 "시간 메모 클릭"이다. 지금 `acceptance.md`의 AC05는 seek 측정만 "부분"이고 비고가 "시간 메모는 P2"다)
@@ -103,21 +103,21 @@
 | `note` | PDF | `pdf` `region`(점 quad 하나 — 3.4), M9b에서 `pdf` `page`도 | `{ text: string(1–4,000), para?: { index: 0–399; from: int ≥ 0; to: int > from; head: string(1–16) } }`(`para`는 M9b) | `text` |
 | `ink` | PDF | `pdf` `region`(획을 둘러싼 상자 quad 하나) | `{ size: 1 \| 2 \| 3, points: number[] }`(납작한 `[x0, y0, x1, y1, …]`, pt 소수 둘째 자리, 4–8,000개 = 점 2–4,000) | 없음 |
 | `memo` | 동영상 · 오디오 | `video` · `audio` `{ startMs = endMs = atMs }`(`frame` 없음) | `{ text: string(1–4,000) }` | `text` |
-| `frame` | 동영상 | `video` `{ startMs = endMs = atMs, frame: { atMs, width, height } }`(디코딩 해상도) | `{ text: string(0–4,000), strokes: Array<{ color: 1–8; size: 1 \| 2 \| 3; points: number[] }> }`(정규화 0–1, 소수 넷째 자리, 획 0–200, 점 합 20,000) | `text`(빈 글이면 없음) |
+| `frame` | 동영상 | `video` `{ startMs = endMs = atMs, frame: { atMs, width, height } }`(디코딩 해상도) | `{ text: string(0–4,000), strokes: Array<{ color: 1–8; size: 1 \| 2 \| 3; points: number[] }> }`(정규화 0–1, 소수 넷째 자리, 획 0–200, 점 합 16,000 (계획 판정 M9a P-11으로 고침 — 정본은 spec-amendments §19 A)) | `text`(빈 글이면 없음) |
 
 - 모든 필기는 `color`(1–8)를 가진다. 펜 획 · 메모 · 노트 · 하이라이트는 그 색으로 그리고, 정지 화면 카드는 카드 색(메모 점 · 칸의 색 점)이고 카드 안의 획은 획마다 제 색이다.
 - (자율 판정 N3: 시간 메모와 정지 화면 카드는 따로 표를 두지 않고 `annotations`의 종류다 — 저장 · 되돌리기 · 낙관적 판(`version`) · 검색 색인 · 영구 삭제 · 백업 개수가 모두 한 길이 되고, ADR-0009 4절 "모든 소비자는 `anchor_id`"를 그대로 따른다. 컨트롤러의 "시간 메모의 표"는 이 판정으로 대신한다)
 - (자율 판정 N9: PDF의 펜 획 하나가 필기 하나다 — 지우개가 통째로 지우는 단위, 되돌리기 한 단계, 펜을 뗄 때의 트랜잭션 하나가 모두 같아진다. 정지 화면 카드의 획은 카드 `body` 안에 있다(N24))
 - (자율 판정 N12: 하이라이트와 밑줄은 둘 다 노트(`comment`)를 단다 — 컨트롤러의 "하이라이트에 단 노트"를 밑줄에도 준다. 화면과 저장이 같아 값이 들지 않는다)
-- `ANNOTATION_LIMITS`(`D/annotations.ts`): `textChars: 4_000`, `quoteChars: 12_000`(한 쪽 글의 상한 — T1a `charsPerPage`와 같음), `inkPoints: 4_000`, `framePoints: 20_000`, `frameStrokes: 200`, `bodyBytes: 262_144`, `perItem: 20_000`(살아 있는 필기 수), `inkPointsPerItem: 1_000_000`, `opsPerApply: 500`, `undoDepth: 200`, `saveDebounceMs: 500`, `strokeSaveMs: 500`, `retryMs: 2_000`, `savingShownAfterMs: 300`.
+- `ANNOTATION_LIMITS`(`D/annotations.ts`): `textChars: 4_000`, `quoteChars: 12_000`(한 쪽 글의 상한 — T1a `charsPerPage`와 같음), `inkPoints: 4_000`, `framePoints: 16_000` (계획 판정 M9a P-11으로 고침 — 정본은 spec-amendments §19 A), `frameStrokes: 200`, `bodyBytes: 262_144`, `perItem: 20_000`(살아 있는 필기 수), `inkPointsPerItem: 1_000_000`, `opsPerApply: 500`, `undoDepth: 200`, `saveDebounceMs: 500`, `strokeSaveMs: 500`, `retryMs: 2_000`, `savingShownAfterMs: 300`.
 
 ### 3.2 8색 (`D/tag-colors.ts` · `R/design/tokens.ts`)
 - (자율 판정 N7: 색 칸은 태그 색 여덟 그대로다 — `TAG_COLORS`(`D/tag-colors.ts:1-10`)와 `COLOR_SLOTS`(`:15`), 디자인 명세 3.1 "태그 · 필기 8색(Zotero와 같은 순서 · 값, 두 테마 동일)"이 이미 정한 짝이다. 새 팔레트를 두지 않는다. 대신 쪽 색 셋에서 읽히게 그리는 값을 토큰으로 정한다)
 - 그리는 값(토큰 생성기 `tokens.ts`가 만들고 `tokens.test.ts`가 지킨다):
   | 쓰임 | 원본 · 세피아 쪽 | 어둡게 쪽 |
   |---|---|---|
-  | 하이라이트 면 | 태그 색 그대로, `mix-blend-mode: multiply`, 불투명도 0.40(디자인 명세 3.1 그대로 — 글자는 검정을 지킨다) | `--annot-{n}-wash-dark` = 태그 색의 hue · chroma(색역 안으로 줄임)에 OKLCH L 88%, 불투명도 0.26, `normal`(디자인 명세 3.1의 노랑 `oklch(88% .16 95)` 규칙을 여덟 색에) |
-  | 밑줄 · 펜 획 · 노트 표지 테두리 | `--annot-{n}-ink-original` · `-ink-sepia` = 같은 hue에서 L만 내려 그 쪽 종이색(흰색 · `--page-sepia-bg`) 대비 **3:1 이상**이 되는 가장 밝은 값(이미 3:1이면 태그 색 그대로) | `--annot-{n}-ink-dark` = L만 올려 어두운 쪽 종이색 대비 3:1 이상 |
+  | 하이라이트 면 | 태그 색 그대로, `mix-blend-mode: multiply`, 불투명도 0.40(디자인 명세 3.1 그대로 — 글자는 검정을 지킨다) | `--annot-{n}-wash-dark` = 태그 색의 hue · chroma(색역 안으로 줄임)에 OKLCH L **75%**, 불투명도 **0.32**, **`screen`** — 처음의 L 88% · 0.26 · `normal`(디자인 명세 3.1의 노랑 규칙을 여덟 색에)은 빨강 · 주황 · 회색을 ΔE 1.8–1.9로 붙였다. 계획 P-22(0.26)도 이것으로 대신한다 (컨트롤러 판정, Task 10 비평 — 정본은 spec-amendments §19 A) |
+  | 밑줄 · 펜 획(노트 표지 테두리는 이 줄이 아니라 4.2의 0.5px 검정 25% (컨트롤러 판정, Task 10 — 정본은 spec-amendments §19 A)) | `--annot-{n}-ink-original` · `-ink-sepia` = 같은 hue에서 L만 내려 그 쪽 종이색(흰색 · `--page-sepia-bg`) 대비 **3:1 이상**이 되는 가장 밝은 값(이미 3:1이면 태그 색 그대로) | `--annot-{n}-ink-dark` = L만 올려 어두운 쪽 종이색 대비 3:1 이상 |
   | 색 점(메뉴 · 칸 · 판 · 메모 점) | 태그 색 그대로 + 0.5px 안쪽 테두리(디자인 명세 3.1) | 같음 |
   | 노트 표지 바탕 | 태그 색 그대로, 아이콘 `oklch(20% 0 0)`(여덟 색 모두 아이콘 4.5:1 이상 — 시험) | 같음 |
 - 정지 화면 카드의 획과 시간 무대 위 겹침은 영상 위이므로 `-ink-dark` 값을 쓰고 1px `oklch(0% 0 0 / .5)` 그림자를 둔다(어떤 장면에서도 읽힘).
@@ -151,7 +151,7 @@ type AnnotationOp =
 
 ### 4.1 자리 (`RP/annotationLayer.ts` — 새 파일)
 - 필기는 pdf.js의 주석 층에 넣지 않고 PDF에 쓰지 않는다. 쪽 `div`마다 Learn의 층 셋을 둔다(T1a 붙인 표시 `drawAttached`(`RP/attachedMark.ts:139-152`)와 같은 자리 규칙 — `.canvasWrapper` 바로 뒤):
-  1. `svg.learn-annot-wash`(하이라이트 면) — `mix-blend-mode: multiply; opacity: .4`(어둡게 쪽은 `normal; opacity: .26`과 `-wash-dark` 값), `pointer-events: none`.
+  1. `svg.learn-annot-wash`(하이라이트 면) — `mix-blend-mode: multiply; opacity: .4`(어둡게 쪽은 `screen; opacity: .32`와 `-wash-dark` 값 (컨트롤러 판정, Task 10 비평 — 정본은 spec-amendments §19 A)), `pointer-events: none`.
   2. `svg.learn-annot-ink`(밑줄 · 펜 획 · 고른 필기의 고리), `pointer-events: none`.
   3. `.textLayer`(pdf.js) 위의 `div.learn-annot-marks`(노트 표지 · 노트 달린 하이라이트의 꼬리표) — 표지만 `pointer-events: auto`.
 - 두 SVG는 `viewBox = "0 0 W₁ H₁"`(배율 1 · 지금 회전의 뷰포트 크기, pt), `width/height: 100%`, `preserveAspectRatio="none"`. 점은 배율 1 뷰포트의 `convertToViewportPoint`로 옮긴다. 그래서 CSS 확대(pdf.js가 다시 그리기 전에 쓰는 변환) 동안 그대로 따라가고, 회전 · 다시 그리기는 `pagerender` · `pagerendered`(`RP/PdfDocumentView.tsx:483-528`의 `markPage`와 같은 두 사건)에서 다시 짓는다.
@@ -161,10 +161,11 @@ type AnnotationOp =
 ### 4.2 그림
 - 하이라이트: quad마다 `polygon`(UL → UR → LR → LL), 채움 = 3.2의 면 값.
 - 밑줄: quad마다 아래 변(LL → LR)을 따라 굵기 `max(0.75pt, quad 높이 × 0.07)`의 선, 아래로 굵기 반만큼 비킨다(글자 획과 겹치지 않게), 색 `-ink-*`.
-- 펜 획: `path`(점을 잇는 선, `stroke-linecap/linejoin: round`), 굵기 = `INK_SIZES.pdfPt[size − 1]` pt(뷰포트 단위 그대로라 확대에 따라 굵어진다), 색 `-ink-*`. 점 하나짜리 획(누르기만 함)은 같은 점 둘로 저장해 둥근 점으로 그린다.
+- 펜 획: `path`(점을 잇는 중점 2차 곡선 — 그리는 중의 캔버스와 같은 함수 (컨트롤러 판정, Task 14 → Task 21 부분 A — 정본은 spec-amendments §19 A), `stroke-linecap/linejoin: round`), 굵기 = `INK_SIZES.pdfPt[size − 1]` pt(뷰포트 단위 그대로라 확대에 따라 굵어진다), 색 `-ink-*`. 점 하나짜리 획(누르기만 함)은 같은 점 둘로 저장해 둥근 점으로 그린다.
 - 노트 표지(`div.annot-note`): 20×20 CSS px, 반경 `--radius-sm`, 바탕 태그 색, lucide `sticky-note` 14, 0.5px `oklch(0% 0 0 / .25)` 테두리. 점이 가운데이고, 쪽 상자 안 4px 안쪽으로 밀어 넣는다. 확대와 상관없이 크기가 같다.
-- 노트 달린 하이라이트 · 밑줄의 꼬리표: 마지막 quad의 위 · 끝 모서리(글의 진행 방향 끝, 회전 반영)에 12×12 `message-square` 10, 바탕 태그 색. 누르면 그 필기의 판(6.5)이 열린다.
-- 고른 필기: quad 합집합(펜은 상자, 표지는 표지 둘레)에 1.5px `--accent` 고리, 바깥 2px. 깜박임(필기 칸에서 감, 되돌리기, 검색에서 열기): 같은 고리를 `--accent-ring`으로 `CITE_FLASH_MS`(1,500ms, `RP/readerStore.ts:66`) 동안.
+- 노트 달린 하이라이트 · 밑줄의 꼬리표: 마지막 quad의 위 · 끝 모서리(글의 진행 방향 끝, 회전 반영)에 12×12 `message-square` 10, 바탕 태그 색. 가운데는 줄 끝에서 진행 방향으로 7px 뒤다(마지막 글자를 덮지 않게). 제 `/Rotate`로 돌아간 쪽은 그릴 때 `pdfPage.rotate`로 꼭짓점 차례를 정하고, 회전하지 않은 쪽 안에 옆으로 놓인 글은 쪽 가장자리를 따른다(알려진 한계) (컨트롤러 판정, Task 10 비평 — 정본은 spec-amendments §19 A). 누르면 그 필기의 판(6.5)이 열린다.
+- 고른 필기: quad 합집합(펜은 상자, 표지는 표지 둘레)에 1.5px 고리 — 쪽 색을 따르는 `--page-ring`(원본 `oklch(53% .088 190)` · 세피아 `oklch(49% .088 190)` · 어둡게 `oklch(66% .11 190)`, 그 종이에서 5:1 이상 — `--accent`는 어두운 쪽에서 2.86:1이었다), 여러 줄이면 **줄 덩이마다 하나**(글 방향 2px · 가로질러 0.5px 바깥) (컨트롤러 판정, Task 10 리뷰 I1 · 비평 — 정본은 spec-amendments §19 A). 깜박임(필기 칸에서 감, 되돌리기, 검색에서 열기): 같은 고리를 `--accent-ring`으로 `CITE_FLASH_MS`(1,500ms, `RP/readerStore.ts:66`) 동안.
+- 어두운 쪽의 현재 찾기 일치는 `oklch(66% .11 190 / .3)` 채움 + `--page-ring` 고리다(글 층 위의 채움이 제 낱말을 1.49:1로 가렸다 — 고친 값 6.2:1) (컨트롤러 판정, Task 10 비평 재확인 — 정본은 spec-amendments §19 A).
 - 찾기 일치(틸)와 T1a · T1b 붙인 표시는 지금 자리 그대로다 — 필기 면 위에 그려진다(순서: 캔버스 → 필기 면 → 붙인 표시 → 필기 선 → 글 층(pdf.js의 찾기 강조 포함) → 표지).
 
 ### 4.3 맞히기 (선택 도구의 누름)
@@ -181,13 +182,16 @@ type AnnotationOp =
 ### 5.2 필기 색 ▾ (웹 팝업, 디자인 명세 7.3 "필기 색 ▾(M9)")
 - 머리 "필기 색" + 8줄(색 점 + 이름, 지금 값 ✓) · — · 머리 "굵기" + 가늘게 · 보통 · 굵게(✓, 선 미리보기 1 · 2 · 4px). 폭 232(리더 도구 막대의 웹 메뉴 폭 — 디자인 명세 7.3). 고르면 `annotations.color` · `annotations.inkSize`를 쓴다(N8). 색에는 키가 없다(2절) — 목업 툴팁의 "(1–8)"은 목업 게이트에서 거둔다.
 - 필기가 골라져 있으면(6.5) 색 줄을 고를 때 **그 필기의 색도** 바꾼다(고치기 연산 하나 — 되돌리기 한 단계).
+- 필기 메뉴(5.5)의 색 ▸로 필기의 색을 고쳐도 `annotations.color`를 쓴다 — 필기 색 단추와 다음 필기가 따라온다. 필기 판(6.5)의 색 점은 다르다 (컨트롤러 판정, Task 12 — 정본은 spec-amendments §19 A).
 
 ### 5.3 좁은 리더 — "필기 ▾" (N18)
 - (자율 판정 N18: 리더 내용 최소 440(`READER_CONTENT_MIN`)을 그대로 둔다 — 디자인 명세 2.5의 "리더 M9 640 · 1260 · 1200" 줄은 목업 측정에서 나온 예정 값이고, T1a · M8b · T1b가 승인한 좁은 창 그림(창 1024에서 튜터 344 · 리더 440)이 그 뒤에 섰다. 640으로 올리면 1024 창의 PDF에서만 튜터가 접혀 같은 창에서 동영상과 PDF가 다르게 된다. 대신 도구 막대가 단계로 접힌다. 승인된 접힌 꼴 "필기 ▾"(디자인 명세 7.3)를 쓴다)
 - 접는 사다리(리더가 그 단계 전의 도구 막대 min-content보다 좁을 때 다음 단계 — 실행 중에 잰다, 디자인 명세 2.5):
   1. 필기 묶음 → 아이콘 + `chevron-down`의 단추(44, 지금 도구의 아이콘 — 접근성 이름 · 툴팁 "필기"), 저장 상태 칩 → 아이콘만(글은 툴팁), 찾기 앞 구분선 없음. 이 단계는 칩 자리(100)를 늘 넣고 재며, 풀 때는 8 더 넓어야 한다(깜박임 방지) — 첫 필기가 묶음을 접지 않게.
-  2. 리더 < 480 → 쪽 필드의 "/ N"을 숨김(M7b 그대로).
+  2. 리더 < 480 → 쪽 필드의 "/ N"을 숨김(M7b 그대로). — 아래 4로 대신한다.
   3. (거둠 — R-D9: 확대 묶음은 − · + 단추 없이 확대 필드 ▾뿐이라 숨길 것이 없다.)
+  4. **접힌 막대의 CSS 단계**(지은 것, 15pt에서 잰 min-content — 13 · 14pt는 같거나 좁다): 쪽 수 "/ N" < **570**(막대 558) · 확대 필드의 ▾ < **520**(512) · 보기 ▾의 낱말 → 아이콘 lucide `View` < **500**(488) · 쪽 넘김 ‹ › < **460**(457, 없으면 393). Mac 기본 리더 464(1024 창 + 정보 320)는 쪽 넘김을 지키고 확대 ▾와 보기의 낱말을 내준다 — 확대는 필드 · ⌘± · 메뉴 막대 · 팔레트로 닿는다. 차례는 Task 11 부분 B(쪽 수 < 520 · 쪽 넘김 < 480) → Task 15 부분 B(확대 ▾ < 460 — 그때 접힌 막대 420 / 421 / 423, 칩 아이콘 32)를 거쳐 Mac 중간 실행 뒤 다시 쟀다(`d69a52b`) (컨트롤러 판정, Task 11 부분 B · Task 15 부분 B · Mac 중간 실행 — 정본은 spec-amendments §19 A).
+- 칩 칸(100)은 첫 저장 전에도 비워 둔다 — 칩이 처음 설 때 도구 막대의 어떤 단추도 움직이지 않는다(펼친 막대에서 96, 접힌 막대에서 28). 승인 목업 ① tools-normal(구분선 앞에 칸이 없었다)을 이것으로 고친다. 1단계가 칩 칸을 늘 세므로 960 창에서 슬롯을 접어도(리더 720) 묶음이 접힌다(목업 ①의 normal-w960과 다르다) (컨트롤러 판정, Task 15 부분 B 비평 · Task 11 부분 B — 정본은 spec-amendments §19 A).
 - 목표: 1단계(와 2단계) 뒤 도구 막대 min-content ≤ 440(13 · 14 · 15pt, 오른쪽 패널 토글 포함). `E/tutor-layout.spec.ts`가 잰다. 넘으면 `READER_CONTENT_MIN`을 잰 값(10 단위로 올림)으로 올리고 디자인 명세 2.5의 표를 그 값으로 고친다(계획의 그 작업이 기록한다 — 가짜 수치 없음).
 - "필기 ▾" 메뉴(디자인 명세 7.3 그대로 + 굵기): 하이라이트 H · 밑줄 U · 노트 N · 펜 P · 지우개 E · 선택 esc(지금 도구 ✓) · — · 필기 색 ▸(8) · 굵기 ▸(3).
 
@@ -199,23 +203,25 @@ type AnnotationOp =
 | N | `annotate.note` | 선택이 있으면 하이라이트 + 노트(판이 열려 노트 칸에 포커스), 없으면 노트 도구 |
 | P | `annotate.pen` | 펜 도구(정지 화면 그리기 중이면 그 펜 — 10.3) |
 | E | `annotate.eraser` | 지우개 도구(정지 화면 그리기 중이면 그 지우개) |
-| esc | `annotate.select` | 판 닫기 → 고른 필기 풀기 → 선택 도구 → (정지 화면 그리기 끝내기), 차례로 하나 |
+| esc | `annotate.select` | 판 닫기 → 고른 필기 풀기 → 선택 도구 → (정지 화면 그리기 끝내기), 차례로 하나. 무대가 제 esc를 쓸 동안(선택 팝업 · 찾기 막대)은 꺼지고 영역 모드가 켜져 있으면 그 모드를 먼저 끝낸다(사전 점검 R-X22 · Task 11 판정). 정지 화면 그리기에서는 열린 팝업 → 도구 → 그리기 끝내기 — 그리는 동안 새 카드는 고른 필기가 아니다(Task 18 부분 B 판정) 정본은 spec-amendments §19 A |
 | ⌫, Delete | `annotation.delete` | 고른 필기 지우기(필기 칸의 커서 행 포함) |
 | ↩ | (노트 도구, 무대 포커스) | 무대 가운데 쪽의 보이는 부분 가운데에 노트(키보드 길 — T1b L11과 같은 꼴) |
+| ↩ · ⇧→ / ⇧← · ⇧↓ / ⇧↑ | (그 밖의 도구, 무대 포커스 — 레지스트리 밖) | **무대의 키보드 고르기**: ↩가 보이는 가운데에 가장 가까운 글 줄을 고르고(실제 DOM 범위), ⇧→ / ⇧←가 낱말, ⇧↓ / ⇧↑가 줄만큼 늘이며, esc가 푼다. 고른 것은 둘째 ↩(하이라이트 · 밑줄 도구면 긋는다)나 esc까지 그대로이고 300ms 타이머로 필기가 되지 않는다. 필기를 고른 채 ↩는 그 판을 연다(노트 도구는 새 노트). ⌘/ 시트 줄은 없고 무대의 `aria-description`이 말한다 (컨트롤러 판정, Task 12 · 12 비평 · 13 — 정본은 spec-amendments §19 A) |
 - (자율 판정 N13: 글을 고른 채 H · U를 누르면 그 선택에 바로 긋는다 — 키보드 사용자가 도구를 바꾸지 않고 하이라이트하는 길(G7)이고, macOS 미리보기의 "선택에 하이라이트"와 같다. 선택이 없을 때만 도구가 바뀐다)
-- 새 맥락 `annotate`(`D/commands.ts:149`의 `CommandContext`에 더함): PDF 리더와 정지 화면 그리기의 한 글자 키. 맥락 필드(`CommandContextState` · `D/ipc.ts`의 `commandContextInput` · `MainWindow` env): `pdfAnnotatable?: boolean`(그려진 PDF가 보이고 휴지통 · 암호 · 실패가 아님), `annotationTool?: 'select' | 'highlight' | 'underline' | 'note' | 'pen' | 'eraser'`, `annotationSelected?: boolean`, `frameDrawing?: boolean`(10.3), `editableFocus?: boolean`(7.6).
+- 새 맥락 `annotate`(`D/commands.ts:149`의 `CommandContext`에 더함): PDF 리더와 정지 화면 그리기의 한 글자 키. 맥락 필드(`CommandContextState` · `D/ipc.ts`의 `commandContextInput` · `MainWindow` env): `pdfAnnotatable?: boolean`(그려진 PDF가 보이고 휴지통 · 암호 · 실패가 아님), `annotationTool?: 'select' | 'highlight' | 'underline' | 'note' | 'pen' | 'eraser'`, `annotationSelected?: boolean`, `frameDrawing?: boolean`(10.3), `notesShown?: boolean`(리더에서 필기를 내보낼 수 있는 자료가 보임 — Task 19 리뷰 I1). `editableFocus`는 두지 않는다 — 읽는 규칙이 없다 (계획 판정 M9a P-8으로 고침 — 정본은 spec-amendments §19 A).
 - 입력란 · contenteditable · IME 조합 중에는 무시(기존 키맵 규칙). 메뉴 막대에는 넣지 않는다(M8a J9 — 한 글자 키는 메뉴 가속기가 아니다). 팔레트와 ⌘/ 시트에 키와 함께 보인다.
 - 커서: 하이라이트 · 밑줄 = 글자 커서, 노트 · 펜 = 십자, 지우개 = 지름 12px 원(현재 굵기와 상관없음, SVG 데이터 주소 커서 — 앱 안 자산, 외부 요청 없음).
 
 ### 5.5 본문 선택 메뉴 (네이티브, 디자인 명세 7.3 "리더 본문 선택(M9)")
-- 쪽의 글 층에서 선택이 있는 채 오른쪽 클릭 → `ui:showContextMenu { kind: 'pdfSelection', x, y }`(렌더러가 `contextmenu`를 막고 부른다 — 지금의 편집 메뉴(`M/menu/edit-context-menu.ts:10-23`)가 대신 뜨지 않는다): 하이라이트 ▸(8색 — 하위 메뉴 원천 `annotationColors`) · 밑줄 · 노트 추가 · — · 복사 ⌘C(역할 `copy`). `CONTEXT_MENU_KINDS`(`D/commands.ts:154`)에 `'pdfSelection'` · `'annotation'`.
-- 필기 위에서 오른쪽 클릭(4.3의 맞히기) → `{ kind: 'annotation', annotationId, x, y }`: 색 ▸(8, 지금 색 ✓) · 노트 편집(하이라이트 · 밑줄 · 노트만) · — · 필기 삭제 ⌫.
+- 쪽의 글 층에서 선택이 있는 채 오른쪽 클릭 → `ui:showContextMenu { kind: 'pdfSelection', x, y }`(렌더러가 `contextmenu`를 막고 부른다 — 지금의 편집 메뉴(`M/menu/edit-context-menu.ts:10-23`)가 대신 뜨지 않는다): 하이라이트 ▸(8색 — 하위 메뉴 원천 `annotationColors`) · 밑줄 · 노트 추가 · — · 복사하기 ⌘C(역할 `copy` — 글 선택의 편집 메뉴 줄 그대로 (계획 판정 M9a P-27으로 고침 — 정본은 spec-amendments §19 A)). `CONTEXT_MENU_KINDS`(`D/commands.ts:154`)에 `'pdfSelection'` · `'annotation'`.
+- 어느 메뉴가 뜰지는 **누르기 전의 선택**이 정한다(Mac Blink는 오른쪽 클릭 아래 낱말을 `contextmenu` 전에 고른다). 선택 읽기는 주 단추만 보고, darwin의 ctrl+클릭도 컨텍스트 누름이며, 누름은 뗀 뒤 300ms까지 살아 있다(키를 눌러도 끝나지 않는다) (컨트롤러 판정, Task 12 비평 · 고침 2회 — 정본은 spec-amendments §19 A).
+- 필기 위에서 오른쪽 클릭(4.3의 맞히기) → `{ kind: 'annotation', annotationId, color, type, x, y }` (계획 판정 M9a P-28으로 고침 — 정본은 spec-amendments §19 A): 색 ▸(8, 지금 색 ✓) · 노트 편집(하이라이트 · 밑줄 · 노트만) · — · 필기 삭제 ⌫.
 - 필기 칸 · 시간 메모 칸의 행도 같은 `annotation` 메뉴를 쓴다(메모 · 카드는 "노트 편집" 대신 "메모 편집").
 
 ## 6. 필기 만들기와 고치기 [M9a]
 
 ### 6.1 하이라이트 · 밑줄
-- 하이라이트 · 밑줄 도구에서 글을 고르고 놓으면(포인터를 뗌, 키보드 선택은 T1a 8.4처럼 300ms 뒤) 지금 색으로 만든다. 선택은 풀린다. 선택 도구의 H · U · 선택 메뉴도 같은 함수를 부른다.
+- 하이라이트 · 밑줄 도구에서 글을 고르고 놓으면(포인터를 뗌. 키보드 고르기는 둘째 ↩ — 5.4, 300ms 타이머로는 만들지 않는다 (컨트롤러 판정, Task 12 비평 — 정본은 spec-amendments §19 A)) 지금 색으로 만든다. 선택은 풀린다. 이 두 도구에서 선택은 도구의 것이라 T1b의 바구니(`watchSelections`)와 M7a 선택 팝업이 그 범위를 건너뛴다 — 선택 도구에서는 둘 다 그대로다(사전 점검 R-X25, 정본은 spec-amendments §19 A). 고른 곳에 글이 없으면 토스트 "선택한 곳에 글이 없습니다"(Task 12). 선택 도구의 H · U · 선택 메뉴도 같은 함수를 부른다.
 - 앵커: 쪽마다 `spanAnchor(model, range, { start, end, revisionId, pageIndex })`(`RP/selectionAnchor.ts:162`)와 `quadsOf`(`:135`). (자율 판정 N14a: 여러 쪽에 걸친 선택은 쪽마다 필기 하나씩을 만든다 — 앵커의 quad는 한 쪽의 것이고(ADR-0002), 연산 묶음 하나 · 되돌리기 한 단계로 함께 간다. T1a의 "시작 쪽만"은 질문에 붙이는 글의 상한이라 필기에는 쓰지 않는다)
 - 인용(`text.quote.exact`)이 12,000자를 넘는 쪽 부분은 만들지 않고 입력 줄 대신 쪽 위 알림(토스트 "한 쪽에서 12,000자까지 하이라이트할 수 있습니다")을 띄운다.
 - 겹치는 하이라이트는 그대로 둔다(쌓여 그려짐).
@@ -233,11 +239,11 @@ type AnnotationOp =
 
 ### 6.4 지우개 (`RP/eraser.ts`)
 - (자율 판정 N10: 지우개는 펜 획만 지운다 — 하이라이트 · 밑줄 · 노트는 고른 뒤 ⌫ · 판의 삭제 · 메뉴로 지운다. 글 위로 지나가는 지우개가 하이라이트를 지우면 펜 자국을 지우다 하이라이트를 잃는다(Zotero · PDF Expert의 지우개도 잉크만 지운다). 컨트롤러의 "획이나 필기를 통째로"는 "부분이 아니라 통째"로 읽었다 — 0절 보고에 적음)
-- 지우개 도구에서 누르고 끄는 동안 지나간 점에서 그 쪽 펜 획까지 거리 ≤ max(굵기/2, 6 CSS px를 pt로)인 획을 바로(메모리) 지운다. 떼면 지운 획 모두를 한 연산 묶음으로 보낸다(트랜잭션 하나 · 되돌리기 한 단계). 누르기만 해도 그 점의 획을 지운다.
+- 지우개 도구에서 누르고 끄는 동안 지나간 점에서 그 쪽 펜 획까지 거리 ≤ **6 CSS px + 그 획의 그린 굵기의 반**인 획을 바로(메모리) 지울 것으로 표시해 뗄 때까지 32% 점선(목업 ② marks-eraser의 `.annot-pen .going`)으로 남긴다. 떼면 지운 획 모두를 한 연산 묶음으로 보낸다(트랜잭션 하나 · 되돌리기 한 단계). esc · `pointercancel`이면 돌아온다. 누르기만 해도 그 점의 획을 지운다 (컨트롤러 판정, Task 14 비평 · 재검토 — 정본은 spec-amendments §19 A).
 
 ### 6.5 고르기와 필기 판 (`RA/AnnotationPopover.tsx`)
 - 선택 도구에서 필기를 누르면(4.3) 고르고 판을 연다. 판은 필기의 화면 상자에 붙어 뜨고(아래 → 위로 뒤집힘, 폭 280, `--bg-raised` · e2, 반경 `--radius-lg`, 안쪽 12), 포커스를 가져가지 않는다(Tab으로 들어감 — M7a 선택 팝업과 같은 규칙). 쪽을 스크롤해도 붙어 있고, 필기가 화면 밖으로 나가면 닫힌다.
-- 내용: 색 점 여덟(라디오 묶음 "필기 색", 화살표 이동) · 노트 칸(하이라이트 · 밑줄 "노트 추가" 자리표시, 노트 종류는 글, 1–8줄로 자라는 글 영역, 4,000자 — 3,800자부터 "3,800/4,000") · 삭제 단추 `trash-2` "필기 삭제"(판 아래 오른쪽). 펜 획은 색과 삭제만.
+- 내용: 색 점 여덟(라디오 묶음 "필기 색", 화살표 이동 — **그 필기만** 바꾸고 `annotations.color`는 쓰지 않는다, 5.2의 메뉴와 다르다 (컨트롤러 판정, Task 13 — 정본은 spec-amendments §19 A)) · 노트 칸(하이라이트 · 밑줄 "노트 추가" 자리표시, 노트 종류는 글, 1–8줄로 자라는 글 영역, 4,000자 — 3,800자부터 "3,800/4,000") · 삭제 단추 `trash-2` "필기 삭제"(판 아래 오른쪽). 펜 획은 색과 삭제만.
 - 글 쓰기는 500ms 디바운스로 저장한다(7.2). ↩는 줄바꿈, ⌘↩와 esc는 판을 닫는다(쓴 글은 남음). 판 밖을 누르면 닫는다.
 - 고른 필기는 ⌫ · Delete로 지운다(입력란에 포커스가 없을 때). 다른 탭으로 가면 고르기가 풀린다.
 
@@ -257,7 +263,7 @@ type AnnotationOp =
 | 펜을 뗌 · 지우개를 뗌 · 하이라이트 · 밑줄 만들기 · 색 바꾸기 · 지우기 · 되돌리기 · 다시 하기 · 정지 화면 카드 만들기 · 카드의 획 | 바로(같은 작업 안의 다음 마이크로태스크) — "펜 up · 동작 끝의 트랜잭션" |
 | 노트 · 메모 · 카드 글 쓰기(빈 초안의 첫 글이 만들기가 되는 것 포함 — N14) | 마지막 글자에서 500ms 뒤(디바운스) |
 | 그리는 중의 긴 획 | 500ms마다(6.3) |
-| 탭 닫기 · 창 닫기 · 끝내기 · 그 자료가 휴지통으로 | 바로, 기다림(7.8) |
+| 탭 닫기 · 창 닫기 · 끝내기 · 그 자료가 휴지통으로 | 바로, 기다림(7.8 — 휴지통은 `item.trash` · 중복 정리 · 리더 탭의 휴지통으로 이동이 `flushItem(itemId, 3000)`을 기다린다, 사전 점검 R-X16 · 정본은 spec-amendments §19 A) |
 - 자료마다 보내는 중인 호출은 하나다. 그사이 쌓인 연산은 id마다 합친다: 만들기 + 고치기 → 마지막 내용의 만들기, 고치기 + 고치기 → 마지막 것, 아직 보내지 않은 만들기 + 지우기 → 둘 다 버림.
 - 한 번 보낼 때 `annotations:apply { itemId, operationId, ops }`(최대 500개, 넘으면 나눠 차례로) — main의 트랜잭션 하나(명세 09 "앵커와 annotation을 같은 트랜잭션에").
 
@@ -265,11 +271,11 @@ type AnnotationOp =
 - 트랜잭션 하나에서 연산마다 검사하고 쓴다(14.2). 결과는 `{ versions: Array<{ id; version }> }`.
 - **같은 `operationId`를 다시 보내면 중복을 만들지 않는다**(명세 09): 행마다 마지막으로 쓴 호출의 `operation_id`를 남기고, 묶음 안의 모든 행이 이미 그 `operation_id`이면 아무것도 쓰지 않고 지금 판을 돌려준다. 만들기는 같은 id의 행이 같은 `operation_id`로 있으면 성공으로 본다.
 - 판이 맞지 않으면(`expectedVersion`) 트랜잭션 전체를 되돌리고 `VERSION_CONFLICT`. 렌더러는 그 자료를 다시 읽고, 그 자료의 되돌리기 · 다시 하기 스택을 비우고, 토스트 "다른 곳에서 바뀐 필기를 다시 불러왔습니다"를 띄운다(보통은 일어나지 않는다 — 쓰는 곳은 한 창의 렌더러와 M9b의 받아들이기뿐이고 받아들이기는 새 행만 만든다).
-- 커밋 뒤 알림 `annotations:changed { itemId, reason: 'saved', origin: windowId }`(다른 창 — 지금은 주 창 하나 — 이 다시 읽음, 보낸 창은 무시).
+- 커밋 뒤 알림 `annotations:changed { itemId, reason: 'saved', origin: windowId }`(다른 창 — 지금은 주 창 하나 — 이 다시 읽음, 보낸 창은 무시). M9a의 `reason`은 `'saved'` 하나다 — 영구 삭제 · 복원은 이미 있는 `libraryChanged { reason: 'purge' | 'restore' }`를 필기 저장소가 듣는다 (계획 판정 M9a P-5으로 고침 — 정본은 spec-amendments §19 A).
 
 ### 7.4 실패 (명세 06 "실패는 빨간 상태와 재시도 · 임시 내보내기")
 - (자율 판정 N16: 한 번은 저절로 다시 보낸다(2초 뒤) — 잠깐의 잠금(`SQLITE_BUSY`)은 그것으로 풀린다. 두 번째 실패부터는 사용자가 볼 때까지 다시 보내지 않는다: 디스크가 찬 상태에서 끝없이 다시 쓰면 같은 오류만 쌓인다)
-- 두 번째 실패: 저장 상태 `failed`, 오류 코드(`DISK_FULL` ← `SQLITE_FULL`, `READ_ONLY` ← `SQLITE_READONLY`/`SQLITE_CANTOPEN`, 그 밖 `SAVE_FAILED` — `M/error-code.ts`의 지금 매핑에 더함). 보내지 못한 연산은 메모리에 남고, 그 뒤의 바뀜도 메모리와 `pending`에 쌓인다(화면은 계속 바뀐다).
+- 두 번째 실패: 저장 상태 `failed`, 오류 코드(`DISK_FULL` ← `SQLITE_FULL`, `PERMISSION_DENIED` ← `SQLITE_READONLY`/`SQLITE_CANTOPEN`(이미 있는 매핑), 그 밖 — 원인 줄은 `saveFailureCause(code)`. `ERROR_CODES`에는 `VERSION_CONFLICT` · `LIMIT_REACHED`를 더함 (계획 판정 M9a P-4으로 고침 — 정본은 spec-amendments §19 A)). 보내지 못한 연산은 메모리에 남고, 그 뒤의 바뀜도 메모리와 `pending`에 쌓인다(화면은 계속 바뀐다).
 - 칩의 판(7.7)에서 "다시 시도" → 바로 보냄. "임시 내보내기…" → main 저장 패널(시트) → JSON 파일 `{ format: 'learn-unsaved-annotations', formatVersion: 1, exportedAt, item: { id, title }, ops: AnnotationOp[], annotations: AnnotationRecord[] }`(그림은 base64 그대로). 기본 이름 "<제목> 저장하지 못한 필기 2026-11-27 1512.json". 이 파일을 다시 들이는 길은 없다(사람이 읽는 기록 — 원본 명세의 "임시 내보내기").
 - 성공하면 `saved`.
 
@@ -277,11 +283,11 @@ type AnnotationOp =
 - (자율 판정 N17a: 되돌리기는 문서 = 리더 탭의 자료마다 하나다 — 자료 하나에 탭 하나(디자인 명세 7.1)라 탭마다와 같다. 깊이 200, 이번 실행 동안만(AC06 "같은 세션에서"))
 - 단계 = 사용자의 동작 하나: 하이라이트 하나(여러 쪽이면 묶음), 노트 하나(만든 뒤의 글 고침은 판을 닫을 때까지 한 단계 — 메모 · 카드 글도 고치기를 끝낼 때까지 한 단계), 펜 획 하나, 지우개 한 번 끌기, 색 바꾸기, 지우기, 메모 · 카드 만들기, 카드의 획 하나, 확인 문제 지우기(M9b).
 - 단계마다 앞 연산과 거꾸로 연산을 함께 둔다: 만들기 ↔ 지우기(`deleted_at`), 지우기 ↔ 되살리기, 고치기 ↔ 고치기(앞 내용). 되돌리기는 거꾸로 연산을 새 바뀜으로 보내고(바로 쓰기), 그 단계를 다시 하기로 옮긴다. 새 동작은 다시 하기를 비운다.
-- 되돌리거나 다시 한 필기가 보이는 쪽(시각)에 없으면 그리로 가고(PDF는 쪽 놓기 규칙 M7b, 시간은 정지 상태 그대로 그 시각) 1.5초 깜박인다.
+- 되돌리거나 다시 한 필기가 보이는 쪽(시각)에 없으면 그리로 가고(PDF는 쪽 놓기 규칙 M7b, 시간은 정지 상태 그대로 그 시각) 1.5초 깜박인다. 시간 메모 · 카드는 시간 메모 칸의 그 행이 깜박인다(`is-flash` (컨트롤러 판정, Task 17 리뷰 I1 · 비평 — 정본은 spec-amendments §19 A)).
 - M9b의 받아들이기(제안 → 노트)는 되돌리기에 들지 않는다(N37 — 13.6).
 
 ### 7.6 ⌘Z / ⇧⌘Z — 네이티브 편집 메뉴 (N17)
-- (자율 판정 N17: 편집 메뉴의 `role: 'undo' / 'redo'`(`M/menu/app-menu.ts:211`)를 레지스트리 명령 `edit.undo` "실행 취소" ⌘Z · `edit.redo` "다시 실행" ⇧⌘Z로 바꾼다 — 역할 그대로는 Chromium이 글 입력란에만 보내 필기에 닿지 않는다. 명령 이름 · 키 · 메뉴 자리는 역할의 것 그대로다(디자인 명세 7.4 "⌘Z 표준 의미")) 
+- (자율 판정 N17: 편집 메뉴의 `role: 'undo' / 'redo'`(`M/menu/app-menu.ts:211`)를 레지스트리 명령 `edit.undo` "실행 취소" ⌘Z · `edit.redo` "실행 복귀" ⇧⌘Z (계획 판정 M9a P-26으로 고침 — 정본은 spec-amendments §19 A)로 바꾼다 — 역할 그대로는 Chromium이 글 입력란에만 보내 필기에 닿지 않는다. 명령 이름 · 키 · 메뉴 자리는 역할의 것 그대로다(디자인 명세 7.4 "⌘Z 표준 의미")) 
 - 처리: 주 창이면 main이 렌더러에 그 명령을 보내고, 렌더러가 `document.activeElement`를 본다 — 입력란 · 글 영역 · contenteditable이면 `ui:nativeEdit { action: 'undo' | 'redo' }` → main `webContents.undo()/redo()`(글 되돌리기는 그대로), 아니면 보이는 리더 탭 자료의 필기 되돌리기. 단계가 없으면 아무것도 하지 않는다. 설정 창 · 시트처럼 주 창이 아닌 창은 main이 바로 `webContents.undo()/redo()`.
 - 메뉴 항목은 늘 켜져 있다(역할 메뉴와 같다 — main은 입력란의 되돌릴 수 있음을 모른다).
 
@@ -292,7 +298,7 @@ type AnnotationOp =
 | 저장하는 중(보내는 중 · 보낼 것이 있음, 300ms 넘게) | 스피너 12(`--meter`) + "저장하는 중"(footnote 2차색) | "필기를 저장하는 중입니다" |
 | 저장됨 | `check` 12 + "저장됨"(footnote 3차색) | "필기를 모두 저장했습니다 · 오후 3:12" |
 | 저장하지 못함 | `circle-alert` 12 `--danger-text` + "저장하지 못함"(`--danger-text`), 단추 | "필기를 저장하지 못했습니다 — 누르면 다시 시도할 수 있습니다" |
-- (자율 판정 N19: 칩은 이 탭에서 필기를 처음 바꾼 뒤에만 서고, 그 뒤로는 탭을 닫을 때까지 선다 — 읽기만 하는 사람에게 "저장됨"은 뜻이 없고 도구 막대 폭을 아낀다. 좁으면 아이콘만(5.3). 시간 리더 도구 막대는 리더 < 480에서 칩이 아이콘만 — PDF의 "/ N"과 같은 문턱) 300ms보다 짧은 저장은 "저장하는 중"을 그리지 않고 바로 "저장됨"이다(깜박임 금지).
+- (자율 판정 N19: 칩은 이 탭에서 필기를 처음 바꾼 뒤에만 서고, 그 뒤로는 탭을 닫을 때까지 선다 — 읽기만 하는 사람에게 "저장됨"은 뜻이 없고 도구 막대 폭을 아낀다. 좁으면 아이콘만(5.3). 시간 리더 도구 막대는 리더 < 480에서 칩이 아이콘만 — PDF의 "/ N"과 같은 문턱) 300ms보다 짧은 저장은 "저장하는 중"을 그리지 않고 바로 "저장됨"이다(깜박임 금지). 탭의 **첫** 저장이 300ms 안에 끝나면 보일 시각이 생길 때까지 칩을 그리지 않는다. 칩의 칸은 처음부터 비워 둔다(5.3) (컨트롤러 판정, Task 15 — 정본은 spec-amendments §19 A).
 - "저장하지 못함"을 누르면 칩 아래 판(폭 320): 제목 "필기를 저장하지 못했습니다", 원인 한 줄(코드별, 17절), "저장하지 못한 필기 N개는 이 창을 닫기 전까지 남아 있습니다.", 단추 [임시 내보내기…] [다시 시도](기본). 판은 `role="alertdialog"`가 아니라 팝오버(포커스 이동, esc 닫기).
 - 상태가 `failed`로 바뀌는 순간 한 번 `aria-live="assertive"`로 "필기를 저장하지 못했습니다"를 읽는다.
 - 시간 리더 도구 막대에도 같은 칩(자막 ▾ · 시간 메모 단추 뒤, 오른쪽 패널 토글 앞).
@@ -309,15 +315,16 @@ type AnnotationOp =
 - 새 명령 `reader.showNotes` "필기 보기" ⌥⌘4(보기 메뉴 묶음 2, `reader.showOutline` 다음) — 지금 비어 있는 키(T1a J54). 시간 리더에서는 이름 "시간 메모 보기"(9.4).
 
 ### 8.2 머리
-- 세그먼트 아래 두 줄(첫 줄 높이 32, 둘째 줄 28 — 목업 게이트 비평 1회: 한 줄은 사이드바 180–240에 들지 않는다): 첫 줄 왼쪽 x 12에 종류 ▾ 단추("모든 종류" · 고르면 그 이름) — 웹 팝업: 모든 종류 ✓ · — · 하이라이트 · 밑줄 · 노트 · 펜(M9b: · 확인 문제, 행이 있을 때만) — 첫 줄 오른쪽 끝(x 228) 개수 "필기 12개"(거르면 "5개 / 12개"). 둘째 줄에 색 거름 점 여덟(18px 단추 · 12 시작, `aria-pressed`, 아무것도 안 켜면 모두 온전하게, 켜면 켠 것만 온전하고 나머지는 불투명도 .55). "필기 없음"이면 두 줄 모두 그리지 않는다. 거름은 탭마다의 일시 상태(저장하지 않음).
+- 세그먼트 아래 두 줄(첫 줄 높이 32, 둘째 줄 28 — 목업 게이트 비평 1회: 한 줄은 사이드바 180–240에 들지 않는다): 첫 줄 왼쪽 x 12에 종류 ▾ 단추("모든 종류" · 고르면 그 이름) — 웹 팝업: 모든 종류 ✓ · — · 하이라이트 · 밑줄 · 노트 · 펜(M9b: · 확인 문제, 행이 있을 때만) — 첫 줄 오른쪽 끝(x 228) 개수 "필기 12개"(거르면 "5개 / 12개" — 펜 획은 획마다 하나로 센다, 라이브러리의 "필기 N개" · 영구 삭제 시트와 같다, 행 수가 아니다. 개수는 잘리지 않고 종류 ▾(폭 200)가 말줄임으로 양보한다 (컨트롤러 판정, Task 16 · 16 비평 — 정본은 spec-amendments §19 A)). 둘째 줄에 색 거름 점 여덟(18px 단추 · 12 시작, `aria-pressed`, 아무것도 안 켜면 모두 온전하게, 켜면 켠 것만 온전하고 나머지는 불투명도 .55). "필기 없음"이면 두 줄 모두 그리지 않는다. 거름은 탭마다의 일시 상태(저장하지 않음).
 
 ### 8.3 목록
-- 쪽 묶음: 머리 "42쪽"(caption 600 3차색, 끈적임), 쪽 순서.
-- 쪽 안의 순서: 읽는 순서 — 필기의 첫 quad 위 가장자리(쪽의 회전 전 공간에서 큰 y가 먼저), 같으면 왼쪽. 펜은 그 쪽의 펜 획 모두를 행 하나 "펜 필기 4획"으로 묶고 가장 위 획의 자리에 둔다(자율 판정 N9b: 획 하나가 필기 하나라 행도 획마다면 손글씨 한 쪽이 행 수백 개가 된다 — 묶은 행을 누르면 그 쪽의 획 모두가 깜박이고, ⌫는 그 쪽의 획 모두를 한 단계로 지운다).
+- 쪽 묶음: 머리 "42쪽"(caption 600 3차색, 끈적임 — 붙은 머리만 바탕을 칠한다. **macOS 비침 사이드바에서는 끈적이지 않고 바탕을 칠하지 않는다** (컨트롤러 판정, Task 16 비평 major 3 — 정본은 spec-amendments §19 A)), 쪽 순서.
+- 쪽 안의 순서: 읽는 순서 — 필기의 첫 quad 위 가장자리(쪽의 회전 전 공간에서 큰 y가 먼저), 같으면 왼쪽. 펜은 그 쪽의 펜 획을 **색마다** 행 하나 "펜 필기 4획"으로 묶고 그 색의 가장 위 획의 자리에 둔다 — 쪽에 펜 행은 많아야 8이고, 색 막대가 참이며 색 거름과 맞고, 행이 고르는 획 모두에 고리를 그린다(펜의 읽는 자리는 점들의 상자 왼쪽 위 — Task 14 리뷰 I2) (컨트롤러 판정, Task 16 비평 minor 5 — 정본은 spec-amendments §19 A). (자율 판정 N9b: 획 하나가 필기 하나라 행도 획마다면 손글씨 한 쪽이 행 수백 개가 된다 — 묶은 행을 누르면 그 쪽의 획 모두가 깜박이고, ⌫는 그 쪽의 획 모두를 한 단계로 지운다).
 - 행: 왼쪽 3px 색 막대(태그 색) · 종류 아이콘 14(`highlighter` · `underline` · `sticky-note` · `pen-line`) · 글:
   - 하이라이트 · 밑줄: 인용(footnote 2차색, 3줄 말줄임) + 노트가 있으면 그 아래 노트(paragraph 13/20 1차색, 4줄).
   - 노트: 노트 글(4줄).
   - 펜: "펜 필기 N획"(2차색).
+  - 인용을 읽지 못한 하이라이트 · 밑줄: "인용한 글이 없습니다"(2차색 (컨트롤러 판정, Task 16 비평 minor 12 — 정본은 spec-amendments §19 A)).
   - 사용자 · 자료 글이라 `text-wrap: pretty`를 쓰지 않는다(디자인 명세 4).
 - 누름 · ↩: 그 쪽으로 가서(쪽 놓기 규칙, 뒤로/앞으로 기록 — M7b) 필기가 무대 가운데 1/3에 오게 스크롤하고 1.5초 깜박이며 고른다(판은 열지 않음). 키보드: `listbox`(행 하나가 커서 `.is-cursor`), ↑↓ · Home/End · PageUp/PageDown, ⌫ 지우기, 오른쪽 클릭 · ⇧F10 → `annotation` 메뉴.
 - 가상화(라이브러리 표와 같은 부품 — 새 의존성 없음). 저장소가 바뀌면 그 자리에서 다시 그린다(커서 행은 id로 지킨다).
@@ -342,10 +349,10 @@ type AnnotationOp =
 - (자율 판정 N23: 메모는 시점 하나다 — 구간(12:38–12:48)은 대본 칸의 문장 범위 붙이기(T1b 3.4)가 튜터 쪽 몫으로 맡고, 메모를 구간으로 만들면 스크러버 점이 막대가 되어 목업과 다르다)
 
 ### 9.4 시간 메모 칸
-- 머리: 세그먼트, 그 아래 개수 줄 "메모 5개"(높이 28) — 대본 칸의 검색 칸 자리라 칸을 바꿔도 목록 시작이 같다.
-- 행(시간 순, 같은 시각이면 만든 순): 시간(footnote 3차색 `tabular-nums`, `formatClock`) · 색 점 단추(시간 다음)(누르면 8색 팝업 — 고치기) · 글(paragraph 13/20, 6줄 말줄임). 정지 화면 카드 행은 썸네일(10.5) · 시간 · "정지 화면" 꼬리 · 글.
+- 머리: 세그먼트, 그 아래 개수 줄 "메모 5개"(높이 28, 2차색) — 대본 칸의 검색 칸 자리라 칸을 바꿔도 목록 시작이 같다.
+- 행(시간 순, 같은 시각이면 만든 순): 시간(footnote **2차색** `tabular-nums`, `formatClock` — 12px 글은 4.5:1 (컨트롤러 판정, Task 17 비평 — 정본은 spec-amendments §19 A)) · 색 점 단추(시간 다음)(누르면 8색 팝업 — 고치기) · 글(paragraph 13/20, 6줄 말줄임). 정지 화면 카드 행은 썸네일(10.5) · 시간 · "정지 화면" 꼬리(footnote 2차색, 머리 줄에 연필) · 글 (컨트롤러 판정, Task 18 부분 B 비평 — 정본은 spec-amendments §19 A).
 - 행을 누름 · ↩: 메모는 그 시각으로 가고 재생 상태 그대로(대본 칸의 문장 누름과 같다 — M8a 7.2), 카드는 멈춘 채 그 시각(10.4). 글을 누르면 그 자리에서 고친다(글 영역, ↩ 끝내기 · ⇧↩ 줄바꿈 — 튜터 입력창과 같은 키, esc는 고치기 전으로). 500ms 디바운스 저장.
-- 키보드: `listbox`, ↑↓ · Home/End, ↩ 이동, ⌫ 지우기. 고치기는 행 안의 "메모 편집" 단추(Tab으로 닿음)나 `annotation` 메뉴(색 ▸ · 메모 편집 · — · 필기 삭제)로 연다.
+- 키보드: 목록은 `list` / `listitem`(`aria-current`)이다 — 행이 단추 둘을 품어 option이 될 수 없다(axe nested-interactive). 키는 listbox와 같다(목록에 Tab 자리 하나, 행 사이는 화살표, 고리는 행 자신의 포커스): ↑↓ · Home/End, ↩ 이동, ⌫ 지우기 (컨트롤러 판정, Task 17 · 17 비평 — 정본은 spec-amendments §19 A). 고치기는 행 안의 "메모 편집" 단추(Tab으로 닿음)나 `annotation` 메뉴(색 ▸ · 메모 편집 · — · 필기 삭제)로 연다.
 - 빈 상태: `message-square-plus` + "시간 메모가 없습니다" + "재생하다가 ⇧⌘M을 누르면 그 시간에 메모를 남길 수 있습니다." + [현재 시간에 메모].
 - 자막이 없어도 칸은 그대로다(메모는 자막과 무관하다).
 
@@ -366,13 +373,13 @@ type AnnotationOp =
 1. 재생 중이면 멈춘다(명세 06 "그리기 진입 시 멈춤").
 2. 지금 프레임을 M8b 9.2의 `captureFrame`(`RV/captureFrame.ts`)으로 뜬다 — 긴 변 1280, JPEG 0.85 → 1 MiB 넘으면 0.70 → 그래도 넘으면 실패. 실패하면 무대 위 한 줄 3초 "이 화면을 메모로 남기지 못했습니다. 잠시 뒤 다시 누르세요."이고 아무것도 만들지 않는다.
 3. 만들기 연산 하나(바로 쓰기): `frame` 필기(앵커 = 3.4, 글 빈, 획 없음, 색 = 지금 필기 색) + 그림(`annotation_images` — N24).
-4. 사이드바를 펴고 `video.nav = 'memos'`, 새 카드 행을 고르고 보이게 스크롤한다. 포커스는 무대에 남는다(그리기 — 글은 카드의 "메모 쓰기"나 행의 글을 눌러 쓴다).
+4. 사이드바를 펴고 `video.nav = 'memos'`, 새 카드 행을 보이게 스크롤한다. 그리는 동안 새 카드는 **고른 필기가 아니다** — 막대의 색은 다음 획의 색이고 카드의 색을 고치지 않으며, 끝내면 그 카드를 고른다 (컨트롤러 판정, Task 18 부분 B 비평 · Task 21 부분 A — 정본은 spec-amendments §19 A). 포커스는 무대에 남는다(그리기 — 글은 카드의 "메모 쓰기"나 행의 글을 눌러 쓴다).
 5. 그리기 모드에 들어간다(10.3).
 - (자율 판정 N24: 카드 하나 = 필기 하나이고 획은 카드 `body` 안에 있다 — 카드는 그림 · 글 · 획이 함께 가는 단위라 지우기 · 내보내기 · 검색이 카드를 하나로 다룬다. 펜을 뗄 때마다 카드 고치기 연산 하나(트랜잭션 · 되돌리기 한 단계)라 저장 규칙은 PDF 획과 같다. 그림은 M8b K33의 이유 그대로 DB 행이다(`annotation_images` — 백업은 `VACUUM INTO`, 영구 삭제는 CASCADE, 파일 없음). `message_images`에 넣지 않는다 — 메시지가 아니고, 그 표의 기본 키가 메시지의 것이다)
 
 ### 10.3 그리기 모드 (`RV/FrameDraw.tsx`)
-- 무대 맨 위 안쪽 막대(높이 40, 테마와 상관없는 어두운 막대 — 무대 모드의 컨트롤 막대와 같은 바탕): 왼쪽 "정지 화면 · 18:20 · 그리는 중"(시계 글 뒤에 조사를 붙이지 않는다 — M8b), 가운데 펜 `pen-line`(P, 눌림) · 지우개 `eraser`(E) · 필기 색 단추(5.2의 같은 메뉴), 오른쪽 [메모 쓰기](카드 글로 포커스) · [완료](기본, esc). 그리는 동안 무대의 내용 상자를 위에서 40 줄여 막대가 그 띠를 채우고, 프레임 상자는 남은 무대에 맞춘다(막대가 프레임을 가리지 않는다). 자막 겹침은 그리는 동안 가리고 끝나면 돌려 놓는다.
-- 그리는 면: 무대의 영상 상자 가운데 **실제 프레임 상자**(`object-fit: contain`의 내용 사각형 — `videoWidth × videoHeight` 비율, letterbox · pillarbox 밖) 위의 캔버스. 그 밖을 누르면 아무것도 하지 않는다. 점은 `(x − box.left) / box.width`, `(y − box.top) / box.height`(0–1로 자름, 소수 넷째 자리).
+- 무대 맨 위 안쪽 막대(높이 40, 테마와 상관없는 어두운 막대 — 무대 모드의 컨트롤 막대와 같은 바탕): 왼쪽 "정지 화면 · 18:20 · 그리는 중"(시계 글 뒤에 조사를 붙이지 않는다 — M8b), 가운데 펜 `pen-line`(P, 눌림) · 지우개 `eraser`(E) · 필기 색 단추(5.2의 같은 메뉴 — 다음 획의 색), 오른쪽 [메모 쓰기](카드 글로 포커스, 툴팁 "카드의 글로 가기") · [완료](기본, esc, 툴팁 "그리기 끝내기"). 펜과 지우개는 PDF 도구 막대와 같은 짝(`aria-pressed`, 화살표) (컨트롤러 판정, Task 18 부분 B · Task 21 부분 A — 정본은 spec-amendments §19 A). 그리는 동안 무대의 내용 상자를 위에서 40 줄여 막대가 그 띠를 채우고, 프레임 상자는 남은 무대에 맞춘다(막대가 프레임을 가리지 않는다). 자막 겹침은 그리는 동안 가리고 끝나면 돌려 놓는다.
+- 그리는 면: 무대의 영상 상자 가운데 **실제 프레임 상자**(`object-fit: contain`의 내용 사각형 — `videoWidth × videoHeight` 비율, letterbox · pillarbox 밖) 위의 캔버스. 그 밖을 누르면 아무것도 하지 않는다. 그리는 동안 면은 바깥 1px `oklch(100% 0 0 / .28)` 테두리로 펜이 닿는 곳을 보이고, 무대의 겹침은 프레임 상자로 자른다(쪽 밖으로 번지지 않게), 실패 줄은 프레임 상자 위 + 8(높이 32) (컨트롤러 판정, Task 18 부분 B 비평 — 정본은 spec-amendments §19 A). 점은 `(x − box.left) / box.width`, `(y − box.top) / box.height`(0–1로 자름, 소수 넷째 자리).
 - 펜 · 지우개 규칙은 PDF와 같다(6.3 · 6.4) — 굵기는 `INK_SIZES.frameShare × 프레임 상자 높이`, 지우개의 거리는 프레임 상자의 CSS px로 잰다. 펜을 떼면 카드 고치기(획 더함), 지우개를 떼면 카드 고치기(획 뺌). 500ms 긴 획 저장도 같다.
 - 끝내기: [완료] · esc · 재생(스페이스 · K) · 시각 이동(J · L · ← · → · 스크러버 · 대본 · 메모) · 탭 바꾸기 · 무대 모드 들어가기가 그리기 모드를 끝낸다(획은 카드에 남는다). **창 크기 바꾸기는 끝내지 않는다** — 프레임 상자를 다시 계산해 그 자리에 다시 그린다(AC04). 맥락 `frameDrawing`이 참인 동안 P · E · esc는 `annotate` 맥락의 명령이 받는다(5.4).
 - 그리기 중의 ⌘Z는 그 카드의 획 하나를 되돌린다(7.5의 문서 스택 — 같은 자료).
@@ -383,7 +390,7 @@ type AnnotationOp =
 - 같은 시각의 카드가 여럿이면 모두 그린다.
 
 ### 10.5 카드 행 · 썸네일
-- 시간 메모 칸의 카드 행: 썸네일 112×63(16:9 상자, `object-fit: contain`, 바탕 `--video-stage`, 반경 `--radius-sm`) 위에 그 그림의 내용 상자에 맞춘 SVG(`viewBox="0 0 1 1"`, `preserveAspectRatio="none"`)로 획 — 같은 정규화 좌표라 무대의 겹침과 같은 자리다(G3). 그림은 `annotations:image { annotationId }`로 받고(React Query `['annotations', 'image', id]`, `blob:` 주소 — CSP `img-src blob:`, M8b 9.2), 내려 놓을 때 거둔다.
+- 시간 메모 칸의 카드 행: 썸네일 112×63(16:9 상자, `object-fit: contain`, 바탕 `--video-stage`, 반경 `--radius-sm`) 위에 그 그림의 내용 상자에 맞춘 SVG(`viewBox="0 0 1 1"`, `preserveAspectRatio="none"`)로 획(굵기 바닥 `max(1px, 굵기 비율 × 높이 × 2)` — 비율 그대로는 1px 아래라 보이지 않았다 (컨트롤러 판정, Task 18 부분 B 비평 M3 — 정본은 spec-amendments §19 A)) — 같은 정규화 좌표라 무대의 겹침과 같은 자리다(G3). 새 카드의 그림은 뜬 JPEG로 바로 채우고(검은 썸네일 없음), 행이 화면 가까이 올 때 `annotations:image { annotationId }`로 받고(React Query `['annotations', 'image', id]`, `blob:` 주소 — CSP `img-src blob:`, M8b 9.2), 내려 놓을 때 거둔다.
 - 행의 글이 비어 있으면 자리표시 "메모 쓰기"(3차색, 누르면 고치기).
 
 ## 11. 필기 본문 검색 [M9a] (spec-amendments 8절 "노트(M9)")
@@ -395,18 +402,18 @@ type AnnotationOp =
 
 ### 11.2 질의 (`MX/search.ts`의 `searchBody` · `searchMatches`)
 - `searchBody`(`MX/search.ts:13`)에 세 번째 원천: 살아 있는 자료(`items.deleted_at IS NULL`)의 지우지 않은 필기(`annotations.deleted_at IS NULL`) 글. 낱말 규칙은 M7c 그대로(`bodyQueryWords`): 3글자 이상은 FTS5, 2글자는 `annotation_texts`의 부분 일치 훑기(덩어리 · 취소), 1글자는 정보만. 여러 낱말은 **필기 하나 안의 AND**. 새 DB 함수 `noteItemIds(db, words)` · `noteLikeChunks(db, like, chunk)`(`DB/body-search.ts` 옆, `bodyItemIds`와 같은 꼴).
-- `searchMatches`(`:40`): 자료의 쪽 · 시간 행에 필기 행을 더한다 — `{ kind: 'note'; annotationId; type; pageIndex: number | null; atMs: number | null; snippet }`(`D/body-search.ts:24-25` 옆의 `NoteMatch`). 조각은 지금의 `U+E000`/`U+E001` 표시와 길이. PDF는 쪽 순서로 쪽 행과 섞고(같은 쪽이면 쪽 행 다음), 시간 자료는 시각 순으로 섞는다. 최대 20행 · "외 N개"는 합친 수다.
+- `searchMatches`(`:40`): 자료의 쪽 · 시간 행에 필기 행을 더한다 — `{ kind: 'note'; annotationId; type; pageIndex: number | null; atMs: number | null; snippet }`(`D/body-search.ts:24-25` 옆의 `NoteMatch`). 조각은 지금의 `U+E000`/`U+E001` 표시와 길이. PDF는 쪽 순서로 쪽 행과 섞고(같은 쪽이면 쪽 행 다음), 시간 자료는 시각 순으로 섞는다. 최대 20행 · "외 N개"는 합친 수이고 갈래마다 말한다 — "외 14쪽 · 필기 2개" · "외 14문장 · 필기 2개" · "외 필기 2개" (컨트롤러 판정, Task 19 부분 B — 정본은 spec-amendments §19 A).
 - 진행 줄("본문 색인 37 / 120")은 그대로 PDF만 센다(필기는 쓸 때 색인된다).
 
 ### 11.3 화면
 - 범위 ▾ '정보와 본문' 설명: "PDF 본문·자막 포함" → "PDF 본문·자막·필기 포함". 결과 없음 덧붙임 "·PDF 본문·자막" → "·PDF 본문·자막·필기".
-- 항목 패널 '본문 일치'(`R/inspector/BodyMatchesSection.tsx`)의 필기 행: `sticky-note` 12 + "42쪽 · 필기" / "18:20 · 메모" / "18:20 · 정지 화면" + 조각. 머리 개수는 갈래를 합쳐 "쪽 3개 · 필기 2개" · "문장 3개 · 필기 1개"(0인 갈래는 말하지 않음).
+- 항목 패널 '본문 일치'(`R/inspector/BodyMatchesSection.tsx`)의 필기 행: `sticky-note` 12 + "42쪽 · 필기" / "18:20 · 메모" / "18:20 · 정지 화면" + 조각. 자리 아래에 종류 낱말을 쌓고(caption **2차색**), 이름은 "42쪽 · 필기, <조각>"이다. 필기 행이 있는 목록의 라벨 열은 가장 넓은 라벨에 맞추고 바닥은 48이다(목업의 고정 56은 15pt에서 맞지 않았다) (컨트롤러 판정, Task 19 부분 B 비평 — 정본은 spec-amendments §19 A). 머리 개수는 갈래를 합쳐 "쪽 3개 · 필기 2개" · "문장 3개 · 필기 1개"(0인 갈래는 말하지 않음).
 - 행 누름 · ↩: `env.openAt(itemId, { kind: 'annotation', annotationId })`(`PendingJump`(`RP/readerStore.ts:69`)에 갈래 더함) → 리더가 그 필기로 간다(PDF: 쪽 + 깜박임 + 고름, 시간: 멈춘 채 그 시각 + 시간 메모 칸의 그 행을 고름). 찾기 막대 · 대본 검색에는 질의를 넣지 않는다(필기 글은 쪽 글이 아니다).
 
 ## 12. 필기 내보내기 [M9a] (원본 명세 06 "Markdown 노트와 출처 링크 필수")
 
 ### 12.1 명령
-- `item.exportNotes` "필기 내보내기…": 파일 메뉴 묶음 2(`사본 내보내기…` 다음), 자료 컨텍스트 메뉴 묶음 2. 탭 메뉴에는 넣지 않는다(디자인 명세 7.3의 탭 메뉴는 탭 동작만이다 — 리더에서는 파일 메뉴가 같은 일을 한다). 규칙: 대상 자료 하나 · 종류 `pdf` · `video` · `audio`(이미지 없음) · 휴지통 밖. 리더에서는 보이는 탭의 자료.
+- `item.exportNotes` "필기 내보내기…": 파일 메뉴 묶음 2(`사본 내보내기…` 다음), 자료 컨텍스트 메뉴 묶음 2. 탭 메뉴에는 넣지 않는다(디자인 명세 7.3의 탭 메뉴는 탭 동작만이다 — 리더에서는 파일 메뉴가 같은 일을 한다). 규칙: 대상 자료 하나 · 종류 `pdf` · `video` · `audio`(이미지 없음) · 휴지통 밖. 리더에서는 보이는 탭의 자료. — 지은 것: 메뉴 막대의 판정은 수뿐이고 이미지 · 필기 없는 자료는 토스트로 답한다 (계획 판정 M9a P-29으로 고침 — 정본은 spec-amendments §19 A). 리더의 대상은 보이는 탭에서만 오는 이 명령의 대상이다(사전 점검 R-X33). 휴지통 자료는 모든 길에서 꺼지고(맥락 필드 `notesShown`), 원본이 없는 자료도 내보낸다 — 필기와 그림은 DB에 있다 (컨트롤러 판정, Task 19 부분 A 리뷰 I1 · I2 — 정본은 spec-amendments §19 A).
 - 필기 · 확인 문제가 하나도 없으면 패널을 띄우지 않고 토스트 "내보낼 필기가 없습니다".
 - 그 자료의 보낼 필기를 먼저 보내고(7.2), main이 DB에서 읽어 쓴다(화면의 것이 아니라 저장된 것).
 
@@ -446,7 +453,7 @@ type AnnotationOp =
   - 문제: <문제>
   - 정답: <정답>
   ```
-  쪽 · 시각 순서, 같은 자리 안은 필기 칸의 순서(8.3). 사용자 · 자료 글은 줄마다 맨 앞의 `#` `>` `-` `*` `+` `` ` `` `|`, 숫자 + `.`와 줄 끝 공백 둘을 `\`로 끄고, `<`는 `&lt;`로 쓴다(HTML로 읽히지 않게). 인용은 줄마다 `> `.
+  쪽 · 시각 순서, 같은 자리 안은 필기 칸의 순서(8.3). 사용자 · 자료 글은 줄마다 맨 앞의 `#` `>` `-` `*` `+` `` ` `` `|`, 숫자 + `.`와 줄 끝 공백 둘을 `\`로 끄고, `<`는 `&lt;`로 쓴다(HTML로 읽히지 않게). 인용은 줄마다 `> `. 꺾기는 이보다 넓다 — `[` `]`, 개체를 여는 `&`, setext · 가로줄 · 울타리의 머리, 깊은 들여쓰기, 줄 끝 공백(선형 시간). 펜은 쪽마다 한 줄 "펜 필기 · N획"이다(필기 칸은 쪽 · 색마다 — 칸의 색 막대와 거름에 필요하고 문서는 쪽마다 한 줄이 읽기 좋다) (컨트롤러 판정, Task 19 부분 A — 정본은 spec-amendments §19 A). 파일의 낱말은 화면과 같은 U+00A0로 묶인다(사전 점검 R-X34).
 - 그림 폴더 "<제목> 필기 그림/"(이미 있으면 " 2", " 3"…)에 카드마다 `HH-MM-SS-mmm.jpg`(한 시간 미만이면 `MM-SS-mmm.jpg`) — DB의 JPEG 그대로. 카드가 없으면 폴더를 만들지 않는다.
 - 쓰기는 임시 이름 → fsync → rename(M6 강화의 fsync 규칙). 결과 토스트 "필기를 내보냈습니다" + [Finder에서 보기]. 실패 "필기를 내보내지 못했습니다" + 원인(디스크 · 권한 — 사본 내보내기의 문구).
 
@@ -660,14 +667,14 @@ CREATE INDEX message_proposals_card ON message_proposals(card_id) WHERE card_id 
   - `list(itemId)`: 지우지 않은 필기 · 카드(그림은 크기만). 앵커는 `anchors`에서 함께 읽는다(조인 한 번).
   - `apply(itemId, operationId, ops, now)`: 트랜잭션 하나. 검사 — 자료가 있고 휴지통 밖, 종류 ↔ 자료 종류(`pdf` ↔ highlight · underline · note · ink, `video` ↔ memo · frame, `audio` ↔ memo), 앵커 zod · 짝 · 판본이 그 자료의 원본 판본(`anchor.revisionId IN (SELECT r.id FROM source_revisions r JOIN item_assets ia ON ia.asset_id = r.asset_id AND ia.role = 'original' WHERE ia.item_id = ?)`), 본문 zod와 한도, 그림(`frame` 만들기에만, M8b의 `checkImage` — SOI · EOI · 첫 SOF의 크기 = `width`·`height`, 1 MiB), 자료마다 한도(필기 20,000 · 펜 점 1,000,000 — 넘으면 `LIMIT_REACHED`), 고치기 · 지우기 · 되살리기는 그 자료의 행이고 판이 맞음. 쓰기 — 만들기는 `insertAnchor` + 필기 행 + 글 행 + 그림 행, 고치기는 본문 · 색 · 글 행, 판 + 1, `updated_at`, `operation_id`.
   - `image(annotationId)`, `counts()`(14.4), `sweepDeleted()`(시작 — 14.3), `exportRows(itemId)`(12.2).
-- `ConversationsRepository`(M9b): `addProposal`, `proposals(messageId)`, `decideProposal`(13.6), `thread`의 `MessageView.proposals`. `ANCHOR_IN_USE`(`DB/conversations-repository.ts:114-115`)에 `cards`와 `message_proposals`를 더한다(이미 `annotations`가 있다).
+- `ConversationsRepository`(M9b): `addProposal`, `proposals(messageId)`, `decideProposal`(13.6), `thread`의 `MessageView.proposals`. `ANCHOR_IN_USE`(`DB/conversations-repository.ts:114-115`)에 `cards`와 `message_proposals`를 더한다(이미 `annotations`가 있다) — M9a가 더했다(009가 두 표를 만들고 M9a의 쓸기가 그것을 봐야 한다) (계획 판정 M9a P-9으로 고침 — 정본은 spec-amendments §19 A).
 
 ### 14.3 휴지통 · 영구 삭제 · 시작 쓸기 (ADR-0006 4절 3의 규칙)
 - **휴지통**(감추기): 지금 그대로. 휴지통 자료의 필기는 검색(11.2)과 목록에서 빠지고, 리더는 휴지통 안내만 그린다. 복원하면 그대로 돌아온다.
 - **영구 삭제**(`DB/trash.ts`의 `removeItems` `:123-139`): 자료 행을 지우기 전에 그 자료의 필기 · 카드 앵커 id를 모은다(`SELECT anchor_id FROM annotations WHERE item_id = ? UNION SELECT anchor_id FROM cards WHERE item_id = ?`). 자료 행을 지우면 필기 · 카드 · 글 · 그림이 CASCADE로 가고, 모은 앵커를 `ANCHOR_IN_USE`가 거짓인 것만 지운다(필기만의 앵커라 늘 지워진다 — 검사는 방어). `removeUnusedAssets`(`:148-187`)의 "판본의 필기 먼저"(`:151-153`)는 그 자리에 두고 `cards`도 같은 꼴로 더한다(다른 자료의 행이 남을 수 없지만 `RESTRICT`가 영구 삭제 전체를 되돌리지 않게).
 - 같은 파일을 두 자료로 가져온 경우(중복의 "새 자료로 추가"): 필기는 자료마다 따로이고, 한 자료의 영구 삭제는 그 자료의 필기만 지운다 — ADR-0006 4절 3이 남긴 "자료별 앵커 규칙"의 답이다.
-- **영구 삭제 시트**: `purgeCount`(`DB/conversations-repository.ts:392-398`)가 `annotations`(지우지 않은 필기 + 카드)도 센다. 문장은 17절(세션 문장 `R/strings/sheets.ts:58-60`을 넓힘).
-- **시작 쓸기**: `M/library-check.ts:46`의 `repairAtStartup` 옆에서 `annotations.sweepDeleted()` — `deleted_at`이 있는 필기 · 카드를 지우고(글 · 그림 CASCADE, 제안의 결과 열 `SET NULL`) 그 앵커를 쓸어 간다. 한 번에 1만 행씩 나눠 유휴 사이에.
+- **영구 삭제 시트**: `purgeCount`(`DB/conversations-repository.ts:392-398`)가 `annotations`(지우지 않은 필기 + 카드)도 센다 — `{ sessions, annotations, items }`(items = 세션이나 필기가 있는 자료 수) (계획 판정 M9a P-17으로 고침 — 정본은 spec-amendments §19 A). 문장은 17절(세션 문장 `R/strings/sheets.ts:58-60`을 넓힘).
+- **시작 쓸기**: `M/library-check.ts:46`의 `repairAtStartup` 옆에서 `annotations.sweepDeleted()` — `deleted_at`이 이번 실행의 시작 전(`< RUN_STARTED_AT`)인 필기 · 카드를 지우고(계획 판정 M9a P-10 — 이번 실행이 지운 것은 되돌릴 수 있게 남는다, 정본은 spec-amendments §19 A)(글 · 그림 CASCADE, 제안의 결과 열 `SET NULL`) 그 앵커를 쓸어 간다. 한 번에 1만 행씩 나눠 유휴 사이에.
 
 ### 14.4 백업 · 복원 · 점검
 - 백업은 `VACUUM INTO`라 새 표가 그대로 들어간다. `LibraryCounts`(`DB/library-repository.ts:42-59`)와 매니페스트 `counts`(`L/backup.ts:137-152`)에 선택 필드 `annotations`(지우지 않은 필기, 휴지통 자료 포함) · `annotationImages` · `cards`(지우지 않은 카드) · `messageProposals`(지우지 않은 세션의 제안). 복원의 `countsMatch`는 지금처럼 있는 필드만 본다(옛 백업과 맞음). v8 백업을 복원하면 009가 돈다.
@@ -684,20 +691,21 @@ CREATE INDEX message_proposals_card ON message_proposals(card_id) WHERE card_id 
 
 | id | 이름 | 키 | 메뉴 · 자리 | 규칙 | 마일스톤 |
 |---|---|---|---|---|---|
-| `edit.undo` · `edit.redo`(편집 메뉴의 역할을 대신함) | 실행 취소 · 다시 실행 | ⌘Z · ⇧⌘Z | 편집 묶음 0 | 늘(7.6) | M9a |
+| `edit.undo` · `edit.redo`(편집 메뉴의 역할을 대신함) | 실행 취소 · 실행 복귀 (계획 판정 M9a P-26으로 고침 — 정본은 spec-amendments §19 A) | ⌘Z · ⇧⌘Z | 편집 묶음 0 | 늘(7.6) | M9a |
 | `annotate.highlight` · `.underline` · `.note` · `.pen` · `.eraser` | 하이라이트 · 밑줄 · 노트 · 펜 · 지우개 | H · U · N · P · E | 도구 묶음 · 필기 ▾ · 팔레트 | `pdfAnnotatable`(펜 · 지우개는 `\|\| frameDrawing`) | M9a |
 | `annotate.select` | 선택 도구 | esc | 필기 ▾ | `annotationTool !== 'select' \|\| annotationSelected \|\| frameDrawing` | M9a |
 | `annotate.highlightSelection` · `.underlineSelection` · `.noteSelection` | 하이라이트 ▸ · 밑줄 · 노트 추가 | — | `pdfSelection` 메뉴 | 선택이 있음 | M9a |
 | `annotation.setColor`(하위 메뉴 `annotationColors`) · `annotation.edit` · `annotation.delete` | 색 ▸ · 노트 편집 / 메모 편집 · 필기 삭제 | — · — · ⌫(Delete) | `annotation` 메뉴 | `annotationSelected` | M9a |
-| `reader.showNotes` | 필기 보기 · 시간 리더 "시간 메모 보기" | ⌥⌘4 | 보기 묶음 2 | `pdfOpen \|\| videoOpen` | M9a |
+| `reader.showNotes` | 필기 보기 · 시간 리더 "시간 메모 보기" | ⌥⌘4 | 보기 묶음 2 | `(pdfOpen \|\| videoOpen) && videoStage !== true`(사전 점검 R-X29) | M9a |
 | `video.addMemo` | 현재 시간에 메모 | ⇧⌘M | 편집 묶음 3 | `videoOpen && videoStage !== true` | M9a |
 | `video.frameMemo` | 정지 화면으로 메모 | — | 편집 묶음 3 | 10.1 | M9a |
-| `item.exportNotes` | 필기 내보내기… | — | 파일 묶음 2 · 자료 메뉴 | 12.1 | M9a |
+| `item.exportNotes` | 필기 내보내기… | — | 파일 묶음 2 · 자료 메뉴 | 12.1(대상 하나 · 휴지통 밖 · 라이브러리이거나 `notesShown` (계획 판정 M9a P-29으로 고침 — 정본은 spec-amendments §19 A)) | M9a |
 | `session.export` | 내보내기… · 팔레트 "세션 내보내기…" | — | 세션 메뉴 묶음 1 | 세션 행 · 튜터가 세션을 보임 | M9b |
 
-- 맥락: 새 `annotate`(5.4), 맥락 필드 `pdfAnnotatable` · `annotationTool` · `annotationSelected` · `frameDrawing` · `editableFocus`, `CONTEXT_MENU_KINDS`에 `'pdfSelection'` · `'annotation'`, 하위 메뉴 원천 `annotationColors`(`D/submenus.ts`, 색 태그 하위 메뉴와 같은 점 그림 — `M/menu/dot-png.ts`).
+- 맥락: 새 `annotate`(5.4), 맥락 필드 `pdfAnnotatable` · `annotationTool` · `annotationSelected` · `frameDrawing` · `notesShown`(`editableFocus`는 없다 (계획 판정 M9a P-8으로 고침 — 정본은 spec-amendments §19 A)), `CONTEXT_MENU_KINDS`에 `'pdfSelection'` · `'annotation'`, 하위 메뉴 원천 `annotationColors`(`D/submenus.ts`, 색 태그 하위 메뉴와 같은 점 그림 — `M/menu/dot-png.ts`).
 - 키 충돌 점검: ⌥⌘4 · ⇧⌘M은 레지스트리에 없다(가속기 목록 — `D/commands.ts`). H U N P E는 `annotate` 맥락에만 있고 `video` 맥락의 한 글자 키(스페이스 · K · J · L · , · . · C · M · F)와 겹치지 않는다. ⌫는 탭 줄 포커스의 "탭 닫기"(Delete/Backspace)와 맥락이 다르다(그 키는 탭 줄에 포커스가 있을 때만).
 - 장부 `M9A_COMMANDS`(위 M9a 줄) · `M9B_COMMANDS = ['session.export']`. `commands-coverage.spec.ts`가 PDF · 동영상 · 오디오 탭과 그리기 모드에서 실행한다.
+- ⌘/ 시트: 네 시트 모두 772 — ⌘Z / ⇧⌘Z 한 짝 줄, 도구는 PDF 시트의 한 줄 "H U N P E, esc", ⌥⌘4는 ⌥⌘2 · ⌥⌘3과 한 줄, ⌫는 줄 없음(사전 점검 R-X19, 정본은 spec-amendments §19 A).
 - 디자인 명세 7.3 · 7.4에(22절).
 
 ## 16. IPC · 알림 · 시험 훅
@@ -710,19 +718,19 @@ CREATE INDEX message_proposals_card ON message_proposals(card_id) WHERE card_id 
 | `annotations:exportMarkdown` | `{ itemId }` | 저장 패널(시트) → `{ path } \| null` | M9a |
 | `annotations:exportUnsaved` | `{ itemId, payload }`(7.4의 JSON, 16 MiB까지) | 저장 패널 → `{ path } \| null` | M9a |
 | `ui:nativeEdit` | `{ action: 'undo' \| 'redo' }` | `void`(보낸 창의 `webContents.undo()/redo()`) | M9a |
-| `ui:showContextMenu`(바뀜) | `{ kind: 'pdfSelection', x, y }` · `{ kind: 'annotation', annotationId, x, y }` | — | M9a |
+| `ui:showContextMenu`(바뀜) | `{ kind: 'pdfSelection', x, y }` · `{ kind: 'annotation', annotationId, color, type, x, y }` (계획 판정 M9a P-28으로 고침 — 정본은 spec-amendments §19 A) | — | M9a |
 | `ui:reportContext`(바뀜) | 15절 맥락 필드 | — | M9a |
 | `search:matches`(바뀜) | 그대로 | `matches`에 `note` 갈래(11.2) | M9a |
 | `tutor:proposal` | `{ messageId, ordinal: 0–3, action, edited? }` | `ProposalView` | M9b |
 | `sessions:get`(바뀜) | 그대로 | `MessageView.proposals: ProposalView[]` | M9b |
 | `sessions:export` | `{ conversationId }` | 저장 패널 → `{ path } \| null` | M9b |
-| 알림 `annotations:changed` | — | `{ itemId; reason: 'saved' \| 'accepted' \| 'purged' \| 'restored'; ids?: string[]; origin?: number }` | M9a |
+| 알림 `annotations:changed` | — | `{ itemId; reason: 'saved' \| 'accepted' \| 'purged' \| 'restored'; ids?: string[]; origin?: number }` — M9a는 `'saved'`, M9b가 `'accepted'`를 더한다. `'purged'` · `'restored'`는 `libraryChanged`가 대신한다 (계획 판정 M9a P-5으로 고침 — 정본은 spec-amendments §19 A) | M9a |
 | 알림 `tutor:turn`(바뀜) | — | `{ kind: 'proposal'; proposal: ProposalView }` | M9b |
 
 - `ProposalView = { ordinal; kind: 'note' | 'check'; key: MaterialKey; label; place: { kind: 'page'; pageIndex; para: number | null } | { kind: 'time'; atMs; startMs }; anchorId: string | null; revisionId: string | null; note: { text } | null; check: { question; answer } | null; state: 'pending' | 'accepted' | 'dismissed'; result: { kind: 'annotation' | 'card'; id: string; live: boolean } | null }`(`D/tutor.ts`).
 - 모든 새 채널은 기존 `handle()` 래퍼(발신자 검사 + zod `.strict()` + Result)와 `M/ipc/channel-kinds.ts` 등록(주 창만 — `ui:nativeEdit`는 모든 앱 창). preload 이름공간 `annotations.*` · `ui.nativeEdit` · `tutor.proposal` · `sessions.export`(`P/surface.ts`, `surfaces.test.ts`).
 - 로그에는 코드 · ms · 연산 수 · 바이트 수만(필기 글 · 그림 · base64 없음 — T1a J61과 같은 규칙).
-- 시험 훅(`M/test-hooks.ts`, `LEARN_E2E`): `annotations(itemId)`(지운 것 포함, 판 · `operation_id`), `annotationImage(id): { sha256; width; height; bytes } | null`, `annotationTexts(itemId)`, `cards(itemId)`, `proposals(messageId)`, `failAnnotationSaves(n, code)`(다음 n번 `apply`가 그 코드로 실패 — 7.4 시험), `seedAnnotations(itemId, spec)`(성능 · 칸 시험의 대량 행). 렌더러 훅 `window.__learnAnnotations`(창 매개변수 `e2e=1`일 때만, `RP/anchorProbe.ts`와 같은 규칙): `drawn(pageIndex)` — 그린 필기마다 화면 상자 · SVG 점 · 표지 가운데를 클라이언트 좌표로, `toPdf(pageIndex, x, y)`, `framePaths()` — 무대 겹침의 획을 클라이언트 좌표로와 지금 프레임 상자, `latency()` — 6.3 측정(19절).
+- 시험 훅(`M/test-hooks.ts`, `LEARN_E2E`): `annotations(itemId)`(지운 것 포함, 판 · `operation_id`), `annotationImage(id): { sha256; width; height; bytes } | null`, `annotationTexts(itemId)`, `cards(itemId)`, `proposals(messageId)`, `failAnnotationSaves(n, code)`(다음 n번 `apply`가 그 코드로 실패 — 7.4 시험. `code`는 `'DISK_FULL' | 'PERMISSION_DENIED' | 'INTERNAL'`이고 `.code`가 `SQLITE_FULL` · `SQLITE_READONLY` · `SQLITE_IOERR`인 오류를 던진다 (계획 판정 M9a P-4으로 고침 — 정본은 spec-amendments §19 A)), `seedAnnotations(itemId, spec)`(성능 · 칸 시험의 대량 행). 렌더러 훅 `window.__learnAnnotations`(창 매개변수 `e2e=1`일 때만, `RP/anchorProbe.ts`와 같은 규칙): `drawn(pageIndex)` — 그린 필기마다 화면 상자 · SVG 점 · 표지 가운데를 클라이언트 좌표로, `toPdf(pageIndex, x, y)`, `framePaths()` — 무대 겹침의 획을 클라이언트 좌표로와 지금 프레임 상자, `latency()` — 6.3 측정(19절).
 - E2E 도우미는 같은 이름으로 `E/helpers.ts` · `E/annotation-helpers.ts`(새).
 
 ## 17. 화면 문구 (합니다체, `strings/` 영역 파일 — 새 `R/strings/annotations.ts`, 조사는 `josa.ts`, U+00A0 규칙)
@@ -735,18 +743,19 @@ CREATE INDEX message_proposals_card ON message_proposals(card_id) WHERE card_id 
 | 필기 색 ▾ | 단추 툴팁 "필기 색 · 노랑" · 머리 "필기 색" · 색 이름 "노랑 · 빨강 · 초록 · 파랑 · 보라 · 자홍 · 주황 · 회색" · 머리 "굵기" · "가늘게" · "보통" · "굵게" |
 | 필기 ▾ | 단추는 아이콘 + ▾(44)이고 "필기"는 접근성 이름 · 툴팁 "필기 — 하이라이트 H · 밑줄 U · 노트 N · 펜 P · 지우개 E" · 줄 "하이라이트 · 밑줄 · 노트 · 펜 · 지우개 · 선택" · "필기 색" ▸ · "굵기" ▸ |
 | 저장 상태 | "저장하는 중" · "저장됨" · "저장하지 못함" · 툴팁 "필기를 저장하는 중입니다" · "필기를 모두 저장했습니다 · 오후 3:12" · "필기를 저장하지 못했습니다 — 누르면 다시 시도할 수 있습니다" |
-| 저장 실패 판 | 제목 "필기를 저장하지 못했습니다" · 원인 `DISK_FULL` "디스크 공간이 부족합니다. 공간을 확보한 뒤 다시 시도하세요." · `READ_ONLY` "라이브러리 폴더에 쓸 수 없습니다. 폴더 권한을 확인한 뒤 다시 시도하세요." · `SAVE_FAILED` "잠시 뒤 다시 시도하세요." · "저장하지 못한 필기 N개는 이 창을 닫기 전까지 남아 있습니다." · 단추 "임시 내보내기…" · "다시 시도" · 읽기 알림 "필기를 저장하지 못했습니다" |
+| 저장 실패 판 | 제목 "필기를 저장하지 못했습니다" · 원인 `DISK_FULL` "디스크 공간이 부족합니다. 공간을 확보한 뒤 다시 시도하세요." · `PERMISSION_DENIED` "라이브러리 폴더에 쓸 수 없습니다. 폴더 권한을 확인한 뒤 다시 시도하세요." · 그 밖 "잠시 뒤 다시 시도하세요." (계획 판정 M9a P-4으로 고침 — 정본은 spec-amendments §19 A) · "저장하지 못한 필기 N개는 이 창을 닫기 전까지 남아 있습니다." · 단추 "임시 내보내기…" · "다시 시도" · 읽기 알림 "필기를 저장하지 못했습니다" |
 | 끝낼 때 시트 | 제목 "필기 N개를 저장하지 못했습니다" · 본문 "끝내면 저장하지 못한 필기를 잃습니다. 임시로 내보내 두면 파일에서 내용을 확인할 수 있습니다." · "끝내기" · "취소" · "임시 내보내기…" |
 | 임시 내보내기 | 패널 제목 "저장하지 못한 필기 내보내기" · 기본 이름 "<제목> 저장하지 못한 필기 2026-11-27 1512.json" |
 | 다시 불러옴 | 토스트 "다른 곳에서 바뀐 필기를 다시 불러왔습니다" |
 | 한도 | 토스트 "한 쪽에서 12,000자까지 하이라이트할 수 있습니다" · "이 자료에는 필기를 더 남길 수 없습니다(2만 개까지)" · "이 자료에는 펜 필기를 더 남길 수 없습니다" |
 | 필기 판 | 색 묶음 "필기 색" · 자리표시 "노트 추가"(하이라이트 · 밑줄) · "노트"(노트) · 글자 수 "3,800/4,000" · 삭제 "필기 삭제" |
-| 본문 선택 메뉴 | "하이라이트" ▸ · "밑줄" · "노트 추가" · "복사" |
+| 본문 선택 메뉴 | "하이라이트" ▸ · "밑줄" · "노트 추가" · "복사하기" (계획 판정 M9a P-27으로 고침 — 정본은 spec-amendments §19 A) |
+| 무대의 키보드 고르기 | 읽기 알림(polite) "줄을 골랐습니다" · "화면에 고를 글이 없습니다" · "하이라이트했습니다" · "밑줄을 그었습니다" · 토스트 "선택한 곳에 글이 없습니다" (컨트롤러 판정, Task 12 고침 2회 — 정본은 spec-amendments §19 A) |
 | 필기 메뉴 | "색" ▸ · "노트 편집" · "메모 편집" · "필기 삭제" |
-| 필기 칸 | 세그먼트 "필기" · 묶음 "썸네일·목차·필기·세션" · 툴팁 "필기 보기 ⌥⌘4" · 종류 ▾ "모든 종류" · "하이라이트" · "밑줄" · "노트" · "펜" · "확인 문제"(M9b) · 색 거름 이름 "색으로 거르기", 점 툴팁 색 이름 · 개수 "필기 12개" · "5개 / 12개" · 쪽 머리 "42쪽" · 펜 행 "펜 필기 4획" · 빈 "필기가 없습니다" / "본문을 골라 하이라이트하거나 도구 막대의 노트와 펜으로 필기하세요." · 거른 빈 "맞는 필기가 없습니다" / "거름 지우기" · 제안 노트 툴팁 "튜터 제안에서 저장한 노트"(M9b) |
+| 필기 칸 | 세그먼트 "필기" · 묶음 "썸네일·목차·필기·세션" · 툴팁 "필기 보기 ⌥⌘4" · 종류 ▾ "모든 종류" · "하이라이트" · "밑줄" · "노트" · "펜" · "확인 문제"(M9b) · 색 거름 이름 "색으로 거르기", 점 툴팁 색 이름 · 개수 "필기 12개" · "5개 / 12개" · 쪽 머리 "42쪽" · 펜 행 "펜 필기 4획" · 빈 "필기가 없습니다" / "본문을 골라 하이라이트하거나 도구 막대의 노트와 펜으로 필기하세요." · 거른 빈 "맞는 필기가 없습니다" / "거름 지우기" · 인용 없는 행 "인용한 글이 없습니다" (컨트롤러 판정, Task 16 비평 — 정본은 spec-amendments §19 A) · 제안 노트 툴팁 "튜터 제안에서 저장한 노트"(M9b) |
 | 시간 메모 | 단추 "시간 메모" · 툴팁 "현재 시간에 메모 ⇧⌘M" · 세그먼트 "시간 메모" · 묶음 "대본·시간 메모·세션" · 툴팁 "시간 메모 보기 ⌥⌘4" · 개수 "메모 5개" · 초안 자리표시 "18:20 · 메모를 쓰세요" · 색 단추 "메모 색" · 고치기 단추 "메모 편집" · 빈 "시간 메모가 없습니다" / "재생하다가 ⇧⌘M을 누르면 그 시간에 메모를 남길 수 있습니다." / "현재 시간에 메모" · 점 툴팁 "18:20 · <메모>" · "18:20 · 정지 화면 · <글>" |
-| 정지 화면 카드 | 단추 툴팁 "정지 화면으로 메모" · 막대 "정지 화면 · 18:20 · 그리는 중" · "펜 P" · "지우개 E" · "메모 쓰기" · "완료" · 행 꼬리 "정지 화면" · 빈 글 자리표시 "메모 쓰기" · 그림 이름 "정지 화면 · 18:20" · 실패 "이 화면을 메모로 남기지 못했습니다. 잠시 뒤 다시 누르세요." |
-| 검색 | 범위 설명 "PDF 본문·자막·필기 포함" · 결과 없음 덧붙임 "·PDF 본문·자막·필기" · 행 "42쪽 · 필기" · "18:20 · 메모" · "18:20 · 정지 화면" · 머리 "쪽 3개 · 필기 2개" · "문장 3개 · 필기 1개" |
+| 정지 화면 카드 | 단추 툴팁 "정지 화면으로 메모" · 막대 "정지 화면 · 18:20 · 그리는 중" · "펜 P" · "지우개 E" · "메모 쓰기" · "완료" · 행 꼬리 "정지 화면" · 빈 글 자리표시 "메모 쓰기" · 그림 이름 "정지 화면 · 18:20" · 실패 "이 화면을 메모로 남기지 못했습니다. 잠시 뒤 다시 누르세요." · 툴팁 "카드의 글로 가기" · "그리기 끝내기" · 획이 가득 토스트 "이 메모에는 획을 더 남길 수 없습니다" (컨트롤러 판정, Task 18 부분 B 비평 — 정본은 spec-amendments §19 A) |
+| 검색 | 범위 설명 "PDF 본문·자막·필기 포함" · 결과 없음 덧붙임 "·PDF 본문·자막·필기" · 행 "42쪽 · 필기" · "18:20 · 메모" · "18:20 · 정지 화면" · 머리 "쪽 3개 · 필기 2개" · "문장 3개 · 필기 1개" · 20행 너머 "외 14쪽 · 필기 2개" · "외 14문장 · 필기 2개" · "외 필기 2개" (컨트롤러 판정, Task 19 부분 B — 정본은 spec-amendments §19 A) |
 | 필기 내보내기 | 메뉴 "필기 내보내기…" · 패널 제목 "필기 내보내기" · 기본 이름 "<제목> 필기.md" · 그림 폴더 "<제목> 필기 그림" · 성공 "필기를 내보냈습니다" + "Finder에서 보기" · 없음 "내보낼 필기가 없습니다" · 실패 "필기를 내보내지 못했습니다" + 사본 내보내기의 원인 문구 · 파일 안 "자료" · "내보냄" · "필기 N개" · "확인 문제 N개" · "하이라이트" · "밑줄" · "노트" · "펜 필기 N획" · "시간 메모" · "정지 화면" · "문제" · "정답" |
 | 점검 시트 | 제목 "자료와 필기" · "자료 N개의 정보·컬렉션·태그와 필기 M개가 그대로입니다." |
 | 영구 삭제 시트 | "이 자료의 필기 N개도 함께 지웁니다." · "이 자료의 필기 N개와 세션 M개도 함께 지웁니다." · "자료 K개의 필기 N개와 세션 M개도 함께 지웁니다." · "휴지통에 있는 자료의 필기 N개와 세션 M개도 함께 지웁니다."(0인 쪽은 빼고 — 세션만이면 T1a 문장 그대로) |
@@ -810,7 +819,7 @@ M1에서 승인한 `reader-pdf.html` · `reader-video.html`(필기 묶음 · 하
 | (M9b) `propose` main 처리(검증 포함) | p95 ≤ 10ms | `V/tutor-perf.evidence.ts`, 20회 |
 | (M9b) 받아들이기 → 쪽 표지와 칸의 행 | p95 ≤ 150ms | 같은 시험 |
 
-- 기준 자료 크기(원본 AC17 "기준 자료 크기 명시"): `paper-100.pdf`(100쪽, 문자 쪽당 약 3,000) 3쪽, 펜 획 20개 × 300점, 확대 100%, 창 1440×900, `big-1000.pdf`(M7c 성능 픽스처) 추출 동시.
+- 기준 자료 크기(원본 AC17 "기준 자료 크기 명시"): `paper-100.pdf`(100쪽, 문자 쪽당 약 3,000) 3쪽, 펜 획 20개 × 300점, 확대 100%, 창 1440×900, `big-1000.pdf`(M7c 성능 픽스처) 추출 동시 — M7c에는 이 파일이 없었다(그 "1,000쪽"은 `seedBodyText`의 글). Task 21이 `F/generate.mjs`에 더한다(사전 점검 R-D18, 정본은 spec-amendments §19 A).
 
 ## 20. 검증
 
@@ -876,10 +885,10 @@ M1에서 승인한 `reader-pdf.html` · `reader-video.html`(필기 묶음 · 하
 ## 22. 디자인 명세 · ADR · 문서 변경 (`spec-amendments.md` 19절로 모을 것 — A M9a · B M9b)
 **디자인 명세**
 1. 2.1 사이드바: PDF 탭 = [썸네일 | 목차 | 필기 | 세션], 시간 탭 = [대본 | 시간 메모 | 세션].
-2. 2.5: 표의 "리더 M9 640 · 1260 · 1200 · 1200" 줄을 거두고 리더 내용 최소 440과 접는 사다리(5.3 — 필기 ▾ · "/ N" · 확대 −/+)로(N18, 실측이 넘으면 그 값). "긴 세션을 가운데 탭으로 여는 것은 M9다" → M10 이후(N30).
+2. 2.5: 표의 "리더 M9 640 · 1260 · 1200 · 1200" 줄을 거두고 리더 내용 최소 440과 접는 사다리(5.3 — 필기 ▾ · 접힌 막대의 CSS 단계 넷; 확대 −/+는 없는 단추라 거둠, R-D9)로(N18, 실측이 넘으면 그 값). "긴 세션을 가운데 탭으로 여는 것은 M9다" → M10 이후(N30).
 3. 3.1: 필기 색 토큰(`--annot-{n}-wash-dark` · `-ink-original` · `-ink-sepia` · `-ink-dark`)과 쪽 색마다의 규칙(N7), 정지 화면 위 획의 그림자.
 4. 6 부품: 도구 묶음, 필기 색 ▾(굵기 포함), 저장 상태 칩과 실패 판, 필기 판, 노트 표지 · 꼬리표, 필기 칸 행 · 머리, 시간 메모 행 · 카드 행 · 썸네일, 그리기 막대, 제안 카드(최종 — 정답 접힘, 상태 줄, "검증 안 됨" 거둠), 확인 문제 행.
-5. 7.3: 종류 ▾(필기 칸, 폭 176 — 모든 종류 ✓ · — · 하이라이트 · 밑줄 · 노트 · 펜), 메모 색(시간 메모 행의 색 점 — 머리 "메모 색" + 8색 ✓), 리더 본문 선택 메뉴(확정), 필기 메뉴(새), 필기 색 ▾ + 굵기, 필기 ▾(확정 + 굵기 ▸), 편집 메뉴의 실행 취소 · 다시 실행(레지스트리) · 묶음 3(현재 시간에 메모 ⇧⌘M · 정지 화면으로 메모), 파일 메뉴 "필기 내보내기…", 세션 메뉴 "내보내기…"(M9b).
+5. 7.3: 종류 ▾(필기 칸, 폭 200 — 목업과 앱이 200으로 그린다 (컨트롤러 판정, Task 16 비평 — 정본은 spec-amendments §19 A) — 모든 종류 ✓ · — · 하이라이트 · 밑줄 · 노트 · 펜), 메모 색(시간 메모 행의 색 점 — 머리 "메모 색" + 8색 ✓), 리더 본문 선택 메뉴(확정), 필기 메뉴(새), 필기 색 ▾ + 굵기, 필기 ▾(확정 + 굵기 ▸), 편집 메뉴의 실행 취소 · 다시 실행(레지스트리) · 묶음 3(현재 시간에 메모 ⇧⌘M · 정지 화면으로 메모), 파일 메뉴 "필기 내보내기…", 세션 메뉴 "내보내기…"(M9b).
 6. 7.4: PDF 범위의 H U N P E esc의 뜻(N13 · esc의 차례), ⌫ "필기 삭제", ⌥⌘4의 시간 리더 "시간 메모 보기", ⇧⌘M의 범위(동영상 · 오디오), 그리기 모드의 P E esc.
 7. 8.3: 키보드 여정의 필기(G7).
 8. 9 문체: 화면 말 "필기"(묶음) · "하이라이트" · "밑줄" · "노트" · "펜" · "획" · "시간 메모" · "정지 화면" · "확인 문제" · "제안", 내부 용어 목록(17절).

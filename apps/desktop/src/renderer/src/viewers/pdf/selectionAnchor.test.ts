@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clipAttached, foldAttached, pageLines, pagesBetween, trimSpan } from './selectionAnchor';
+import { clipAttached, droppedMessage, foldAttached, pageLines, pagesBetween, trimSpan } from './selectionAnchor';
 
 describe('the passage a question carries (spec 8.4)', () => {
   it('keeps the first 4,000 characters of a longer one and says it was cut', () => {
@@ -81,5 +81,17 @@ describe('a selection split by page (selectionSpans, N14a)', () => {
     expect(trimSpan('abc def', 1, 6)).toEqual({ start: 1, end: 6 });
     expect(trimSpan('ab   cd', 2, 5)).toBeNull();
     expect(trimSpan('abc', 2, 2)).toBeNull();
+  });
+});
+
+describe('the diagnostic of a selection that lost parts', () => {
+  it('is one line: the pages the selection spans, how many parts were lost, and the first few with their reasons', () => {
+    const lost = [2, 3, 4, 5, 6].map((pageIndex) => ({ pageIndex, why: 'no text layer (the page is not drawn)' }));
+    const m = droppedMessage([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], lost);
+    expect(m).toBe('[annotations] selection parts dropped: 5 of pages 1–10: page 3: no text layer (the page is not drawn); page 4: no text layer (the page is not drawn); page 5: no text layer (the page is not drawn); and 2 more');
+    expect(m.includes('\n')).toBe(false);
+  });
+  it('names a single page without a range', () => {
+    expect(droppedMessage([4], [{ pageIndex: 4, why: 'white space only' }])).toBe('[annotations] selection parts dropped: 1 of pages 5–5: page 5: white space only');
   });
 });

@@ -1223,7 +1223,7 @@ test('a selection over two pages becomes one annotation per page under one undo 
     // Why a page gave no part, if one does (selectionSpans says it): Mac midpoint 48174279360 made one annotation here, cause unknown.
     const dropped: string[] = [];
     page.on('console', (m) => {
-      if (m.text().startsWith('[annotations] selection part dropped')) dropped.push(m.text());
+      if (m.text().startsWith('[annotations] selection parts dropped')) dropped.push(m.text());
     });
     await setPdfZoom(page, 0.4);
     // Both pages drawn at the new zoom with every item's span in their layers, and the stage still (the first poll of a span count passed

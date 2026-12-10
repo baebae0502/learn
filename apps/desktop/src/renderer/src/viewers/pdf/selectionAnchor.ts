@@ -330,6 +330,13 @@ const pageNumberOf = (node: Node): number | null => {
   return n === undefined ? null : Number(n) - 1;
 };
 
+/** The one line a selection that lost parts logs: how many of the pages it spans, and the first three with their reasons (page numbers, fixed words). */
+export function droppedMessage(pages: readonly number[], lost: ReadonlyArray<{ pageIndex: number; why: string }>): string {
+  const range = `${pages[0]! + 1}–${pages[pages.length - 1]! + 1}`;
+  const first = lost.slice(0, 3).map((l) => `page ${l.pageIndex + 1}: ${l.why}`).join('; ');
+  return `[annotations] selection parts dropped: ${lost.length} of pages ${range}: ${first}${lost.length > 3 ? `; and ${lost.length - 3} more` : ''}`;
+}
+
 /**
  * The selection as a span anchor for each page it touches, in page order (spec 6.1, N14a): a page's part runs from where the selection starts
  * (or the page's first text) to where it ends (or the page's last), its white space at the ends dropped, its quads those of that part. A page that is
@@ -340,7 +347,12 @@ export async function selectionSpans(o: { doc: PDFDocumentProxy; viewer: PDFView
   const pages = pagesBetween(pageNumberOf(range.startContainer), pageNumberOf(range.endContainer), o.viewer.pagesCount);
   const out: Array<{ pageIndex: number; anchor: PdfSpanAnchor; chars: number }> = [];
   // A page the selection touches that gives no part says why (Mac midpoint 48174279360: a selection over two pages made one annotation).
-  const dropped = (pageIndex: number, why: string) => console.warn(`[annotations] selection part dropped: page ${pageIndex + 1} of ${pages.map((p) => p + 1).join('–')}: ${why}`);
+  // Logged once per selection, when its parts are done.
+  const lost: Array<{ pageIndex: number; why: string }> = [];
+  const dropped = (pageIndex: number, why: string) => void lost.push({ pageIndex, why });
+  const report = () => {
+    if (lost.length > 0) console.warn(droppedMessage(pages, lost));
+  };
   for (const pageIndex of pages) {
     const view = o.viewer.getPageView(pageIndex) as PageView | undefined;
     // A page the range does not reach (an end outside the pages takes them all) is not one it touches.
@@ -353,6 +365,7 @@ export async function selectionSpans(o: { doc: PDFDocumentProxy; viewer: PDFView
     // The layer may have been drawn again meanwhile (a zoom): the selection's nodes went with it.
     if (!range.startContainer.isConnected || view.textLayer === null) {
       for (const rest of pages.filter((p) => p >= pageIndex)) dropped(rest, !range.startContainer.isConnected ? 'the selection\'s start left the page (a layer drawn again)' : 'the text layer went while the text was read');
+      report();
       return out;
     }
     let m: PageModel;
@@ -377,5 +390,6 @@ export async function selectionSpans(o: { doc: PDFDocumentProxy; viewer: PDFView
     if (anchor !== null) out.push({ pageIndex, anchor, chars: part.end - part.start });
     else dropped(pageIndex, 'its text draws no rectangle');
   }
+  report();
   return out;
 }

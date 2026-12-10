@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AnnotationsRepository, LibraryRepository, type Db } from '@learn/db';
 import { LearnError, newId, type Result, type SourceAnchor } from '@learn/domain';
 import { freshDb, seedItem } from '../../../../../packages/db/test/fixtures';
+import { lastMs } from '../perf';
 import { mainStrings } from '../strings';
 import type { LibraryContext } from '../library-context';
 import { fakeSender, stubDeps } from './test-deps';
@@ -84,6 +85,16 @@ describe('annotations:apply', () => {
     const listed = await call('annotations:list', { itemId: item.itemId });
     expect(listed).toMatchObject({ ok: true, data: { annotations: [{ id: op.annotation.id }], cards: [] } });
     expect(sent).toEqual([62, 63].map((w) => ({ win: w, channel: 'evt:annotations-changed', payload: { itemId: item.itemId, reason: 'saved', ids: [op.annotation.id], origin: SENDER } })));
+  });
+
+  it('keeps main\'s time of the newest apply and list for the evidence (spec 19: lastMs.annotationsApply, annotationsList)', async () => {
+    delete lastMs.annotationsApply;
+    delete lastMs.annotationsList;
+    await call('annotations:apply', { itemId: item.itemId, operationId: newId(), ops: [noteOp()] });
+    expect(lastMs.annotationsApply).toBeGreaterThanOrEqual(0);
+    expect(lastMs.annotationsList, 'a list not asked for has no time').toBeUndefined();
+    await call('annotations:list', { itemId: item.itemId });
+    expect(lastMs.annotationsList).toBeGreaterThanOrEqual(0);
   });
 
   it('counts the saves that committed and those that failed, when the hooks keep the table', async () => {

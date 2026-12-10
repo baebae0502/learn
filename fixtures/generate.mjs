@@ -186,6 +186,35 @@ async function makePaper(file) {
   fs.writeFileSync(file, await doc.save());
 }
 
+// ---- big-1000.pdf: the 1,000-page book of the M9a performance line (AC17: a real extraction runs while the pen draws) ---------------------
+// A4, one column, Helvetica 10/13, about 3,000 characters a page (the paper's sentences, so a word is found on every page), no links or outline.
+const BIG_PAGES = 1000;
+const BIG_CHARS = 3000;
+async function makeBig(file) {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  doc.setTitle('Learn fixture: book of 1,000 pages');
+  for (let n = 1; n <= BIG_PAGES; n++) {
+    const page = doc.addPage([595, 842]);
+    page.drawText(`Attention book - page ${n}`, { x: 56, y: 806, size: 14, font: bold });
+    let chars = 0;
+    let k = n;
+    let y = 770;
+    while (chars < BIG_CHARS && y > 70) {
+      for (const line of wrap(`${FILLER[k % FILLER.length]} ${FILLER[(k + 1) % FILLER.length]}`, font, 10, 483)) {
+        if (chars >= BIG_CHARS || y <= 70) break;
+        page.drawText(line, { x: 56, y, size: 10, font });
+        chars += line.length;
+        y -= 13;
+      }
+      k += 2;
+    }
+    page.drawText(`${n}. Footnote of page ${n}.`, { x: 56, y: 40, size: 8, font });
+  }
+  fs.writeFileSync(file, await doc.save());
+}
+
 // ---- long-outline.pdf: 300 outline entries over 6 pages (the sidebar draws a list this long virtualised) ------------
 async function makeLongOutline(file) {
   const doc = await PDFDocument.create();
@@ -538,6 +567,7 @@ const has = (name) => {
 if (need('sample.pdf')) await makePdf(path.join(out, 'sample.pdf'), 'Sample PDF');
 if (need('한글 경로 (테스트) #1.pdf')) await makePdf(path.join(out, '한글 경로 (테스트) #1.pdf'), 'Korean path PDF');
 if (need('paper-100.pdf')) await makePaper(path.join(out, 'paper-100.pdf'));
+if (need('big-1000.pdf')) await makeBig(path.join(out, 'big-1000.pdf'));
 if (need('long-outline.pdf')) await makeLongOutline(path.join(out, 'long-outline.pdf'));
 if (need('korean.pdf')) await makeKorean(path.join(out, 'korean.pdf'));
 if (need('korean-cmap.pdf')) await makeKoreanCmap(path.join(out, 'korean-cmap.pdf'));

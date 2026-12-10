@@ -5,6 +5,7 @@ import type { AnnotationsRepository, CheckedFrameImage } from '@learn/db';
 import { Channels, LearnError, annotationsApplyInput, annotationsExportMarkdownInput, annotationsExportUnsavedInput, annotationsImageInput, annotationsListInput, nowIso, toLearnError, type AnnotationsApplied } from '@learn/domain';
 import { cardImageNames, exportDestinationRefusal, imageFileName, notesMarkdown, safeBaseName, writeFileAtomic, writeNotesExport } from '@learn/library';
 import { sendEvent } from '../events';
+import { timeLast } from '../perf';
 import { mainStrings } from '../strings';
 import { checkImage, checkImageBytes } from '../tutor/image';
 import { exportError, lastExportFolder, rememberExport } from './library';
@@ -54,7 +55,7 @@ function shownTime(d: Date): string {
 export function registerAnnotationsIpc(handle: Handle, deps: IpcDeps): void {
   const repo = (): AnnotationsRepository => deps.getContext().annotations;
 
-  handle(Channels.annotations.list, annotationsListInput, ({ itemId }) => repo().list(itemId));
+  handle(Channels.annotations.list, annotationsListInput, ({ itemId }) => timeLast('annotationsList', () => repo().list(itemId)));
 
   handle(Channels.annotations.apply, annotationsApplyInput, (input, event) => {
     const started = performance.now();
@@ -72,7 +73,7 @@ export function registerAnnotationsIpc(handle: Handle, deps: IpcDeps): void {
         if (!checked) throw new LearnError('VALIDATION_FAILED', mainStrings.badRequest);
         images.set(id, { bytes: checked.bytes, sha256: checked.sha256, width: image.width, height: image.height });
       }
-      applied = repo().apply(input.itemId, input.operationId, input.ops, nowIso(), images);
+      applied = timeLast('annotationsApply', () => repo().apply(input.itemId, input.operationId, input.ops, nowIso(), images));
     } catch (e) {
       countSave('failed');
       console.log(`[annotations] apply failed code=${toLearnError(e).code} ops=${count}`);

@@ -3035,6 +3035,9 @@ test('M8a video reader: no subtitles, a sentence while it plays, 자막 ▾ and 
       await shoot(page, `m8a-video-menu-none-${theme}`, { style, mask: panelMasks(page) });
       await page.keyboard.press('Escape');
       await expect(page.getByRole('menu')).toHaveCount(0);
+      // esc gives the keyboard focus back to 자막 ▾, whose tooltip then opens over the next theme's picture: let it go first.
+      await page.evaluate(() => void (document.activeElement as HTMLElement | null)?.blur());
+      await expect(page.getByRole('tooltip')).toHaveCount(0);
     }
     const attached = await page.evaluate((input) => window.learn.subtitles.attach(input), { itemId: item!.id, paths: [LECTURE_KO, LECTURE_EN] });
     expect(attached.ok).toBe(true);

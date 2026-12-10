@@ -91,10 +91,16 @@ export interface LaunchOptions {
 const CLOSE_GRACE_MS = 10_000;
 
 /**
- * LEARN_E2E_MAC_WINDOW=1 (off by default): the main window as the macOS runner has it — a 1024 × 768 display fits it to content
- * 1024 × 656 (docs/mac-verification.md) — at launch and on every later resize, so a Linux run (xvfb at 1024x768x24) meets the Mac's widths.
+ * LEARN_E2E_MAC_WINDOW=1 (off by default; `pnpm e2e:macwin`): the main window as the macOS runner has it, so a Linux run meets the Mac's sizes
+ * before a Mac run does (Mac midpoint 48174279360: 22 failures, all reproduced this way). The runner's 1024 × 768 display has a work area of
+ * 1024 × 684 and the window's title bar is hidden: it opens at content 1024 × 684, and macOS fits every later height to the 684 while it keeps
+ * the width it is asked for (NSWindow constrainFrameRect:toScreen:, see windowReach). The launch does the same here: content 1024 × 684 and a
+ * maximum of 684 high only. Run it under xvfb `-screen 0 1024x684x24`, which gives the page the runner's `screen.avail*` (pdf.js caps a page's
+ * canvas by the screen's area, which changes how it rounds the page's box).
  */
-const MAC_WINDOW = { width: 1024, height: 656 } as const;
+const MAC_WINDOW = { width: 1024, height: 684 } as const;
+/** The maximum width while only the height is capped: Electron reads a 0 in either side of setMaximumSize as no maximum at all. */
+const MAC_UNCAPPED_WIDTH = 10_000;
 const macWindow = () => process.env['LEARN_E2E_MAC_WINDOW'] === '1';
 
 /**
@@ -169,9 +175,9 @@ export async function launch(libraryDir: string | null, userDataDir: string | nu
       await (await mainWindow(app)).evaluate((w, max) => {
         const [cw, ch] = w.getContentSize();
         const [ww, wh] = w.getSize();
-        w.setMaximumSize(max.width + (ww! - cw!), max.height + (wh! - ch!));
+        w.setMaximumSize(max.uncapped, max.height + (wh! - ch!));
         w.setContentSize(Math.min(cw!, max.width), Math.min(ch!, max.height));
-      }, MAC_WINDOW);
+      }, { ...MAC_WINDOW, uncapped: MAC_UNCAPPED_WIDTH });
     }
     shownTestIds(page);
     await expect(page.getByTestId('app-ready')).toBeAttached();
@@ -307,7 +313,7 @@ export async function displayRoom(app: ElectronApplication): Promise<{ width: nu
 
 /**
  * The largest content size the main window takes when a test asks for more. Its maximum size less the frame bounds both sides
- * (LEARN_E2E_MAC_WINDOW=1 sets one: content 1024 × 656). The display's room (displayRoom) bounds the height only: macOS fits a
+ * (LEARN_E2E_MAC_WINDOW=1 sets a height of 684 and leaves the width open). The display's room (displayRoom) bounds the height only: macOS fits a
  * window's height to the work area as it is sized and leaves its width (NSWindow constrainFrameRect:toScreen:), so on the macOS
  * runner the main window's content is 684 high at most yet 1440 wide when asked. Neither set: no limit (MAX_SAFE_INTEGER).
  */

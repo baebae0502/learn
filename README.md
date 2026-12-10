@@ -22,6 +22,7 @@
     pnpm fixtures       # 테스트용 PDF·동영상 생성 (이미 있으면 건너뜀, 없는 동영상을 만들 때만 ffmpeg 필요)
     pnpm e2e            # Electron E2E (macOS/데스크톱)
     pnpm e2e:xvfb       # Electron E2E (헤드리스 Linux)
+    pnpm e2e:macwin     # Electron E2E를 macOS 러너의 창으로 (Linux: 창 1024 × 684, 높이만 684로 묶임, 화면 1024x684) — Mac 실행 전에 돌린다
     pnpm tokens         # 디자인 토큰 생성 (tokens.ts → tokens.css, tokens.generated.ts)
     pnpm mockups:render # 디자인 목업 렌더 (docs/design/renders, 대조표 docs/design/contact-sheet-*.jpg)
     pnpm tokens:check   # 생성된 토큰 파일이 tokens.ts와 같은지

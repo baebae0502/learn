@@ -831,9 +831,10 @@ T1a의 macOS 실행. 계획은 화면이 모두 들어간 중간 지점(Task 21 
 - **스트리밍 프레임**(P-53, 1회차에 더한 보고 줄): 1회차 p95 33.3 ms였고 2회차 16.7 ms로 예산 안이라 **닫힘**.
 
 ### Linux에서 Mac 러너의 창으로 (`LEARN_E2E_MAC_WINDOW=1`)
-- `tests/e2e/helpers.ts`의 `LEARN_E2E_MAC_WINDOW=1`(기본 꺼짐)은 주 창을 macos-15 러너의 내용 크기 1024 × 656으로 묶는다 — 띄울 때와 그 뒤 크기가 바뀔 때마다. xvfb `-screen 0 1024x768x24`로 돌린다.
+- `tests/e2e/helpers.ts`의 `LEARN_E2E_MAC_WINDOW=1`(기본 꺼짐, `pnpm e2e:macwin`)은 주 창을 macos-15 러너처럼 띄운다: 내용 1024 × 684로 열고, 그 뒤로는 높이만 684로 묶고 폭은 요청대로 둔다(macOS가 창 높이만 작업 영역에 맞추는 것과 같다). xvfb `-screen 0 1024x684x24`로 돌려 페이지의 `screen.avail*`도 러너와 같게 한다(pdf.js가 캔버스를 화면 넓이로 묶어 쪽 상자의 반올림이 바뀐다).
+- M9a 중간 Mac 실행(48174279360)의 실패 22개가 이 모드에서 Mac과 같은 수로 재현됐다(1024 × 656으로 묶던 이전 모드는 폭까지 묶어 일부만 맞았다).
 - T1a의 spec(`tutor` · `tutor-layout` · `tutor-citations` · `tutor-failures` · `tutor-scope`), `keyboard`, `sidebar`, `collections`와 튜터 증거 파일이 이 크기에서 통과한다. 1024 창에서 깨지던 T1a의 폭을 이것으로 찾아 고쳤다(ff8dd7d).
-- 마일스톤이 Mac 실행 전에 폭을 확인하는 방법이다 — 러너 시간을 쓰기 전에 Linux에서 같은 창 크기로 한 번 돌린다.
+- 마일스톤이 Mac 실행 전에 크기를 확인하는 방법이다 — 러너 시간을 쓰기 전에 Linux에서 `pnpm e2e:macwin`으로 전체 E2E를 한 번 돌린다(M9a부터 Mac 실행마다).
 
 ### 단계 한도 (ad11c0b)
 - Mac 기능 E2E 단계 62분(`--global-timeout` 61분 — M7c의 37.6분 × 1.317 = 49.5 + 25 %), 증거 단계 37분(그대로 — 21.6분 × 1.19 = 25.8 + 25 % = 32.2가 그 안), Mac 잡 109분(준비 5 + 증거 37 + 기능 E2E 62 + 5), Linux CI 잡 76분. 워크플로마다 주석이 숫자의 근거를 적는다.

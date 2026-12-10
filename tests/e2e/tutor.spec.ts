@@ -3016,7 +3016,7 @@ test('the library sidebar with the tutor\'s sessions scrolls as one region â€” ë
     await expect(section.getByTestId('session-row')).toHaveCount(15);
     const scroller = page.locator('[data-pane="sidebar"]');
     const tags = page.getByTestId('tag-selector');
-    // At the heights the window can have: the macOS runner's display stops the main window at 684 (LEARN_E2E_MAC_WINDOW=1 at 656),
+    // At the heights the window can have: the macOS runner's display stops the main window at 684 (LEARN_E2E_MAC_WINDOW=1 too),
     // under both.
     const tallest = (await windowReach(app)).height;
     for (const height of new Set([900, 700].map((h) => Math.min(h, tallest)))) {

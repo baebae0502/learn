@@ -109,6 +109,36 @@ function lineRuns(quads: ReadonlyArray<readonly [Point, Point, Point, Point]>): 
 }
 
 /** The page's annotations as shapes, from its records; the viewport is the page at scale 1 in its present rotation. */
+/**
+ * What a stroke costs to draw is its points' conversion and its path text, and neither changes while the stroke's body and the page's geometry stay: a rebuild of a page
+ * (a zoom, a colour, a selection) reuses both. The key is the body's own points array (a new array whenever the stroke changes: an update, an undo) and the page's size and
+ * turn; the path text hangs on the converted points the same way. Entries go with the arrays (WeakMap).
+ */
+const convertedInk = new WeakMap<readonly number[], { geo: string; pts: Point[] }>();
+const pathOfInk = new WeakMap<Point[], string>();
+function inkPoints(body: readonly number[], base: MarkViewport, rotate: number): Point[] {
+  const geo = `${base.width}|${base.height}|${rotate}`;
+  const hit = convertedInk.get(body);
+  if (hit?.geo === geo) return hit.pts;
+  const pts: Point[] = [];
+  for (let i = 0; i + 1 < body.length; i += 2) {
+    const p = base.convertToViewportPoint(body[i]!, body[i + 1]!);
+    pts.push([p[0]!, p[1]!]);
+  }
+  convertedInk.set(body, { geo, pts });
+  return pts;
+}
+function inkPath(points: Point[]): string {
+  let d = pathOfInk.get(points);
+  if (d === undefined) {
+    const flat = new Float64Array(points.length * 2);
+    for (let i = 0; i < points.length; i++) { flat[2 * i] = points[i]![0]; flat[2 * i + 1] = points[i]![1]; }
+    d = inkPathD(flat, num);
+    pathOfInk.set(points, d);
+  }
+  return d;
+}
+
 export function pageShapes(records: readonly AnnotationRecord[], base: MarkViewport, opts: LayerOptions): PageShapes {
   const out: PageShapes = { wash: [], lines: [], strokes: [], notes: [], tails: [], rings: [] };
   const share = (p: Point): Point => [p[0] / base.width, p[1] / base.height];
@@ -146,11 +176,7 @@ export function pageShapes(records: readonly AnnotationRecord[], base: MarkViewp
         out.tails.push({ id: r.id, color: r.color, at: share(last[1]), dir: len > 0 ? [dx / len, dy / len] : [1, 0] });
       }
     } else if (r.type === 'ink') {
-      const pts: Point[] = [];
-      for (let i = 0; i + 1 < r.body.points.length; i += 2) {
-        const p = base.convertToViewportPoint(r.body.points[i]!, r.body.points[i + 1]!);
-        pts.push([p[0]!, p[1]!]);
-      }
+      const pts = inkPoints(r.body.points, base, rotate);
       const width = INK_SIZES.pdfPt[r.body.size - 1]!;
       const going = opts.going.has(r.id);
       const k = opts.scale ?? 1;
@@ -222,7 +248,12 @@ export function drawPageAnnotations(pageDiv: HTMLElement, records: readonly Anno
   }
 }
 
+/** The path elements of the layer being replaced, by stroke id, with the path text each was made from: a stroke whose text and width are the same is moved into the new layer as it is. */
+const madeFrom = new WeakMap<Element, { d: string; width: string }>();
+
 function drawPage(pageDiv: HTMLElement, records: readonly AnnotationRecord[], base: MarkViewport, opts: LayerOptions): void {
+  const kept = new Map<string, SVGPathElement>();
+  for (const el of pageDiv.querySelectorAll<SVGPathElement>(':scope > .learn-annot-ink > path')) kept.set(el.dataset['annotId']!, el);
   for (const old of pageDiv.querySelectorAll(':scope > .learn-annot-wash, :scope > .learn-annot-ink, :scope > .learn-annot-marks')) old.remove();
   const s = pageShapes(records, base, opts);
   const typeOf = new Map(records.map((r) => [r.id, r.type]));
@@ -248,9 +279,19 @@ function drawPage(pageDiv: HTMLElement, records: readonly AnnotationRecord[], ba
       svg.append(line);
     }
     for (const st of s.strokes) {
+      const d = inkPath(st.points);
+      const width = num(st.width);
+      const old = kept.get(st.id);
+      const from = old === undefined ? undefined : madeFrom.get(old);
+      // The element of the layer before, when nothing but the colour can differ: it is moved, not made and parsed again.
+      if (old !== undefined && from?.d === d && from.width === width && !st.going && !old.classList.contains('is-going')) {
+        old.style.stroke = ink(st.color);
+        svg.append(old);
+        continue;
+      }
       const path = document.createElementNS(SVG, 'path');
-      path.setAttribute('d', inkPathD(st.points.flat(), num));
-      path.setAttribute('stroke-width', num(st.width));
+      path.setAttribute('d', d);
+      path.setAttribute('stroke-width', width);
       path.setAttribute('stroke-linecap', 'round');
       path.setAttribute('stroke-linejoin', 'round');
       path.setAttribute('fill', 'none');
@@ -260,6 +301,7 @@ function drawPage(pageDiv: HTMLElement, records: readonly AnnotationRecord[], ba
       }
       path.style.stroke = ink(st.color);
       tag(path, st.id, 'ink');
+      madeFrom.set(path, { d, width });
       svg.append(path);
     }
     placeLayer(pageDiv, svg, 'learn-annot-ink');

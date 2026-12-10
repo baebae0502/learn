@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { simplifyPoints } from '@learn/domain';
-import { inkOpAt, inkPathD, inkPathPoints, repaintInk } from './inkSmooth';
+import { LIVE_TAIL, inkOpAt, inkPathD, inkPathPoints, newLiveInk, repaintInk } from './inkSmooth';
 
 const fmt = (v: number): string => String(Math.round(v * 1000) / 1000);
 
@@ -100,5 +100,34 @@ describe('repaintInk: the live canvas draws the stroke as it will be saved', () 
     expect(inkPathPoints(saved)).toEqual([[0, 0], [10, 0], [10, 10], [20, 10]]);
     expect(live[live.length - 1]).toMatch(/ 20 10$/);
     expect(calls.at(-1)).toBe('stroke');
+  });
+});
+
+describe('repaintInk: the cost of a frame is bounded for a long stroke (Task 21G)', () => {
+  it('a stroke of 3,000 points redraws at most LIVE_TAIL points a frame, keeps the rest in a copy of the canvas, and ends where the whole stroke would', () => {
+    let curves = 0;
+    let copies = 0;
+    const canvas = { width: 100, height: 50 };
+    const ctx = {
+      canvas, lineWidth: 6,
+      clearRect: () => undefined, beginPath: () => undefined, arc: () => undefined, fill: () => undefined, moveTo: () => undefined, lineTo: () => undefined, stroke: () => undefined,
+      drawImage: () => undefined, bezierCurveTo: () => { curves += 1; },
+    } as unknown as CanvasRenderingContext2D;
+    const copy = () => { copies += 1; return { width: 0, height: 0, getContext: () => ({ drawImage: () => undefined }) } as unknown as HTMLCanvasElement; };
+    const live = newLiveInk();
+    const raw: number[] = [];
+    let worst = 0;
+    for (let i = 0; i < 3_000; i++) {
+      raw.push(i * 0.5, i % 2 === 0 ? 0 : 39); // a zig-zag: every point is a vertex the simplification keeps
+      if (i % 50 === 49) {
+        curves = 0;
+        repaintInk(ctx, raw, 0.2, 100, 50, live, copy);
+        worst = Math.max(worst, curves);
+      }
+    }
+    expect(worst, 'curves drawn in one frame').toBeLessThanOrEqual(LIVE_TAIL + 60);
+    expect(copies, 'the settled part was copied more than once, not at every frame').toBeGreaterThan(2);
+    expect(copies).toBeLessThan(40);
+    expect(live.from, 'the redrawn part begins late in the stroke').toBeGreaterThan(2_000);
   });
 });

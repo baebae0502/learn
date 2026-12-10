@@ -236,3 +236,15 @@ describe('noteMarkCentre: the mark\'s centre in CSS pixels of the page, kept 4 p
     expect(at(100, 50, 90)).toEqual([50 * 2, 100 * 2]);
   });
 });
+
+describe('a stroke is converted once while its body and the page stay (the rebuild of a page reuses it)', () => {
+  it('the same record on the same page gives the same points; a turn, or a new body, gives new ones', () => {
+    const r = ink('c', [10, 10, 20, 10, 30, 40], 2);
+    const first = pageShapes([r], viewportAt(0), opts()).strokes[0]!.points;
+    expect(pageShapes([r], viewportAt(0), opts({ selected: 'c' })).strokes[0]!.points, 'a selection or a colour reuses them').toBe(first);
+    expect(pageShapes([r], viewportAt(90), opts()).strokes[0]!.points, 'a turn of the page does not').not.toBe(first);
+    const changed = { ...r, version: 2, body: { size: 2 as const, points: [10, 10, 20, 10, 30, 41] } } as AnnotationRecord;
+    expect(pageShapes([changed], viewportAt(0), opts()).strokes[0]!.points, 'a new body does not').not.toBe(first);
+    expect(pageShapes([changed], viewportAt(0), opts()).strokes[0]!.points).toEqual([[10, 90], [20, 90], [30, 59]]);
+  });
+});

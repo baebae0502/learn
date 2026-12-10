@@ -32,15 +32,77 @@ export function inkOpAt(p: ArrayLike<number>, n: number, k: number): InkOp {
   return { k: 'C', c1x: c1[0], c1y: c1[1], c2x: c2[0], c2y: c2[1], x: p2[0], y: p2[1] };
 }
 
-/** The SVG path data of a stroke of x, y pairs (the numbers as `fmt` writes them). Empty for no points. */
+/**
+ * The SVG path data of a stroke of x, y pairs (the numbers as `fmt` writes them). Empty for no points. The same curve as `inkOpAt`, made without allocating
+ * a thing for each point (a page of 200 strokes of 300 points is 60,000 segments): the roots of the segment lengths are taken once, each control point is
+ * two numbers computed in place.
+ */
 export function inkPathD(p: ArrayLike<number>, fmt: (v: number) => string): string {
   const n = Math.floor(p.length / 2);
-  let d = '';
-  for (let k = 0; k < n; k++) {
-    const op = inkOpAt(p, n, k);
-    d += op.k === 'C' ? `C${fmt(op.c1x)} ${fmt(op.c1y)} ${fmt(op.c2x)} ${fmt(op.c2y)} ${fmt(op.x)} ${fmt(op.y)}` : `${op.k}${fmt(op.x)} ${fmt(op.y)}`;
+  if (n === 0) return '';
+  let d = `M${fmt(p[0]!)} ${fmt(p[1]!)}`;
+  if (n === 1) return d;
+  if (n === 2) return `${d}L${fmt(p[2]!)} ${fmt(p[3]!)}`;
+  // r[i]: the square root of the distance from point i to point i + 1 (the centripetal parameterisation).
+  const r = new Float64Array(n - 1);
+  for (let i = 0; i < n - 1; i++) {
+    const dx = p[2 * i + 2]! - p[2 * i]!;
+    const dy = p[2 * i + 3]! - p[2 * i + 1]!;
+    r[i] = Math.sqrt(Math.sqrt(dx * dx + dy * dy));
+  }
+  for (let k = 1; k < n; k++) {
+    const i1 = k - 1;
+    const i0 = k >= 2 ? k - 2 : i1;
+    const i3 = k + 1 < n ? k + 1 : k;
+    const x0 = p[2 * i0]!, y0 = p[2 * i0 + 1]!, x1 = p[2 * i1]!, y1 = p[2 * i1 + 1]!, x2 = p[2 * k]!, y2 = p[2 * k + 1]!, x3 = p[2 * i3]!, y3 = p[2 * i3 + 1]!;
+    const d1 = i0 === i1 ? 0 : r[i0]!;
+    const d2 = r[i1]!;
+    const d3 = i3 === k ? 0 : r[k]!;
+    let c1x: number, c1y: number, c2x: number, c2y: number;
+    if (d1 < EPS || d2 < EPS) {
+      c1x = x1 + (x2 - x1) / 3;
+      c1y = y1 + (y2 - y1) / 3;
+    } else {
+      const m = 1 / (3 * d1 * (d1 + d2));
+      const a = d1 * d1, b = d2 * d2, c = 2 * d1 * d1 + 3 * d1 * d2 + d2 * d2;
+      c1x = (a * x2 - b * x0 + c * x1) * m;
+      c1y = (a * y2 - b * y0 + c * y1) * m;
+    }
+    if (d3 < EPS || d2 < EPS) {
+      c2x = x2 + (x1 - x2) / 3;
+      c2y = y2 + (y1 - y2) / 3;
+    } else {
+      const m = 1 / (3 * d3 * (d3 + d2));
+      const a = d3 * d3, b = d2 * d2, c = 2 * d3 * d3 + 3 * d3 * d2 + d2 * d2;
+      c2x = (a * x1 - b * x3 + c * x2) * m;
+      c2y = (a * y1 - b * y3 + c * y2) * m;
+    }
+    d += `C${fmt(c1x)} ${fmt(c1y)} ${fmt(c2x)} ${fmt(c2y)} ${fmt(x2)} ${fmt(y2)}`;
   }
   return d;
+}
+
+/**
+ * The curve of a stroke as a polyline: every segment's cubic cut into `per` straight pieces (a stroke of 3 or fewer points per piece is its own points). What a hit test
+ * measures against, since the ink is drawn on the curve and not on the chords between its points.
+ */
+export function inkCurve(p: ArrayLike<number>, per = 8): number[] {
+  const n = Math.floor(p.length / 2);
+  const out: number[] = n > 0 ? [p[0]!, p[1]!] : [];
+  for (let k = 1; k < n; k++) {
+    const op = inkOpAt(p, n, k);
+    const [x0, y0] = [p[2 * k - 2]!, p[2 * k - 1]!];
+    if (op.k !== 'C') {
+      out.push(op.x, op.y);
+      continue;
+    }
+    for (let i = 1; i <= per; i++) {
+      const t = i / per;
+      const u = 1 - t;
+      out.push(u * u * u * x0 + 3 * u * u * t * op.c1x + 3 * u * t * t * op.c2x + t * t * t * op.x, u * u * u * y0 + 3 * u * u * t * op.c1y + 3 * u * t * t * op.c2y + t * t * t * op.y);
+    }
+  }
+  return out;
 }
 
 /** The numbers of a path of `inkPathD` that are points the path goes through (the end of each op), in order: what a test reads the stroke's points by. */
@@ -51,26 +113,58 @@ export function inkPathPoints(d: string): Array<[number, number]> {
   });
 }
 
+/** How many raw points of a stroke are simplified and drawn again at each frame; what lies before them is drawn once, into a copy of the canvas. */
+export const LIVE_TAIL = 500;
+/** The part of the stroke that is no longer redrawn: a copy of the canvas with it on, and the index of the raw point where the redrawn part begins. */
+export interface LiveInk {
+  snap: { width: number; height: number } | null;
+  from: number;
+}
+export const newLiveInk = (): LiveInk => ({ snap: null, from: 0 });
+
 /**
  * Draws a stroke on a live canvas as it will be saved: the points are simplified as the saved ones are (`tolerance`, in the canvas's own units), then smoothed by the one
- * rule above, and the canvas is cleared first — the whole stroke each time, since a simplification can move an earlier vertex a little when a point comes in. The
- * last segment ends at the pen. The first point is a dot, so a tap shows.
+ * rule above, and the canvas is cleared first. A short stroke is drawn whole each time (a simplification can move an earlier vertex a little when a point comes in); a
+ * long one is not: once more than `LIVE_TAIL` raw points are redrawn at each frame, all but the last `LIVE_TAIL / 2.5` are drawn once and kept as a copy of the canvas
+ * (`live`), so the cost of a frame stays that of 500 points however long the stroke grows. The two parts meet at a point both keep. The last segment ends at the pen.
+ * The first point is a dot, so a tap shows.
  */
-export function repaintInk(ctx: CanvasRenderingContext2D, raw: readonly number[], tolerance: number, width: number, height: number): void {
+export function repaintInk(ctx: CanvasRenderingContext2D, raw: readonly number[], tolerance: number, width: number, height: number, live?: LiveInk, makeCopy?: () => HTMLCanvasElement): void {
+  const n = raw.length / 2;
+  const trace = (points: readonly number[], dot: boolean): void => {
+    const p = simplifyPoints(points, tolerance);
+    const m = p.length / 2;
+    if (m === 0) return;
+    if (dot) {
+      ctx.beginPath();
+      ctx.arc(p[0]!, p[1]!, ctx.lineWidth / 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (m < 2) return;
+    ctx.beginPath();
+    ctx.moveTo(p[0]!, p[1]!);
+    for (let k = 1; k < m; k++) {
+      const op = inkOpAt(p, m, k);
+      if (op.k === 'C') ctx.bezierCurveTo(op.c1x, op.c1y, op.c2x, op.c2y, op.x, op.y);
+      else if (op.k === 'L') ctx.lineTo(op.x, op.y);
+    }
+    ctx.stroke();
+  };
   ctx.clearRect(0, 0, width, height);
-  const p = simplifyPoints(raw, tolerance);
-  const n = p.length / 2;
-  if (n === 0) return;
-  ctx.beginPath();
-  ctx.arc(p[0]!, p[1]!, ctx.lineWidth / 2, 0, Math.PI * 2);
-  ctx.fill();
-  if (n < 2) return;
-  ctx.beginPath();
-  ctx.moveTo(p[0]!, p[1]!);
-  for (let k = 1; k < n; k++) {
-    const op = inkOpAt(p, n, k);
-    if (op.k === 'C') ctx.bezierCurveTo(op.c1x, op.c1y, op.c2x, op.c2y, op.x, op.y);
-    else if (op.k === 'L') ctx.lineTo(op.x, op.y);
+  if (live !== undefined && n - live.from > LIVE_TAIL) {
+    // Commit: the part before the last LIVE_TAIL / 2.5 points goes into the copy (drawn over what the copy already holds).
+    const cut = n - Math.round(LIVE_TAIL / 2.5);
+    if (live.snap !== null) ctx.drawImage(live.snap as unknown as CanvasImageSource, 0, 0, width, height);
+    trace(raw.slice(2 * live.from, 2 * cut + 2), live.from === 0);
+    const copy = (makeCopy ?? (() => document.createElement('canvas')))();
+    const canvas = ctx.canvas;
+    copy.width = canvas.width;
+    copy.height = canvas.height;
+    copy.getContext('2d')!.drawImage(canvas, 0, 0);
+    live.snap = copy;
+    live.from = cut;
+    ctx.clearRect(0, 0, width, height);
   }
-  ctx.stroke();
+  if (live?.snap) ctx.drawImage(live.snap as unknown as CanvasImageSource, 0, 0, width, height);
+  trace(live === undefined || live.from === 0 ? raw : raw.slice(2 * live.from), live === undefined || live.from === 0);
 }

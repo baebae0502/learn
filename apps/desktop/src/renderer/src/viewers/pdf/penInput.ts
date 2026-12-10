@@ -2,7 +2,7 @@ import { INK_SIZES, ANNOTATION_LIMITS, inkQuad, roundPoints, simplifyPoints, toF
 import { annotationsStore } from '../../annotations/annotationStore';
 import type { MarkViewport } from './attachedMark';
 import { placeLayer } from './pageLayers';
-import { repaintInk } from '../inkSmooth';
+import { newLiveInk, repaintInk, type LiveInk } from '../inkSmooth';
 
 /** One pen stroke while the pointer is down (spec 6.3). `points` are CSS pixels of the page div, cut to its box. */
 export interface PenSession {
@@ -96,6 +96,7 @@ export function attachPen(pageDiv: HTMLElement, deps: PenDeps): () => void {
     height: number;
     /** The simplification's tolerance in px of this page as it was at the press (SIMPLIFY_PT in points), and the stamps of the points drawn next. */
     tol: number;
+    ink: LiveInk;
     stamps: number[];
     frame: number;
     tick: ReturnType<typeof setTimeout> | null;
@@ -139,7 +140,7 @@ export function attachPen(pageDiv: HTMLElement, deps: PenDeps): () => void {
     l.frame = 0;
     if (!l.canvas.isConnected) placeLayer(pageDiv, l.canvas, 'learn-annot-live');
     const { s, ctx } = l;
-    repaintInk(ctx, s.points, l.tol, l.width, l.height);
+    repaintInk(ctx, s.points, l.tol, l.width, l.height, l.ink);
     if (logging) {
       for (const eventMs of l.stamps) latencyLog.push({ eventMs, frameMs: ts });
       if (latencyLog.length > LATENCY_CAP) latencyLog.splice(0, latencyLog.length - LATENCY_CAP);
@@ -267,7 +268,7 @@ export function attachPen(pageDiv: HTMLElement, deps: PenDeps): () => void {
     placeLayer(pageDiv, canvas, 'learn-annot-live');
     const p = local(e, r);
     const s: PenSession = { itemId: deps.itemId, pageIndex: deps.pageIndex, id: crypto.randomUUID(), size, color, started: performance.now(), created: false, points: [p.x, p.y] };
-    live = { s, pointerId: e.pointerId, canvas, ctx, width: r.width, height: r.height, tol: SIMPLIFY_PT * pxPerPt(r), stamps: [e.timeStamp], frame: 0, tick: null, outside: null, saved: 0, ended: false, refused: false };
+    live = { s, pointerId: e.pointerId, canvas, ctx, width: r.width, height: r.height, tol: SIMPLIFY_PT * pxPerPt(r), ink: newLiveInk(), stamps: [e.timeStamp], frame: 0, tick: null, outside: null, saved: 0, ended: false, refused: false };
     try {
       pageDiv.setPointerCapture(e.pointerId);
     } catch {
@@ -357,6 +358,7 @@ export function attachFramePen(surface: HTMLElement, deps: FramePenDeps): () => 
     base: FrameBody;
     points: number[];
     tol: number;
+    ink: LiveInk;
     stamps: number[];
     frame: number;
     tick: ReturnType<typeof setTimeout> | null;
@@ -379,7 +381,7 @@ export function attachFramePen(surface: HTMLElement, deps: FramePenDeps): () => 
     const l = live;
     if (!l) return;
     l.frame = 0;
-    repaintInk(l.ctx, l.points, l.tol, l.width, l.height);
+    repaintInk(l.ctx, l.points, l.tol, l.width, l.height, l.ink);
     if (logging) {
       for (const eventMs of l.stamps) latencyLog.push({ eventMs, frameMs: ts });
       if (latencyLog.length > LATENCY_CAP) latencyLog.splice(0, latencyLog.length - LATENCY_CAP);
@@ -514,7 +516,7 @@ export function attachFramePen(surface: HTMLElement, deps: FramePenDeps): () => 
     surface.appendChild(canvas);
     live = {
       pointerId: e.pointerId, canvas, ctx, width: r.width, height: r.height, box, size, color, base: { text: base.text, strokes: base.strokes }, points: [p.x, p.y],
-      tol: FRAME_SIMPLIFY_PX, stamps: [e.timeStamp], frame: 0, tick: null, outside: null, saved: 0, ended: false, refused: false,
+      tol: FRAME_SIMPLIFY_PX, ink: newLiveInk(), stamps: [e.timeStamp], frame: 0, tick: null, outside: null, saved: 0, ended: false, refused: false,
     };
     try {
       surface.setPointerCapture(e.pointerId);

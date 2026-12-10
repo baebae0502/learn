@@ -1,4 +1,5 @@
 import { INK_SIZES, distanceToPolyline, fromFrameShare, type AnnotationRecord, type FrameBox, type FrameStroke } from '@learn/domain';
+import { inkCurve } from '../inkSmooth';
 import type { AnnotationsState } from '../../annotations/annotationStore';
 import type { PendingOp } from '../../annotations/saveQueue';
 
@@ -18,8 +19,16 @@ function walk(path: readonly number[], reach: number): number[] {
 /**
  * The pen strokes a path of the eraser passes (spec 6.4, N10), by id in the order of `records`. `path` is a flat list of points of the page in PDF
  * points; `tolPt` is the ring's reach of 6 CSS pixels in points, and the stroke adds half its own width: a ring that touches the ink takes it. A highlight, an underline and a note are not
- * pen strokes and are never taken. The path is walked at no more than half the reach between samples, so a quick drag does not step over a thin stroke.
+ * pen strokes and are never taken. The distance is to the stroke's drawn curve (the one the layer and the live canvas draw), not to the chords between its points. The path is walked at no more than half the reach between samples, so a quick drag does not step over a thin stroke.
  */
+/** A stroke's curve as a polyline, made once for as long as its points array stands (a drag asks for it at every sample). */
+const curves = new WeakMap<readonly number[], number[]>();
+const curveOf = (points: readonly number[]): number[] => {
+  let c = curves.get(points);
+  if (c === undefined) curves.set(points, (c = inkCurve(points)));
+  return c;
+};
+
 export function eraseHits(records: readonly AnnotationRecord[], path: readonly number[], tolPt: number): string[] {
   const n = Math.floor(path.length / 2);
   if (n === 0) return [];
@@ -29,7 +38,7 @@ export function eraseHits(records: readonly AnnotationRecord[], path: readonly n
     if (r.type !== 'ink') continue;
     const reach = tolPt + INK_SIZES.pdfPt[r.body.size - 1]! / 2;
     for (let i = 0; i + 1 < samples.length; i += 2) {
-      if (distanceToPolyline(samples[i]!, samples[i + 1]!, r.body.points) <= reach) {
+      if (distanceToPolyline(samples[i]!, samples[i + 1]!, curveOf(r.body.points)) <= reach) {
         hits.push(r.id);
         break;
       }

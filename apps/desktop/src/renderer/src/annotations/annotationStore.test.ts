@@ -411,6 +411,23 @@ describe('a refusal that will not pass by itself (final review I2)', () => {
     expect(t.get().save).toMatchObject({ refused: 1, unsaved: 1 });
   });
 
+  it('the item back from the trash sends what was set aside once more: stored, it leaves the count', async () => {
+    const a = highlight({ version: 1 });
+    const t = setup([a]);
+    await t.store.getState().load(ITEM);
+    const handlers: Record<string, (p: unknown) => void> = {};
+    bindAnnotationEvents(t.store, ((name: string, cb: (p: unknown) => void) => { handlers[name] = cb; return () => undefined; }) as never);
+    t.state.failNext.push('VALIDATION_FAILED');
+    t.store.getState().act(ITEM, [{ kind: 'update', id: a.id, color: 3 }], { ...NOW, focus: focusOf(a) });
+    await flushMicro();
+    expect(t.get().save.refused).toBe(1);
+    handlers['libraryChanged']!({ reason: 'restore', itemIds: [ITEM] });
+    await flushMicro();
+    expect(t.applied).toHaveLength(2);
+    expect(t.applied[1]).toEqual(t.applied[0]);
+    expect(t.get().save).toMatchObject({ refused: 0, unsaved: 0, state: 'saved' });
+  });
+
   it('a reset (a moved version on a later change) keeps what was set aside', async () => {
     const a = highlight({ version: 1 });
     const b = highlight({ version: 1 });

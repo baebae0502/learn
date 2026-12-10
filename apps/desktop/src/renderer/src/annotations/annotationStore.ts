@@ -573,12 +573,20 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
   return store;
 }
 
-/** Tells the store what main and the library say: another save of an item read here, an item gone for good, an item back from the trash (P-5). */
+/**
+ * Tells the store what main and the library say: another save of an item read here, an item gone for good, an item back from the trash (P-5).
+ * An item back from the trash sends once more what main refused while it was there (I2): those changes can be written now.
+ */
 export function bindAnnotationEvents(store: StoreApi<AnnotationsState>, on: LearnApi['on']): () => void {
   const offChanged = on('annotations:changed', (p) => void store.getState().reload(p.itemId));
   const offLibrary = on('libraryChanged', (p) => {
     if (p.reason === 'purge') for (const id of p.itemIds ?? []) store.getState().drop(id);
-    else if (p.reason === 'restore') for (const id of p.itemIds ?? Object.keys(store.getState().items)) void store.getState().reload(id);
+    else if (p.reason === 'restore') {
+      for (const id of p.itemIds ?? Object.keys(store.getState().items)) {
+        void store.getState().reload(id);
+        if ((store.getState().items[id]?.save.refused ?? 0) > 0) store.getState().retry(id);
+      }
+    }
   });
   return () => {
     offChanged();

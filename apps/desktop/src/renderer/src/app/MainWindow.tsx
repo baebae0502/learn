@@ -766,8 +766,8 @@ export function MainWindow(_props: { info: AppInfo }) {
       const scope = currentScope();
       const id = scope.annotate.getState().selected;
       const rec = id === null ? undefined : annotationsStore.getState().items[scope.id]?.records.get(id);
-      // A memo's words are changed in its row of the time memo pane, not in a pop-over (spec 9.4).
-      if (rec?.type === 'memo') {
+      // A memo's or a card's words are changed in its row of the time memo pane, not in a pop-over (spec 9.4, 10.5): a video tab draws none.
+      if (rec?.type === 'memo' || rec?.type === 'frame') {
         readerActions.showReaderNav('notes');
         patchMemos(scope.video, { editing: rec.id });
         return;

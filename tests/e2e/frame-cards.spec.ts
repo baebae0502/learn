@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { expectNoSeriousA11y } from './a11y';
+import { canvasMask, savedPathMask, windowsOfDifference } from './ink-compare';
 import { annotationImage, annotationRows, fillFrameCard } from './annotation-helpers';
 import { FIXTURES, importPaths, launch, mainWindow, menuItemEnabled, openItem, runMenuCommand, videoReady, videoState, windowReach } from './helpers';
 import { inkPathPoints } from '../../apps/desktop/src/renderer/src/viewers/inkSmooth';
@@ -758,6 +759,34 @@ test('M1 (Task 21E): what is drawn on a card is what is kept — a zig-zag of in
     expect(Math.abs(saved.h - live.h), `the height: live ${live.h.toFixed(1)} px, saved ${saved.h.toFixed(1)} px`).toBeLessThan(1.5);
     expect(Math.abs(saved.w - live.w), `the width: live ${live.w.toFixed(1)} px, saved ${saved.w.toFixed(1)} px`).toBeLessThan(1.5);
     expect(saved.geometryH, 'the saved stroke keeps the 39 px of the zig-zag').toBeGreaterThan(38.5);
+  } finally {
+    await app.close();
+  }
+});
+
+test('M1 past 500 points on a card (Task 21I, review I1): a zig-zag of 1,500 interpolated points looks the same live and saved along its whole length, across the live canvas\'s seams', async ({}, testInfo) => {
+  const { app, page } = await open(testInfo, path.join(FIXTURES, 'lecture-60s.mp4'));
+  try {
+    await runMenuCommand(app, 'video.frameMemo');
+    await expect(surface(page)).toBeVisible();
+    const box = (await surface(page).boundingBox())!;
+    const zig = Array.from({ length: 61 }, (_, i): [number, number] => [box.x + 30 + i * 9, box.y + box.height / 2 + (i % 2 === 0 ? -19.5 : 19.5)]);
+    const clip = { x: box.x + 10, y: box.y + box.height / 2 - 40, width: 9 * 60 + 40, height: 80 };
+    await page.mouse.move(2, 2);
+    await page.mouse.move(zig[0]![0], zig[0]![1]);
+    await page.mouse.down();
+    for (const [x, y] of zig.slice(1)) await page.mouse.move(x, y, { steps: 25 });
+    await page.waitForTimeout(250);
+    await expect(page.locator('canvas.learn-frame-live')).toHaveCount(1);
+    const live = await canvasMask(page, 'canvas.learn-frame-live', clip);
+    await page.mouse.up();
+    await expect(page.locator('canvas.learn-frame-live')).toHaveCount(0);
+    await page.mouse.move(2, 2);
+    await page.waitForTimeout(250);
+    const saved = await savedPathMask(page, '[data-testid="frame-overlay"] path', clip);
+    const windows = windowsOfDifference(live, saved, 60);
+    for (const w of windows) expect(w.differ / Math.max(1, w.ink), `the window at ${w.x} px: ${w.differ} pixels differ of ${w.ink} of ink`).toBeLessThan(0.2);
+    expect(windows.filter((w) => w.ink > 40).length, 'the stroke fills the windows').toBeGreaterThanOrEqual(8);
   } finally {
     await app.close();
   }

@@ -1,15 +1,7 @@
-import { inkCurve } from '../viewers/inkSmooth';
+import { nearInk } from '../viewers/inkSmooth';
 import { INK_SIZES, distanceToPolyline, type AnnotationRecord, type PdfAnchor, type Quad } from '@learn/domain';
 
 /** Whether the page point lies in the quad (upper left, upper right, lower left, lower right: a convex four-sided shape); a quad of no area holds nothing. */
-/** A stroke's drawn curve as a polyline, made once while its points array stands: a press picks the ink where it is drawn, not on the chords between its points. */
-const curves = new WeakMap<readonly number[], number[]>();
-const curveOf = (points: readonly number[]): number[] => {
-  let c = curves.get(points);
-  if (c === undefined) curves.set(points, (c = inkCurve(points)));
-  return c;
-};
-
 export function pointInQuad(q: Quad, x: number, y: number): boolean {
   const ring: Array<[number, number]> = [[q[0], q[1]], [q[2], q[3]], [q[6], q[7]], [q[4], q[5]]];
   let sign = 0;
@@ -44,7 +36,7 @@ export function hitAnnotation(records: readonly AnnotationRecord[], at: { x: num
   for (const r of top) {
     if (r.type !== 'ink') continue;
     const reach = Math.max(INK_SIZES.pdfPt[r.body.size - 1]! / 2, tolPt);
-    if (distanceToPolyline(at.x, at.y, curveOf(r.body.points)) <= reach) return r.id;
+    if (nearInk(r.body.points, at.x, at.y, reach, distanceToPolyline)) return r.id;
   }
   for (const type of ['underline', 'highlight'] as const) {
     for (const r of top) if (r.type === type && quadsOf(r).some((q) => pointInQuad(q, at.x, at.y))) return r.id;

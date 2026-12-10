@@ -5,6 +5,7 @@ import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { FIXTURES, expectWindow, libraryTab, rowByTitle, expectTooltipText, hoverLikeUser, importPaths, launch, mainWindow, openItem, paragraphs, quiet, readerTab, recordedPopups, runMenuAccelerator, runMenuCommand, runPalette, setPdfZoom, stubContextMenu, textExtraction, textIdle, trashItems } from './helpers';
 import { consentAndChoose, shaOf } from './tutor-helpers';
+import { canvasMask, savedPathMask, windowsOfDifference } from './ink-compare';
 import { annotationRows, failAnnotationSaves, seedAnnotations } from './annotation-helpers';
 
 const PARAGRAPHS = path.join(FIXTURES, 'paragraphs.pdf');
@@ -3441,6 +3442,35 @@ test('M1 (Task 21E): what is drawn is what is kept — a zig-zag drawn by interp
     expect(Math.abs(saved.h - live.h), `the height: live ${live.h.toFixed(1)} px, saved ${saved.h.toFixed(1)} px`).toBeLessThan(1.5);
     expect(Math.abs(saved.w - live.w), `the width: live ${live.w.toFixed(1)} px, saved ${saved.w.toFixed(1)} px`).toBeLessThan(1.5);
     expect(saved.geometryH, 'the saved stroke keeps the 39 px of the zig-zag').toBeGreaterThan(38.5);
+  } finally {
+    await app.close();
+  }
+});
+
+test('M1 past 500 points (Task 21I, review I1): a zig-zag of 1,500 interpolated points looks the same live and saved, in every window along it, across the seams where the live canvas keeps its settled part', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo);
+  try {
+    const b = (await pageBox(page))!;
+    await toolKey(page, 'p');
+    await page.mouse.move(2, 2);
+    // Sixty vertices 10 px apart and 39 px from peak to trough, each leg walked in 25 moves: 1,500 points, three commits of the live canvas (at 501, 802 and 1,103 points).
+    const zig = wave(b.x + 60, b.y + 560, 61, 10, 19.5);
+    const clip = { x: b.x + 40, y: b.y + 520, width: 10 * 60 + 40, height: 80 };
+    await page.mouse.move(zig[0]![0], zig[0]![1]);
+    await page.mouse.down();
+    for (const [x, y] of zig.slice(1)) await page.mouse.move(x, y, { steps: 25 });
+    await page.waitForTimeout(250);
+    await expect(page.locator('.pdfViewer canvas.learn-annot-live')).toHaveCount(1);
+    const live = await canvasMask(page, '.pdfViewer canvas.learn-annot-live', clip);
+    await page.mouse.up();
+    await expect.poll(async () => (await inks(page, itemId)).length).toBe(1);
+    await savedAll(page, itemId);
+    await expect(page.locator('.pdfViewer canvas.learn-annot-live')).toHaveCount(0);
+    await page.mouse.move(2, 2);
+    const saved = await savedPathMask(page, '.pdfViewer .learn-annot-ink path', clip);
+    const windows = windowsOfDifference(live, saved, 60);
+    for (const w of windows) expect(w.differ / Math.max(1, w.ink), `the window at ${w.x} px: ${w.differ} pixels differ of ${w.ink} of ink`).toBeLessThan(0.2);
+    expect(windows.filter((w) => w.ink > 200).length, 'the stroke fills the windows').toBeGreaterThanOrEqual(8);
   } finally {
     await app.close();
   }

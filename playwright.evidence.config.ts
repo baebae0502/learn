@@ -16,7 +16,9 @@ export default defineConfig({
   // M9a: the Linux suite took 46.7 min (2,802 s, 148 tests: 140 passed, 8 skipped, 1440x900 under taskset -c 0-3): m9a-shots (7 tests, 88 pictures of the two themes, 2.1 min), the
   // annotation budgets (4 tests, 7.9 min, 7.1 of them with the big book read again for 125 s of pen input) and the 20,000 notes seeded into search-perf; the step limit is 100 min
   // (macos-evidence.yml, derived there), so 5940 s.
-  globalTimeout: 5_940_000,
+  // M9a, Tasks 21C-21E: m9a-shots grew from 2.1 to 5.0 min on Linux (86 states, 172 pictures; two more tests and the Mac-only key test), so the suite is 46.7 + 2.9 =
+  // 49.6 min; the step limit is 107 min (macos-evidence.yml), so 6360 s.
+  globalTimeout: 6_360_000,
   expect: { timeout: 15_000 },
   workers: 1,
   reporter: [['list'], ['json', { outputFile: 'evidence-results/report.json' }]],

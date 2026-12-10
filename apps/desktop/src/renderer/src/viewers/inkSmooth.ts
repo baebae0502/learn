@@ -198,7 +198,8 @@ export function repaintInk(ctx: CanvasRenderingContext2D, raw: readonly number[]
       if (live.snap !== null) ctx.drawImage(live.snap as unknown as CanvasImageSource, 0, 0, width, height);
       if (live.from === 0 && live.lead === null) dot(s[0]!, s[1]!);
       segments(full, offset + 1, offset + j);
-      const copy = (makeCopy ?? (() => document.createElement('canvas')))();
+      // One copy canvas for the whole stroke: the canvas now holds the old copy and what was added to it, so the copy is cleared (by its size) and takes the canvas again.
+      const copy = (live.snap as HTMLCanvasElement | null) ?? (makeCopy ?? (() => document.createElement('canvas')))();
       const canvas = ctx.canvas;
       copy.width = canvas.width;
       copy.height = canvas.height;

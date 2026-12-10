@@ -187,6 +187,45 @@ test('an icon button tooltip shows its name and the platform shortcut (accelerat
   }
 });
 
+test('a wrapped name-plus-reason tooltip hugs its widest row, the name and the reason first line side by side (21A follow-up)', async () => {
+  const { page } = s;
+  await open(page);
+  await tabTo(page, 'g3-tip-before', 'g3-tip');
+  await page.keyboard.press('Tab');
+  await expect(page.getByTestId('g3-tip-long')).toBeFocused();
+  const tip = page.getByRole('tooltip');
+  await expect(tip).toBeVisible();
+  const slackOf = () =>
+    tip.evaluate((el) => {
+      const rects: DOMRect[] = [];
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        const r = document.createRange();
+        r.selectNodeContents(n);
+        rects.push(...r.getClientRects());
+      }
+      const rows = new Map<number, { l: number; r: number }>();
+      for (const q of rects) {
+        if (q.width <= 0 || q.height <= 0) continue;
+        const k = Math.round(q.top);
+        const row = rows.get(k);
+        rows.set(k, { l: Math.min(row?.l ?? q.left, q.left), r: Math.max(row?.r ?? q.right, q.right) });
+      }
+      const widest = Math.max(...[...rows.values()].map((x) => x.r - x.l));
+      const cs = getComputedStyle(el);
+      return { rows: rows.size, box: el.getBoundingClientRect().width, slack: el.getBoundingClientRect().width - widest - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) };
+    });
+  // The box settles once measured: within 3 px of its widest full row, and narrower than the 280 maximum.
+  await expect.poll(async () => {
+    const m = await slackOf();
+    return m.rows >= 2 && m.slack >= 0 && m.slack <= 3 && m.box < 279;
+  }, { message: 'two or more rows, the box within its padding of its widest row' }).toBe(true);
+  // Nothing re-wraps once the box has shrunk: the same rows stay.
+  const before = (await slackOf()).rows;
+  await page.waitForTimeout(300);
+  expect((await slackOf()).rows).toBe(before);
+});
+
 test('segmented control: arrow keys move the selection', async () => {
   const { page } = s;
   await open(page);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hugWidth, wrapGeometry } from './Tooltip';
+import { hugWidth, rowExtents, wrapGeometry } from './Tooltip';
 
 const PANEL = { left: 1060, right: 1440 }; // the 380 panel at a 1440 window
 
@@ -41,5 +41,19 @@ describe('a tooltip that wrapped hugs its widest line (critique 4)', () => {
     expect(hugWidth(300, [284, 120], 16)).toBeNull();
     expect(hugWidth(300, [250], 16)).toBeNull();
     expect(hugWidth(300, [], 16)).toBeNull();
+  });
+});
+
+describe('a tooltip row is measured by its full extent (21A follow-up)', () => {
+  const r = (top: number, left: number, right: number) => ({ top, left, right, width: right - left, height: 14 });
+  it('joins the text rects that share a row: a label and its reason side by side are one line', () => {
+    expect(rowExtents([r(10, 8, 60), r(10, 64, 200), r(28, 8, 150)])).toEqual([192, 142]);
+  });
+  it('leaves a single line, and a label with its shortcut, as the one extent they span', () => {
+    expect(rowExtents([r(10, 8, 120)])).toEqual([112]);
+    expect(rowExtents([r(10, 8, 70), r(10, 80, 100)])).toEqual([92]);
+  });
+  it('ignores empty rects', () => {
+    expect(rowExtents([r(10, 8, 8), r(10, 8, 90)])).toEqual([82]);
   });
 });

@@ -47,6 +47,24 @@ export function hugWidth(boxWidth: number, lines: readonly number[], padding: nu
   return need < boxWidth - 1 ? need : null;
 }
 
+/**
+ * The full extent of each row of text, from the rects of its text nodes: rects whose middle falls within a row's height are one row (a label and
+ * its reason side by side), and the row is as wide as the union from its leftmost edge to its rightmost.
+ */
+export function rowExtents(rects: readonly { top: number; left: number; right: number; width: number; height: number }[]): number[] {
+  const rows: { top: number; bottom: number; left: number; right: number }[] = [];
+  for (const r of [...rects].filter((x) => x.width > 0 && x.height > 0).sort((a, b) => a.top - b.top)) {
+    const mid = r.top + r.height / 2;
+    const row = rows.find((x) => mid >= x.top && mid <= x.bottom);
+    if (row) {
+      row.left = Math.min(row.left, r.left);
+      row.right = Math.max(row.right, r.right);
+      row.bottom = Math.max(row.bottom, r.top + r.height);
+    } else rows.push({ top: r.top, bottom: r.top + r.height, left: r.left, right: r.right });
+  }
+  return rows.map((x) => x.right - x.left);
+}
+
 export function wrapGeometry(anchor: { left: number; width: number }, panel: { left: number; right: number } | null, measured?: number): { width: number; crossOffset: number } {
   if (panel === null) return { width: measured ?? WRAP_MAX, crossOffset: 0 };
   const width = Math.min(measured ?? WRAP_MAX, WRAP_MAX, panel.right - panel.left - 2 * WRAP_GUTTER);
@@ -153,20 +171,23 @@ export function Tooltip({
     let tries = 0;
     const measure = () => {
       const el = box.current;
-      const rows = new Map<number, number>();
+      let rows: number[] = [];
       if (el?.querySelector('.tooltip-hint')) return; // its words are measured on their own (above)
       if (el) {
         // One width per line of text, from the text nodes alone: an element's own box (a label that wraps fills the whole box) is not the width of its text.
+        // A row is the union of all its text rects (a label and its reason side by side), not its widest single node.
+        const rects: DOMRect[] = [];
         const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
         for (let node = walker.nextNode(); node; node = walker.nextNode()) {
           const range = document.createRange();
           range.selectNodeContents(node);
-          for (const r of range.getClientRects()) if (r.width > 0 && r.height > 0) rows.set(Math.round(r.top), Math.max(rows.get(Math.round(r.top)) ?? 0, r.width));
+          rects.push(...range.getClientRects());
         }
+        rows = rowExtents(rects);
       }
-      if (el && rows.size >= 2) {
+      if (el && rows.length >= 2) {
         const cs = getComputedStyle(el);
-        const next = hugWidth(el.getBoundingClientRect().width, [...rows.values()], parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight));
+        const next = hugWidth(el.getBoundingClientRect().width, rows, parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight));
         if (next !== null) setHug(next);
       } else if (tries++ < 8) frame = requestAnimationFrame(measure);
     };

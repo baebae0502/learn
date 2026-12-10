@@ -3,7 +3,7 @@ import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { PDFDocument } from 'pdf-lib';
 import { expectNoSeriousA11y } from './a11y';
-import { FIXTURES, backFromReader, closeReaderTab, dragAlong, darkestPixel, importPaths, isCloseNoise, launch, libraryTab, mainWindow, menuItemEnabled, menuSnapshot, openExternalCalls, openItem, pdfCanvas, pixelAt, readerTab, shotPixels, readClipboard, resolveColor, runMenuCommand, setPdfZoom, settled, showItemPanel, stubOpenExternal, trashItems, type MenuNode } from './helpers';
+import { FIXTURES, backFromReader, closeReaderTab, dragAlong, darkestPixel, importPaths, isCloseNoise, launch, libraryTab, mainWindow, menuItemEnabled, menuSnapshot, openExternalCalls, openItem, pdfCanvas, pixelAt, readerRoom, readerTab, shotPixels, readClipboard, resolveColor, runMenuCommand, setPdfZoom, settled, showItemPanel, stubOpenExternal, trashItems, type MenuNode } from './helpers';
 
 const PAPER = path.join(FIXTURES, 'paper-100.pdf');
 const PARAGRAPHS = path.join(FIXTURES, 'paragraphs.pdf');
@@ -272,6 +272,8 @@ test('the zoom field takes a percent; the zoom menu fits the page to the stage',
   const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
   try {
     await openPaper(page);
+    // The zoom menu's caret stands in a reader of 520 or more (reader.css; the Mac's default reader, 464, folds it away).
+    await readerRoom(app, page, 520);
     await zoomField(page).fill('150');
     await zoomField(page).press('Enter');
     await expect(viewer(page)).toHaveAttribute('data-scale', '1.5');
@@ -303,6 +305,8 @@ test('the fit modes keep the mockup\'s margins: 24 of --bg-sunken round the page
   const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
   try {
     await openPaper(page);
+    // The zoom menu's caret stands in a reader of 520 or more (reader.css; the Mac's default reader, 464, folds it away).
+    await readerRoom(app, page, 520);
     const scroll = page.getByTestId('pdf-scroll');
     const sunken = await resolveColor(page, 'var(--bg-sunken)');
     // The saved place is applied once the stage has stopped changing size (the item panel opens with the pages): the margins are read after it.
@@ -1346,6 +1350,8 @@ test('a menu button keeps the pressed fill while its menu is open, whatever the 
   const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
   try {
     await openPaper(page);
+    // The zoom menu's caret stands in a reader of 520 or more (reader.css; the Mac's default reader, 464, folds it away).
+    await readerRoom(app, page, 520);
     /** Whether the element's fill is --fill-pressed, compared with a probe painted the same way. */
     const pressedFill = (testId: string) =>
       page.getByTestId(testId).evaluate((el) => {

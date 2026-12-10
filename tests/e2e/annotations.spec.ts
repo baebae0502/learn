@@ -1430,6 +1430,9 @@ test('the keyboard picks text on the stage (R-D21): F6 to the page field, Tab to
     for (let i = 0; i < 40 && !(await page.getByTestId('pdf-stage').evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press('Tab');
     await expect(page.getByTestId('pdf-stage')).toBeFocused();
     const range = () => page.evaluate(() => window.__learnPdf!.anchorOfSelection() as { text: { position: { start: number; end: number } } } | null);
+    // Where the stage stands for the first ↩: the arrows keep the pick's moving end in view and scroll it (⇧→ across, at 150 %), and the
+    // second ↩ takes the line at the centre of what is then in view, so it is given the same view back (a 684-high window took another line).
+    const view = await page.evaluate(() => { const s = document.querySelector('.pdf-scroll')!; return { top: s.scrollTop, left: s.scrollLeft }; });
     await page.keyboard.press('Enter');
     await expect.poll(async () => (await range())?.text.position.end ?? -1).toBeGreaterThan(0);
     const line = (await range())!.text.position;
@@ -1462,6 +1465,8 @@ test('the keyboard picks text on the stage (R-D21): F6 to the page field, Tab to
     // Start over with ↩ and the two arrows for the check.
     await page.keyboard.press('Escape');
     expect(await selectedString(page), 'esc lets go').toBe('');
+    await page.evaluate((v) => { const s = document.querySelector('.pdf-scroll')!; s.scrollTop = v.top; s.scrollLeft = v.left; }, view);
+    await quiet(page);
     await page.keyboard.press('Enter');
     await expect.poll(async () => (await range())?.text.position.end).toBe(line.end);
     await page.keyboard.press('Shift+ArrowRight');
@@ -1710,6 +1715,9 @@ test('under the highlight tool a keyboard pick is held, not timed: ↩ and a pau
     await page.keyboard.press('h');
     expect(await toolOf(page, itemId)).toBe('highlight');
     const range = () => page.evaluate(() => window.__learnPdf!.anchorOfSelection() as { text: { position: { start: number; end: number } } } | null);
+    // Where the stage stands for the first ↩: the arrows keep the pick's moving end in view and scroll it (⇧→ across, at 150 %), and the
+    // second ↩ takes the line at the centre of what is then in view, so it is given the same view back (a 684-high window took another line).
+    const view = await page.evaluate(() => { const s = document.querySelector('.pdf-scroll')!; return { top: s.scrollTop, left: s.scrollLeft }; });
     await page.keyboard.press('Enter');
     await expect.poll(async () => (await range())?.text.position.end ?? -1).toBeGreaterThan(0);
     const line = (await range())!.text.position;

@@ -1976,7 +1976,24 @@ async function smallTargets(page: Page, opts: { inline?: boolean } = {}): Promis
       for (let a: Element | null = el; a !== null; a = a.parentElement) if (getComputedStyle(a).clipPath !== 'none') return true;
       return false;
     };
-    const shown = (el: Element) => el.getClientRects().length > 0 && el.closest('[inert], .visually-hidden') === null && !clipped(el);
+    // The part of a target its scrolling ancestors let be seen: a control scrolled out of its list is neither pressed nor near anything there
+    // (a 684-high window scrolled the first answer's 답 복사 under the panel's head; Mac-window mode).
+    const seen = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      let box = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+      for (let a = el.parentElement; a !== null; a = a.parentElement) {
+        const cs = getComputedStyle(a);
+        if (cs.overflowX === 'visible' && cs.overflowY === 'visible') continue;
+        const c = a.getBoundingClientRect();
+        box = { left: Math.max(box.left, c.left), top: Math.max(box.top, c.top), right: Math.min(box.right, c.right), bottom: Math.min(box.bottom, c.bottom) };
+      }
+      return box;
+    };
+    const inView = (el: Element) => {
+      const v = seen(el);
+      return v.right - v.left > 0.5 && v.bottom - v.top > 0.5;
+    };
+    const shown = (el: Element) => el.getClientRects().length > 0 && el.closest('[inert], .visually-hidden') === null && !clipped(el) && inView(el);
     const inLine = (el: Element) => el.matches('.cite') && el.closest('[data-testid="tutor-answer-text"], .bubble-passage') !== null;
     const targets = [...new Set(roots.flatMap((r) => [...r.querySelectorAll<HTMLElement>(SEL)]))].filter(shown).filter((el) => inline || !inLine(el));
     const groupOf = (el: Element) => (el.matches(MEMBER) ? el.closest('[role="menu"], [role="listbox"], [role="grid"], [role="tree"], [role="treegrid"]') : null) ?? el.closest('.segmented');
@@ -2001,11 +2018,11 @@ async function smallTargets(page: Page, opts: { inline?: boolean } = {}): Promis
         out.push(`${name(el)} ${size}`);
         continue;
       }
-      const own = group(el).getBoundingClientRect();
+      const own = seen(group(el));
       for (const o of targets) {
         const g = group(o);
         if (g === group(el) || g.contains(el) || el.contains(g)) continue;
-        const b = g.getBoundingClientRect();
+        const b = seen(g);
         const dx = Math.max(0, b.left - own.right, own.left - b.right);
         const dy = Math.max(0, b.top - own.bottom, own.top - b.bottom);
         if (dx < 3.5 && dy < 3.5) out.push(`${name(el)} ${size} within 4 px of ${name(o)}`);

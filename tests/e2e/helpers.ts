@@ -329,6 +329,22 @@ export async function windowReach(app: ElectronApplication): Promise<{ width: nu
 }
 
 /**
+ * Widens the main window, its height kept, until the shown reader is at least `min` wide: for a test that presses a part of the PDF bar a
+ * narrower reader folds away (reader.css: the zoom menu's caret under 520, 보기's word under 500, the page chevrons under 460). The macOS
+ * runner's default reader is 464 (a 1024 window, the sidebar and the 정보 panel); macOS keeps a width it is asked for, as Xvfb does.
+ */
+export async function readerRoom(app: ElectronApplication, page: Page, min: number): Promise<void> {
+  const width = () => page.evaluate(() => Math.max(0, ...[...document.querySelectorAll('.reader')].map((r) => r.getBoundingClientRect().width)));
+  const have = await width();
+  if (have >= min) return;
+  await (await mainWindow(app)).evaluate((w, more) => {
+    const [cw, ch] = w.getContentSize();
+    w.setContentSize(cw! + more, ch!);
+  }, Math.ceil(min - have));
+  await expect.poll(width, { message: `a reader of ${min} at least` }).toBeGreaterThanOrEqual(min);
+}
+
+/**
  * Replace the native file dialog in the main process for the next calls; resets the call counter. The real dialog is
  * kept the first time (`restoreOpenDialog` puts it back): a stub otherwise stays for the rest of the session, and a later
  * step that needs the real panel gets the stub's files instead (Mac run 39779536146: the settings folder panel got a PDF).

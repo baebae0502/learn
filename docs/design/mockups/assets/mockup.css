@@ -6083,10 +6083,6 @@ h2,
 .notes-row.is-cursor {
   box-shadow: inset 0 0 0 2px var(--focus);
 }
-.notes-row.is-cursor-blur {
-  box-shadow: inset 0 0 0 1.5px var(--separator-on-surface);
-  background: var(--fill-hover);
-}
 .notes-row.is-flash {
   box-shadow: inset 0 0 0 1.5px var(--accent-ring);
   background: color-mix(in oklch, var(--accent-ring) 12%, transparent);
@@ -6145,7 +6141,6 @@ h2,
 }
 .memo-row .mr-text {
   min-width: 0;
-  padding-right: 18px;
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 6;
@@ -6163,9 +6158,6 @@ h2,
   margin-left: var(--space-4);
 }
 .memo-row .mr-edit {
-  position: absolute;
-  right: var(--space-4);
-  top: var(--space-2);
   opacity: 0;
 }
 .memo-row.is-hover {

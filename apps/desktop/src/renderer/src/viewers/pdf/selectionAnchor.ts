@@ -339,25 +339,43 @@ export async function selectionSpans(o: { doc: PDFDocumentProxy; viewer: PDFView
   const { range } = o;
   const pages = pagesBetween(pageNumberOf(range.startContainer), pageNumberOf(range.endContainer), o.viewer.pagesCount);
   const out: Array<{ pageIndex: number; anchor: PdfSpanAnchor; chars: number }> = [];
+  // A page the selection touches that gives no part says why (Mac midpoint 48174279360: a selection over two pages made one annotation).
+  const dropped = (pageIndex: number, why: string) => console.warn(`[annotations] selection part dropped: page ${pageIndex + 1} of ${pages.map((p) => p + 1).join('–')}: ${why}`);
   for (const pageIndex of pages) {
     const view = o.viewer.getPageView(pageIndex) as PageView | undefined;
-    if (!view?.textLayer || !range.intersectsNode(view.div)) continue;
+    // A page the range does not reach (an end outside the pages takes them all) is not one it touches.
+    if (!view || !range.intersectsNode(view.div)) continue;
+    if (!view.textLayer) {
+      dropped(pageIndex, 'no text layer (the page is not drawn)');
+      continue;
+    }
     const text = await pageTextOf(o.doc, pageIndex);
     // The layer may have been drawn again meanwhile (a zoom): the selection's nodes went with it.
-    if (!range.startContainer.isConnected || view.textLayer === null) return out;
+    if (!range.startContainer.isConnected || view.textLayer === null) {
+      for (const rest of pages.filter((p) => p >= pageIndex)) dropped(rest, !range.startContainer.isConnected ? 'the selection\'s start left the page (a layer drawn again)' : 'the text layer went while the text was read');
+      return out;
+    }
     let m: PageModel;
     try {
       m = layerModel(view, text);
-    } catch {
+    } catch (e) {
+      dropped(pageIndex, `the layer is being laid out (${(e as Error).message})`);
       continue;
     }
     const start = offsetOf(m, range.startContainer, range.startOffset, 'start');
     const end = offsetOf(m, range.endContainer, range.endOffset, 'end');
-    if (start === null || end === null) continue;
+    if (start === null || end === null) {
+      dropped(pageIndex, `no ${start === null ? 'start' : 'end'} offset in the layer`);
+      continue;
+    }
     const part = trimSpan(m.page.text, start, end);
-    if (part === null) continue;
+    if (part === null) {
+      dropped(pageIndex, 'white space only');
+      continue;
+    }
     const anchor = spanAnchor(m, rangeOf(m, part.start, part.end), { ...part, revisionId: o.revisionId, pageIndex });
     if (anchor !== null) out.push({ pageIndex, anchor, chars: part.end - part.start });
+    else dropped(pageIndex, 'its text draws no rectangle');
   }
   return out;
 }

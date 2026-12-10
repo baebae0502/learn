@@ -30,6 +30,8 @@ export interface LearnPdfProbe {
    * in client pixels, the page unturned; items set at another angle are left out.
    */
   textRuns(pageIndex: number): Promise<TextRun[]>;
+  /** Whether the page is drawn at the viewer's present zoom and rotation with every item's span in its text layer (nothing is scrolled). */
+  pageSettled(pageIndex: number): Promise<boolean>;
 }
 
 /** A text-layer span's box and its item's painted run, left to right edges in client pixels. */
@@ -59,6 +61,21 @@ export function installAnchorProbe(o: { doc: PDFDocumentProxy; viewer: PDFViewer
   const lastModels = new Map<number, PageModel>();
   const textOf = (pageIndex: number) => pageTextOf(doc, pageIndex);
 
+  /** The page's view when it is drawn at the viewer's present zoom and rotation with its text layer laid out; else null. */
+  function arrivedView(pageIndex: number): PageView | null {
+    const view = viewer.getPageView(pageIndex) as PageView | undefined;
+    const layer = view?.textLayer?.div;
+    if (!view || !layer || view.renderingState !== RENDER_FINISHED || !layer.querySelector('.endOfContent')) return null;
+    const box = layer.getBoundingClientRect();
+    const v = view.viewport;
+    const arrived =
+      Math.abs(v.scale - viewer.currentScale * CSS_UNITS) < 1e-6 &&
+      v.rotation === (viewer.pagesRotation + view.pdfPage.rotate) % 360 &&
+      Math.abs(box.width - v.width) < LAYER_ROUNDING_PX &&
+      Math.abs(box.height - v.height) < LAYER_ROUNDING_PX;
+    return arrived ? view : null;
+  }
+
   /** The page, scrolled to, drawn at the viewer's present zoom and rotation, its text layer laid out; with the span of each item. */
   async function model(pageIndex: number): Promise<PageModel> {
     viewer.currentPageNumber = pageIndex + 1;
@@ -66,22 +83,12 @@ export function installAnchorProbe(o: { doc: PDFDocumentProxy; viewer: PDFViewer
     const deadline = performance.now() + READY_MS;
     for (;;) {
       const view = viewer.getPageView(pageIndex) as PageView | undefined;
-      const layer = view?.textLayer?.div;
-      if (view && layer && view.renderingState === RENDER_FINISHED && layer.querySelector('.endOfContent')) {
-        const box = layer.getBoundingClientRect();
-        const v = view.viewport;
-        const arrived =
-          Math.abs(v.scale - viewer.currentScale * CSS_UNITS) < 1e-6 &&
-          v.rotation === (viewer.pagesRotation + view.pdfPage.rotate) % 360 &&
-          Math.abs(box.width - v.width) < LAYER_ROUNDING_PX &&
-          Math.abs(box.height - v.height) < LAYER_ROUNDING_PX;
-        if (arrived) {
-          await nextFrame();
-          await nextFrame();
-          const made = layerModel(view, text);
-          lastModels.set(pageIndex, made);
-          return made;
-        }
+      if (view && arrivedView(pageIndex) === view) {
+        await nextFrame();
+        await nextFrame();
+        const made = layerModel(view, text);
+        lastModels.set(pageIndex, made);
+        return made;
       }
       if (performance.now() > deadline) {
         const v = view?.viewport;
@@ -133,6 +140,17 @@ export function installAnchorProbe(o: { doc: PDFDocumentProxy; viewer: PDFViewer
     },
     async pageText(pageIndex) {
       return (await textOf(pageIndex)).page.text;
+    },
+    async pageSettled(pageIndex) {
+      const text = await textOf(pageIndex);
+      const view = arrivedView(pageIndex);
+      if (view === null) return false;
+      try {
+        layerModel(view, text);
+        return true;
+      } catch {
+        return false; // the layer is still being filled
+      }
     },
     async screenBoxes(anchor) {
       const m = await model(anchor.pageIndex);

@@ -1092,7 +1092,7 @@ const toolsGroup: SceneGroup = {
     await runMenuCommand(app, 'view.inspectorTutor'); // the tutor, the wider panel: the tightest bar
     await expect(page.getByTestId('inspector')).toHaveAttribute('data-mode', 'tutor');
     await expect.poll(async () => Math.round((await page.getByTestId('inspector-panel').boundingBox())?.width ?? 0)).toBeGreaterThan(250);
-    await shoot({ name: 'bar-w960-shown', what: 'the PDF bar at 960 with the tutor shown on demand', check: async () => {
+    await shoot({ name: 'bar-w960-shown', what: 'the PDF bar at 960 with the tutor shown on demand', before: async () => { await unfocus(page); }, check: async () => {
       await expect(page.getByTestId('shell')).toHaveAttribute('data-inspector', 'shown');
       const fit = await page.getByTestId('reader-toolbar').evaluate((bar) => ({ over: bar.scrollWidth - bar.clientWidth, reader: Math.round(bar.closest('.reader')!.getBoundingClientRect().width), folded: bar.querySelector('[data-testid="annot-folded"]') !== null }));
       expect(fit.over, `the bar fits: ${JSON.stringify(fit)}`).toBeLessThanOrEqual(0);

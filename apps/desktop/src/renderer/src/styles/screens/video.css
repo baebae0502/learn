@@ -747,6 +747,10 @@
   .memo-row .mr-text.is-placeholder {
     color: var(--text-tertiary);
   }
+  /* The hint on a selected card row is an instruction, not a field's placeholder, on the selected fill (2.5:1 in tertiary): the tail beside it is secondary for the same reason (T18B). */
+  .memo-row.is-selected .mr-text.is-placeholder {
+    color: var(--text-secondary);
+  }
   .memo-row .fr-body .mr-edit-box {
     align-self: stretch;
     width: auto;

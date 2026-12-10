@@ -2,7 +2,7 @@ import { useStore } from 'zustand';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import {
   ANNOTATION_LIMITS, ERROR_CODES, readingPlace, type AnnotationOp, type AnnotationRecord, type AnnotationsApplied, type AnnotationsApplyInput,
-  type AnnotationsList, type CardRecord, type ErrorCode, type LearnApi,
+  type AnnotationsList, type CardRecord, type ErrorCode, type ImageInput, type LearnApi,
 } from '@learn/domain';
 import { unwrap } from '../api';
 import { queryClient } from '../data/query-client';
@@ -307,13 +307,20 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
       let reindex = false;
       const known = (r: AnnotationRecord): boolean =>
         r.version > 0 || [...it.inFlight, ...(rt.batch?.ops ?? [])].some((o) => o.kind === 'create' && o.record.id === r.id);
-      const run = (op: PendingOp): void => {
+      // A card's picture lives only in the create that made it: one that never reached the library is made again with it (main refuses a card without one).
+      const pictureOf = (id: string): ImageInput | undefined => {
+        for (const s of [...it.stacks.undo, ...it.stacks.redo]) {
+          for (const o of [...s.forward, ...s.inverse]) if (o.kind === 'create' && o.record.id === id && o.image) return o.image;
+        }
+        return undefined;
+      };
+      const run = (op: PendingOp, picture?: ImageInput): void => {
         const id = opId(op);
         const before = records.get(id) ?? stash.get(id);
         switch (op.kind) {
           case 'create': {
             const back = stash.get(id);
-            if (back) { run({ kind: 'restore', id }); return; }
+            if (back) { run({ kind: 'restore', id }, op.image); return; }
             inverse.push(inverseOf(op, undefined));
             records.set(id, { ...op.record, version: 0 });
             sent.push(op);
@@ -337,7 +344,11 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
             stash.delete(id);
             records.set(id, r);
             // A row that never reached the database comes back as a create, not as a restore of nothing.
-            sent.push(known(r) ? op : { kind: 'create', record: r });
+            if (known(r)) sent.push(op);
+            else {
+              const image = picture ?? pictureOf(id);
+              sent.push({ kind: 'create', record: r, ...(image ? { image } : {}) });
+            }
             reindex = true;
             return;
           }

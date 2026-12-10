@@ -17,6 +17,19 @@ export function highlight(over: { id?: string; page?: number; color?: Annotation
   };
 }
 
+/** A still-frame card and the picture its create carries (the picture's bytes are not a JPEG: the store never reads them). */
+export function frame(over: { id?: string; atMs?: number; version?: number } = {}): { record: AnnotationRecord; image: { width: number; height: number; data: string } } {
+  const at = over.atMs ?? 2000;
+  const anchor = { kind: 'video', revisionId: REV, startMs: at, endMs: at, frame: { atMs: at, width: 1920, height: 1080 } } as unknown as VideoAnchor;
+  return {
+    record: {
+      id: over.id ?? uid(), itemId: ITEM, type: 'frame', color: 1, anchorId: '', anchor, body: { text: '', strokes: [] }, version: over.version ?? 0,
+      createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-01T00:00:00.000Z', originMessageId: null, image: { width: 1280, height: 720 },
+    } as AnnotationRecord,
+    image: { width: 1280, height: 720, data: '/9j/picture' },
+  };
+}
+
 export function memo(over: { id?: string; atMs?: number; text?: string; version?: number } = {}): AnnotationRecord {
   const at = over.atMs ?? 1000;
   const anchor = { kind: 'video', revisionId: REV, startMs: at, endMs: at } as unknown as VideoAnchor;

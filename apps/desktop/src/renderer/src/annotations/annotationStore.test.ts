@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AnnotationOp, AnnotationRecord, AnnotationsApplied, AnnotationsApplyInput, AnnotationsList, ErrorCode } from '@learn/domain';
 import { bindAnnotationEvents, createAnnotationsStore, type AnnotationNotice, type AnnotationsDeps } from './annotationStore';
-import { highlight, ITEM, memo, uid } from './testkit';
+import { frame, highlight, ITEM, memo, uid } from './testkit';
 
 type ApplyInput = Parameters<AnnotationsDeps['apply']>[0];
 class Fail extends Error { constructor(readonly code: ErrorCode) { super(code); } }
@@ -23,6 +23,8 @@ function setup(initial: AnnotationRecord[] = []) {
         await new Promise<void>((resolve, reject) => gates.push({ resolve, reject }));
       }
       if (fail) throw new Fail(fail);
+      // As main does (annotations-repository create): a card is refused without its picture.
+      if (input.ops.some((o) => o.op === 'create' && o.annotation.type === 'frame' && o.annotation.image === undefined)) throw new Fail('VALIDATION_FAILED');
       return done();
     }),
     newId: () => uid((ids += 1)),
@@ -439,6 +441,47 @@ describe('undo and redo', () => {
     expect(t.get().records.get(a.id)?.color).toBe(1);
     expect(t.get().stacks.redo).toHaveLength(1);
     expect(t.store.getState().undo(ITEM)).toBeNull();
+  });
+
+  it('a card made while the saves fail, undone and redone before any save lands, goes out as its create with its picture once they come back; the video saves on', async () => {
+    const t = setup();
+    await t.store.getState().load(ITEM);
+    const m = memo();
+    // The first change fails twice: the item is failed, and what follows waits in `pending`.
+    t.state.failNext.push('DISK_FULL', 'DISK_FULL');
+    t.store.getState().act(ITEM, [{ kind: 'create', record: m }], { ...NOW, focus: focusOf(m) });
+    await flushMicro();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(t.get().save.state).toBe('failed');
+    const card = frame();
+    t.store.getState().act(ITEM, [{ kind: 'create', record: card.record, image: card.image }], { when: 'now', undo: true });
+    t.store.getState().undo(ITEM);
+    t.store.getState().redo(ITEM);
+    await flushMicro();
+    expect(t.applied).toHaveLength(2);
+    t.store.getState().retry(ITEM);
+    await flushMicro();
+    const sent = t.applied.slice(2).flatMap((a) => a.ops).find((o) => o.op === 'create' && o.annotation.id === card.record.id);
+    expect(sent).toMatchObject({ op: 'create', annotation: { type: 'frame', image: card.image } });
+    expect(t.get().save).toMatchObject({ state: 'saved', unsaved: 0 });
+    t.store.getState().act(ITEM, [{ kind: 'update', id: m.id, body: { text: 'later' } }], { ...NOW, focus: focusOf(m) });
+    await flushMicro();
+    expect(t.applied.at(-1)!.ops).toEqual([{ op: 'update', id: m.id, expectedVersion: 1, body: { text: 'later' } }]);
+    expect(t.get().save).toMatchObject({ state: 'saved', unsaved: 0 });
+  });
+
+  it('a card deleted before it was ever saved, and brought back by undo, goes out as its create with its picture', async () => {
+    const t = setup();
+    await t.store.getState().load(ITEM);
+    const card = frame();
+    t.store.getState().act(ITEM, [{ kind: 'create', record: card.record, image: card.image }], { when: 'debounce', undo: true });
+    t.store.getState().act(ITEM, [{ kind: 'delete', id: card.record.id }], { when: 'debounce', undo: true });
+    expect(t.get().save.unsaved).toBe(0);
+    t.store.getState().undo(ITEM);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(t.applied).toHaveLength(1);
+    expect(t.applied[0]!.ops).toMatchObject([{ op: 'create', annotation: { id: card.record.id, image: card.image } }]);
+    expect(t.get().save).toMatchObject({ state: 'saved', unsaved: 0 });
   });
 
   it('the stack is 200 deep per item', async () => {

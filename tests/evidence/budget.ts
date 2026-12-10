@@ -190,7 +190,7 @@ const M9A_WHAT: Record<keyof typeof M9A_BUDGET_MS, string> = {
   listMain: 'annotations:list in main (5,000 annotations, 1,000 strokes of 200 points among them)',
   listRenderer: 'annotations:list in the renderer, the index built from the answer (the same 5,000)',
   rebuildLayerP95: 'the layer of a page with 200 strokes built again (rotation, redraw) p95',
-  zoomFrameP95: 'frame gap p95 during a ⌘+ zoom on a page with 200 strokes',
+  zoomFrameP95: 'frame gap p95 during a ⌘+ zoom on a page with 200 strokes, less the same zoom on a page with none (the pdf.js draw is the page\'s, not the strokes\')',
   paneOpen: '필기 칸 opened with 5,000 annotations',
   paneScrollFrameP95: '필기 칸 scroll frame gap p95 (5,000 annotations)',
   undoToScreenP95: '⌘Z → the screen changed p95',

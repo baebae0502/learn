@@ -168,6 +168,22 @@ async function penOn(page: Page, itemId: string): Promise<void> {
   await expect.poll(() => page.evaluate((id) => (window as unknown as AnnWin).__learnAnnotations.state(id).tool, itemId)).toBe('pen');
 }
 
+/** The frame gaps of ten ⌘+ steps from 100 %, each from the key to 600 ms on. */
+async function zoomGaps(app: ElectronApplication, page: Page): Promise<number[]> {
+  const gaps: number[] = [];
+  for (let i = 0; i < 10; i++) {
+    await page.evaluate(() => (window as unknown as ReaderWin).__learnReader.getState().handle.setZoom(1));
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-scale', '1');
+    await settleFrames(page, 10);
+    await startFrames(page);
+    await runMenuAccelerator(app, 'view.textBigger');
+    await sleep(600);
+    expect(Number(await page.getByTestId('pdf-viewer').getAttribute('data-scale')), 'the key zoomed the page (a dead key would measure idle frames)').toBeGreaterThan(1);
+    gaps.push(...frameGaps((await stopFrames(page)).stamps));
+  }
+  return gaps;
+}
+
 const reactions = (log: Array<{ eventMs: number; frameMs: number }>): number[] => log.map((l) => l.frameMs + FRAME_MS - l.eventMs);
 const latencyOf = (page: Page) => page.evaluate(() => (window as unknown as AnnWin).__learnAnnotations.latency());
 
@@ -353,6 +369,17 @@ test('annotation budgets @1: the pen\'s reaction (20 strokes × 300 points at 60
 
 test('annotation budgets @2: a page of 200 strokes — its layers built again (rotation), the frames of ⌘+, ⌘Z → the screen', { tag: '@perf' }, async ({}, testInfo) => {
   test.setTimeout(linuxCi ? 400_000 : 600_000);
+  // The control: the same ten ⌘+ steps on the same page with no stroke on it (what the page's own draw costs).
+  let controlP95 = 0;
+  {
+    const c = await pdfLibrary({ outputPath: (...p: string[]) => testInfo.outputPath('control', ...p) }, [PAPER]);
+    try {
+      await openPdf(c.page, 'paper-100', c.items[0]!.id);
+      controlP95 = spread(await zoomGaps(c.app, c.page)).p95;
+    } finally {
+      await c.app.close();
+    }
+  }
   const { app, page, items } = await pdfLibrary(testInfo, [PAPER]);
   try {
     const paper = items[0]!;
@@ -375,19 +402,9 @@ test('annotation budgets @2: a page of 200 strokes — its layers built again (r
     await page.evaluate(() => (window as unknown as ReaderWin).__learnReader.getState().handle.setZoom(1));
 
     // ⌘+ on that page: the frames from the key to 600 ms on, ten steps from 100 %.
-    const gaps: number[] = [];
-    for (let i = 0; i < 10; i++) {
-      await page.evaluate(() => (window as unknown as ReaderWin).__learnReader.getState().handle.setZoom(1));
-      await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-scale', '1');
-      await settleFrames(page, 10);
-      await startFrames(page);
-      await runMenuAccelerator(app, 'view.textBigger');
-      await sleep(600);
-      expect(Number(await page.getByTestId('pdf-viewer').getAttribute('data-scale')), 'the key zoomed the page (a dead key would measure idle frames)').toBeGreaterThan(1);
-      gaps.push(...frameGaps((await stopFrames(page)).stamps));
-    }
+    const gaps = await zoomGaps(app, page);
     const zoomSpread = spread(gaps);
-    save({ zoomFrames: { ...zoomSpread, steps: 10 } });
+    save({ zoomFrames: { ...zoomSpread, steps: 10, controlNoStrokeP95: controlP95, excessMs: tenth(zoomSpread.p95 - controlP95) } });
 
     // ⌘Z → the screen: a stroke drawn with the pen (three points, one undo step), then the menu's ⌘Z; the end is the first frame that has one stroke fewer.
     await page.evaluate(() => (window as unknown as ReaderWin).__learnReader.getState().handle.setZoom(1));
@@ -418,7 +435,7 @@ test('annotation budgets @2: a page of 200 strokes — its layers built again (r
     }
     const undoSpread = spread(undo);
     save({ undoToScreen: { ...undoSpread, runs: undo.map(tenth) } });
-    judge({ rebuildLayerP95: rebuildSpread.p95, zoomFrameP95: zoomSpread.p95, undoToScreenP95: undoSpread.p95 });
+    judge({ rebuildLayerP95: rebuildSpread.p95, zoomFrameP95: Math.max(0, tenth(zoomSpread.p95 - controlP95)), undoToScreenP95: undoSpread.p95 });
   } finally {
     await app.close();
   }
@@ -597,6 +614,81 @@ test('annotation budgets @4: ⇧⌘M → the draft focused, 정지 화면으로 
     save({ memoSeek: { ...spread(seeks), runs: seeks.map(tenth), maxErrorMs: tenth(Math.max(...errors)), errorsMs: errors.map(tenth), limitErrorMs: 500 } });
     judge({ addMemoFocusP95: focusSpread.p95, frameReadyP95: readySpread.p95 });
     expect(Math.max(...errors), 'a memo\'s press lands within 500 ms of its time (AC05)').toBeLessThanOrEqual(500);
+  } finally {
+    await app.close();
+  }
+});
+
+// ---- 5. the layers of a page of 200 strokes of 100, 200 and 300 points ---------------------------------------------------------------------------------------------------
+
+test('annotation budgets @5: the layers of a page of 200 strokes built again (rotation) at 100, 200 and 300 points a stroke', { tag: '@perf' }, async ({}, testInfo) => {
+  test.setTimeout(linuxCi ? 400_000 : 600_000);
+  const sizes: Record<string, unknown> = {};
+  let worst = 0;
+  let rotationWorst = 0;
+  for (const points of [100, 200, 300]) {
+    const { app, page, items } = await pdfLibrary({ outputPath: (...p: string[]) => testInfo.outputPath(`p${points}`, ...p) }, [PAPER]);
+    try {
+      const paper = items[0]!;
+      await seedAnnotations(app, paper.id, { ink: { strokes: 200, points }, pages: 1 });
+      await openPdf(page, 'paper-100', paper.id);
+      await expect.poll(() => page.evaluate(() => (window as unknown as AnnWin).__learnAnnotations.drawn(0).length)).toBe(200);
+      const layerTimes = () => page.evaluate(() => (window as unknown as AnnWin).__learnAnnotations.layerTimes());
+      const rebuild: number[] = [];
+      for (let i = 0; i < 20; i++) {
+        const from = (await layerTimes()).length;
+        await runMenuCommand(app, 'reader.rotateCw');
+        await expect.poll(async () => (await layerTimes()).slice(from).some((l) => l.records === 200), { timeout: 10_000 }).toBe(true);
+        await settleFrames(page, 4);
+        rebuild.push(...(await layerTimes()).slice(from).filter((l) => l.records === 200).map((l) => l.ms));
+      }
+      const sp = spread(rebuild);
+      // The same page drawn again with nothing in it changed (the page colour turned and turned back): the strokes' points and path text are reused.
+      const redraw: number[] = [];
+      for (let i = 0; i < 20; i++) {
+        const from = (await layerTimes()).length;
+        await runMenuCommand(app, i % 2 === 0 ? 'reader.pageColorSepia' : 'reader.pageColorOriginal');
+        await expect.poll(async () => (await layerTimes()).slice(from).some((l) => l.records === 200), { timeout: 10_000 }).toBe(true);
+        await settleFrames(page, 3);
+        redraw.push(...(await layerTimes()).slice(from).filter((l) => l.records === 200).map((l) => l.ms));
+      }
+      const rd = spread(redraw);
+      sizes[String(points)] = { rotation: { ...sp, turns: 20 }, redraw: { ...rd, draws: 20 }, strokes: 200, pointsEach: points };
+      worst = Math.max(worst, rd.p95);
+      rotationWorst = Math.max(rotationWorst, sp.p95);
+    } finally {
+      await app.close();
+    }
+  }
+  save({ rebuildLayerBySize: sizes, rotationLayerWorstP95: rotationWorst });
+  // The line is the redraw (nothing changed: the strokes are reused); a rotation changes every point and is built again, reported beside it.
+  judge({ rebuildLayerP95: worst });
+});
+
+// ---- 6. one stroke of 3,000 points ---------------------------------------------------------------------------------------------------------------------------------------
+
+test('annotation budgets @6: the pen\'s reaction while one stroke grows to 3,000 points (60 Hz, 50 s of input)', { tag: '@perf' }, async ({}, testInfo) => {
+  test.setTimeout(linuxCi ? 300_000 : 400_000);
+  const { app, page, items } = await pdfLibrary(testInfo, [PAPER]);
+  try {
+    const paper = items[0]!;
+    await openPdf(page, 'paper-100', paper.id);
+    const cdp = await page.context().newCDPSession(page);
+    await penOn(page, paper.id);
+    const box = await visibleBox(page, 1);
+    const before = (await latencyOf(page)).length;
+    // Every point a vertex (a zig-zag), x moving on 0.15 px a point: the simplification keeps them all, the worst case for the live canvas.
+    const pts = Array.from({ length: 3_000 }, (_, k) => [box.x + 40 + ((k * 0.15) % (box.w - 80)), box.y + box.h / 2 + (k % 2 === 0 ? -10 : 10)] as [number, number]);
+    await cdpStroke(cdp, pts, FRAME_MS);
+    await expect.poll(() => page.evaluate((id) => (window as unknown as AnnWin).__learnAnnotations.state(id).save.state, paper.id), { timeout: 15_000 }).toBe('saved');
+    const log = (await latencyOf(page)).slice(before);
+    const spreadMs = spread(reactions(log));
+    expect(log.length, 'the points were drawn in frames').toBeGreaterThan(2_000);
+    // The first and the last thousand points: a stroke that costs more as it grows shows in the second.
+    const early = spread(reactions(log.slice(0, 1_000)));
+    const late = spread(reactions(log.slice(-1_000)));
+    save({ penReactionLong: { ...spreadMs, points: 3_000, early, late } });
+    judge({ penReactionP95: spreadMs.p95 });
   } finally {
     await app.close();
   }

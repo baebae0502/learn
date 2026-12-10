@@ -264,6 +264,9 @@ test('M9a D31: the real ⌘Z and ⇧⌘Z (System Events key codes, never the men
     await nativeKeyCode(app, KEY_CODE.z, ['command']);
     await expect(field, 'inside the field the real ⌘Z undid the typing').not.toHaveValue('쓰는 중인 글');
     expect(await count(), 'and the mark stayed').toBe(1);
+    await nativeKeyCode(app, KEY_CODE.z, ['command', 'shift']);
+    await expect(field, 'inside the field the real ⇧⌘Z did the typing again').toHaveValue('쓰는 중인 글');
+    expect(await count(), 'and the mark still stood').toBe(1);
   } finally {
     await s.app.close().catch(() => {});
     fs.rmSync(dir, { recursive: true, force: true });

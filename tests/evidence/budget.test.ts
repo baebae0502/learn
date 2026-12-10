@@ -103,7 +103,7 @@ describe('the M9a lines (spec 19)', () => {
     expect(wholeFrames(33.4)).toBe(2);
     expect(wholeFrames(50)).toBe(3);
     expect(limitFailures(m9aLimits({ zoomFrameP95: 33.3, extractFrameP95: 33.4, paneScrollFrameP95: 16.7 }))).toEqual([]);
-    expect(limitFailures(m9aLimits({ zoomFrameP95: 50 }))).toEqual(['frame gap p95 during a ⌘+ zoom on a page with 200 strokes: 50 ms is 3 frames against the Linux CI limit of 2 frames (budget 16.7 ms)']);
+    expect(limitFailures(m9aLimits({ zoomFrameP95: 50 }))).toEqual(['frame gap p95 during a ⌘+ zoom on a page with 200 strokes, less the same zoom on a page with none (the pdf.js draw is the page\'s, not the strokes\'): 50 ms is 3 frames against the Linux CI limit of 2 frames (budget 16.7 ms)']);
     expect(limitFailures(m9aLimits({ zoomFrameP95: 41.6 }))).toEqual([]); // 2.5 frames round to 2
     expect(limitFailures(m9aLimits({ zoomFrameP95: 42 }))).toHaveLength(1); // 2.52 round to 3
     expect(limitFailures(m9aLimits({ extractLongestFrame: 200 }))).toEqual([]); // the longest frame stays in ms

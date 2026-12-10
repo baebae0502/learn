@@ -6,6 +6,7 @@ import { endFrameDrawing, pressTool } from '../../annotations/annotateTab';
 import { useToolRoving } from '../../annotations/useToolRoving';
 import { ColorMenu } from '../../annotations/ColorMenu';
 import { drawColorNow, inkSizeNow } from '../../annotations/drawSettings';
+import { inkPathPoints } from '../inkSmooth';
 import { saveSetting } from '../../data/saveSetting';
 import { t } from '../../strings';
 import { Button, IconButton } from '../../ui/Button';
@@ -66,7 +67,7 @@ function readFramePaths(stage: HTMLElement): ReturnType<FrameProbe['framePaths']
   const r = svg.getBoundingClientRect();
   const [, , vw, vh] = (svg.getAttribute('viewBox') ?? '0 0 1 1').split(' ').map(Number) as [number, number, number, number];
   const strokes = [...svg.querySelectorAll('path')].map((path) =>
-    [...(path.getAttribute('d') ?? '').matchAll(/[MQL]([-\d.]+) ([-\d.]+)/g)].map((m): [number, number] => [r.left + (Number(m[1]) / vw) * r.width, r.top + (Number(m[2]) / vh) * r.height]),
+    inkPathPoints(path.getAttribute('d') ?? '').map((m): [number, number] => [r.left + (m[0] / vw) * r.width, r.top + (m[1] / vh) * r.height]),
   );
   return { box: { left: r.left, top: r.top, width: r.width, height: r.height }, strokes };
 }

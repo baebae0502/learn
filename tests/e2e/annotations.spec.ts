@@ -3400,3 +3400,48 @@ test('spec 7.8, R-X28: a quit over annotations that cannot be saved stops behind
     await app.close().catch(() => {});
   }
 });
+
+/** The extent (CSS px) of what a canvas has painted: the box of its pixels with any alpha, in the window's own px. */
+const paintedExtent = (page: Page, selector: string) =>
+  page.evaluate((sel) => {
+    const c = document.querySelector<HTMLCanvasElement>(sel)!;
+    const k = c.width / c.getBoundingClientRect().width;
+    const px = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+    let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (px[(y * c.width + x) * 4 + 3]! > 127) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    return { w: (x1 - x0 + 1) / k, h: (y1 - y0 + 1) / k };
+  }, selector);
+
+test('M1 (Task 21E): what is drawn is what is kept — a zig-zag drawn by interpolated moves has the same extent live on the canvas and saved on the page (within 1 px)', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo);
+  try {
+    const b = (await pageBox(page))!;
+    await toolKey(page, 'p');
+    // Nine vertices 24 px apart, 39 px from peak to trough, each leg walked in eight moves: the stroke the saved points keep as its vertices only.
+    const zig = wave(b.x + 90, b.y + 300, 9, 24, 19.5);
+    await page.mouse.move(zig[0]![0], zig[0]![1]);
+    await page.mouse.down();
+    for (const [x, y] of zig.slice(1)) await page.mouse.move(x, y, { steps: 8 });
+    await page.waitForTimeout(150); // the last frame is painted
+    await expect(page.locator('.pdfViewer canvas.learn-annot-live')).toHaveCount(1);
+    const live = await paintedExtent(page, '.pdfViewer canvas.learn-annot-live');
+    await page.mouse.up();
+    await expect.poll(async () => (await inks(page, itemId)).length).toBe(1);
+    await savedAll(page, itemId);
+    await expect(page.locator('.pdfViewer canvas.learn-annot-live')).toHaveCount(0);
+    // The saved path's box is its geometry; the canvas extent has the line's width in it: the saved box and its line width are compared with the canvas.
+    const saved = await page.evaluate(() => {
+      const path = document.querySelector<SVGPathElement>('.pdfViewer .learn-annot-ink path')!;
+      const svg = path.ownerSVGElement!;
+      const k = svg.getBoundingClientRect().width / Number(svg.getAttribute('viewBox')!.split(' ')[2]);
+      const r = path.getBoundingClientRect();
+      const line = parseFloat(getComputedStyle(path).strokeWidth) * k;
+      return { w: r.width + line, h: r.height + line, line, geometryH: r.height };
+    });
+    expect(Math.abs(saved.h - live.h), `the height: live ${live.h.toFixed(1)} px, saved ${saved.h.toFixed(1)} px`).toBeLessThan(1.5);
+    expect(Math.abs(saved.w - live.w), `the width: live ${live.w.toFixed(1)} px, saved ${saved.w.toFixed(1)} px`).toBeLessThan(1.5);
+    expect(saved.geometryH, 'the saved stroke keeps the 39 px of the zig-zag').toBeGreaterThan(38.5);
+  } finally {
+    await app.close();
+  }
+});

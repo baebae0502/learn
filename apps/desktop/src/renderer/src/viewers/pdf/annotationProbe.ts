@@ -1,6 +1,7 @@
 import type { PDFViewer } from 'pdfjs-dist/web/pdf_viewer.mjs';
 import type { AnnotationTool, AnnotationType } from '@learn/domain';
 import { annotationsStore, type SaveState } from '../../annotations/annotationStore';
+import { inkPathPoints } from '../inkSmooth';
 import { readerScopes } from '../readerScope';
 import { layerLog, trackLayers } from './annotationLayer';
 import { latencyLog, trackLatency } from './penInput';
@@ -59,7 +60,7 @@ export default function installAnnotationProbe(o: { viewer: PDFViewer }): (() =>
           const svg = (el as SVGElement).ownerSVGElement!;
           const [, , vw, vh] = svg.getAttribute('viewBox')!.split(' ').map(Number) as [number, number, number, number];
           const svgBox = svg.getBoundingClientRect();
-          found.points = [...el.getAttribute('d')!.matchAll(/[MQL]([-\d.]+) ([-\d.]+)/g)].map((m) => [(Number(m[1]) / vw!) * svgBox.width + (svgBox.left - page.left), (Number(m[2]) / vh!) * svgBox.height + (svgBox.top - page.top)]);
+          found.points = inkPathPoints(el.getAttribute('d')!).map((m) => [(m[0] / vw!) * svgBox.width + (svgBox.left - page.left), (m[1] / vh!) * svgBox.height + (svgBox.top - page.top)]);
         }
       }
       return [...byId.values()];

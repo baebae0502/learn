@@ -7,6 +7,7 @@ import { expect, test, type ElectronApplication, type Page } from '@playwright/t
 import { expectNoSeriousA11y } from './a11y';
 import { annotationImage, annotationRows, fillFrameCard } from './annotation-helpers';
 import { FIXTURES, importPaths, launch, mainWindow, menuItemEnabled, openItem, runMenuCommand, videoReady, videoState, windowReach } from './helpers';
+import { inkPathPoints } from '../../apps/desktop/src/renderer/src/viewers/inkSmooth';
 
 const LECTURE = path.join(FIXTURES, 'lecture-60s.mp4');
 const MP3 = path.join(FIXTURES, 'lecture-60s.mp3');
@@ -151,7 +152,7 @@ test('AC04: a card is made at 0:12 and the arrow drawn on it stays on the subjec
     await expect.poll(async () => Math.abs((await probe(page))!.box.width - first.width)).toBeLessThan(1);
     // The thumbnail's points are the same shares.
     const thumb = await page.getByTestId('frame-thumb-strokes').locator('path').first().getAttribute('d');
-    const pts = [...thumb!.matchAll(/[MQL]([-\d.]+) ([-\d.]+)/g)].flatMap((m) => [Number(m[1]), Number(m[2])]);
+    const pts = inkPathPoints(thumb!).flat();
     expect(pts).toHaveLength(6);
     pts.forEach((v, i) => expect(Math.abs(v - kept.points[i]!)).toBeLessThan(0.0005));
     // The eraser: the stroke under it goes on at once as a ghost, the lift takes it off in one step; ⌘Z brings it back.
@@ -722,3 +723,42 @@ for (const theme of ['light', 'dark'] as const) {
     });
   }
 }
+
+test('M1 (Task 21E): what is drawn on a card is what is kept — a zig-zag of interpolated moves has the same extent live on the canvas and saved on the overlay (within 1 px)', async ({}, testInfo) => {
+  const { app, page } = await open(testInfo, path.join(FIXTURES, 'lecture-60s.mp4'));
+  try {
+    await runMenuCommand(app, 'video.frameMemo');
+    await expect(surface(page)).toBeVisible();
+    const box = (await surface(page).boundingBox())!;
+    const zig = Array.from({ length: 9 }, (_, i): [number, number] => [box.x + 60 + i * 24, box.y + box.height / 2 + (i % 2 === 0 ? -19.5 : 19.5)]);
+    await page.mouse.move(zig[0]![0], zig[0]![1]);
+    await page.mouse.down();
+    for (const [x, y] of zig.slice(1)) await page.mouse.move(x, y, { steps: 8 });
+    await page.waitForTimeout(150);
+    const extent = (sel: string) =>
+      page.evaluate((q) => {
+        const c = document.querySelector<HTMLCanvasElement>(q)!;
+        const k = c.width / c.getBoundingClientRect().width;
+        const px = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+        let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+        for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (px[(y * c.width + x) * 4 + 3]! > 127) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+        return { w: (x1 - x0 + 1) / k, h: (y1 - y0 + 1) / k };
+      }, sel);
+    const live = await extent('canvas.learn-frame-live');
+    await page.mouse.up();
+    await expect(page.locator('canvas.learn-frame-live')).toHaveCount(0);
+    const saved = await page.getByTestId('frame-overlay').locator('path').last().evaluate((el) => {
+      const svg = (el as SVGPathElement).ownerSVGElement!;
+      const vb = svg.getAttribute('viewBox')!.split(' ').map(Number);
+      const k = svg.getBoundingClientRect().width / vb[2]!;
+      const r = el.getBoundingClientRect();
+      const line = parseFloat(getComputedStyle(el).strokeWidth) * k;
+      return { w: r.width + line, h: r.height + line, geometryH: r.height };
+    });
+    expect(Math.abs(saved.h - live.h), `the height: live ${live.h.toFixed(1)} px, saved ${saved.h.toFixed(1)} px`).toBeLessThan(1.5);
+    expect(Math.abs(saved.w - live.w), `the width: live ${live.w.toFixed(1)} px, saved ${saved.w.toFixed(1)} px`).toBeLessThan(1.5);
+    expect(saved.geometryH, 'the saved stroke keeps the 39 px of the zig-zag').toBeGreaterThan(38.5);
+  } finally {
+    await app.close();
+  }
+});

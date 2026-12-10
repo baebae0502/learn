@@ -2,6 +2,7 @@ import type { PDFViewer } from 'pdfjs-dist/web/pdf_viewer.mjs';
 import type { AnnotationTool, AnnotationType } from '@learn/domain';
 import { annotationsStore, type SaveState } from '../../annotations/annotationStore';
 import { readerScopes } from '../readerScope';
+import { layerLog, trackLayers } from './annotationLayer';
 import { latencyLog, trackLatency } from './penInput';
 
 /** What a test sees of one annotation on a page: its elements' boxes and points in CSS pixels of the page div, as drawn. */
@@ -23,12 +24,14 @@ export interface LearnAnnotationsProbe {
   toPdf(pageIndex: number, x: number, y: number): [number, number];
   /** One entry for each point the pen has drawn since the probe went on: the event's own time and the time of the frame that drew it (both `performance.now()`'s clock). Spec 19. */
   latency(): Array<{ eventMs: number; frameMs: number }>;
+  /** One entry for each build of a page's layers since the probe went on: how many records it drew and how long it took (ms). Spec 19. */
+  layerTimes(): Array<{ records: number; ms: number }>;
   state(itemId: string): { loaded: boolean; save: SaveState; undo: number; redo: number; tool: AnnotationTool; selected: string | null; popover: string | null; draft: string | null };
 }
 
 type PageView = { div?: HTMLElement; viewport?: { width: number; height: number; convertToPdfPoint(x: number, y: number): number[] } };
 
-const KEYS = ['drawn', 'toPdf', 'state', 'latency'] as const;
+const KEYS = ['drawn', 'toPdf', 'state', 'latency', 'layerTimes'] as const;
 
 export default function installAnnotationProbe(o: { viewer: PDFViewer }): (() => void) & { claim(): void } {
   const view = (pageIndex: number): Required<PageView> => {
@@ -68,6 +71,7 @@ export default function installAnnotationProbe(o: { viewer: PDFViewer }): (() =>
       return [p[0]!, p[1]!];
     },
     latency: () => latencyLog.map((l) => ({ ...l })),
+    layerTimes: () => layerLog.map((l) => ({ ...l })),
     state: (itemId) => {
       const it = annotationsStore.getState().items[itemId];
       const tab = readerScopes.peek(itemId)?.annotate.getState();
@@ -86,6 +90,7 @@ export default function installAnnotationProbe(o: { viewer: PDFViewer }): (() =>
   const put = () => {
     if (window.__learnAnnotations) Object.assign(window.__learnAnnotations, probe);
     trackLatency(true);
+    trackLayers(true);
   };
   put();
   const remove = () => {
@@ -93,6 +98,7 @@ export default function installAnnotationProbe(o: { viewer: PDFViewer }): (() =>
     if (w && w.drawn === probe.drawn) {
       for (const k of KEYS) delete w[k];
       trackLatency(false);
+      trackLayers(false);
     }
   };
   return Object.assign(remove, { claim: put });

@@ -204,7 +204,25 @@ function tag(el: SVGElement | HTMLElement, id: string, type: string): void {
 }
 
 /** What the page's layers hold: one of each, rebuilt whole (the previous ones go first). A page with nothing to show has none. */
+/** What a test may read of the layers' speed (spec 19): how long each build of a page's layers took and how many records it was given. Kept only while the E2E probe is on. */
+export const layerLog: Array<{ records: number; ms: number }> = [];
+let logging = false;
+const LAYER_LOG_CAP = 5_000;
+export function trackLayers(on: boolean): void {
+  logging = on;
+  if (!on) layerLog.length = 0;
+}
+
 export function drawPageAnnotations(pageDiv: HTMLElement, records: readonly AnnotationRecord[], base: MarkViewport, opts: LayerOptions): void {
+  const start = logging ? performance.now() : 0;
+  drawPage(pageDiv, records, base, opts);
+  if (logging) {
+    layerLog.push({ records: records.length, ms: performance.now() - start });
+    if (layerLog.length > LAYER_LOG_CAP) layerLog.splice(0, layerLog.length - LAYER_LOG_CAP);
+  }
+}
+
+function drawPage(pageDiv: HTMLElement, records: readonly AnnotationRecord[], base: MarkViewport, opts: LayerOptions): void {
   for (const old of pageDiv.querySelectorAll(':scope > .learn-annot-wash, :scope > .learn-annot-ink, :scope > .learn-annot-marks')) old.remove();
   const s = pageShapes(records, base, opts);
   const typeOf = new Map(records.map((r) => [r.id, r.type]));

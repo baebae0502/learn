@@ -14,8 +14,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { FIXTURES, displayRoom, importPaths, launch, mainWindow, openItem, runMenuCommand, showItemPanel } from '../e2e/helpers';
-import { M9A_GROUPS, plant, setTheme, type SceneCtx, type SceneGroup, type SceneShot } from '../e2e/m9a-scenes';
+import { FIXTURES, KEY_CODE, nativeKeyCode, displayRoom, importPaths, launch, mainWindow, openItem, runMenuCommand, showItemPanel } from '../e2e/helpers';
+import { M9A_GROUPS, plant, setTheme, strayFocus, type SceneCtx, type SceneGroup, type SceneShot } from '../e2e/m9a-scenes';
 import { expectNoSeriousA11y } from '../e2e/a11y';
 import { IS_MAC, focusApp, movePointer, nativeWindowShot, pageShot, record, tryExec, writeJson } from './capture';
 
@@ -42,6 +42,7 @@ function shooter(ctx: SceneCtx, group: SceneGroup): (shot: SceneShot) => Promise
       await focusApp(ctx.app); // a tooltip opens in the window that is in front, on every platform
       await shot.before?.();
       await shot.check();
+      if (shot.focus !== true) expect(await strayFocus(shot.page ?? ctx.page), 'no ring on a control nobody asked for').toEqual([]);
       if (shot.axe === true && theme === 'light') await expectNoSeriousA11y(page, `m9a ${shot.name}`);
       if (shot.keepPointer !== true) await ctx.page.mouse.move(1439, 899).catch(() => undefined);
       const name = `m9a-${shot.name}-${theme}`;
@@ -204,6 +205,8 @@ test('M9a ①: 보기 as its icon, focused while a PDF opens — the ring inside
         const state = await page.evaluate(() => (window as unknown as { __open: { ring: string; width: number } }).__open);
         const still = (await page.locator('.reader-toolbar .soft-disabled:has(> .view-menu-trigger)').count()) > 0;
         if (still) {
+          // The tool group is off while the PDF opens (its buttons stand dimmed, with a reason): the picture is also the disabled state of the tools.
+          expect.soft(await page.getByTestId('annot-folded').getAttribute('aria-disabled'), 'the tools (here folded into 필기 ▾) are disabled while the PDF opens').toBe('true');
           const name = `m9a-view-icon-opening-${theme}`;
           const description = `M9a ① 보기 focused while the PDF opens, the wrapper's ring ${state.ring} (reader ${state.width} px) — ${theme}`;
           if (IS_MAC) await nativeWindowShot(app, name, description, { focus: false });
@@ -217,6 +220,50 @@ test('M9a ①: 보기 as its icon, focused while a PDF opens — the ring inside
       if (caught === null) for (const label of [theme]) record({ file: null, kind: 'page', description: `M9a ① 보기 focused while the PDF opens — ${label}`, skipped: 'the opening state was over before the picture could be taken in eight tries (the layout spec reads the ring in that state)' });
     }
     await setTheme(page, 'light');
+  } finally {
+    await s.app.close().catch(() => {});
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+
+// ---- D31: the real ⌘Z and ⇧⌘Z on a Mac, outside a field and inside one -------------------------------------------------------------------------------------------------
+
+test('M9a D31: the real ⌘Z and ⇧⌘Z (System Events key codes, never the menu) undo and redo a mark outside a field, and inside the note field ⌘Z is the field\'s own', TAG, async () => {
+  test.skip(!IS_MAC, 'the real keys are a Mac\'s: Linux has no native Edit menu to receive them');
+  test.setTimeout(240_000);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'learn-m9a-keys-'));
+  const s = await launch(path.join(dir, 'library'), path.join(dir, 'userdata'), { env: { LEARN_E2E_SETTINGS: '' }, colorScheme: null });
+  try {
+    const { app, page } = s;
+    await (await mainWindow(app)).evaluate((w) => w.setContentSize(1440, 900));
+    const [doc] = await importPaths(page, [path.join(FIXTURES, 'paragraphs.pdf')]);
+    await openItem(page, 'paragraphs');
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-rendered', /^[1-9]/);
+    await page.waitForFunction(() => window.__learnPdf !== undefined);
+    await focusApp(app);
+    type A = { __learnAnnotations: { drawn(n: number): Array<{ id: string }>; state(id: string): { save: { state: string }; undo: number; redo: number } } };
+    const count = () => page.evaluate(() => (window as unknown as A).__learnAnnotations.drawn(0).length);
+    const [id] = await plant(page, doc!.id, doc!.revisionId, [{ type: 'highlight', color: 1, words: [0, 3] }]);
+    await expect.poll(count).toBe(1);
+    await expect.poll(() => page.evaluate((i) => (window as unknown as A).__learnAnnotations.state(i).save.state, doc!.id)).toBe('saved');
+    await page.getByTestId('pdf-stage').focus();
+    await nativeKeyCode(app, KEY_CODE.z, ['command']);
+    await expect.poll(count, 'a real ⌘Z took the mark away').toBe(0);
+    await nativeKeyCode(app, KEY_CODE.z, ['command', 'shift']);
+    await expect.poll(count, 'a real ⇧⌘Z brought it back').toBe(1);
+    // Inside the note field of the mark's pop-over: ⌘Z is the field's undo (the text), and the mark stays.
+    const box = (await page.locator('.pdfViewer .page[data-page-number="1"]').boundingBox())!;
+    const mark = (await page.evaluate((i) => (window as unknown as { __learnAnnotations: { drawn(n: number): Array<{ id: string; box: { left: number; top: number; right: number; bottom: number } }> } }).__learnAnnotations.drawn(0).find((d) => d.id === i)!.box, id!));
+    await page.mouse.click(box.x + (mark.left + mark.right) / 2, box.y + (mark.top + mark.bottom) / 2);
+    const field = page.getByTestId('annot-pop-note');
+    await expect(field).toBeVisible();
+    await field.click();
+    await page.keyboard.insertText('쓰는 중인 글');
+    await expect(field).toHaveValue('쓰는 중인 글');
+    await nativeKeyCode(app, KEY_CODE.z, ['command']);
+    await expect(field, 'inside the field the real ⌘Z undid the typing').not.toHaveValue('쓰는 중인 글');
+    expect(await count(), 'and the mark stayed').toBe(1);
   } finally {
     await s.app.close().catch(() => {});
     fs.rmSync(dir, { recursive: true, force: true });

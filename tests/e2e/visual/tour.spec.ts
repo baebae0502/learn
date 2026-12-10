@@ -16,7 +16,7 @@ import {
 } from '../helpers';
 import { expectNoSeriousA11y } from '../a11y';
 import { READER_100, askViaApi, attachPassage, consentAndChoose, holdAnswerAtText, holdAtTool, installFakeAgents, nextFakeScript, shaOf, turnEnded } from '../tutor-helpers';
-import { M9A_GROUPS, setTheme as setSceneTheme } from '../m9a-scenes';
+import { M9A_GROUPS, setTheme as setSceneTheme, strayFocus } from '../m9a-scenes';
 import { atMaterials, askInComposer, chipOf, clearComposer, composer, cursorTo, hoverTip, mchips, optionOf, options, picker, sessionWithLecture, typeInComposer } from '../tutor-scene';
 import { THEMES, TOUR_AUDIO_BYTES, TOUR_VIDEO_BYTES, bodyIndexDone, closeReaderTabs, fixedSizeCopy, importStarting, launchTour, readEndedImports, setTheme, shoot } from './tour';
 
@@ -4256,8 +4256,10 @@ for (const group of M9A_GROUPS) {
           await setSceneTheme(s.page, theme);
           await shot.before?.();
           await shot.check();
+          if (shot.focus !== true) expect(await strayFocus(shot.page ?? s.page), 'no ring on a control nobody asked for').toEqual([]);
           const page = shot.page ?? s.page;
           if (shot.axe === true && theme === 'light') await expectNoSeriousA11y(page, `m9a ${shot.name}`);
+          if (shot.transient === true) continue; // a flash is not a baseline
           await shoot(page, `m9a-${shot.name}-${theme}`, shot.keepPointer === true ? { keepPointer: true } : {});
         }
         await setSceneTheme(s.page, 'light');

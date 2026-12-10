@@ -288,12 +288,13 @@ describe('the IPC inputs', () => {
     it('an update whose body is over the stored limit is refused', () => {
       expect(unsavedExportSchema.safeParse({ ...base, ops: [{ op: 'update', id, expectedVersion: 1, body: { text: 'x'.repeat(262_200) } }] }).success).toBe(false);
     });
-    it('a file over 32 MB in all is refused, though each part is in range', () => {
+    it('a file over 16 MiB in all is refused (spec 16, main\'s own cap), though each part is in range', () => {
       const one = { op: 'update', id, expectedVersion: 1, body: { text: 'x'.repeat(200_000) } };
-      const ops = Array.from({ length: 200 }, () => one);
-      expect(JSON.stringify(ops).length).toBeGreaterThan(32 * 1024 * 1024 - 1);
+      const ops = Array.from({ length: 90 }, () => one);
+      expect(JSON.stringify(ops).length).toBeGreaterThan(16 * 1024 * 1024);
       expect(unsavedExportSchema.safeParse({ ...base, ops }).success).toBe(false);
-      expect(unsavedExportSchema.safeParse({ ...base, ops: ops.slice(0, 100) }).success).toBe(true);
+      expect(JSON.stringify(ops.slice(0, 80)).length).toBeLessThan(16 * 1024 * 1024 - 1_000);
+      expect(unsavedExportSchema.safeParse({ ...base, ops: ops.slice(0, 80) }).success).toBe(true);
     });
   });
 });

@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AnnotationsApplied, AnnotationsApplyInput, AnnotationsList, ErrorCode } from '@learn/domain';
+import { UNSAVED_EXPORT_MAX_CHARS, unsavedExportSchema, type AnnotationsApplied, type AnnotationsApplyInput, type AnnotationsList, type ErrorCode } from '@learn/domain';
 import { createAnnotationsStore, type AnnotationsDeps } from './annotationStore';
 import { createFlush, FLUSH_ALL_MS, type FlushDeps } from './flush';
-import { highlight, uid } from './testkit';
+import { frame, highlight, uid } from './testkit';
 
 const A = uid(901);
 const B = uid(902);
@@ -145,6 +145,26 @@ describe('exportUnsaved (임시 내보내기: spec 7.4 file)', () => {
     const records = sent.payload.annotations as Array<{ id: string; anchorId: string }>;
     expect(records.map((r) => r.id)).toEqual([h.id]);
     expect(records[0]!.anchorId).toMatch(/^[0-9a-f-]{36}$/); // a record not yet stored has no anchor row: the file still has a valid id
+  });
+  it('a file that would pass main\'s 16 MiB leaves the cards\' pictures out, the cards themselves kept, so the export still writes (final review M8); under it they stay', async () => {
+    const t = rig();
+    await t.store.getState().load(A);
+    const card = (data: string) => {
+      const c = frame();
+      t.store.getState().act(A, [{ kind: 'create', record: { ...c.record, itemId: A }, image: { ...c.image, data } }], { when: 'debounce', undo: false });
+    };
+    card('A'.repeat(1_000));
+    expect(await t.flush.exportUnsaved(A)).toBe('saved');
+    expect((t.st.exported[0]!.payload.ops as Array<{ annotation: { image?: unknown } }>)[0]!.annotation.image).toMatchObject({ data: 'A'.repeat(1_000) });
+    for (let i = 0; i < 12; i++) card('B'.repeat(1_398_000));
+    expect(await t.flush.exportUnsaved(A)).toBe('saved');
+    const payload = t.st.exported[1]!.payload;
+    expect(JSON.stringify(payload).length).toBeLessThanOrEqual(UNSAVED_EXPORT_MAX_CHARS);
+    const ops = payload.ops as Array<{ op: string; annotation: { type: string; image?: unknown } }>;
+    expect(ops).toHaveLength(13);
+    expect(ops.every((o) => o.op === 'create' && o.annotation.type === 'frame' && o.annotation.image === undefined)).toBe(true);
+    expect(unsavedExportSchema.safeParse(payload).success).toBe(true);
+    expect(UNSAVED_EXPORT_MAX_CHARS).toBe(16 * 1024 * 1024);
   });
   it('a cancelled save panel is cancelled; an item with nothing unsaved is cancelled without a panel', async () => {
     const t = rig();

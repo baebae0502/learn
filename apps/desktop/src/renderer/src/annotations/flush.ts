@@ -1,5 +1,5 @@
 import type { StoreApi } from 'zustand/vanilla';
-import type { AnnotationRecord } from '@learn/domain';
+import { UNSAVED_EXPORT_MAX_CHARS, type AnnotationRecord } from '@learn/domain';
 import { unwrap } from '../api';
 import { registerFlusher } from '../inspector/editGuard';
 import { annotationsStore, type AnnotationsState } from './annotationStore';
@@ -98,7 +98,17 @@ export function createFlush(deps: FlushDeps): Flush {
       const file: UnsavedFile = {
         format: 'learn-unsaved-annotations', formatVersion: 1, exportedAt: deps.nowIso(), item: { id: itemId, title: deps.titleOf(itemId) ?? '' }, ops, annotations,
       };
-      return (await deps.exportFile(itemId, file)) === null ? 'cancelled' : 'saved';
+      // Past main's cap the cards' pictures are left out (each up to 1.4 MB of base64): the file is for a person, and the words and places are
+      // what must not be lost.
+      const fitted: UnsavedFile = JSON.stringify(file).length <= UNSAVED_EXPORT_MAX_CHARS ? file : {
+        ...file,
+        ops: ops.map((o) => {
+          if (o.op !== 'create' || o.annotation.image === undefined) return o;
+          const { image: _left, ...annotation } = o.annotation;
+          return { ...o, annotation };
+        }),
+      };
+      return (await deps.exportFile(itemId, fitted)) === null ? 'cancelled' : 'saved';
     },
 
     closeAfterFlush(itemIds, close) {

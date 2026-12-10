@@ -2,7 +2,7 @@ import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { app, BrowserWindow, dialog, type SaveDialogOptions } from 'electron';
 import type { AnnotationsRepository, CheckedFrameImage } from '@learn/db';
-import { Channels, LearnError, annotationsApplyInput, annotationsExportMarkdownInput, annotationsExportUnsavedInput, annotationsImageInput, annotationsListInput, nowIso, toLearnError, type AnnotationsApplied } from '@learn/domain';
+import { Channels, LearnError, UNSAVED_EXPORT_MAX_CHARS, annotationsApplyInput, annotationsExportMarkdownInput, annotationsExportUnsavedInput, annotationsImageInput, annotationsListInput, nowIso, toLearnError, type AnnotationsApplied } from '@learn/domain';
 import { cardImageNames, exportDestinationRefusal, imageFileName, notesMarkdown, safeBaseName, writeFileAtomic, writeNotesExport } from '@learn/library';
 import { sendEvent } from '../events';
 import { timeLast } from '../perf';
@@ -11,8 +11,6 @@ import { checkImage, checkImageBytes } from '../tutor/image';
 import { exportError, lastExportFolder, rememberExport } from './library';
 import type { Handle, IpcDeps } from './register';
 
-/** The unsaved export is refused above this many characters of JSON (spec 16: 16 MiB). */
-const EXPORT_MAX_CHARS = 16 * 1024 * 1024;
 
 /** E2E only (test-hooks.ts failAnnotationSaves): the next `n` applies fail as SQLite fails, with this code of the three the user can meet. */
 interface AnnotationFailures { n: number; code: 'DISK_FULL' | 'PERMISSION_DENIED' | 'INTERNAL' }
@@ -99,7 +97,7 @@ export function registerAnnotationsIpc(handle: Handle, deps: IpcDeps): void {
   // library is read again after the panel (the item may have been purged while it was up). An item in the trash is read too: a
   // save that reached it after it went there was refused, and this file is what is left of those notes (final review I2).
   handle(Channels.annotations.exportUnsaved, annotationsExportUnsavedInput, async ({ itemId, payload }, event) => {
-    if (payload.item.id !== itemId || JSON.stringify(payload).length > EXPORT_MAX_CHARS) throw new LearnError('VALIDATION_FAILED', mainStrings.badRequest);
+    if (payload.item.id !== itemId || JSON.stringify(payload).length > UNSAVED_EXPORT_MAX_CHARS) throw new LearnError('VALIDATION_FAILED', mainStrings.badRequest);
     const title = deps.getContext().repo.findItem(itemId)?.title;
     if (title === undefined) throw new LearnError('NOT_FOUND', mainStrings.itemFile.noItem);
     const words = mainStrings.unsavedExport;

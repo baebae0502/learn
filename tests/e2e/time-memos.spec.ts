@@ -621,7 +621,10 @@ test('the empty pane says what to do and its button starts a draft; the dots lay
   try {
     await page.getByTestId('reader-nav-memos').click();
     await expect(page.getByTestId('memos-empty')).toContainText('시간 메모가 없습니다');
-    await expect(page.getByTestId('memos-empty')).toContainText('재생하다가 ⇧⌘M을 누르면 그 시간에 메모를 남길 수 있습니다.');
+    // The key is the platform's (final review M4): ⇧⌘M on a Mac, Ctrl+Shift+M elsewhere, as the button's tooltip names it.
+    const darwin = (await page.evaluate(() => document.documentElement.dataset['platform'])) === 'darwin';
+    await expect(page.getByTestId('memos-empty')).toContainText(`재생하다가 ${darwin ? '⇧⌘M' : 'Ctrl+Shift+M'}을 누르면 그 시간에 메모를 남길 수 있습니다.`);
+    await expect(page.getByTestId('memos-add')).toHaveText('현재 시간에 메모');
     await expect(dots(page)).toHaveCount(0);
     await expectNoSeriousA11y(page, 'time memos: empty');
     await page.getByTestId('memos-add').click();

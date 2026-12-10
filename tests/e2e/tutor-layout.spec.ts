@@ -12,6 +12,8 @@ const MP4 = path.join(FIXTURES, 'sample-h264-aac.mp4');
 /** The default of the reader's right panel is 튜터: these specs launch with no setting seeded (helpers.launch seeds 정보 for the others). */
 const UNSET = { env: { LEARN_E2E_SETTINGS: '' } };
 /** The PDF bar's second rungs (reader.css): the reader width from which each part stands. The page chevrons go last, below the Mac's default reader (464). */
+/** 보기 is its icon only between the chevrons' rung and its own: under 460 the chevrons have gone and the word fits again. */
+const viewWordAt = (reader: number) => reader >= RUNG.viewWord || reader < RUNG.pageTurns;
 const RUNG = { count: 570, caret: 520, viewWord: 500, pageTurns: 460 } as const;
 
 const dirs = (testInfo: { outputPath(...p: string[]): string }) => [testInfo.outputPath('library'), testInfo.outputPath('userdata')] as const;
@@ -460,7 +462,7 @@ test('the PDF toolbar\'s fold (M9a spec 5.3): at 13, 14 and 15 pt and 1440, 1024
         // The rungs as the reader narrows (reader.css, M9a spec 5.3): the count under 570, the zoom caret under 520, 보기's word under 500, the page chevrons under 460.
         expect(f.count, `${pt} pt at ${width}: page count`).toBe(reader >= RUNG.count);
         expect(f.caret, `${pt} pt at ${width}: zoom caret`).toBe(reader >= RUNG.caret);
-        expect(f.viewWord, `${pt} pt at ${width}: 보기's word`).toBe(reader >= RUNG.viewWord);
+        expect(f.viewWord, `${pt} pt at ${width}: 보기's word`).toBe(viewWordAt(reader));
         expect(f.pageTurns, `${pt} pt at ${width}: page chevrons`).toBe(reader >= RUNG.pageTurns);
         seen.push({ pt, width, reader, step: f.step, scroll: f.scroll });
         expect((await sideways(page)).offenders, `${pt} pt at ${width}: nothing sideways`).toEqual([]);
@@ -509,6 +511,10 @@ test('the PDF bar\'s rungs (M9a spec 5.3, Mac midpoint 48174279360): at 13, 14 a
           viewWord: view.querySelector('.btn-label-clip')!.getBoundingClientRect().width > 0,
           viewWidth: Math.round(view.getBoundingClientRect().width),
           viewPadLeft: parseFloat(getComputedStyle(view).paddingLeft),
+          viewHeight: Math.round(view.getBoundingClientRect().height),
+          viewRadius: getComputedStyle(view).borderTopLeftRadius,
+          viewRing: getComputedStyle(view).outlineOffset,
+          pageName: document.getElementById((document.querySelector('[data-testid="pdf-page-field"]') as HTMLInputElement).getAttribute('aria-describedby') ?? '')?.textContent ?? '',
           pageTurns: shown('.page-turns'),
         };
       });
@@ -525,13 +531,17 @@ test('the PDF bar\'s rungs (M9a spec 5.3, Mac midpoint 48174279360): at 13, 14 a
         expect(p.past, `${pt} pt at ${reader}: no part past the bar's padding`).toBeLessThanOrEqual(0.5);
         expect(p.count, `${pt} pt at ${reader}: page count`).toBe(reader >= RUNG.count);
         expect(p.caret, `${pt} pt at ${reader}: zoom caret`).toBe(reader >= RUNG.caret);
-        expect(p.viewWord, `${pt} pt at ${reader}: 보기's word`).toBe(reader >= RUNG.viewWord);
+        expect(p.viewWord, `${pt} pt at ${reader}: 보기's word`).toBe(viewWordAt(reader));
         expect(p.pageTurns, `${pt} pt at ${reader}: page chevrons`).toBe(reader >= RUNG.pageTurns);
         // 보기 as its icon is a 28 px target that keeps its name, and says it in a tooltip.
-        // The word state keeps the M7 padding (12 at the word's side); the icon state is the icon button's, none.
-        expect(p.viewPadLeft, `${pt} pt at ${reader}: 보기's left padding`).toBe(p.viewWord ? 12 : 0);
+        // The word state is the small button's (M7, the mockup's .btn.small: 8 at the word's side); the icon state is the icon button's, none.
+        expect(p.viewPadLeft, `${pt} pt at ${reader}: 보기's left padding`).toBe(p.viewWord ? 8 : 0);
+        // The page total stays in the page field's name while its "/ N" is cut.
+        if (reader < RUNG.count) expect(p.pageName, `${pt} pt at ${reader}: the page field names the total`).toMatch(/100/);
         if (!p.viewWord) {
           expect(p.viewWidth, `${pt} pt at ${reader}: 보기's icon`).toBe(28);
+          expect(p.viewHeight, `${pt} pt at ${reader}: 보기's icon is as tall as the icon buttons`).toBe(28);
+          expect(p.viewRadius, `${pt} pt at ${reader}: radius-md`).toBe('6px');
           await expect(page.getByTestId('pdf-view-menu')).toHaveAccessibleName('보기');
         }
       }
@@ -541,9 +551,34 @@ test('the PDF bar\'s rungs (M9a spec 5.3, Mac midpoint 48174279360): at 13, 14 a
     await expect.poll(async () => (await parts()).viewWord).toBe(false);
     await hoverLikeUser(page, 'pdf-view-menu');
     await expect(page.getByRole('tooltip')).toHaveText('보기');
-    // With its word, a tooltip would only say it again (the positive control above; the hover is given the tooltip's own delay).
+    // The tooltip goes with the cut: open on the icon (the pointer resting on it), the reader widens and the word is back; no tooltip is left, and none comes back.
     await contentWidth(app, 240 + 320 + 580);
     await expect.poll(async () => (await parts()).viewWord).toBe(true);
+    // (The widening moves other buttons under the pointer: only 보기's own tooltip is looked for.)
+    const viewTip = page.getByRole('tooltip').filter({ hasText: /^보기$/ });
+    await expect(viewTip, 'the pointer is still on 보기 and its tooltip went with the cut').toHaveCount(0);
+    await page.mouse.move(2, 300);
+    await expect(viewTip).toHaveCount(0);
+    // The same by keyboard focus: the tooltip of the focused icon goes when the word returns.
+    await contentWidth(app, 240 + 320 + 464);
+    await expect.poll(async () => (await parts()).viewWord).toBe(false);
+    await page.getByTestId('pdf-find').focus();
+    await page.keyboard.press('Tab');
+    await expect(page.getByTestId('pdf-view-menu')).toBeFocused();
+    await expect(page.getByRole('tooltip')).toHaveText('보기');
+    await contentWidth(app, 240 + 320 + 580);
+    await expect.poll(async () => (await parts()).viewWord).toBe(true);
+    await expect(viewTip, 'the focused 보기 shows no tooltip once its word is back').toHaveCount(0);
+    await contentWidth(app, 240 + 320 + 464);
+    await expect.poll(async () => (await parts()).viewWord).toBe(false);
+    await page.getByTestId('pdf-view-menu').blur();
+    await hoverLikeUser(page, 'pdf-view-menu');
+    await expect(page.getByRole('tooltip')).toHaveText('보기');
+    await contentWidth(app, 240 + 320 + 580);
+    await expect.poll(async () => (await parts()).viewWord).toBe(true);
+    // With its word, a tooltip would only say it again (the positive control above; the hover is given the tooltip's own delay).
+    await page.mouse.move(2, 300);
+    await hoverLikeUser(page, 'pdf-view-menu');
     await hoverLikeUser(page, 'pdf-view-menu');
     await page.waitForTimeout(900);
     await expect(page.getByRole('tooltip')).toHaveCount(0);

@@ -1,4 +1,4 @@
-import { View } from 'lucide-react';
+import { Eye } from 'lucide-react';
 import { commandById, commandLabel, type CommandId } from '@learn/domain';
 import { useCommands } from '../../commands/CommandProvider';
 import { t } from '../../strings';
@@ -52,7 +52,7 @@ export function ViewMenu() {
     <MenuButton
       label={t.reader.viewMenu}
       // A narrow reader draws the button as this icon alone (reader.css): the word is then cut to nothing, and is the name and the tooltip.
-      icon={View}
+      icon={Eye}
       ellipsis={{ full: t.reader.viewMenu }}
       triggerClassName="view-menu-trigger"
       items={items}

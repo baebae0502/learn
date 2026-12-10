@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Search } from 'lucide-react';
 import type { LibraryItem } from '@learn/domain';
 import { annotationsStore, useItemAnnotations } from '../../annotations/annotationStore';
@@ -499,6 +499,7 @@ export function PdfReader({ item }: { item: LibraryItem }) {
  */
 function PageField({ page, total, onGo, onEscape }: { page: number | null; total: number; onGo(n: number): void; onEscape(): void }) {
   const scope = useReaderScope();
+  const totalId = useId();
   const [draft, setDraft] = useState<string | null>(null);
   const shown = draft ?? (page === null ? '' : String(page));
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -516,6 +517,7 @@ function PageField({ page, total, onGo, onEscape }: { page: number | null; total
     }
   };
   return (
+    <>
     <input
       ref={scope.pageField}
       className="page-field num"
@@ -523,6 +525,7 @@ function PageField({ page, total, onGo, onEscape }: { page: number | null; total
       autoComplete="off"
       spellCheck={false}
       aria-label={t.reader.pageField}
+      aria-describedby={totalId}
       placeholder="…"
       disabled={page === null}
       value={shown}
@@ -532,5 +535,8 @@ function PageField({ page, total, onGo, onEscape }: { page: number | null; total
       onBlur={() => setDraft(null)}
       onKeyDown={onKeyDown}
     />
+    {/* The document's length stays in the field's description when the visible "/ N" is cut (never display: none, which leaves the tree). */}
+    <span id={totalId} className="visually-hidden">{total > 0 ? t.reader.pageTotal(total) : ''}</span>
+    </>
   );
 }

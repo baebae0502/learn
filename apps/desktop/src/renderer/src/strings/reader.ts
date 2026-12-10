@@ -8,6 +8,8 @@ export const reader = {
   /** After the page field: the field holds the current page. */
   pageOf: (total: number) => `/ ${total}`,
   pageField: '쪽\u00a0번호',
+  /** The page field's description while the "/ N" beside it is cut (a reader under 570). */
+  pageTotal: (total: number) => `전체 ${total}쪽`,
   /** Disabled-button tooltips (M-2). */
   firstPage: '첫 쪽입니다',
   lastPage: '마지막 쪽입니다',

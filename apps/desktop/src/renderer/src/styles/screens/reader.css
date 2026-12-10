@@ -25,19 +25,25 @@
       display: none;
     }
   }
-  /* 보기 ▾ becomes its icon, a 28 px target: the word stays its accessible name and is its tooltip while it is cut (MenuButton `ellipsis`). */
+  /* 보기 ▾ becomes its icon only while the page chevrons need the room (460–499): under 460 they have gone and the word fits again (393 + 31 at 15 pt).
+     The icon is an icon button's box: 28 × 28, radius-md, the focus ring inside; the word stays its accessible name and is its tooltip while it is cut
+     (MenuButton `ellipsis`). */
   .reader .reader-toolbar .view-menu-trigger > .icon:first-child {
     display: none;
   }
-  /* The word state is the plain button's (padding 12 at its word); MenuButton's has-icon padding (8) belongs to the icon that is hidden here. */
-  .reader .reader-toolbar .view-menu-trigger {
-    padding-left: var(--space-12);
-  }
-  @container (max-width: 499px) { /* local: the measured bar without the zoom caret, 15 pt, and room */
+  @container (min-width: 460px) and (max-width: 499px) { /* local: the measured bar without the zoom caret, 15 pt, and room */
     .reader .reader-toolbar .view-menu-trigger {
       width: var(--hit-target);
+      height: var(--hit-target);
       padding: 0;
       gap: 0;
+      border-radius: var(--radius-md);
+    }
+    .reader .reader-toolbar .view-menu-trigger:is([data-focus-visible], [data-force~='focus']) {
+      outline-offset: calc(var(--focus-ring-width) * -1);
+    }
+    .reader .reader-toolbar .soft-disabled:has(> .view-menu-trigger) {
+      border-radius: var(--radius-md);
     }
     .reader .reader-toolbar .view-menu-trigger > .icon:first-child {
       display: block;

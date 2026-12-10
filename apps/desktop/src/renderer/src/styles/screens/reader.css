@@ -6,23 +6,50 @@
     flex-direction: column;
     container-type: inline-size; /* the toolbar answers to the reader's own width, not the window's */
   }
-  /* The fold's second rungs (spec 5.3, measured by tutor-layout.spec at 13–15 pt): with the tools folded into 필기 ▾ the bar needs 517 with the
-     page field's "/ N" and 479 without it, so a reader under 520 drops the count, and one under 480 the page chevrons too (the page field, the
-     scroll and the keys turn pages as well), which brings the bar under the 440 the narrowest reader gives it. */
-  @container (max-width: 519px) { /* local: the measured bar with the count, 13–15 pt */
+  /* The fold's second rungs (spec 5.3), cheapest first, each where the folded bar (필기 ▾, the chip's icon in its slot) stops fitting. Measured by
+     tutor-layout.spec at 15 pt, the widest of 13–15 (the min-content of the bar with what each rung keeps):
+       "/ N" with a four-digit count, the zoom caret, 보기 with its word, the page chevrons   558
+       without the count                                                                    512
+       without the zoom caret (the field takes a number; ⌘+ ⌘- and the menu bar zoom too)   488
+       보기 as its icon alone                                                               457
+       without the page chevrons (the page field, the scroll and the keys turn pages too)   393
+     The page chevrons go last: the Mac's default reader, a 1024 window with the sidebar and the 정보 panel (464), keeps them (Mac midpoint
+     48174279360); only the tutor's 1024 layout (440) gives them up. */
+  @container (max-width: 569px) { /* local: the measured bar with a four-digit "/ N", 15 pt, and room */
     .reader .reader-toolbar .page-count-slot {
       display: none;
     }
   }
-  @container (max-width: 479px) { /* local: the measured bar without the count, 13–15 pt */
-    .reader .reader-toolbar .page-turns {
+  @container (max-width: 519px) { /* local: the measured bar without the count, 15 pt */
+    .reader .reader-toolbar .zoom-field [data-testid='pdf-zoom-menu'] {
       display: none;
     }
   }
-  /* The save chip (an icon of 28 px in the folded bar) brings the folded bar at the narrowest reader to 444-447 at 13-15 pt (tutor-layout.spec): a reader under
-     460 gives up the zoom menu's caret too (the field takes a number, ⌘+ ⌘- and 보기 ▾ zoom as well), which brings it under the 440 the narrowest reader gives it. */
-  @container (max-width: 459px) { /* local: the measured folded bar with the chip, 13-15 pt */
-    .reader .reader-toolbar .zoom-field [data-testid='pdf-zoom-menu'] {
+  /* 보기 ▾ becomes its icon, a 28 px target: the word stays its accessible name and is its tooltip while it is cut (MenuButton `ellipsis`). */
+  .reader .reader-toolbar .view-menu-trigger > .icon:first-child {
+    display: none;
+  }
+  @container (max-width: 499px) { /* local: the measured bar without the zoom caret, 15 pt, and room */
+    .reader .reader-toolbar .view-menu-trigger {
+      width: var(--hit-target);
+      padding: 0;
+      gap: 0;
+    }
+    .reader .reader-toolbar .view-menu-trigger > .icon:first-child {
+      display: block;
+      width: 16px; /* local: the toolbar's icon size (md), not the small button's 14 */
+      height: 16px; /* local: the same */
+    }
+    .reader .reader-toolbar .view-menu-trigger > .btn-label-clip {
+      width: 0;
+      overflow: hidden;
+    }
+    .reader .reader-toolbar .view-menu-trigger > .icon:last-child {
+      display: none;
+    }
+  }
+  @container (max-width: 459px) { /* local: the measured bar with 보기 as its icon, 13–15 pt */
+    .reader .reader-toolbar .page-turns {
       display: none;
     }
   }

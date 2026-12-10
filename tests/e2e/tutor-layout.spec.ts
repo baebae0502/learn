@@ -3,7 +3,7 @@
 import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { expectNoSeriousA11y } from './a11y';
-import { FIXTURES, displayRoom, dragAlong, importPaths, ipcCalls, launch, mainWindow, menuSnapshot, openItem, readerToolbarMin, runMenuCommand, seedMetadata, textExtraction, textIdle, windowReach, type MenuNode } from './helpers';
+import { FIXTURES, displayRoom, dragAlong, hoverLikeUser, importPaths, ipcCalls, launch, mainWindow, menuSnapshot, openItem, readerToolbarMin, runMenuCommand, seedMetadata, textExtraction, textIdle, windowReach, type MenuNode } from './helpers';
 import { READER_100, askViaApi, consentAndChoose, turnEnded } from './tutor-helpers';
 
 const PAPER = path.join(FIXTURES, 'paper-100.pdf');
@@ -11,6 +11,8 @@ const SAMPLE = path.join(FIXTURES, 'sample.pdf');
 const MP4 = path.join(FIXTURES, 'sample-h264-aac.mp4');
 /** The default of the reader's right panel is 튜터: these specs launch with no setting seeded (helpers.launch seeds 정보 for the others). */
 const UNSET = { env: { LEARN_E2E_SETTINGS: '' } };
+/** The PDF bar's second rungs (reader.css): the reader width from which each part stands. The page chevrons go last, below the Mac's default reader (464). */
+const RUNG = { count: 570, caret: 520, viewWord: 500, pageTurns: 460 } as const;
 
 const dirs = (testInfo: { outputPath(...p: string[]): string }) => [testInfo.outputPath('library'), testInfo.outputPath('userdata')] as const;
 const contentWidth = async (app: ElectronApplication, width: number) => (await mainWindow(app)).evaluate((w, width) => w.setContentSize(width, w.getContentSize()[1]!), width);
@@ -437,6 +439,8 @@ test('the PDF toolbar\'s fold (M9a spec 5.3): at 13, 14 and 15 pt and 1440, 1024
         step: bar.querySelector('[data-testid="annot-folded"]') ? 1 : 0,
         pageTurns: getComputedStyle(bar.querySelector('.page-turns')!).display !== 'none',
         count: getComputedStyle(bar.querySelector('.page-count-slot')!).display !== 'none',
+        caret: getComputedStyle(bar.querySelector('[data-testid="pdf-zoom-menu"]')!).display !== 'none',
+        viewWord: bar.querySelector<HTMLElement>('[data-testid="pdf-view-menu"] .btn-label-clip')!.getBoundingClientRect().width > 0,
       }));
     const seen: Array<{ pt: number; width: number; reader: number; step: number; scroll: number }> = [];
     for (const pt of [13, 14, 15] as const) {
@@ -453,9 +457,11 @@ test('the PDF toolbar\'s fold (M9a spec 5.3): at 13, 14 and 15 pt and 1440, 1024
         const f = await fit();
         expect(f.over, `${pt} pt at ${width}: no part past the bar's end`).toBeLessThanOrEqual(0.5);
         const reader = await readerWidth(page);
-        // The page chevrons and the count give way as the reader narrows (reader.css): both under 480, the count alone under 520.
-        expect(f.pageTurns, `${pt} pt at ${width}: page chevrons`).toBe(reader >= 480);
-        expect(f.count, `${pt} pt at ${width}: page count`).toBe(reader >= 520);
+        // The rungs as the reader narrows (reader.css, M9a spec 5.3): the count under 570, the zoom caret under 520, 보기's word under 500, the page chevrons under 460.
+        expect(f.count, `${pt} pt at ${width}: page count`).toBe(reader >= RUNG.count);
+        expect(f.caret, `${pt} pt at ${width}: zoom caret`).toBe(reader >= RUNG.caret);
+        expect(f.viewWord, `${pt} pt at ${width}: 보기's word`).toBe(reader >= RUNG.viewWord);
+        expect(f.pageTurns, `${pt} pt at ${width}: page chevrons`).toBe(reader >= RUNG.pageTurns);
         seen.push({ pt, width, reader, step: f.step, scroll: f.scroll });
         expect((await sideways(page)).offenders, `${pt} pt at ${width}: nothing sideways`).toEqual([]);
       }
@@ -477,6 +483,70 @@ test('the PDF toolbar\'s fold (M9a spec 5.3): at 13, 14 and 15 pt and 1440, 1024
     for (const m of folded) expect(m.withoutCount, `${m.pt} pt folded, at the narrowest reader`).toBeLessThanOrEqual(440);
     for (const m of whole) expect(m.withoutCount, `${m.pt} pt with the five tools`).toBeGreaterThan(folded.find((f) => f.pt === m.pt)!.withoutCount);
     expect(seen.length).toBeGreaterThan(0);
+  } finally {
+    await app.close();
+  }
+});
+
+test('the PDF bar\'s rungs (M9a spec 5.3, Mac midpoint 48174279360): at 13, 14 and 15 pt and every reader width from 440 to 580, on each side of each rung, nothing overflows and each part stands from its own rung — the page chevrons at the Mac\'s default reader (464: a 1024 window, the sidebar and the 정보 panel)', async ({}, testInfo) => {
+  // The 정보 panel (launch's default here): the reader is the window less 240 and 320, at any width the screen leaves.
+  const { app, page } = await launch(...dirs(testInfo));
+  try {
+    await openPaper(page);
+    await expect(page.getByTestId('inspector-panel')).toBeVisible();
+    const parts = () =>
+      page.getByTestId('reader-toolbar').evaluate((bar) => {
+        const shown = (sel: string) => getComputedStyle(bar.querySelector(sel)!).display !== 'none';
+        const drawn = [...bar.children].filter((c) => getComputedStyle(c).display !== 'none' && getComputedStyle(c).position !== 'absolute');
+        const view = bar.querySelector<HTMLElement>('[data-testid="pdf-view-menu"]')!;
+        return {
+          reader: Math.round(bar.closest('.reader')!.getBoundingClientRect().width),
+          over: bar.scrollWidth - bar.clientWidth,
+          past: Math.max(...drawn.map((c) => c.getBoundingClientRect().right)) - (bar.getBoundingClientRect().right - parseFloat(getComputedStyle(bar).paddingRight)),
+          folded: bar.querySelector('[data-testid="annot-folded"]') !== null,
+          count: shown('.page-count-slot'),
+          caret: shown('[data-testid="pdf-zoom-menu"]'),
+          viewWord: view.querySelector('.btn-label-clip')!.getBoundingClientRect().width > 0,
+          viewWidth: Math.round(view.getBoundingClientRect().width),
+          pageTurns: shown('.page-turns'),
+        };
+      });
+    const readers = [440, 459, 460, 464, 499, 500, 519, 520, 569, 570, 580];
+    for (const pt of [13, 14, 15] as const) {
+      expect(await page.evaluate((fontSize) => window.learn.prefs.set({ fontSize }), pt)).toMatchObject({ ok: true });
+      await expect.poll(() => page.evaluate(() => document.documentElement.dataset['fontSize'])).toBe(String(pt));
+      for (const reader of readers) {
+        await contentWidth(app, 240 + 320 + reader);
+        await expect.poll(async () => (await parts()).reader, { message: `${pt} pt: a reader of ${reader}` }).toBe(reader);
+        await expect.poll(async () => (await parts()).over, { message: `${pt} pt at ${reader}: the bar fits` }).toBeLessThanOrEqual(0);
+        const p = await parts();
+        expect(p.folded, `${pt} pt at ${reader}: 필기 ▾`).toBe(true);
+        expect(p.past, `${pt} pt at ${reader}: no part past the bar's padding`).toBeLessThanOrEqual(0.5);
+        expect(p.count, `${pt} pt at ${reader}: page count`).toBe(reader >= RUNG.count);
+        expect(p.caret, `${pt} pt at ${reader}: zoom caret`).toBe(reader >= RUNG.caret);
+        expect(p.viewWord, `${pt} pt at ${reader}: 보기's word`).toBe(reader >= RUNG.viewWord);
+        expect(p.pageTurns, `${pt} pt at ${reader}: page chevrons`).toBe(reader >= RUNG.pageTurns);
+        // 보기 as its icon is a 28 px target that keeps its name, and says it in a tooltip.
+        if (!p.viewWord) {
+          expect(p.viewWidth, `${pt} pt at ${reader}: 보기's icon`).toBe(28);
+          await expect(page.getByTestId('pdf-view-menu')).toHaveAccessibleName('보기');
+        }
+      }
+    }
+    // The icon's tooltip names it (its word is cut to nothing).
+    await contentWidth(app, 240 + 320 + 464);
+    await expect.poll(async () => (await parts()).viewWord).toBe(false);
+    await hoverLikeUser(page, 'pdf-view-menu');
+    await expect(page.getByRole('tooltip')).toHaveText('보기');
+    // With its word, a tooltip would only say it again (the positive control above; the hover is given the tooltip's own delay).
+    await contentWidth(app, 240 + 320 + 580);
+    await expect.poll(async () => (await parts()).viewWord).toBe(true);
+    await hoverLikeUser(page, 'pdf-view-menu');
+    await page.waitForTimeout(900);
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+    await page.mouse.move(2, 300);
+    await contentWidth(app, 240 + 320 + 464);
+    await expectNoSeriousA11y(page, 'the PDF bar at the Mac default reader (464)');
   } finally {
     await app.close();
   }

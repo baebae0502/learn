@@ -16,6 +16,7 @@ import {
 } from '../helpers';
 import { expectNoSeriousA11y } from '../a11y';
 import { READER_100, askViaApi, attachPassage, consentAndChoose, holdAnswerAtText, holdAtTool, installFakeAgents, nextFakeScript, shaOf, turnEnded } from '../tutor-helpers';
+import { M9A_GROUPS, setTheme as setSceneTheme } from '../m9a-scenes';
 import { atMaterials, askInComposer, chipOf, clearComposer, composer, cursorTo, hoverTip, mchips, optionOf, options, picker, sessionWithLecture, typeInComposer } from '../tutor-scene';
 import { THEMES, TOUR_AUDIO_BYTES, TOUR_VIDEO_BYTES, bodyIndexDone, closeReaderTabs, fixedSizeCopy, importStarting, launchTour, readEndedImports, setTheme, shoot } from './tour';
 
@@ -4243,3 +4244,26 @@ test('T1b ⑩ ⑪: the full composer at the tutor\'s 380, 344 and 320 and 960 fo
     await t.app.close();
   }
 });
+
+// ---- M9a (spec 18 ① – ⑨): the annotation screens, light and dark; the scenes are tests/e2e/m9a-scenes.ts's (the Mac evidence's m9a-shots takes the same) ----------------
+for (const group of M9A_GROUPS) {
+  test(`M9a ${group.id}: ${group.what}`, async ({}, testInfo) => {
+    test.setTimeout(240_000);
+    const s = await launchTour(testInfo.outputPath('tour'));
+    try {
+      await group.run({ app: s.app, page: s.page }, async (shot) => {
+        for (const theme of THEMES) {
+          await setSceneTheme(s.page, theme);
+          await shot.before?.();
+          await shot.check();
+          const page = shot.page ?? s.page;
+          if (shot.axe === true && theme === 'light') await expectNoSeriousA11y(page, `m9a ${shot.name}`);
+          await shoot(page, `m9a-${shot.name}-${theme}`, shot.keepPointer === true ? { keepPointer: true } : {});
+        }
+        await setSceneTheme(s.page, 'light');
+      });
+    } finally {
+      await s.app.close();
+    }
+  });
+}

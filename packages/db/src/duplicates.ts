@@ -2,21 +2,30 @@ import { nowIso, type KeepOneResult, type KeepOneUndo } from '@learn/domain';
 import type { Db } from './connection';
 import { nextDeletionStamp } from './deletion-stamp';
 
-/** Each non-trashed item with its original file's sha256, groups of two or more, the one to keep first (created_at, then id). */
+/** The item holds notes or cards that are not deleted (a deleted one is removed for good at the next start). */
+export const HAS_NOTES = `(EXISTS (SELECT 1 FROM annotations n WHERE n.item_id = i.id AND n.deleted_at IS NULL)
+  OR EXISTS (SELECT 1 FROM cards c WHERE c.item_id = i.id AND c.deleted_at IS NULL))`;
+
+/**
+ * Each non-trashed item with its original file's sha256 and whether it holds notes, groups of two or more, the one to keep first: a copy with
+ * notes, then the earliest import (created_at, then id).
+ */
 const GROUPED = `
 WITH live AS (
-  SELECT a.sha256 AS sha256, i.id AS id, i.created_at AS created_at FROM items i
+  SELECT a.sha256 AS sha256, i.id AS id, i.created_at AS created_at, ${HAS_NOTES} AS notes FROM items i
   JOIN item_assets ia ON ia.item_id = i.id AND ia.role = 'original'
   JOIN assets a ON a.id = ia.asset_id
   WHERE i.deleted_at IS NULL)
-SELECT sha256, id FROM live
+SELECT sha256, id, notes FROM live
 WHERE sha256 IN (SELECT sha256 FROM live GROUP BY sha256 HAVING COUNT(DISTINCT id) >= 2)
-ORDER BY sha256, created_at, id`;
+ORDER BY sha256, notes DESC, created_at, id`;
 
 /**
  * 하나만 남기고 휴지통으로 (spec 5), one transaction: in each duplicate group — the groups of `itemIds`, or every group
- * when null — the item imported first stays; it gets every collection and tag the others have (one it has already stays
- * as it was), and the others go to the trash under one stamp. The undo names exactly what was added and trashed.
+ * when null — the item that stays is a copy with notes if there is one, else the item imported first; it gets every
+ * collection and tag the others have (one it has already stays as it was), and the others go to the trash under one stamp.
+ * A copy with notes is never trashed (M9a final review M5): a second one stays where it is, untouched, and is named in
+ * `spared`. The undo names exactly what was added and trashed.
  */
 export function keepOneOf(db: Db, itemIds: readonly string[] | null): KeepOneResult {
   return db.transaction((): KeepOneResult => {
@@ -29,12 +38,15 @@ export function keepOneOf(db: Db, itemIds: readonly string[] | null): KeepOneRes
       wanted = new Set([...new Set(itemIds)].flatMap((id) => shaOf.all(id) as string[]));
     }
     const groups = new Map<string, string[]>();
-    for (const [sha, id] of db.prepare(GROUPED).raw().all() as Array<[string, string]>) {
+    const annotated = new Set<string>();
+    for (const [sha, id, notes] of db.prepare(GROUPED).raw().all() as Array<[string, string, number]>) {
       if (wanted !== null && !wanted.has(sha)) continue;
+      if (notes) annotated.add(id);
       const group = groups.get(sha);
       if (group) group.push(id);
       else groups.set(sha, [id]);
     }
+    const spared: string[] = [];
     const stamp = nextDeletionStamp(db);
     const now = nowIso();
     const collectionsOf = db.prepare('SELECT collection_id FROM collection_items WHERE item_id = ? ORDER BY rowid').pluck();
@@ -46,6 +58,10 @@ export function keepOneOf(db: Db, itemIds: readonly string[] | null): KeepOneRes
     for (const [keep, ...rest] of groups.values()) {
       result.kept.push(keep!);
       for (const other of rest) {
+        if (annotated.has(other)) {
+          spared.push(other);
+          continue;
+        }
         for (const collectionId of collectionsOf.all(other) as string[]) {
           if (file.run(collectionId, keep, now).changes > 0) result.undo.memberships.push([collectionId, keep!]);
         }
@@ -57,6 +73,7 @@ export function keepOneOf(db: Db, itemIds: readonly string[] | null): KeepOneRes
     }
     result.undo.trashed = [...result.trashed];
     result.undo.kept = [...result.kept];
+    if (spared.length > 0) result.spared = spared;
     return result;
   })();
 }

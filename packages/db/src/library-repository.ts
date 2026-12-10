@@ -5,7 +5,7 @@ import {
 } from '@learn/domain';
 import type { Db } from './connection';
 import { nextDeletionStamp } from './deletion-stamp';
-import { keepOneOf, undoKeepOne } from './duplicates';
+import { HAS_NOTES, keepOneOf, undoKeepOne } from './duplicates';
 import { CollectionsRepository } from './collections-repository';
 import { TagsRepository } from './tags-repository';
 import { TextRepository } from './text-repository';
@@ -470,7 +470,10 @@ export class LibraryRepository {
     return row !== undefined;
   }
 
-  /** Non-trashed items whose original files have identical content (same sha256, any storage mode), 2+ per group. */
+  /**
+   * Non-trashed items whose original files have identical content (same sha256, any storage mode), 2+ per group; the one the clean-up
+   * keeps first (keepOneOf: a copy with notes, then the earliest import), so the view's 남김 mark is on it.
+   */
   duplicateGroups(): DuplicateGroup[] {
     const rows = this.db
       .prepare(`WITH live AS (
@@ -480,7 +483,7 @@ export class LibraryRepository {
                 SELECT live.sha256, live.id FROM live
                 JOIN items i ON i.id = live.id
                 WHERE live.sha256 IN (SELECT sha256 FROM live GROUP BY sha256 HAVING COUNT(DISTINCT id) >= 2)
-                ORDER BY live.sha256, i.created_at, i.rowid`)
+                ORDER BY live.sha256, ${HAS_NOTES} DESC, i.created_at, i.rowid`)
       .all() as { sha256: string; id: string }[];
     const groups: DuplicateGroup[] = [];
     for (const r of rows) {

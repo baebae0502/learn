@@ -5,7 +5,8 @@ import { queryClient } from '../data/query-client';
 import { LIST_REFRESH_WAIT_MS, settledWithin } from '../library/import-flow';
 import { currentModel, collectionActions } from '../sidebar/actions';
 import { useLibrary } from '../state/library-store';
-import { showActionFailed, showUndoToast, showUndoableError } from '../ui/toasts';
+import { showActionFailed, showToast, showUndoToast, showUndoableError } from '../ui/toasts';
+import { t } from '../strings';
 import { trashActions } from '../trash/actions';
 import { createDuplicateActions } from './duplicateActions';
 import { addItemsTo, removeFromScope, undoRemovals } from './membership';
@@ -37,4 +38,5 @@ export const duplicateActions = createDuplicateActions({
   undoToast: (title, undo) => showUndoToast(title, undo),
   trackUndo: trashActions.trackUndo,
   failed: showActionFailed,
+  spared: (n) => showToast({ kind: 'info', title: t.organize.duplicates.spared(n), testId: 'duplicates-spared' }),
 });

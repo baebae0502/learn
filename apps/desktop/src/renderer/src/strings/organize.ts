@@ -111,8 +111,10 @@ export const organize = {
   /** 중복 정리 (M6 spec 5): the table's mark on the row that stays, and the toast (with 실행 취소). */
   duplicates: {
     kept: '남김',
-    keptTitle: '모두 정리하면 이\u00a0자료가 남습니다(가장 먼저 가져온 자료)',
+    keptTitle: '모두 정리하면 이\u00a0자료가 남습니다(필기가 있는 자료, 없으면 가장 먼저 가져온 자료)',
     done: (n: number) => `중복 항목 ${n}개를 휴지통으로 옮겼습니다`,
+    /** Copies the clean-up left because they hold notes of their own: none with notes is ever trashed. */
+    spared: (n: number) => `필기가 있는 자료 ${n}개는 휴지통으로 옮기지 않았습니다`,
   },
   /** Drag and drop (spec 8.2): the badge on the drag image, its plain-text form for other apps, and the move toast (sentence as the spec has it). */
   dnd: {

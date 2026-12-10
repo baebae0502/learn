@@ -19,10 +19,12 @@ export interface DuplicateActionDeps {
   /** The toast stands for these trashed items: a purge of them closes it (trashActions.trackUndo); the function it returns drops the entry (the toast's own 실행 취소). */
   trackUndo(toastKey: string, itemIds: readonly string[]): () => void;
   failed(e: unknown): void;
+  /** Says that `n` copies were left because they hold notes of their own (KeepOneResult.spared). */
+  spared(n: number): void;
 }
 
 export interface DuplicateActions {
-  /** 하나만 남기고 휴지통으로: each group of these items keeps its earliest import (spec 5). */
+  /** 하나만 남기고 휴지통으로: each group of these items keeps a copy with notes, else its earliest import (spec 5; a copy with notes is never trashed). */
   keepOne(itemIds: readonly string[]): Promise<void>;
   /** 중복 N묶음 모두 정리. */
   keepAll(): Promise<void>;
@@ -44,6 +46,8 @@ export function createDuplicateActions(deps: DuplicateActionDeps): DuplicateActi
       deps.failed(e);
       return;
     }
+    const spared = result.spared?.length ?? 0;
+    if (spared > 0) deps.spared(spared);
     if (result.trashed.length === 0) return;
     if (deps.scope().kind === 'duplicates') {
       // Decided from the list read after the call, not from the model before it: another window may have cleaned a group meanwhile.

@@ -45,6 +45,7 @@ function harness(start: LibraryScope, over: Partial<DuplicateActionDeps> = {}, a
     },
     trackUndo: vi.fn(() => vi.fn()),
     failed: vi.fn(),
+    spared: vi.fn(),
     ...over,
   };
   return { deps, actions: createDuplicateActions(deps), log, toasts };
@@ -141,5 +142,22 @@ describe('중복 N묶음 모두 정리', () => {
     const h = harness({ kind: 'collection', id: 'c1' });
     await h.actions.keepAll();
     expect(h.log).toEqual(['keepAll']);
+  });
+});
+
+describe('copies left because they hold notes are named (M9a final review M5)', () => {
+  it('a toast says how many were left, beside the undo toast of what was trashed, and alone when nothing was trashed', async () => {
+    const spared = vi.fn();
+    const h = harness({ kind: 'all' }, { spared, keepOne: vi.fn(async () => ({ ...answer(['p3'], ['p1']), spared: ['p2'] })) });
+    await h.actions.keepOne(['p1']);
+    expect(spared).toHaveBeenCalledWith(1);
+    expect(h.toasts.map((t) => t.title)).toEqual(['중복 항목 1개를 휴지통으로 옮겼습니다']);
+    const none = harness({ kind: 'all' }, { spared, keepOne: vi.fn(async () => ({ ...answer([], ['p1']), spared: ['p2', 'p3'] })) });
+    await none.actions.keepOne(['p1']);
+    expect(spared).toHaveBeenLastCalledWith(2);
+    expect(none.toasts).toEqual([]);
+    const plain = harness({ kind: 'all' }, { spared: vi.fn() });
+    await plain.actions.keepOne(['p1']);
+    expect(plain.deps.spared).not.toHaveBeenCalled();
   });
 });

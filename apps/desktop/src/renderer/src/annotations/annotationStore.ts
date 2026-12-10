@@ -122,6 +122,12 @@ const errorCodeOf = (e: unknown): ErrorCode => {
   return typeof code === 'string' && (ERROR_CODES as readonly string[]).includes(code) ? (code as ErrorCode) : 'INTERNAL';
 };
 
+/**
+ * Whether the item can take `adding` more annotations (ANNOTATION_LIMITS.perItem): main's own check, made before a create, so the limit is said
+ * without main's refusal, whose reset drops the item's other unsent changes and its undo stack.
+ */
+export const hasRoom = (it: ItemAnnotations | undefined, adding = 1): boolean => (it?.records.size ?? 0) + adding <= ANNOTATION_LIMITS.perItem;
+
 /** The page index of a PDF's note and the start of a time's, by the order each list is read in. */
 function indexOf(records: ReadonlyMap<string, AnnotationRecord>): { byPage: Map<number, string[]>; byTime: string[] } {
   const byPage = new Map<number, string[]>();
@@ -502,6 +508,13 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
         const touched = [...new Set(forward.map(opId))];
         const focus = touched.length > 1 && first.ids === undefined ? { ...first, ids: touched } : first;
         ensure(id);
+        // A step that would pass the item's limit is not made (each kind's own start checks first; this is the last guard).
+        const it = item(id)!;
+        const adds = forward.filter((op) => (op.kind === 'create' && !it.records.has(op.record.id)) || (op.kind === 'restore' && it.stash.has(op.id))).length;
+        if (adds > 0 && !hasRoom(it, adds)) {
+          deps.notice(id, 'limit');
+          return;
+        }
         const done = apply(id, forward, opts.when);
         if (!done || !opts.undo) return;
         const inverse = opts.inverse ?? done.inverse;

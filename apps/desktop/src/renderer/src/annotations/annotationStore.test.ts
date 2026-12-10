@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AnnotationOp, AnnotationRecord, AnnotationsApplied, AnnotationsApplyInput, AnnotationsList, ErrorCode } from '@learn/domain';
-import { bindAnnotationEvents, createAnnotationsStore, failureKind, type AnnotationNotice, type AnnotationsDeps } from './annotationStore';
+import { bindAnnotationEvents, createAnnotationsStore, failureKind, hasRoom, type AnnotationNotice, type AnnotationsDeps, type ItemAnnotations } from './annotationStore';
 import { frame, highlight, ITEM, memo, uid } from './testkit';
 
 type ApplyInput = Parameters<AnnotationsDeps['apply']>[0];
@@ -293,6 +293,36 @@ describe('failing', () => {
     t.store.getState().act(ITEM, [{ kind: 'create', record: b }], { ...NOW, focus: focusOf(b) });
     const ops = t.store.getState().unsavedOps(ITEM);
     expect(ops.map((o) => (o.op === 'create' ? o.annotation.id : o.id))).toEqual([a.id, b.id]);
+  });
+});
+
+describe('the item\'s limit, checked before a create (final review M1)', () => {
+  it('hasRoom: up to 20,000 annotations an item takes one more, not past', () => {
+    const it20k = { records: { size: 20_000 } } as unknown as ItemAnnotations;
+    const it19k = { records: { size: 19_999 } } as unknown as ItemAnnotations;
+    expect(hasRoom(undefined)).toBe(true);
+    expect(hasRoom(it19k)).toBe(true);
+    expect(hasRoom(it19k, 2)).toBe(false);
+    expect(hasRoom(it20k)).toBe(false);
+  });
+
+  it('a create that would pass the limit is not made: the limit is said, and the unsent changes and the stacks stay', async () => {
+    const full = Array.from({ length: 20_000 }, (_, i) => highlight({ id: uid(100_000 + i), version: 1 }));
+    const t = setup(full);
+    await t.store.getState().load(ITEM);
+    const a = full[0]!;
+    t.store.getState().act(ITEM, [{ kind: 'update', id: a.id, color: 5 }], { when: 'debounce', undo: true, focus: focusOf(a) });
+    const m = memo();
+    t.store.getState().act(ITEM, [{ kind: 'create', record: m }], { when: 'now', undo: true, focus: focusOf(m) });
+    expect(t.notices).toEqual([[ITEM, 'limit']]);
+    expect(t.get().records.has(m.id)).toBe(false);
+    expect(t.get().pending).toEqual([{ kind: 'update', id: a.id, color: 5 }]);
+    expect(t.get().stacks.undo).toHaveLength(1);
+    // A change that adds nothing goes through; with one deleted there is room again.
+    t.store.getState().act(ITEM, [{ kind: 'delete', id: full[1]!.id }], { when: 'debounce', undo: true, focus: focusOf(full[1]!) });
+    t.store.getState().act(ITEM, [{ kind: 'create', record: m }], { when: 'debounce', undo: true, focus: focusOf(m) });
+    expect(t.get().records.has(m.id)).toBe(true);
+    expect(t.notices).toHaveLength(1);
   });
 });
 

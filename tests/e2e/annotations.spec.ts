@@ -5,6 +5,8 @@ import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { FIXTURES, expectWindow, libraryTab, rowByTitle, expectTooltipText, hoverLikeUser, importPaths, launch, mainWindow, openItem, paragraphs, quiet, readerTab, recordedPopups, runMenuAccelerator, runMenuCommand, runPalette, setPdfZoom, stubContextMenu, textExtraction, textIdle, trashItems } from './helpers';
 import { consentAndChoose, shaOf } from './tutor-helpers';
+import { inkContrast } from './contrast';
+import { canvasMask, savedPathMask, windowsOfDifference } from './ink-compare';
 import { annotationRows, failAnnotationSaves, seedAnnotations } from './annotation-helpers';
 
 const PARAGRAPHS = path.join(FIXTURES, 'paragraphs.pdf');
@@ -3441,6 +3443,67 @@ test('M1 (Task 21E): what is drawn is what is kept — a zig-zag drawn by interp
     expect(Math.abs(saved.h - live.h), `the height: live ${live.h.toFixed(1)} px, saved ${saved.h.toFixed(1)} px`).toBeLessThan(1.5);
     expect(Math.abs(saved.w - live.w), `the width: live ${live.w.toFixed(1)} px, saved ${saved.w.toFixed(1)} px`).toBeLessThan(1.5);
     expect(saved.geometryH, 'the saved stroke keeps the 39 px of the zig-zag').toBeGreaterThan(38.5);
+  } finally {
+    await app.close();
+  }
+});
+
+test('M1 past 500 points (Task 21I, review I1): a zig-zag of 1,500 interpolated points looks the same live and saved, in every window along it, across the seams where the live canvas keeps its settled part', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo);
+  try {
+    const b = (await pageBox(page))!;
+    await toolKey(page, 'p');
+    await page.mouse.move(2, 2);
+    // Sixty vertices 10 px apart and 39 px from peak to trough, each leg walked in 25 moves: 1,500 points, three commits of the live canvas (at 501, 802 and 1,103 points).
+    const zig = wave(b.x + 60, b.y + 560, 61, 10, 19.5);
+    const clip = { x: b.x + 40, y: b.y + 520, width: 10 * 60 + 40, height: 80 };
+    await page.mouse.move(zig[0]![0], zig[0]![1]);
+    await page.mouse.down();
+    for (const [x, y] of zig.slice(1)) await page.mouse.move(x, y, { steps: 25 });
+    await page.waitForTimeout(250);
+    await expect(page.locator('.pdfViewer canvas.learn-annot-live')).toHaveCount(1);
+    const live = await canvasMask(page, '.pdfViewer canvas.learn-annot-live', clip);
+    await page.mouse.up();
+    await expect.poll(async () => (await inks(page, itemId)).length).toBe(1);
+    await savedAll(page, itemId);
+    await expect(page.locator('.pdfViewer canvas.learn-annot-live')).toHaveCount(0);
+    await page.mouse.move(2, 2);
+    const saved = await savedPathMask(page, '.pdfViewer .learn-annot-ink path', clip);
+    const windows = windowsOfDifference(live, saved, 60);
+    for (const w of windows) expect(w.differ / Math.max(1, w.ink), `the window at ${w.x} px: ${w.differ} pixels differ of ${w.ink} of ink`).toBeLessThan(0.2);
+    expect(windows.filter((w) => w.ink > 200).length, 'the stroke fills the windows').toBeGreaterThanOrEqual(8);
+  } finally {
+    await app.close();
+  }
+});
+
+test('find matches over a highlight stay legible on white, sepia and dark pages, and the current one stands out more than the others (Task 21I, review I3)', async ({}, testInfo) => {
+  const { app, page, itemId, revisionId } = await open(testInfo);
+  try {
+    await plant(page, itemId, revisionId, [{ type: 'highlight', color: 3, words: [20, 30] }]);
+    await expect.poll(async () => (await drawn(page)).length).toBe(1);
+    const span = await spanOf(page, 0, [22, 23]);
+    const word = await page.evaluate(async ([f, t]) => (await window.__learnPdf!.pageText(0)).slice(f!, t), [span.from, span.to] as const);
+    await page.getByTestId('pdf-find').click();
+    await page.getByTestId('pdf-find-field').getByRole('searchbox').fill(word);
+    await expect.poll(() => page.evaluate(() => document.querySelectorAll('.textLayer .highlight').length)).toBeGreaterThan(0);
+    const current = page.locator('.textLayer .highlight.selected').first();
+    await expect(current).toBeVisible();
+    const others = page.locator('.textLayer .highlight:not(.selected)');
+    const fill = (loc: ReturnType<typeof page.locator>) => loc.first().evaluate((el) => getComputedStyle(el).backgroundColor);
+    const alpha = (c: string) => Number(/\/\s*([\d.]+)\)/.exec(c)?.[1] ?? '1');
+    const ringOf = (loc: ReturnType<typeof page.locator>) => loc.first().evaluate((el) => `${getComputedStyle(el).boxShadow}|${getComputedStyle(el).outlineStyle}`);
+    if ((await others.count()) > 0) {
+      expect(alpha(await fill(current)), 'the current match is the thicker fill').toBeGreaterThan(alpha(await fill(others)));
+      expect(await ringOf(others), 'the others have no ring').toMatch(/^none\|none$/);
+    }
+    expect(await ringOf(current), 'the current one has one ring, a box-shadow, and no outline').toMatch(/ 1\.5px\|none$/);
+    for (const [command, name] of [['reader.pageColorOriginal', 'white'], ['reader.pageColorSepia', 'sepia'], ['reader.pageColorDark', 'dark']] as const) {
+      await runMenuCommand(app, command);
+      await page.waitForTimeout(250);
+      expect(await inkContrast(page, current, 3), `${name} page: the word under the current match`).toBeGreaterThanOrEqual(4.5);
+      if ((await others.count()) > 0) expect(await inkContrast(page, others.first(), 3), `${name} page: the word under another match`).toBeGreaterThanOrEqual(4.5);
+    }
   } finally {
     await app.close();
   }

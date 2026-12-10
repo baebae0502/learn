@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { pointQuad, type AnnotationRecord, type Quad } from '@learn/domain';
-import { TAIL_OFFSET_PX, noteMarkCentre, pageShapes, type LayerOptions } from './annotationLayer';
+import { TAIL_OFFSET_PX, affineOf, carry, noteMarkCentre, pageShapes, type LayerOptions } from './annotationLayer';
 
 type Point = [number, number];
 
@@ -246,5 +246,23 @@ describe('a stroke is converted once while its body and the page stay (the rebui
     const changed = { ...r, version: 2, body: { size: 2 as const, points: [10, 10, 20, 10, 30, 41] } } as AnnotationRecord;
     expect(pageShapes([changed], viewportAt(0), opts()).strokes[0]!.points, 'a new body does not').not.toBe(first);
     expect(pageShapes([changed], viewportAt(0), opts()).strokes[0]!.points).toEqual([[10, 90], [20, 90], [30, 59]]);
+  });
+});
+
+describe('carry: what was drawn for one turn of the page, moved to another by one matrix', () => {
+  it('takes every point of a stroke from its place in one turn of the page to its place in another', () => {
+    const turns = [0, 90, 180, 270] as const;
+    for (const from of turns) {
+      for (const to of turns) {
+        const [vf, vt] = [viewportAt(from), viewportAt(to)];
+        const [a, b, c, d, e, f] = carry(affineOf(vf), affineOf(vt));
+        for (const [x, y] of [[10, 10], [150, 60], [0, 99.5], [200, 0]] as const) {
+          const [px, py] = vf.convertToViewportPoint(x, y) as [number, number];
+          const [qx, qy] = vt.convertToViewportPoint(x, y) as [number, number];
+          expect(a * px + c * py + e).toBeCloseTo(qx, 6);
+          expect(b * px + d * py + f).toBeCloseTo(qy, 6);
+        }
+      }
+    }
   });
 });

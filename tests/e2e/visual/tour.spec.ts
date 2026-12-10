@@ -4248,6 +4248,15 @@ test('T1b ⑩ ⑪: the full composer at the tutor\'s 380, 344 and 320 and 960 fo
   }
 });
 
+/** What the M9a pictures hide: the PDF and thumbnail canvases, the video, the still-frame pictures (the cards' thumbnails). The annotation layers lie beside these, not inside. */
+const M9A_OFF = `${CANVASES_OFF} ${VIDEO_OFF} .frame-thumb img, .passage-chip img.thumb, .bubble-passage img { visibility: hidden !important; }`;
+/** The clock's words in the M9a pictures (a tooltip's save time, a session's start, the item panel's last reading) at one fixed time, as `fixClock` does. */
+async function fixM9aClock(page: Page): Promise<void> {
+  await page.locator('[role="tooltip"], [data-testid="tutor-session-head"] .m, [data-testid="reading-line"]').evaluateAll((els) => {
+    for (const e of els) e.textContent = (e.textContent ?? '').replace(/(오전|오후)(\s)\d{1,2}:\d{2}/, '오전$29:31');
+  });
+}
+
 // ---- M9a (spec 18 ① – ⑨): the annotation screens, light and dark; the scenes are tests/e2e/m9a-scenes.ts's (the Mac evidence's m9a-shots takes the same) ----------------
 for (const group of M9A_GROUPS) {
   test(`M9a ${group.id}: ${group.what}`, async ({}, testInfo) => {
@@ -4263,7 +4272,11 @@ for (const group of M9A_GROUPS) {
           const page = shot.page ?? s.page;
           if (shot.axe === true && theme === 'light') await expectNoSeriousA11y(page, `m9a ${shot.name}`);
           if (shot.transient === true) continue; // a flash is not a baseline
-          await shoot(page, `m9a-${shot.name}-${theme}`, shot.keepPointer === true ? { keepPointer: true } : {});
+          await fixM9aClock(page);
+          // The tour's own rules, as every other scene: no system-font PDF text, no encoded video frame, the dates and the item panel's moving words masked (or hidden behind a menu).
+          // The annotation layers (SVG, the live canvas, the frame card's strokes) are not inside what is hidden.
+          const style = shot.behindPalette === true ? `${BEHIND_PALETTE} ${M9A_OFF}` : M9A_OFF;
+          await shoot(page, `m9a-${shot.name}-${theme}`, { style, ...(shot.behindPalette === true ? {} : { mask: [page.locator('[data-testid="item-row"] [data-col="createdAt"]'), ...panelMasks(page)] }), ...(shot.keepPointer === true ? { keepPointer: true } : {}) });
         }
         await setSceneTheme(s.page, 'light');
       });

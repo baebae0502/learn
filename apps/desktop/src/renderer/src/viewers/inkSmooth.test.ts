@@ -113,7 +113,9 @@ describe('repaintInk: the cost of a frame is bounded for a long stroke (Task 21G
       clearRect: () => undefined, beginPath: () => undefined, arc: () => undefined, fill: () => undefined, moveTo: () => undefined, lineTo: () => undefined, stroke: () => undefined,
       drawImage: () => undefined, bezierCurveTo: () => { curves += 1; },
     } as unknown as CanvasRenderingContext2D;
-    const copy = () => { copies += 1; return { width: 0, height: 0, getContext: () => ({ drawImage: () => undefined }) } as unknown as HTMLCanvasElement; };
+    // One copy canvas serves the whole stroke (Task 21I, M6): a commit is the canvas drawn onto it, so the commits are counted there.
+    const copyCanvas = { width: 0, height: 0, getContext: () => ({ drawImage: () => { copies += 1; } }) } as unknown as HTMLCanvasElement;
+    const copy = () => copyCanvas;
     const live = newLiveInk();
     const raw: number[] = [];
     let worst = 0;

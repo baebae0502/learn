@@ -105,6 +105,31 @@ export function inkCurve(p: ArrayLike<number>, per = 8): number[] {
   return out;
 }
 
+/** A stroke's drawn curve as a polyline with its bounding box, made once while its points array stands (a drag or a press asks at every sample). */
+const curves = new WeakMap<readonly number[], { curve: number[]; x0: number; y0: number; x1: number; y1: number }>();
+export function inkCurveOf(points: readonly number[]): { curve: number[]; x0: number; y0: number; x1: number; y1: number } {
+  let hit = curves.get(points);
+  if (hit === undefined) {
+    const curve = inkCurve(points);
+    let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (let i = 0; i + 1 < curve.length; i += 2) {
+      x0 = Math.min(x0, curve[i]!);
+      x1 = Math.max(x1, curve[i]!);
+      y0 = Math.min(y0, curve[i + 1]!);
+      y1 = Math.max(y1, curve[i + 1]!);
+    }
+    curves.set(points, (hit = { curve, x0, y0, x1, y1 }));
+  }
+  return hit;
+}
+
+/** Whether the point is within `reach` of the stroke's drawn curve: a point outside the curve's box grown by `reach` is not, and is not measured. */
+export function nearInk(points: readonly number[], x: number, y: number, reach: number, distance: (x: number, y: number, polyline: readonly number[]) => number): boolean {
+  const c = inkCurveOf(points);
+  if (x < c.x0 - reach || x > c.x1 + reach || y < c.y0 - reach || y > c.y1 + reach) return false;
+  return distance(x, y, c.curve) <= reach;
+}
+
 /** The numbers of a path of `inkPathD` that are points the path goes through (the end of each op), in order: what a test reads the stroke's points by. */
 export function inkPathPoints(d: string): Array<[number, number]> {
   return (d.match(/[MLC][^MLC]*/g) ?? []).map((seg) => {
@@ -115,56 +140,79 @@ export function inkPathPoints(d: string): Array<[number, number]> {
 
 /** How many raw points of a stroke are simplified and drawn again at each frame; what lies before them is drawn once, into a copy of the canvas. */
 export const LIVE_TAIL = 500;
-/** The part of the stroke that is no longer redrawn: a copy of the canvas with it on, and the index of the raw point where the redrawn part begins. */
+/**
+ * The part of the stroke that is no longer redrawn: a copy of the canvas with it on, the index of the raw point where the redrawn part begins (a vertex the simplification
+ * keeps), and the vertex before it, which the curve of the redrawn part needs for its first tangent (null at the start of the stroke).
+ */
 export interface LiveInk {
   snap: { width: number; height: number } | null;
   from: number;
+  lead: [number, number] | null;
 }
-export const newLiveInk = (): LiveInk => ({ snap: null, from: 0 });
+export const newLiveInk = (): LiveInk => ({ snap: null, from: 0, lead: null });
 
 /**
  * Draws a stroke on a live canvas as it will be saved: the points are simplified as the saved ones are (`tolerance`, in the canvas's own units), then smoothed by the one
  * rule above, and the canvas is cleared first. A short stroke is drawn whole each time (a simplification can move an earlier vertex a little when a point comes in); a
- * long one is not: once more than `LIVE_TAIL` raw points are redrawn at each frame, all but the last `LIVE_TAIL / 2.5` are drawn once and kept as a copy of the canvas
- * (`live`), so the cost of a frame stays that of 500 points however long the stroke grows. The two parts meet at a point both keep. The last segment ends at the pen.
+ * long one is not: once more than `LIVE_TAIL` raw points are redrawn at each frame, the part up to a vertex near the last `LIVE_TAIL / 2.5` points is drawn once and kept as a
+ * copy of the canvas (`live`), so the cost of a frame stays that of 500 points however long the stroke grows. The cut is at a vertex the simplification keeps, and the curve
+ * that goes on from it is given the vertex before it, so the two parts are one curve and not two ending in clamped tangents. The last segment ends at the pen.
  * The first point is a dot, so a tap shows.
  */
 export function repaintInk(ctx: CanvasRenderingContext2D, raw: readonly number[], tolerance: number, width: number, height: number, live?: LiveInk, makeCopy?: () => HTMLCanvasElement): void {
   const n = raw.length / 2;
-  const trace = (points: readonly number[], dot: boolean): void => {
-    const p = simplifyPoints(points, tolerance);
-    const m = p.length / 2;
-    if (m === 0) return;
-    if (dot) {
-      ctx.beginPath();
-      ctx.arc(p[0]!, p[1]!, ctx.lineWidth / 2, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    if (m < 2) return;
+  /** The vertices from raw point `from` on (the simplification keeps the first and the last), and the stroke's points the curve is made of: the lead vertex before them, if any. */
+  const vertices = (from: number, lead: [number, number] | null) => {
+    const s = simplifyPoints(from === 0 ? raw : raw.slice(2 * from), tolerance);
+    return { s, full: lead === null ? s : [lead[0], lead[1], ...s], offset: lead === null ? 0 : 1 };
+  };
+  /** Draws the segments of `full` that end at vertices `first` to `last` (indexes of `full`), from the vertex before `first`. */
+  const segments = (full: number[], first: number, last: number): void => {
+    const m = full.length / 2;
     ctx.beginPath();
-    ctx.moveTo(p[0]!, p[1]!);
-    for (let k = 1; k < m; k++) {
-      const op = inkOpAt(p, m, k);
+    ctx.moveTo(full[2 * (first - 1)]!, full[2 * (first - 1) + 1]!);
+    for (let k = first; k <= last; k++) {
+      const op = inkOpAt(full, m, k);
       if (op.k === 'C') ctx.bezierCurveTo(op.c1x, op.c1y, op.c2x, op.c2y, op.x, op.y);
       else if (op.k === 'L') ctx.lineTo(op.x, op.y);
     }
     ctx.stroke();
   };
+  const dot = (x: number, y: number): void => {
+    ctx.beginPath();
+    ctx.arc(x, y, ctx.lineWidth / 2, 0, Math.PI * 2);
+    ctx.fill();
+  };
   ctx.clearRect(0, 0, width, height);
   if (live !== undefined && n - live.from > LIVE_TAIL) {
-    // Commit: the part before the last LIVE_TAIL / 2.5 points goes into the copy (drawn over what the copy already holds).
-    const cut = n - Math.round(LIVE_TAIL / 2.5);
-    if (live.snap !== null) ctx.drawImage(live.snap as unknown as CanvasImageSource, 0, 0, width, height);
-    trace(raw.slice(2 * live.from, 2 * cut + 2), live.from === 0);
-    const copy = (makeCopy ?? (() => document.createElement('canvas')))();
-    const canvas = ctx.canvas;
-    copy.width = canvas.width;
-    copy.height = canvas.height;
-    copy.getContext('2d')!.drawImage(canvas, 0, 0);
-    live.snap = copy;
-    live.from = cut;
-    ctx.clearRect(0, 0, width, height);
+    const { s, full, offset } = vertices(live.from, live.lead);
+    // The raw index of each vertex (they are raw points, in order).
+    const at: number[] = [];
+    for (let t = live.from, v = 0; v < s.length / 2; v++) {
+      while (raw[2 * t] !== s[2 * v] || raw[2 * t + 1] !== s[2 * v + 1]) t += 1;
+      at.push(t);
+    }
+    let j = at.length - 1;
+    while (j > 1 && at[j]! > n - Math.round(LIVE_TAIL / 2.5)) j -= 1;
+    if (j >= 1) {
+      if (live.snap !== null) ctx.drawImage(live.snap as unknown as CanvasImageSource, 0, 0, width, height);
+      if (live.from === 0 && live.lead === null) dot(s[0]!, s[1]!);
+      segments(full, offset + 1, offset + j);
+      // One copy canvas for the whole stroke: the canvas now holds the old copy and what was added to it, so the copy is cleared (by its size) and takes the canvas again.
+      const copy = (live.snap as HTMLCanvasElement | null) ?? (makeCopy ?? (() => document.createElement('canvas')))();
+      const canvas = ctx.canvas;
+      copy.width = canvas.width;
+      copy.height = canvas.height;
+      copy.getContext('2d')!.drawImage(canvas, 0, 0);
+      live.snap = copy;
+      live.lead = [s[2 * (j - 1)]!, s[2 * (j - 1) + 1]!];
+      live.from = at[j]!;
+      ctx.clearRect(0, 0, width, height);
+    }
   }
   if (live?.snap) ctx.drawImage(live.snap as unknown as CanvasImageSource, 0, 0, width, height);
-  trace(live === undefined || live.from === 0 ? raw : raw.slice(2 * live.from), live === undefined || live.from === 0);
+  const { s, full, offset } = vertices(live?.from ?? 0, live?.lead ?? null);
+  if (s.length === 0) return;
+  if ((live?.from ?? 0) === 0 && (live?.lead ?? null) === null) dot(s[0]!, s[1]!);
+  if (s.length >= 4) segments(full, offset + 1, full.length / 2 - 1);
 }

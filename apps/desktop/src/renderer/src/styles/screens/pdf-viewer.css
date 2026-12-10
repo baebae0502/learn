@@ -250,7 +250,7 @@
     margin: -1px; /* local: pdf.js grows the highlight by a pixel around its text */
     padding: 1px; /* local: pdf.js grows the highlight by a pixel around its text */
     border-radius: var(--radius-xs);
-    background-color: var(--find-match);
+    background-color: color-mix(in oklch, var(--find-match) 70%, transparent); /* local: alpha about .2, so a word under a match (over a highlight too) keeps 4.5:1 on white, sepia and dark pages (measured on the picture) */
   }
   .textLayer .highlight.appended {
     position: initial;
@@ -264,12 +264,17 @@
   .textLayer .highlight.middle {
     border-radius: 0;
   }
-  /* The current match's fill is as thin as the others' on every page colour (alpha at most .3, T10's rule for the washes): a thicker one over a highlight left the word under 4.5:1; the outline marks it. */
+  /* The current match: a fill of alpha .3 (the others' is .2) and the one ring below (box-shadow, near the end of this file): it stands out, and the word under it keeps 4.5:1 on every page colour. */
   .textLayer .highlight.selected {
-    background-color: color-mix(in oklch, var(--find-match-current-on-dark-page) 60%, transparent); /* local: alpha .18, so the word over a highlight keeps 4.5:1 (measured on the picture) */
-    outline: 1.5px solid var(--find-match-current);
-    outline-offset: 0;
+    background-color: var(--find-match-current-on-dark-page); /* local: the token's name is from the dark page, where this fill began; its alpha .3 is T10's, and it is used on every page colour now */
     scroll-margin-top: 50px; /* local: pdf.js keeps the current match clear of the stage's edge */
+  }
+  /* The light glyphs of the dark page lie under a screened wash: there a fill of .3 left the word at 3.8:1, so both fills are thinner (.12 and .18) and the ring marks the current match. */
+  .pdfViewer[data-page-color='dark'] .textLayer .highlight {
+    background-color: color-mix(in oklch, var(--find-match) 40%, transparent);
+  }
+  .pdfViewer[data-page-color='dark'] .textLayer .highlight.selected {
+    background-color: color-mix(in oklch, var(--find-match-current-on-dark-page) 60%, transparent);
   }
   .textLayer ::selection {
     background: color-mix(in srgb, var(--focus) 28%, transparent); /* local: a tint over the page image */

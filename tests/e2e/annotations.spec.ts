@@ -3,7 +3,7 @@
 // a press with the select tool picks one; an undo rings it. The shots for the design critique are written only when LEARN_T10_SHOTS names a folder.
 import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import { FIXTURES, expectWindow, libraryTab, rowByTitle, expectTooltipText, hoverLikeUser, importPaths, launch, mainWindow, openItem, paragraphs, readerTab, recordedPopups, runMenuAccelerator, runMenuCommand, runPalette, setPdfZoom, stubContextMenu, textExtraction, textIdle, trashItems } from './helpers';
+import { FIXTURES, expectWindow, libraryTab, rowByTitle, expectTooltipText, hoverLikeUser, importPaths, launch, mainWindow, openItem, paragraphs, quiet, readerTab, recordedPopups, runMenuAccelerator, runMenuCommand, runPalette, setPdfZoom, stubContextMenu, textExtraction, textIdle, trashItems } from './helpers';
 import { consentAndChoose, shaOf } from './tutor-helpers';
 import { annotationRows, failAnnotationSaves, seedAnnotations } from './annotation-helpers';
 
@@ -1220,8 +1220,16 @@ test('under the highlight and the underline tool, the release of a drag makes th
 test('a selection over two pages becomes one annotation per page under one undo step; ⌘Z takes both, ⇧⌘Z gives both back', async ({}, testInfo) => {
   const { app, page, itemId } = await open(testInfo);
   try {
+    // Why a page gave no part, if one does (selectionSpans says it): Mac midpoint 48174279360 made one annotation here, cause unknown.
+    const dropped: string[] = [];
+    page.on('console', (m) => {
+      if (m.text().startsWith('[annotations] selection part dropped')) dropped.push(m.text());
+    });
     await setPdfZoom(page, 0.4);
-    await expect.poll(() => page.locator('.pdfViewer .page[data-page-number="2"] .textLayer span:not(.markedContent)').count()).toBeGreaterThan(2);
+    // Both pages drawn at the new zoom with every item's span in their layers, and the stage still (the first poll of a span count passed
+    // 4 ms after the zoom on the Mac, which waited for nothing).
+    await quiet(page);
+    await expect.poll(() => page.evaluate(() => Promise.all([0, 1].map((i) => window.__learnPdf!.pageSettled(i))))).toEqual([true, true]);
     await page.evaluate(() => {
       const spans = (n: number) => [...document.querySelectorAll<HTMLElement>(`.pdfViewer .page[data-page-number="${n}"] .textLayer span:not(.markedContent)`)].filter((s) => (s.textContent ?? '').trim().length > 3);
       const a = spans(1)[spans(1).length - 2]!.firstChild!;
@@ -1234,7 +1242,7 @@ test('a selection over two pages becomes one annotation per page under one undo 
       sel.addRange(range);
     });
     await page.keyboard.press('u');
-    await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(2);
+    await expect.poll(async () => (await madeOf(page, itemId)).length, { message: `one annotation per page; parts dropped: ${JSON.stringify(dropped)}` }).toBe(2);
     const [one, two] = await madeOf(page, itemId);
     expect([one!.pageIndex, two!.pageIndex]).toEqual([0, 1]);
     expect(one!.type).toBe('underline');
@@ -1281,10 +1289,56 @@ test('the selection menu: right-clicking selected text shows 하이라이트 ▸
     await page.mouse.click(at2.x, at2.y, { button: 'right' });
     await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(2);
     expect((await madeOf(page, itemId))[1]).toMatchObject({ type: 'underline', color: 1, start: v.from, end: v.to });
-    // With no selection the right button is the page's (no menu of ours).
-    await page.mouse.click(at2.x, at2.y + 200, { button: 'right' });
+    // With no selection the right button is the page's (no menu of ours): pressed in the page's margin, where there is no word to take. Over a
+    // word macOS selects that word first (Blink's Mac editing behaviour; Mac midpoint 48174279360 pressed on one): the test below.
+    const b = (await pageBox(page))!;
+    await page.mouse.click(b.x + 6, at2.y + 200, { button: 'right' });
     await page.waitForTimeout(300);
-    expect((await recordedPopups(app)).length, 'no second menu of ours (the record began with 밑줄)').toBe(1);
+    const popups = await recordedPopups(app);
+    expect(popups.length, `no second menu of ours (the record began with 밑줄): ${JSON.stringify(popups.slice(1).map((m) => labelsOf(m)))}`).toBe(1);
+  } finally {
+    await app.close();
+  }
+});
+
+test('a right-click on a word nothing selects: the press takes that word (macOS; emulated elsewhere) and the selection menu is for it — 밑줄 underlines that word (PdfDocumentView: "the Mac\'s word")', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo);
+  try {
+    await stubContextMenu(app, '밑줄');
+    // Off the Mac, the press is given the Mac's behaviour: SelectionController::SendContextMenuEvent selects the closest word just before
+    // contextmenu is sent, so a listener ahead of the page's own does the same.
+    if (process.platform !== 'darwin') {
+      await page.evaluate(() => {
+        addEventListener('contextmenu', (e) => {
+          const live = getSelection()!;
+          if (live.rangeCount > 0 && !live.isCollapsed) return;
+          const at = document.caretRangeFromPoint(e.clientX, e.clientY);
+          if (!at || !(at.startContainer.parentElement?.closest('.textLayer'))) return;
+          live.removeAllRanges();
+          live.addRange(at);
+          live.modify('move', 'backward', 'word');
+          live.modify('extend', 'forward', 'word');
+        }, true);
+      });
+    }
+    const w = await spanOf(page, 0, [20, 20]);
+    await pick(page, 0, w.from, w.to);
+    const at = await page.evaluate(() => {
+      const r = window.getSelection()!.getRangeAt(0).getClientRects()[0]!;
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    });
+    await page.evaluate(() => window.getSelection()!.removeAllRanges());
+    expect(await selectedString(page)).toBe('');
+    await page.mouse.click(at.x, at.y, { button: 'right' });
+    await expect.poll(async () => (await recordedPopups(app)).length).toBe(1);
+    const [menu] = await recordedPopups(app);
+    expect(labelsOf(menu!), 'the selection menu, not the page\'s 복사하기 alone').toEqual(['하이라이트', '밑줄', '노트 추가', '-', '복사하기']);
+    await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(1);
+    const [made] = await madeOf(page, itemId);
+    expect(made).toMatchObject({ type: 'underline' });
+    expect(made!.end - made!.start, 'one word').toBeGreaterThan(0);
+    expect(made!.start).toBeLessThanOrEqual(w.from);
+    expect(made!.end).toBeGreaterThanOrEqual(w.from + 1);
   } finally {
     await app.close();
   }
@@ -2095,14 +2149,18 @@ test('the pop-over turns over a mark that has no room under it, follows a scroll
     await setPdfZoom(page, 2);
     const [hl] = await plant(page, itemId, revisionId, [{ type: 'highlight', color: 3, words: [100000, 100003] }]); // the last words of the page: far down at 200 %
     await expect.poll(async () => (await drawn(page)).length).toBe(1);
-    // The stage is made short enough that the mark is 45 px above its bottom edge: the pop-over has no room under it.
+    // The mark is put 45 px above the stage's bottom edge: the pop-over has no room under it. Where the mark is above that line the
+    // stage is made shorter, from the window's own height; where it is below it (a window the display holds at 684, as the macOS
+    // runner's: Mac midpoint 48174279360 asked for 980 and got 684) the page is scrolled up to it instead.
     // At 200 % the page is wider than the stage: the mark is brought across first.
     const wide = (await page.getByTestId('pdf-stage').boundingBox())!;
     await page.evaluate((dx) => { const s = document.querySelector('.pdf-scroll')!; s.scrollTop = 0; s.scrollLeft += dx; }, (await centreOf(page, hl!)).x - (wide.x + wide.width / 2));
     await expect.poll(async () => { const x = (await centreOf(page, hl!)).x; return x > wide.x + 40 && x < wide.x + wide.width - 40; }).toBe(true);
     const y = (await centreOf(page, hl!)).y;
     const tall = (await page.getByTestId('pdf-stage').boundingBox())!;
-    await (await mainWindow(app)).evaluate((w, h) => w.setContentSize(1440, h), 900 - Math.round(tall.y + tall.height - (y + 45)));
+    const room = Math.round(tall.y + tall.height - (y + 45));
+    if (room >= 0) await (await mainWindow(app)).evaluate((w, cut) => { const [cw, ch] = w.getContentSize(); w.setContentSize(cw!, ch! - cut); }, room);
+    else await page.evaluate((dy) => { document.querySelector('.pdf-scroll')!.scrollTop += dy; }, -room);
     await expect.poll(async () => { const s = (await page.getByTestId('pdf-stage').boundingBox())!; return Math.abs(s.y + s.height - ((await centreOf(page, hl!)).y + 45)) <= 2; }).toBe(true);
     const stage = (await page.getByTestId('pdf-stage').boundingBox())!;
     await openPopOf(page, hl!);

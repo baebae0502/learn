@@ -29,8 +29,8 @@ const countOf = (page: Page) => page.getByTestId('notes-count');
 /** A row of the pane by what it holds: the text of its quote, note or pen line. */
 const rowWith = (page: Page, text: string | RegExp) => rows(page).filter({ hasText: text });
 
-async function open(testInfo: { outputPath(...p: string[]): string }, file = PAPER, title = 'paper-100'): Promise<{ app: ElectronApplication; page: Page; itemId: string; revisionId: string }> {
-  const s = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'), { env: { LEARN_E2E_SETTINGS: '' }, colorScheme: null });
+async function open(testInfo: { outputPath(...p: string[]): string }, file = PAPER, title = 'paper-100', env: Record<string, string> = {}): Promise<{ app: ElectronApplication; page: Page; itemId: string; revisionId: string }> {
+  const s = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'), { env: { LEARN_E2E_SETTINGS: '', ...env }, colorScheme: null });
   await (await mainWindow(s.app)).evaluate((w) => w.setContentSize(1440, 900));
   const [doc] = await importPaths(s.page, [file]);
   await openItem(s.page, title);
@@ -355,20 +355,40 @@ test('over the macOS vibrancy sidebar no page head paints a band: none is sticky
     await runMenuCommand(app, 'reader.showNotes');
     await expect(heads(page)).toHaveCount(3);
     const read = () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('[data-testid="notes-page"]')].map((h) => ({ stuck: h.hasAttribute('data-stuck'), position: getComputedStyle(h).position, bg: getComputedStyle(h).backgroundColor })));
-    // Linux draws no vibrancy: the top head is stuck and opaque, the others are in flow and clear.
-    const plain = await read();
-    expect(plain[0]).toMatchObject({ stuck: true, position: 'sticky' });
-    expect(plain[0]!.bg).not.toBe('rgba(0, 0, 0, 0)');
-    expect(plain.slice(1).map((h) => h.bg)).toEqual(['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)']);
-    // The macOS page carries data-vibrancy=1 (set here, then the pane drawn again by a filter on and off).
-    await page.evaluate(() => document.documentElement.setAttribute('data-vibrancy', '1'));
-    await page.getByTestId('notes-color-1').click();
-    await page.getByTestId('notes-color-1').click();
-    await expect.poll(read).toEqual(expect.arrayContaining([expect.objectContaining({ stuck: false })]));
-    const vib = await read();
-    expect(vib.map((h) => h.stuck)).toEqual([false, false, false]);
-    expect(vib.map((h) => h.position)).not.toContain('sticky');
-    expect(vib.map((h) => h.bg)).toEqual(['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)']);
+    // Without vibrancy: the top head is stuck and opaque, the others are in flow and clear.
+    const plain = async () => {
+      await expect.poll(async () => (await read())[0]?.stuck).toBe(true);
+      const heads = await read();
+      expect(heads[0]).toMatchObject({ stuck: true, position: 'sticky' });
+      expect(heads[0]!.bg).not.toBe('rgba(0, 0, 0, 0)');
+      expect(heads.slice(1).map((h) => h.bg)).toEqual(['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)']);
+    };
+    // Over the vibrancy material: no head sticks and none paints.
+    const vibrant = async () => {
+      await expect.poll(read).toEqual(expect.arrayContaining([expect.objectContaining({ stuck: false })]));
+      const heads = await read();
+      expect(heads.map((h) => h.stuck)).toEqual([false, false, false]);
+      expect(heads.map((h) => h.position)).not.toContain('sticky');
+      expect(heads.map((h) => h.bg)).toEqual(['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)']);
+    };
+    // The pane drawn again (a filter on and off) once the page's data-vibrancy changed.
+    const redraw = async () => {
+      await page.getByTestId('notes-color-1').click();
+      await page.getByTestId('notes-color-1').click();
+    };
+    // The page carries data-vibrancy=1 where the window has the material (macOS: Mac midpoint 48174279360 read the vibrant look first); the
+    // other look is had by setting or taking the attribute away.
+    if (await page.evaluate(() => document.documentElement.dataset['vibrancy'] === '1')) {
+      await vibrant();
+      await page.evaluate(() => document.documentElement.removeAttribute('data-vibrancy'));
+      await redraw();
+      await plain();
+    } else {
+      await plain();
+      await page.evaluate(() => document.documentElement.setAttribute('data-vibrancy', '1'));
+      await redraw();
+      await vibrant();
+    }
   } finally {
     await app.close();
   }
@@ -482,7 +502,9 @@ test('the list follows the store: a change keeps the cursor row by its key, a ro
 
 test('with 5,000 annotations the list is virtualised: a few rows in the DOM, End reaches the last, the page head stays at the top, and the count reads 필기 5,000개', async ({}, testInfo) => {
   test.setTimeout(180_000);
-  const { app, page, itemId } = await open(testInfo);
+  // The sticky head is the look without vibrancy (over the macOS material no head sticks, by design: the test above): the window is
+  // made without it everywhere (LEARN_VIBRANCY=0; Mac midpoint 48174279360 found none sticky there).
+  const { app, page, itemId } = await open(testInfo, PAPER, 'paper-100', { LEARN_VIBRANCY: '0' });
   try {
     await seedAnnotations(app, itemId, { highlights: 4000, notes: 700, ink: { strokes: 300, points: 4 }, pages: 100 });
     await runMenuCommand(app, 'reader.showNotes');

@@ -250,18 +250,34 @@ test('the annotation pop-over\'s note field: ↩ and esc during a composition ne
     const field = page.getByTestId('annot-pop-note');
     await expect(field).toBeFocused();
     const cdp = await page.context().newCDPSession(page);
+    // Which key ended the composition, if one did (macOS ends it on a ⌘ key: the next Mac run says so in the annotation below).
+    await field.evaluate((el) => {
+      const w = window as unknown as { __endedAfter?: string | null; __lastKey?: string };
+      w.__endedAfter = null;
+      el.addEventListener('keydown', (e) => { const k = e as KeyboardEvent; w.__lastKey = `${k.metaKey ? '⌘' : k.ctrlKey ? '⌃' : ''}${k.key}`; }, true);
+      el.addEventListener('compositionend', () => { w.__endedAfter ??= w.__lastKey ?? '(no key)'; });
+    });
+    const endedAfter = () => page.evaluate(() => (window as unknown as { __endedAfter?: string | null }).__endedAfter ?? null);
     await cdp.send('Input.imeSetComposition', { text: '증', selectionStart: 1, selectionEnd: 1 });
-    // ↩ that confirms a syllable is the IME's: no line break and the pop-over stays; esc (keyCode 229) and ⌘↩ do not close it either.
+    // ↩ that confirms a syllable is the IME's: no line break and the pop-over stays; esc (keyCode 229) does not close it either.
     for (const key of ['Enter', 'Escape'] as const) {
       await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code: key, windowsVirtualKeyCode: 229, nativeVirtualKeyCode: 229 });
       await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key, windowsVirtualKeyCode: 229, nativeVirtualKeyCode: 229 });
     }
-    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 229, nativeVirtualKeyCode: 229, modifiers: process.platform === 'darwin' ? 4 : 2 }); // ⌘↩ / ctrl+↩ from the IME
     await settled(page);
     await expect(pop).toBeVisible();
     expect(await field.inputValue()).not.toContain('\n');
     expect(await records(), 'a syllable still being composed is not saved').toEqual([]);
-    // Committed: saved once, as written.
+    expect(await endedAfter(), 'the composition is still on').toBeNull();
+    // ⌘↩ / ctrl+↩ from the IME does not close it. A ⌘ key ends a composition on macOS (Mac midpoint 48174279360: the syllable was then
+    // saved, as committed text is), so what is saved after it is not asked here.
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 229, nativeVirtualKeyCode: 229, modifiers: process.platform === 'darwin' ? 4 : 2 });
+    await settled(page);
+    await expect(pop).toBeVisible();
+    expect(await field.inputValue()).not.toContain('\n');
+    testInfo.annotations.push({ type: 'composition', description: `ended after: ${(await endedAfter()) ?? 'nothing (still composing)'}` });
+    // Committed: saved once, as written (the field's text replaced, whether the syllable is still composing or was committed by the ⌘ key).
+    await field.evaluate((el: HTMLTextAreaElement) => el.select());
     await cdp.send('Input.insertText', { text: '증폭' });
     await expect(field).toHaveValue('증폭');
     await expect.poll(records).toEqual(['증폭']);

@@ -270,8 +270,17 @@ test('AC03: a stroke drawn at 200 % and 90° and one drawn at 50 % and 270° are
     for (const [zoom, rotation] of [[2, 90], [0.5, 270]] as const) {
       await setView(page, zoom, rotation);
       const combo = `${zoom * 100}%/${rotation}`;
-      // The page's size on screen is the zoom's: the formula below stands on it, not on the page div's rounded box.
-      await expect.poll(async () => (await pageBox(page))!.width).toBeCloseTo(PAGE_PT[rotation % 180 === 0 ? 'width' : 'height'] * zoom * CSS_PER_PT, -1);
+      // The page's size on screen is the zoom's: the formula below stands on it, not on the page div's rounded box. pdf.js rounds that box
+      // down to a multiple of its --scale-round-x, the denominator of the canvas's output scale: up to 8 px where the screen's area caps the
+      // canvas (capCanvasAreaFactor; the macOS runner's 1024 × 684 gave 2240 for 2245.33 at 200 %, Mac midpoint 48174279360).
+      const want = PAGE_PT[rotation % 180 === 0 ? 'width' : 'height'] * zoom * CSS_PER_PT;
+      const roundedDown = async () => {
+        const box = (await pageBox(page))!;
+        const step = await page.locator('.pdfViewer .page[data-page-number="1"]').evaluate((el) => parseFloat(getComputedStyle(el).getPropertyValue('--scale-round-x')) || 1);
+        const short = want - box.width;
+        return short > -0.5 && short < step;
+      };
+      await expect.poll(roundedDown, { message: `${combo}: the page box is the zoom's, rounded down by pdf.js` }).toBe(true);
       const p = (await pageBox(page))!;
       const scroll = (await page.getByTestId('pdf-scroll').boundingBox())!;
       // Inside the page and inside the part of the stage that shows it, away from its scroll bars.

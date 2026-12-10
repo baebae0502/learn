@@ -6,7 +6,7 @@ import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { expectNoSeriousA11y } from './a11y';
 import { annotationImage, annotationRows, fillFrameCard } from './annotation-helpers';
-import { FIXTURES, importPaths, launch, mainWindow, menuItemEnabled, openItem, runMenuCommand, videoReady, videoState } from './helpers';
+import { FIXTURES, importPaths, launch, mainWindow, menuItemEnabled, openItem, runMenuCommand, videoReady, videoState, windowReach } from './helpers';
 
 const LECTURE = path.join(FIXTURES, 'lecture-60s.mp4');
 const MP3 = path.join(FIXTURES, 'lecture-60s.mp3');
@@ -233,10 +233,15 @@ for (const [name, file, kind] of [['wide-21x9 (2560×1080)', WIDE, 'letterbox'],
       expect((await videoState(page))!.paused).toBe(true);
       expect(await strokesOf(app, itemId)).toHaveLength(1);
       await expect(bar(page)).toBeVisible();
-      for (const [w, h] of [[1024, 768], [960, 800]] as const) {
+      // Each size differs from the one before in both sides, within what the display gives: the macOS runner's holds the window at 684
+      // high (Mac midpoint 48174279360: 1440×900 and 1024×768 were both 684 high there, so a pillarbox, which the height sets, did not change).
+      const reach = await windowReach(app);
+      let before = s0.b;
+      for (const [w, h] of [[1024, Math.min(768, reach.height - 60)], [960, Math.min(800, reach.height)]] as const) {
         await resize(app, w, h);
-        await expect.poll(async () => (await probe(page))!.box.width).not.toBe(s0.b.width);
+        await expect.poll(async () => (await probe(page))!.box.width).not.toBe(before.width);
         await expect.poll(() => error(page, kept)).toBeLessThan(0.005);
+        before = (await probe(page))!.box;
         const s = await state();
         expect(kind === 'letterbox' ? s.letter : s.pillar, `${kind} at ${w}×${h}`).toBe(true);
       }

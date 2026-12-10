@@ -57,12 +57,17 @@ function useStateWordsFit(button: RefObject<HTMLButtonElement | null>, active: b
       const others = [...foot.children].filter((c): c is HTMLElement => c instanceof HTMLElement && c !== el && !c.contains(el) && getComputedStyle(c).display !== 'none' && getComputedStyle(c).position !== 'absolute');
       const css = getComputedStyle(foot);
       const gap = parseFloat(css.columnGap) || 0;
-      // The words take a negative margin (--space-6) in flow; hidden they are out of flow, and the button is its base alone.
+      // In flow the words add their width, the button's gap before them and their negative margin (--space-6, which takes the gap back);
+      // hidden they are out of flow, and the button is its base alone. Both answers use the same sum, so shown and hidden agree.
       const inFlow = shown.current && state.offsetWidth > 1;
       const margin = -(parseFloat(css.getPropertyValue('--space-6')) || 6);
-      const stateWidth = state.scrollWidth + margin;
-      const baseWidth = el.offsetWidth - (inFlow ? state.offsetWidth + margin : 0);
-      const next = stateWordsFit({ footWidth: foot.clientWidth, otherWidths: others.map((c) => c.offsetWidth), gap, baseWidth, stateWidth, shown: shown.current });
+      const buttonGap = parseFloat(getComputedStyle(el).columnGap) || 0;
+      const adds = (width: number) => width + buttonGap + margin;
+      const stateWidth = adds(state.scrollWidth);
+      const baseWidth = el.offsetWidth - (inFlow ? adds(state.offsetWidth) : 0);
+      // A spacer counts with width 0 (agentFit): it grows into whatever the words leave, so its drawn width would keep words that stepped
+      // aside out for good, however wide the foot grew again (found by the Mac-window E2E mode).
+      const next = stateWordsFit({ footWidth: foot.clientWidth, otherWidths: others.map((c) => (c.classList.contains('spacer') ? 0 : c.offsetWidth)), gap, baseWidth, stateWidth, shown: shown.current });
       if (next !== shown.current) {
         shown.current = next;
         setFits(next);

@@ -1754,6 +1754,9 @@ test('the agent button\'s state words are measured against the foot: for every s
         // The Mac's system font sets other widths, so the check binds where it was measured.
         if (process.platform === 'linux' && size === 13 && (id === 'adapter' || id === 'missing')) expect(edge.shownAt, `${id} at 13 is never whole`).toBeGreaterThan(0);
         await page.evaluate(() => document.getElementById('fit-probe')?.remove());
+        // The composer wide again: words that stepped aside come back (the foot's spacer, which grows into their room, is no item of the
+        // measure; the Mac-window mode found them kept out for good).
+        if (edge.shownAt > 0) await expect.poll(async () => (await state.boundingBox())!.width > 1, { message: `${id} at ${size}: the words come back in the wide composer` }).toBe(true);
       }
       await page.evaluate(() => window.learn.prefs.set({ fontSize: 13 }));
     }

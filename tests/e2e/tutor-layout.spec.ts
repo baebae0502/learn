@@ -508,6 +508,7 @@ test('the PDF bar\'s rungs (M9a spec 5.3, Mac midpoint 48174279360): at 13, 14 a
           caret: shown('[data-testid="pdf-zoom-menu"]'),
           viewWord: view.querySelector('.btn-label-clip')!.getBoundingClientRect().width > 0,
           viewWidth: Math.round(view.getBoundingClientRect().width),
+          viewPadLeft: parseFloat(getComputedStyle(view).paddingLeft),
           pageTurns: shown('.page-turns'),
         };
       });
@@ -527,6 +528,8 @@ test('the PDF bar\'s rungs (M9a spec 5.3, Mac midpoint 48174279360): at 13, 14 a
         expect(p.viewWord, `${pt} pt at ${reader}: 보기's word`).toBe(reader >= RUNG.viewWord);
         expect(p.pageTurns, `${pt} pt at ${reader}: page chevrons`).toBe(reader >= RUNG.pageTurns);
         // 보기 as its icon is a 28 px target that keeps its name, and says it in a tooltip.
+        // The word state keeps the M7 padding (12 at the word's side); the icon state is the icon button's, none.
+        expect(p.viewPadLeft, `${pt} pt at ${reader}: 보기's left padding`).toBe(p.viewWord ? 12 : 0);
         if (!p.viewWord) {
           expect(p.viewWidth, `${pt} pt at ${reader}: 보기's icon`).toBe(28);
           await expect(page.getByTestId('pdf-view-menu')).toHaveAccessibleName('보기');

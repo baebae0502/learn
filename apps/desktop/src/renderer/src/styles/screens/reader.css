@@ -29,6 +29,10 @@
   .reader .reader-toolbar .view-menu-trigger > .icon:first-child {
     display: none;
   }
+  /* The word state is the plain button's (padding 12 at its word); MenuButton's has-icon padding (8) belongs to the icon that is hidden here. */
+  .reader .reader-toolbar .view-menu-trigger {
+    padding-left: var(--space-12);
+  }
   @container (max-width: 499px) { /* local: the measured bar without the zoom caret, 15 pt, and room */
     .reader .reader-toolbar .view-menu-trigger {
       width: var(--hit-target);

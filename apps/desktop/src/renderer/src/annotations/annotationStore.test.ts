@@ -484,6 +484,27 @@ describe('undo and redo', () => {
     expect(t.get().save).toMatchObject({ state: 'saved', unsaved: 0 });
   });
 
+  it('once main has a card, the stacks keep no copy of its picture; its undo and redo are a delete and a restore', async () => {
+    const t = setup();
+    await t.store.getState().load(ITEM);
+    const card = frame();
+    t.state.gate = true;
+    t.store.getState().act(ITEM, [{ kind: 'create', record: card.record, image: card.image }], { when: 'now', undo: true });
+    await flushMicro();
+    // Not yet answered: the step still holds the picture (a redo might have to make the card again).
+    expect(JSON.stringify(t.get().stacks)).toContain(card.image.data);
+    t.gates.shift()!.resolve();
+    await flushMicro();
+    expect(JSON.stringify(t.get().stacks)).not.toContain(card.image.data);
+    t.state.gate = false;
+    t.store.getState().undo(ITEM);
+    await flushMicro();
+    t.store.getState().redo(ITEM);
+    await flushMicro();
+    expect(t.applied.slice(1).map(kinds)).toEqual([['delete'], ['restore']]);
+    expect(JSON.stringify(t.get().stacks)).not.toContain(card.image.data);
+  });
+
   it('the stack is 200 deep per item', async () => {
     const h = highlight({ version: 1 });
     const t = setup([h]);

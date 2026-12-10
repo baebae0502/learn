@@ -11,7 +11,7 @@ import { readWindowParams } from '../ui/platform';
 import type { LearnAnnotationsProbe } from '../viewers/pdf/annotationProbe';
 import type { FrameProbe } from '../viewers/video/FrameDraw';
 import { mergePending, opId, toWireOps, type PendingOp } from './saveQueue';
-import { EMPTY_STACKS, inverseOf, popRedo, popUndo, pushStep, type UndoStacks, type UndoStep } from './undo';
+import { EMPTY_STACKS, dropPictures, inverseOf, popRedo, popUndo, pushStep, type UndoStacks, type UndoStep } from './undo';
 
 export interface SaveState {
   state: 'idle' | 'saving' | 'saved' | 'failed';
@@ -252,6 +252,7 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
       rt.sending = false;
       rt.batch = null;
       const versions = new Map(applied.versions.map((v) => [v.id, v.version] as const));
+      const stored = new Set(batch.ops.flatMap((o) => (o.kind === 'create' && o.image !== undefined ? [o.record.id] : [])));
       patch(id, (it) => {
         const bump = (m: Map<string, AnnotationRecord>): Map<string, AnnotationRecord> => {
           let out = m;
@@ -265,7 +266,10 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
           return out;
         };
         const inFlight: PendingOp[] = [];
-        return { records: bump(it.records), stash: bump(it.stash), inFlight, failures: 0, save: { ...it.save, unsaved: unsavedOf(it.pending, inFlight) } };
+        return {
+          records: bump(it.records), stash: bump(it.stash), inFlight, failures: 0, stacks: dropPictures(it.stacks, stored),
+          save: { ...it.save, unsaved: unsavedOf(it.pending, inFlight) },
+        };
       });
       const it = item(id)!;
       if (it.pending.length > 0 && rt.debounce === null) {

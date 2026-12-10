@@ -269,12 +269,13 @@ test('the annotation pop-over\'s note field: ↩ and esc during a composition ne
     expect(await field.inputValue()).not.toContain('\n');
     expect(await records(), 'a syllable still being composed is not saved').toEqual([]);
     expect(await endedAfter(), 'the composition is still on').toBeNull();
-    // ⌘↩ / ctrl+↩ from the IME does not close it. A ⌘ key ends a composition on macOS (Mac midpoint 48174279360: the syllable was then
-    // saved, as committed text is), so what is saved after it is not asked here.
+    // ⌘↩ / ctrl+↩ from the IME does not close it, and a syllable still composing is not saved by it. A ⌘ key ends a composition on macOS (Mac
+    // midpoint 48174279360: the syllable was then saved, as committed text is), so what is saved after it is asked off macOS only.
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 229, nativeVirtualKeyCode: 229, modifiers: process.platform === 'darwin' ? 4 : 2 });
     await settled(page);
     await expect(pop).toBeVisible();
     expect(await field.inputValue()).not.toContain('\n');
+    if (process.platform !== 'darwin') expect(await records(), 'ctrl+↩ does not save a syllable still being composed').toEqual([]);
     testInfo.annotations.push({ type: 'composition', description: `ended after: ${(await endedAfter()) ?? 'nothing (still composing)'}` });
     // Committed: saved once, as written (the field's text replaced, whether the syllable is still composing or was committed by the ⌘ key).
     await field.evaluate((el: HTMLTextAreaElement) => el.select());

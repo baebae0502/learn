@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AnnotationOp, AnnotationRecord, AnnotationsApplied, AnnotationsApplyInput, AnnotationsList, ErrorCode } from '@learn/domain';
-import { bindAnnotationEvents, createAnnotationsStore, type AnnotationNotice, type AnnotationsDeps } from './annotationStore';
+import { bindAnnotationEvents, createAnnotationsStore, failureKind, type AnnotationNotice, type AnnotationsDeps } from './annotationStore';
 import { frame, highlight, ITEM, memo, uid } from './testkit';
 
 type ApplyInput = Parameters<AnnotationsDeps['apply']>[0];
@@ -293,6 +293,108 @@ describe('failing', () => {
     t.store.getState().act(ITEM, [{ kind: 'create', record: b }], { ...NOW, focus: focusOf(b) });
     const ops = t.store.getState().unsavedOps(ITEM);
     expect(ops.map((o) => (o.op === 'create' ? o.annotation.id : o.id))).toEqual([a.id, b.id]);
+  });
+});
+
+describe('a refusal that will not pass by itself (final review I2)', () => {
+  it('sorts each code: a moved version reloads, the limit says so, a bad request or a gone item is set aside, anything else is sent again', () => {
+    expect(failureKind('VERSION_CONFLICT')).toBe('reload');
+    expect(failureKind('LIMIT_REACHED')).toBe('limit');
+    expect(failureKind('VALIDATION_FAILED')).toBe('lasting');
+    expect(failureKind('NOT_FOUND')).toBe('lasting');
+    for (const code of ['DISK_FULL', 'PERMISSION_DENIED', 'INTERNAL', 'LIBRARY_UNAVAILABLE'] as const) expect(failureKind(code), code).toBe('transient');
+  });
+
+  it.each(['VALIDATION_FAILED', 'NOT_FOUND'] as const)('%s: the batch is set aside, not sent again; it stays in the count and the export, the item is read again, and later changes are sent', async (code) => {
+    const a = highlight({ version: 1 });
+    const b = highlight({ version: 1 });
+    const t = setup([a, b]);
+    await t.store.getState().load(ITEM);
+    t.state.failNext.push(code);
+    t.store.getState().act(ITEM, [{ kind: 'update', id: a.id, body: { comment: '거절된 글' } }], { ...NOW, focus: focusOf(a) });
+    const flushed = t.store.getState().flushItem(ITEM, 3_000);
+    await flushMicro();
+    await expect(flushed).resolves.toBe('unsaved');
+    expect(t.applied).toHaveLength(1);
+    expect(t.get().save).toMatchObject({ refused: 1, unsaved: 1, code });
+    expect(t.get().save.state).not.toBe('failed');
+    expect(t.get().inFlight).toEqual([]);
+    expect(t.store.getState().unsavedOps(ITEM)).toEqual(t.applied[0]!.ops);
+    // Memory is what the library holds again: the refused text is not shown as if it were kept.
+    expect(t.state.lists).toBe(2);
+    expect(t.get().records.get(a.id)?.body).toEqual({ comment: '' });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(t.applied).toHaveLength(1);
+    // A later change is not held behind it.
+    t.store.getState().act(ITEM, [{ kind: 'update', id: b.id, color: 4 }], { ...NOW, focus: focusOf(b) });
+    await flushMicro();
+    expect(t.applied).toHaveLength(2);
+    expect(t.applied[1]!.ops).toEqual([{ op: 'update', id: b.id, expectedVersion: 1, color: 4 }]);
+    expect(t.get().save).toMatchObject({ state: 'saved', refused: 1, unsaved: 1 });
+    expect(t.store.getState().unsavedOps(ITEM)).toEqual(t.applied[0]!.ops);
+    // A flush still has something it could not save.
+    await expect(t.store.getState().flushItem(ITEM, 3_000)).resolves.toBe('saved');
+    expect(t.get().save.unsaved).toBe(1);
+  });
+
+  it('다시 시도 sends a set-aside batch once more, as it was; refused again it is set aside again, stored it leaves the count and the item is read again', async () => {
+    const a = highlight({ version: 1 });
+    const t = setup([a]);
+    await t.store.getState().load(ITEM);
+    t.state.failNext.push('VALIDATION_FAILED');
+    t.store.getState().act(ITEM, [{ kind: 'update', id: a.id, color: 3 }], { ...NOW, focus: focusOf(a) });
+    await flushMicro();
+    expect(t.get().save.refused).toBe(1);
+    t.state.failNext.push('VALIDATION_FAILED');
+    t.store.getState().retry(ITEM);
+    await flushMicro();
+    expect(t.applied).toHaveLength(2);
+    expect(t.applied[1]).toEqual(t.applied[0]);
+    expect(t.get().save).toMatchObject({ refused: 1, unsaved: 1 });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(t.applied).toHaveLength(2);
+    const lists = t.state.lists;
+    t.store.getState().retry(ITEM);
+    await flushMicro();
+    expect(t.applied).toHaveLength(3);
+    expect(t.applied[2]).toEqual(t.applied[0]);
+    expect(t.get().save).toMatchObject({ state: 'saved', refused: 0, unsaved: 0 });
+    expect(t.store.getState().unsavedOps(ITEM)).toEqual([]);
+    expect(t.state.lists).toBe(lists + 1);
+  });
+
+  it('a set-aside batch sent again and answered with a moved version stays aside: nothing else is dropped and the stacks stay', async () => {
+    const a = highlight({ version: 1 });
+    const b = highlight({ version: 1 });
+    const t = setup([a, b]);
+    await t.store.getState().load(ITEM);
+    t.state.failNext.push('VALIDATION_FAILED');
+    t.store.getState().act(ITEM, [{ kind: 'update', id: a.id, color: 3 }], { ...NOW, focus: focusOf(a) });
+    await flushMicro();
+    t.store.getState().act(ITEM, [{ kind: 'update', id: b.id, color: 5 }], { when: 'now', undo: true, focus: focusOf(b) });
+    await flushMicro();
+    t.state.failNext.push('VERSION_CONFLICT');
+    t.store.getState().retry(ITEM);
+    await flushMicro();
+    expect(t.notices).toEqual([]);
+    expect(t.get().stacks.undo).toHaveLength(1);
+    expect(t.get().save).toMatchObject({ refused: 1, unsaved: 1 });
+  });
+
+  it('a reset (a moved version on a later change) keeps what was set aside', async () => {
+    const a = highlight({ version: 1 });
+    const b = highlight({ version: 1 });
+    const t = setup([a, b]);
+    await t.store.getState().load(ITEM);
+    t.state.failNext.push('VALIDATION_FAILED');
+    t.store.getState().act(ITEM, [{ kind: 'update', id: a.id, color: 3 }], { ...NOW, focus: focusOf(a) });
+    await flushMicro();
+    t.state.failNext.push('VERSION_CONFLICT');
+    t.store.getState().act(ITEM, [{ kind: 'update', id: b.id, color: 5 }], { ...NOW, focus: focusOf(b) });
+    await flushMicro();
+    expect(t.notices).toEqual([[ITEM, 'reloaded']]);
+    expect(t.get().save).toMatchObject({ refused: 1, unsaved: 1 });
+    expect(t.store.getState().unsavedOps(ITEM)).toEqual(t.applied[0]!.ops);
   });
 });
 

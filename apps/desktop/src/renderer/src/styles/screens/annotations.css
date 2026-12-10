@@ -294,6 +294,10 @@
     outline: var(--focus-ring-width) solid var(--focus);
     outline-offset: calc(var(--focus-ring-width) * -1);
   }
+  /* On the trash notice (TrashedNotice) the failed chip stands in the row of its buttons, centred on them. */
+  .notice .actions .save-chip {
+    align-self: center;
+  }
   .save-chip:focus-visible {
     outline: var(--focus-ring-width) solid var(--focus);
     outline-offset: calc(var(--focus-ring-width) * -1);

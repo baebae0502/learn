@@ -96,10 +96,11 @@ export function registerAnnotationsIpc(handle: Handle, deps: IpcDeps): void {
   });
 
   // 임시 내보내기 (spec 7.4): the notes the page could not save, as a file for a person to read. The title is the stored one; the
-  // library is read again after the panel (the item may have been purged while it was up).
+  // library is read again after the panel (the item may have been purged while it was up). An item in the trash is read too: a
+  // save that reached it after it went there was refused, and this file is what is left of those notes (final review I2).
   handle(Channels.annotations.exportUnsaved, annotationsExportUnsavedInput, async ({ itemId, payload }, event) => {
     if (payload.item.id !== itemId || JSON.stringify(payload).length > EXPORT_MAX_CHARS) throw new LearnError('VALIDATION_FAILED', mainStrings.badRequest);
-    const title = deps.getContext().repo.getItem(itemId)?.title;
+    const title = deps.getContext().repo.findItem(itemId)?.title;
     if (title === undefined) throw new LearnError('NOT_FOUND', mainStrings.itemFile.noItem);
     const words = mainStrings.unsavedExport;
     const options: SaveDialogOptions = {
@@ -111,8 +112,8 @@ export function registerAnnotationsIpc(handle: Handle, deps: IpcDeps): void {
     const win = BrowserWindow.fromWebContents(event.sender);
     const res = win ? await deps.windows.asSheet(win, () => dialog.showSaveDialog(win, options)) : await dialog.showSaveDialog(options);
     if (res.canceled || !res.filePath) return null;
-    // The panel may have been up a long time: the item must still be there to be written about.
-    if (!deps.getContext().repo.getItem(itemId)) throw new LearnError('NOT_FOUND', mainStrings.itemFile.noItem);
+    // The panel may have been up a long time: the item must still be there (in the trash or not) to be written about.
+    if (!deps.getContext().repo.findItem(itemId)) throw new LearnError('NOT_FOUND', mainStrings.itemFile.noItem);
     try {
       // Never into the library (the root, assets/, staging/): a stored copy could be replaced, and the check lists strays under assets/.
       // The helper compares a source with the destination; the library's own folder stands in for it, so only "inside the library" answers.

@@ -345,6 +345,12 @@ export class LibraryRepository {
     return row && toItem(row);
   }
 
+  /** An item in the trash or not, or undefined once it is gone for good: what can still be written about (임시 내보내기 of its unsaved notes). */
+  findItem(id: string): LibraryItem | undefined {
+    const row = this.db.prepare(`${ITEM_FROM} WHERE i.id = ?`).get(id) as ItemDbRow | undefined;
+    return row && toItem(row);
+  }
+
   /** Detail pane data for an item, also one in the trash (its panel is read-only: Task 6, Q-6b). */
   getItemDetail(id: string): ItemDetail {
     const row = this.db.prepare(`${ITEM_FROM} WHERE i.id = ?`).get(id) as ItemDbRow | undefined;

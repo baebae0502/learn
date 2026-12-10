@@ -19,8 +19,10 @@ export interface SaveState {
   since: number;
   savedAt: string | null;
   code: ErrorCode | null;
-  /** The annotations the unsent and the sent-but-unanswered changes touch. */
+  /** The annotations the unsent, the sent-but-unanswered and the set-aside changes touch. */
   unsaved: number;
+  /** The annotations of the changes main refused for a reason that will not pass by itself (`failureKind` 'lasting'): kept for 임시 내보내기 and 다시 시도. */
+  refused: number;
   /** Anything was changed in this window since the item was read: the chip shows "saved" only then. */
   touched: boolean;
 }
@@ -80,11 +82,16 @@ export interface AnnotationsState {
   unsavedOps(itemId: string): AnnotationOp[];
 }
 
+/** One call as it was first built: its id and its ops are never changed (R-X9). `again`: a set-aside call that 다시 시도 sends once more. */
+interface Batch { operationId: string; wire: AnnotationOp[]; ops: PendingOp[]; again?: boolean }
+
 /** What the queue keeps for one item outside the state: timers, the call that is out, and who waits for it. */
 interface Runtime {
   sending: boolean;
-  /** The call being sent, or to be sent again, exactly as it was first built: its id and its ops are never changed (R-X9). */
-  batch: { operationId: string; wire: AnnotationOp[]; ops: PendingOp[] } | null;
+  /** The call being sent, or to be sent again. */
+  batch: Batch | null;
+  /** The calls main refused for good, oldest first: nothing waits behind them; 임시 내보내기 writes them, 다시 시도 sends them once more. */
+  aside: Batch[];
   debounce: unknown;
   nowQueued: boolean;
   retryTimer: unknown;
@@ -96,7 +103,19 @@ interface Runtime {
   loading: Promise<void> | null;
 }
 
-const freshSave = (nowMs: number): SaveState => ({ state: 'idle', since: nowMs, savedAt: null, code: null, unsaved: 0, touched: false });
+const freshSave = (nowMs: number): SaveState => ({ state: 'idle', since: nowMs, savedAt: null, code: null, unsaved: 0, refused: 0, touched: false });
+
+/**
+ * What a refused call means for the queue: a version that moved elsewhere ('reload': what was not written is dropped and the item read again), the
+ * item's limit ('limit': the same, with its notice), a request main will refuse however often it comes — a bad one, or an item that is gone or in the
+ * trash ('lasting': the call is set aside), or anything else, which may pass ('transient': sent again).
+ */
+export function failureKind(code: ErrorCode): 'reload' | 'limit' | 'lasting' | 'transient' {
+  if (code === 'VERSION_CONFLICT') return 'reload';
+  if (code === 'LIMIT_REACHED') return 'limit';
+  if (code === 'VALIDATION_FAILED' || code === 'NOT_FOUND') return 'lasting';
+  return 'transient';
+}
 const idsOf = (ops: readonly PendingOp[]): Set<string> => new Set(ops.map(opId));
 const errorCodeOf = (e: unknown): ErrorCode => {
   const code = e && typeof e === 'object' ? (e as { code?: unknown }).code : undefined;
@@ -131,11 +150,14 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
     };
     const setSave = (id: string, p: Partial<SaveState>): void =>
       patch(id, (it) => ({ save: { ...it.save, ...p, since: p.state !== undefined && p.state !== it.save.state ? deps.nowMs() : it.save.since } }));
-    const unsavedOf = (pending: readonly PendingOp[], inFlight: readonly PendingOp[]): number => new Set([...pending, ...inFlight].map(opId)).size;
+    const asideOps = (rt: Runtime | undefined): PendingOp[] => rt?.aside.flatMap((b) => b.ops) ?? [];
+    const unsavedOf = (pending: readonly PendingOp[], inFlight: readonly PendingOp[], rt: Runtime | undefined): number =>
+      new Set([...pending, ...inFlight, ...asideOps(rt)].map(opId)).size;
+    const refusedOf = (rt: Runtime | undefined): number => new Set(asideOps(rt).map(opId)).size;
     const ensure = (id: string): Runtime => {
       let rt = runtimes.get(id);
       if (!rt) {
-        rt = { sending: false, batch: null, debounce: null, nowQueued: false, retryTimer: null, waiters: [], reloadAfter: false, readGen: 0, localGen: 0, loading: null };
+        rt = { sending: false, batch: null, aside: [], debounce: null, nowQueued: false, retryTimer: null, waiters: [], reloadAfter: false, readGen: 0, localGen: 0, loading: null };
         runtimes.set(id, rt);
       }
       if (!get().items[id]) {
@@ -194,7 +216,8 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
       rt.batch = null;
       rt.sending = false;
       rt.reloadAfter = false;
-      patch(id, (it) => ({ pending: [], inFlight: [], stacks: EMPTY_STACKS, failures: 0, save: { ...it.save, state: 'idle', since: deps.nowMs(), code: null, unsaved: 0 } }));
+      // What was set aside stays: it is not what this reset is about, and 임시 내보내기 still has it.
+      patch(id, (it) => ({ pending: [], inFlight: [], stacks: EMPTY_STACKS, failures: 0, save: { ...it.save, state: 'idle', since: deps.nowMs(), code: null, unsaved: unsavedOf([], [], rt), refused: refusedOf(rt) } }));
       settle(rt, 'unsaved');
       try {
         await read(id);
@@ -212,12 +235,40 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
         if (rt.retryTimer !== null) { deps.clearTimer(rt.retryTimer); rt.retryTimer = null; }
       } else if (rt.retryTimer !== null || it.save.state === 'failed') return;
       if (!rt.batch) {
-        if (it.pending.length === 0) { settle(rt, 'saved'); return; }
-        const ops = it.pending.slice(0, ANNOTATION_LIMITS.opsPerApply);
-        rt.batch = { operationId: deps.newId(), wire: toWireOps(ops, versionOf(it)), ops };
-        patch(id, () => ({ inFlight: ops, pending: it.pending.slice(ops.length) }));
+        // A set-aside call 다시 시도 asked for goes first: it is older than anything waiting.
+        const again = rt.aside.findIndex((b) => b.again === true);
+        if (again >= 0) {
+          const [batch] = rt.aside.splice(again, 1);
+          rt.batch = batch!;
+          patch(id, (cur) => ({ inFlight: batch!.ops, save: { ...cur.save, refused: refusedOf(rt) } }));
+        } else {
+          if (it.pending.length === 0) { settle(rt, 'saved'); return; }
+          const ops = it.pending.slice(0, ANNOTATION_LIMITS.opsPerApply);
+          rt.batch = { operationId: deps.newId(), wire: toWireOps(ops, versionOf(it)), ops };
+          patch(id, () => ({ inFlight: ops, pending: it.pending.slice(ops.length) }));
+        }
       }
       void send(id, rt);
+    }
+
+    /**
+     * Main refused the call for good (I2): it is set aside, not sent again by itself, so nothing after it waits for it. It stays in the count and in
+     * 임시 내보내기, 다시 시도 sends it once more, and the item is read again so memory shows what the library holds.
+     */
+    function setAside(id: string, rt: Runtime, batch: Batch, code: ErrorCode): void {
+      rt.batch = null;
+      rt.aside.push({ operationId: batch.operationId, wire: batch.wire, ops: batch.ops });
+      rt.reloadAfter = true;
+      patch(id, (it) => ({ inFlight: [], failures: 0, save: { ...it.save, code, unsaved: unsavedOf(it.pending, [], rt), refused: refusedOf(rt) } }));
+      const it = item(id)!;
+      if ((it.pending.length > 0 && rt.debounce === null) || rt.aside.some((b) => b.again === true)) {
+        pump(id, false);
+        return;
+      }
+      setSave(id, { state: 'idle' });
+      // A flush waiting for this item has its answer: not everything is on disk.
+      if (it.pending.length === 0) settle(rt, 'unsaved');
+      readAgainIfAsked(id, rt);
     }
 
     async function send(id: string, rt: Runtime): Promise<void> {
@@ -231,8 +282,14 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
         if (runtimes.get(id) !== rt) return;
         rt.sending = false;
         const code = errorCodeOf(e);
-        if (code === 'VERSION_CONFLICT' || code === 'LIMIT_REACHED') {
-          await resetAfter(id, rt, code === 'VERSION_CONFLICT' ? 'reloaded' : 'limit');
+        const kind = failureKind(code);
+        // A set-aside call sent again that cannot be written as it was goes back aside: it must not take the newer changes and the stacks with it.
+        if (kind === 'lasting' || (batch.again === true && kind !== 'transient')) {
+          setAside(id, rt, batch, code);
+          return;
+        }
+        if (kind === 'reload' || kind === 'limit') {
+          await resetAfter(id, rt, kind === 'reload' ? 'reloaded' : 'limit');
           return;
         }
         const failures = (item(id)?.failures ?? 0) + 1;
@@ -251,6 +308,8 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
       if (runtimes.get(id) !== rt) return;
       rt.sending = false;
       rt.batch = null;
+      // A set-aside call that is stored now made rows memory no longer shows (it was read again when the call was set aside).
+      if (batch.again === true) rt.reloadAfter = true;
       const versions = new Map(applied.versions.map((v) => [v.id, v.version] as const));
       const stored = new Set(batch.ops.flatMap((o) => (o.kind === 'create' && o.image !== undefined ? [o.record.id] : [])));
       patch(id, (it) => {
@@ -268,11 +327,11 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
         const inFlight: PendingOp[] = [];
         return {
           records: bump(it.records), stash: bump(it.stash), inFlight, failures: 0, stacks: dropPictures(it.stacks, stored),
-          save: { ...it.save, unsaved: unsavedOf(it.pending, inFlight) },
+          save: { ...it.save, unsaved: unsavedOf(it.pending, inFlight, rt), refused: refusedOf(rt) },
         };
       });
       const it = item(id)!;
-      if (it.pending.length > 0 && rt.debounce === null) {
+      if ((it.pending.length > 0 && rt.debounce === null) || rt.aside.some((b) => b.again === true)) {
         setSave(id, { state: 'saving' });
         pump(id, false);
         return;
@@ -379,7 +438,7 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
       for (const op of m.sent) pending = mergePending(pending, op);
       patch(id, (cur) => ({
         records: m.records, stash: m.stash, ...(m.reindex ? indexOf(m.records) : {}), pending,
-        save: { ...cur.save, touched: true, unsaved: unsavedOf(pending, cur.inFlight) },
+        save: { ...cur.save, touched: true, unsaved: unsavedOf(pending, cur.inFlight, rt) },
       }));
       rt.localGen += 1;
       schedule(id, rt, when);
@@ -485,6 +544,8 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
       },
 
       retry(id) {
+        const rt = runtimes.get(id);
+        if (rt) for (const b of rt.aside) b.again = true;
         pump(id, true);
       },
 
@@ -492,7 +553,7 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
         const it = item(id);
         const rt = runtimes.get(id);
         if (!it) return [];
-        return [...(rt?.batch?.wire ?? []), ...toWireOps(it.pending, versionOf(it))];
+        return [...(rt?.aside.flatMap((b) => b.wire) ?? []), ...(rt?.batch?.wire ?? []), ...toWireOps(it.pending, versionOf(it))];
       },
     };
   });

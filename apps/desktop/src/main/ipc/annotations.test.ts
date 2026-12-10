@@ -247,6 +247,24 @@ describe('annotations:exportUnsaved', () => {
     expect(fs.existsSync(panel.answer)).toBe(false);
   });
 
+  it('an item in the trash is written too, under its stored title (its notes were refused because it went there), also when it went while the panel was up', async () => {
+    new LibraryRepository(db).trash([item.itemId]);
+    panel.answer = path.join(tmp, 'out', 'trashed.json');
+    const input = payload();
+    expect(await call('annotations:exportUnsaved', { itemId: item.itemId, payload: input })).toEqual({ ok: true, data: { path: panel.answer } });
+    expect(JSON.parse(fs.readFileSync(panel.answer, 'utf8'))).toEqual(input);
+    expect(path.basename(panel.calls[0]!.options.defaultPath!)).toMatch(/^세포.신호.? 개요 저장하지 못한 필기 /);
+    new LibraryRepository(db).restore([item.itemId]);
+    panel.answer = path.join(tmp, 'out', 'trashed-later.json');
+    panel.hold = () => {};
+    const pending = call('annotations:exportUnsaved', { itemId: item.itemId, payload: input });
+    await vi.waitFor(() => expect(panel.calls).toHaveLength(2));
+    new LibraryRepository(db).trash([item.itemId]);
+    panel.hold();
+    expect(await pending).toEqual({ ok: true, data: { path: panel.answer } });
+    expect(fs.existsSync(panel.answer)).toBe(true);
+  });
+
   it('a folder that refuses the write answers in the export\'s words and leaves nothing', async () => {
     panel.answer = path.join(tmp, 'gone', 'out.json');
     expect(await call('annotations:exportUnsaved', { itemId: item.itemId, payload: payload() })).toMatchObject({ ok: false, code: 'NOT_FOUND' });

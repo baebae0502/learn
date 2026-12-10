@@ -13,25 +13,26 @@ import { exportUnsaved } from './flush';
 import { chipDelay, chipView, type ChipView, type SaveFailureCause } from './saveView';
 
 /** The chip's view now, re-read once when a young save turns into "saving" (no ticker). */
-function useChipView(itemId: string): { view: ChipView; unsaved: number } {
+function useChipView(itemId: string, where: 'reader' | 'trashed'): { view: ChipView; unsaved: number } {
   const save = useItemAnnotations(itemId, (it) => it?.save);
   const [, tick] = useState(0);
-  const delay = save ? chipDelay(save, Date.now()) : null;
+  const delay = save && where === 'reader' ? chipDelay(save, Date.now()) : null;
   useEffect(() => {
     if (delay === null) return;
     const id = setTimeout(() => tick((n) => n + 1), delay);
     return () => clearTimeout(id);
   }, [delay, save]);
-  return { view: save ? chipView(save, Date.now()) : { kind: 'none' }, unsaved: save?.unsaved ?? 0 };
+  return { view: save ? chipView(save, Date.now(), where) : { kind: 'none' }, unsaved: save?.unsaved ?? 0 };
 }
 
 /**
  * The save-state chip of a reader's toolbar (spec 7.7): nothing until this tab changed a mark, then "저장하는 중" / "저장됨" / "저장하지 못함" in a
  * slot of fixed width, the words hidden (the icon alone) where the toolbar is narrow (`.save-chip` rules in annotations.css). A failure is a
- * button that opens the pop-over with the cause, the count that stays, a temporary export and a retry.
+ * button that opens the pop-over with the cause, the count that stays, a temporary export and a retry. `trashed`: the tab's item is in the trash
+ * (TrashedNotice, which has no toolbar): only the failed chip is drawn, with no slot, and its cause is the trash.
  */
-export function SaveChip({ itemId, narrow }: { itemId: string; narrow?: boolean }) {
-  const { view, unsaved } = useChipView(itemId);
+export function SaveChip({ itemId, narrow, trashed }: { itemId: string; narrow?: boolean; trashed?: boolean }) {
+  const { view, unsaved } = useChipView(itemId, trashed === true ? 'trashed' : 'reader');
   // One assertive announcement as the state turns to failed (spec 7.7), not at every render.
   const failed = view.kind === 'failed';
   const [announced, setAnnounced] = useState('');
@@ -55,7 +56,7 @@ export function SaveChip({ itemId, narrow }: { itemId: string; narrow?: boolean 
     <>
       {view.kind === 'failed' ? (
         <FailedChip id={chipId} itemId={itemId} narrow={narrow === true} cause={view.cause} unsaved={unsaved} onRetry={() => void (refocus.current = true)} />
-      ) : view.kind !== 'none' ? (
+      ) : trashed === true ? null : view.kind !== 'none' ? (
         <Tooltip label={tip}>
           <Focusable>
             <span id={chipId} className="save-chip" data-state={view.kind} {...(narrow ? { 'data-narrow': '' } : {})} role="group" aria-label={tip} data-testid="save-chip">

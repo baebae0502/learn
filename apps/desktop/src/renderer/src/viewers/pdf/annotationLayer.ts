@@ -33,7 +33,7 @@ export interface LayerOptions {
 type Point = [number, number];
 export interface WashShape { id: string; color: AnnotationColor; points: Point[] }
 export interface LineShape { id: string; color: AnnotationColor; x1: number; y1: number; x2: number; y2: number; width: number }
-export interface StrokeShape { id: string; color: AnnotationColor; points: Point[]; width: number; going: boolean; /** The dash of a going stroke in page units, null for the others. */ dash: [number, number] | null }
+export interface StrokeShape { id: string; color: AnnotationColor; /** The stroke's own points (PDF points): what its path text is cached by. */ src: readonly number[]; /** The points in the page's viewport (made when asked for: a rebuild that finds the path cached never asks). */ readonly points: Point[]; width: number; going: boolean; /** The dash of a going stroke in page units, null for the others. */ dash: [number, number] | null }
 /** A mark at a share of the page (0–1 across, 0–1 down). */
 export interface MarkShape { id: string; color: AnnotationColor; at: Point }
 /** A tail stands on a corner of the last line and is pushed on along the reading direction (a unit vector on the viewport). */
@@ -108,14 +108,31 @@ function lineRuns(quads: ReadonlyArray<readonly [Point, Point, Point, Point]>): 
   return runs;
 }
 
-/** The page's annotations as shapes, from its records; the viewport is the page at scale 1 in its present rotation. */
 /**
  * What a stroke costs to draw is its points' conversion and its path text, and neither changes while the stroke's body and the page's geometry stay: a rebuild of a page
  * (a zoom, a colour, a selection) reuses both. The key is the body's own points array (a new array whenever the stroke changes: an update, an undo) and the page's size and
  * turn; the path text hangs on the converted points the same way. Entries go with the arrays (WeakMap).
  */
 const convertedInk = new WeakMap<readonly number[], { geo: string; pts: Point[] }>();
-const pathOfInk = new WeakMap<Point[], string>();
+/** A viewport as the affine map from PDF points to its own space: [a, b, c, d, e, f] (SVG's matrix(): x' = ax + cy + e, y' = bx + dy + f). Found from the images of three points. */
+type Affine = readonly [number, number, number, number, number, number];
+export function affineOf(base: MarkViewport): Affine {
+  const o = base.convertToViewportPoint(0, 0);
+  const px = base.convertToViewportPoint(1, 0);
+  const py = base.convertToViewportPoint(0, 1);
+  return [px[0]! - o[0]!, px[1]! - o[1]!, py[0]! - o[0]!, py[1]! - o[1]!, o[0]!, o[1]!];
+}
+/** `to` after the inverse of `from`: the map that takes what was drawn for `from`'s space to `to`'s (a turn of the page is a turn and a shift of its drawing). */
+export function carry(from: Affine, to: Affine): Affine {
+  const [a, b, c, d, e, f] = from;
+  const det = a * d - b * c;
+  const inv: Affine = [d / det, -b / det, -c / det, a / det, (c * f - d * e) / det, (b * e - a * f) / det];
+  const [p, q, r, t, u, v] = to;
+  return [p * inv[0] + r * inv[1], q * inv[0] + t * inv[1], p * inv[2] + r * inv[3], q * inv[2] + t * inv[3], p * inv[4] + r * inv[5] + u, q * inv[4] + t * inv[5] + v];
+}
+const isIdentity = (m: Affine): boolean => Math.abs(m[0] - 1) + Math.abs(m[1]) + Math.abs(m[2]) + Math.abs(m[3] - 1) + Math.abs(m[4]) + Math.abs(m[5]) < 1e-6;
+/** A stroke's path text with the viewport space it was made in: a turn of the page moves it by a transform on the element, and the text is not made again. */
+const pathOfBody = new WeakMap<readonly number[], { ref: Affine; d: string }>();
 function inkPoints(body: readonly number[], base: MarkViewport, rotate: number): Point[] {
   const geo = `${base.width}|${base.height}|${rotate}`;
   const hit = convertedInk.get(body);
@@ -129,16 +146,15 @@ function inkPoints(body: readonly number[], base: MarkViewport, rotate: number):
   return pts;
 }
 function inkPath(points: Point[]): string {
-  let d = pathOfInk.get(points);
-  if (d === undefined) {
-    const flat = new Float64Array(points.length * 2);
-    for (let i = 0; i < points.length; i++) { flat[2 * i] = points[i]![0]; flat[2 * i + 1] = points[i]![1]; }
-    d = inkPathD(flat, num);
-    pathOfInk.set(points, d);
+  const flat = new Float64Array(points.length * 2);
+  for (let i = 0; i < points.length; i++) {
+    flat[2 * i] = points[i]![0];
+    flat[2 * i + 1] = points[i]![1];
   }
-  return d;
+  return inkPathD(flat, num);
 }
 
+/** The page's annotations as shapes, from its records; the viewport is the page at scale 1 in its present rotation. */
 export function pageShapes(records: readonly AnnotationRecord[], base: MarkViewport, opts: LayerOptions): PageShapes {
   const out: PageShapes = { wash: [], lines: [], strokes: [], notes: [], tails: [], rings: [] };
   const share = (p: Point): Point => [p[0] / base.width, p[1] / base.height];
@@ -176,13 +192,14 @@ export function pageShapes(records: readonly AnnotationRecord[], base: MarkViewp
         out.tails.push({ id: r.id, color: r.color, at: share(last[1]), dir: len > 0 ? [dx / len, dy / len] : [1, 0] });
       }
     } else if (r.type === 'ink') {
-      const pts = inkPoints(r.body.points, base, rotate);
       const width = INK_SIZES.pdfPt[r.body.size - 1]!;
       const going = opts.going.has(r.id);
       const k = opts.scale ?? 1;
       // 3 px on and 5 px off; the round caps reach half the width into the gap from both sides, so the gap is let out by the whole width.
-      out.strokes.push({ id: r.id, color: r.color, points: pts, width, going, dash: going ? [3 / k, 5 / k + width] : null });
-      if (pts.length > 0 && (isSelected(r.id) || opts.flash.has(r.id))) {
+      const body = r.body.points;
+      out.strokes.push({ id: r.id, color: r.color, src: body, get points() { return inkPoints(body, base, rotate); }, width, going, dash: going ? [3 / k, 5 / k + width] : null });
+      const pts = isSelected(r.id) || opts.flash.has(r.id) ? inkPoints(body, base, rotate) : [];
+      if (pts.length > 0) {
         // The ring goes round the points, not the anchor's box: a stroke saved while it was drawn (N15) was anchored on a box that holds it, not hugs it.
         const [xs, ys] = [pts.map((p) => p[0]), pts.map((p) => p[1])];
         // The round ends reach half the stroke's width past its points: the ring stands clear of them.
@@ -249,7 +266,7 @@ export function drawPageAnnotations(pageDiv: HTMLElement, records: readonly Anno
 }
 
 /** The path elements of the layer being replaced, by stroke id, with the path text each was made from: a stroke whose text and width are the same is moved into the new layer as it is. */
-const madeFrom = new WeakMap<Element, { d: string; width: string }>();
+const madeFrom = new WeakMap<Element, { d: string; width: string; transform: string }>();
 
 function drawPage(pageDiv: HTMLElement, records: readonly AnnotationRecord[], base: MarkViewport, opts: LayerOptions): void {
   const kept = new Map<string, SVGPathElement>();
@@ -278,19 +295,35 @@ function drawPage(pageDiv: HTMLElement, records: readonly AnnotationRecord[], ba
       tag(line, l.id, 'underline');
       svg.append(line);
     }
+    const here = affineOf(base);
     for (const st of s.strokes) {
-      const d = inkPath(st.points);
+      // The path text of a stroke made for another turn of the page is carried to this one by a transform: nothing is converted or written again.
+      const made = pathOfBody.get(st.src);
+      let d: string;
+      let transform = '';
+      if (made !== undefined) {
+        d = made.d;
+        const m = carry(made.ref, here);
+        if (!isIdentity(m)) transform = `matrix(${m.map((v) => String(Math.round(v * 1e6) / 1e6)).join(', ')})`;
+      } else {
+        d = inkPath(st.points);
+        pathOfBody.set(st.src, { ref: here, d });
+      }
       const width = num(st.width);
       const old = kept.get(st.id);
       const from = old === undefined ? undefined : madeFrom.get(old);
-      // The element of the layer before, when nothing but the colour can differ: it is moved, not made and parsed again.
+      // The element of the layer before, when nothing but the colour (and the transform) can differ: it is moved, not made and parsed again.
       if (old !== undefined && from?.d === d && from.width === width && !st.going && !old.classList.contains('is-going')) {
         old.style.stroke = ink(st.color);
+        if (transform === '') old.removeAttribute('transform');
+        else old.setAttribute('transform', transform);
+        madeFrom.set(old, { d, width, transform });
         svg.append(old);
         continue;
       }
       const path = document.createElementNS(SVG, 'path');
       path.setAttribute('d', d);
+      if (transform !== '') path.setAttribute('transform', transform);
       path.setAttribute('stroke-width', width);
       path.setAttribute('stroke-linecap', 'round');
       path.setAttribute('stroke-linejoin', 'round');
@@ -301,7 +334,7 @@ function drawPage(pageDiv: HTMLElement, records: readonly AnnotationRecord[], ba
       }
       path.style.stroke = ink(st.color);
       tag(path, st.id, 'ink');
-      madeFrom.set(path, { d, width });
+      madeFrom.set(path, { d, width, transform });
       svg.append(path);
     }
     placeLayer(pageDiv, svg, 'learn-annot-ink');

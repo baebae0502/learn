@@ -14,13 +14,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type ElectronApplication, type CDPSession, type Page } from '@playwright/test';
-import { FIXTURES, importPaths, launch, mainWindow, openItem, runMenuAccelerator, runMenuCommand, textExtraction, textIdle, textState, textStats, videoReady } from '../e2e/helpers';
+import { FIXTURES, closeReaderTab, distinctPdfs, importPaths, launch, mainWindow, openItem, runMenuAccelerator, runMenuCommand, textExtraction, textIdle, textState, textStats, videoReady } from '../e2e/helpers';
 import { seedAnnotations } from '../e2e/annotation-helpers';
 import { M9A_BUDGET_MS, limitFailures, m9aLimits } from './budget';
 import { EVIDENCE_ROOT, writeJson } from './capture';
 import { summarizeLongFrames, type LongFrame } from './long-frames';
 import { frameGaps, gapsWithin, longestFrameWithin } from './reader-perf-math';
 import { spread, summary, tenth } from './p1-perf-math';
+import { median } from './percentile';
 
 const linuxCi = process.platform === 'linux' && Boolean(process.env['CI']);
 const RESULT = 'annotation-perf.json';
@@ -181,6 +182,9 @@ async function zoomGaps(app: ElectronApplication, page: Page): Promise<number[]>
     expect(Number(await page.getByTestId('pdf-viewer').getAttribute('data-scale')), 'the key zoomed the page (a dead key would measure idle frames)').toBeGreaterThan(1);
     gaps.push(...frameGaps((await stopFrames(page)).stamps));
   }
+  // The zoom is the reader's own preference: the next page opened (the other copy, the next round) starts at 100 %.
+  await page.evaluate(() => (window as unknown as ReaderWin).__learnReader.getState().handle.setZoom(1));
+  await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-scale', '1');
   return gaps;
 }
 
@@ -369,23 +373,26 @@ test('annotation budgets @1: the pen\'s reaction (20 strokes × 300 points at 60
 
 test('annotation budgets @2: a page of 200 strokes — its layers built again (rotation), the frames of ⌘+, ⌘Z → the screen', { tag: '@perf' }, async ({}, testInfo) => {
   test.setTimeout(linuxCi ? 400_000 : 600_000);
-  // The control: the same ten ⌘+ steps on the same page with no stroke on it (what the page's own draw costs).
-  let controlP95 = 0;
-  {
-    const c = await pdfLibrary({ outputPath: (...p: string[]) => testInfo.outputPath('control', ...p) }, [PAPER]);
-    try {
-      await openPdf(c.page, 'paper-100', c.items[0]!.id);
-      controlP95 = spread(await zoomGaps(c.app, c.page)).p95;
-    } finally {
-      await c.app.close();
-    }
-  }
-  const { app, page, items } = await pdfLibrary(testInfo, [PAPER]);
+  // Two copies of the paper in one launch: one with no stroke (the control: what the page's own draw costs) and one with 200. The ten ⌘+ steps are measured on each, three rounds
+  // turn and turn about, and the line is the median of the strokes' p95s less the median of the controls'.
+  const copies = distinctPdfs(testInfo.outputPath('copies'), 2, 'paper-100.pdf');
+  const { app, page, items } = await pdfLibrary(testInfo, copies);
   try {
-    const paper = items[0]!;
+    const [bare, paper] = [items[0]!, items[1]!];
     await seedAnnotations(app, paper.id, { ink: { strokes: 200, points: 20 }, pages: 1 });
-    await openPdf(page, 'paper-100', paper.id);
-    await expect.poll(() => page.evaluate(() => (window as unknown as AnnWin).__learnAnnotations.drawn(0).length)).toBe(200);
+    const controls: number[] = [];
+    const withStrokes: number[] = [];
+    for (let round = 0; round < 3; round++) {
+      await openPdf(page, bare.title, bare.id);
+      controls.push(spread(await zoomGaps(app, page)).p95);
+      await closeReaderTab(page);
+      await openPdf(page, paper.title, paper.id);
+      await expect.poll(() => page.evaluate(() => (window as unknown as AnnWin).__learnAnnotations.drawn(0).length)).toBe(200);
+      withStrokes.push(spread(await zoomGaps(app, page)).p95);
+      if (round < 2) await closeReaderTab(page);
+    }
+    const controlP95 = median(controls);
+    const strokesP95 = median(withStrokes);
     const layerTimes = () => page.evaluate(() => (window as unknown as AnnWin).__learnAnnotations.layerTimes());
 
     // Layers built again: ⌘R turns the page, pdf.js draws it, the layers follow; every build that held the 200 is a sample. 20 turns.
@@ -401,10 +408,7 @@ test('annotation budgets @2: a page of 200 strokes — its layers built again (r
     save({ rebuildLayer: { ...rebuildSpread, turns: 20, strokes: 200 } });
     await page.evaluate(() => (window as unknown as ReaderWin).__learnReader.getState().handle.setZoom(1));
 
-    // ⌘+ on that page: the frames from the key to 600 ms on, ten steps from 100 %.
-    const gaps = await zoomGaps(app, page);
-    const zoomSpread = spread(gaps);
-    save({ zoomFrames: { ...zoomSpread, steps: 10, controlNoStrokeP95: controlP95, excessMs: tenth(zoomSpread.p95 - controlP95) } });
+    save({ zoomFrames: { steps: 10, rounds: 3, withStrokesP95s: withStrokes, controlP95s: controls, medianWithStrokes: strokesP95, medianControl: controlP95, excessMs: tenth(strokesP95 - controlP95) } });
 
     // ⌘Z → the screen: a stroke drawn with the pen (three points, one undo step), then the menu's ⌘Z; the end is the first frame that has one stroke fewer.
     await page.evaluate(() => (window as unknown as ReaderWin).__learnReader.getState().handle.setZoom(1));
@@ -435,7 +439,7 @@ test('annotation budgets @2: a page of 200 strokes — its layers built again (r
     }
     const undoSpread = spread(undo);
     save({ undoToScreen: { ...undoSpread, runs: undo.map(tenth) } });
-    judge({ rebuildLayerP95: rebuildSpread.p95, zoomFrameP95: Math.max(0, tenth(zoomSpread.p95 - controlP95)), undoToScreenP95: undoSpread.p95 });
+    judge({ rebuildLayerP95: rebuildSpread.p95, zoomFrameP95: Math.max(0, tenth(strokesP95 - controlP95)), undoToScreenP95: undoSpread.p95 });
   } finally {
     await app.close();
   }
@@ -661,8 +665,8 @@ test('annotation budgets @5: the layers of a page of 200 strokes built again (ro
     }
   }
   save({ rebuildLayerBySize: sizes, rotationLayerWorstP95: rotationWorst });
-  // The line is the redraw (nothing changed: the strokes are reused); a rotation changes every point and is built again, reported beside it.
-  judge({ rebuildLayerP95: worst });
+  // The line is the worse of the redraw (nothing changed: the strokes are reused) and the rotation (the paths are carried by a transform, not made again).
+  judge({ rebuildLayerP95: Math.max(worst, rotationWorst) });
 });
 
 // ---- 6. one stroke of 3,000 points ---------------------------------------------------------------------------------------------------------------------------------------
@@ -688,6 +692,8 @@ test('annotation budgets @6: the pen\'s reaction while one stroke grows to 3,000
     const early = spread(reactions(log.slice(0, 1_000)));
     const late = spread(reactions(log.slice(-1_000)));
     save({ penReactionLong: { ...spreadMs, points: 3_000, early, late } });
+    // The live canvas is bounded: the last thousand points cost no more than the first thousand and a half (a stroke that costs more as it grows would show here).
+    expect(late.p95, `the late p95 ${late.p95} against the early ${early.p95}`).toBeLessThanOrEqual(Math.max(early.p95 * 1.5, early.p95 + 2));
     judge({ penReactionP95: spreadMs.p95 });
   } finally {
     await app.close();

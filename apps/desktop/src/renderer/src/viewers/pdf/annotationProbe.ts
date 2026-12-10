@@ -60,7 +60,12 @@ export default function installAnnotationProbe(o: { viewer: PDFViewer }): (() =>
           const svg = (el as SVGElement).ownerSVGElement!;
           const [, , vw, vh] = svg.getAttribute('viewBox')!.split(' ').map(Number) as [number, number, number, number];
           const svgBox = svg.getBoundingClientRect();
-          found.points = inkPathPoints(el.getAttribute('d')!).map((m) => [(m[0] / vw!) * svgBox.width + (svgBox.left - page.left), (m[1] / vh!) * svgBox.height + (svgBox.top - page.top)]);
+          found.points = inkPathPoints(el.getAttribute('d')!).map((m) => {
+            // A stroke carried to another turn of the page has a transform on its path: the points are where it puts them.
+            const t = el.getAttribute('transform');
+            const q = t === null ? { x: m[0], y: m[1] } : new DOMMatrix(t).transformPoint({ x: m[0], y: m[1] });
+            return [(q.x / vw!) * svgBox.width + (svgBox.left - page.left), (q.y / vh!) * svgBox.height + (svgBox.top - page.top)];
+          });
         }
       }
       return [...byId.values()];

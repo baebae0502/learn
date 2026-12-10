@@ -45,6 +45,10 @@
     .reader .reader-toolbar .soft-disabled:has(> .view-menu-trigger) {
       border-radius: var(--radius-md);
     }
+    /* While a PDF opens the trigger is soft-disabled and its wrapper draws the ring: inside the 28 px box as .icon-btn's, not outside it (34 × 34). */
+    .reader .reader-toolbar .soft-disabled:has(> .view-menu-trigger:is([data-focus-visible], [data-force~='focus'])) {
+      outline-offset: calc(var(--focus-ring-width) * -1);
+    }
     .reader .reader-toolbar .view-menu-trigger > .icon:first-child {
       display: block;
       width: 16px; /* local: the toolbar's icon size (md), not the small button's 14 */

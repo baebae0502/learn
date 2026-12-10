@@ -590,6 +590,42 @@ test('the PDF bar\'s rungs (M9a spec 5.3, Mac midpoint 48174279360): at 13, 14 a
   }
 });
 
+test('a focused 보기 in its icon form while the PDF opens draws its wrapper\'s ring inside its 28 px box (tmac Re-check 1, minor 10)', async ({}, testInfo) => {
+  const { app, page } = await launch(...dirs(testInfo));
+  try {
+    await openPaper(page);
+    await expect(page.getByTestId('inspector-panel')).toBeVisible();
+    // The wrapper's ring while the PDF opens: the trigger is soft-disabled (its wrapper draws the ring), caught the moment the wrapper stands, focused as a
+    // keyboard focus would (data-force), and read at once. A second tab opens the same paper's twin through the library so the state is a fresh open.
+    await contentWidth(app, 240 + 320 + 464);
+    await expect.poll(() => readerWidth(page)).toBe(464);
+    await runMenuCommand(app, 'tab.close');
+    await expect(page.getByTestId('pdf-viewer')).toHaveCount(0);
+    await page.evaluate(() => {
+      const w = window as unknown as { __ring?: string[] };
+      w.__ring = [];
+      const look = () => {
+        const wrap = document.querySelector<HTMLElement>('.reader-toolbar .soft-disabled:has(> .view-menu-trigger)');
+        const trigger = wrap?.querySelector<HTMLElement>('.view-menu-trigger');
+        if (!wrap || !trigger) return;
+        if (trigger.getAttribute('data-force') === 'focus') return; // setting an attribute again is a mutation again
+        trigger.setAttribute('data-force', 'focus');
+        const cs = getComputedStyle(wrap);
+        w.__ring!.push(`${cs.outlineOffset}|${cs.outlineStyle}|${Math.round(wrap.getBoundingClientRect().width)}`);
+      };
+      new MutationObserver(look).observe(document.body, { subtree: true, childList: true, attributes: true });
+    });
+    await openItem(page, 'paper-100');
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
+    const seen = await page.evaluate(() => (window as unknown as { __ring: string[] }).__ring);
+    // The open is quick on a fast machine: the state is read when it was caught, and a run that did not catch it says so instead of passing.
+    expect(seen.length, 'the opening state was caught').toBeGreaterThan(0);
+    for (const look of seen.filter((l) => l.includes('solid'))) expect(look, 'the ring is inside the 28 px box').toBe('-2px|solid|28');
+  } finally {
+    await app.close();
+  }
+});
+
 test('the save chip does not move the fold: drawn in its 96 px slot at 1440 the bar is whole, in the folded bar it is the icon alone and the bar still needs no more than 440 at 13, 14 and 15 pt (M9a T15 carry)', async ({}, testInfo) => {
   const { app, page } = await launch(...dirs(testInfo), UNSET);
   try {

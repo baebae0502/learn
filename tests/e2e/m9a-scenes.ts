@@ -831,8 +831,10 @@ const libraryGroup: SceneGroup = {
     const { app, page } = ctx;
     const [paper, sample] = await importPaths(page, [PARAGRAPHS, path.join(FIXTURES, 'sample.pdf')]);
     // The paper's notes are words a person wrote, and words that are in its own text, so a search finds pages and notes together ("쪽 N개 · 필기 M개").
-    const noteOp = (pageIndex: number, text: string, color: number) => ({ op: 'create' as const, annotation: { id: randomUUID(), type: 'note' as const, color: color as 1, anchor: { kind: 'pdf' as const, revisionId: paper!.revisionId, precision: 'region' as const, pageIndex, quads: [[100, 500, 100, 500, 100, 500, 100, 500]], coordinateSpace: 'pdf-user-space' as const }, body: { text } } });
-    expect(await applyOps(page, paper!.id, [noteOp(0, '세포 신호 전달의 개요를 다시 읽을 것', 2), noteOp(2, '두 단 본문: 세포 신호의 단계별 정리', 4), noteOp(2, '세포 밖 신호와 수용체', 5)] as never)).toMatchObject({ ok: true });
+    // Two notes of one page stand at different heights: their rows are in reading order. At one place (one batch, one time made) the tie would
+    // fall to their random ids, and the rows would swap from run to run.
+    const noteOp = (pageIndex: number, text: string, color: number, y = 500) => ({ op: 'create' as const, annotation: { id: randomUUID(), type: 'note' as const, color: color as 1, anchor: { kind: 'pdf' as const, revisionId: paper!.revisionId, precision: 'region' as const, pageIndex, quads: [[100, y, 100, y, 100, y, 100, y]], coordinateSpace: 'pdf-user-space' as const }, body: { text } } });
+    expect(await applyOps(page, paper!.id, [noteOp(0, '세포 신호 전달의 개요를 다시 읽을 것', 2), noteOp(2, '두 단 본문: 세포 신호의 단계별 정리', 4, 600), noteOp(2, '세포 밖 신호와 수용체', 5, 300)] as never)).toMatchObject({ ok: true });
     await seedAnnotations(app, sample!.id, { highlights: 2, notes: 1, pages: 1 });
     const [lecture] = await importPaths(page, [fixedSizeCopy(LECTURE, fs.mkdtempSync(path.join(os.tmpdir(), 'm9a-lecture-')), TOUR_VIDEO_BYTES.h264)]);
     await koreanMemos(page, lecture!.id, [[15_000, '세포막의 구조: 인지질 이중층과 막단백질'], [32_000, '세포 밖으로 나가는 신호는 따로 정리']]);
@@ -848,6 +850,9 @@ const libraryGroup: SceneGroup = {
     await rowByTitle(page, 'paragraphs').click();
     await shoot({ name: 'search-notes', what: 'a body search: the item panel lists the pages and the notes found with their pages, under one head that counts both ("쪽 N개 · 필기 M개")', axe: true, check: async () => {
       await expect(page.getByTestId('matches-section').locator('[data-testid="match-note-row"]').first()).toBeVisible();
+      // The page's two notes in reading order, the higher one first.
+      const texts = await page.getByTestId('matches-section').locator('[data-testid="match-note-row"]').allTextContents();
+      expect(texts.findIndex((x) => x.includes('단계별 정리'))).toBeLessThan(texts.findIndex((x) => x.includes('수용체')));
       await expect(page.getByTestId('matches-count')).toHaveText(/쪽\s\d+개\s·\s필기\s\d+개/);
     } });
     // The same words in the memos of a video: the time rows of the notes, "0:15 · 메모".

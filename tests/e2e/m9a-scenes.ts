@@ -5,6 +5,7 @@ import path from 'node:path';
 import { expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { FIXTURES, clickToCloseSheet, expectWindow, importPaths, seedSessions, libraryTab, mainWindow, openItem, textExtraction, textIdle, rowByTitle, runMenuCommand, showItemPanel, specialRow, stubSaveDialog, stubShell, trashItems, videoReady, type Session } from './helpers';
 import { consentAndChoose } from './tutor-helpers';
+import { holdReplies } from './dnd-helpers';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -138,7 +139,7 @@ async function openPdfIds(page: Page, itemId: string): Promise<{ revisionId: str
 /** Memos made through the page's own IPC (Korean words, as a person writes them), at the given times. */
 async function koreanMemos(page: Page, itemId: string, memos: ReadonlyArray<readonly [number, string]>): Promise<void> {
   const { revisionId } = await openPdfIds(page, itemId);
-  const ops = memos.map(([atMs, text]) => ({ op: 'create' as const, annotation: { id: randomUUID(), type: 'memo' as const, color: 2 as const, anchor: { kind: 'video' as const, revisionId, startMs: atMs, endMs: atMs }, body: { text } } }));
+  const ops = memos.map(([atMs, text], i) => ({ op: 'create' as const, annotation: { id: randomUUID(), type: 'memo' as const, color: (([2, 4, 1, 6, 3, 7] as const)[i % 6]!), anchor: { kind: 'video' as const, revisionId, startMs: atMs, endMs: atMs }, body: { text } } }));
   expect(await applyOps(page, itemId, ops as never)).toMatchObject({ ok: true });
 }
 
@@ -183,8 +184,9 @@ export const strayFocus = (page: Page): Promise<string[]> =>
       .map((el) => `${el.tagName.toLowerCase()}${el.dataset['testid'] ? `[${el.dataset['testid']}]` : ''}.${String(el.className).slice(0, 40)}`),
   );
 /** WCAG contrast of the peak ink of an element against its own most common colour (the critic's measure). */
-async function inkContrast(page: Page, loc: Locator): Promise<number> {
-  const png = decodePng(await loc.screenshot());
+async function inkContrast(page: Page, loc: Locator, inset = 0): Promise<number> {
+  const at = (await loc.boundingBox())!;
+  const png = decodePng(inset === 0 ? await loc.screenshot() : await page.screenshot({ clip: { x: at.x + inset, y: at.y + inset, width: Math.max(2, at.width - 2 * inset), height: Math.max(2, at.height - 2 * inset) } }));
   const bg = modeColour(png, { x0: 0, y0: 0, x1: png.width, y1: png.height });
   let ink: [number, number, number] = bg;
   let best = 0;
@@ -203,6 +205,11 @@ async function inkContrast(page: Page, loc: Locator): Promise<number> {
 async function closePanel(app: ElectronApplication, page: Page): Promise<void> {
   if ((await page.getByTestId('shell').getAttribute('data-inspector')) === 'shown') await runMenuCommand(app, 'view.toggleInspector');
   await expect(page.getByTestId('shell')).toHaveAttribute('data-inspector', /hidden|folded/);
+}
+/** The first-run translation prompt of the 정보 panel, answered "사용 안 함": a scene that shows the panel is not about it. */
+async function dismissTranslation(page: Page): Promise<void> {
+  const off = page.getByRole('button', { name: '사용 안 함' });
+  if (await off.isVisible().catch(() => false)) await off.click();
 }
 const unfocus = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 const savedNow = (page: Page, itemId: string) => expect.poll(async () => (await stateOf(page, itemId)).save.state).toBe('saved');
@@ -312,8 +319,9 @@ const pdfGroup: SceneGroup = {
     await expect.poll(async () => (await drawn(page)).filter((d) => d.type === 'ink').length).toBe(3);
     // The ring over a thick stroke (the eraser's cursor is a ring drawn on the page).
     await expect(page.locator('.annot-ring.is-flash')).toHaveCount(0, { timeout: 5_000 }); // the undo's flash is over
-    const thick = (await drawn(page)).find((d) => d.id === ink[2])!.box;
-    const ringAt = [box.x + (thick.left + thick.right) / 2, box.y + (thick.top + thick.bottom) / 2] as const;
+    // A point ON the drawn curve (a vertex of the stroke: the curve goes through it), not the middle of its box, which the curve does not pass through.
+    const thickPoints = (await drawn(page)).find((d) => d.id === ink[2])!.points!;
+    const ringAt = [box.x + thickPoints[2]![0], box.y + thickPoints[2]![1]] as const;
     await shoot({ name: 'eraser-ring-thick', what: 'the eraser ring over the thickest stroke (drawn by a test-only overlay that stands in for the OS cursor, which a screenshot does not take)', keepPointer: true, before: async () => { await drawCursorAt(page, ...ringAt); }, check: async () => {
       expect((await stateOf(page, itemId)).tool).toBe('eraser');
       await expect(page.locator('.annot-ring.is-flash'), 'no flash of another mark in the picture').toHaveCount(0);
@@ -325,8 +333,8 @@ const pdfGroup: SceneGroup = {
     // drawn in the dark page's ink, and the eraser button is not under the pointer (so it is not in its hover fill).
     await runMenuCommand(app, 'reader.pageColorDark');
     await expect.poll(() => page.evaluate(() => document.querySelector<SVGElement>('.learn-annot-ink')?.dataset['pageColor'])).toBe('dark');
-    const cx = box.x + (thick.left + thick.right) / 2;
-    const cy = box.y + (thick.top + thick.bottom) / 2;
+    const cx = ringAt[0];
+    const cy = ringAt[1];
     await shoot({ name: 'cursor-darkpage', what: 'the eraser ring over a stroke on the dark page colour, drawn in the cursor\'s own colours; the eraser button at rest', keepPointer: true, before: async () => { await drawCursorAt(page, cx, cy); }, check: async () => {
       expect((await stateOf(page, itemId)).tool).toBe('eraser');
       expect(await page.evaluate(() => document.querySelector<HTMLElement>('#m9a-cursor') !== null), 'the cursor image is drawn').toBe(true);
@@ -351,7 +359,7 @@ const pdfGroup: SceneGroup = {
     // A long stroke saved while it is drawn (carry: long-stroke-saving / saved): after 500 ms its first points are in the library with the pen still down.
     const inksInLibrary = async () => (await annotationRows(app, itemId)).filter((r) => r.type === 'ink' && r.deletedAt === null).length;
     const before = await inksInLibrary();
-    const long = Array.from({ length: 24 }, (_, i): [number, number] => [box.x + 90 + i * 24, box.y + 650 + (i % 2 === 0 ? -24 : 24)]);
+    const long = Array.from({ length: 24 }, (_, i): [number, number] => [box.x + 380 + i * 10, box.y + 740 + (i % 2 === 0 ? -24 : 24)]);
     await page.mouse.move(long[0]![0], long[0]![1]);
     await page.mouse.down();
     let li = 1;
@@ -409,12 +417,14 @@ const pdfGroup: SceneGroup = {
       const underline = (await drawn(page)).find((x) => x.id === id)!.type === 'underline';
       return [b.x + d.left + 6, b.y + (underline ? d.bottom - 2 : (d.top + d.bottom) / 2)] as const;
     };
+    await unfocus(page);
     await page.mouse.click(...(await pointIn(ink[4]!)));
     await shoot({ name: 'pop-highlight-note', what: 'the pop-over of a highlight with a saved note: the note\'s words in the field', check: async () => {
       await expect(page.getByTestId('annot-pop')).toBeVisible();
       await expect(page.getByTestId('annot-pop-note')).toHaveValue('노트가 달린 하이라이트');
     } });
     await page.keyboard.press('Escape');
+    await unfocus(page);
     await page.mouse.click(...(await pointIn(eightIds[10]!)));
     await shoot({ name: 'pop-underline', what: 'the pop-over of an underline', check: async () => {
       await expect(page.getByTestId('annot-pop')).toBeVisible();
@@ -490,6 +500,8 @@ const pdfGroup: SceneGroup = {
       expect(await page.getByTestId('notes-row').count()).toBeGreaterThan(10);
     } });
     await page.getByTestId('notes-kind').click();
+    await page.keyboard.press('Escape'); // the kind menu, if one is open, is closed
+    await expect(page.getByRole('menu')).toHaveCount(0);
     await page.getByTestId('notes-row').nth(2).focus();
     await page.keyboard.press('ArrowDown');
     await page.getByTestId('pdf-page-field').focus();
@@ -497,6 +509,7 @@ const pdfGroup: SceneGroup = {
       expect(await page.evaluate(() => document.activeElement?.closest('[data-testid="notes-pane"]') === null)).toBe(true);
     } });
     await unfocus(page);
+    await page.getByTestId('notes-kind').click();
     await shoot({ name: 'notes-kind-menu', what: '종류 ▾ open', check: async () => { await expect(page.getByRole('menu')).toBeVisible(); } });
     await page.keyboard.press('Escape');
     await page.getByTestId('notes-color-1').click();
@@ -514,7 +527,7 @@ const pdfGroup: SceneGroup = {
 
     // ① again: the failed chip and its panel, last (it leaves the item with unsaved notes).
     await failAnnotationSaves(app, 2, 'DISK_FULL');
-    await plant(page, itemId, revisionId, [{ type: 'note', color: 2, at: [500, 100], text: '저장 실패' }]);
+    await plant(page, itemId, revisionId, [{ type: 'note', color: 2, at: [560, 430], text: '저장 실패' }]);
     const failed = page.locator('[data-testid="save-chip"][data-state="failed"]');
     await expect(failed).toBeVisible({ timeout: 20_000 });
     await failed.click();
@@ -621,8 +634,9 @@ const videoGroup: SceneGroup = {
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('memo-row')).toHaveCount(5);
     await page.getByTestId('memo-row').nth(1).getByTestId('memo-color').click();
-    await shoot({ name: 'memos-color', what: 'the colour pop-up of a memo, eight colours', check: async () => {
+    await shoot({ name: 'memos-color', what: 'the colour pop-up of a memo, eight colours, the memo\'s own ticked', check: async () => {
       await expect(page.getByTestId('memo-color-list').getByRole('menuitemradio')).toHaveCount(8);
+      await expect(page.getByTestId('memo-color-list').getByRole('menuitemradio', { checked: true }), 'the memo\'s colour is the selected dot').toHaveCount(1);
     } });
     await page.keyboard.press('Escape');
     const dot = page.getByTestId('memo-dot').nth(2);
@@ -701,6 +715,27 @@ const videoGroup: SceneGroup = {
       await expect.poll(async () => (await annotationRows(app, lecture!.id)).filter((r) => r.type === 'frame').length).toBe(1);
     } });
     await win.evaluate((x) => x.setContentSize(1440, 900));
+    // A capture that fails (the canvas cannot be encoded, as a tainted one cannot): the press makes no card and the stage says one line for 3 s over the picture.
+    await page.evaluate(() => { document.querySelector<HTMLVideoElement>('[data-testid="video"]')!.currentTime = 25; });
+    await expect.poll(() => page.evaluate(() => document.querySelector<HTMLVideoElement>('[data-testid="video"]')!.seeking)).toBe(false);
+    const failCapture = async () => {
+      await page.evaluate(() => {
+        const w = window as unknown as { __toBlob?: typeof HTMLCanvasElement.prototype.toBlob };
+        w.__toBlob ??= HTMLCanvasElement.prototype.toBlob;
+        HTMLCanvasElement.prototype.toBlob = () => { throw new DOMException('tainted', 'SecurityError'); };
+      });
+      await page.getByTestId('video-frame-memo').click();
+      await expect(page.getByTestId('frame-note')).toBeVisible();
+    };
+    const cardsBefore = (await annotationRows(app, lecture!.id)).filter((r) => r.type === 'frame').length;
+    await shoot({ name: 'frame-failed', what: 'a capture that fails: the line "이 화면을 메모로 남기지 못했습니다…" over the stage for 3 s, no card made', transient: true, before: failCapture, check: async () => {
+      await expect(page.getByTestId('frame-note')).toBeVisible();
+      expect((await page.getByTestId('frame-note').innerText()).replace(/\u00a0/g, ' ')).toBe('이 화면을 메모로 남기지 못했습니다. 잠시 뒤 다시 누르세요.');
+      await expect(page.getByTestId('frame-bar')).toHaveCount(0);
+      expect((await annotationRows(app, lecture!.id)).filter((r) => r.type === 'frame').length).toBe(cardsBefore);
+    } });
+    await page.evaluate(() => { const w = window as unknown as { __toBlob?: typeof HTMLCanvasElement.prototype.toBlob }; if (w.__toBlob) HTMLCanvasElement.prototype.toBlob = w.__toBlob; });
+    await expect(page.getByTestId('frame-note')).toHaveCount(0, { timeout: 5_000 });
     // The undo flash over a card being drawn on (carry: flash-drawn): a second card is drawn on, a stroke is undone, and its row rings and keeps its drawn fill without being selected.
     await page.evaluate(() => { document.querySelector<HTMLVideoElement>('[data-testid="video"]')!.currentTime = 30; });
     await expect.poll(() => page.evaluate(() => document.querySelector<HTMLVideoElement>('[data-testid="video"]')!.seeking)).toBe(false);
@@ -777,6 +812,9 @@ const libraryGroup: SceneGroup = {
     await seedAnnotations(app, sample!.id, { highlights: 2, notes: 1, pages: 1 });
     const [lecture] = await importPaths(page, [LECTURE]);
     await koreanMemos(page, lecture!.id, [[15_000, '세포막의 구조: 인지질 이중층과 막단백질'], [32_000, '세포 밖으로 나가는 신호는 따로 정리']]);
+    // A still-frame card with words of its own (its picture is the fixture's 1280 x 720 frame): the search finds it as "정지 화면".
+    const { revisionId: lectureRevision } = await openPdfIds(page, lecture!.id);
+    expect(await applyOps(page, lecture!.id, [{ op: 'create', annotation: { id: randomUUID(), type: 'frame', color: 1, anchor: { kind: 'video', revisionId: lectureRevision, startMs: 21_000, endMs: 21_000, frame: { atMs: 21_000, width: 1280, height: 720 } }, body: { text: '세포막 그림을 캡처한 화면: 인지질 이중층', strokes: [] }, image: { width: 1280, height: 720, data: fs.readFileSync(path.join(FIXTURES, 'frame-1280x720.jpg')).toString('base64') } } }] as never)).toMatchObject({ ok: true });
     await textExtraction(app, 'now');
     await textIdle(app);
     await page.getByTestId('search-scope').click();
@@ -791,7 +829,13 @@ const libraryGroup: SceneGroup = {
     // The same words in the memos of a video: the time rows of the notes, "0:15 · 메모".
     await rowByTitle(page, 'lecture-60s').click();
     await shoot({ name: 'search-memos', what: 'the same search in the item panel of a video: its memos found, each with its time ("0:15 · 메모")', check: async () => {
-      await expect(page.getByTestId('matches-section').locator('[data-testid="match-note-row"]')).toHaveCount(2);
+      await expect(page.getByTestId('matches-section').locator('[data-testid="match-note-row"]')).toHaveCount(3);
+    } });
+    const cardRow = page.getByTestId('matches-section').locator('[data-testid="match-note-row"]').filter({ hasText: '정지 화면' });
+    const hoverCard = async () => { await page.mouse.move(2, 400); await cardRow.hover(); };
+    await shoot({ name: 'search-card-rows', what: 'the same panel with the still-frame card\'s row ("0:21 · 정지 화면") under the pointer: the card found by its own words', keepPointer: true, before: hoverCard, check: async () => {
+      await expect(cardRow).toHaveCount(1);
+      expect(await cardRow.evaluate((el) => el.matches(':hover'))).toBe(true);
     } });
     await page.getByTestId('search-field').locator('input').fill('');
     await stubSaveDialog(app, path.join(process.env['TMPDIR'] ?? '/tmp', 'm9a-notes-export.md'));
@@ -895,6 +939,18 @@ const boardGroup: SceneGroup = {
     await shoot({ name: 'notes-row-hover', what: 'a notes row under the pointer: its hover fill', keepPointer: true, before: hoverRow, check: async () => {
       expect(await second.evaluate((el) => el.matches(':hover'))).toBe(true);
     } });
+    // The chip while a save is held (main answers annotations:apply late): 저장하는 중, a spinner and no tick. With the saved and the failed chips of the pdf group and the empty slot of the
+    // first picture, the four states each have their own picture.
+    await unfocus(page);
+    await holdReplies(app, ['annotations:apply'], 12_000);
+    await plant(page, itemId, revisionId, [{ type: 'note', color: 6, at: [520, 430], text: '아직 저장 중인 노트' }]);
+    await expect(page.locator('[data-testid="save-chip"]').filter({ visible: true })).toHaveAttribute('data-state', 'saving', { timeout: 5_000 });
+    await shoot({ name: 'chip-saving', what: 'the save chip while a save is on its way: "저장하는 중" with its spinner', check: async () => {
+      await expect(page.locator('[data-testid="save-chip"]').filter({ visible: true })).toHaveAttribute('data-state', 'saving');
+      await expect(page.getByTestId('save-chip-text').filter({ visible: true })).toHaveText('저장하는 중');
+    } });
+    await holdReplies(app, ['annotations:apply'], 0);
+    await savedNow(page, itemId);
     await expectNoSeriousA11y(page, 'm9a board');
   },
 };
@@ -943,7 +999,7 @@ const toolsGroup: SceneGroup = {
     } });
     await page.keyboard.press('Escape');
     // ⑨ the note marks of the eight colours.
-    const notes = await plant(page, itemId, revisionId, Array.from({ length: 8 }, (_, i): Spec => ({ type: 'note', color: i + 1, at: [60 + i * 44, 150], text: `노트 ${i + 1}` })));
+    const notes = await plant(page, itemId, revisionId, Array.from({ length: 8 }, (_, i): Spec => ({ type: 'note', color: i + 1, at: [60 + i * 44, 450], text: `노트 ${i + 1}` })));
     await expect.poll(async () => (await drawn(page)).filter((d) => d.type === 'note').length).toBe(8);
     await savedNow(page, itemId);
     await unfocus(page);
@@ -967,6 +1023,15 @@ const toolsGroup: SceneGroup = {
     } });
     await page.keyboard.press('Escape');
     await page.mouse.click(box.x + 5, box.y + 5);
+    // A selected note mark: its own ring (the mark is outlined, not boxed).
+    const noteAt = await (async () => { const d = (await drawn(page)).find((x) => x.id === notes[5])!.box; const b = (await pageBox(page))!; return [b.x + (d.left + d.right) / 2, b.y + (d.top + d.bottom) / 2] as const; })();
+    await page.mouse.click(...noteAt);
+    await expect.poll(async () => (await stateOf(page, itemId)).selected).toBe(notes[5]);
+    await shoot({ name: 'note-selected', what: 'a note mark selected: its own outline, with the pop-over its press opens', check: async () => {
+      await expect(page.locator('.pdfViewer .annot-note.is-selected')).toHaveCount(1);
+    } });
+    await page.keyboard.press('Escape');
+    await page.mouse.click(box.x + 5, box.y + 5);
     // ② a highlight with a find match over it, and a passage pinned over it.
     const [hl] = await plant(page, itemId, revisionId, [{ type: 'highlight', color: 3, words: [20, 24] }]);
     await expect.poll(async () => (await drawn(page)).some((d) => d.id === hl)).toBe(true);
@@ -978,6 +1043,9 @@ const toolsGroup: SceneGroup = {
     await shoot({ name: 'find-over-highlight', what: 'a find match lying on a highlight: both are legible', check: async () => {
       expect(await page.evaluate(() => document.querySelectorAll('.textLayer .highlight').length)).toBeGreaterThan(0);
       expect((await drawn(page)).some((d) => d.id === hl)).toBe(true);
+      const hit = page.locator('.textLayer .highlight.selected').first();
+      await expect(hit).toBeVisible();
+      expect(await inkContrast(page, hit, 3), 'the searched word on the find fill over the highlight (the outline of the current match left out)').toBeGreaterThanOrEqual(4.5);
     } });
     await page.keyboard.press('Escape');
     await page.getByTestId('pdf-find-field').getByRole('searchbox').fill('').catch(() => undefined);
@@ -992,6 +1060,7 @@ const toolsGroup: SceneGroup = {
     } });
     await page.getByTestId('passage-remove').click();
     await runMenuCommand(app, 'view.inspectorInfo');
+    await dismissTranslation(page);
     // ② 90°: the marks turned with the page.
     await runMenuCommand(app, 'reader.rotateCw');
     await expect.poll(() => page.evaluate(() => (window as unknown as { __learnReader: { getState(): { handle: { viewer(): { pagesRotation: number } } } } }).__learnReader.getState().handle.viewer().pagesRotation)).toBe(90);
@@ -1020,8 +1089,10 @@ const toolsGroup: SceneGroup = {
     await expect.poll(() => page.evaluate(() => innerWidth)).toBe(960);
     await runMenuCommand(app, 'view.toggleInspector');
     await expect(page.getByTestId('shell')).toHaveAttribute('data-inspector', 'shown');
+    await runMenuCommand(app, 'view.inspectorTutor'); // the tutor, the wider panel: the tightest bar
+    await expect(page.getByTestId('inspector')).toHaveAttribute('data-mode', 'tutor');
     await expect.poll(async () => Math.round((await page.getByTestId('inspector-panel').boundingBox())?.width ?? 0)).toBeGreaterThan(250);
-    await shoot({ name: 'bar-w960-shown', what: 'the PDF bar at 960 with the right panel shown on demand', check: async () => {
+    await shoot({ name: 'bar-w960-shown', what: 'the PDF bar at 960 with the tutor shown on demand', check: async () => {
       await expect(page.getByTestId('shell')).toHaveAttribute('data-inspector', 'shown');
       const fit = await page.getByTestId('reader-toolbar').evaluate((bar) => ({ over: bar.scrollWidth - bar.clientWidth, reader: Math.round(bar.closest('.reader')!.getBoundingClientRect().width), folded: bar.querySelector('[data-testid="annot-folded"]') !== null }));
       expect(fit.over, `the bar fits: ${JSON.stringify(fit)}`).toBeLessThanOrEqual(0);
@@ -1061,8 +1132,8 @@ const timeGroup: SceneGroup = {
     // Two memos 0.3 s apart on a video of ten seconds: their dots overlap; then one edited in place.
     const info = await page.evaluate(async (id) => { const r = await window.learn.library.list(); return r.ok ? r.data.find((i) => i.id === id)! : null; }, sample!.id);
     const revisionId = (info as unknown as { revisionId: string }).revisionId;
-    const memo = (atMs: number, text: string) => ({ op: 'create' as const, annotation: { id: randomUUID(), type: 'memo' as const, color: 2 as const, anchor: { kind: 'video' as const, revisionId, startMs: atMs, endMs: atMs }, body: { text } } });
-    expect(await applyOps(page, sample!.id, [memo(4_000, '첫째 메모'), memo(4_040, '곁의 메모'), memo(8_000, '끝 가까이')] as never)).toMatchObject({ ok: true });
+    const memo = (atMs: number, text: string, color: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 = 2) => ({ op: 'create' as const, annotation: { id: randomUUID(), type: 'memo' as const, color, anchor: { kind: 'video' as const, revisionId, startMs: atMs, endMs: atMs }, body: { text } } });
+    expect(await applyOps(page, sample!.id, [memo(4_000, '첫째 메모', 4), memo(4_040, '곁의 메모', 6), memo(8_000, '끝 가까이', 3)] as never)).toMatchObject({ ok: true });
     await page.evaluate((id) => (window as unknown as { __learnAnnotations: { getState(): { reload(i: string): Promise<void> } } }).__learnAnnotations.getState().reload(id), sample!.id);
     await expect(page.getByTestId('memo-row')).toHaveCount(3);
     await expect(page.getByTestId('memo-dot')).toHaveCount(3);

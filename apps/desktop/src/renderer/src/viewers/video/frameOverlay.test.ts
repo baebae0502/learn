@@ -1,3 +1,4 @@
+import { inkPathPoints } from '../inkSmooth';
 import { describe, expect, it } from 'vitest';
 import type { AnnotationRecord, FrameStroke } from '@learn/domain';
 import { overlayCards, strokePaths } from './frameOverlay';
@@ -42,7 +43,8 @@ describe('strokePaths: strokes as paths over the frame box (AC04)', () => {
   it('puts a share of the box at that place of the stage, whatever the letterbox', () => {
     const box = { left: 100, top: 50, width: 800, height: 450 };
     const [p] = strokePaths([stroke([0, 0, 1, 1, 0.5, 0.5])], box);
-    expect(p!.d).toBe('M100 50Q900 500 700 387.5L500 275');
+    // The curve goes through the three points (it ends at each of them), the box's own place for each share.
+    expect(inkPathPoints(p!.d)).toEqual([[100, 50], [900, 500], [500, 275]]);
     expect(p!.color).toBe(3);
   });
   it('the width is the size\'s share of the box\'s height', () => {

@@ -1,5 +1,5 @@
 import {
-  ANNOTATION_LIMITS, ITEM_TYPES_OF, LearnError, annotationColorSchema, annotationShape, compareReading, searchTextOf, sourceAnchor,
+  ANNOTATION_LIMITS, ITEM_TYPES_OF, LearnError, annotationColorSchema, annotationShape, searchTextOf, sortReading, sourceAnchor,
   type AnnotationBodies, type AnnotationColor, type AnnotationOp, type AnnotationRecord, type AnnotationType, type AnnotationsApplied, type AnnotationsList, type CardRecord,
   type SourceAnchor,
 } from '@learn/domain';
@@ -91,7 +91,7 @@ export class AnnotationsRepository {
   /** The list in reading order, which is the order of the exported file (spec 12.2). */
   exportRows(itemId: string): AnnotationsList {
     const { annotations, cards } = this.list(itemId);
-    return { annotations: annotations.sort(compareReading), cards: cards.sort(compareReading) };
+    return { annotations: sortReading(annotations), cards: sortReading(cards) };
   }
 
   image(annotationId: string): { bytes: Buffer; width: number; height: number } | null {

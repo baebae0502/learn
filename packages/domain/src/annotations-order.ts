@@ -40,11 +40,20 @@ const str = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 type Ordered = { anchor: SourceAnchor; createdAt: string; id: string; body?: unknown };
 
+const comparePlaced = (a: { o: Ordered; p: ReadingPlace }, b: { o: Ordered; p: ReadingPlace }): number =>
+  asc(a.p.pageIndex, b.p.pageIndex) || asc(a.p.atMs, b.p.atMs) || -asc(a.p.top, b.p.top) || asc(a.p.left, b.p.left) || str(a.o.createdAt, b.o.createdAt) || str(a.o.id, b.o.id);
+
 /** Page, then the higher upper edge first, then the left, then the time made, then the id. Time is its start, then the time made. */
 export function compareReading(a: Ordered, b: Ordered): number {
-  const pa = readingPlace(a.anchor, a.body);
-  const pb = readingPlace(b.anchor, b.body);
-  return asc(pa.pageIndex, pb.pageIndex) || asc(pa.atMs, pb.atMs) || -asc(pa.top, pb.top) || asc(pa.left, pb.left) || str(a.createdAt, b.createdAt) || str(a.id, b.id);
+  return comparePlaced({ o: a, p: readingPlace(a.anchor, a.body) }, { o: b, p: readingPlace(b.anchor, b.body) });
+}
+
+/**
+ * `list` in reading order (compareReading), a new array, each one's place read once: a pen stroke's place scans all its points, and a sort that
+ * read it at every comparison scanned them some fifteen times over at 20,000 annotations.
+ */
+export function sortReading<T extends Ordered>(list: readonly T[]): T[] {
+  return list.map((o) => ({ o, p: readingPlace(o.anchor, o.body) })).sort(comparePlaced).map((k) => k.o);
 }
 
 export type PaneRow = { kind: 'one'; id: string } | { kind: 'ink'; pageIndex: number; ids: string[] };
@@ -64,7 +73,7 @@ export function paneGroups(records: readonly AnnotationRecord[]): PaneGroup[] {
   }
   const groups: PaneGroup[] = [];
   for (const page of [...byPage.keys()].sort(asc)) {
-    const sorted = [...byPage.get(page)!].sort(compareReading);
+    const sorted = sortReading(byPage.get(page)!);
     const ink = page === null ? [] : sorted.filter((r) => r.type === 'ink');
     const rows: PaneRow[] = [];
     for (const r of sorted) {

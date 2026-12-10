@@ -1,4 +1,4 @@
-import { TEXT_LIMITS, compareReading, ftsMatch, likePattern, likeSnippet, readingPlace, type AnnotationType, type BodyWords, type NoteMatch } from '@learn/domain';
+import { TEXT_LIMITS, ftsMatch, sortReading, likePattern, likeSnippet, readingPlace, type AnnotationType, type BodyWords, type NoteMatch } from '@learn/domain';
 import { anchorOfRow, type AnchorDbRow } from './anchors-repository';
 import type { Db } from './connection';
 
@@ -93,7 +93,8 @@ export function noteMatches(db: Db, itemId: string, words: BodyWords): { matches
     const anchor = anchorOfRow({ id: r.aId, locator_json: r.locator_json, text_json: r.text_json, status: r.aStatus, schema_version: r.aSchema })?.anchor;
     return anchor ? [{ row: r, anchor }] : [];
   });
-  placed.sort((x, y) => compareReading({ anchor: x.anchor, createdAt: x.row.createdAt, id: x.row.id }, { anchor: y.anchor, createdAt: y.row.createdAt, id: y.row.id }));
+  const order = new Map(sortReading(placed.map((x) => ({ anchor: x.anchor, createdAt: x.row.createdAt, id: x.row.id }))).map((o, i) => [o.id, i] as const));
+  placed.sort((x, y) => order.get(x.row.id)! - order.get(y.row.id)!);
   const shown = placed.slice(0, TEXT_LIMITS.pagesShown);
   const snippets = new Map<number, string>();
   if (words.fts.length > 0 && shown.length > 0) {

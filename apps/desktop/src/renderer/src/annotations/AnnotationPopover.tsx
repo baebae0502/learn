@@ -159,8 +159,11 @@ function PopoverBody({ rec, saved, stageRef, itemId }: { rec: AnnotationRecord; 
     const observer = new ResizeObserver(later);
     observer.observe(el);
     observer.observe(stage);
-    // The layer is drawn again when annotations change: the box is read again after it.
-    const stop = annotationsStore.subscribe(later);
+    // The layer is drawn again when this item's annotations change: the box is read again after it. Only this item's records count
+    // (another tab's long stroke saving every 500 ms is no reason to place this one again).
+    const stop = annotationsStore.subscribe((s, prev) => {
+      if (s.items[itemId]?.records !== prev.items[itemId]?.records) later();
+    });
     return () => {
       cancelAnimationFrame(frame);
       for (const e of events) bus?.off(e, later);
@@ -169,7 +172,7 @@ function PopoverBody({ rec, saved, stageRef, itemId }: { rec: AnnotationRecord; 
       observer.disconnect();
       stop();
     };
-  }, [stageRef, handle, place]);
+  }, [stageRef, handle, place, itemId]);
 
   // A press outside the pop-over closes it (the page's own press goes on to do what it does).
   useEffect(() => {

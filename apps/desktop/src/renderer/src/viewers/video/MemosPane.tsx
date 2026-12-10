@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { MessageSquarePlus, Pencil } from 'lucide-react';
 import { Button as AriaButton, MenuTrigger, Popover } from 'react-aria-components';
-import { TAG_COLORS, acceleratorLabel, commandById, commandMention, type AnnotationColor } from '@learn/domain';
+import { ANNOTATION_LIMITS, TAG_COLORS, acceleratorLabel, commandById, commandMention, type AnnotationColor } from '@learn/domain';
 import { api, unwrap } from '../../api';
 import { annotationsStore, useItemAnnotations } from '../../annotations/annotationStore';
 import { useCommands } from '../../commands/CommandProvider';
@@ -393,7 +393,7 @@ function MemoField({ id, itemId, initial, clock, fromDraft, card = false }: { id
       value={text}
       placeholder={card ? t.annotations.frame.placeholder : words.draftPlaceholder(clock)}
       aria-label={fromDraft ? words.draftName : words.fieldName}
-      maxLength={4000}
+      maxLength={ANNOTATION_LIMITS.textChars}
       data-testid="memo-field"
       onChange={(e) => onChange(e.target.value)}
       onKeyDown={(e) => {

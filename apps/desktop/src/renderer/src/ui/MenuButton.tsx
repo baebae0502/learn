@@ -247,7 +247,8 @@ export function MenuButton<K extends string>(props: {
           )
         ) : (
           // Soft-disabled: why. Otherwise, while the label is cut (a narrow toolbar draws 보기 ▾ as its icon), the full name.
-          <Tooltip label={reason.soft ? props.disabledReason : (props.ellipsis?.full ?? props.label)} isDisabled={!reason.soft && !(props.ellipsis && clipped)}>
+          // While the label is cut it is a bare icon, so the reason follows its name (design-spec 6: 이름 · 이유).
+          <Tooltip label={reason.soft && !(props.ellipsis && clipped) ? props.disabledReason : (props.ellipsis?.full ?? props.label)} reason={reason.soft && props.ellipsis && clipped ? props.disabledReason : undefined} isDisabled={!reason.soft && !(props.ellipsis && clipped)}>
             <SoftDisabled>{trigger}</SoftDisabled>
           </Tooltip>
         )}

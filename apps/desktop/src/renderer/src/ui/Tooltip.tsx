@@ -125,10 +125,11 @@ export function Tooltip({
 }) {
   const [open, setOpen] = useState(false);
   const blocked = useTooltipsBlocked();
-  const shown = (open || forceOpen === true) && !blocked;
+  // A trigger that is disabled shows nothing: RAC drops its blur and hover-end then, so a tooltip open at that moment would stay for good.
+  const shown = (open || forceOpen === true) && !blocked && isDisabled !== true;
   useEffect(() => {
-    if (blocked) setOpen(false);
-  }, [blocked]);
+    if (blocked || isDisabled) setOpen(false);
+  }, [blocked, isDisabled]);
   const onOpenChange = (next: boolean) => {
     if (next && tooltipsBlocked()) return;
     setOpen(next);

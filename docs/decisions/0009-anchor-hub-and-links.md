@@ -1,6 +1,6 @@
 # ADR-0009: 앵커 허브와 연결 — 모든 소비자는 `anchor_id`를 가리킨다
 
-- 상태: 채택 (2026-11-04) · 제안 2026-10-22, M7a 스파이크로 검증 · 관련: ADR-0002(앵커 좌표, 그대로 유효), ADR-0010(튜터 백엔드), 명세 05·06·08·10, `docs/design/design-spec.md` 1.1, `docs/spec-amendments.md` 1절, `packages/domain/src/anchors.ts`, `packages/db/src/migrations/001-initial.ts`
+- 상태: 채택 (2026-11-04) · 제안 2026-10-22, M7a 스파이크로 검증 · M9a: 6절 M9 줄 채택(스키마 v9), 4절 소비자 둘, 아래 "M9a 결과"(2026-12) · 관련: ADR-0002(앵커 좌표, 그대로 유효), ADR-0010(튜터 백엔드), 명세 05·06·08·10, `docs/design/design-spec.md` 1.1, `docs/spec-amendments.md` 1절, `packages/domain/src/anchors.ts`, `packages/db/src/migrations/001-initial.ts`
 - 근거 합의: 2026-10-22 제품 방향 합의 2a·2b·2c, 1c(포맷 계열), 1c 추가(GitHub 저장소)
 
 ## 맥락
@@ -65,7 +65,7 @@ kind별 타입 유니언이 정본이고, 좌표는 ADR-0002 그대로다. 그 �
 - EPUB: W3C "EPUB Annotations 1.0" 편집자 초안(https://w3c.github.io/epub-specs/epub34/annotations/)은 FragmentSelector의 `conformsTo`로 EPUB CFI를 허용하지 않는다("Other URLs MUST NOT be used"). EPUB의 내보내기 표기는 M12에서 정한다.
 
 ### 4. 모든 소비자는 `anchor_id`를 가리킨다
-- `annotations.anchor_id`(있음), `message_sources.anchor_id`(명세 08절), `conversation_context.anchor_id`(새로, 5절).
+- `annotations.anchor_id`(있음 — M9a부터 필기 · 시간 메모 · 정지 화면 카드마다 제 앵커, 아래 "M9a 결과"), `message_sources.anchor_id`(명세 08절), `conversation_context.anchor_id`(새로, 5절), `cards.anchor_id`(확인 문제의 출처 — M9a 스키마 v9가 만들고 M9b가 쓴다), `message_proposals.anchor_id`(튜터 제안의 자리 — 인용 칩과 같은 공유 앵커, `SET NULL`, M9b).
 - **클립**은 출처가 커넥터인 annotation이다. 클립 테이블을 따로 두지 않는다. 출처를 어떻게 적는지는 M13에서 정한다.
 - **기억**은 `memory_evidence`를 거쳐 앵커에 닿는다. 근거는 message·annotation·study_event 가운데 하나다(명세 08절의 `event_id/message_id`에 annotation이 더해진다).
 
@@ -89,7 +89,7 @@ kind별 타입 유니언이 정본이고, 좌표는 ADR-0002 그대로다. 그 �
 | M7 | 앵커 확장: `precision`, `text`, 새 kind, `'slides'`/`'slide'` 정리 |
 | T1a | 튜터 테이블: `conversations`(`parent_id` 포함)·`messages`·`message_sources`·`conversation_context`·`tool_reads`(스키마 v5) |
 | T1b | 스키마 v8(008 `tutor-materials`): `conversation_materials`(세션의 자료, 5절) · `extracted_chunks`(문단) · `extracted_docs`(쪽 수 · 목차), `message_sources`에 `material_key` · `para_index` · `chunk_id` · `passage` · `question`, `tool_reads`에 `material_key` · `chunker` · `query` · `places` — 열 더하기 · 새 표 · 색인 바꾸기뿐이라 외래 키를 켠 채 돈다(ADR-0003 "스키마 v8") |
-| M9 | `annotations.origin_message_id`(노트 제안 카드가 생기는 곳) |
+| M9 | **채택(M9a, 스키마 v9 — 009 `annotations`)**: `annotations`를 다시 만들어 `item_id`(자료별, `CASCADE`) · `origin_message_id`(노트 제안의 출처, `SET NULL`) · 색 칸 · 종류 여섯, 새 표 `annotation_texts`(+ FTS) · `annotation_images` · `cards` · `message_proposals`(M9b의 두 표도 009에 — M9 명세 N2). [ADR-0003](0003-storage-layout.md) "스키마 v9" |
 | M10 | 기억·복습: `study_events`·`concepts`·`memory_claims`·`memory_evidence`·`reviews`·`review_attempts` |
 
 - 새 kind 값을 `anchors.kind` CHECK에 M7에서 한 번에 넣을지, kind를 처음 쓰는 마일스톤마다 넣을지는 M7 스파이크에서 정한다.
@@ -209,3 +209,16 @@ T1b는 앵커 종류를 새로 만들지 않았다 — 영역은 ADR-0002의 `re
 | 찾은 곳 | 앵커가 아니다. `search_materials`의 결과는 단서라 `tool_reads`에 질의와 찾은 곳 수만 남고 위치는 남기지 않으며, 인용 검증에 쓰이지 않는다(ADR-0013 3절, ADR-0010) |
 | P-9 앵커 쓸기 | 답 전 실패와 세션의 영구 삭제가 지우는 붙인 것의 앵커는 `precision IN ('span','region')`이다(T1a는 `span`만). 다른 데서 쓰는 앵커(시간 앵커는 인용과 나눌 수 있다)는 지금처럼 `ANCHOR_IN_USE`가 남긴다(`DB/anchor-sweep.ts`) |
 | 그림 | 영역 그림도 앵커가 아니라 메시지의 것이다: `message_images(message_id, ordinal)`(M8b 표 그대로, `ordinal` 0–7이 붙인 것의 번호) |
+
+## M9a 결과 (2026-12)
+
+M9a는 필기 · 시간 메모 · 정지 화면 카드를 만든다 — 사용자가 만드는 첫 앵커다. 이 ADR의 규칙(새 데이터 객체는 모두 앵커로 주소를 가질 수 있다)을 이렇게 지킨다.
+
+| 항목 | 결정 |
+|---|---|
+| 필기마다 제 앵커 | 하이라이트 · 밑줄 · 노트 · 펜 획 · 시간 메모 · 정지 화면 카드는 만들 때 **새 앵커 행**을 만들고(`insertAnchor`) 다른 필기 · 인용과 나누지 않는다(M9 명세 N5). 쪽 · 시간 앵커의 찾거나 만들기(`pageAnchorIn` · `timeAnchorIn`)는 인용 칩과 M9b 제안의 자리 몫이다. 그래서 필기를 지울 때 앵커도 함께 지울 수 있고 다른 세션의 인용 칩이 앵커를 잃지 않는다 |
+| 앵커 종류는 새로 없다 | PDF `span`(하이라이트 · 밑줄), `region`(점 노트의 퇴화 quad, 펜 획의 상자 quad), `video` · `audio`의 한 시각(메모), `video`의 `frame`(카드). `ANCHOR_SCHEMA_VERSION`은 2 그대로 — 좌표는 [ADR-0002](0002-anchor-coordinates.md) "필기 (M9a)" |
+| 시간 메모 · 카드는 `annotations`의 종류 | 따로 표를 두지 않는다(N3): 저장 · 되돌리기 · 판 · 검색 색인 · 영구 삭제 · 백업 수가 한 길이고 4절 "모든 소비자는 `anchor_id`"를 그대로 따른다. 위 "M8a 결과"의 "`frame` · `rect` 선택 필드"는 `frame`만 쓴다 — 카드의 획이 카드 안의 프레임 좌표라 `rect`를 쓰는 곳이 없다 |
+| 자료별 | `annotations.item_id`(`CASCADE`)로 자료의 필기를 바로 읽는다 — 앵커 → 판본 → 자산을 거치면 같은 파일의 두 자료가 필기를 나누게 된다. 영구 삭제의 순서와 앵커 쓸기는 [ADR-0006](0006-trash.md) 9절. `ANCHOR_IN_USE`는 `cards` · `message_proposals`도 본다(M9a 계획 P-9) |
+| 필기 글 · 그림 | 글은 `annotation_texts`(+ FTS — ADR-0008 11절), 카드의 그림은 `annotation_images`(앵커가 아니라 필기의 것 — M8b의 "그림은 메시지의 것"과 같은 까닭) |
+| M9b | `annotations.origin_message_id` · `cards` · `message_proposals`는 M9a의 009가 만들었고 M9b가 쓴다. 제안의 자리 앵커는 인용 칩과 같은 찾거나 만들기(공유)이고, 받아들이면 그 자리에 새 필기 앵커를 만든다(명세 13.4 · 13.6 — M9b가 이 표에 적는다) |

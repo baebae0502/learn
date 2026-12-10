@@ -31,7 +31,7 @@
   .reader .reader-toolbar .view-menu-trigger > .icon:first-child {
     display: none;
   }
-  @container (min-width: 460px) and (max-width: 499px) { /* local: the measured bar without the zoom caret, 15 pt, and room */
+  @container (width > 459px) and (width <= 499px) { /* local: the measured bar without the zoom caret, 15 pt, and room */
     .reader .reader-toolbar .view-menu-trigger {
       width: var(--hit-target);
       height: var(--hit-target);
@@ -62,7 +62,7 @@
       display: none;
     }
   }
-  @container (max-width: 459px) { /* local: the measured bar with 보기 as its icon, 13–15 pt */
+  @container (width <= 459px) { /* local: the measured bar with 보기 as its icon, 13–15 pt */
     .reader .reader-toolbar .page-turns {
       display: none;
     }

@@ -590,6 +590,49 @@ test('the PDF bar\'s rungs (M9a spec 5.3, Mac midpoint 48174279360): at 13, 14 a
   }
 });
 
+test('the PDF bar at a fractional reader width meets one rung or the other: over 459 px the chevrons stay and 보기 is its icon up to 499, at 459 and under the word is back (no gap between 459 and 460; tmac Re-check 1, minor 11)', async ({}, testInfo) => {
+  const { app, page } = await launch(...dirs(testInfo));
+  try {
+    await openPaper(page);
+    await expect(page.getByTestId('inspector-panel')).toBeVisible();
+    // The reader is made exactly `px` wide (a fractional scale does the same to a whole-pixel window): its own box, its container.
+    const at = (px: number | null) =>
+      page.evaluate((w) => {
+        const reader = document.querySelector<HTMLElement>('.reader')!;
+        reader.style.flex = w === null ? '' : 'none';
+        reader.style.width = w === null ? '' : `${w}px`;
+        reader.style.maxWidth = w === null ? '' : `${w}px`;
+        const bar = reader.querySelector<HTMLElement>('[data-testid="reader-toolbar"]')!;
+        const view = bar.querySelector<HTMLElement>('[data-testid="pdf-view-menu"]')!;
+        const turns = bar.querySelector<HTMLElement>('.page-turns')!;
+        return {
+          width: reader.getBoundingClientRect().width,
+          over: bar.scrollWidth - bar.clientWidth,
+          viewWord: view.querySelector('.btn-label-clip')!.getBoundingClientRect().width > 0,
+          viewWidth: Math.round(view.getBoundingClientRect().width),
+          pageTurns: getComputedStyle(turns).display !== 'none',
+        };
+      }, px);
+    for (const pt of [13, 14, 15] as const) {
+      expect(await page.evaluate((fontSize) => window.learn.prefs.set({ fontSize }), pt)).toMatchObject({ ok: true });
+      await expect.poll(() => page.evaluate(() => document.documentElement.dataset['fontSize'])).toBe(String(pt));
+      for (const w of [458.5, 459, 459.25, 459.5, 459.75, 460, 499, 499.5, 500]) {
+        await at(w);
+        await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+        const r = await at(w);
+        expect(r.width, `${pt} pt: the reader is ${w}`).toBeCloseTo(w, 1);
+        expect(r.over, `${pt} pt at ${w}: the bar fits`).toBeLessThanOrEqual(0);
+        // Over 459 px the chevrons stay and 보기 is its icon, up to 499; at 459 and under the chevrons are gone and the word is back; from 499.x the word.
+        expect(r.pageTurns, `${pt} pt at ${w}: the page chevrons`).toBe(w > 459);
+        expect(r.viewWord, `${pt} pt at ${w}: 보기's word`).toBe(w <= 459 || w > 499);
+        if (!r.viewWord) expect(r.viewWidth, `${pt} pt at ${w}: 보기's icon`).toBe(28);
+      }
+    }
+  } finally {
+    await app.close();
+  }
+});
+
 test('a focused 보기 in its icon form while the PDF opens draws its wrapper\'s ring inside its 28 px box (tmac Re-check 1, minor 10)', async ({}, testInfo) => {
   const { app, page } = await launch(...dirs(testInfo));
   try {

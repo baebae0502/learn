@@ -1,6 +1,6 @@
 // V/budget.test.ts
 import { describe, expect, it } from 'vitest';
-import { M9A_BUDGET_MS, limitFailures, m9aLimits, t1bExtractLimits, t1bPaletteLimits, t1bTutorLimits, tutorTimeLimits, videoLimits, videoTutorLimits } from './budget';
+import { M9A_BUDGET_MS, limitFailures, m9aLimits, wholeFrames, t1bExtractLimits, t1bPaletteLimits, t1bTutorLimits, tutorTimeLimits, videoLimits, videoTutorLimits } from './budget';
 
 describe('the Linux CI limit is twice the budget', () => {
   it('passes at the limit and fails above it, naming the measurement, its value and both numbers', () => {
@@ -97,6 +97,17 @@ describe('the M9a lines (spec 19)', () => {
       'AC17 pen input → drawn on screen p95 (60 Hz pointer, 20 strokes × 300 points, paper-100.pdf, 1440 × 900)',
       'AC17 longest frame of the same pen input while big-1000.pdf is extracted',
     ]);
+  });
+  it('judges the frame-gap lines in whole frames: two frames pass, three fail, and the ms value stays in the line', () => {
+    expect(wholeFrames(33.3)).toBe(2);
+    expect(wholeFrames(33.4)).toBe(2);
+    expect(wholeFrames(50)).toBe(3);
+    expect(limitFailures(m9aLimits({ zoomFrameP95: 33.3, extractFrameP95: 33.4, paneScrollFrameP95: 16.7 }))).toEqual([]);
+    expect(limitFailures(m9aLimits({ zoomFrameP95: 50 }))).toEqual(['frame gap p95 during a ⌘+ zoom on a page with 200 strokes: 50 ms is 3 frames against the Linux CI limit of 2 frames (budget 16.7 ms)']);
+    expect(limitFailures(m9aLimits({ zoomFrameP95: 41.6 }))).toEqual([]); // 2.5 frames round to 2
+    expect(limitFailures(m9aLimits({ zoomFrameP95: 42 }))).toHaveLength(1); // 2.52 round to 3
+    expect(limitFailures(m9aLimits({ extractLongestFrame: 200 }))).toEqual([]); // the longest frame stays in ms
+    expect(limitFailures(m9aLimits({ extractLongestFrame: 201 }))).toHaveLength(1);
   });
   it('judges only the lines a test measured', () => {
     expect(m9aLimits({ listMain: 130 }).map((l) => [l.budget, l.value])).toEqual([[120, 130]]);

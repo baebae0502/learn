@@ -8,17 +8,30 @@ export interface Limit {
   unit?: string;
   /** A rate, where more is better: it fails when the value falls under the budget divided by the factor. */
   floor?: true;
+  /**
+   * A frame gap (a p95 of the gaps between animation frames, budget one 60 Hz frame): judged in whole frames, `round(gap / 16.67)`, and failed beyond twice the
+   * budget's frames — at most one dropped frame. A gap is a multiple of the frame time, so a limit of 2 × 16.7 ms = 33.4 ms sat on the edge of 33.3 (two frames) and
+   * 50 (three): the ms value is still reported, the verdict is the frame count (M9a, Task 21D, ruling I4).
+   */
+  frames?: true;
 }
+
+/** One frame at 60 Hz, ms. */
+export const FRAME_MS = 1000 / 60;
 
 /**
  * The Linux CI rule (spec 1 condition 2, spec 12; M6 spec 1 condition 5): a value fails beyond `factor` times its budget.
  * Every failure is returned, not the first, so one run shows which measurements went over.
  */
+/** A gap in whole 60 Hz frames. */
+export const wholeFrames = (ms: number): number => Math.round(ms / FRAME_MS);
+
 export function limitFailures(limits: readonly Limit[], factor = 2): string[] {
   return limits
-    .filter((l) => (l.floor === true ? l.value < l.budget / factor : l.value > factor * l.budget))
+    .filter((l) => (l.frames === true ? wholeFrames(l.value) > factor * Math.max(1, wholeFrames(l.budget)) : l.floor === true ? l.value < l.budget / factor : l.value > factor * l.budget))
     .map((l) => {
       const unit = l.unit ?? 'ms';
+      if (l.frames === true) return `${l.what}: ${l.value} ms is ${wholeFrames(l.value)} frames against the Linux CI limit of ${factor * Math.max(1, wholeFrames(l.budget))} frames (budget ${l.budget} ms)`;
       return l.floor === true
         ? `${l.what}: ${l.value} ${unit} against the Linux CI floor ${l.budget / factor} ${unit} (budget ${l.budget} ${unit})`
         : `${l.what}: ${l.value} ${unit} against the Linux CI limit ${factor * l.budget} ${unit} (budget ${l.budget} ${unit})`;
@@ -189,6 +202,9 @@ const M9A_WHAT: Record<keyof typeof M9A_BUDGET_MS, string> = {
 export function m9aLimits(values: Readonly<Partial<Record<keyof typeof M9A_BUDGET_MS, number>>>): Limit[] {
   return (Object.keys(M9A_BUDGET_MS) as Array<keyof typeof M9A_BUDGET_MS>).flatMap((k) => {
     const value = values[k];
-    return value === undefined ? [] : [{ what: M9A_WHAT[k], value, budget: M9A_BUDGET_MS[k] }];
+    return value === undefined ? [] : [{ what: M9A_WHAT[k], value, budget: M9A_BUDGET_MS[k], ...(M9A_FRAME_LINES.has(k) ? { frames: true as const } : {}) }];
   });
 }
+
+/** The lines that are a p95 of frame gaps: judged in whole frames (see Limit.frames). */
+const M9A_FRAME_LINES: ReadonlySet<keyof typeof M9A_BUDGET_MS> = new Set(['extractFrameP95', 'zoomFrameP95', 'paneScrollFrameP95']);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { limitFailures } from './budget';
-import { READER_BUDGET_MS, frameGaps, readerLimits } from './reader-perf-math';
+import { READER_BUDGET_MS, frameGaps, gapsWithin, longestFrameWithin, readerLimits } from './reader-perf-math';
 
 describe('reader-perf arithmetic (M7a spec 11)', () => {
   it('the budgets are the spec values', () => {
@@ -19,5 +19,20 @@ describe('reader-perf arithmetic (M7a spec 11)', () => {
     expect(bad).toHaveLength(3);
     expect(bad.join('\n')).toContain('zoom step');
     expect(bad.join('\n')).toContain('image tab open');
+  });
+});
+
+describe('the frames of an input (M9a, Task 21D)', () => {
+  it('keeps every gap inside a window, whatever its size, and leaves out the gaps that lie between windows', () => {
+    const times = [0, 16, 33, 50, 650, 667, 683, 1000];
+    expect(gapsWithin(times, [[0, 50], [650, 683]]).map((g) => Math.round(g))).toEqual([16, 17, 17, 17, 16]);
+    // A freeze of 600 ms inside one window is kept, not dropped for its size.
+    expect(gapsWithin(times, [[0, 700]]).map((g) => Math.round(g))).toContain(600);
+    expect(gapsWithin(times, [])).toEqual([]);
+  });
+  it('takes the longest long frame that began inside a window', () => {
+    const loaf = [{ startTime: 10, duration: 80 }, { startTime: 300, duration: 400 }, { startTime: 660, duration: 120 }];
+    expect(longestFrameWithin(loaf, [[0, 100], [650, 700]])).toBe(120);
+    expect(longestFrameWithin(loaf, [])).toBe(0);
   });
 });

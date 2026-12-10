@@ -19,7 +19,7 @@ import { seedAnnotations } from '../e2e/annotation-helpers';
 import { M9A_BUDGET_MS, limitFailures, m9aLimits } from './budget';
 import { EVIDENCE_ROOT, writeJson } from './capture';
 import { summarizeLongFrames, type LongFrame } from './long-frames';
-import { frameGaps } from './reader-perf-math';
+import { frameGaps, gapsWithin, longestFrameWithin } from './reader-perf-math';
 import { spread, summary, tenth } from './p1-perf-math';
 
 const linuxCi = process.platform === 'linux' && Boolean(process.env['CI']);
@@ -200,12 +200,17 @@ test('annotation budgets @1: the pen\'s reaction (20 strokes × 300 points at 60
     const savedAll = async () => expect.poll(() => page.evaluate((id) => { const s = (window as unknown as AnnWin).__learnAnnotations.state(id).save; return s.state === 'saved' && s.unsaved === 0; }, paper.id)).toBe(true);
 
     // The input spreads over pages 1 to 3 (seven strokes, seven, six), each in its own row of the visible page.
+    /** The page-clock windows of the strokes' own input (press to lift): a frame gap is judged inside one, whatever its size. */
+    const windows: Array<[number, number]> = [];
+    const now = () => page.evaluate(() => performance.now());
     const run = async (): Promise<void> => {
       let done = 0;
       for (const [pageNo, count] of [[1, 7], [2, 7], [3, 6]] as const) {
         await goTo(pageNo);
         for (let r = 0; r < count; r++) {
+          const from = await now();
           await stroke(pageNo, r, count);
+          windows.push([from, await now()]);
           done += 1;
           await sleep(120); // the lift's save is outside the next stroke's input
         }
@@ -249,6 +254,7 @@ test('annotation budgets @1: the pen\'s reaction (20 strokes × 300 points at 60
         await sleep(50);
       }
     })();
+    windows.length = 0;
     await startFrames(page);
     const wall0 = performance.now();
     const mark = (await latencyOf(page)).length;
@@ -260,12 +266,13 @@ test('annotation budgets @1: the pen\'s reaction (20 strokes × 300 points at 60
     const statsAfter = await textStats(app);
     const activeMs = statsAfter.activeMs - statsBefore.activeMs;
     const withExtraction = latencyOf(page).then((l) => reactions(l.slice(mark)));
-    const gaps = frameGaps(frames.stamps);
-    // The strokes' own pauses (120 ms between strokes and the page changes) are not input: a gap is judged inside a stroke, so only gaps under
-    // 400 ms are frames of the run; the longest frame is the longest of those (a LoAF is judged apart, below).
-    const frameGapsMs = gaps.filter((g) => g < 400);
+    // The gaps inside the strokes' own input, every one of them: a stall of any length during an input is a frame of the run (review I3). The pauses between strokes
+    // and the page changes lie between the windows and are left out by where they are.
+    const frameGapsMs = gapsWithin(frames.stamps, windows);
+    expect(frameGapsMs.length, 'the input has frames to judge').toBeGreaterThan(STROKES * 100);
     const gapSpread = spread(frameGapsMs);
-    const longest = tenth(Math.max(...frameGapsMs));
+    // The longest frame: the longest gap of the input, or the longest long animation frame (LoAF) that began in it, whichever is more.
+    const longest = tenth(Math.max(...frameGapsMs, longestFrameWithin(frames.loaf, windows)));
     save({
       extractionFrames: {
         ...gapSpread, frames: frames.stamps.length, longestFrameMs: longest, wallMs: Math.round(wallMs), extractionActiveMs: Math.round(activeMs),
@@ -376,6 +383,7 @@ test('annotation budgets @2: a page of 200 strokes — its layers built again (r
       await startFrames(page);
       await runMenuAccelerator(app, 'view.textBigger');
       await sleep(600);
+      expect(Number(await page.getByTestId('pdf-viewer').getAttribute('data-scale')), 'the key zoomed the page (a dead key would measure idle frames)').toBeGreaterThan(1);
       gaps.push(...frameGaps((await stopFrames(page)).stamps));
     }
     const zoomSpread = spread(gaps);

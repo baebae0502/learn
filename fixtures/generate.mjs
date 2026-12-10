@@ -191,7 +191,10 @@ async function makePaper(file) {
 const BIG_PAGES = 1000;
 const BIG_CHARS = 3000;
 async function makeBig(file) {
-  const doc = await PDFDocument.create();
+  // No "now" in the file: the same bytes each build.
+  const doc = await PDFDocument.create({ updateMetadata: false });
+  doc.setCreationDate(new Date(0));
+  doc.setModificationDate(new Date(0));
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   doc.setTitle('Learn fixture: book of 1,000 pages');

@@ -94,11 +94,12 @@ const CLOSE_GRACE_MS = 10_000;
  * LEARN_E2E_MAC_WINDOW=1 (off by default; `pnpm e2e:macwin`): the main window as the macOS runner has it, so a Linux run meets the Mac's sizes
  * before a Mac run does (Mac midpoint 48174279360: 22 failures, all reproduced this way). The runner's 1024 × 768 display has a work area of
  * 1024 × 684 and the window's title bar is hidden: it opens at content 1024 × 684, and macOS fits every later height to the 684 while it keeps
- * the width it is asked for (NSWindow constrainFrameRect:toScreen:, see windowReach). The launch does the same here: content 1024 × 684 and a
- * maximum of 684 high only. Run it under xvfb `-screen 0 1024x684x24`, which gives the page the runner's `screen.avail*` (pdf.js caps a page's
- * canvas by the screen's area, which changes how it rounds the page's box).
+ * the width it is asked for (NSWindow constrainFrameRect:toScreen:, see windowReach). The launch does the same here with the screen's work
+ * area: the content no larger than it, and a maximum of its height only. Run it under xvfb `-screen 0 1024x684x24`, the runner's own work
+ * area, which also gives the page the runner's `screen.avail*` (pdf.js caps a page's canvas by the screen's area, which changes how it rounds
+ * the page's box). The m9a-shots groups that switch the Mac's display to 1600 × 1200 (work area 1600 × 1175) run under
+ * `-screen 0 1600x1175x24`.
  */
-const MAC_WINDOW = { width: 1024, height: 684 } as const;
 /** The maximum width while only the height is capped: Electron reads a 0 in either side of setMaximumSize as no maximum at all. */
 const MAC_UNCAPPED_WIDTH = 10_000;
 const macWindow = () => process.env['LEARN_E2E_MAC_WINDOW'] === '1';
@@ -172,12 +173,13 @@ export async function launch(libraryDir: string | null, userDataDir: string | nu
     // setMaximumSize clamps every later setContentSize, setSize and setBounds too (checked on Linux).
     if (macWindow()) {
       await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((x) => x.webContents.getURL().includes('window=main')))).toBe(true);
+      const area = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea);
       await (await mainWindow(app)).evaluate((w, max) => {
         const [cw, ch] = w.getContentSize();
         const [ww, wh] = w.getSize();
         w.setMaximumSize(max.uncapped, max.height + (wh! - ch!));
         w.setContentSize(Math.min(cw!, max.width), Math.min(ch!, max.height));
-      }, { ...MAC_WINDOW, uncapped: MAC_UNCAPPED_WIDTH });
+      }, { width: area.width, height: area.height, uncapped: MAC_UNCAPPED_WIDTH });
     }
     shownTestIds(page);
     await expect(page.getByTestId('app-ready')).toBeAttached();

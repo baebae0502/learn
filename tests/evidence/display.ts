@@ -1,7 +1,8 @@
 // Display spike (Task 13): the macOS runner's screen is 1024×768 @1x, where the 1440×900 window shrinks to 1024×684.
 // The workflow installs displayplacer (pinned, sha256) and saves `displayplacer list` before any test; this module reads
-// that list and picks the mode the demo records in. Only the demo switches, around its own recording, and puts the
-// screens back after it (demo.evidence.ts), so every other suite measures the screen it always had.
+// that list and picks the mode the demo records in. The demo switches around its own recording and the M9a scenes around
+// each of their groups (m9a-shots.evidence.ts: they are built for 1440 × 900), and both put the screens back after, so
+// every other suite measures the screen it always had.
 // Pure (unit-tested); display-mac.ts runs displayplacer.
 
 export interface DisplayMode {
@@ -87,6 +88,29 @@ export function parseDisplayplacerList(text: string): DisplayList {
 /** The window's default size (design-spec 2.1, window-frame.ts DEFAULT_SIZE). */
 const WINDOW = { width: 1440, height: 900 };
 const MAX_WIDTH = 1920;
+/** What macOS keeps of a screen's height for itself, the menu bar and a Dock: the runner's 1024 × 768 leaves a work area 684 high. */
+const SYSTEM_BARS = 100;
+
+/**
+ * Whether a mode's work area can hold a window whose content is `content` (the menu bar and a Dock above and below it).
+ */
+export const modeHolds = (m: DisplayMode, content: { width: number; height: number }): boolean => m.width >= content.width && m.height >= content.height + SYSTEM_BARS;
+
+/**
+ * A mode on `screen` whose work area holds a window of `content` (the M9a scenes' 1440 × 900), or null when none at most 1920 wide does.
+ * Best first: 1x before HiDPI (the pictures keep the runner's pixel ratio), then the smallest, then refresh rate and colour depth.
+ */
+export function pickModeHolding(screen: DisplayScreen, content: { width: number; height: number }): DisplayMode | null {
+  const candidates = screen.modes.filter((m) => m.width <= MAX_WIDTH && modeHolds(m, content));
+  const key = (m: DisplayMode) => [m.scaling ? 0 : 1, -(m.width * m.height), m.hz ?? 0, m.colorDepth ?? 0];
+  const better = (a: DisplayMode, b: DisplayMode) => {
+    const ka = key(a);
+    const kb = key(b);
+    for (let i = 0; i < ka.length; i++) if (ka[i] !== kb[i]) return ka[i]! > kb[i]!;
+    return false;
+  };
+  return candidates.reduce<DisplayMode | null>((best, m) => (best === null || better(m, best) ? m : best), null);
+}
 
 /**
  * The demo's mode on `screen`, or null when nothing is better than 1x below 1440 wide. A mode qualifies when it is at

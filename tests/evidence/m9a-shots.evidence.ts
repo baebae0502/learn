@@ -18,6 +18,7 @@ import { FIXTURES, KEY_CODE, nativeKeyCode, displayRoom, importPaths, launch, ma
 import { M9A_EVIDENCE_GROUPS, M9A_GROUPS, plant, setTheme, strayFocus, type SceneCtx, type SceneGroup, type SceneShot } from '../e2e/m9a-scenes';
 import { expectNoSeriousA11y } from '../e2e/a11y';
 import { IS_MAC, focusApp, movePointer, nativeWindowShot, pageShot, record, tryExec, writeJson } from './capture';
+import { switchDisplayFor } from './display-mac';
 
 const TAG = { tag: '@m9a' };
 const THEMES = ['light', 'dark'] as const;
@@ -68,10 +69,21 @@ function shooter(ctx: SceneCtx, group: SceneGroup): (shot: SceneShot) => Promise
 for (const group of [...M9A_GROUPS, ...M9A_EVIDENCE_GROUPS]) {
   test(`M9a ${group.id}: ${group.what}`, TAG, async () => {
     test.setTimeout(360_000);
+    // The scenes are built for their window (1440 × 900, the tour's). The runner's 1024 × 768 screen gives 1024 × 684, where the pen's marks
+    // stand below the fold and the item panel folds while the checks pass (Mac all 48703731432: pdf and library failed on what they could not
+    // reach). A mode whose work area holds the window is taken for the group, as the demo does for its recording, and put back after it.
+    // A group whose pictures are of the runner's own window (`macDefault`: the narrow bar, the trashed tab at 684) runs on it as it is.
+    const display = IS_MAC && group.macDefault !== true ? await switchDisplayFor({ width: group.size[0], height: group.size[1] }) : null;
+    if (display) test.info().annotations.push({ type: 'display', description: JSON.stringify(display.result) });
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'learn-m9a-shots-'));
-    const s = await launch(path.join(dir, 'library'), path.join(dir, 'userdata'), { env: { LEARN_E2E_SETTINGS: '' }, colorScheme: null });
+    const s = await launch(path.join(dir, 'library'), path.join(dir, 'userdata'), { env: { LEARN_E2E_SETTINGS: '' }, colorScheme: null }).catch(async (e: unknown) => {
+      await display?.restore();
+      throw e;
+    });
     try {
       const room = await displayRoom(s.app);
+      // A smaller window than the scenes' is not their picture: fail here, saying why, rather than on a mark the pointer cannot reach.
+      if (group.macDefault !== true) expect([room.width >= group.size[0], room.height >= group.size[1]], `the display holds the window the scenes are built for, ${group.size[0]} × ${group.size[1]} (room ${room.width} × ${room.height}; display ${JSON.stringify(display?.result ?? 'not switched')})`).toEqual([true, true]);
       await (await mainWindow(s.app)).evaluate((w, [cw, ch]) => w.setContentSize(cw!, ch!), [Math.min(group.size[0], room.width), Math.min(group.size[1], room.height)] as const);
       if (IS_MAC) {
         await focusApp(s.app);
@@ -82,6 +94,7 @@ for (const group of [...M9A_GROUPS, ...M9A_EVIDENCE_GROUPS]) {
     } finally {
       await s.app.close().catch(() => {});
       fs.rmSync(dir, { recursive: true, force: true });
+      await display?.restore();
     }
   });
 }

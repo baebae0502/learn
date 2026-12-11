@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { tryExec } from './capture';
-import { modeArguments, parseDisplayplacerList, pickDemoMode, type DisplayList, type DisplayMode, type DisplayScreen } from './display';
+import { modeArguments, modeHolds, parseDisplayplacerList, pickDemoMode, pickModeHolding, type DisplayList, type DisplayMode, type DisplayScreen } from './display';
 
 /**
  * The binary the workflow's "Display spike" step installed and the list it saved before the tests (outside
@@ -48,7 +48,7 @@ const currentMode = (screen: DisplayScreen | null) => screen?.modes.find((m) => 
 /** What env.json records as `displaySwitch` (the demo completes it with the screen Electron sees). */
 export interface DisplaySwitch {
   /**
-   * switched: the screen took the demo's mode (Electron confirms it); current: it was in that mode already;
+   * switched: the screen took the mode picked (the demo's or the M9a scenes'; Electron confirms the demo's); current: it was in that mode already;
    * unavailable: no better mode, or nothing changed; failed: displayplacer refused; skipped: not macOS.
    */
   status: 'switched' | 'current' | 'unavailable' | 'failed' | 'skipped';
@@ -69,7 +69,25 @@ export interface DisplaySwitch {
  * better than the current one. `restore()` puts every screen back as the list found it, so the suites after the demo
  * (mockups, perf, shell, spikes in `all`) measure the runner's own screen. Never throws.
  */
-export async function switchDisplayForDemo(): Promise<{ result: DisplaySwitch; restore(): Promise<void> }> {
+export function switchDisplayForDemo(): Promise<{ result: DisplaySwitch; restore(): Promise<void> }> {
+  return switchDisplay((screen) => pickDemoMode(screen), 'no mode at most 1920 wide that holds 1440 × 900 or is HiDPI');
+}
+
+/**
+ * Before a window of `content` is opened (the M9a scenes' 1440 × 900): a mode whose work area holds it (display.ts pickModeHolding), unless the
+ * current one already does (a Mac with a large screen is left as it is). `restore()` as the demo's. Never throws.
+ */
+export function switchDisplayFor(content: { width: number; height: number }): Promise<{ result: DisplaySwitch; restore(): Promise<void> }> {
+  return switchDisplay(
+    (screen) => {
+      const now = currentMode(screen);
+      return now && modeHolds(now, content) ? now : pickModeHolding(screen, content);
+    },
+    `no mode at most 1920 wide whose work area holds ${content.width} × ${content.height}`,
+  );
+}
+
+async function switchDisplay(pick: (screen: DisplayScreen) => DisplayMode | null, noneReason: string): Promise<{ result: DisplaySwitch; restore(): Promise<void> }> {
   const none = async () => {};
   if (process.platform !== 'darwin') return { result: { status: 'skipped', reason: `not darwin (${process.platform})` }, restore: none };
   const bin = displayplacer();
@@ -78,9 +96,9 @@ export async function switchDisplayForDemo(): Promise<{ result: DisplaySwitch; r
   const screen = mainScreen(before);
   if (!before || !screen) return { result: { status: 'unavailable', reason: 'displayplacer list gave no screen' }, restore: none };
   const from = currentMode(screen);
-  const to = pickDemoMode(screen);
+  const to = pick(screen);
   const base = { screen: screen.id, from, to };
-  if (!to) return { result: { status: 'unavailable', reason: 'no mode at most 1920 wide that holds 1440 × 900 or is HiDPI', ...base }, restore: none };
+  if (!to) return { result: { status: 'unavailable', reason: noneReason, ...base }, restore: none };
   if (sameMode(from, to)) return { result: { status: 'current', ...base }, restore: none };
   const placed = await placeDisplays(bin, modeArguments(screen, to));
   if (!placed.ok) return { result: { status: 'failed', error: placed.error ?? 'displayplacer failed', ...base }, restore: none };

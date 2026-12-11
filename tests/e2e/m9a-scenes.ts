@@ -45,6 +45,11 @@ export interface SceneGroup {
   what: string;
   /** The window's content size. */
   size: readonly [number, number];
+  /**
+   * The group holds in the Mac runner's own 1024 × 684 window, and its Mac pictures are of that window (the narrow bar, the trashed tab's
+   * pop-over at 684): m9a-shots runs it on the runner's display as it is. The others get a display that holds `size` (Mac critique M3).
+   */
+  macDefault?: true;
   run(ctx: SceneCtx, shoot: Shoot): Promise<void>;
 }
 
@@ -580,6 +585,7 @@ const narrowGroup: SceneGroup = {
   id: 'narrow',
   what: '① the folded bar at 15 pt with no chip, 1024 with the tutor (필기 ▾ and the icon chip) and 960 with it folded',
   size: [1440, 900],
+  macDefault: true,
   async run(ctx, shoot) {
     const { app, page } = ctx;
     const win = await mainWindow(app);
@@ -863,6 +869,8 @@ const libraryGroup: SceneGroup = {
     await expect(rowByTitle(page, 'paragraphs')).toBeVisible();
     await rowByTitle(page, 'paragraphs').click();
     await shoot({ name: 'search-notes', what: 'a body search: the item panel lists the pages and the notes found with their pages, under one head that counts both ("쪽 N개 · 필기 M개")', axe: true, check: async () => {
+      // The panel is in the picture: a folded one (a window under its room, Mac all 48703731432 at 1024) keeps its rows, "visible" and unseen.
+      await expect(page.getByTestId('shell')).toHaveAttribute('data-inspector', 'shown');
       await expect(page.getByTestId('matches-section').locator('[data-testid="match-note-row"]').first()).toBeVisible();
       // The page's two notes in reading order, the higher one first.
       const texts = await page.getByTestId('matches-section').locator('[data-testid="match-note-row"]').allTextContents();
@@ -1253,6 +1261,7 @@ const trashGroup: SceneGroup = {
   id: 'trash',
   what: 'the trashed tab with the failed save chip (rest, hover, focus), its pop-over (keyboard, narrow, 15 pt), the 중복 항목 rows with 필기 있음 and the one toast of a clean-up that spared a copy with notes',
   size: [1440, 900],
+  macDefault: true,
   async run(ctx, shoot) {
     const { app, page } = ctx;
     const [paper] = await importPaths(page, [PARAGRAPHS]);

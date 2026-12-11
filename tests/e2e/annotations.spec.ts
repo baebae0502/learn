@@ -1146,6 +1146,30 @@ async function t12shot(page: Page, name: string, before?: () => Promise<void>): 
   await page.evaluate(() => window.learn.prefs.set({ theme: 'light' }));
 }
 const labelsOf = (items: Array<{ label: string; type: string }>) => items.map((i) => (i.type === 'separator' ? '-' : i.label));
+/**
+ * The Mac's word under a context click, as Chromium 152 makes it, given to a press off the Mac (on a Mac the system's own does it). The
+ * renderer's platform is darwin, and the word under a context click outside the selection is selected in the event's DEFAULT action
+ * (Node::DefaultEventHandler → ContextMenuController::ShowContextMenu → SelectionController::UpdateSelectionForContextMenuEvent): after every
+ * listener, and not at all when one prevented it. A listener at the end of the bubble does the same. Until Mac all 48703731432 the word was
+ * emulated here before the listeners (on mousedown, or ahead of the page's own): the stage's menus passed here while the Mac gave 복사하기 alone.
+ */
+async function emulateMacContextWord(page: Page): Promise<void> {
+  if (process.platform === 'darwin') return;
+  await page.evaluate(() => {
+    document.documentElement.dataset['platform'] = 'darwin';
+    addEventListener('contextmenu', (e) => {
+      if (e.defaultPrevented) return;
+      const live = getSelection()!;
+      if (live.rangeCount > 0 && !live.isCollapsed && [...live.getRangeAt(0).getClientRects()].some((r) => e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom)) return;
+      const at = document.caretRangeFromPoint(e.clientX, e.clientY);
+      if (!at || !(at.startContainer instanceof Text) || !at.startContainer.parentElement?.closest('.textLayer')) return;
+      live.removeAllRanges();
+      live.addRange(at);
+      live.modify('move', 'backward', 'word');
+      live.modify('extend', 'forward', 'word');
+    });
+  });
+}
 
 test('H and U over selected text mark it once in the colour in force and leave the tool; with nothing selected they are the tool\'s key; one ⌘Z takes the mark back (N13)', async ({}, testInfo) => {
   const { app, page, itemId } = await open(testInfo);
@@ -1305,26 +1329,11 @@ test('the selection menu: right-clicking selected text shows 하이라이트 ▸
   }
 });
 
-test('a right-click on a word nothing selects: the press takes that word (macOS; emulated elsewhere) and the selection menu is for it — 밑줄 underlines that word (PdfDocumentView: "the Mac\'s word")', async ({}, testInfo) => {
+test('a right-click on a word nothing selects: the press takes that word (macOS; emulated elsewhere) and the selection menu is for it — 밑줄 underlines that word (PdfDocumentView: "the Mac\'s word"); a word outside the selection that stands is taken in its place', async ({}, testInfo) => {
   const { app, page, itemId } = await open(testInfo);
   try {
     await stubContextMenu(app, '밑줄');
-    // Off the Mac, the press is given the Mac's behaviour: SelectionController::SendContextMenuEvent selects the closest word just before
-    // contextmenu is sent, so a listener ahead of the page's own does the same.
-    if (process.platform !== 'darwin') {
-      await page.evaluate(() => {
-        addEventListener('contextmenu', (e) => {
-          const live = getSelection()!;
-          if (live.rangeCount > 0 && !live.isCollapsed) return;
-          const at = document.caretRangeFromPoint(e.clientX, e.clientY);
-          if (!at || !(at.startContainer.parentElement?.closest('.textLayer'))) return;
-          live.removeAllRanges();
-          live.addRange(at);
-          live.modify('move', 'backward', 'word');
-          live.modify('extend', 'forward', 'word');
-        }, true);
-      });
-    }
+    await emulateMacContextWord(page);
     const w = await spanOf(page, 0, [20, 20]);
     await pick(page, 0, w.from, w.to);
     const at = await page.evaluate(() => {
@@ -1343,6 +1352,25 @@ test('a right-click on a word nothing selects: the press takes that word (macOS;
     expect(made!.end - made!.start, 'one word').toBeGreaterThan(0);
     expect(made!.start).toBeLessThanOrEqual(w.from);
     expect(made!.end).toBeGreaterThanOrEqual(w.from + 1);
+    // A selection that stands elsewhere is not the press's: the Mac takes the word under the press in its place, and the menu is for that word.
+    const v = await spanOf(page, 0, [30, 30]);
+    await pick(page, 0, v.from, v.to);
+    const at2 = await page.evaluate(() => {
+      const r = window.getSelection()!.getRangeAt(0).getClientRects()[0]!;
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    });
+    const s = await spanOf(page, 0, [2, 5]);
+    await pick(page, 0, s.from, s.to);
+    expect(await selectedString(page)).not.toBe('');
+    await page.mouse.click(at2.x, at2.y, { button: 'right' });
+    await expect.poll(async () => (await recordedPopups(app)).length).toBe(2);
+    expect(labelsOf((await recordedPopups(app))[1]!), 'the selection menu for the word under the press').toEqual(['하이라이트', '밑줄', '노트 추가', '-', '복사하기']);
+    await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(2);
+    const other = (await madeOf(page, itemId)).find((m) => m.id !== made!.id)!;
+    expect(other).toMatchObject({ type: 'underline' });
+    expect(other.start, 'the word under the press, not the selection that stood').toBeLessThanOrEqual(v.from);
+    expect(other.end).toBeGreaterThanOrEqual(v.from + 1);
+    expect(other.start).toBeGreaterThanOrEqual(s.to);
   } finally {
     await app.close();
   }
@@ -1781,19 +1809,6 @@ test('under the highlight tool a keyboard pick is held, not timed: ↩ and a pau
 });
 
 /** The Mac selects the word under a right-click as the press's default action — after pointerdown, before contextmenu. This does the same on mousedown, which follows pointerdown. */
-const emulateMacWordSelect = (page: Page) =>
-  page.evaluate(() => {
-    document.addEventListener('mousedown', (e) => {
-      if (e.button !== 2) return;
-      const r = document.caretRangeFromPoint(e.clientX, e.clientY);
-      if (!r) return;
-      const sel = window.getSelection()!;
-      sel.removeAllRanges();
-      sel.addRange(r);
-      sel.modify('move', 'backward', 'word');
-      sel.modify('extend', 'forward', 'word');
-    });
-  });
 
 test('a right-click that the system turns into a selected word (the Mac) still opens the annotation menu over a mark, the word reaches neither a mark nor the basket, and a plain word gets the selection menu; the mark is reachable under every tool', async ({}, testInfo) => {
   const { app, page, itemId, revisionId } = await open(testInfo, true);
@@ -1801,7 +1816,7 @@ test('a right-click that the system turns into a selected word (the Mac) still o
     await expect(page.getByTestId('tutor-empty')).toBeVisible();
     const [hl] = await plant(page, itemId, revisionId, [{ type: 'highlight', color: 2, words: [0, 3] }]);
     await expect.poll(async () => (await drawn(page)).length).toBe(1);
-    await emulateMacWordSelect(page);
+    await emulateMacContextWord(page);
     await stubContextMenu(app, null);
     const at = await centreOf(page, hl!);
     await page.mouse.click(at.x, at.y, { button: 'right' });

@@ -1,6 +1,6 @@
 /**
- * A press that is not the primary one: another mouse button, or on the Mac ctrl on the primary one (its right-click). The system selects the word under
- * such a press before `contextmenu` fires, so that word is not a selection the user made to read, attach or mark. A press is live from its pointerdown
+ * A press that is not the primary one: another mouse button, or on the Mac ctrl on the primary one (its right-click). The Mac selects the word under
+ * such a press (Chromium does it in the `contextmenu` event's default action, after its listeners), so that word is not a selection the user made to read, attach or mark. A press is live from its pointerdown
  * until its release plus a short grace for the selection changes it queued (or until a primary press begins, when the native menu swallowed the release): a key pressed meanwhile does not end it.
  */
 export const isContextPress = (e: { button: number; ctrlKey: boolean }, platform: string): boolean => e.button !== 0 || (platform === 'darwin' && e.ctrlKey);

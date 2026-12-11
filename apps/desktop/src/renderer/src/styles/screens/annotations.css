@@ -317,7 +317,7 @@
     padding: 0 var(--space-8);
   }
   .save-chip.is-failed.is-trashed:is([data-hovered], [data-pressed], [aria-expanded='true']):not([aria-disabled='true']) {
-    background: linear-gradient(var(--danger-soft), var(--danger-soft)), var(--bg-raised);
+    background: linear-gradient(var(--danger-soft), var(--danger-soft)), light-dark(var(--bg-raised), transparent); /* light: an opaque ground under the tint keeps the word ≥ 4.5:1 on the grey stage; dark: the tint alone (6.5:1) */
   }
   .save-chip:focus-visible {
     outline: var(--focus-ring-width) solid var(--focus);

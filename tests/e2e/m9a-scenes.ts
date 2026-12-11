@@ -569,7 +569,7 @@ const pdfGroup: SceneGroup = {
     await shoot({ name: 'chip-failed-tip-15pt', what: 'the failed chip\'s tooltip at 15 pt, balanced', keepPointer: true, before: tipOnChip, check: async () => {
       await expect(page.getByRole('tooltip')).toBeVisible();
     } });
-    await page.evaluate(() => window.learn.prefs.set({ fontSize: 14 }));
+    await page.evaluate(() => window.learn.prefs.set({ fontSize: 13 }));
     await failAnnotationSaves(app, 0, 'DISK_FULL');
   },
 };
@@ -598,8 +598,8 @@ const narrowGroup: SceneGroup = {
       await expect(page.getByTestId('save-chip-slot')).toHaveCount(1);
       expect(await page.getByTestId('reader-toolbar').evaluate((bar) => bar.scrollWidth - bar.clientWidth), 'the bar fits').toBeLessThanOrEqual(0);
     } });
-    await page.evaluate(() => window.learn.prefs.set({ fontSize: 14 }));
-    await expect.poll(() => page.evaluate(() => document.documentElement.dataset['fontSize'])).toBe('14');
+    await page.evaluate(() => window.learn.prefs.set({ fontSize: 13 }));
+    await expect.poll(() => page.evaluate(() => document.documentElement.dataset['fontSize'])).toBe('13');
     // One change through the page itself, so the chip stands (a seed through main never touches the renderer's save line).
     await plant(page, itemId, revisionId, [{ type: 'note', color: 4, at: [420, 300], text: '저장된 노트' }]);
     await savedNow(page, itemId);
@@ -1338,8 +1338,8 @@ const trashGroup: SceneGroup = {
       expect(panel.x + panel.width).toBeLessThanOrEqual(vw);
     } });
     await page.keyboard.press('Escape');
-    await page.evaluate(() => window.learn.prefs.set({ fontSize: 14 }));
-    await expect.poll(() => page.evaluate(() => document.documentElement.dataset['fontSize'])).toBe('14');
+    await page.evaluate(() => window.learn.prefs.set({ fontSize: 13 }));
+    await expect.poll(() => page.evaluate(() => document.documentElement.dataset['fontSize'])).toBe('13');
     await win.evaluate((w) => w.setContentSize(1440, 900));
     // The merged toast: two copies of one file hold notes, a third has none, and another group has two plain copies. 모두 정리 keeps the first copy with notes,
     // leaves the second in place, trashes the others, and says it all in one toast with one 실행 취소.

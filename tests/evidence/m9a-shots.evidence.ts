@@ -15,7 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { FIXTURES, KEY_CODE, nativeKeyCode, displayRoom, importPaths, launch, mainWindow, openItem, runMenuCommand, showItemPanel } from '../e2e/helpers';
-import { M9A_GROUPS, plant, setTheme, strayFocus, type SceneCtx, type SceneGroup, type SceneShot } from '../e2e/m9a-scenes';
+import { M9A_EVIDENCE_GROUPS, M9A_GROUPS, plant, setTheme, strayFocus, type SceneCtx, type SceneGroup, type SceneShot } from '../e2e/m9a-scenes';
 import { expectNoSeriousA11y } from '../e2e/a11y';
 import { IS_MAC, focusApp, movePointer, nativeWindowShot, pageShot, record, tryExec, writeJson } from './capture';
 
@@ -65,7 +65,7 @@ function shooter(ctx: SceneCtx, group: SceneGroup): (shot: SceneShot) => Promise
   };
 }
 
-for (const group of M9A_GROUPS) {
+for (const group of [...M9A_GROUPS, ...M9A_EVIDENCE_GROUPS]) {
   test(`M9a ${group.id}: ${group.what}`, TAG, async () => {
     test.setTimeout(360_000);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'learn-m9a-shots-'));

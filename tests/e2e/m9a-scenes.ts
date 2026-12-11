@@ -1236,4 +1236,74 @@ const timeGroup: SceneGroup = {
 };
 
 export const M9A_GROUPS: readonly SceneGroup[] = [pdfGroup, narrowGroup, videoGroup, libraryGroup, boardGroup, toolsGroup, timeGroup];
+// ---- evidence-only: the trashed tab's failed chip and the spared toast (final fix I2 and M5, no design review yet) ----------------------------------------------------
+// Not in M9A_GROUPS: the tour takes no baseline of them; only the evidence's m9a-shots runs them (M9A_EVIDENCE_GROUPS).
+
+const trashGroup: SceneGroup = {
+  id: 'trash',
+  what: 'the trashed tab with the failed save chip, its pop-over, and the toast of a duplicate clean-up that spared a copy with notes',
+  size: [1440, 900],
+  async run(ctx, shoot) {
+    const { app, page } = ctx;
+    const [paper] = await importPaths(page, [PARAGRAPHS]);
+    await openItem(page, 'paragraphs');
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-rendered', /^[1-9]/);
+    await page.waitForFunction(() => (window as unknown as AnnWin).__learnAnnotations !== undefined);
+    await expect.poll(async () => (await stateOf(page, paper!.id)).loaded).toBe(true);
+    // As the final fix's E2E: a note is in memory only (the 500 ms debounce held) when its item goes to the trash through main; its save then comes after the trash and main refuses it.
+    const now = new Date().toISOString();
+    const record = { id: randomUUID(), itemId: paper!.id, type: 'note', color: 2, anchorId: '', version: 0, createdAt: now, updatedAt: now, originMessageId: null, image: null, anchor: { kind: 'pdf', revisionId: paper!.revisionId, precision: 'region', pageIndex: 0, quads: [[100, 500, 100, 500, 100, 500, 100, 500]], coordinateSpace: 'pdf-user-space' }, body: { text: '휴지통 뒤에 닿은 노트' } };
+    await page.evaluate(() => {
+      const w = window as unknown as { __held: Array<() => void>; __setTimeout: typeof setTimeout };
+      w.__held = [];
+      w.__setTimeout = window.setTimeout;
+      window.setTimeout = ((fn: () => void, ms?: number, ...rest: unknown[]) => (ms === 500 ? (w.__held.push(() => fn(...(rest as []))), 0) : w.__setTimeout(fn, ms, ...rest))) as typeof setTimeout;
+    });
+    try {
+      await page.evaluate(([id, rec]) => (window as unknown as AnnWin).__learnAnnotations.getState().act(id as string, [{ kind: 'create', record: rec } as never], { when: 'debounce', undo: true } as never), [paper!.id, record] as const);
+      expect(await trashItems(page, [paper!.id])).toBe(1);
+      await expect(page.getByTestId('reader-trashed')).toBeVisible();
+    } finally {
+      await page.evaluate(() => {
+        const w = window as unknown as { __held?: Array<() => void>; __setTimeout?: typeof setTimeout };
+        if (w.__setTimeout) window.setTimeout = w.__setTimeout;
+        for (const run of w.__held ?? []) run();
+      });
+    }
+    const chip = page.getByTestId('reader-trashed').getByTestId('save-chip');
+    await expect(chip).toHaveAttribute('data-state', 'failed');
+    await shoot({ name: 'trashed-chip', what: 'the trashed tab: the notice with its two buttons and the failed save chip "저장하지 못함" after them', axe: true, check: async () => {
+      await expect(page.getByTestId('reader-trashed')).toBeVisible();
+      await expect(chip).toHaveText('저장하지 못함');
+      await expect(chip).toHaveAttribute('data-state', 'failed');
+    } });
+    const closePanelNow = async () => { await page.keyboard.press('Escape'); await expect(page.getByTestId('save-panel')).toHaveCount(0); };
+    const cause = '자료가 휴지통에 있어 저장할 수 없습니다. 복원한 뒤 다시 시도하거나 임시로 내보내 두세요.';
+    await shoot({ name: 'trashed-chip-panel', what: 'the same chip\'s pop-over: the trash as the cause, the count of what stays until the window closes, 임시 내보내기… and 다시 시도', axe: true, focus: true,
+      before: async () => { if ((await page.getByTestId('save-panel').count()) === 0) await chip.click(); },
+      check: async () => {
+        await expect(page.getByTestId('save-panel-cause')).toHaveText(cause);
+        await expect(page.getByTestId('save-panel-kept')).toHaveText('저장하지 못한 필기\u00a01개는 이\u00a0창을 닫기 전까지 남아 있습니다.');
+      } });
+    await closePanelNow();
+    // The spared toast: two copies of one file, both with notes. 모두 정리 keeps the earlier and leaves the other, and says so.
+    const [first] = await importPaths(page, [path.join(FIXTURES, 'sample.pdf')]);
+    const [second] = await importPaths(page, [path.join(FIXTURES, 'sample.pdf')], { allowDuplicate: true });
+    await seedAnnotations(app, first!.id, { highlights: 1, notes: 1, pages: 1 });
+    await seedAnnotations(app, second!.id, { highlights: 2, notes: 1, pages: 1 });
+    // A second group, with no notes, so that 모두 정리 is offered and one copy does go to the trash.
+    await importPaths(page, [path.join(FIXTURES, 'korean.pdf')]);
+    await importPaths(page, [path.join(FIXTURES, 'korean.pdf')], { allowDuplicate: true });
+    await libraryTab(page).click().catch(() => undefined);
+    await specialRow(page, 'duplicates').click();
+    await expect(page.getByTestId('keep-all-duplicates')).toBeVisible();
+    await page.getByTestId('keep-all-duplicates').click();
+    await expect(page.getByTestId('duplicates-spared')).toBeVisible();
+    await shoot({ name: 'duplicates-spared', what: 'the toast of a duplicate clean-up that left a second copy with notes in place and named how many', axe: true, check: async () => {
+      await expect(page.getByTestId('duplicates-spared')).toContainText('필기가 있는 자료');
+    } });
+  },
+};
+
+export const M9A_EVIDENCE_GROUPS: readonly SceneGroup[] = [trashGroup];
 export type { Session };

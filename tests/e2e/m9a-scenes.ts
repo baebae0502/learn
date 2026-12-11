@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { applyOps, annotationRows, failAnnotationSaves, fillFrameCard, seedAnnotations } from './annotation-helpers';
 import { expectNoSeriousA11y } from './a11y';
-import { inkContrast } from './contrast';
+import { cssContrast, inkContrast } from './contrast';
 
 export interface SceneShot {
   /** m9a-<group>-<name>: the file's name (the theme is added). */
@@ -736,7 +736,8 @@ const videoGroup: SceneGroup = {
       await expect(page.locator('[data-testid="memo-row"][data-kind="frame"]')).toHaveCount(1);
       const hint = page.locator('[data-testid="memo-row"][data-kind="frame"].is-selected [data-testid="memo-text"].is-placeholder');
       await expect(hint).toHaveCount(1);
-      expect(await inkContrast(page, hint), 'the hint\'s contrast on the selected card row').toBeGreaterThanOrEqual(4.5);
+      // The ratio of its colours, not of its drawn ink: the rasterizer decides that (4.44 in Linux CI's subpixel antialiasing, 4.71 in grayscale).
+      expect(await cssContrast(hint), 'the hint\'s contrast on the selected card row').toBeGreaterThanOrEqual(4.5);
     } });
     // The same card on a narrow stage: the 960 window letterboxes and the stroke stays on the subject.
     await win.evaluate((x) => x.setContentSize(960, 800));

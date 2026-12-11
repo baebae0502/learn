@@ -358,6 +358,16 @@ describe('LibraryRepository: organize fields, metadata, trash, duplicates', () =
     expect(repo.listItems().map((i) => i.id).sort()).toEqual([a, c].sort());
   });
 
+  it('findItem reads an item in the trash as well as a live one, and nothing once it is gone', () => {
+    const { itemId } = seedItem(db, { title: '휴지통의 자료' });
+    repo.trash([itemId]);
+    expect(repo.getItem(itemId)).toBeUndefined();
+    expect(repo.findItem(itemId)).toMatchObject({ id: itemId, title: '휴지통의 자료' });
+    repo.restore([itemId]);
+    expect(repo.findItem(itemId)).toEqual(repo.getItem(itemId));
+    expect(repo.findItem(newId())).toBeUndefined();
+  });
+
   it('trashChanged / restoreChanged report exactly the items that moved, each once', () => {
     const [a, b] = [seedItem(db).itemId, seedItem(db).itemId];
     expect(repo.trashChanged([a, a, newId()])).toEqual([a]);

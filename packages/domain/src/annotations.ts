@@ -182,8 +182,11 @@ const fits = { message: 'the annotation does not fit its type' };
 /** A record in the unsaved export: a mark that never reached the library has no version yet (0). */
 const exportRecordSchema = recordBase.extend({ version: z.number().int().min(0) }).strict().refine((r) => annotationShape(r.type, r.anchor, r.body).ok, fits);
 
-/** The file "임시 내보내기" writes when saving failed (spec 7.4): a record for a person to read, with no way back in. */
-export const UNSAVED_EXPORT_MAX_CHARS = 32 * 1024 * 1024;
+/**
+ * The file "임시 내보내기" writes when saving failed (spec 7.4): a record for a person to read, with no way back in. Its JSON is capped at 16 MiB
+ * (spec 16): main refuses past it, and the page leaves the cards' pictures out of a file that would pass it (final review M8).
+ */
+export const UNSAVED_EXPORT_MAX_CHARS = 16 * 1024 * 1024;
 export const unsavedExportSchema = z.object({
   format: z.literal('learn-unsaved-annotations'),
   formatVersion: z.literal(1),

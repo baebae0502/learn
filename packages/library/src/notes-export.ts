@@ -1,4 +1,4 @@
-import { TAG_COLORS, compareReading, readingPlace, type AnnotationRecord, type AnnotationsList, type CardRecord, type ReadingPlace } from '@learn/domain';
+import { TAG_COLORS, compareReading, readingPlace, sortReading, type AnnotationRecord, type AnnotationsList, type CardRecord, type ReadingPlace } from '@learn/domain';
 
 /** U+00A0: the compounds and the kind + count of the file are bound as the rest of the app's copy is (spec 17). */
 const NB = ' ';
@@ -75,7 +75,7 @@ const colorName = (color: number): string => TAG_COLORS[color - 1]?.label ?? TAG
 export function cardImageNames(rows: AnnotationsList, imageName: (atMs: number) => string): Map<string, string> {
   const taken = new Set<string>();
   const names = new Map<string, string>();
-  for (const r of [...rows.annotations].sort(compareReading)) {
+  for (const r of sortReading(rows.annotations)) {
     if (r.type !== 'frame') continue;
     const at = r.anchor.kind === 'video' ? (r.anchor.frame?.atMs ?? r.anchor.startMs) : 0;
     const name = imageName(at);
@@ -109,7 +109,7 @@ export function notesMarkdown(item: NotesExportItem, rows: AnnotationsList, o: N
     }
   }
   for (const list of inkByPage.values()) {
-    const first = [...list].sort(compareReading)[0]!;
+    const first = sortReading(list)[0]!;
     entries.push({ at: readingPlace(first.anchor, first.body), order: first, lines: [`### 펜${NB}필기 · ${list.length}획`] });
   }
 

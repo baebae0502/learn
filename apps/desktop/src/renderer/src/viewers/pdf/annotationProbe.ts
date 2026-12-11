@@ -83,7 +83,7 @@ export default function installAnnotationProbe(o: { viewer: PDFViewer }): (() =>
       const tab = readerScopes.peek(itemId)?.annotate.getState();
       return {
         loaded: it?.loaded ?? false,
-        save: it?.save ?? { state: 'idle', since: 0, savedAt: null, code: null, unsaved: 0, touched: false },
+        save: it?.save ?? { state: 'idle', since: 0, savedAt: null, code: null, unsaved: 0, refused: 0, touched: false },
         undo: it?.stacks.undo.length ?? 0,
         redo: it?.stacks.redo.length ?? 0,
         tool: tab?.tool ?? 'select',

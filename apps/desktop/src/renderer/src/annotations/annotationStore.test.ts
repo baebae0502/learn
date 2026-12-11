@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AnnotationOp, AnnotationRecord, AnnotationsApplied, AnnotationsApplyInput, AnnotationsList, ErrorCode } from '@learn/domain';
-import { bindAnnotationEvents, createAnnotationsStore, type AnnotationNotice, type AnnotationsDeps } from './annotationStore';
-import { highlight, ITEM, memo, uid } from './testkit';
+import { bindAnnotationEvents, createAnnotationsStore, failureKind, hasRoom, type AnnotationNotice, type AnnotationsDeps, type ItemAnnotations } from './annotationStore';
+import { frame, highlight, ITEM, memo, uid } from './testkit';
 
 type ApplyInput = Parameters<AnnotationsDeps['apply']>[0];
 class Fail extends Error { constructor(readonly code: ErrorCode) { super(code); } }
@@ -23,6 +23,8 @@ function setup(initial: AnnotationRecord[] = []) {
         await new Promise<void>((resolve, reject) => gates.push({ resolve, reject }));
       }
       if (fail) throw new Fail(fail);
+      // As main does (annotations-repository create): a card is refused without its picture.
+      if (input.ops.some((o) => o.op === 'create' && o.annotation.type === 'frame' && o.annotation.image === undefined)) throw new Fail('VALIDATION_FAILED');
       return done();
     }),
     newId: () => uid((ids += 1)),
@@ -294,6 +296,155 @@ describe('failing', () => {
   });
 });
 
+describe('the item\'s limit, checked before a create (final review M1)', () => {
+  it('hasRoom: up to 20,000 annotations an item takes one more, not past', () => {
+    const it20k = { records: { size: 20_000 } } as unknown as ItemAnnotations;
+    const it19k = { records: { size: 19_999 } } as unknown as ItemAnnotations;
+    expect(hasRoom(undefined)).toBe(true);
+    expect(hasRoom(it19k)).toBe(true);
+    expect(hasRoom(it19k, 2)).toBe(false);
+    expect(hasRoom(it20k)).toBe(false);
+  });
+
+  it('a create that would pass the limit is not made: the limit is said, and the unsent changes and the stacks stay', async () => {
+    const full = Array.from({ length: 20_000 }, (_, i) => highlight({ id: uid(100_000 + i), version: 1 }));
+    const t = setup(full);
+    await t.store.getState().load(ITEM);
+    const a = full[0]!;
+    t.store.getState().act(ITEM, [{ kind: 'update', id: a.id, color: 5 }], { when: 'debounce', undo: true, focus: focusOf(a) });
+    const m = memo();
+    t.store.getState().act(ITEM, [{ kind: 'create', record: m }], { when: 'now', undo: true, focus: focusOf(m) });
+    expect(t.notices).toEqual([[ITEM, 'limit']]);
+    expect(t.get().records.has(m.id)).toBe(false);
+    expect(t.get().pending).toEqual([{ kind: 'update', id: a.id, color: 5 }]);
+    expect(t.get().stacks.undo).toHaveLength(1);
+    // A change that adds nothing goes through; with one deleted there is room again.
+    t.store.getState().act(ITEM, [{ kind: 'delete', id: full[1]!.id }], { when: 'debounce', undo: true, focus: focusOf(full[1]!) });
+    t.store.getState().act(ITEM, [{ kind: 'create', record: m }], { when: 'debounce', undo: true, focus: focusOf(m) });
+    expect(t.get().records.has(m.id)).toBe(true);
+    expect(t.notices).toHaveLength(1);
+  });
+});
+
+describe('a refusal that will not pass by itself (final review I2)', () => {
+  it('sorts each code: a moved version reloads, the limit says so, a bad request or a gone item is set aside, anything else is sent again', () => {
+    expect(failureKind('VERSION_CONFLICT')).toBe('reload');
+    expect(failureKind('LIMIT_REACHED')).toBe('limit');
+    expect(failureKind('VALIDATION_FAILED')).toBe('lasting');
+    expect(failureKind('NOT_FOUND')).toBe('lasting');
+    for (const code of ['DISK_FULL', 'PERMISSION_DENIED', 'INTERNAL', 'LIBRARY_UNAVAILABLE'] as const) expect(failureKind(code), code).toBe('transient');
+  });
+
+  it.each(['VALIDATION_FAILED', 'NOT_FOUND'] as const)('%s: the batch is set aside, not sent again; it stays in the count and the export, the item is read again, and later changes are sent', async (code) => {
+    const a = highlight({ version: 1 });
+    const b = highlight({ version: 1 });
+    const t = setup([a, b]);
+    await t.store.getState().load(ITEM);
+    t.state.failNext.push(code);
+    t.store.getState().act(ITEM, [{ kind: 'update', id: a.id, body: { comment: '거절된 글' } }], { ...NOW, focus: focusOf(a) });
+    const flushed = t.store.getState().flushItem(ITEM, 3_000);
+    await flushMicro();
+    await expect(flushed).resolves.toBe('unsaved');
+    expect(t.applied).toHaveLength(1);
+    expect(t.get().save).toMatchObject({ refused: 1, unsaved: 1, code });
+    expect(t.get().save.state).not.toBe('failed');
+    expect(t.get().inFlight).toEqual([]);
+    expect(t.store.getState().unsavedOps(ITEM)).toEqual(t.applied[0]!.ops);
+    // Memory is what the library holds again: the refused text is not shown as if it were kept.
+    expect(t.state.lists).toBe(2);
+    expect(t.get().records.get(a.id)?.body).toEqual({ comment: '' });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(t.applied).toHaveLength(1);
+    // A later change is not held behind it.
+    t.store.getState().act(ITEM, [{ kind: 'update', id: b.id, color: 4 }], { ...NOW, focus: focusOf(b) });
+    await flushMicro();
+    expect(t.applied).toHaveLength(2);
+    expect(t.applied[1]!.ops).toEqual([{ op: 'update', id: b.id, expectedVersion: 1, color: 4 }]);
+    expect(t.get().save).toMatchObject({ state: 'saved', refused: 1, unsaved: 1 });
+    expect(t.store.getState().unsavedOps(ITEM)).toEqual(t.applied[0]!.ops);
+    // A flush still has something it could not save.
+    await expect(t.store.getState().flushItem(ITEM, 3_000)).resolves.toBe('saved');
+    expect(t.get().save.unsaved).toBe(1);
+  });
+
+  it('다시 시도 sends a set-aside batch once more, as it was; refused again it is set aside again, stored it leaves the count and the item is read again', async () => {
+    const a = highlight({ version: 1 });
+    const t = setup([a]);
+    await t.store.getState().load(ITEM);
+    t.state.failNext.push('VALIDATION_FAILED');
+    t.store.getState().act(ITEM, [{ kind: 'update', id: a.id, color: 3 }], { ...NOW, focus: focusOf(a) });
+    await flushMicro();
+    expect(t.get().save.refused).toBe(1);
+    t.state.failNext.push('VALIDATION_FAILED');
+    t.store.getState().retry(ITEM);
+    await flushMicro();
+    expect(t.applied).toHaveLength(2);
+    expect(t.applied[1]).toEqual(t.applied[0]);
+    expect(t.get().save).toMatchObject({ refused: 1, unsaved: 1 });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(t.applied).toHaveLength(2);
+    const lists = t.state.lists;
+    t.store.getState().retry(ITEM);
+    await flushMicro();
+    expect(t.applied).toHaveLength(3);
+    expect(t.applied[2]).toEqual(t.applied[0]);
+    expect(t.get().save).toMatchObject({ state: 'saved', refused: 0, unsaved: 0 });
+    expect(t.store.getState().unsavedOps(ITEM)).toEqual([]);
+    expect(t.state.lists).toBe(lists + 1);
+  });
+
+  it('a set-aside batch sent again and answered with a moved version stays aside: nothing else is dropped and the stacks stay', async () => {
+    const a = highlight({ version: 1 });
+    const b = highlight({ version: 1 });
+    const t = setup([a, b]);
+    await t.store.getState().load(ITEM);
+    t.state.failNext.push('VALIDATION_FAILED');
+    t.store.getState().act(ITEM, [{ kind: 'update', id: a.id, color: 3 }], { ...NOW, focus: focusOf(a) });
+    await flushMicro();
+    t.store.getState().act(ITEM, [{ kind: 'update', id: b.id, color: 5 }], { when: 'now', undo: true, focus: focusOf(b) });
+    await flushMicro();
+    t.state.failNext.push('VERSION_CONFLICT');
+    t.store.getState().retry(ITEM);
+    await flushMicro();
+    expect(t.notices).toEqual([]);
+    expect(t.get().stacks.undo).toHaveLength(1);
+    expect(t.get().save).toMatchObject({ refused: 1, unsaved: 1 });
+  });
+
+  it('the item back from the trash sends what was set aside once more: stored, it leaves the count', async () => {
+    const a = highlight({ version: 1 });
+    const t = setup([a]);
+    await t.store.getState().load(ITEM);
+    const handlers: Record<string, (p: unknown) => void> = {};
+    bindAnnotationEvents(t.store, ((name: string, cb: (p: unknown) => void) => { handlers[name] = cb; return () => undefined; }) as never);
+    t.state.failNext.push('VALIDATION_FAILED');
+    t.store.getState().act(ITEM, [{ kind: 'update', id: a.id, color: 3 }], { ...NOW, focus: focusOf(a) });
+    await flushMicro();
+    expect(t.get().save.refused).toBe(1);
+    handlers['libraryChanged']!({ reason: 'restore', itemIds: [ITEM] });
+    await flushMicro();
+    expect(t.applied).toHaveLength(2);
+    expect(t.applied[1]).toEqual(t.applied[0]);
+    expect(t.get().save).toMatchObject({ refused: 0, unsaved: 0, state: 'saved' });
+  });
+
+  it('a reset (a moved version on a later change) keeps what was set aside', async () => {
+    const a = highlight({ version: 1 });
+    const b = highlight({ version: 1 });
+    const t = setup([a, b]);
+    await t.store.getState().load(ITEM);
+    t.state.failNext.push('VALIDATION_FAILED');
+    t.store.getState().act(ITEM, [{ kind: 'update', id: a.id, color: 3 }], { ...NOW, focus: focusOf(a) });
+    await flushMicro();
+    t.state.failNext.push('VERSION_CONFLICT');
+    t.store.getState().act(ITEM, [{ kind: 'update', id: b.id, color: 5 }], { ...NOW, focus: focusOf(b) });
+    await flushMicro();
+    expect(t.notices).toEqual([[ITEM, 'reloaded']]);
+    expect(t.get().save).toMatchObject({ refused: 1, unsaved: 1 });
+    expect(t.store.getState().unsavedOps(ITEM)).toEqual(t.applied[0]!.ops);
+  });
+});
+
 describe('flushItem', () => {
   it("sends at once, past the debounce, and answers 'saved'", async () => {
     const h = highlight({ version: 1 });
@@ -439,6 +590,68 @@ describe('undo and redo', () => {
     expect(t.get().records.get(a.id)?.color).toBe(1);
     expect(t.get().stacks.redo).toHaveLength(1);
     expect(t.store.getState().undo(ITEM)).toBeNull();
+  });
+
+  it('a card made while the saves fail, undone and redone before any save lands, goes out as its create with its picture once they come back; the video saves on', async () => {
+    const t = setup();
+    await t.store.getState().load(ITEM);
+    const m = memo();
+    // The first change fails twice: the item is failed, and what follows waits in `pending`.
+    t.state.failNext.push('DISK_FULL', 'DISK_FULL');
+    t.store.getState().act(ITEM, [{ kind: 'create', record: m }], { ...NOW, focus: focusOf(m) });
+    await flushMicro();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(t.get().save.state).toBe('failed');
+    const card = frame();
+    t.store.getState().act(ITEM, [{ kind: 'create', record: card.record, image: card.image }], { when: 'now', undo: true });
+    t.store.getState().undo(ITEM);
+    t.store.getState().redo(ITEM);
+    await flushMicro();
+    expect(t.applied).toHaveLength(2);
+    t.store.getState().retry(ITEM);
+    await flushMicro();
+    const sent = t.applied.slice(2).flatMap((a) => a.ops).find((o) => o.op === 'create' && o.annotation.id === card.record.id);
+    expect(sent).toMatchObject({ op: 'create', annotation: { type: 'frame', image: card.image } });
+    expect(t.get().save).toMatchObject({ state: 'saved', unsaved: 0 });
+    t.store.getState().act(ITEM, [{ kind: 'update', id: m.id, body: { text: 'later' } }], { ...NOW, focus: focusOf(m) });
+    await flushMicro();
+    expect(t.applied.at(-1)!.ops).toEqual([{ op: 'update', id: m.id, expectedVersion: 1, body: { text: 'later' } }]);
+    expect(t.get().save).toMatchObject({ state: 'saved', unsaved: 0 });
+  });
+
+  it('a card deleted before it was ever saved, and brought back by undo, goes out as its create with its picture', async () => {
+    const t = setup();
+    await t.store.getState().load(ITEM);
+    const card = frame();
+    t.store.getState().act(ITEM, [{ kind: 'create', record: card.record, image: card.image }], { when: 'debounce', undo: true });
+    t.store.getState().act(ITEM, [{ kind: 'delete', id: card.record.id }], { when: 'debounce', undo: true });
+    expect(t.get().save.unsaved).toBe(0);
+    t.store.getState().undo(ITEM);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(t.applied).toHaveLength(1);
+    expect(t.applied[0]!.ops).toMatchObject([{ op: 'create', annotation: { id: card.record.id, image: card.image } }]);
+    expect(t.get().save).toMatchObject({ state: 'saved', unsaved: 0 });
+  });
+
+  it('once main has a card, the stacks keep no copy of its picture; its undo and redo are a delete and a restore', async () => {
+    const t = setup();
+    await t.store.getState().load(ITEM);
+    const card = frame();
+    t.state.gate = true;
+    t.store.getState().act(ITEM, [{ kind: 'create', record: card.record, image: card.image }], { when: 'now', undo: true });
+    await flushMicro();
+    // Not yet answered: the step still holds the picture (a redo might have to make the card again).
+    expect(JSON.stringify(t.get().stacks)).toContain(card.image.data);
+    t.gates.shift()!.resolve();
+    await flushMicro();
+    expect(JSON.stringify(t.get().stacks)).not.toContain(card.image.data);
+    t.state.gate = false;
+    t.store.getState().undo(ITEM);
+    await flushMicro();
+    t.store.getState().redo(ITEM);
+    await flushMicro();
+    expect(t.applied.slice(1).map(kinds)).toEqual([['delete'], ['restore']]);
+    expect(JSON.stringify(t.get().stacks)).not.toContain(card.image.data);
   });
 
   it('the stack is 200 deep per item', async () => {

@@ -1,13 +1,14 @@
 // M9a Task 10 (spec 4.1–4.3, 3.2): the annotation layers on a PDF page through the real app. Records are planted in the window's store
 // (the screens that make them come with Tasks 11–14), and the page's own DOM says what was drawn (window.__learnAnnotations.drawn);
 // a press with the select tool picks one; an undo rings it. The shots for the design critique are written only when LEARN_T10_SHOTS names a folder.
+import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import { FIXTURES, expectWindow, libraryTab, rowByTitle, expectTooltipText, hoverLikeUser, importPaths, launch, mainWindow, openItem, paragraphs, quiet, readerTab, recordedPopups, runMenuAccelerator, runMenuCommand, runPalette, setPdfZoom, stubContextMenu, textExtraction, textIdle, trashItems } from './helpers';
+import { FIXTURES, expectWindow, libraryTab, rowByTitle, expectTooltipText, hoverLikeUser, importPaths, launch, mainWindow, openItem, paragraphs, quiet, readerTab, recordedPopups, runMenuAccelerator, runMenuCommand, runPalette, setPdfZoom, stubContextMenu, stubSaveDialog, textExtraction, textIdle, trashItems } from './helpers';
 import { consentAndChoose, shaOf } from './tutor-helpers';
 import { inkContrast } from './contrast';
 import { canvasMask, savedPathMask, windowsOfDifference } from './ink-compare';
-import { annotationRows, failAnnotationSaves, seedAnnotations } from './annotation-helpers';
+import { annotationRows, annotationSaves, failAnnotationSaves, seedAnnotations } from './annotation-helpers';
 
 const PARAGRAPHS = path.join(FIXTURES, 'paragraphs.pdf');
 const UNSET = { LEARN_E2E_SETTINGS: '' };
@@ -19,7 +20,7 @@ interface AnnWin {
   __learnAnnotations?: {
     drawn?(pageIndex: number): Drawn[];
     toPdf?(pageIndex: number, x: number, y: number): [number, number];
-    state?(itemId: string): { loaded: boolean; selected: string | null; undo: number; redo: number; tool: string; popover: string | null; draft: string | null; save: { unsaved: number; state: string } };
+    state?(itemId: string): { loaded: boolean; selected: string | null; undo: number; redo: number; tool: string; popover: string | null; draft: string | null; save: { unsaved: number; refused?: number; state: string } };
     getState(): {
       act(itemId: string, ops: unknown[], opts: { when: 'now'; undo: boolean }): void;
       flushItem(itemId: string): Promise<unknown>;
@@ -3334,6 +3335,65 @@ const releaseDebounce = (page: Page) =>
   });
 const setComment = (page: Page, itemId: string, id: string, comment: string) =>
   page.evaluate(([i, r, c]) => (window as unknown as AnnWin).__learnAnnotations!.getState().act(i!, [{ kind: 'update', id: r, body: { comment: c } }], { when: 'debounce', undo: true } as never), [itemId, id, comment] as const);
+
+test('final review I2: a note whose save lands after its item went to the trash is refused for good and set aside, not sent again; the trashed tab shows the failed chip with the trash as its cause, and at quit the sheet\'s 임시 내보내기 writes the note', async ({}, testInfo) => {
+  test.setTimeout(120_000);
+  const { app, page, itemId } = await open(testInfo);
+  try {
+    const b = (await pageBox(page))!;
+    await page.getByTestId('pdf-stage').focus();
+    await page.keyboard.press('n');
+    await page.mouse.click(b.x + b.width - 34, b.y + 120);
+    await expect(noteField(page)).toBeFocused();
+    // The 500 ms debounce is held: the note is typed and in memory only, when its item goes to the trash.
+    await holdDebounce(page);
+    try {
+      await page.keyboard.type('휴지통 뒤에 닿은 노트', { delay: 20 });
+      await expect.poll(async () => (await recsOf(page, itemId))[0]?.body.text).toBe('휴지통 뒤에 닿은 노트');
+      expect((await stateOf(page, itemId)).save.unsaved).toBe(1);
+      // Through main, not the menu (the menu sends the notes first, R-X16): the save comes after the trash, as one does after a flush that ran out of its 3 s.
+      expect(await trashItems(page, [itemId])).toBe(1);
+      await expect(page.getByTestId('reader-trashed')).toBeVisible();
+    } finally {
+      await releaseDebounce(page);
+    }
+    await expect.poll(async () => (await annotationSaves(app)).failed, { message: 'main refused the save' }).toBe(1);
+    const chip = page.getByTestId('reader-trashed').getByTestId('save-chip');
+    await expect(chip).toHaveAttribute('data-state', 'failed');
+    await expect(chip).toHaveText('저장하지 못함');
+    // The reader's probe went with the reader: the store itself says what it keeps.
+    const saveOf = () => page.evaluate((id) => (window as unknown as { __learnAnnotations: { getState(): { items: Record<string, { save: { refused: number; unsaved: number } }> } } }).__learnAnnotations.getState().items[id]!.save, itemId);
+    await expect.poll(saveOf).toMatchObject({ refused: 1, unsaved: 1 });
+    expect(await annotationRows(app, itemId)).toEqual([]);
+    await chip.click();
+    await expect(page.getByTestId('save-panel-cause')).toHaveText('자료가 휴지통에 있어 저장할 수 없습니다. 복원한 뒤 다시 시도하거나 임시로 내보내 두세요.');
+    await expect(page.getByTestId('save-panel-kept')).toHaveText('저장하지 못한 필기\u00a01개는 이\u00a0창을 닫기 전까지 남아 있습니다.');
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('save-panel')).toHaveCount(0);
+    // Set aside, not sent again by itself: longer than the 2 s after which a failure that may pass is sent once more (the positive control is AC06's "two failed saves").
+    await page.waitForTimeout(2_500);
+    expect((await annotationSaves(app)).failed).toBe(1);
+    // At quit: the sheet, and its 임시 내보내기 writes the note, under the trashed item's stored title.
+    const out = testInfo.outputPath('trashed-unsaved.json');
+    await stubSaveDialog(app, out);
+    const quit = () => app.evaluate(({ app: electronApp }) => electronApp.quit());
+    const first = await expectWindow(app, 'sheet', quit);
+    await expect(first.getByTestId('sheet-root')).toHaveAttribute('data-kind', 'unsavedAnnotations');
+    await expect(first.getByTestId('unsaved-title')).toHaveText('필기 1개를 저장하지 못했습니다');
+    const again = await expectWindow(app, 'sheet', async () => {
+      await first.getByTestId('unsaved-export').click().catch(() => {});
+    });
+    await expect.poll(() => fs.existsSync(out)).toBe(true);
+    const file = JSON.parse(fs.readFileSync(out, 'utf8')) as { format: string; item: { id: string }; ops: Array<{ op: string; annotation?: { type: string; body: { text: string } } }> };
+    expect(file).toMatchObject({ format: 'learn-unsaved-annotations', item: { id: itemId } });
+    expect(file.ops).toMatchObject([{ op: 'create', annotation: { type: 'note', body: { text: '휴지통 뒤에 닿은 노트' } } }]);
+    const exited = app.waitForEvent('close');
+    await again.getByTestId('unsaved-quit').click().catch(() => {});
+    await exited;
+  } finally {
+    await app.close().catch(() => {});
+  }
+});
 
 test('spec 7.8: closing a tab sends its annotations first (tab.close waits), then closes and lets go of the item\'s store', async ({}, testInfo) => {
   const { app, page, itemId, revisionId } = await open(testInfo);

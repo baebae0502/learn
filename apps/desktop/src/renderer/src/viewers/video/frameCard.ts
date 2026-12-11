@@ -26,6 +26,8 @@ export interface FrameCardDeps {
   revoke(url: string): void;
   setTimer(fn: () => void, ms: number): unknown;
   clearTimer(timer: unknown): void;
+  /** Whether the item can take one more annotation; when it cannot, the limit's notice is shown (final review M1). */
+  room(): boolean;
 }
 
 /** The items a card is being made for, so a second press while the first capture is on its way makes no second card. */
@@ -57,6 +59,8 @@ export async function makeFrameCard(deps: FrameCardDeps): Promise<string | null>
   const handle = video.getState().handle;
   if (!handle || video.getState().revisionId === null) return null;
   if (scope.annotate.getState().frameDrawing !== null || making.has(scope.id)) return null;
+  // Asked before the video stops: a full item keeps playing and says so.
+  if (!deps.room()) return null;
   making.add(scope.id);
   try {
     handle.pause();

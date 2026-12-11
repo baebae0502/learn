@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compareReading, paneGroups, readingPlace } from '../src/annotations-order';
+import { compareReading, paneGroups, readingPlace, sortReading } from '../src/annotations-order';
 import type { AnnotationRecord } from '../src/annotations';
 import type { Quad, SourceAnchor } from '../src/anchors';
 
@@ -61,6 +61,25 @@ describe('readingPlace', () => {
   it('time is its start', () => {
     expect(readingPlace(at(1500))).toEqual({ pageIndex: null, atMs: 1500, top: 0, left: 0 });
     expect(readingPlace({ kind: 'audio', revisionId: rev, startMs: 900, endMs: 900 })).toMatchObject({ pageIndex: null, atMs: 900 });
+  });
+});
+
+describe('sortReading (final review M2: each place read once)', () => {
+  it('gives the order compareReading gives, in a new array, for marks, notes, long strokes, page anchors and times', () => {
+    const rs = [
+      rec('note', pdf(1, box(10, 700, 20, 710)), { id: 'p1' }),
+      rec('ink', pdf(0, box(10, 100, 20, 110)), { id: 'ink-low' }),
+      rec('note', { kind: 'pdf', revisionId: rev, precision: 'page', pageIndex: 0 }, { id: 'page' }),
+      rec('highlight', pdf(0, box(50, 600, 290, 612)), { id: 'mid' }),
+      rec('note', pdf(0, box(10, 100, 20, 110)), { id: 'same-b', createdAt: '2026-11-27T00:00:02.000Z' }),
+      rec('note', pdf(0, box(10, 100, 20, 110)), { id: 'same-a', createdAt: '2026-11-27T00:00:02.000Z' }),
+      rec('memo', at(1000), { id: 't1' }),
+    ];
+    const input = [...rs];
+    const out = sortReading(rs);
+    expect(out.map((r) => r.id)).toEqual([...rs].sort(compareReading).map((r) => r.id));
+    expect(out.map((r) => r.id)).toEqual(['page', 'mid', 'ink-low', 'same-a', 'same-b', 'p1', 't1']);
+    expect(rs).toEqual(input);
   });
 });
 

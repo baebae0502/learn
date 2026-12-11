@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CollectionsRepository, LibraryRepository, TagsRepository, readOrganizeSnapshot, type Db } from '../src/index';
+import { AnnotationsRepository, CollectionsRepository, LibraryRepository, TagsRepository, readOrganizeSnapshot, type Db } from '../src/index';
 import { freshDb, seedItem } from './fixtures';
 
 let db: Db;
@@ -106,6 +106,52 @@ describe('keepOneOfDuplicates (spec 5)', () => {
     const result = repo.keepOneOfDuplicates([lone, a[1], '00000000-0000-4000-8000-000000000000']);
     expect(result).toMatchObject({ kept: [], trashed: [], undo: { trashed: [], memberships: [], tags: [] } });
     expect(deletedAt(lone)).toBeNull();
+  });
+});
+
+describe('keepOneOfDuplicates never sends an annotated copy to the trash (M9a final review M5)', () => {
+  let n = 0;
+  /** A live note (or one deleted, the undo of this run can bring back) on the item's original revision. */
+  const noteOn = (itemId: string, deleted = false) => {
+    const rev = (db.prepare(`SELECT r.id FROM source_revisions r JOIN item_assets ia ON ia.asset_id = r.asset_id AND ia.role = 'original' WHERE ia.item_id = ?`).pluck().get(itemId)) as string;
+    const id = `00000000-0000-4000-8000-${String((n += 1)).padStart(12, '0')}`;
+    const notes = new AnnotationsRepository(db);
+    notes.apply(itemId, `op-${n}`, [{ op: 'create', annotation: { id, type: 'note', color: 1, anchor: { kind: 'pdf', revisionId: rev, precision: 'region', pageIndex: 0, quads: [[0, 0, 10, 0, 0, 10, 10, 10]], coordinateSpace: 'pdf-user-space' }, body: { text: '노트' } } }], '2026-10-31T01:30:00.000Z');
+    if (deleted) notes.apply(itemId, `op-${n}-d`, [{ op: 'delete', id, expectedVersion: 1 }], '2026-10-31T01:31:00.000Z');
+  };
+
+  it('the copy with notes is the one kept, though another was imported first; the others give it their collections and tags', () => {
+    const { a } = twoGroups();
+    noteOn(a[1]);
+    const red = tags.create('중요').id;
+    tags.assign(red, [a[0]]);
+    // The mark of the one that stays (the first of its group) is on the annotated copy before the clean-up.
+    expect(readOrganizeSnapshot(db).duplicates[0]).toEqual([a[1], a[0], a[2]]);
+    const result = repo.keepOneOfDuplicates([a[0]]);
+    expect(result).toMatchObject({ kept: [a[1]], trashed: [a[0], a[2]] });
+    expect(result).not.toHaveProperty('spared');
+    expect(deletedAt(a[1])).toBeNull();
+    expect(repo.getItemDetail(a[1]).tags.map((t) => t.id)).toEqual([red]);
+  });
+
+  it('of two copies with notes the earlier is kept and the other is left where it is, untouched and named: the group stays', () => {
+    const { a, b } = twoGroups();
+    noteOn(a[0]);
+    noteOn(a[2]);
+    const exam = collections.create({ name: '시험' }).id;
+    collections.addItems(exam, [a[2]]);
+    const result = repo.keepOneOfDuplicates([a[0]]);
+    expect(result).toMatchObject({ kept: [a[0]], trashed: [a[1]], spared: [a[2]], undo: { trashed: [a[1]], memberships: [] } });
+    expect([deletedAt(a[0]), deletedAt(a[2])]).toEqual([null, null]);
+    expect(readOrganizeSnapshot(db).duplicates).toContainEqual([a[0], a[2]]);
+    // Cleaning every group again trashes the other group's copy, and names the one left again.
+    expect(repo.keepOneOfAllDuplicates()).toMatchObject({ trashed: [b[1]], spared: [a[2]] });
+  });
+
+  it('a deleted note does not hold a copy back (the next start removes it for good)', () => {
+    const { a } = twoGroups();
+    noteOn(a[1], true);
+    expect(repo.keepOneOfDuplicates([a[0]])).toMatchObject({ kept: [a[0]], trashed: [a[1], a[2]] });
   });
 });
 

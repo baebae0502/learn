@@ -25,6 +25,32 @@ export function pushStep(s: UndoStacks, step: UndoStep, depth: number = ANNOTATI
   return { undo: undo.length > depth ? undo.slice(undo.length - depth) : undo, redo: [] };
 }
 
+/**
+ * The stacks without the pictures of the cards in `ids` (cards main has stored): a stored card is undone by a delete and redone by a restore, so its picture
+ * (up to 1.4 MB of base64 each) is never needed again. The stacks then hold no picture main already has. Unchanged stacks come back as they were.
+ */
+export function dropPictures(s: UndoStacks, ids: ReadonlySet<string>): UndoStacks {
+  if (ids.size === 0) return s;
+  const ops = (list: PendingOp[]): PendingOp[] => {
+    if (!list.some((o) => o.kind === 'create' && o.image !== undefined && ids.has(o.record.id))) return list;
+    return list.map((o) => (o.kind === 'create' && o.image !== undefined && ids.has(o.record.id) ? { kind: 'create', record: o.record } : o));
+  };
+  const steps = (list: UndoStep[]): UndoStep[] => {
+    let out = list;
+    list.forEach((step, i) => {
+      const forward = ops(step.forward);
+      const inverse = ops(step.inverse);
+      if (forward === step.forward && inverse === step.inverse) return;
+      if (out === list) out = [...list];
+      out[i] = { ...step, forward, inverse };
+    });
+    return out;
+  };
+  const undo = steps(s.undo);
+  const redo = steps(s.redo);
+  return undo === s.undo && redo === s.redo ? s : { undo, redo };
+}
+
 /** Takes the newest step off undo and puts it on redo; null when there is none. */
 export function popUndo(s: UndoStacks): { stacks: UndoStacks; step: UndoStep } | null {
   const step = s.undo[s.undo.length - 1];

@@ -239,6 +239,22 @@ describe('searchMatches: notes among the rows', () => {
     expect(r.noteTotal).toBe(2);
   });
 
+  it('orders the notes of one page by their place on it, as the 필기 pane does (compareReading): not by the time made, the id or the rank', () => {
+    const a = item();
+    const rev = revisionOf(a.itemId);
+    // Made in the reverse of reading order: the lower note first, with the smaller id and the earlier time, and a stronger match.
+    const low = { id: '00000000-0000-4000-8000-000000000001', y: 100, text: '형광 형광 형광 아래쪽 노트' };
+    const high = { id: '00000000-0000-4000-8000-000000000002', y: 600, text: '형광 위쪽 노트' };
+    const notes = new AnnotationsRepository(db);
+    for (const [n, at] of [[low, '2026-12-01T00:00:00.000Z'], [high, '2026-12-01T00:00:01.000Z']] as const) {
+      notes.apply(a.itemId, newId(), [{ op: 'create', annotation: { id: n.id, type: 'note', color: 1, anchor: region(rev, 2, n.y), body: { text: n.text } } }], at);
+    }
+    const rows = searchMatches(db, a.itemId, '형광').matches;
+    expect(rows.map((m) => (m.kind === 'note' ? m.annotationId : m.kind))).toEqual([high.id, low.id]);
+    // Through the scan (two letters) as through the index.
+    expect(searchMatches(db, a.itemId, '노트').matches.map((m) => (m.kind === 'note' ? m.annotationId : m.kind))).toEqual([high.id, low.id]);
+  });
+
   it('puts a note on page two between the page rows of pages one and five', () => {
     const a = item();
     put(a.sha, 1, '형광 쪽');

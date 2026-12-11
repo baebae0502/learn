@@ -142,10 +142,12 @@ export interface KeepOneUndo {
 }
 
 export interface KeepOneResult {
-  /** One per group it cleaned: the item imported first (`createdAt`, then id). */
+  /** One per group it cleaned: a copy with notes if there is one, else the item imported first (`createdAt`, then id). */
   kept: string[];
   trashed: string[];
   undo: KeepOneUndo;
+  /** Copies left in place because they hold notes of their own (a second annotated copy is never trashed); absent when none was. */
+  spared?: string[];
 }
 
 export type ImportOutcome =

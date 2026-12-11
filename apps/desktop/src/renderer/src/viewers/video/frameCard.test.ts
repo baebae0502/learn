@@ -6,7 +6,7 @@ import { createAnnotateTab } from '../../annotations/annotateTab';
 
 const CAPTURED = { atMs: 18_234, decodedWidth: 2560, decodedHeight: 1080, image: { width: 1280, height: 540, data: 'AAAA' }, url: 'blob:x', clock: '00:18' };
 
-const setup = (o: { capture?: () => Promise<typeof CAPTURED>; revisionId?: string | null; hasHandle?: boolean; color?: AnnotationColor } = {}) => {
+const setup = (o: { capture?: () => Promise<typeof CAPTURED>; revisionId?: string | null; hasHandle?: boolean; color?: AnnotationColor; room?: boolean } = {}) => {
   const video = createVideoStore();
   const annotate = createAnnotateTab();
   const order: string[] = [];
@@ -18,15 +18,25 @@ const setup = (o: { capture?: () => Promise<typeof CAPTURED>; revisionId?: strin
   const nav = vi.fn(() => void order.push('nav'));
   const revoke = vi.fn();
   const seed = vi.fn();
+  const room = vi.fn(() => o.room ?? true);
   const timers: Array<() => void> = [];
   const deps: FrameCardDeps = {
-    scope: { id: 'item-1', video, annotate }, act, seedImage: seed, color: () => o.color ?? 3, newId: () => 'card-1', now: () => '2026-12-08T00:00:00.000Z', unfold, showNav: nav, revoke,
+    scope: { id: 'item-1', video, annotate }, act, seedImage: seed, color: () => o.color ?? 3, newId: () => 'card-1', now: () => '2026-12-08T00:00:00.000Z', unfold, showNav: nav, revoke, room,
     setTimer: (fn) => { timers.push(fn); return timers.length; }, clearTimer: () => undefined,
   };
-  return { seed, deps, video, annotate, order, pause, captureFrame, act, unfold, nav, revoke, timers };
+  return { seed, deps, video, annotate, order, pause, captureFrame, act, unfold, nav, revoke, timers, room };
 };
 
 describe('makeFrameCard: the frame under the playhead kept as a card (spec 10.2)', () => {
+  it('an item with no room for one more annotation makes no card: nothing is paused or captured, and the limit is said (room)', async () => {
+    const t = setup({ room: false });
+    expect(await makeFrameCard(t.deps)).toBeNull();
+    expect(t.room).toHaveBeenCalledTimes(1);
+    expect(t.order).toEqual([]);
+    expect(t.act).not.toHaveBeenCalled();
+    expect(t.annotate.getState().frameDrawing).toBeNull();
+  });
+
   it('pauses, captures, makes the card with its picture in one write, opens the memo pane on it and enters the drawing', async () => {
     const t = setup();
     expect(await makeFrameCard(t.deps)).toBe('card-1');

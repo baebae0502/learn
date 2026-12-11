@@ -29,6 +29,10 @@ export const annotations = {
       diskFull: '디스크\u00a0공간이 부족합니다. 공간을 확보한 뒤 다시 시도하세요.',
       readOnly: '라이브러리 폴더에 쓸 수 없습니다. 폴더 권한을 확인한 뒤 다시 시도하세요.',
       other: '잠시 뒤 다시 시도하세요.',
+      /** Main refused the change for good (a bad request): it is set aside, so nothing after it waits for it. */
+      refused: '저장할 수 없는 필기입니다. 임시로 내보내 두면 파일에서 내용을 확인할 수 있습니다.',
+      /** The tab's item is in the trash, where nothing is saved. */
+      trashed: '자료가 휴지통에 있어 저장할 수 없습니다. 복원한 뒤 다시 시도하거나 임시로 내보내 두세요.',
     },
     kept: (n: number) => `저장하지 못한 필기\u00a0${n}개는 이\u00a0창을 닫기 전까지 남아 있습니다.`,
     export: '임시\u00a0내보내기…',
@@ -125,8 +129,8 @@ export const annotations = {
     /** The text field of a row being edited. */
     fieldName: '메모',
     emptyTitle: '시간\u00a0메모가 없습니다',
-    emptyText: '재생하다가 ⇧⌘M을 누르면 그\u00a0시간에 메모를 남길 수 있습니다.',
-    emptyAction: '현재\u00a0시간에 메모',
+    /** `keys`: the platform's label of 현재 시간에 메모's key (⇧⌘M on a Mac, Ctrl+Shift+M elsewhere). The button under it is that command's own label. */
+    emptyText: (keys: string) => `재생하다가 ${keys}을 누르면 그\u00a0시간에 메모를 남길 수 있습니다.`,
     /** A card's tail after its clock (Task 18 draws card rows; the dots' tip names them already). */
     frameTail: '정지\u00a0화면',
     /** The dots' name for a screen reader. */

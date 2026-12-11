@@ -50,8 +50,9 @@ export function VideoReader({ item }: { item: LibraryItem }) {
     store.getState().patch({ media: audio ? 'audio' : 'video', revisionId: item.revisionId });
   }, [store, audio, item.revisionId]);
   // The item's memos are read once its tab is open (spec 7.1): the pane and the scrubber's dots draw from the store as it fills.
+  // A read that fails is no reason to hold the reader (as the PDF reader's): it is logged by its code, never left unhandled.
   useEffect(() => {
-    void annotationsStore.getState().load(item.id);
+    annotationsStore.getState().load(item.id).catch((e: unknown) => console.warn(`[video] memos not read: ${(e as { code?: string } | undefined)?.code ?? 'INTERNAL'}`));
   }, [item.id]);
   const status = useVideo((s) => s.status);
   const settings = useVideoSettings();

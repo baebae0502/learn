@@ -224,7 +224,7 @@ test('the colour dot opens eight colours and changes the memo in one undo step; 
   }
 });
 
-test('the annotation menu of a row: 메모 편집 opens the field, 필기 삭제 deletes (R-X24 names it 메모 편집)', async ({}, testInfo) => {
+test('the annotation menu of a row: 메모 편집 opens the field, of a memo and of a still-frame card (final review I3), 필기 삭제 deletes (R-X24 names it 메모 편집)', async ({}, testInfo) => {
   const { app, page, itemId } = await open(testInfo, { memos: 2 });
   try {
     await stubContextMenu(app, '메모 편집');
@@ -243,6 +243,24 @@ test('the annotation menu of a row: 메모 편집 opens the field, 필기 삭제
     await rows(page).nth(1).click({ button: 'right' });
     await expect(rows(page)).toHaveCount(1);
     await expect.poll(() => textsOf(app, itemId)).toEqual(['seed memo 0']);
+    // A card's row: the same 메모 편집 opens the same field on the card, and its words are the card's.
+    await seekTo(page, 20_000);
+    await runMenuCommand(app, 'video.frameMemo');
+    await expect(page.getByTestId('frame-bar')).toBeVisible();
+    await page.getByTestId('frame-done').click();
+    await expect(page.getByTestId('frame-bar')).toHaveCount(0);
+    const card = page.locator('[data-testid="memo-row"][data-kind="frame"]');
+    await expect(card).toHaveCount(1);
+    const cardId = await page.evaluate((id) => [...(window as unknown as AnnWin).__learnAnnotations.getState().items[id]!.records.entries()].find(([, r]) => r.type === 'frame')![0], itemId);
+    await stubContextMenu(app, '메모 편집');
+    await card.click({ button: 'right' });
+    await expect.poll(async () => (await recordedPopups(app)).length).toBe(1);
+    expect((await recordedPopups(app))[0]!.map((i) => i.label)).toContain('메모 편집');
+    await expect(card.getByTestId('memo-field')).toBeFocused();
+    await page.keyboard.type('카드의 글');
+    await page.keyboard.press('Enter');
+    await expect(fieldOf(page)).toHaveCount(0);
+    await expect.poll(async () => ((await annotationRows(app, itemId)).find((r) => r.id === cardId)?.body as { text?: string } | undefined)?.text).toBe('카드의 글');
   } finally {
     await app.close();
   }
@@ -603,7 +621,10 @@ test('the empty pane says what to do and its button starts a draft; the dots lay
   try {
     await page.getByTestId('reader-nav-memos').click();
     await expect(page.getByTestId('memos-empty')).toContainText('시간 메모가 없습니다');
-    await expect(page.getByTestId('memos-empty')).toContainText('재생하다가 ⇧⌘M을 누르면 그 시간에 메모를 남길 수 있습니다.');
+    // The key is the platform's (final review M4): ⇧⌘M on a Mac, Ctrl+Shift+M elsewhere, as the button's tooltip names it.
+    const darwin = (await page.evaluate(() => document.documentElement.dataset['platform'])) === 'darwin';
+    await expect(page.getByTestId('memos-empty')).toContainText(`재생하다가 ${darwin ? '⇧⌘M' : 'Ctrl+Shift+M'}을 누르면 그 시간에 메모를 남길 수 있습니다.`);
+    await expect(page.getByTestId('memos-add')).toHaveText('현재 시간에 메모');
     await expect(dots(page)).toHaveCount(0);
     await expectNoSeriousA11y(page, 'time memos: empty');
     await page.getByTestId('memos-add').click();

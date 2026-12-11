@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Check, CircleAlert } from 'lucide-react';
 import { Button as AriaButton, Dialog, DialogTrigger, Focusable, Heading, Popover } from 'react-aria-components';
 import { formatTimeOfDay } from '../format';
@@ -33,7 +33,7 @@ function useChipView(itemId: string, where: 'reader' | 'trashed'): { view: ChipV
  * button that opens the pop-over with the cause, the count that stays, a temporary export and a retry. `trashed`: the tab's item is in the trash
  * (TrashedNotice, which has no toolbar): only the failed chip is drawn, with no slot, and its cause is the trash.
  */
-export function SaveChip({ itemId, narrow, trashed }: { itemId: string; narrow?: boolean; trashed?: boolean }) {
+export function SaveChip({ itemId, narrow, trashed, anchorRef }: { itemId: string; narrow?: boolean; trashed?: boolean; anchorRef?: RefObject<HTMLElement | null> }) {
   const { view, unsaved } = useChipView(itemId, trashed === true ? 'trashed' : 'reader');
   // One assertive announcement as the state turns to failed (spec 7.7), not at every render.
   const failed = view.kind === 'failed';
@@ -57,7 +57,7 @@ export function SaveChip({ itemId, narrow, trashed }: { itemId: string; narrow?:
   return (
     <>
       {view.kind === 'failed' ? (
-        <FailedChip id={chipId} itemId={itemId} narrow={narrow === true} trashed={trashed === true} cause={view.cause} unsaved={unsaved} onRetry={() => void (refocus.current = true)} />
+        <FailedChip id={chipId} itemId={itemId} narrow={narrow === true} trashed={trashed === true} {...(anchorRef ? { anchorRef } : {})} cause={view.cause} unsaved={unsaved} onRetry={() => void (refocus.current = true)} />
       ) : trashed === true ? null : view.kind !== 'none' ? (
         <Tooltip label={tip}>
           <Focusable>
@@ -76,7 +76,7 @@ export function SaveChip({ itemId, narrow, trashed }: { itemId: string; narrow?:
   );
 }
 
-function FailedChip({ id, itemId, cause, unsaved, narrow, trashed, onRetry }: { id: string; itemId: string; cause: SaveFailureCause; unsaved: number; narrow: boolean; trashed: boolean; onRetry: () => void }) {
+function FailedChip({ id, itemId, cause, unsaved, narrow, trashed, anchorRef, onRetry }: { id: string; itemId: string; cause: SaveFailureCause; unsaved: number; narrow: boolean; trashed: boolean; anchorRef?: RefObject<HTMLElement | null>; onRetry: () => void }) {
   const s = t.annotations.save;
   const { env } = useCommands();
   const tip = trashed ? s.tipTrashed : s.tipFailed;
@@ -102,7 +102,10 @@ function FailedChip({ id, itemId, cause, unsaved, narrow, trashed, onRetry }: { 
           <span className="save-chip-text" data-testid="save-chip-text">{s.failed}</span>
         </AriaButton>
       </Tooltip>
-      <Popover className="menu-popover save-panel" placement={trashed ? 'bottom' : 'bottom end'} offset={4} data-testid="save-panel">
+      {/* The trashed chip's pop-over is placed against the notice and the chip's line together (TrashedNotice's anchor): under the chip when it
+          fits, else above the notice with its tile, not over the notice with the tile's top showing above it (Mac critique minor 5: 15 pt in
+          a 684-high window). */}
+      <Popover className="menu-popover save-panel" placement={trashed ? 'bottom' : 'bottom end'} offset={4} {...(trashed && anchorRef ? { triggerRef: anchorRef } : {})} data-testid="save-panel">
         <Dialog className="save-panel-body" aria-labelledby="save-panel-title">
           <Heading slot="title" id="save-panel-title" className="save-panel-title">{s.panelTitle}</Heading>
           <p className="save-panel-cause ui-prose" data-testid="save-panel-cause">{s.cause[cause]}</p>

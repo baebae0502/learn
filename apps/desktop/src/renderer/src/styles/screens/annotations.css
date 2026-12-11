@@ -312,6 +312,17 @@
     justify-content: center;
     margin-top: var(--space-12);
   }
+  /* The notice and the chip's line as one box, from the tile's top to the chip's bottom: the chip's pop-over is placed against it, so a
+     pop-over with no room under the chip opens above the tile rather than over the notice (SaveChip). Nothing is drawn. */
+  .trashed-anchor {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: calc(-1 * (var(--space-12) + var(--hit-target)));
+    pointer-events: none;
+    visibility: hidden;
+  }
   .save-chip.is-trashed {
     width: auto;
     padding: 0 var(--space-8);

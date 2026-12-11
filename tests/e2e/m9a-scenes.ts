@@ -1355,6 +1355,13 @@ const trashGroup: SceneGroup = {
       const vw = await page.evaluate(() => innerWidth);
       expect(panel.x).toBeGreaterThanOrEqual(0);
       expect(panel.x + panel.width).toBeLessThanOrEqual(vw);
+      // Under the chip, or above the whole notice where there is no room under it (a 684-high window): never over the notice with its tile's top
+      // showing above the pop-over (Mac all 48703731432, critique minor 5).
+      const notice = (await page.getByTestId('reader-trashed').boundingBox())!;
+      const c = (await chip.boundingBox())!;
+      const below = panel.y >= c.y + c.height;
+      const above = panel.y + panel.height <= notice.y;
+      expect(below || above, `the pop-over (y ${Math.round(panel.y)}–${Math.round(panel.y + panel.height)}) is under the chip (${Math.round(c.y + c.height)}) or above the notice (${Math.round(notice.y)})`).toBe(true);
     } });
     await page.keyboard.press('Escape');
     await page.evaluate(() => window.learn.prefs.set({ fontSize: 13 }));

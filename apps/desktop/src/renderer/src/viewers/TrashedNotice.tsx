@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { Trash2 } from 'lucide-react';
 import { commandById } from '@learn/domain';
 import { useCommands } from '../commands/CommandProvider';
@@ -15,6 +16,8 @@ import { SaveChip } from '../annotations/SaveChip';
  */
 export function TrashedNotice({ itemId }: { itemId: string }) {
   const { env, run, isEnabled } = useCommands();
+  // The notice with the chip's line under it, as one box: the chip's pop-over is placed against it (SaveChip).
+  const anchorRef = useRef<HTMLDivElement>(null);
   return (
     <div className="reader-stage">
       <div className="stage-center">
@@ -38,8 +41,9 @@ export function TrashedNotice({ itemId }: { itemId: string }) {
         </Notice>
         {/* Its own line under the notice, outside the notice's status: out of the flow, so its coming and going moves nothing. */}
         <div className="trashed-chip-line" data-testid="trashed-chip-line">
-          <SaveChip itemId={itemId} trashed />
+          <SaveChip itemId={itemId} trashed anchorRef={anchorRef} />
         </div>
+        <div ref={anchorRef} className="trashed-anchor" aria-hidden="true" />
         </div>
       </div>
     </div>

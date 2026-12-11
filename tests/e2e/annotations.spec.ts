@@ -1995,6 +1995,65 @@ test('on the Mac a ctrl+click is the other context click: the word the system se
   }
 });
 
+test('the reader rings only a focus that came by keyboard navigation: after a pointer press or the app\'s focus, no ring through H, ⌘Z, ⇧⌘Z, ⌘R, ⌥⌘4 or a tool key; Tab and F6 into the stage ring it (Mac critique M2)', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo);
+  try {
+    const stage = page.getByTestId('pdf-stage');
+    /** The rings drawn in the reader: the stage's overlay, a page's text layer's outline (pdf.js gives each a tab stop). */
+    const rings = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>('.pdf-stage, .pdf-stage .textLayer')]
+          .filter((el) => el.matches(':focus-visible') && (el.classList.contains('pdf-stage') ? getComputedStyle(el, '::after').boxShadow !== 'none' : getComputedStyle(el).outlineStyle !== 'none'))
+          .map((el) => (el.classList.contains('pdf-stage') ? 'the stage' : `the text layer of page ${el.closest<HTMLElement>('.page')?.dataset['pageNumber']}`)),
+      );
+    // Chromium makes the focused element :focus-visible after any key without ⌘, ⌥ or ctrl, and every focus after it, until a press elsewhere:
+    // the measure must see that condition, or "no ring" proves nothing.
+    const chromiumCallsItVisible = () => page.evaluate(() => document.activeElement?.matches(':focus-visible') ?? false);
+    // Before any press in the stage (the reader opened from the library): a key, then the app puts the focus on the stage.
+    await page.keyboard.press('p');
+    await page.keyboard.press('Escape');
+    await stage.evaluate((el) => el.focus());
+    expect(await chromiumCallsItVisible(), 'a key, then a focus by the app: Chromium calls it visible').toBe(true);
+    expect.soft(await rings(), 'a key, then the app\'s focus on the stage').toEqual([]);
+    await dragWords(page);
+    await expect.poll(async () => (await selectedString(page)).length).toBeGreaterThan(0);
+    await page.keyboard.press('h');
+    await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(1);
+    expect(await chromiumCallsItVisible(), 'H after the pointer: Chromium calls the focus visible').toBe(true);
+    expect.soft(await rings(), 'after the pointer and H').toEqual([]);
+    for (const [id, name] of [['edit.undo', '⌘Z'], ['edit.redo', '⇧⌘Z'], ['reader.rotateCw', '⌘R'], ['reader.showNotes', '⌥⌘4']] as const) {
+      await runMenuAccelerator(app, id);
+      await settled(page);
+      expect.soft(await rings(), `after ${name}`).toEqual([]);
+    }
+    // A tool key with the focus put back on the stage by a command: still none.
+    await stage.evaluate((el) => el.focus());
+    await page.keyboard.press('p');
+    await page.keyboard.press('Escape');
+    expect.soft(await rings(), 'after a tool key on the stage').toEqual([]);
+    // Keyboard navigation rings it: F6 to the page field, Tab to the stage.
+    for (let i = 0; i < 4 && !(await page.getByTestId('pdf-page-field').evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press('F6');
+    await expect(page.getByTestId('pdf-page-field')).toBeFocused();
+    for (let i = 0; i < 40 && !(await stage.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press('Tab');
+    await expect(stage).toBeFocused();
+    expect.soft(await rings(), 'Tab into the stage').toEqual(['the stage']);
+    // And a tool key there keeps it: the focus came by the keyboard.
+    await page.keyboard.press('p');
+    await page.keyboard.press('Escape');
+    expect.soft(await rings(), 'a tool key after Tab').toEqual(['the stage']);
+    // A pointer press on the page takes it away again (the page turned back first, for the drag's words).
+    await runMenuAccelerator(app, 'reader.rotateCcw');
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-rotation', '0');
+    await quiet(page);
+    await dragWords(page, 1);
+    await page.keyboard.press('u');
+    await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(2);
+    expect.soft(await rings(), 'the pointer again, then U').toEqual([]);
+  } finally {
+    await app.close();
+  }
+});
+
 test('at 150 % the pick\'s moving end is kept in view across as well as down: after ⇧↓ to a line\'s end the scroller moved sideways and the end is inside it', async ({}, testInfo) => {
   const { app, page } = await open(testInfo);
   try {

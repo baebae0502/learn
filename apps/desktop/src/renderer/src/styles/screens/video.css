@@ -19,6 +19,11 @@
       inset 0 0 0 calc(1px + var(--focus-ring-width)) var(--image-focus-dark),
       inset 0 0 0 calc(2px + var(--focus-ring-width)) var(--video-stage);
   }
+  /* The ring is for keyboard navigation (Mac critique M2): a focus that came into the stage by a pointer press or by the app (stageFocus.ts)
+     draws none, whatever key follows. */
+  .video-stage:not([data-focus-from='keyboard']):focus-visible::after {
+    box-shadow: none;
+  }
   /* The reader toolbar's one menu is as wide as the others' (design-spec 7.3). */
   .subtitles-menu .menu {
     min-width: 232px; /* local: the reader menus' width (design-spec 7.3 mockup) */

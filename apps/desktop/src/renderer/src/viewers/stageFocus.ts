@@ -1,68 +1,55 @@
 import { useEffect, type RefObject } from 'react';
+import { lastInput } from '../ui/inputModality';
 
 /**
- * A reader stage's ring is for keyboard navigation (Mac critique M2). Chromium makes the focused element `:focus-visible` after any key
- * pressed without ⌘, ⌥ or ctrl, and keeps every later focus visible until a pointer press focuses another element
- * (KeyboardEventManager → Node::UpdateHadKeyboardEvent; Element::SetFocused; SelectorChecker::MatchesFocusVisiblePseudoClass, Chromium 152).
- * So after a click on the page a tool key (H, P …) rang the page's text layer (pdf.js gives each a tab stop), and a command that put the
- * focus back on the stage rang the stage: 54 of the Mac demo's 132 PDF seconds.
+ * The reader stages' focus ring (Mac critique M2; review I1 and its ruling).
  *
- * The stage says how the focus came into it, `data-focus-from`: "keyboard" when it came by keyboard navigation (Tab and ⇧Tab, F6, esc out of a
- * field or a pop-up, ↩ or space on a control that hands the focus on), "other" when it came by a pointer press or by the app after a shortcut
- * or a command. The screens' CSS draws the ring for "keyboard" only. A shortcut key or a command inside the stage leaves the mark as it was.
+ * The ring follows `:focus-visible`, as every ring in the app does: Chromium shows it after keyboard input. A registered command shortcut
+ * quiets it: a key the keymap ran (H U N P E, esc, K J L …) or a menu accelerator (⌘Z ⇧⌘Z ⌘R ⌥⌘1–5 …: `menuCommand` with `byKey`).
+ * Chromium counts any key without ⌘, ⌥ or ctrl as keyboard input (KeyboardEventManager → Node::UpdateHadKeyboardEvent) and keeps every later
+ * focus visible until a pointer press focuses another element (Element::SetFocused, SelectorChecker::MatchesFocusVisiblePseudoClass,
+ * Chromium 152). So after a drag and H the page's text layer (pdf.js gives each a tab stop) rang, and the stage rang whenever a command
+ * gave it the focus back: 54 of the Mac demo's 132 PDF seconds. The next navigation key or pointer press lets the ring follow
+ * `:focus-visible` again. The navigation keys are Tab and ⇧Tab, F6 and ⇧F6, the arrows, and esc out of a field or a pop-up (the
+ * keyboard's way back to the stage).
+ *
+ * The state is the root's `data-stage-ring-quiet`; the screens' CSS draws no stage ring under it (pdf-viewer.css, video.css).
  */
-export const isNavigationKey = (e: Pick<KeyboardEvent, 'key'>, active: Element | null): boolean =>
-  e.key === 'Tab' ||
-  e.key === 'F6' ||
-  // esc out of a field or a pop-up; or with the focus let go to the body while a pop-up is up (its pressed button went with its state).
-  (e.key === 'Escape' && active !== null && (isField(active) || active.closest(POPUP) !== null || (active === document.body && document.querySelector(POPUP) !== null))) ||
-  // ↩ or space on a control that hands the focus on (영역 붙이기's button, a pop-up's row, the page field): the keyboard user's own move.
-  ((e.key === 'Enter' || e.key === ' ') && active !== null && active.matches(ACTIVATES));
+export type RingInput = { kind: 'pointer' } | { kind: 'key'; key: string; modified: boolean; inField: boolean; command: boolean } | { kind: 'accelerator' };
 
-const isField = (el: Element): boolean => el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || (el instanceof HTMLElement && el.isContentEditable);
-const POPUP = '[role="dialog"], [role="menu"], [role="listbox"]';
-const CONTROLS = `${POPUP}, [role="toolbar"], button, input, textarea, select, a[href]`;
-const ACTIVATES = 'button, a[href], input, [role="button"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"], [role="tab"]';
-
-/** How long after a navigation key a focus arriving counts as its: a pop-up's close gives the focus back a render or two after its esc. */
-export const NAVIGATION_FOCUS_MS = 300;
-
-export function trackFocusOrigin(stage: HTMLElement, now: () => number = () => performance.now()): () => void {
-  let navigatedAt = Number.NEGATIVE_INFINITY;
-  let byKeyboard = false;
-  const onKey = (e: KeyboardEvent) => {
-    if (isNavigationKey(e, document.activeElement)) navigatedAt = now();
-  };
-  // The first focus move after a navigation key is that key's, wherever it lands; any later one is not (a menu's esc gives the focus to its
-  // button first, and a focus the app moves in afterwards is the app's). Taken on the document's capture, before the stage hears of it.
-  const onAnyFocus = () => {
-    byKeyboard = now() - navigatedAt <= NAVIGATION_FOCUS_MS;
-    navigatedAt = Number.NEGATIVE_INFINITY;
-  };
-  const onFocusIn = () => stage.setAttribute('data-focus-from', byKeyboard ? 'keyboard' : 'other');
-  // A press on the page while the stage has the focus already moves none: the focus is the pointer's from now on. A press on a control or a
-  // pop-up in the stage (the find bar, the selection pop-up, a mark's pop-over) is not one on the page and leaves the mark as it was.
-  const onPointer = (e: PointerEvent) => {
-    if (e.target instanceof Element && e.target.closest(CONTROLS) !== null) return;
-    stage.setAttribute('data-focus-from', 'other');
-  };
-  document.addEventListener('keydown', onKey, true);
-  document.addEventListener('focusin', onAnyFocus, true);
-  stage.addEventListener('focusin', onFocusIn);
-  stage.addEventListener('pointerdown', onPointer, true);
-  return () => {
-    document.removeEventListener('keydown', onKey, true);
-    document.removeEventListener('focusin', onAnyFocus, true);
-    stage.removeEventListener('focusin', onFocusIn);
-    stage.removeEventListener('pointerdown', onPointer, true);
-  };
+/** A key that moves the focus through the window, not a command. */
+export function isNavigationKey(input: { key: string; modified: boolean; inField: boolean }): boolean {
+  if (input.modified) return false;
+  return input.key === 'Tab' || input.key === 'F6' || input.key.startsWith('Arrow') || (input.key === 'Escape' && input.inField);
 }
 
-/** trackFocusOrigin on the stage the ref holds, for as long as the reader is mounted. */
-export function useFocusOriginRing(stageRef: RefObject<HTMLElement | null>): void {
+/** Whether the stage rings are quiet after an input, from whether they were. */
+export function ringsQuietAfter(quiet: boolean, input: RingInput): boolean {
+  if (input.kind === 'pointer') return false;
+  if (input.kind === 'accelerator') return true;
+  if (isNavigationKey(input)) return false;
+  return input.command ? true : quiet;
+}
+
+export const RING_QUIET_ATTRIBUTE = 'data-stage-ring-quiet';
+
+/** Tells the rings about an input: the root's mark follows ringsQuietAfter. */
+export function noteRingInput(input: RingInput, root: HTMLElement = document.documentElement): void {
+  const quiet = root.hasAttribute(RING_QUIET_ATTRIBUTE);
+  const next = ringsQuietAfter(quiet, input);
+  if (next !== quiet) root.toggleAttribute(RING_QUIET_ATTRIBUTE, next);
+}
+
+/**
+ * A reader opened from the keyboard (↩ on its row, the palette) takes the focus on its stage, as a reader shown again takes it back
+ * (ReaderTabs): the keyboard user's next keys are the reader's and the ring shows where the focus is. Only when nothing has the focus (the
+ * row that opened it went with the library's view), and never after a pointer: a double click leaves the focus where it was.
+ */
+export function useKeyboardOpenFocus(stageRef: RefObject<HTMLElement | null>, shown: boolean): void {
   useEffect(() => {
     const stage = stageRef.current;
-    if (!stage) return;
-    return trackFocusOrigin(stage);
-  }, [stageRef]);
+    if (!stage || !shown) return;
+    const free = document.activeElement === null || document.activeElement === document.body;
+    if (free && lastInput() === 'keyboard') stage.focus({ preventScroll: true });
+  }, [stageRef, shown]);
 }

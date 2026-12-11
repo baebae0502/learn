@@ -3,6 +3,7 @@ import { setInteractionModality } from 'react-aria-components';
 import { COMMANDS, type CommandId, type CommandSpec, type KeySpec } from '@learn/domain';
 import { isComposingKey } from '../ui/ime';
 import { noteKey } from '../ui/inputModality';
+import { noteRingInput } from '../viewers/stageFocus';
 import { focusOwnsKey, inOpenPopup } from './focusOwnsKey';
 import { isEditing } from './isEditing';
 import { isCommandEnabled, menuTarget, runCommand, type CommandEnv } from './registry';
@@ -72,7 +73,11 @@ export function useKeymap(env: CommandEnv, active: boolean): void {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
       // An open menu's or list's typeahead is a text entry too: only the keys marked `inText` (F6) go through it.
-      const ids = keyCommands(e, isEditing(e.target) || inOpenPopup(e.target), COMMANDS, (code) => focusOwnsKey(e.target, code));
+      const inField = isEditing(e.target) || inOpenPopup(e.target);
+      const ring = { kind: 'key', key: e.key, modified: e.metaKey || e.ctrlKey || e.altKey, inField } as const;
+      // A navigation key lets the stages' rings follow :focus-visible again (stageFocus.ts); a command key, below, quiets them.
+      noteRingInput({ ...ring, command: false });
+      const ids = keyCommands(e, inField, COMMANDS, (code) => focusOwnsKey(e.target, code));
       if (ids.length === 0) return;
       // Esc belongs to whatever modal surface is open (a sheet, the palette): a key that is only sometimes a command is not taken for them.
       if (!activeRef.current && e.code === 'Escape') return;
@@ -86,11 +91,18 @@ export function useKeymap(env: CommandEnv, active: boolean): void {
         const held = heldToggle(e);
         const taken = ids.some((id) => (held ? isCommandEnabled(id, env, menuTarget(id, env)) : runCommand(id, env, menuTarget(id, env))));
         if (!taken) return;
+        noteRingInput({ ...ring, command: true });
       }
       e.preventDefault();
       e.stopPropagation();
     };
+    // A pointer press lets the stages' rings follow :focus-visible again (Chromium's own rule then hides a mouse focus's ring).
+    const onPointer = () => noteRingInput({ kind: 'pointer' });
     addEventListener('keydown', onKey, { capture: true });
-    return () => removeEventListener('keydown', onKey, { capture: true });
+    addEventListener('pointerdown', onPointer, { capture: true });
+    return () => {
+      removeEventListener('keydown', onKey, { capture: true });
+      removeEventListener('pointerdown', onPointer, { capture: true });
+    };
   }, []);
 }

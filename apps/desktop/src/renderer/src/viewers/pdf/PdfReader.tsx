@@ -46,7 +46,7 @@ import { ViewMenu } from './ViewMenu';
 import { ZoomField } from './ZoomField';
 import { clampZoom } from './zoom';
 import { currentCiteOfJump } from '../../tutor/tutorStore';
-import { useFocusOriginRing } from '../stageFocus';
+import { useKeyboardOpenFocus } from '../stageFocus';
 
 type PageJump = Extract<PendingJump, { kind: 'page' }>;
 
@@ -66,7 +66,7 @@ export function PdfReader({ item }: { item: LibraryItem }) {
   /** The document opened but the viewer could not show it. */
   const [viewFailed, setViewFailed] = useState(false);
   const stageRef = useRef<HTMLDivElement>(null);
-  useFocusOriginRing(stageRef);
+  useKeyboardOpenFocus(stageRef, shown);
   /** The view's scroller, as the view reports it: the scroll bar watch follows a view that mounts again. */
   const [scroll, setScroll] = useState<HTMLElement | null>(null);
   const ready = pdf?.ready === true && handle !== null;

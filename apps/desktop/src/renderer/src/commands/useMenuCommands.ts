@@ -3,6 +3,7 @@ import { closePalette } from '../palette/Palette';
 import { useShell } from '../state/shell-store';
 import { isEditing } from './keymap';
 import { menuTarget, runCommand, yieldsToText, type CommandEnv } from './registry';
+import { noteRingInput } from '../viewers/stageFocus';
 
 /**
  * Application-menu clicks and accelerators arrive as menuCommand; the registry decides whether they apply now. A menu
@@ -14,6 +15,8 @@ import { menuTarget, runCommand, yieldsToText, type CommandEnv } from './registr
 export function useMenuCommands(env: CommandEnv): void {
   useLearnEvent('menuCommand', ({ commandId, args, byKey }) => {
     if (byKey && yieldsToText(commandId) && isEditing(document.activeElement)) return;
+    // A menu accelerator (⌘Z, ⌘R, ⌥⌘4 …) is a command shortcut: the stages' rings are quiet until the next navigation key or press (stageFocus.ts).
+    if (byKey) noteRingInput({ kind: 'accelerator' });
     const run = () => runCommand(commandId, env, { ...menuTarget(commandId, env), ...(args ? { args } : {}) });
     // ⌘Z and ⇧⌘Z in the open palette are its field's: it stays open, and the handler sends them to the field (R-X18).
     if (commandId !== 'app.palette' && commandId !== 'edit.undo' && commandId !== 'edit.redo' && useShell.getState().paletteOpen) closePalette(run);

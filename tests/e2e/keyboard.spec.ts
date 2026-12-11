@@ -2053,6 +2053,55 @@ test('F6 → the reader → F6 → the composer, then Tab through the materials 
   }
 });
 
+// ---- The stage's ring for a keyboard user (Mac critique M2, review I1, ruling: the ring follows :focus-visible and goes after a command shortcut) ----
+
+/** The rings drawn in the reader: the stage's overlay, and a page's text layer's outline (pdf.js gives each a tab stop). */
+const readerRings = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('.pdf-stage, .pdf-stage .textLayer')]
+      .filter((el) => el.matches(':focus-visible') && (el.classList.contains('pdf-stage') ? getComputedStyle(el, '::after').boxShadow !== 'none' : getComputedStyle(el).outlineStyle !== 'none'))
+      .map((el) => (el.classList.contains('pdf-stage') ? 'the stage' : 'a text layer')),
+  );
+
+test('a reader opened with ↩ on its row rings its stage for the keyboard user; H and ⌘Z, command shortcuts, let the ring go; Tab brings it back', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'), { env: { LEARN_E2E_SETTINGS: '' }, colorScheme: null });
+  try {
+    await (await mainWindow(app)).evaluate((w) => w.setContentSize(1440, 900));
+    const [doc] = await importPaths(page, [path.join(FIXTURES, 'paragraphs.pdf')]);
+    const marks = () => page.evaluate((i) => (window as unknown as { __learnAnnotations: { getState(): { items: Record<string, { records: Map<string, unknown> } | undefined> } } }).__learnAnnotations.getState().items[i]?.records.size ?? 0, doc!.id);
+    await expect(rowByTitle(page, 'paragraphs')).toBeVisible();
+    // F6 to the table (its cursor row), ↩: the reader opens with the focus on its stage, and the keyboard user sees where it is.
+    await f6To(page, 'content');
+    expect(await focusedTestId(page)).toBe('item-row');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-rendered', /^[1-9]\d*$/);
+    await expect(page.getByTestId('pdf-scroll')).toHaveAttribute('data-restored', /.*/);
+    const stage = page.getByTestId('pdf-stage');
+    await expect(stage).toBeFocused();
+    await expect.poll(() => readerRings(page), { message: 'the stage the reader opened on by ↩' }).toEqual(['the stage']);
+    // ↩ on the stage picks the line at the centre (no command); H marks it: a command shortcut, and the ring goes.
+    await page.keyboard.press('Enter');
+    await expect.poll(() => page.evaluate(() => window.getSelection()?.toString().trim().length ?? 0)).toBeGreaterThan(0);
+    expect(await readerRings(page), 'the stage keeps its ring through its own ↩').toEqual(['the stage']);
+    await page.keyboard.press('h');
+    await expect(page.getByTestId('pdf-said')).toHaveText(/하이라이트했습니다/);
+    expect(await readerRings(page), 'after H').toEqual([]);
+    // ⌘Z through its menu item, as its accelerator runs it (CDP keys never reach the native menu on Linux).
+    await expect.poll(marks).toBe(1);
+    await runMenuAccelerator(app, 'edit.undo');
+    await expect.poll(marks).toBe(0);
+    expect(await readerRings(page), 'after ⌘Z').toEqual([]);
+    // Tab: keyboard navigation, the ring is back (on the next stop, a page's text layer); ⇧Tab back to the stage rings it.
+    await page.keyboard.press('Tab');
+    await expect.poll(() => readerRings(page), { message: 'after Tab' }).not.toEqual([]);
+    for (let i = 0; i < 6 && !(await stage.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press('Shift+Tab');
+    await expect(stage).toBeFocused();
+    expect(await readerRings(page), 'the stage after ⇧Tab').toEqual(['the stage']);
+  } finally {
+    await app.close();
+  }
+});
+
 // ---- M9a G7 (spec 1.3, 20.3): the annotation journey by keyboard alone ----------------------------------------------------------
 
 test('keyboard only: select, highlight, note, the notes pane, undo — axe at every stop', async ({}, testInfo) => {

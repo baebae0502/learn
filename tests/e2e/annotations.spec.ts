@@ -1494,7 +1494,11 @@ test('the keyboard picks text on the stage (R-D21): F6 to the page field, Tab to
     const longer = (await range())!.text.position.end;
     await page.keyboard.press('Shift+ArrowLeft');
     await expect.poll(async () => (await range())!.text.position.end).toBeLessThan(longer);
-    // Start over with ↩ and the two arrows for the check.
+    // Start over with ↩ and the two arrows for the check. A pick read for 300 ms has its translation pop-up up, which takes the first esc
+    // (the stage's order: the pop-up, then the pick); the pop-up is waited for, so the two escs are always the pop-up's and the pick's.
+    await expect(page.locator('.sel-popup')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.sel-popup')).toHaveCount(0);
     await page.keyboard.press('Escape');
     expect(await selectedString(page), 'esc lets go').toBe('');
     await page.evaluate((v) => { const s = document.querySelector('.pdf-scroll')!; s.scrollTop = v.top; s.scrollLeft = v.left; }, view);

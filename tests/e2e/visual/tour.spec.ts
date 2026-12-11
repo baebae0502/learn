@@ -4252,8 +4252,15 @@ test('T1b ⑩ ⑪: the full composer at the tutor\'s 380, 344 and 320 and 960 fo
 const M9A_OFF = `${CANVASES_OFF} ${VIDEO_OFF} .frame-thumb img, .passage-chip img.thumb, .bubble-passage img { visibility: hidden !important; }`;
 /** The clock's words in the M9a pictures (a tooltip's save time, a session's start, the item panel's last reading) at one fixed time, as `fixClock` does. */
 async function fixM9aClock(page: Page): Promise<void> {
+  // Only the text nodes that hold a time are rewritten: a tooltip's label and key spans keep their markup.
   await page.locator('[role="tooltip"], [data-testid="tutor-session-head"] .m, [data-testid="reading-line"]').evaluateAll((els) => {
-    for (const e of els) e.textContent = (e.textContent ?? '').replace(/(오전|오후)(\s)\d{1,2}:\d{2}/, '오전$29:31');
+    const time = /(오전|오후)(\s)\d{1,2}:\d{2}/;
+    for (const e of els) {
+      const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n !== null; n = walk.nextNode()) {
+        if (time.test(n.nodeValue ?? '')) n.nodeValue = (n.nodeValue ?? '').replace(time, '오전$29:31');
+      }
+    }
   });
 }
 

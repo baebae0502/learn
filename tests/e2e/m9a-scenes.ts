@@ -505,6 +505,7 @@ const pdfGroup: SceneGroup = {
     await page.getByTestId('notes-kind').click();
     await page.keyboard.press('Escape'); // the kind menu, if one is open, is closed
     await expect(page.getByRole('menu')).toHaveCount(0);
+    const scrollBefore = await page.getByTestId('pdf-scroll').evaluate((el) => el.scrollTop);
     await page.getByTestId('notes-row').nth(2).focus();
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter'); // the row is pressed: it is selected (no pop-over), the page jumps and flashes
@@ -517,6 +518,14 @@ const pdfGroup: SceneGroup = {
       await expect(page.locator('.notes-row.is-selected')).toHaveCount(1);
       await expect(page.locator('.notes-row.is-cursor')).toHaveCount(0);
     } });
+    // The row's mark stays selected after that picture: let it go (esc on the stage), so the next pictures show no ring nor selected row.
+    await page.getByTestId('pdf-stage').focus();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.notes-row.is-selected')).toHaveCount(0);
+    await expect(page.locator('.annot-ring')).toHaveCount(0);
+    // …and the page back where it was before the row's jump, so the pictures after (the chip's) frame the same page as before.
+    await page.getByTestId('pdf-scroll').evaluate((el, top) => { el.scrollTop = top; }, scrollBefore);
+    await expect.poll(() => page.getByTestId('pdf-scroll').evaluate((el) => el.scrollTop)).toBe(scrollBefore);
     await unfocus(page);
     await page.getByTestId('notes-kind').click();
     await shoot({ name: 'notes-kind-menu', what: '종류 ▾ open', check: async () => { await expect(page.getByRole('menu')).toBeVisible(); } });
@@ -543,6 +552,7 @@ const pdfGroup: SceneGroup = {
     await shoot({ name: 'chip-failed', what: 'the chip that could not save and its panel: the cause, the count that stays, a temporary export, a retry', axe: true, check: async () => {
       await expect(page.getByTestId('save-panel')).toBeVisible();
       await expect(page.getByTestId('save-panel-cause')).toBeVisible();
+      await expect(page.locator('.annot-ring'), 'no mark left selected by an earlier picture').toHaveCount(0);
     } });
     await page.keyboard.press('Escape');
     // The failed chip's tooltip at 15 pt (carry: no word alone on its second line).

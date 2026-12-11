@@ -134,6 +134,17 @@ describe('keepOneOfDuplicates never sends an annotated copy to the trash (M9a fi
     expect(repo.getItemDetail(a[1]).tags.map((t) => t.id)).toEqual([red]);
   });
 
+  it('two copies with notes imported in the same instant: the one the library marks 남김 (the group\'s first) is the one keep-one keeps — both break the tie by id', () => {
+    const { a } = twoGroups();
+    noteOn(a[0]);
+    noteOn(a[2]);
+    db.prepare('UPDATE items SET created_at = ? WHERE id IN (?, ?)').run('2026-01-01T00:00:00.000Z', a[0], a[2]);
+    const shown = repo.duplicateGroups().find((g) => g.itemIds.includes(a[0]))!.itemIds[0]!;
+    expect(shown).toBe([a[0], a[2]].sort()[0]);
+    expect(readOrganizeSnapshot(db).duplicates.find((g) => g.includes(a[0]))![0]).toBe(shown);
+    expect(repo.keepOneOfDuplicates([a[0]]).kept).toEqual([shown]);
+  });
+
   it('of two copies with notes the earlier is kept and the other is left where it is, untouched and named: the group stays', () => {
     const { a, b } = twoGroups();
     noteOn(a[0]);

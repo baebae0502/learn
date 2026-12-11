@@ -483,7 +483,7 @@ export class LibraryRepository {
                 SELECT live.sha256, live.id FROM live
                 JOIN items i ON i.id = live.id
                 WHERE live.sha256 IN (SELECT sha256 FROM live GROUP BY sha256 HAVING COUNT(DISTINCT id) >= 2)
-                ORDER BY live.sha256, ${HAS_NOTES} DESC, i.created_at, i.rowid`)
+                ORDER BY live.sha256, ${HAS_NOTES} DESC, i.created_at, i.id`)
       .all() as { sha256: string; id: string }[];
     const groups: DuplicateGroup[] = [];
     for (const r of rows) {

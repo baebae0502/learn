@@ -2,6 +2,11 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { CollectionsRepository, LibraryRepository, TagsRepository, readMenuOrganize, readOrganizeSnapshot, type Db } from '../src/index';
 import { freshDb, seedItem } from './fixtures';
 
+/** Items in the order duplicate groups use for a tie (no notes here): the earliest import, then the id — as main's keep-one does. */
+const keepOrder = (db: Db, ids: string[]): string[] =>
+  db.prepare(`SELECT id FROM items WHERE id IN (${ids.map(() => '?').join(',')}) ORDER BY created_at, id`).pluck().all(...ids) as string[];
+
+
 let db: Db;
 let collections: CollectionsRepository;
 let tags: TagsRepository;
@@ -89,10 +94,10 @@ describe('readOrganizeSnapshot', () => {
     seedItem(db, { sha: 'b'.repeat(64) }); // unique
     const d1 = seedItem(db, { sha: 'd'.repeat(64) });
     const d2 = seedItem(db, { reuseAsset: d1.asset });
-    expect(readOrganizeSnapshot(db).duplicates).toEqual([[first.itemId, second.itemId, linked.itemId], [d1.itemId, d2.itemId]]);
+    expect(readOrganizeSnapshot(db).duplicates).toEqual([keepOrder(db, [first.itemId, second.itemId, linked.itemId]), keepOrder(db, [d1.itemId, d2.itemId])]);
     expect(readOrganizeSnapshot(db).duplicates).toEqual(library.duplicateGroups().map((g) => g.itemIds));
     library.trash([d2.itemId]);
-    expect(readOrganizeSnapshot(db).duplicates).toEqual([[first.itemId, second.itemId, linked.itemId]]);
+    expect(readOrganizeSnapshot(db).duplicates).toEqual([keepOrder(db, [first.itemId, second.itemId, linked.itemId])]);
   });
 
   it('reads a trashed item back into every list when it is restored', () => {

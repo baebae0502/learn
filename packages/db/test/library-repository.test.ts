@@ -6,6 +6,11 @@ import {
 } from '../src/index';
 import { expectLearnError, seedItem } from './fixtures';
 
+/** Items in the order duplicate groups use for a tie (no notes here): the earliest import, then the id — as main's keep-one does. */
+const keepOrder = (db: Db, ids: string[]): string[] =>
+  db.prepare(`SELECT id FROM items WHERE id IN (${ids.map(() => '?').join(',')}) ORDER BY created_at, id`).pluck().all(...ids) as string[];
+
+
 let db: Db;
 let repo: LibraryRepository;
 beforeEach(() => {
@@ -387,11 +392,11 @@ describe('LibraryRepository: organize fields, metadata, trash, duplicates', () =
     const d1 = seedItem(db, { sha: SHA_D });
     const d2 = seedItem(db, { reuseAsset: d1.asset });
     expect(repo.duplicateGroups()).toEqual([
-      { sha256: SHA_A, itemIds: [first.itemId, second.itemId, linked.itemId] },
-      { sha256: SHA_D, itemIds: [d1.itemId, d2.itemId] },
+      { sha256: SHA_A, itemIds: keepOrder(db, [first.itemId, second.itemId, linked.itemId]) },
+      { sha256: SHA_D, itemIds: keepOrder(db, [d1.itemId, d2.itemId]) },
     ]);
     repo.trash([d2.itemId]);
-    expect(repo.duplicateGroups()).toEqual([{ sha256: SHA_A, itemIds: [first.itemId, second.itemId, linked.itemId] }]);
+    expect(repo.duplicateGroups()).toEqual([{ sha256: SHA_A, itemIds: keepOrder(db, [first.itemId, second.itemId, linked.itemId]) }]);
   });
 
   it('counts every backed-up table', () => {

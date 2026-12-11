@@ -22,6 +22,10 @@ export const annotations = {
     tipSaving: '필기를 저장하는 중입니다',
     tipSaved: (time: string) => `필기를 모두 저장했습니다 · ${time}`,
     tipFailed: '필기를 저장하지 못했습니다 — 누르면 다시 시도할 수 있습니다',
+    /** The trashed tab's chip: a retry cannot work while the item is in the trash, so the tip promises none. */
+    tipTrashed: '필기를 저장하지 못했습니다 — 자료가 휴지통에 있습니다',
+    /** The trashed pop-over's primary button: the notice's own 복원, which sends the set-aside changes again. */
+    restore: '복원',
     /** Read once, assertively, when the state turns to failed. */
     announceFailed: '필기를 저장하지 못했습니다',
     panelTitle: '필기를 저장하지 못했습니다',
@@ -32,7 +36,7 @@ export const annotations = {
       /** Main refused the change for good (a bad request): it is set aside, so nothing after it waits for it. */
       refused: '저장할 수 없는 필기입니다. 임시로 내보내 두면 파일에서 내용을 확인할 수 있습니다.',
       /** The tab's item is in the trash, where nothing is saved. */
-      trashed: '자료가 휴지통에 있어 저장할 수 없습니다. 복원한 뒤 다시 시도하거나 임시로 내보내 두세요.',
+      trashed: '이\u00a0자료가 휴지통에 있어 저장할 수 없습니다. 복원하면 다시 저장합니다.',
     },
     kept: (n: number) => `저장하지 못한 필기\u00a0${n}개는 이\u00a0창을 닫기 전까지 남아 있습니다.`,
     export: '임시\u00a0내보내기…',

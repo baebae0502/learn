@@ -8,6 +8,8 @@ import { Icon } from '../ui/Icon';
 import { Spinner } from '../ui/Spinner';
 import { showToast } from '../ui/toasts';
 import { Tooltip } from '../ui/Tooltip';
+import { useCommands } from '../commands/CommandProvider';
+import { trashActions } from '../trash/actions';
 import { annotationsStore, useItemAnnotations } from './annotationStore';
 import { exportUnsaved } from './flush';
 import { chipDelay, chipView, type ChipView, type SaveFailureCause } from './saveView';
@@ -55,7 +57,7 @@ export function SaveChip({ itemId, narrow, trashed }: { itemId: string; narrow?:
   return (
     <>
       {view.kind === 'failed' ? (
-        <FailedChip id={chipId} itemId={itemId} narrow={narrow === true} cause={view.cause} unsaved={unsaved} onRetry={() => void (refocus.current = true)} />
+        <FailedChip id={chipId} itemId={itemId} narrow={narrow === true} trashed={trashed === true} cause={view.cause} unsaved={unsaved} onRetry={() => void (refocus.current = true)} />
       ) : trashed === true ? null : view.kind !== 'none' ? (
         <Tooltip label={tip}>
           <Focusable>
@@ -74,8 +76,10 @@ export function SaveChip({ itemId, narrow, trashed }: { itemId: string; narrow?:
   );
 }
 
-function FailedChip({ id, itemId, cause, unsaved, narrow, onRetry }: { id: string; itemId: string; cause: SaveFailureCause; unsaved: number; narrow: boolean; onRetry: () => void }) {
+function FailedChip({ id, itemId, cause, unsaved, narrow, trashed, onRetry }: { id: string; itemId: string; cause: SaveFailureCause; unsaved: number; narrow: boolean; trashed: boolean; onRetry: () => void }) {
   const s = t.annotations.save;
+  const { env } = useCommands();
+  const tip = trashed ? s.tipTrashed : s.tipFailed;
   const [open, setOpen] = useState(false);
   // A second press while the panel is up is ignored; the button stays enabled so the focus stays in the pop-over (esc closes it from there).
   const exporting = useRef(false);
@@ -92,32 +96,50 @@ function FailedChip({ id, itemId, cause, unsaved, narrow, onRetry }: { id: strin
   };
   return (
     <DialogTrigger isOpen={open} onOpenChange={setOpen}>
-      <Tooltip label={s.tipFailed} balance>
-        <AriaButton id={id} className="save-chip is-failed" data-state="failed" {...(narrow ? { 'data-narrow': '' } : {})} data-testid="save-chip" aria-label={`${s.failed}. ${s.tipFailed}`}>
+      <Tooltip label={tip} balance>
+        <AriaButton id={id} className={trashed ? 'save-chip is-failed is-trashed' : 'save-chip is-failed'} data-state="failed" {...(narrow ? { 'data-narrow': '' } : {})} data-testid="save-chip" aria-label={`${s.failed}. ${tip}`}>
           <Icon icon={CircleAlert} size="xs" />
           <span className="save-chip-text" data-testid="save-chip-text">{s.failed}</span>
         </AriaButton>
       </Tooltip>
-      <Popover className="menu-popover save-panel" placement="bottom end" offset={4} data-testid="save-panel">
+      <Popover className="menu-popover save-panel" placement={trashed ? 'bottom' : 'bottom end'} offset={4} data-testid="save-panel">
         <Dialog className="save-panel-body" aria-labelledby="save-panel-title">
           <Heading slot="title" id="save-panel-title" className="save-panel-title">{s.panelTitle}</Heading>
           <p className="save-panel-cause ui-prose" data-testid="save-panel-cause">{s.cause[cause]}</p>
           <p className="save-panel-kept ui-prose" data-testid="save-panel-kept">{s.kept(unsaved)}</p>
           <div className="save-panel-foot">
             <Button size="small" testId="save-export" onPress={() => void doExport()}>{s.export}</Button>
-            <Button
-              size="small"
-              variant="primary"
-              autoFocus
-              testId="save-retry"
-              onPress={() => {
-                setOpen(false);
-                onRetry();
-                annotationsStore.getState().retry(itemId);
-              }}
-            >
-              {s.retry}
-            </Button>
+            {trashed ? (
+              // While the item is in the trash a retry cannot work: the one way on is 복원, which sends the set-aside changes again.
+              <Button
+                size="small"
+                variant="primary"
+                autoFocus
+                testId="save-restore"
+                isDisabled={env.blocked}
+                disabledReason={t.common.busy}
+                onPress={() => {
+                  setOpen(false);
+                  void trashActions.restore({ itemIds: [itemId], collectionIds: [] }, { quiet: true });
+                }}
+              >
+                {s.restore}
+              </Button>
+            ) : (
+              <Button
+                size="small"
+                variant="primary"
+                autoFocus
+                testId="save-retry"
+                onPress={() => {
+                  setOpen(false);
+                  onRetry();
+                  annotationsStore.getState().retry(itemId);
+                }}
+              >
+                {s.retry}
+              </Button>
+            )}
           </div>
         </Dialog>
       </Popover>

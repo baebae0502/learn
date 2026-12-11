@@ -355,16 +355,16 @@ const pdfGroup: SceneGroup = {
     const long = Array.from({ length: 24 }, (_, i): [number, number] => [box.x + 380 + i * 10, box.y + 740 + (i % 2 === 0 ? -24 : 24)]);
     await page.mouse.move(long[0]![0], long[0]![1]);
     await page.mouse.down();
-    let li = 1;
-    const t0 = Date.now();
-    while (Date.now() - t0 < 1_300 && li < long.length - 4) {
+    // Thirteen points, whatever the machine's pace: the stroke is in every picture after this one. Drawn for 1.3 s, it took 13 here and 17 on CI
+    // (48694231272: four more waves in the stroke, 433 px in each later picture). Twelve moves 60 ms apart keep the pen down past the 500 ms save.
+    const LONG_POINTS = 13;
+    for (let li = 1; li < LONG_POINTS; li++) {
       await page.mouse.move(long[li]![0], long[li]![1], { steps: 2 });
-      li += 1;
       await page.waitForTimeout(60);
     }
     await expect.poll(inksInLibrary, { timeout: 3_000 }).toBe(before + 1);
     // The pen's own cursor is drawn at the pointer (a screenshot does not take the OS cursor), so the picture shows the pen is still down and differs from the saved one.
-    const lastPoint = long[li - 1]!;
+    const lastPoint = long[LONG_POINTS - 1]!;
     await shoot({ name: 'long-stroke-saving', what: 'a long stroke drawn for over 500 ms: its first points are saved while the pen is still down (the live canvas holds all of it, the pen\'s cursor is at its end)', keepPointer: true, before: async () => { await drawCursorAt(page, lastPoint[0], lastPoint[1]); }, check: async () => {
       expect(await page.evaluate(() => document.querySelector('#m9a-cursor') !== null), 'the pen cursor is drawn').toBe(true);
       await expect(page.locator('.pdfViewer canvas.learn-annot-live')).toHaveCount(1);

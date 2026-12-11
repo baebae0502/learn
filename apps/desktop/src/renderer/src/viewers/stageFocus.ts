@@ -29,10 +29,17 @@ export const NAVIGATION_FOCUS_MS = 300;
 
 export function trackFocusOrigin(stage: HTMLElement, now: () => number = () => performance.now()): () => void {
   let navigatedAt = Number.NEGATIVE_INFINITY;
+  let byKeyboard = false;
   const onKey = (e: KeyboardEvent) => {
     if (isNavigationKey(e, document.activeElement)) navigatedAt = now();
   };
-  const onFocusIn = () => stage.setAttribute('data-focus-from', now() - navigatedAt <= NAVIGATION_FOCUS_MS ? 'keyboard' : 'other');
+  // The first focus move after a navigation key is that key's, wherever it lands; any later one is not (a menu's esc gives the focus to its
+  // button first, and a focus the app moves in afterwards is the app's). Taken on the document's capture, before the stage hears of it.
+  const onAnyFocus = () => {
+    byKeyboard = now() - navigatedAt <= NAVIGATION_FOCUS_MS;
+    navigatedAt = Number.NEGATIVE_INFINITY;
+  };
+  const onFocusIn = () => stage.setAttribute('data-focus-from', byKeyboard ? 'keyboard' : 'other');
   // A press on the page while the stage has the focus already moves none: the focus is the pointer's from now on. A press on a control or a
   // pop-up in the stage (the find bar, the selection pop-up, a mark's pop-over) is not one on the page and leaves the mark as it was.
   const onPointer = (e: PointerEvent) => {
@@ -40,10 +47,12 @@ export function trackFocusOrigin(stage: HTMLElement, now: () => number = () => p
     stage.setAttribute('data-focus-from', 'other');
   };
   document.addEventListener('keydown', onKey, true);
+  document.addEventListener('focusin', onAnyFocus, true);
   stage.addEventListener('focusin', onFocusIn);
   stage.addEventListener('pointerdown', onPointer, true);
   return () => {
     document.removeEventListener('keydown', onKey, true);
+    document.removeEventListener('focusin', onAnyFocus, true);
     stage.removeEventListener('focusin', onFocusIn);
     stage.removeEventListener('pointerdown', onPointer, true);
   };

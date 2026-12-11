@@ -1236,4 +1236,137 @@ const timeGroup: SceneGroup = {
 };
 
 export const M9A_GROUPS: readonly SceneGroup[] = [pdfGroup, narrowGroup, videoGroup, libraryGroup, boardGroup, toolsGroup, timeGroup];
+// ---- evidence-only: the trashed tab's failed chip and the spared toast (final fix I2 and M5, no design review yet) ----------------------------------------------------
+// Not in M9A_GROUPS: the tour takes no baseline of them; only the evidence's m9a-shots runs them (M9A_EVIDENCE_GROUPS).
+
+const trashGroup: SceneGroup = {
+  id: 'trash',
+  what: 'the trashed tab with the failed save chip (rest, hover, focus), its pop-over (keyboard, narrow, 15 pt), the 중복 항목 rows with 필기 있음 and the one toast of a clean-up that spared a copy with notes',
+  size: [1440, 900],
+  async run(ctx, shoot) {
+    const { app, page } = ctx;
+    const [paper] = await importPaths(page, [PARAGRAPHS]);
+    await openItem(page, 'paragraphs');
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-rendered', /^[1-9]/);
+    await page.waitForFunction(() => (window as unknown as AnnWin).__learnAnnotations !== undefined);
+    await expect.poll(async () => (await stateOf(page, paper!.id)).loaded).toBe(true);
+    // As the final fix's E2E: a note is in memory only (the 500 ms debounce held) when its item goes to the trash through main; its save then comes after the trash and main refuses it.
+    const now = new Date().toISOString();
+    const record = { id: randomUUID(), itemId: paper!.id, type: 'note', color: 2, anchorId: '', version: 0, createdAt: now, updatedAt: now, originMessageId: null, image: null, anchor: { kind: 'pdf', revisionId: paper!.revisionId, precision: 'region', pageIndex: 0, quads: [[100, 500, 100, 500, 100, 500, 100, 500]], coordinateSpace: 'pdf-user-space' }, body: { text: '휴지통 뒤에 닿은 노트' } };
+    await page.evaluate(() => {
+      const w = window as unknown as { __held: Array<() => void>; __setTimeout: typeof setTimeout };
+      w.__held = [];
+      w.__setTimeout = window.setTimeout;
+      window.setTimeout = ((fn: () => void, ms?: number, ...rest: unknown[]) => (ms === 500 ? (w.__held.push(() => fn(...(rest as []))), 0) : w.__setTimeout(fn, ms, ...rest))) as typeof setTimeout;
+    });
+    try {
+      await page.evaluate(([id, rec]) => (window as unknown as AnnWin).__learnAnnotations.getState().act(id as string, [{ kind: 'create', record: rec } as never], { when: 'debounce', undo: true } as never), [paper!.id, record] as const);
+      expect(await trashItems(page, [paper!.id])).toBe(1);
+      await expect(page.getByTestId('reader-trashed')).toBeVisible();
+    } finally {
+      await page.evaluate(() => {
+        const w = window as unknown as { __held?: Array<() => void>; __setTimeout?: typeof setTimeout };
+        if (w.__setTimeout) window.setTimeout = w.__setTimeout;
+        for (const run of w.__held ?? []) run();
+      });
+    }
+    const chip = page.getByTestId('trashed-chip-line').getByTestId('save-chip');
+    await expect(chip).toHaveAttribute('data-state', 'failed');
+    const restore = page.getByTestId('reader-trashed-restore');
+    // The notice's buttons stand on its axis whether the chip is there or not, and the chip is on that axis too.
+    const onAxis = async () => {
+      const notice = (await page.getByTestId('reader-trashed').boundingBox())!;
+      const c = (await chip.boundingBox())!;
+      expect(Math.abs(c.x + c.width / 2 - (notice.x + notice.width / 2)), 'the chip is centred under the notice').toBeLessThan(2);
+      const r = (await restore.boundingBox())!;
+      const back = (await page.getByTestId('reader-trashed-back').boundingBox())!;
+      expect(Math.abs((r.x + back.x + back.width) / 2 - (notice.x + notice.width / 2)), 'the two buttons stand on the notice\'s axis').toBeLessThan(2);
+    };
+    await shoot({ name: 'trashed-chip', what: 'the trashed tab: the notice with its two buttons on its axis and the failed save chip "저장하지 못함" on a line of its own under it', axe: true, check: async () => {
+      await expect(page.getByTestId('reader-trashed')).toBeVisible();
+      await expect(chip).toHaveText('저장하지 못함');
+      await expect(page.getByTestId('reader-trashed').getByTestId('save-chip')).toHaveCount(0);
+      await onAxis();
+    } });
+    await shoot({ name: 'trashed-chip-hover', what: 'the same chip with the pointer on it: the tint on an opaque ground, the red word at 4.5:1 or more on the grey stage', keepPointer: true,
+      before: async () => { await page.mouse.move(2, 400); await chip.hover(); },
+      check: async () => {
+        expect(await chip.evaluate((el) => el.matches(':hover'))).toBe(true);
+        await expect.poll(() => chip.evaluate((el) => getComputedStyle(el).backgroundImage)).toContain('gradient');
+      } });
+    await shoot({ name: 'trashed-chip-focus', what: 'the same chip with the keyboard ring (Tab from the notice\'s second button)', focus: true,
+      before: async () => { await page.getByTestId('reader-trashed-back').focus(); await page.keyboard.press('Tab'); },
+      check: async () => { await expect(chip).toBeFocused(); expect(await chip.evaluate((el) => el.matches(':focus-visible'))).toBe(true); } });
+    const cause = '이 자료가 휴지통에 있어 저장할 수 없습니다. 복원하면 다시 저장합니다.';
+    await shoot({ name: 'trashed-chip-panel', what: 'the pop-over opened from the keyboard, centred under the chip: the trash as the cause, the count that stays, 임시 내보내기… and 복원 (primary, with the ring)', axe: true, focus: true,
+      before: async () => { if ((await page.getByTestId('save-panel').count()) > 0) { await page.keyboard.press('Escape'); await expect(page.getByTestId('save-panel')).toHaveCount(0); } await page.getByTestId('reader-trashed-back').focus(); await page.keyboard.press('Tab'); await page.keyboard.press('Enter'); await expect(page.getByTestId('save-panel')).toBeVisible(); },
+      check: async () => {
+        await expect(page.getByTestId('save-panel-cause')).toHaveText(cause);
+        await expect(page.getByTestId('save-panel-kept')).toHaveText('저장하지 못한 필기 1개는 이 창을 닫기 전까지 남아 있습니다.');
+        await expect(page.getByTestId('save-restore')).toBeFocused();
+        await expect(page.getByTestId('save-retry')).toHaveCount(0);
+        const panel = (await page.getByTestId('save-panel').boundingBox())!;
+        const c = (await chip.boundingBox())!;
+        expect(Math.abs(panel.x + panel.width / 2 - (c.x + c.width / 2)), 'the pop-over is centred under the chip').toBeLessThan(2);
+        await onAxis();
+      } });
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('save-panel')).toHaveCount(0);
+    await expect(chip).toBeFocused();
+    // The narrowest window (960) and 15 pt: the chip's line is its own, so nothing wraps into the actions row.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    const win = await mainWindow(app);
+    await win.evaluate((w) => w.setContentSize(960, 900));
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBe(960);
+
+    await shoot({ name: 'trashed-chip-narrow', what: 'the trashed tab in the narrowest window (960; the tutor cannot be opened on a trashed tab): the notice and the chip\'s own line', check: async () => {
+      await expect(chip).toBeVisible();
+      await onAxis();
+    } });
+    await page.evaluate(() => window.learn.prefs.set({ fontSize: 15 }));
+    await expect.poll(() => page.evaluate(() => document.documentElement.dataset['fontSize'])).toBe('15');
+    await shoot({ name: 'trashed-chip-15pt', what: 'the same narrow tab at 15 pt', check: async () => {
+      await expect(chip).toBeVisible();
+      await onAxis();
+    } });
+    await page.getByTestId('reader-trashed-restore').focus();
+    await chip.click();
+    await shoot({ name: 'trashed-chip-panel-15pt', what: 'the pop-over at 15 pt in the narrow reader, still inside the window', before: async () => { if ((await page.getByTestId('save-panel').count()) === 0) await chip.click(); }, check: async () => {
+      const panel = (await page.getByTestId('save-panel').boundingBox())!;
+      const vw = await page.evaluate(() => innerWidth);
+      expect(panel.x).toBeGreaterThanOrEqual(0);
+      expect(panel.x + panel.width).toBeLessThanOrEqual(vw);
+    } });
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => window.learn.prefs.set({ fontSize: 14 }));
+    await expect.poll(() => page.evaluate(() => document.documentElement.dataset['fontSize'])).toBe('14');
+    await win.evaluate((w) => w.setContentSize(1440, 900));
+    // The merged toast: two copies of one file hold notes, a third has none, and another group has two plain copies. 모두 정리 keeps the first copy with notes,
+    // leaves the second in place, trashes the others, and says it all in one toast with one 실행 취소.
+    const [first] = await importPaths(page, [path.join(FIXTURES, 'sample.pdf')]);
+    const [second] = await importPaths(page, [path.join(FIXTURES, 'sample.pdf')], { allowDuplicate: true });
+    await seedAnnotations(app, first!.id, { highlights: 1, notes: 1, pages: 1 });
+    await seedAnnotations(app, second!.id, { highlights: 2, notes: 1, pages: 1 });
+    await importPaths(page, [path.join(FIXTURES, 'korean.pdf')]);
+    await importPaths(page, [path.join(FIXTURES, 'korean.pdf')], { allowDuplicate: true });
+    await libraryTab(page).click().catch(() => undefined);
+    await specialRow(page, 'duplicates').click();
+    await expect(page.getByTestId('keep-all-duplicates')).toBeVisible();
+    await expect(page.getByTestId('spared-mark')).toHaveCount(1);
+    await shoot({ name: 'duplicates-rows', what: 'the 중복 항목 view before the clean-up: 남김 on the copy with notes that stays, 필기 있음 on the second copy with notes', axe: true, check: async () => {
+      await expect(page.getByTestId('kept-mark')).toHaveCount(2);
+      await expect(page.getByTestId('spared-mark')).toHaveText('필기 있음');
+    } });
+    await page.getByTestId('keep-all-duplicates').click();
+    await expect(page.getByTestId('undo-toast')).toHaveCount(1);
+    await shoot({ name: 'duplicates-toast', what: 'the one toast of a clean-up that left a copy with notes: the result, what was left as its body, one 실행 취소', axe: true, check: async () => {
+      await expect(page.getByTestId('undo-toast')).toContainText('중복 항목 1개를 휴지통으로 옮겼습니다');
+      await expect(page.getByTestId('undo-toast')).toContainText('필기가 있는 중복 항목 1개는 그대로 두었습니다.');
+      await expect(page.getByTestId('undo-action')).toHaveCount(1);
+      await expect(page.getByTestId('duplicates-spared')).toHaveCount(0);
+    } });
+  },
+};
+
+export const M9A_EVIDENCE_GROUPS: readonly SceneGroup[] = [trashGroup];
 export type { Session };

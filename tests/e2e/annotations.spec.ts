@@ -24,6 +24,7 @@ interface AnnWin {
     getState(): {
       act(itemId: string, ops: unknown[], opts: { when: 'now'; undo: boolean }): void;
       flushItem(itemId: string): Promise<unknown>;
+      retry(itemId: string): void;
       items: Record<string, { records: Map<string, { anchor: unknown; body: unknown }>; stacks: { undo: unknown[]; redo: unknown[] } } | undefined>;
     };
   };
@@ -3347,6 +3348,8 @@ test('final review I2: a note whose save lands after its item went to the trash 
     await expect(noteField(page)).toBeFocused();
     // The 500 ms debounce is held: the note is typed and in memory only, when its item goes to the trash.
     await holdDebounce(page);
+    const restoreButton = page.getByTestId('reader-trashed-restore');
+    let restoreX = -1;
     try {
       await page.keyboard.type('휴지통 뒤에 닿은 노트', { delay: 20 });
       await expect.poll(async () => (await recsOf(page, itemId))[0]?.body.text).toBe('휴지통 뒤에 닿은 노트');
@@ -3354,25 +3357,39 @@ test('final review I2: a note whose save lands after its item went to the trash 
       // Through main, not the menu (the menu sends the notes first, R-X16): the save comes after the trash, as one does after a flush that ran out of its 3 s.
       expect(await trashItems(page, [itemId])).toBe(1);
       await expect(page.getByTestId('reader-trashed')).toBeVisible();
+      restoreX = (await restoreButton.boundingBox())!.x;
     } finally {
       await releaseDebounce(page);
     }
     await expect.poll(async () => (await annotationSaves(app)).failed, { message: 'main refused the save' }).toBe(1);
-    const chip = page.getByTestId('reader-trashed').getByTestId('save-chip');
+    const chip = page.getByTestId('trashed-chip-line').getByTestId('save-chip');
     await expect(chip).toHaveAttribute('data-state', 'failed');
     await expect(chip).toHaveText('저장하지 못함');
+    // Its own line outside the notice (and so outside the notice's status): the buttons did not move when it came.
+    await expect(page.getByTestId('reader-trashed').getByTestId('save-chip')).toHaveCount(0);
+    expect((await restoreButton.boundingBox())!.x).toBe(restoreX);
     // The reader's probe went with the reader: the store itself says what it keeps.
     const saveOf = () => page.evaluate((id) => (window as unknown as { __learnAnnotations: { getState(): { items: Record<string, { save: { refused: number; unsaved: number } }> } } }).__learnAnnotations.getState().items[id]!.save, itemId);
     await expect.poll(saveOf).toMatchObject({ refused: 1, unsaved: 1 });
     expect(await annotationRows(app, itemId)).toEqual([]);
     await chip.click();
-    await expect(page.getByTestId('save-panel-cause')).toHaveText('자료가 휴지통에 있어 저장할 수 없습니다. 복원한 뒤 다시 시도하거나 임시로 내보내 두세요.');
+    await expect(page.getByTestId('save-panel-cause')).toHaveText('이\u00a0자료가 휴지통에 있어 저장할 수 없습니다. 복원하면 다시 저장합니다.');
     await expect(page.getByTestId('save-panel-kept')).toHaveText('저장하지 못한 필기\u00a01개는 이\u00a0창을 닫기 전까지 남아 있습니다.');
+    // The trashed variant: 임시 내보내기 and 복원 (primary, focused); no 다시 시도, which cannot work while the item is in the trash.
+    await expect(page.getByTestId('save-export')).toBeVisible();
+    await expect(page.getByTestId('save-restore')).toHaveText('복원');
+    await expect(page.getByTestId('save-restore')).toBeFocused();
+    await expect(page.getByTestId('save-retry')).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('save-panel')).toHaveCount(0);
+    // A retry of the store (the chip goes and comes back) moves nothing either.
+    await page.evaluate((id) => (window as unknown as AnnWin).__learnAnnotations!.getState().retry(id), itemId);
+    await expect.poll(async () => (await annotationSaves(app)).failed, { message: 'main refused the resend' }).toBe(2);
+    await expect(chip).toHaveAttribute('data-state', 'failed');
+    expect((await restoreButton.boundingBox())!.x).toBe(restoreX);
     // Set aside, not sent again by itself: longer than the 2 s after which a failure that may pass is sent once more (the positive control is AC06's "two failed saves").
     await page.waitForTimeout(2_500);
-    expect((await annotationSaves(app)).failed).toBe(1);
+    expect((await annotationSaves(app)).failed).toBe(2); // the first, and the store's own retry above
     // At quit: the sheet, and its 임시 내보내기 writes the note, under the trashed item's stored title.
     const out = testInfo.outputPath('trashed-unsaved.json');
     await stubSaveDialog(app, out);
@@ -3390,6 +3407,39 @@ test('final review I2: a note whose save lands after its item went to the trash 
     const exited = app.waitForEvent('close');
     await again.getByTestId('unsaved-quit').click().catch(() => {});
     await exited;
+  } finally {
+    await app.close().catch(() => {});
+  }
+});
+
+test('final review critique 2: on the trashed tab the pop-over\'s 복원 restores the item and the set-aside note is saved (no 다시 시도 there); the chip has the trash-specific tip', async ({}, testInfo) => {
+  test.setTimeout(120_000);
+  const { app, page, itemId } = await open(testInfo);
+  try {
+    const b = (await pageBox(page))!;
+    await page.getByTestId('pdf-stage').focus();
+    await page.keyboard.press('n');
+    await page.mouse.click(b.x + b.width - 34, b.y + 120);
+    await expect(noteField(page)).toBeFocused();
+    await holdDebounce(page);
+    try {
+      await page.keyboard.type('복원으로 저장될 노트', { delay: 20 });
+      await expect.poll(async () => (await recsOf(page, itemId))[0]?.body.text).toBe('복원으로 저장될 노트');
+      expect(await trashItems(page, [itemId])).toBe(1);
+      await expect(page.getByTestId('reader-trashed')).toBeVisible();
+    } finally {
+      await releaseDebounce(page);
+    }
+    const chip = page.getByTestId('trashed-chip-line').getByTestId('save-chip');
+    await expect(chip).toHaveAttribute('data-state', 'failed');
+    await expect(chip).toHaveAttribute('aria-label', '저장하지 못함. 필기를 저장하지 못했습니다 — 자료가 휴지통에 있습니다');
+    expect(await annotationRows(app, itemId)).toEqual([]);
+    await chip.click();
+    await expect(page.getByTestId('save-restore')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('reader-trashed')).toHaveCount(0);
+    await expect.poll(async () => (await annotationRows(app, itemId)).length, { message: 'the set-aside note is sent again once the item is back' }).toBe(1);
+    await expect.poll(() => page.evaluate((id) => (window as unknown as { __learnAnnotations: { getState(): { items: Record<string, { save: { refused: number; unsaved: number } }> } } }).__learnAnnotations.getState().items[id]!.save, itemId)).toMatchObject({ unsaved: 0, refused: 0 });
   } finally {
     await app.close().catch(() => {});
   }

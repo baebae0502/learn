@@ -38,6 +38,15 @@ export function ItemMarks({ item, flagTestId }: { item: LibraryItem; flagTestId?
 }
 
 /** 남김 (M6 spec 5): in 중복 항목, the row that stays when its group is cleaned up — the earliest import. */
+/** 필기 있음 (M9a final review M5): in 중복 항목, a copy with notes that the clean-up never trashes — its row says why its group stays. */
+export function SparedMark() {
+  return (
+    <span className="kept-mark" title={t.organize.duplicates.sparedTitle} data-testid="spared-mark">
+      {t.organize.duplicates.sparedMark}
+    </span>
+  );
+}
+
 export function KeptMark() {
   return (
     <span className="kept-mark" title={t.organize.duplicates.keptTitle} data-testid="kept-mark">

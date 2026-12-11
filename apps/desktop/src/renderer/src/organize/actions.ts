@@ -35,7 +35,7 @@ export const duplicateActions = createDuplicateActions({
   scope: () => useLibrary.getState().scope,
   setScope: (scope) => useLibrary.getState().setScope(scope),
   settled: () => settledWithin(queryClient.refetchQueries({ queryKey: keys.items, type: 'active' }, { cancelRefetch: false }), LIST_REFRESH_WAIT_MS),
-  undoToast: (title, undo) => showUndoToast(title, undo),
+  undoToast: (title, undo, body) => showUndoToast(title, undo, body === undefined ? {} : { body }),
   trackUndo: trashActions.trackUndo,
   failed: showActionFailed,
   spared: (n) => showToast({ kind: 'info', title: t.organize.duplicates.spared(n), testId: 'duplicates-spared' }),

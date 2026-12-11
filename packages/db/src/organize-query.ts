@@ -2,6 +2,7 @@ import type { OrganizeCollection, OrganizeSnapshot, OrganizeTag } from '@learn/d
 import type { Db } from './connection';
 import { LibraryRepository } from './library-repository';
 import { TAG_ORDER, isTagColor } from './tags-repository';
+import { HAS_NOTES } from './duplicates';
 import { trashCount } from './trash';
 
 interface CollectionRow { id: string; name: string; parent_id: string | null; created_at: string }
@@ -74,6 +75,9 @@ export function readOrganizeSnapshot(db: Db): OrganizeSnapshot {
     );
 
     const duplicates = new LibraryRepository(db).duplicateGroups().map((g) => g.itemIds);
-    return { collections, tags, members, tagged, duplicates, trashCount: trashCount(db) };
+    const grouped = new Set(duplicates.flat());
+    const duplicateNotes =
+      grouped.size === 0 ? [] : (db.prepare(`SELECT i.id FROM items i WHERE i.deleted_at IS NULL AND ${HAS_NOTES}`).pluck().all() as string[]).filter((id) => grouped.has(id));
+    return { collections, tags, members, tagged, duplicates, ...(duplicateNotes.length > 0 ? { duplicateNotes } : {}), trashCount: trashCount(db) };
   })();
 }

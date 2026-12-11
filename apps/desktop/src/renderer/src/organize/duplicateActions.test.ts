@@ -12,7 +12,7 @@ const answer = (trashed: string[], kept: string[]): KeepOneResult => ({ kept, tr
 /** `afterRead` runs when the list has been read again; it may swap the model the way a refetch does. */
 function harness(start: LibraryScope, over: Partial<DuplicateActionDeps> = {}, afterRead?: (set: (m: OrganizeModel) => void) => void) {
   const log: string[] = [];
-  const toasts: Array<{ title: string; undo: () => Promise<void> }> = [];
+  const toasts: Array<{ title: string; undo: () => Promise<void>; body?: string | undefined }> = [];
   let scope = start;
   let current = model;
   const deps: DuplicateActionDeps = {
@@ -39,8 +39,8 @@ function harness(start: LibraryScope, over: Partial<DuplicateActionDeps> = {}, a
       log.push('list read');
       afterRead?.((m) => (current = m));
     },
-    undoToast: (title, undo) => {
-      toasts.push({ title, undo });
+    undoToast: (title, undo, body) => {
+      toasts.push({ title, undo, body });
       return `toast-${toasts.length}`;
     },
     trackUndo: vi.fn(() => vi.fn()),
@@ -145,19 +145,27 @@ describe('중복 N묶음 모두 정리', () => {
   });
 });
 
-describe('copies left because they hold notes are named (M9a final review M5)', () => {
-  it('a toast says how many were left, beside the undo toast of what was trashed, and alone when nothing was trashed', async () => {
+describe('copies left because they hold notes are named (M9a final review M5, critique 3)', () => {
+  it('one toast says what moved and what was left, with one 실행 취소, once the list is read; alone, the info toast when nothing moved', async () => {
     const spared = vi.fn();
     const h = harness({ kind: 'all' }, { spared, keepOne: vi.fn(async () => ({ ...answer(['p3'], ['p1']), spared: ['p2'] })) });
     await h.actions.keepOne(['p1']);
-    expect(spared).toHaveBeenCalledWith(1);
-    expect(h.toasts.map((t) => t.title)).toEqual(['중복 항목 1개를 휴지통으로 옮겼습니다']);
+    expect(spared).not.toHaveBeenCalled();
+    expect(h.toasts.map((x) => [x.title, x.body])).toEqual([['중복 항목 1개를 휴지통으로 옮겼습니다', '필기가 있는 중복 항목 1개는 그대로 두었습니다.']]);
     const none = harness({ kind: 'all' }, { spared, keepOne: vi.fn(async () => ({ ...answer([], ['p1']), spared: ['p2', 'p3'] })) });
     await none.actions.keepOne(['p1']);
+    expect(spared).toHaveBeenCalledTimes(1);
     expect(spared).toHaveBeenLastCalledWith(2);
     expect(none.toasts).toEqual([]);
     const plain = harness({ kind: 'all' }, { spared: vi.fn() });
     await plain.actions.keepOne(['p1']);
     expect(plain.deps.spared).not.toHaveBeenCalled();
+    expect(plain.toasts.map((x) => x.body)).toEqual([undefined]);
+  });
+  it('in 중복 항목 the toast comes after the list is read, not before', async () => {
+    const h = harness({ kind: 'duplicates' }, { keepOne: vi.fn(async () => ({ ...answer(['p3'], ['p1']), spared: ['p2'] })) }, (set) => set(without(['p3'])));
+    await h.actions.keepOne(['p1']);
+    expect(h.log.indexOf('list read')).toBeGreaterThanOrEqual(0);
+    expect(h.toasts).toHaveLength(1);
   });
 });

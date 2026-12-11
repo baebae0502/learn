@@ -10,14 +10,15 @@ import { SaveChip } from '../annotations/SaveChip';
 /**
  * The item went to the trash while open (spec 4.6, reader-pdf.html?state=trashed): a neutral notice on the stage — nothing is
  * broken, the user moved it. 복원 opens it here again (quietly: the reader coming back says it); or back to the library.
- * Annotations of this tab that could not be saved (a save that landed after the trash is refused) keep their failed chip here,
- * with its 임시 내보내기 and 다시 시도: the tab has no toolbar now, and they would otherwise be lost without a word.
+ * Annotations of this tab that could not be saved (a save that landed after the trash is refused) keep their failed chip here, on
+ * its own line under the notice, with its 임시 내보내기 and 복원: the tab has no toolbar now, and they would otherwise be lost without a word.
  */
 export function TrashedNotice({ itemId }: { itemId: string }) {
   const { env, run, isEnabled } = useCommands();
   return (
     <div className="reader-stage">
       <div className="stage-center">
+        <div className="trashed-wrap">
         <Notice
           icon={Trash2}
           title={t.trash.reader.title}
@@ -30,12 +31,16 @@ export function TrashedNotice({ itemId }: { itemId: string }) {
               <Button testId="reader-trashed-back" isDisabled={!isEnabled('nav.back')} disabledReason={t.common.busy} onPress={() => run('nav.back')}>
                 {t.reader.backToLibrary}
               </Button>
-              <SaveChip itemId={itemId} trashed />
             </>
           }
         >
           {t.trash.reader.body}
         </Notice>
+        {/* Its own line under the notice, outside the notice's status: out of the flow, so its coming and going moves nothing. */}
+        <div className="trashed-chip-line" data-testid="trashed-chip-line">
+          <SaveChip itemId={itemId} trashed />
+        </div>
+        </div>
       </div>
     </div>
   );

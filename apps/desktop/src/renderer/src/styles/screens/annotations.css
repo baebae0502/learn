@@ -294,9 +294,30 @@
     outline: var(--focus-ring-width) solid var(--focus);
     outline-offset: calc(var(--focus-ring-width) * -1);
   }
-  /* On the trash notice (TrashedNotice) the failed chip stands in the row of its buttons, centred on them. */
-  .notice .actions .save-chip {
-    align-self: center;
+  /* On the trash notice (TrashedNotice) the failed chip has a line of its own under the notice, centred on its axis and out of the flow: the notice and
+     its two buttons stay where they are whether the chip is there or not. Its width hugs its content (the toolbar's fixed slot is for a bar), and the
+     tint lies on an opaque raised ground so the red word keeps 4.5:1 on the grey stage. */
+  .trashed-wrap {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .trashed-chip-line {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    display: flex;
+    justify-content: center;
+    margin-top: var(--space-12);
+  }
+  .save-chip.is-trashed {
+    width: auto;
+    padding: 0 var(--space-8);
+  }
+  .save-chip.is-failed.is-trashed:is([data-hovered], [data-pressed], [aria-expanded='true']):not([aria-disabled='true']) {
+    background: linear-gradient(var(--danger-soft), var(--danger-soft)), var(--bg-raised);
   }
   .save-chip:focus-visible {
     outline: var(--focus-ring-width) solid var(--focus);

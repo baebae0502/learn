@@ -113,8 +113,11 @@ export const organize = {
     kept: '남김',
     keptTitle: '모두 정리하면 이\u00a0자료가 남습니다(필기가 있는 자료, 없으면 가장 먼저 가져온 자료)',
     done: (n: number) => `중복 항목 ${n}개를 휴지통으로 옮겼습니다`,
-    /** Copies the clean-up left because they hold notes of their own: none with notes is ever trashed. */
-    spared: (n: number) => `필기가 있는 자료 ${n}개는 휴지통으로 옮기지 않았습니다`,
+    /** Copies the clean-up left because they hold notes of their own: none with notes is ever trashed. The body of the result toast, or the info toast alone when nothing moved. */
+    spared: (n: number) => `필기가 있는 중복 항목 ${n}개는 그대로 두었습니다.`,
+    /** The tail of such a copy's row in 중복 항목: why its group stays. */
+    sparedMark: '필기 있음',
+    sparedTitle: '필기가 있어 정리해도 휴지통으로 옮기지 않습니다. 필요 없으면 직접 휴지통으로 옮기세요.',
   },
   /** Drag and drop (spec 8.2): the badge on the drag image, its plain-text form for other apps, and the move toast (sentence as the spec has it). */
   dnd: {

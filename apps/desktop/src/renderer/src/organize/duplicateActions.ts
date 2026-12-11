@@ -15,11 +15,11 @@ export interface DuplicateActionDeps {
   /** The list read again (waited for a while at most): the view moves once the trashed rows have left it. */
   settled(): Promise<void>;
   /** The toast's key, for trackUndo. */
-  undoToast(title: string, undo: () => Promise<void>): string;
+  undoToast(title: string, undo: () => Promise<void>, body?: string): string;
   /** The toast stands for these trashed items: a purge of them closes it (trashActions.trackUndo); the function it returns drops the entry (the toast's own 실행 취소). */
   trackUndo(toastKey: string, itemIds: readonly string[]): () => void;
   failed(e: unknown): void;
-  /** Says that `n` copies were left because they hold notes of their own (KeepOneResult.spared). */
+  /** Says, alone, that `n` copies were left because they hold notes of their own (KeepOneResult.spared) when nothing else moved; with a trashed copy the result toast says it. */
   spared(n: number): void;
 }
 
@@ -47,18 +47,25 @@ export function createDuplicateActions(deps: DuplicateActionDeps): DuplicateActi
       return;
     }
     const spared = result.spared?.length ?? 0;
-    if (spared > 0) deps.spared(spared);
-    if (result.trashed.length === 0) return;
+    if (result.trashed.length === 0) {
+      if (spared > 0) deps.spared(spared);
+      return;
+    }
     if (deps.scope().kind === 'duplicates') {
       // Decided from the list read after the call, not from the model before it: another window may have cleaned a group meanwhile.
       await deps.settled();
       if ((deps.model()?.duplicateGroups.length ?? 0) === 0) deps.setScope(SCOPE_ALL);
     }
     let dispose = (): void => {};
-    const key = deps.undoToast(t.organize.duplicates.done(result.trashed.length), async () => {
-      dispose();
-      await deps.undo(result.undo);
-    });
+    // One toast for the clean-up, raised once the result is known: what moved, what was left, and one 실행 취소.
+    const key = deps.undoToast(
+      t.organize.duplicates.done(result.trashed.length),
+      async () => {
+        dispose();
+        await deps.undo(result.undo);
+      },
+      spared > 0 ? t.organize.duplicates.spared(spared) : undefined,
+    );
     dispose = deps.trackUndo(key, result.trashed);
   }
   return {

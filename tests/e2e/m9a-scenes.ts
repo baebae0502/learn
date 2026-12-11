@@ -889,6 +889,9 @@ const libraryGroup: SceneGroup = {
     await runMenuCommand(app, 'item.exportNotes');
     await expect(page.getByTestId('export-notes-none')).toBeVisible();
     await shoot({ name: 'export-none', what: 'the notice of an export with nothing to export', check: async () => { await expect(page.getByTestId('export-notes-none')).toBeVisible(); } });
+    // Waited out (an info toast closes 5 s after it is first drawn), so no later picture of the window holds it: 범위 ▾'s did on CI 48694231272,
+    // whose steps from here to it took less than those 5 s.
+    await expect(page.getByTestId('export-notes-none')).toHaveCount(0, { timeout: 15_000 });
     // The sheets: the check sheet's 자료와 필기 line and a purge sentence naming the notes.
     for (const theme of ['light'] as const) void theme;
     const check = await expectWindow(app, 'sheet', () => runMenuCommand(app, 'file.checkLibrary'));

@@ -1041,6 +1041,9 @@ const toolsGroup: SceneGroup = {
       await expect(page.getByTestId('annot-color-list').getByRole('menuitemradio', { checked: true })).toHaveCount(2);
     } });
     await page.keyboard.press('Escape');
+    // The menu leaves after its exit (some 130 ms) and gives the focus back to its colour button then, with its keyboard ring: a blur before that is undone
+    // (CI 48694231272: unfocus 96 ms after esc, the ring in note-marks-eight). The focus is let go once the menu is gone.
+    await expect(page.getByTestId('annot-color-list')).toHaveCount(0);
     // ⑨ the note marks of the eight colours.
     const notes = await plant(page, itemId, revisionId, Array.from({ length: 8 }, (_, i): Spec => ({ type: 'note', color: i + 1, at: [60 + i * 44, 450], text: `노트 ${i + 1}` })));
     await expect.poll(async () => (await drawn(page)).filter((d) => d.type === 'note').length).toBe(8);

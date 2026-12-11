@@ -77,6 +77,20 @@ describe('the drop row\'s count colour (dark vibrancy material: nothing fails on
   });
 });
 
+describe('the selected rows\' colour under prefers-contrast: more (review M2)', () => {
+  // Off the vibrancy material the rows fall back to --text-secondary, whose contrast-more value is 36 % in light; over it they take
+  // --sidebar-count-selected, which must follow it there, or the selected memo and notes rows would read weaker than they did.
+  it('the contrast-more block gives --sidebar-count-selected over the material the contrast-more secondary text in light', () => {
+    const tokens = withoutComments(fs.readFileSync(path.join(dir, '../design/tokens.css'), 'utf8'));
+    const more = tokens.slice(tokens.indexOf('@media (prefers-contrast: more)'));
+    const value = (block: string, prop: string) => new RegExp(`${prop}:\\s*light-dark\\(([^,]+),`).exec(block)?.[1]?.trim();
+    const secondary = value(more.slice(more.indexOf(':root {')), '--text-secondary');
+    const sidebar = more.slice(more.indexOf(":root[data-vibrancy='1'] .sidebar"));
+    expect(secondary).toBe('oklch(36% 0.01 250)');
+    expect(value(sidebar, '--sidebar-count-selected')).toBe(secondary);
+  });
+});
+
 describe('a selected memo or notes row\'s secondary texts (dark vibrancy material: 3.5:1 in secondary, Mac all 48703731432)', () => {
   const COLOUR = 'color: var(--sidebar-count-selected, var(--text-secondary));';
   it.each([

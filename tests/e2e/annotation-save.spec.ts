@@ -10,7 +10,7 @@ import type { SourceAnchor } from '../../packages/domain/src/anchors';
 import { annotationImage, annotationSaves, annotationRows, annotationTexts, applyOps, cardRows, failAnnotationSaves, seedAnnotations, waitSaved } from './annotation-helpers';
 import { expectNoSeriousA11y } from './a11y';
 import { holdReplies } from './dnd-helpers';
-import { FIXTURES, backFromReader, clickToCloseSheet, closeReaderTab, rowByTitle, seedSessions, specialRow, trashItems, expectTooltipText, expectWindow, hardKill, hoverLikeUser, importPaths, launch, mainWindow, openItem, runMenuCommand, saveDialogLog, stubSaveDialog } from './helpers';
+import { FIXTURES, backFromReader, clickToCloseSheet, closeReaderTab, rowByTitle, seedSessions, settled, specialRow, trashItems, expectTooltipText, expectWindow, hardKill, hoverLikeUser, importPaths, launch, mainWindow, openItem, runMenuCommand, saveDialogLog, stubSaveDialog } from './helpers';
 
 const dirs = (i: { outputPath(...p: string[]): string }) => [i.outputPath('library'), i.outputPath('userdata')] as const;
 const fixture = (name: string): string => path.join(FIXTURES, name);
@@ -606,6 +606,23 @@ const barXs = (bar: import('@playwright/test').Locator) =>
   bar.evaluate((el) => [...el.querySelectorAll('button, input, [role="separator"], [role="spinbutton"]')]
     .filter((c) => !c.closest('.save-chip'))
     .map((c) => `${c.getAttribute('data-testid') ?? c.getAttribute('aria-label') ?? c.getAttribute('role')}@${Math.round(c.getBoundingClientRect().left)}`));
+/**
+ * The bar once the shell is drawn for the window's width. innerWidth changes before the shell follows it: from 1440 to 960 the sidebar is drawn at
+ * 160 for a frame, then at 240, and the bar folds its tools a frame after that (CI 48694231272 read the first: pdf-history-back@172, the tools
+ * unfolded). Two reads a settle apart (a round trip to main and three frames) agree.
+ */
+async function standingBarXs(page: Page, bar: import('@playwright/test').Locator, width: number): Promise<string[]> {
+  await expect.poll(() => page.evaluate(() => innerWidth)).toBe(width);
+  let last: string[] = [];
+  await expect.poll(async () => {
+    const now = await barXs(bar);
+    const same = JSON.stringify(now) === JSON.stringify(last);
+    last = now;
+    if (!same) await settled(page);
+    return same;
+  }, { message: 'the bar stands as it is drawn for this width' }).toBe(true);
+  return last;
+}
 
 for (const width of [1440, 960]) {
   test(`nothing in the PDF toolbar moves when the chip first appears, at ${width} (the slot is reserved from the start)`, async ({}, testInfo) => {
@@ -617,7 +634,7 @@ for (const width of [1440, 960]) {
       await (await mainWindow(s.app)).evaluate((w, wd) => w.setContentSize(wd, 900), width);
       const bar = s.page.getByTestId('reader-toolbar');
       await expect(chip(s.page)).toHaveCount(0);
-      const before = await barXs(bar);
+      const before = await standingBarXs(s.page, bar, width);
       expect(before.length).toBeGreaterThan(6);
       const since = (await annotationSaves(s.app)).ok;
       await act(s.page, item.id, [{ kind: 'create', record: noteRecord(item.id, item.revisionId, randomUUID(), '자리') }]);

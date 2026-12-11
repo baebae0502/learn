@@ -68,9 +68,11 @@ test('import → open → page → back → palette → settings → shortcuts, 
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-rendered', /^[1-9]\d*$/);
     await expect(page.getByTestId('pdf-scroll')).toHaveAttribute('data-restored', ''); // the page field is on from here
+    // A reader opened from the keyboard takes the focus on its stage (review I1: it had been left on the body).
+    await expect(page.getByTestId('pdf-stage')).toBeFocused();
     await expectNoSeriousA11y(page, 'PDF reader');
 
-    await page.keyboard.press('F6'); // sidebar
+    await page.keyboard.press('Shift+F6'); // sidebar
     await page.keyboard.press('F6'); // content: the toolbar's first control, the page field
     expect(await focusedTestId(page)).toBe('pdf-page-field');
     await page.keyboard.press('Tab'); // 이전 쪽: disabled on page 1, still focusable
@@ -202,9 +204,11 @@ test('M4 keyboard only: import → find (⌘F) → select → edit the info → 
     await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-rendered', /^[1-9]\d*$/);
     // The page field is off until the saved place is applied, and F6 passes over it until then (Mac run 42439011165: pdf-find).
     await expect(page.getByTestId('pdf-scroll')).toHaveAttribute('data-restored', '');
+    // A reader opened from the keyboard takes the focus on its stage (review I1).
+    await expect(page.getByTestId('pdf-stage')).toBeFocused();
 
     // Back to the library the first journey's way: F6 to the reader's controls, a page on, ⇧⇥ ×2 to 라이브러리로 돌아가기.
-    await page.keyboard.press('F6'); // sidebar
+    await page.keyboard.press('Shift+F6'); // sidebar
     await page.keyboard.press('F6'); // content: the page field
     expect(await focusedTestId(page)).toBe('pdf-page-field');
     await page.keyboard.press('Tab'); // 이전 쪽: disabled on page 1, still focusable
@@ -1275,7 +1279,10 @@ test('the reader v2 and its translation by keyboard: toolbar → page field → 
     // The page field is disabled until the saved place has been applied: F6 lands on it only after that.
     await expect(page.getByTestId('pdf-scroll')).toHaveAttribute('data-restored', /.*/);
 
-    // The toolbar: F6 from the sidebar reaches the content pane, whose first control is the page field.
+    // The toolbar: the reader opened from the keyboard has the focus on its stage (review I1); ⇧F6 to the sidebar, and F6 from the sidebar
+    // reaches the content pane, whose first control is the page field.
+    await expect(page.getByTestId('pdf-stage')).toBeFocused();
+    await page.keyboard.press('Shift+F6');
     await f6To(page, 'content');
     await tabTo(page, 'pdf-page-field', 6);
     const pageField = page.getByTestId('pdf-page-field');

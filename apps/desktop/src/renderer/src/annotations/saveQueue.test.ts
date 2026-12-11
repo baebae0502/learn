@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mergePending, toWireOps, type PendingOp } from './saveQueue';
+import { foldPending, mergePending, toWireOps, type PendingOp } from './saveQueue';
 import { highlight, uid } from './testkit';
 
 describe('mergePending', () => {
@@ -86,5 +86,26 @@ describe('toWireOps', () => {
     const r = highlight();
     const w2 = toWireOps([{ kind: 'create', record: r }, { kind: 'update', id: r.id, color: 2 }], () => 0);
     expect(w2[1]).toMatchObject({ expectedVersion: 1 });
+  });
+});
+
+describe('foldPending (re-review N1, N2): changes as they stand now', () => {
+  it('folds an unstored mark\'s edits into its create, two updates into one, and a create then a delete into nothing, keeping the rest in order', () => {
+    const a = highlight({ comment: 'a' });
+    const b = highlight({ version: 2 });
+    const c = highlight();
+    expect(foldPending([
+      { kind: 'create', record: a },
+      { kind: 'update', id: b.id, color: 3 },
+      { kind: 'update', id: a.id, body: { comment: 'ab' } },
+      { kind: 'create', record: c },
+      { kind: 'update', id: b.id, body: { comment: 'b' } },
+      { kind: 'delete', id: c.id },
+      { kind: 'update', id: a.id, color: 6 },
+    ])).toEqual([
+      { kind: 'create', record: { ...a, color: 6, body: { comment: 'ab' } } },
+      { kind: 'update', id: b.id, color: 3, body: { comment: 'b' } },
+    ]);
+    expect(foldPending([])).toEqual([]);
   });
 });

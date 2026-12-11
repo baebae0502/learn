@@ -166,6 +166,25 @@ describe('exportUnsaved (임시 내보내기: spec 7.4 file)', () => {
     expect(unsavedExportSchema.safeParse(payload).success).toBe(true);
     expect(UNSAVED_EXPORT_MAX_CHARS).toBe(16 * 1024 * 1024);
   });
+  it('N1: words typed on after the first failed save are in the file as the one create with the latest words, never an update of version 0, and the file passes main\'s schema', async () => {
+    const t = rig();
+    await t.store.getState().load(A);
+    const h = { ...highlight({ comment: 'first' }), itemId: A };
+    t.st.fail = ['DISK_FULL', 'DISK_FULL'];
+    t.store.getState().act(A, [{ kind: 'create', record: h }], { when: 'now', undo: true });
+    await vi.advanceTimersByTimeAsync(2_100);
+    expect(t.store.getState().items[A]!.save.state).toBe('failed');
+    t.store.getState().act(A, [{ kind: 'update', id: h.id, body: { comment: 'first and more' } }], { when: 'debounce', undo: true });
+    t.store.getState().act(A, [{ kind: 'update', id: h.id, color: 5 }], { when: 'debounce', undo: true });
+    expect(await t.flush.exportUnsaved(A)).toBe('saved');
+    const payload = t.st.exported[0]!.payload;
+    expect(payload.ops).toEqual([{ op: 'create', annotation: expect.objectContaining({ id: h.id, color: 5, body: { comment: 'first and more' } }) }]);
+    expect(unsavedExportSchema.safeParse(payload).success).toBe(true);
+    // Not a change to what is sent: the failed call is still sent again as it was (R-X9).
+    t.store.getState().retry(A);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(t.applied.at(-2)).toEqual(t.applied[0]);
+  });
   it('a cancelled save panel is cancelled; an item with nothing unsaved is cancelled without a panel', async () => {
     const t = rig();
     await t.make(A);

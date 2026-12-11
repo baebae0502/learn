@@ -39,6 +39,17 @@ export function mergePending(pending: readonly PendingOp[], next: PendingOp): Pe
 }
 
 /**
+ * Changes as they stand now, folded as `mergePending` folds each new one in: a mark never stored is one create with its latest content (an update
+ * of it would name version 0, which no stored row has), two updates are one, a create then a delete is nothing. Pure. What 임시 내보내기 writes, and
+ * what 다시 시도 sends again of the changes main refused for good (final review re-review N1, N2).
+ */
+export function foldPending(ops: readonly PendingOp[]): PendingOp[] {
+  let out: PendingOp[] = [];
+  for (const op of ops) out = mergePending(out, op);
+  return out;
+}
+
+/**
  * The calls' operations, in order. A create has no version; every other op names the version the row has when it is sent, which is the
  * last result's. A row written twice in one batch is one version higher the second time (each write adds one).
  */

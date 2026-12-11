@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AnnotationOp, AnnotationRecord, AnnotationsApplied, AnnotationsApplyInput, AnnotationsList, ErrorCode } from '@learn/domain';
+import { annotationsApplyInput, type AnnotationOp, type AnnotationRecord, type AnnotationsApplied, type AnnotationsApplyInput, type AnnotationsList, type ErrorCode } from '@learn/domain';
 import { bindAnnotationEvents, createAnnotationsStore, failureKind, hasRoom, type AnnotationNotice, type AnnotationsDeps, type ItemAnnotations } from './annotationStore';
 import { frame, highlight, ITEM, memo, uid } from './testkit';
 
@@ -23,6 +23,8 @@ function setup(initial: AnnotationRecord[] = []) {
         await new Promise<void>((resolve, reject) => gates.push({ resolve, reject }));
       }
       if (fail) throw new Fail(fail);
+      // As main's IPC wrapper does: an input its schema refuses (an update of version 0, say) is VALIDATION_FAILED.
+      if (!annotationsApplyInput.safeParse(input).success) throw new Fail('VALIDATION_FAILED');
       // As main does (annotations-repository create): a card is refused without its picture.
       if (input.ops.some((o) => o.op === 'create' && o.annotation.type === 'frame' && o.annotation.image === undefined)) throw new Fail('VALIDATION_FAILED');
       return done();
@@ -367,7 +369,7 @@ describe('a refusal that will not pass by itself (final review I2)', () => {
     expect(t.get().save.unsaved).toBe(1);
   });
 
-  it('다시 시도 sends a set-aside batch once more, as it was; refused again it is set aside again, stored it leaves the count and the item is read again', async () => {
+  it('다시 시도 sends the set-aside changes once more, in a new call (main rolled the refused one back); refused again they are set aside again, stored they leave the count and the item is read again', async () => {
     const a = highlight({ version: 1 });
     const t = setup([a]);
     await t.store.getState().load(ITEM);
@@ -379,7 +381,8 @@ describe('a refusal that will not pass by itself (final review I2)', () => {
     t.store.getState().retry(ITEM);
     await flushMicro();
     expect(t.applied).toHaveLength(2);
-    expect(t.applied[1]).toEqual(t.applied[0]);
+    expect(t.applied[1]!.ops).toEqual(t.applied[0]!.ops);
+    expect(t.applied[1]!.operationId).not.toBe(t.applied[0]!.operationId);
     expect(t.get().save).toMatchObject({ refused: 1, unsaved: 1 });
     await vi.advanceTimersByTimeAsync(60_000);
     expect(t.applied).toHaveLength(2);
@@ -387,7 +390,7 @@ describe('a refusal that will not pass by itself (final review I2)', () => {
     t.store.getState().retry(ITEM);
     await flushMicro();
     expect(t.applied).toHaveLength(3);
-    expect(t.applied[2]).toEqual(t.applied[0]);
+    expect(t.applied[2]!.ops).toEqual(t.applied[0]!.ops);
     expect(t.get().save).toMatchObject({ state: 'saved', refused: 0, unsaved: 0 });
     expect(t.store.getState().unsavedOps(ITEM)).toEqual([]);
     expect(t.state.lists).toBe(lists + 1);
@@ -424,8 +427,81 @@ describe('a refusal that will not pass by itself (final review I2)', () => {
     handlers['libraryChanged']!({ reason: 'restore', itemIds: [ITEM] });
     await flushMicro();
     expect(t.applied).toHaveLength(2);
-    expect(t.applied[1]).toEqual(t.applied[0]);
+    expect(t.applied[1]!.ops).toEqual(t.applied[0]!.ops);
     expect(t.get().save).toMatchObject({ refused: 0, unsaved: 0, state: 'saved' });
+  });
+
+  it('N2: a mark made in a batch main refused for good, then edited, is written on 다시 시도 as one create with its latest words: nothing stays refused', async () => {
+    const t = setup();
+    await t.store.getState().load(ITEM);
+    const m = memo({ text: 'first' });
+    // The first call is held while the words go on, then refused for good (the item went to the trash).
+    t.state.gate = true;
+    t.state.failNext.push('VALIDATION_FAILED');
+    t.store.getState().act(ITEM, [{ kind: 'create', record: m }], NOW);
+    await flushMicro();
+    t.store.getState().act(ITEM, [{ kind: 'update', id: m.id, body: { text: 'first and more' } }], NOW);
+    await flushMicro();
+    t.state.gate = false;
+    t.gates.shift()!.resolve();
+    await flushMicro();
+    await vi.advanceTimersByTimeAsync(5_000);
+    // The edit was not sent by itself with a version 0 (main could only refuse it): it waits with its create.
+    expect(t.applied).toHaveLength(1);
+    expect(t.get().save).toMatchObject({ refused: 1, unsaved: 1 });
+    t.store.getState().retry(ITEM);
+    await flushMicro();
+    expect(t.applied).toHaveLength(2);
+    expect(t.applied[1]!.ops).toMatchObject([{ op: 'create', annotation: { id: m.id, body: { text: 'first and more' } } }]);
+    expect(t.applied[1]!.ops).toHaveLength(1);
+    expect(t.get().save).toMatchObject({ state: 'saved', refused: 0, unsaved: 0 });
+  });
+
+  it('N2: the edit already sent with the refused create\'s successor is folded in too: refused twice, then 다시 시도 writes one create; no call ever carries a version 0', async () => {
+    const t = setup();
+    await t.store.getState().load(ITEM);
+    const m = memo({ text: 'a' });
+    t.state.gate = true;
+    t.state.failNext.push('DISK_FULL', 'VALIDATION_FAILED');
+    t.store.getState().act(ITEM, [{ kind: 'create', record: m }], NOW);
+    await flushMicro();
+    t.store.getState().act(ITEM, [{ kind: 'update', id: m.id, body: { text: 'ab' } }], NOW);
+    await flushMicro();
+    t.gates.shift()!.resolve();
+    await flushMicro();
+    // The transient failure's resend (R-X9: the same call) is refused for good.
+    t.state.gate = false;
+    await vi.advanceTimersByTimeAsync(2_000);
+    t.gates.shift()?.resolve();
+    await flushMicro();
+    t.store.getState().act(ITEM, [{ kind: 'update', id: m.id, body: { text: 'abc' } }], NOW);
+    await flushMicro();
+    t.store.getState().retry(ITEM);
+    await flushMicro();
+    const sent = t.applied.flatMap((a) => a.ops);
+    expect(sent.some((o) => o.op !== 'create' && o.expectedVersion === 0)).toBe(false);
+    expect(t.applied.at(-1)!.ops).toMatchObject([{ op: 'create', annotation: { id: m.id, body: { text: 'abc' } } }]);
+    expect(t.get().save).toMatchObject({ state: 'saved', refused: 0, unsaved: 0 });
+  });
+
+  it('a set-aside edit of a stored mark that was changed and saved since stays aside on 다시 시도: it never writes over the newer change', async () => {
+    const a = highlight({ version: 1 });
+    const t = setup([a]);
+    await t.store.getState().load(ITEM);
+    t.state.failNext.push('VALIDATION_FAILED');
+    t.store.getState().act(ITEM, [{ kind: 'update', id: a.id, color: 3 }], { ...NOW, focus: focusOf(a) });
+    await flushMicro();
+    expect(t.get().save.refused).toBe(1);
+    // The person changes the mark again (memory was read again: version 1), and that is saved: version 2.
+    t.store.getState().act(ITEM, [{ kind: 'update', id: a.id, color: 5 }], { ...NOW, focus: focusOf(a) });
+    await flushMicro();
+    expect(t.applied).toHaveLength(2);
+    t.store.getState().retry(ITEM);
+    await flushMicro();
+    expect(t.applied).toHaveLength(2);
+    expect(t.get().records.get(a.id)?.color).toBe(5);
+    expect(t.get().save).toMatchObject({ refused: 1, unsaved: 1 });
+    expect(t.store.getState().unsavedOps(ITEM)).toEqual([{ op: 'update', id: a.id, expectedVersion: 2, color: 3 }]);
   });
 
   it('a reset (a moved version on a later change) keeps what was set aside', async () => {

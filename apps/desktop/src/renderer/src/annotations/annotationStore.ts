@@ -10,7 +10,7 @@ import { createSearchWords } from './searchWords';
 import { readWindowParams } from '../ui/platform';
 import type { LearnAnnotationsProbe } from '../viewers/pdf/annotationProbe';
 import type { FrameProbe } from '../viewers/video/FrameDraw';
-import { mergePending, opId, toWireOps, type PendingOp } from './saveQueue';
+import { foldPending, mergePending, opId, toWireOps, type PendingOp } from './saveQueue';
 import { EMPTY_STACKS, dropPictures, inverseOf, popRedo, popUndo, pushStep, type UndoStacks, type UndoStep } from './undo';
 
 export interface SaveState {
@@ -82,16 +82,27 @@ export interface AnnotationsState {
   unsavedOps(itemId: string): AnnotationOp[];
 }
 
-/** One call as it was first built: its id and its ops are never changed (R-X9). `again`: a set-aside call that 다시 시도 sends once more. */
-interface Batch { operationId: string; wire: AnnotationOp[]; ops: PendingOp[]; again?: boolean }
+/** One call as it was first built: its id and its ops are never changed while it may be sent again (R-X9). */
+interface Batch { operationId: string; wire: AnnotationOp[]; ops: PendingOp[] }
 
 /** What the queue keeps for one item outside the state: timers, the call that is out, and who waits for it. */
 interface Runtime {
   sending: boolean;
   /** The call being sent, or to be sent again. */
   batch: Batch | null;
-  /** The calls main refused for good, oldest first: nothing waits behind them; 임시 내보내기 writes them, 다시 시도 sends them once more. */
-  aside: Batch[];
+  /**
+   * The changes main refused for good, folded (foldPending), oldest first: nothing waits behind them; 임시 내보내기 writes them, 다시 시도 and 복원 put
+   * them back at the head of `pending`. Main rolled each refused call back, so they need not go again as the same call (R-X9 is for a call that may
+   * have been written).
+   */
+  aside: PendingOp[];
+  /** The annotations whose changes 다시 시도 put back: a call that carries one and is refused for any reason but a passing one goes back aside. */
+  resent: Set<string>;
+  /**
+   * The version each set-aside change of a stored mark was made against: a mark changed and saved since keeps its set-aside change aside on
+   * 다시 시도, so an older change never writes over a newer one (it would have met VERSION_CONFLICT as the call it was).
+   */
+  asideAt: Map<string, number>;
   debounce: unknown;
   nowQueued: boolean;
   retryTimer: unknown;
@@ -156,14 +167,14 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
     };
     const setSave = (id: string, p: Partial<SaveState>): void =>
       patch(id, (it) => ({ save: { ...it.save, ...p, since: p.state !== undefined && p.state !== it.save.state ? deps.nowMs() : it.save.since } }));
-    const asideOps = (rt: Runtime | undefined): PendingOp[] => rt?.aside.flatMap((b) => b.ops) ?? [];
+    const asideOps = (rt: Runtime | undefined): PendingOp[] => rt?.aside ?? [];
     const unsavedOf = (pending: readonly PendingOp[], inFlight: readonly PendingOp[], rt: Runtime | undefined): number =>
       new Set([...pending, ...inFlight, ...asideOps(rt)].map(opId)).size;
     const refusedOf = (rt: Runtime | undefined): number => new Set(asideOps(rt).map(opId)).size;
     const ensure = (id: string): Runtime => {
       let rt = runtimes.get(id);
       if (!rt) {
-        rt = { sending: false, batch: null, aside: [], debounce: null, nowQueued: false, retryTimer: null, waiters: [], reloadAfter: false, readGen: 0, localGen: 0, loading: null };
+        rt = { sending: false, batch: null, aside: [], resent: new Set(), asideAt: new Map(), debounce: null, nowQueued: false, retryTimer: null, waiters: [], reloadAfter: false, readGen: 0, localGen: 0, loading: null };
         runtimes.set(id, rt);
       }
       if (!get().items[id]) {
@@ -222,7 +233,10 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
       rt.batch = null;
       rt.sending = false;
       rt.reloadAfter = false;
-      // What was set aside stays: it is not what this reset is about, and 임시 내보내기 still has it.
+      // What was set aside stays: it is not what this reset is about, and 임시 내보내기 still has it. So do the changes 다시 시도 put back that wait.
+      const cur = item(id);
+      if (cur) rt.aside = foldPending([...rt.aside, ...[...cur.inFlight, ...cur.pending].filter((o) => rt.resent.has(opId(o)))]);
+      rt.resent.clear();
       patch(id, (it) => ({ pending: [], inFlight: [], stacks: EMPTY_STACKS, failures: 0, save: { ...it.save, state: 'idle', since: deps.nowMs(), code: null, unsaved: unsavedOf([], [], rt), refused: refusedOf(rt) } }));
       settle(rt, 'unsaved');
       try {
@@ -241,33 +255,38 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
         if (rt.retryTimer !== null) { deps.clearTimer(rt.retryTimer); rt.retryTimer = null; }
       } else if (rt.retryTimer !== null || it.save.state === 'failed') return;
       if (!rt.batch) {
-        // A set-aside call 다시 시도 asked for goes first: it is older than anything waiting.
-        const again = rt.aside.findIndex((b) => b.again === true);
-        if (again >= 0) {
-          const [batch] = rt.aside.splice(again, 1);
-          rt.batch = batch!;
-          patch(id, (cur) => ({ inFlight: batch!.ops, save: { ...cur.save, refused: refusedOf(rt) } }));
-        } else {
-          if (it.pending.length === 0) { settle(rt, 'saved'); return; }
-          const ops = it.pending.slice(0, ANNOTATION_LIMITS.opsPerApply);
-          rt.batch = { operationId: deps.newId(), wire: toWireOps(ops, versionOf(it)), ops };
-          patch(id, () => ({ inFlight: ops, pending: it.pending.slice(ops.length) }));
+        // An edit of a mark whose create main refused for good waits with it: sent alone it names version 0, which main can only refuse.
+        let pending = it.pending;
+        const unborn = new Set(rt.aside.flatMap((o) => (o.kind === 'create' ? [o.record.id] : [])));
+        if (unborn.size > 0 && pending.some((o) => unborn.has(opId(o)))) {
+          rt.aside = foldPending([...rt.aside, ...pending.filter((o) => unborn.has(opId(o)))]);
+          pending = pending.filter((o) => !unborn.has(opId(o)));
+          const held = pending;
+          patch(id, (cur) => ({ pending: held, save: { ...cur.save, unsaved: unsavedOf(held, cur.inFlight, rt), refused: refusedOf(rt) } }));
         }
+        if (pending.length === 0) { settle(rt, 'saved'); return; }
+        const ops = pending.slice(0, ANNOTATION_LIMITS.opsPerApply);
+        rt.batch = { operationId: deps.newId(), wire: toWireOps(ops, versionOf(it)), ops };
+        const rest = pending.slice(ops.length);
+        patch(id, () => ({ inFlight: ops, pending: rest }));
       }
       void send(id, rt);
     }
 
     /**
-     * Main refused the call for good (I2): it is set aside, not sent again by itself, so nothing after it waits for it. It stays in the count and in
-     * 임시 내보내기, 다시 시도 sends it once more, and the item is read again so memory shows what the library holds.
+     * Main refused the call for good (I2): its changes are set aside, folded with any already there, not sent again by themselves, so nothing after
+     * them waits for them. They stay in the count and in 임시 내보내기, 다시 시도 and 복원 send them again, and the item is read again so memory
+     * shows what the library holds.
      */
     function setAside(id: string, rt: Runtime, batch: Batch, code: ErrorCode): void {
       rt.batch = null;
-      rt.aside.push({ operationId: batch.operationId, wire: batch.wire, ops: batch.ops });
+      for (const o of batch.ops) rt.resent.delete(opId(o));
+      for (const w of batch.wire) if (w.op !== 'create' && !rt.asideAt.has(w.id)) rt.asideAt.set(w.id, w.expectedVersion);
+      rt.aside = foldPending([...rt.aside, ...batch.ops]);
       rt.reloadAfter = true;
       patch(id, (it) => ({ inFlight: [], failures: 0, save: { ...it.save, code, unsaved: unsavedOf(it.pending, [], rt), refused: refusedOf(rt) } }));
       const it = item(id)!;
-      if ((it.pending.length > 0 && rt.debounce === null) || rt.aside.some((b) => b.again === true)) {
+      if (it.pending.length > 0 && rt.debounce === null) {
         pump(id, false);
         return;
       }
@@ -289,8 +308,8 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
         rt.sending = false;
         const code = errorCodeOf(e);
         const kind = failureKind(code);
-        // A set-aside call sent again that cannot be written as it was goes back aside: it must not take the newer changes and the stacks with it.
-        if (kind === 'lasting' || (batch.again === true && kind !== 'transient')) {
+        // Changes 다시 시도 put back that still cannot be written go back aside: they must not take the newer changes and the stacks with them.
+        if (kind === 'lasting' || (kind !== 'transient' && batch.ops.some((o) => rt.resent.has(opId(o))))) {
           setAside(id, rt, batch, code);
           return;
         }
@@ -314,8 +333,15 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
       if (runtimes.get(id) !== rt) return;
       rt.sending = false;
       rt.batch = null;
-      // A set-aside call that is stored now made rows memory no longer shows (it was read again when the call was set aside).
-      if (batch.again === true) rt.reloadAfter = true;
+      // Changes put back by 다시 시도 and stored now made rows memory no longer shows (it was read again when they were set aside).
+      let resentStored = false;
+      for (const o of batch.ops) {
+        if (rt.resent.delete(opId(o))) {
+          rt.asideAt.delete(opId(o));
+          resentStored = true;
+        }
+      }
+      if (resentStored) rt.reloadAfter = true;
       const versions = new Map(applied.versions.map((v) => [v.id, v.version] as const));
       const stored = new Set(batch.ops.flatMap((o) => (o.kind === 'create' && o.image !== undefined ? [o.record.id] : [])));
       patch(id, (it) => {
@@ -337,7 +363,7 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
         };
       });
       const it = item(id)!;
-      if ((it.pending.length > 0 && rt.debounce === null) || rt.aside.some((b) => b.again === true)) {
+      if (it.pending.length > 0 && rt.debounce === null) {
         setSave(id, { state: 'saving' });
         pump(id, false);
         return;
@@ -558,7 +584,21 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
 
       retry(id) {
         const rt = runtimes.get(id);
-        if (rt) for (const b of rt.aside) b.again = true;
+        const it = item(id);
+        // What main refused for good goes back at the head of the queue, folded with what waits, and is sent in new calls with the versions memory
+        // has now (re-review N2): an edit of a mark made in a refused call is then part of its create, not an update of version 0.
+        if (rt && it && rt.aside.length > 0) {
+          const version = versionOf(it);
+          const moved = (o: PendingOp): boolean => o.kind !== 'create' && rt.asideAt.has(opId(o)) && rt.asideAt.get(opId(o)) !== version(opId(o));
+          const back = rt.aside.filter((o) => !moved(o));
+          rt.aside = rt.aside.filter(moved);
+          if (back.length > 0) {
+            for (const o of back) rt.resent.add(opId(o));
+            rt.reloadAfter = true;
+            const pending = foldPending([...back, ...it.pending]);
+            patch(id, (cur) => ({ pending, save: { ...cur.save, refused: refusedOf(rt), unsaved: unsavedOf(pending, cur.inFlight, rt) } }));
+          }
+        }
         pump(id, true);
       },
 
@@ -566,7 +606,8 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
         const it = item(id);
         const rt = runtimes.get(id);
         if (!it) return [];
-        return [...(rt?.aside.flatMap((b) => b.wire) ?? []), ...(rt?.batch?.wire ?? []), ...toWireOps(it.pending, versionOf(it))];
+        // Each change as it stands now (re-review N1): a mark main never stored is one create with its latest content, never an update of version 0.
+        return toWireOps(foldPending([...(rt?.aside ?? []), ...(rt?.batch?.ops ?? []), ...it.pending]), versionOf(it));
       },
     };
   });

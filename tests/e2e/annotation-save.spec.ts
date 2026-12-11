@@ -513,7 +513,7 @@ test('AC06: two failed saves show 저장하지 못함, whose pop-over names the 
   }
 });
 
-test('AC06: a quit while a save has failed stops behind the sheet; 취소 keeps the window, 임시 내보내기… writes the file and comes back, 끝내기 quits', async ({}, testInfo) => {
+test('AC06: a quit while a save has failed stops behind the sheet; 취소 keeps the window, 임시 내보내기… writes the file (the words typed on after the failure too) and comes back, 끝내기 quits', async ({}, testInfo) => {
   test.setTimeout(120_000);
   const [lib, ud] = dirs(testInfo);
   const s = await launch(lib, ud);
@@ -521,8 +521,11 @@ test('AC06: a quit while a save has failed stops behind the sheet; 취소 keeps 
     const item = await readerOf(s);
     // The save, its retry and the flush of the quit: nothing is stored.
     await failAnnotationSaves(s.app, 4, 'DISK_FULL');
-    await act(s.page, item.id, [{ kind: 'create', record: noteRecord(item.id, item.revisionId, randomUUID(), '끝내도 남길 노트') }]);
+    const noteId = randomUUID();
+    await act(s.page, item.id, [{ kind: 'create', record: noteRecord(item.id, item.revisionId, noteId, '끝내도 남길 노트') }]);
     await expect(chip(s.page)).toHaveAttribute('data-state', 'failed', { timeout: 10_000 });
+    // The person keeps typing after the failure (re-review N1): an edit of a note main never stored.
+    await act(s.page, item.id, [{ kind: 'update', id: noteId, body: { text: '끝내도 남길 노트, 그리고 이어 쓴 글' } }], 'debounce');
     const quit = () => s.app.evaluate(({ app }) => app.quit());
     let sheet = await expectWindow(s.app, 'sheet', quit);
     await expect(sheet.getByTestId('sheet-root')).toHaveAttribute('data-kind', 'unsavedAnnotations');
@@ -541,7 +544,9 @@ test('AC06: a quit while a save has failed stops behind the sheet; 취소 keeps 
     });
     sheet = await back;
     await expect.poll(() => fs.existsSync(out)).toBe(true);
-    expect(fs.readFileSync(out, 'utf8')).toContain('끝내도 남길 노트');
+    // One create with the words as they stand: an update of a note never stored would name version 0, which main's schema refuses.
+    const file = JSON.parse(fs.readFileSync(out, 'utf8')) as { ops: Array<{ op: string; annotation?: { id: string; body: { text: string } } }> };
+    expect(file.ops).toEqual([{ op: 'create', annotation: expect.objectContaining({ id: noteId, body: { text: '끝내도 남길 노트, 그리고 이어 쓴 글' } }) }]);
     // 끝내기 lets the app go.
     const exited = s.app.waitForEvent('close');
     await sheet.getByTestId('unsaved-quit').click().catch(() => {});

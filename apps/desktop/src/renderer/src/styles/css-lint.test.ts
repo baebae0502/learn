@@ -77,6 +77,20 @@ describe('the drop row\'s count colour (dark vibrancy material: nothing fails on
   });
 });
 
+describe('a selected memo or notes row\'s secondary texts (dark vibrancy material: 3.5:1 in secondary, Mac all 48703731432)', () => {
+  const COLOUR = 'color: var(--sidebar-count-selected, var(--text-secondary));';
+  it.each([
+    ['screens/video.css', '.memo-row.is-selected .mr-time > .num'],
+    ['screens/video.css', '.memo-row.is-selected .mr-tail > span'],
+    ['screens/video.css', '.memo-row.is-selected .mr-text.is-placeholder'],
+    ['screens/annotations.css', '.notes-row.is-selected .nr-none'],
+    ['screens/annotations.css', '.notes-row.is-selected .nr-quote'],
+    ['screens/annotations.css', '.notes-row.is-selected .nr-pen'],
+  ])('%s: %s takes the selected row\'s count colour, secondary text as the fallback', (file, selector) => {
+    expect(declarationsOf(file, selector)).toBe(COLOUR);
+  });
+});
+
 describe('the reader toolbar\'s fields while a document opens (design-spec 6: a disabled control at 45 %)', () => {
   it('dims the natively disabled zoom and page fields of both readers, box and all', () => {
     expect(declarationsOf('screens/pdf-viewer.css', '.reader-toolbar :is(.zoom-input, .page-field):disabled')).toBe('opacity: 0.45;');

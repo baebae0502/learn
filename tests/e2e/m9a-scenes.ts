@@ -738,6 +738,9 @@ const videoGroup: SceneGroup = {
       await expect(hint).toHaveCount(1);
       // The ratio of its colours, not of its drawn ink: the rasterizer decides that (4.44 in Linux CI's subpixel antialiasing, 4.71 in grayscale).
       expect(await cssContrast(hint), 'the hint\'s contrast on the selected card row').toBeGreaterThanOrEqual(4.5);
+      // And over the Mac's vibrancy material, where the selected fill is lighter in dark (3.5:1 in secondary, Mac all 48703731432): measured
+      // here too where the window has no material, so Linux holds the Mac's colours.
+      expect(await cssContrast(hint, { vibrancy: true }), 'the hint\'s contrast on the selected card row over the vibrancy material').toBeGreaterThanOrEqual(4.5);
     } });
     // The same card on a narrow stage: the 960 window letterboxes and the stroke stays on the subject.
     await win.evaluate((x) => x.setContentSize(960, 800));

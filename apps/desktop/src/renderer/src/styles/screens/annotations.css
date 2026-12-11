@@ -575,6 +575,12 @@
   .notes-row.is-selected {
     background: var(--fill-selected);
   }
+  /* A selected row's secondary texts over the macOS vibrancy material: as the memo rows' (video.css), 4.5:1 on the selected fill in dark too. */
+  .notes-row.is-selected .nr-none,
+  .notes-row.is-selected .nr-quote,
+  .notes-row.is-selected .nr-pen {
+    color: var(--sidebar-count-selected, var(--text-secondary));
+  }
   .notes-row.is-cursor {
     box-shadow: inset 0 0 0 2px var(--focus); /* local: the focus ring, inside the row */
   }

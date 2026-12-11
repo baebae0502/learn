@@ -748,8 +748,13 @@
     color: var(--text-tertiary);
   }
   /* The hint on a selected card row is an instruction, not a field's placeholder, on the selected fill (2.5:1 in tertiary): the tail beside it is secondary for the same reason (T18B). */
+  /* Over the macOS vibrancy material the selected fill is lighter in dark (the runner's material under the fill): secondary text there is
+     3.5:1 (Mac all 48703731432), so a selected row's secondary texts take the sidebar's --sidebar-count-selected, 4.5:1 on that fill
+     (tokens.ts colorsVibrancySidebar), as a selected nav row's count does. Elsewhere, and in light, it is the secondary text. */
+  .memo-row.is-selected .mr-time > .num,
+  .memo-row.is-selected .mr-tail > span,
   .memo-row.is-selected .mr-text.is-placeholder {
-    color: var(--text-secondary);
+    color: var(--sidebar-count-selected, var(--text-secondary));
   }
   .memo-row .fr-body .mr-edit-box {
     align-self: stretch;

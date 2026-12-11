@@ -27,30 +27,55 @@ export async function inkContrast(page: Page, loc: Locator, inset = 0): Promise<
  * backgrounds from the element up to the first opaque one, composited, and the text colour on them. For small text whose drawn ink is the
  * rasterizer's: the same 13 px hint peaks at 4.71 in grayscale and at 4.44 in LCD subpixel antialiasing (fontconfig rgba=rgb, as Linux CI
  * draws it, 48694231272), over colours of 4.84.
+ *
+ * Over the macOS vibrancy material (`data-vibrancy="1"`: the window and the sidebar are transparent) no layer is opaque and what lies behind is
+ * the system's, which the page cannot read and a page screenshot draws as near black (Mac all 48703731432: the light hint "measured" 2.37 there,
+ * 5.1 in the window shot). The materials measured on the macos-15 runner stand in (tokens.test.ts: light #f6f6f6 active and #ececec inactive;
+ * dark #404040, #383838 and #141414), and the lowest ratio over them is the result. `vibrancy: true` measures that look on a window without it
+ * (the attribute is set and removed within one task, so no frame is drawn with it).
  */
-export async function cssContrast(loc: Locator): Promise<number> {
-  return loc.evaluate((el) => {
-    const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
-    const rgba = (css: string): [number, number, number, number] => {
-      ctx.clearRect(0, 0, 1, 1);
-      ctx.fillStyle = css;
-      ctx.fillRect(0, 0, 1, 1);
-      const d = ctx.getImageData(0, 0, 1, 1).data;
-      return [d[0]!, d[1]!, d[2]!, d[3]! / 255];
-    };
-    const over = (top: number[], bottom: number[]) => [0, 1, 2].map((i) => top[i]! * top[3]! + bottom[i]! * (1 - top[3]!)).concat(1);
-    const layers: number[][] = [];
-    for (let n: Element | null = el; n !== null; n = n.parentElement) {
-      const c = rgba(getComputedStyle(n).backgroundColor);
-      if (c[3] > 0) layers.push(c);
-      if (c[3] === 1) break;
+export async function cssContrast(loc: Locator, opts: { vibrancy?: boolean } = {}): Promise<number> {
+  return loc.evaluate((el, emulate) => {
+    const root = document.documentElement;
+    const had = root.getAttribute('data-vibrancy');
+    if (emulate) root.setAttribute('data-vibrancy', '1');
+    try {
+      const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+      const rgba = (css: string): [number, number, number, number] => {
+        ctx.clearRect(0, 0, 1, 1);
+        ctx.fillStyle = css;
+        ctx.fillRect(0, 0, 1, 1);
+        const d = ctx.getImageData(0, 0, 1, 1).data;
+        return [d[0]!, d[1]!, d[2]!, d[3]! / 255];
+      };
+      const over = (top: number[], bottom: number[]) => [0, 1, 2].map((i) => top[i]! * top[3]! + bottom[i]! * (1 - top[3]!)).concat(1);
+      const layers: number[][] = [];
+      let opaque = false;
+      for (let n: Element | null = el; n !== null; n = n.parentElement) {
+        const c = rgba(getComputedStyle(n).backgroundColor);
+        if (c[3] > 0) layers.push(c);
+        if (c[3] === 1) {
+          opaque = true;
+          break;
+        }
+      }
+      const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+      const backdrops = !opaque && root.getAttribute('data-vibrancy') === '1' ? (dark ? ['#404040', '#383838', '#141414'] : ['#f6f6f6', '#ececec']) : ['#ffffff'];
+      const lin = (v: number) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+      const L = (c: number[]) => 0.2126 * lin(c[0]!) + 0.7152 * lin(c[1]!) + 0.0722 * lin(c[2]!);
+      const ratios = backdrops.map((b) => {
+        let bg = rgba(b) as number[];
+        for (const c of [...layers].reverse()) bg = over(c, bg);
+        const fg = over(rgba(getComputedStyle(el).color), bg);
+        const [a, z] = [L(fg), L(bg)].sort((x, y) => y - x);
+        return (a! + 0.05) / (z! + 0.05);
+      });
+      return Math.min(...ratios);
+    } finally {
+      if (emulate) {
+        if (had === null) root.removeAttribute('data-vibrancy');
+        else root.setAttribute('data-vibrancy', had);
+      }
     }
-    let bg = [255, 255, 255, 1];
-    for (const c of layers.reverse()) bg = over(c, bg);
-    const fg = over(rgba(getComputedStyle(el).color), bg);
-    const lin = (v: number) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
-    const L = (c: number[]) => 0.2126 * lin(c[0]!) + 0.7152 * lin(c[1]!) + 0.0722 * lin(c[2]!);
-    const [a, b] = [L(fg), L(bg)].sort((x, y) => y - x);
-    return (a! + 0.05) / (b! + 0.05);
-  });
+  }, opts.vibrancy === true);
 }

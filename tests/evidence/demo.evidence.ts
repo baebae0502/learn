@@ -674,6 +674,12 @@ async function demoAttempt(plan: DemoPlan, history: readonly string[]): Promise<
       const tracks = await page.evaluate((itemId) => window.learn.subtitles.list({ itemId }), id);
       expect(tracks.ok && tracks.data.tracks.length, 'the lecture video came in with its subtitle file').toBe(1);
     }
+    // The first-run translation prompt answered 사용 안 함, as the m9a scenes answer it: the 정보 panel of the PDF chapters is the item's, not the
+    // prompt's (Mac critique minor 6, run 48703731432: the prompt headed the panel from 5 s to 135 s).
+    await page.evaluate(async () => {
+      const r = await window.learn.prefs.get();
+      if (r.ok && r.data.translation.enabled === null) await window.learn.prefs.set({ translation: { ...r.data.translation, enabled: false } });
+    });
     await park(page, 'main');
     if (GRAB) {
       const x11 = await startX11Recording(GRAB, 'm9a-demo', 'M9a demo (Linux, Pretendard, no native chrome)', RECORD_SECONDS + 120);

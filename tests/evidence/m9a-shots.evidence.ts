@@ -189,8 +189,14 @@ test('M9a ①: 보기 as its icon, focused while a PDF opens — the ring inside
     if ((await page.getByTestId('shell').getAttribute('data-sidebar')) === 'hidden') await runMenuCommand(app, 'view.toggleSidebar');
     await openItem(page, 'sample');
     await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
+    // The first-run translation prompt answered 사용 안 함 through the prefs, before the panel shows: a click on it could come before the panel
+    // drew it, and the opening pictures then held the prompt (Mac critique minor 6). The reader is the window less 240 and 320 = 464, the Mac's default.
+    await page.evaluate(async () => {
+      const r = await window.learn.prefs.get();
+      if (r.ok && r.data.translation.enabled === null) await window.learn.prefs.set({ translation: { ...r.data.translation, enabled: false } });
+    });
     await runMenuCommand(app, 'view.inspectorInfo'); // the 정보 panel (320)
-    { const off = page.getByRole('button', { name: '사용 안 함' }); if (await off.isVisible().catch(() => false)) await off.click(); } // the first-run translation prompt: the reader is the window less 240 and 320 = 464, the Mac's default
+    await expect(page.locator('[data-testid="translation-consent"][data-state="consent"]')).toHaveCount(0);
     await showItemPanel(app, page);
     await expect.poll(async () => Math.round((await page.getByTestId('content').boundingBox())?.width ?? 0)).toBe(464);
     await runMenuCommand(app, 'tab.close');

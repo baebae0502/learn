@@ -576,6 +576,7 @@
     background: var(--fill-selected);
   }
   /* A selected row's secondary texts over the macOS vibrancy material: as the memo rows' (video.css), 4.5:1 on the selected fill in dark too. */
+  .notes-row.is-selected .nr-icon .icon,
   .notes-row.is-selected .nr-none,
   .notes-row.is-selected .nr-quote,
   .notes-row.is-selected .nr-pen {

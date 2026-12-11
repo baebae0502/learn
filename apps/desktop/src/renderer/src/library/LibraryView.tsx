@@ -1,4 +1,4 @@
-import { useDeferredValue, useLayoutEffect, useMemo, useRef } from 'react';
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { duplicateMarks } from '../organize/duplicates';
 import type { LibraryItem } from '@learn/domain';
 import { resolveScope } from '../organize/scope';
@@ -6,6 +6,8 @@ import { ScopeEmpty } from '../sidebar/ScopeEmpty';
 import { useLibrary } from '../state/library-store';
 import { TagFilterEmpty } from '../tags/TagFilterEmpty';
 import { useTrashCollectionRows, useViewModel } from '../trash/useTrashSource';
+import { queryClient } from '../data/query-client';
+import { keys } from '../data/queries';
 import { perfMarkLatest } from '../ui/perfMarks';
 import { countRender } from '../ui/renderCount';
 import { LibraryTable } from './LibraryTable';
@@ -58,6 +60,11 @@ export function LibraryView({ items, onOpen, onItemMenu }: { items: readonly Lib
   const model = useViewModel();
   const scope = useMemo(() => resolveScope(model, chosen), [model, chosen]);
   const trash = scope.kind === 'trash';
+  // 중복 항목: which copies hold notes is not told by a library notice (a note saved changes no row), so the snapshot is read again as the view is entered.
+  const inDuplicates = scope.kind === 'duplicates';
+  useEffect(() => {
+    if (inDuplicates) void queryClient.invalidateQueries({ queryKey: keys.organize });
+  }, [inDuplicates]);
   // 중복 항목: the rows that stay (남김) and the line above each group after the first.
   const marks = useMemo(() => (scope.kind === 'duplicates' && model ? duplicateMarks(rows, model) : null), [scope.kind, model, rows]);
   // A view with nothing in it and nothing that would explain it (spec 3.6). The trash has none: emptied, it closes.

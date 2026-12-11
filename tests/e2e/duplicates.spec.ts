@@ -9,6 +9,7 @@ import {
   FIXTURES, addToCollection, assignTag, createCollection, createTag, distinctPdfs, importPaths, launch, organizeSnapshot, recordedPopups, runMenuCommand,
   runPalette, specialRow, stubContextMenu,
 } from './helpers';
+import { seedAnnotations } from './annotation-helpers';
 
 const PDF = path.join(FIXTURES, 'sample.pdf');
 const row = (page: Page, id: string) => page.locator(`[data-testid="item-row"][data-item-id="${id}"]`);
@@ -145,5 +146,44 @@ test('중복 N묶음 모두 정리 from the view button and the palette: every g
     await expect(specialRow(page, 'duplicates')).toHaveAttribute('aria-selected', 'true');
   } finally {
     await app.close();
+  }
+});
+
+test('a clean-up with copies that hold notes: the copy with notes stays, a second one is marked 필기 있음 and left in place, and one toast says what moved and what was left with one 실행 취소 (M9a final review M5, critique 3, 5)', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+  try {
+    const { p, q } = await twoGroups(page, testInfo.outputPath('in'));
+    const byAge = [...p].sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
+    const [oldest, annotatedFirst, annotatedSecond] = byAge as [LibraryItem, LibraryItem, LibraryItem];
+    await seedAnnotations(app, annotatedFirst.id, { highlights: 1, notes: 1, pages: 1 });
+    await seedAnnotations(app, annotatedSecond.id, { highlights: 1, notes: 1, pages: 1 });
+    await specialRow(page, 'duplicates').click();
+    // The copy with notes that stays says 남김; the second one says why its group stays.
+    await expect(row(page, annotatedFirst.id).getByTestId('kept-mark')).toBeVisible();
+    await expect(row(page, annotatedSecond.id).getByTestId('spared-mark')).toHaveText('필기 있음');
+    await expect(row(page, annotatedSecond.id).getByTestId('spared-mark')).toHaveAttribute('title', '필기가 있어 정리해도 휴지통으로 옮기지 않습니다. 필요 없으면 직접 휴지통으로 옮기세요.');
+    await expect(row(page, oldest.id).getByTestId('spared-mark')).toHaveCount(0);
+    await page.getByTestId('keep-all-duplicates').click();
+    // One toast: the result with what was left as its body, one 실행 취소; the spared sentence is not a toast of its own.
+    const toast = page.getByTestId('undo-toast');
+    await expect(toast).toHaveCount(1);
+    await expect(toast).toContainText('중복 항목 2개를 휴지통으로 옮겼습니다');
+    await expect(toast).toContainText('필기가 있는 중복 항목 1개는 그대로 두었습니다.');
+    await expect(page.getByTestId('undo-action')).toHaveCount(1);
+    await expect(page.getByTestId('duplicates-spared')).toHaveCount(0);
+    const live = await liveIds(page);
+    expect(live).toContain(annotatedFirst.id);
+    expect(live).toContain(annotatedSecond.id);
+    expect(live).not.toContain(oldest.id);
+    expect(q.map((i) => i.id).filter((id) => live.includes(id))).toHaveLength(1);
+    // Nothing left to move: the info toast alone, with no 실행 취소.
+    await page.getByTestId('undo-toast').getByRole('button', { name: '닫기' }).click().catch(() => undefined);
+    await specialRow(page, 'duplicates').click();
+    await stubContextMenu(app, '하나만 남기고 휴지통으로');
+    await row(page, annotatedFirst.id).click({ button: 'right' });
+    await expect(page.getByTestId('duplicates-spared')).toContainText('필기가 있는 중복 항목 1개는 그대로 두었습니다.');
+    await expect(page.getByTestId('undo-action')).toHaveCount(0);
+  } finally {
+    await app.close().catch(() => {});
   }
 });

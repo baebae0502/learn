@@ -74,10 +74,17 @@ for (const group of [...M9A_GROUPS, ...M9A_EVIDENCE_GROUPS]) {
     // reach). A mode whose work area holds the window is taken for the group, as the demo does for its recording, and put back after it.
     // A group whose pictures are of the runner's own window (`macDefault`: the narrow bar, the trashed tab at 684) runs on it as it is.
     const display = IS_MAC && group.macDefault !== true ? await switchDisplayFor({ width: group.size[0], height: group.size[1] }) : null;
-    if (display) test.info().annotations.push({ type: 'display', description: JSON.stringify(display.result) });
+    // The screens put back, then the switch recorded as the test's "display" annotation with whether they came back (review M3): a screen
+    // left switched would give every suite after this one another display, so a failed restore fails the group too.
+    const putBack = async () => {
+      if (!display) return;
+      await display.restore();
+      test.info().annotations.push({ type: 'display', description: JSON.stringify(display.result) });
+      expect.soft(display.result.restored, `the screens put back after the group (${JSON.stringify(display.result)})`).not.toBe(false);
+    };
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'learn-m9a-shots-'));
     const s = await launch(path.join(dir, 'library'), path.join(dir, 'userdata'), { env: { LEARN_E2E_SETTINGS: '' }, colorScheme: null }).catch(async (e: unknown) => {
-      await display?.restore();
+      await putBack();
       throw e;
     });
     try {
@@ -94,7 +101,7 @@ for (const group of [...M9A_GROUPS, ...M9A_EVIDENCE_GROUPS]) {
     } finally {
       await s.app.close().catch(() => {});
       fs.rmSync(dir, { recursive: true, force: true });
-      await display?.restore();
+      await putBack();
     }
   });
 }

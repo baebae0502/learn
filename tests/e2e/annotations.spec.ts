@@ -1494,7 +1494,11 @@ test('the keyboard picks text on the stage (R-D21): F6 to the page field, Tab to
     const longer = (await range())!.text.position.end;
     await page.keyboard.press('Shift+ArrowLeft');
     await expect.poll(async () => (await range())!.text.position.end).toBeLessThan(longer);
-    // Start over with ↩ and the two arrows for the check.
+    // Start over with ↩ and the two arrows for the check. A pick read for 300 ms has its translation pop-up up, which takes the first esc
+    // (the stage's order: the pop-up, then the pick); the pop-up is waited for, so the two escs are always the pop-up's and the pick's.
+    await expect(page.locator('.sel-popup')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.sel-popup')).toHaveCount(0);
     await page.keyboard.press('Escape');
     expect(await selectedString(page), 'esc lets go').toBe('');
     await page.evaluate((v) => { const s = document.querySelector('.pdf-scroll')!; s.scrollTop = v.top; s.scrollLeft = v.left; }, view);
@@ -1995,7 +1999,7 @@ test('on the Mac a ctrl+click is the other context click: the word the system se
   }
 });
 
-test('the reader rings only a focus that came by keyboard navigation: after a pointer press or the app\'s focus, no ring through H, ⌘Z, ⇧⌘Z, ⌘R, ⌥⌘4 or a tool key; Tab and F6 into the stage ring it (Mac critique M2)', async ({}, testInfo) => {
+test('after a command shortcut the reader rings nothing — H, ⌘Z, ⇧⌘Z, ⌘R, ⌥⌘4, a tool key, after a pointer press or the app\'s focus or Tab alike — and the next Tab or F6 rings it again (Mac critique M2, ruling on review I1)', async ({}, testInfo) => {
   const { app, page, itemId } = await open(testInfo);
   try {
     const stage = page.getByTestId('pdf-stage');
@@ -2037,10 +2041,15 @@ test('the reader rings only a focus that came by keyboard navigation: after a po
     for (let i = 0; i < 40 && !(await stage.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press('Tab');
     await expect(stage).toBeFocused();
     expect.soft(await rings(), 'Tab into the stage').toEqual(['the stage']);
-    // And a tool key there keeps it: the focus came by the keyboard.
+    // A tool key there is a command shortcut too: the ring goes (ruling on review I1), and Tab, then ⇧Tab back, brings it again.
     await page.keyboard.press('p');
     await page.keyboard.press('Escape');
-    expect.soft(await rings(), 'a tool key after Tab').toEqual(['the stage']);
+    expect.soft(await rings(), 'a tool key after Tab').toEqual([]);
+    await page.keyboard.press('Tab');
+    await expect.poll(() => rings(), { message: 'Tab after the tool key' }).not.toEqual([]);
+    for (let i = 0; i < 6 && !(await stage.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press('Shift+Tab');
+    await expect(stage).toBeFocused();
+    expect.soft(await rings(), '⇧Tab back to the stage').toEqual(['the stage']);
     // A pointer press on the page takes it away again (the page turned back first, for the drag's words).
     await runMenuAccelerator(app, 'reader.rotateCcw');
     await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-rotation', '0');

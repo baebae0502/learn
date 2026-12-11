@@ -23,12 +23,12 @@
     pointer-events: none;
     box-shadow: inset 0 0 0 var(--focus-ring-width) var(--focus);
   }
-  /* The ring is for keyboard navigation (Mac critique M2): a focus that came into the stage by a pointer press or by the app (stageFocus.ts)
-     draws none, on the stage or on a page's text layer, whatever key Chromium then counts as making it :focus-visible. */
-  .pdf-stage:not([data-focus-from='keyboard']):focus-visible::after {
+  /* After a command shortcut the stage's ring, and a page's text layer's, is quiet until the next navigation key or pointer press (stageFocus.ts,
+     Mac critique M2): Chromium calls any plain key keyboard input, so a tool key or a command's focus would otherwise ring the reader. */
+  :root[data-stage-ring-quiet] .pdf-stage:focus-visible::after {
     box-shadow: none;
   }
-  .pdf-stage:not([data-focus-from='keyboard']) .textLayer:focus-visible {
+  :root[data-stage-ring-quiet] .pdf-stage .textLayer:focus-visible {
     outline: none;
   }
   .pdf-scroll {

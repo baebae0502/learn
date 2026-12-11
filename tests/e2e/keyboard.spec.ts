@@ -68,9 +68,11 @@ test('import → open → page → back → palette → settings → shortcuts, 
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-rendered', /^[1-9]\d*$/);
     await expect(page.getByTestId('pdf-scroll')).toHaveAttribute('data-restored', ''); // the page field is on from here
+    // A reader opened from the keyboard takes the focus on its stage (review I1: it had been left on the body).
+    await expect(page.getByTestId('pdf-stage')).toBeFocused();
     await expectNoSeriousA11y(page, 'PDF reader');
 
-    await page.keyboard.press('F6'); // sidebar
+    await page.keyboard.press('Shift+F6'); // sidebar
     await page.keyboard.press('F6'); // content: the toolbar's first control, the page field
     expect(await focusedTestId(page)).toBe('pdf-page-field');
     await page.keyboard.press('Tab'); // 이전 쪽: disabled on page 1, still focusable
@@ -202,9 +204,11 @@ test('M4 keyboard only: import → find (⌘F) → select → edit the info → 
     await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-rendered', /^[1-9]\d*$/);
     // The page field is off until the saved place is applied, and F6 passes over it until then (Mac run 42439011165: pdf-find).
     await expect(page.getByTestId('pdf-scroll')).toHaveAttribute('data-restored', '');
+    // A reader opened from the keyboard takes the focus on its stage (review I1).
+    await expect(page.getByTestId('pdf-stage')).toBeFocused();
 
     // Back to the library the first journey's way: F6 to the reader's controls, a page on, ⇧⇥ ×2 to 라이브러리로 돌아가기.
-    await page.keyboard.press('F6'); // sidebar
+    await page.keyboard.press('Shift+F6'); // sidebar
     await page.keyboard.press('F6'); // content: the page field
     expect(await focusedTestId(page)).toBe('pdf-page-field');
     await page.keyboard.press('Tab'); // 이전 쪽: disabled on page 1, still focusable
@@ -1275,7 +1279,10 @@ test('the reader v2 and its translation by keyboard: toolbar → page field → 
     // The page field is disabled until the saved place has been applied: F6 lands on it only after that.
     await expect(page.getByTestId('pdf-scroll')).toHaveAttribute('data-restored', /.*/);
 
-    // The toolbar: F6 from the sidebar reaches the content pane, whose first control is the page field.
+    // The toolbar: the reader opened from the keyboard has the focus on its stage (review I1); ⇧F6 to the sidebar, and F6 from the sidebar
+    // reaches the content pane, whose first control is the page field.
+    await expect(page.getByTestId('pdf-stage')).toBeFocused();
+    await page.keyboard.press('Shift+F6');
     await f6To(page, 'content');
     await tabTo(page, 'pdf-page-field', 6);
     const pageField = page.getByTestId('pdf-page-field');
@@ -2048,6 +2055,55 @@ test('F6 → the reader → F6 → the composer, then Tab through the materials 
     const home = await toward('Shift+Tab', 10);
     expect(home).toEqual(['tutor-agent', 'attach-region', 'add-material', 'tutor-input', 'passage-remove', 'passage-chip-body', 'material-remove:C', 'material-chip-body:C', 'material-remove:B', 'material-chip-body:B']);
     await expectNoSeriousA11y(page, 't20-keyboard: the materials row and the basket chip with the focus after F6 F6');
+  } finally {
+    await app.close();
+  }
+});
+
+// ---- The stage's ring for a keyboard user (Mac critique M2, review I1, ruling: the ring follows :focus-visible and goes after a command shortcut) ----
+
+/** The rings drawn in the reader: the stage's overlay, and a page's text layer's outline (pdf.js gives each a tab stop). */
+const readerRings = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('.pdf-stage, .pdf-stage .textLayer')]
+      .filter((el) => el.matches(':focus-visible') && (el.classList.contains('pdf-stage') ? getComputedStyle(el, '::after').boxShadow !== 'none' : getComputedStyle(el).outlineStyle !== 'none'))
+      .map((el) => (el.classList.contains('pdf-stage') ? 'the stage' : 'a text layer')),
+  );
+
+test('a reader opened with ↩ on its row rings its stage for the keyboard user; H and ⌘Z, command shortcuts, let the ring go; Tab brings it back', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'), { env: { LEARN_E2E_SETTINGS: '' }, colorScheme: null });
+  try {
+    await (await mainWindow(app)).evaluate((w) => w.setContentSize(1440, 900));
+    const [doc] = await importPaths(page, [path.join(FIXTURES, 'paragraphs.pdf')]);
+    const marks = () => page.evaluate((i) => (window as unknown as { __learnAnnotations: { getState(): { items: Record<string, { records: Map<string, unknown> } | undefined> } } }).__learnAnnotations.getState().items[i]?.records.size ?? 0, doc!.id);
+    await expect(rowByTitle(page, 'paragraphs')).toBeVisible();
+    // F6 to the table (its cursor row), ↩: the reader opens with the focus on its stage, and the keyboard user sees where it is.
+    await f6To(page, 'content');
+    expect(await focusedTestId(page)).toBe('item-row');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-rendered', /^[1-9]\d*$/);
+    await expect(page.getByTestId('pdf-scroll')).toHaveAttribute('data-restored', /.*/);
+    const stage = page.getByTestId('pdf-stage');
+    await expect(stage).toBeFocused();
+    await expect.poll(() => readerRings(page), { message: 'the stage the reader opened on by ↩' }).toEqual(['the stage']);
+    // ↩ on the stage picks the line at the centre (no command); H marks it: a command shortcut, and the ring goes.
+    await page.keyboard.press('Enter');
+    await expect.poll(() => page.evaluate(() => window.getSelection()?.toString().trim().length ?? 0)).toBeGreaterThan(0);
+    expect(await readerRings(page), 'the stage keeps its ring through its own ↩').toEqual(['the stage']);
+    await page.keyboard.press('h');
+    await expect(page.getByTestId('pdf-said')).toHaveText(/하이라이트했습니다/);
+    expect(await readerRings(page), 'after H').toEqual([]);
+    // ⌘Z through its menu item, as its accelerator runs it (CDP keys never reach the native menu on Linux).
+    await expect.poll(marks).toBe(1);
+    await runMenuAccelerator(app, 'edit.undo');
+    await expect.poll(marks).toBe(0);
+    expect(await readerRings(page), 'after ⌘Z').toEqual([]);
+    // Tab: keyboard navigation, the ring is back (on the next stop, a page's text layer); ⇧Tab back to the stage rings it.
+    await page.keyboard.press('Tab');
+    await expect.poll(() => readerRings(page), { message: 'after Tab' }).not.toEqual([]);
+    for (let i = 0; i < 6 && !(await stage.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press('Shift+Tab');
+    await expect(stage).toBeFocused();
+    expect(await readerRings(page), 'the stage after ⇧Tab').toEqual(['the stage']);
   } finally {
     await app.close();
   }

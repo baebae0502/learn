@@ -4028,6 +4028,15 @@ test('T1b ⑨: a video\'s transcript — three rows marked beside the current on
     await page.keyboard.press('Shift+ArrowDown');
     await page.keyboard.press('Shift+ArrowDown');
     await expect(marked).toHaveCount(3);
+    // The list follows the focused row after the resize and the two ⇧↓: let its scroll come to rest (two reads two frames apart agree),
+    // or the picture catches it mid-way (CI 48730768579: the rows a few pixels off).
+    await expect
+      .poll(() => page.getByTestId('transcript').evaluate(async (el) => {
+        const before = el.scrollTop;
+        await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+        return el.scrollTop === before;
+      }))
+      .toBe(true);
     await t1bBoth(page, 'cues-960-folded-marked', { keepPointer: true });
     await expectNoSeriousA11y(page, 'tour: the bar at 960 with the tutor folded and three rows marked');
   } finally {

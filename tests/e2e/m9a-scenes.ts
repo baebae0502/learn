@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { applyOps, annotationRows, failAnnotationSaves, fillFrameCard, seedAnnotations } from './annotation-helpers';
 import { expectNoSeriousA11y } from './a11y';
-import { inkContrast } from './contrast';
+import { cssContrast, inkContrast } from './contrast';
 
 export interface SceneShot {
   /** m9a-<group>-<name>: the file's name (the theme is added). */
@@ -355,16 +355,16 @@ const pdfGroup: SceneGroup = {
     const long = Array.from({ length: 24 }, (_, i): [number, number] => [box.x + 380 + i * 10, box.y + 740 + (i % 2 === 0 ? -24 : 24)]);
     await page.mouse.move(long[0]![0], long[0]![1]);
     await page.mouse.down();
-    let li = 1;
-    const t0 = Date.now();
-    while (Date.now() - t0 < 1_300 && li < long.length - 4) {
+    // Thirteen points, whatever the machine's pace: the stroke is in every picture after this one. Drawn for 1.3 s, it took 13 here and 17 on CI
+    // (48694231272: four more waves in the stroke, 433 px in each later picture). Twelve moves 60 ms apart keep the pen down past the 500 ms save.
+    const LONG_POINTS = 13;
+    for (let li = 1; li < LONG_POINTS; li++) {
       await page.mouse.move(long[li]![0], long[li]![1], { steps: 2 });
-      li += 1;
       await page.waitForTimeout(60);
     }
     await expect.poll(inksInLibrary, { timeout: 3_000 }).toBe(before + 1);
     // The pen's own cursor is drawn at the pointer (a screenshot does not take the OS cursor), so the picture shows the pen is still down and differs from the saved one.
-    const lastPoint = long[li - 1]!;
+    const lastPoint = long[LONG_POINTS - 1]!;
     await shoot({ name: 'long-stroke-saving', what: 'a long stroke drawn for over 500 ms: its first points are saved while the pen is still down (the live canvas holds all of it, the pen\'s cursor is at its end)', keepPointer: true, before: async () => { await drawCursorAt(page, lastPoint[0], lastPoint[1]); }, check: async () => {
       expect(await page.evaluate(() => document.querySelector('#m9a-cursor') !== null), 'the pen cursor is drawn').toBe(true);
       await expect(page.locator('.pdfViewer canvas.learn-annot-live')).toHaveCount(1);
@@ -736,7 +736,8 @@ const videoGroup: SceneGroup = {
       await expect(page.locator('[data-testid="memo-row"][data-kind="frame"]')).toHaveCount(1);
       const hint = page.locator('[data-testid="memo-row"][data-kind="frame"].is-selected [data-testid="memo-text"].is-placeholder');
       await expect(hint).toHaveCount(1);
-      expect(await inkContrast(page, hint), 'the hint\'s contrast on the selected card row').toBeGreaterThanOrEqual(4.5);
+      // The ratio of its colours, not of its drawn ink: the rasterizer decides that (4.44 in Linux CI's subpixel antialiasing, 4.71 in grayscale).
+      expect(await cssContrast(hint), 'the hint\'s contrast on the selected card row').toBeGreaterThanOrEqual(4.5);
     } });
     // The same card on a narrow stage: the 960 window letterboxes and the stroke stays on the subject.
     await win.evaluate((x) => x.setContentSize(960, 800));
@@ -889,6 +890,9 @@ const libraryGroup: SceneGroup = {
     await runMenuCommand(app, 'item.exportNotes');
     await expect(page.getByTestId('export-notes-none')).toBeVisible();
     await shoot({ name: 'export-none', what: 'the notice of an export with nothing to export', check: async () => { await expect(page.getByTestId('export-notes-none')).toBeVisible(); } });
+    // Waited out (an info toast closes 5 s after it is first drawn), so no later picture of the window holds it: 범위 ▾'s did on CI 48694231272,
+    // whose steps from here to it took less than those 5 s.
+    await expect(page.getByTestId('export-notes-none')).toHaveCount(0, { timeout: 15_000 });
     // The sheets: the check sheet's 자료와 필기 line and a purge sentence naming the notes.
     for (const theme of ['light'] as const) void theme;
     const check = await expectWindow(app, 'sheet', () => runMenuCommand(app, 'file.checkLibrary'));
@@ -1041,6 +1045,9 @@ const toolsGroup: SceneGroup = {
       await expect(page.getByTestId('annot-color-list').getByRole('menuitemradio', { checked: true })).toHaveCount(2);
     } });
     await page.keyboard.press('Escape');
+    // The menu leaves after its exit (some 130 ms) and gives the focus back to its colour button then, with its keyboard ring: a blur before that is undone
+    // (CI 48694231272: unfocus 96 ms after esc, the ring in note-marks-eight). The focus is let go once the menu is gone.
+    await expect(page.getByTestId('annot-color-list')).toHaveCount(0);
     // ⑨ the note marks of the eight colours.
     const notes = await plant(page, itemId, revisionId, Array.from({ length: 8 }, (_, i): Spec => ({ type: 'note', color: i + 1, at: [60 + i * 44, 450], text: `노트 ${i + 1}` })));
     await expect.poll(async () => (await drawn(page)).filter((d) => d.type === 'note').length).toBe(8);

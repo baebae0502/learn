@@ -732,12 +732,15 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
         /**
          * The notes pane's press (spec 8.3): a jump to the annotation's page, then the stage scrolled so the annotation's top edge is a third of the way down,
          * its ring flashing and it selected with no pop-over. The layout is read again a frame later: a page that was far off may have changed the room above it.
+         * That second scroll is left, as a paragraph's late mark is (markTurn), by a move of ours made before its frame: back 28 ms after a press came first
+         * and the frame then scrolled the reader back to the annotation's page (CI 48694231272, notes-pane.spec.ts:310).
          */
         const goToAnnotation = (id: string, group?: readonly string[]) => {
           const rec = annotationsStore.getState().items[scope.id]?.records.get(id);
           const at = rec ? annotationBounds(rec) : null;
           if (!at) return;
           handle.jumpToPage(at.pageIndex + 1);
+          const turn = markTurn;
           const scrollTo = () => {
             const view = viewer.getPageView(at.pageIndex) as AnnotatedView | undefined;
             const div = view?.div;
@@ -759,7 +762,7 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
           };
           scrollTo();
           requestAnimationFrame(() => {
-            if (!cancelled) scrollTo();
+            if (!cancelled && turn === markTurn) scrollTo();
           });
           scope.annotate.getState().patch({ selected: id, group: group !== undefined && group.length > 1 ? group : null, popover: null, popoverFocus: false });
           flashAnnotation(group ?? id);

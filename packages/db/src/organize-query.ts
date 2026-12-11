@@ -75,9 +75,10 @@ export function readOrganizeSnapshot(db: Db): OrganizeSnapshot {
     );
 
     const duplicates = new LibraryRepository(db).duplicateGroups().map((g) => g.itemIds);
-    const grouped = new Set(duplicates.flat());
-    const duplicateNotes =
-      grouped.size === 0 ? [] : (db.prepare(`SELECT i.id FROM items i WHERE i.deleted_at IS NULL AND ${HAS_NOTES}`).pluck().all() as string[]).filter((id) => grouped.has(id));
+    // The copies of the groups alone are looked up (a few hundred in a library of 10,000): a pass over every live item cost each read of the
+    // snapshot 6-8 ms on the 10,000-item fixture, and the snapshot is read again on every library change.
+    const holdsNotes = db.prepare(`SELECT 1 FROM items i WHERE i.id = ? AND ${HAS_NOTES}`).pluck();
+    const duplicateNotes = duplicates.flat().filter((id) => holdsNotes.get(id) !== undefined);
     return { collections, tags, members, tagged, duplicates, ...(duplicateNotes.length > 0 ? { duplicateNotes } : {}), trashCount: trashCount(db) };
   })();
 }

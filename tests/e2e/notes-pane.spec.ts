@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import type { AnnotationOp } from '../../packages/domain/src/annotations';
-import { FIXTURES, importPaths, launch, mainWindow, openItem, recordedPopups, runMenuAccelerator, runMenuCommand, stubContextMenu } from './helpers';
+import { FIXTURES, importPaths, launch, mainWindow, openItem, quiet, recordedPopups, runMenuAccelerator, runMenuCommand, stubContextMenu } from './helpers';
 import { expectNoSeriousA11y } from './a11y';
 import { applyOps, seedAnnotations } from './annotation-helpers';
 
@@ -308,6 +308,59 @@ test('a press goes to the annotation by a jump: its page, its top a third down t
     await expect(field(page)).toHaveValue('3');
     await runMenuCommand(app, 'nav.historyBack');
     await expect(field(page)).toHaveValue('1');
+  } finally {
+    await app.close();
+  }
+});
+
+/** Holds the page's animation frames until `release`: what a loaded runner does to the frame after a press (CI 48694231272). */
+const holdFrames = (page: Page) =>
+  page.evaluate(() => {
+    const w = window as unknown as { __heldFrames: FrameRequestCallback[]; __releaseFrames(): void };
+    const real = window.requestAnimationFrame.bind(window);
+    w.__heldFrames = [];
+    window.requestAnimationFrame = (cb) => (w.__heldFrames.push(cb), 0);
+    w.__releaseFrames = () => {
+      window.requestAnimationFrame = real;
+      for (const cb of w.__heldFrames.splice(0)) real(cb);
+    };
+  });
+const releaseFrames = (page: Page) => page.evaluate(() => (window as unknown as { __releaseFrames(): void }).__releaseFrames());
+
+test('a press whose second scroll waits for a late frame: let through, it lands the annotation a third down the stage; back before that frame keeps the reader where back took it (CI 48694231272)', async ({}, testInfo) => {
+  const { app, page, itemId, revisionId } = await open(testInfo);
+  try {
+    const m = mix(revisionId);
+    await plant(page, itemId, Object.values(m));
+    await runMenuCommand(app, 'reader.showNotes');
+    await expect(field(page)).toHaveValue('1');
+    const stage = page.getByTestId('pdf-scroll');
+    const target = rowWith(page, LONG_QUOTE.slice(0, 12));
+    const thirdDown = async () => {
+      const s = (await stage.boundingBox())!;
+      const box = (await page.locator('.pdfViewer .page[data-page-number="42"]').boundingBox())!;
+      const d = (await page.evaluate((id) => (window as unknown as AnnWin).__learnAnnotations.drawn(41).find((x) => x.id === id), m.p42hl.id))!;
+      return Math.abs(box.y + d.box.top - (s.y + s.height / 3));
+    };
+    // The positive control: the frame held, then let through with no move between: the press lands as it does (spec 8.3).
+    await holdFrames(page);
+    await target.click();
+    await releaseFrames(page);
+    await expect(field(page)).toHaveValue('42');
+    await quiet(page);
+    expect(await thirdDown(), 'the top edge a third of the way down the stage').toBeLessThanOrEqual(6);
+    await runMenuCommand(app, 'nav.historyBack');
+    await expect(field(page)).toHaveValue('1');
+    await quiet(page);
+    // Back before the frame: the second scroll is left, and the reader stays on page 1 (without the fix it went back to page 42).
+    await holdFrames(page);
+    await target.click();
+    await page.evaluate(() => (window as unknown as { __learnReader: { getState(): { handle: { historyBack(): void } } } }).__learnReader.getState().handle.historyBack());
+    const top = await stage.evaluate((el) => el.scrollTop);
+    await releaseFrames(page);
+    await quiet(page);
+    await expect(field(page)).toHaveValue('1');
+    expect(await stage.evaluate((el) => el.scrollTop), 'the stage stays where back put it').toBe(top);
   } finally {
     await app.close();
   }

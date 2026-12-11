@@ -5,7 +5,10 @@ import {
   type AnnotationsList, type CardRecord, type ErrorCode, type ImageInput, type LearnApi,
 } from '@learn/domain';
 import { unwrap } from '../api';
+import { keys } from '../data/queries';
 import { queryClient } from '../data/query-client';
+import { changesDuplicateNotes } from '../organize/duplicateNotes';
+import { cachedSnapshot } from '../organize/snapshotCache';
 import { createSearchWords } from './searchWords';
 import { readWindowParams } from '../ui/platform';
 import type { LearnAnnotationsProbe } from '../viewers/pdf/annotationProbe';
@@ -650,6 +653,8 @@ export const annotationsStore: StoreApi<AnnotationsState> = createAnnotationsSto
       const it = annotationsStore.getState().items[input.itemId];
       return it?.records.get(id) ?? it?.stash.get(id);
     });
+    // 중복 항목's 남김 and 필기 있음 follow which copies hold notes, and main pushes nothing to the window that saved (duplicateNotes.ts).
+    if (changesDuplicateNotes(cachedSnapshot(), input.itemId, input.ops)) void queryClient.invalidateQueries({ queryKey: keys.organize });
     return applied;
   },
   newId: () => crypto.randomUUID(),

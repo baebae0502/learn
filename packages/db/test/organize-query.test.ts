@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { CollectionsRepository, LibraryRepository, TagsRepository, readMenuOrganize, readOrganizeSnapshot, type Db } from '../src/index';
+import { AnnotationsRepository, CollectionsRepository, LibraryRepository, TagsRepository, readMenuOrganize, readOrganizeSnapshot, type Db } from '../src/index';
 import { freshDb, seedItem } from './fixtures';
 
 /** Items in the order duplicate groups use for a tie (no notes here): the earliest import, then the id — as main's keep-one does. */
@@ -98,6 +98,30 @@ describe('readOrganizeSnapshot', () => {
     expect(readOrganizeSnapshot(db).duplicates).toEqual(library.duplicateGroups().map((g) => g.itemIds));
     library.trash([d2.itemId]);
     expect(readOrganizeSnapshot(db).duplicates).toEqual([keepOrder(db, [first.itemId, second.itemId, linked.itemId])]);
+  });
+
+  it('names the copies of a duplicate group that hold a live note (M9a final review M5): not a copy whose note was deleted, not an item of no group', () => {
+    let n = 0;
+    const noteOn = (itemId: string, deleted = false) => {
+      const rev = db.prepare(`SELECT r.id FROM source_revisions r JOIN item_assets ia ON ia.asset_id = r.asset_id AND ia.role = 'original' WHERE ia.item_id = ?`).pluck().get(itemId) as string;
+      const id = `00000000-0000-4000-8000-${String((n += 1)).padStart(12, '0')}`;
+      const notes = new AnnotationsRepository(db);
+      notes.apply(itemId, `op-${n}`, [{ op: 'create', annotation: { id, type: 'note', color: 1, anchor: { kind: 'pdf', revisionId: rev, precision: 'region', pageIndex: 0, quads: [[0, 0, 10, 0, 0, 10, 10, 10]], coordinateSpace: 'pdf-user-space' }, body: { text: '노트' } } }], '2026-10-31T01:30:00.000Z');
+      if (deleted) notes.apply(itemId, `op-${n}-d`, [{ op: 'delete', id, expectedVersion: 1 }], '2026-10-31T01:31:00.000Z');
+    };
+    const first = seedItem(db, { sha: 'a'.repeat(64) });
+    const second = seedItem(db, { reuseAsset: first.asset });
+    const third = seedItem(db, { reuseAsset: first.asset });
+    const alone = seedItem(db, { sha: 'b'.repeat(64) });
+    expect(readOrganizeSnapshot(db).duplicateNotes, 'no notes: no key').toBeUndefined();
+    noteOn(second.itemId);
+    noteOn(third.itemId, true);
+    noteOn(alone.itemId);
+    expect(readOrganizeSnapshot(db).duplicateNotes).toEqual([second.itemId]);
+    noteOn(first.itemId);
+    expect([...readOrganizeSnapshot(db).duplicateNotes!].sort()).toEqual([first.itemId, second.itemId].sort());
+    library.trash([second.itemId]);
+    expect(readOrganizeSnapshot(db).duplicateNotes, 'a trashed copy is in no group').toEqual([first.itemId]);
   });
 
   it('reads a trashed item back into every list when it is restored', () => {

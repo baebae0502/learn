@@ -6,10 +6,9 @@ import { expect, test, type Page } from '@playwright/test';
 import type { LibraryItem } from '../../packages/domain/src/library';
 import { expectNoSeriousA11y } from './a11y';
 import {
-  FIXTURES, addToCollection, assignTag, createCollection, createTag, distinctPdfs, importPaths, launch, organizeSnapshot, recordedPopups, runMenuCommand,
-  runPalette, specialRow, stubContextMenu,
+  FIXTURES, addToCollection, assignTag, createCollection, createTag, distinctPdfs, importPaths, ipcCalls, launch, organizeSnapshot, quietLibraryCalls, recordedPopups,
+  runMenuCommand, runPalette, specialRow, stubContextMenu,
 } from './helpers';
-import { seedAnnotations } from './annotation-helpers';
 
 const PDF = path.join(FIXTURES, 'sample.pdf');
 const row = (page: Page, id: string) => page.locator(`[data-testid="item-row"][data-item-id="${id}"]`);
@@ -30,6 +29,23 @@ const earliest = (items: readonly LibraryItem[]): string =>
   [...items].sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : 1))[0]!.id;
 /** The table's default sort: 추가일, newest first. */
 const newestFirst = (items: readonly LibraryItem[]): string[] => [...items].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)).map((i) => i.id);
+
+/**
+ * A note saved on the item through the window's annotation store, as a reader saves it: the store's save is what tells 중복 항목 that a copy holds notes
+ * (a note changes no row, so main sends no library notice).
+ */
+async function noteThroughStore(page: Page, item: LibraryItem, text: string): Promise<void> {
+  await page.evaluate(async ({ itemId, revisionId, text }) => {
+    type Store = { getState(): { load(id: string): Promise<void>; act(id: string, ops: unknown[], o: { when: 'now'; undo: boolean }): void } };
+    const store = (window as unknown as { __learnAnnotations: Store }).__learnAnnotations;
+    await store.getState().load(itemId);
+    const now = new Date().toISOString();
+    const anchor = { kind: 'pdf', revisionId, precision: 'region', pageIndex: 0, quads: [[60, 700, 60, 700, 60, 700, 60, 700]], coordinateSpace: 'pdf-user-space' };
+    const record = { id: crypto.randomUUID(), itemId, type: 'note', color: 1, anchorId: '', version: 0, createdAt: now, updatedAt: now, originMessageId: null, image: null, anchor, body: { text } };
+    store.getState().act(itemId, [{ kind: 'create', record }], { when: 'now', undo: true });
+  }, { itemId: item.id, revisionId: item.revisionId, text });
+}
+const organizeReads = async (app: Parameters<typeof ipcCalls>[0]) => (await ipcCalls(app))['library:organize'] ?? 0;
 
 /** Two duplicate groups the default sort interleaves (imported p, q, p, q, p): sample.pdf three times, another PDF twice. */
 async function twoGroups(page: Page, dir: string): Promise<{ p: LibraryItem[]; q: LibraryItem[] }> {
@@ -155,11 +171,22 @@ test('a clean-up with copies that hold notes: the copy with notes stays, a secon
     const { p, q } = await twoGroups(page, testInfo.outputPath('in'));
     const byAge = [...p].sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
     const [oldest, annotatedFirst, annotatedSecond] = byAge as [LibraryItem, LibraryItem, LibraryItem];
-    await seedAnnotations(app, annotatedFirst.id, { highlights: 1, notes: 1, pages: 1 });
-    await seedAnnotations(app, annotatedSecond.id, { highlights: 1, notes: 1, pages: 1 });
     await specialRow(page, 'duplicates').click();
+    await expect(row(page, oldest.id).getByTestId('kept-mark')).toBeVisible();
+    await expect(page.getByTestId('spared-mark')).toHaveCount(0);
+    // Notes saved on two copies, as a reader saves them, while 중복 항목 is shown: the window that saved reads the snapshot again.
+    const readsBefore = await organizeReads(app);
+    await noteThroughStore(page, annotatedFirst, '첫 사본의 노트');
+    await noteThroughStore(page, annotatedSecond, '둘째 사본의 노트');
     // The copy with notes that stays says 남김; the second one says why its group stays.
     await expect(row(page, annotatedFirst.id).getByTestId('kept-mark')).toBeVisible();
+    expect(await organizeReads(app), 'a note saved on a copy reads the snapshot again').toBeGreaterThan(readsBefore);
+    // Entering the view reads nothing from main (M5 spec 12; organize-perf's view switches, CI 48694231272): the marks stand from the cache.
+    await specialRow(page, 'all').click();
+    const readsAway = (await quietLibraryCalls(app))['library:organize'] ?? 0;
+    await specialRow(page, 'duplicates').click();
+    await expect(row(page, annotatedSecond.id).getByTestId('spared-mark')).toBeVisible();
+    expect((await quietLibraryCalls(app))['library:organize'] ?? 0, 'entering 중복 항목 reads no snapshot').toBe(readsAway);
     await expect(row(page, annotatedSecond.id).getByTestId('spared-mark')).toHaveText('필기 있음');
     await expect(row(page, annotatedSecond.id).getByTestId('spared-mark')).toHaveAttribute('title', '필기가 있어 정리해도 휴지통으로 옮기지 않습니다. 필요 없으면 직접 휴지통으로 옮기세요.');
     await expect(row(page, oldest.id).getByTestId('spared-mark')).toHaveCount(0);

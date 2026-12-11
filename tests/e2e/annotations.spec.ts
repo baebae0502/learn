@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import { FIXTURES, expectWindow, libraryTab, rowByTitle, expectTooltipText, hoverLikeUser, importPaths, launch, mainWindow, openItem, paragraphs, quiet, readerTab, recordedPopups, runMenuAccelerator, runMenuCommand, runPalette, setPdfZoom, stubContextMenu, stubSaveDialog, textExtraction, textIdle, trashItems } from './helpers';
+import { FIXTURES, expectWindow, libraryTab, rowByTitle, expectTooltipText, hoverLikeUser, importPaths, launch, mainWindow, openItem, paragraphs, quiet, readerTab, recordedPopups, runMenuAccelerator, runMenuCommand, runPalette, setPdfZoom, settled, stubContextMenu, stubSaveDialog, textExtraction, textIdle, trashItems } from './helpers';
 import { consentAndChoose, shaOf } from './tutor-helpers';
 import { inkContrast } from './contrast';
 import { canvasMask, savedPathMask, windowsOfDifference } from './ink-compare';
@@ -1537,6 +1537,26 @@ test('a keyboard pick goes to the tutor\'s basket after 300 ms like a pointer\'s
   }
 });
 
+/**
+ * The last tooltip as it stands. Its words are measured a frame after it is drawn, and a tooltip whose words wrapped then hugs them with the wrapping
+ * kind's padding (ui/Tooltip.tsx): read 3 ms after its words showed, CI 48694231272 caught the first frame at 15 pt — two lines in the 280 box, 2 px.
+ * Two reads a settle apart (a round trip to main and three frames) agree.
+ */
+async function standingTip(page: Page): Promise<void> {
+  const look = () => page.locator('.tooltip').last().evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return `${r.width}x${r.height} ${getComputedStyle(el).padding} ${el.hasAttribute('data-wrapped')}`;
+  });
+  let last = '';
+  await expect.poll(async () => {
+    const now = await look();
+    const same = now === last;
+    last = now;
+    if (!same) await settled(page);
+    return same;
+  }, { message: 'the tooltip stands' }).toBe(true);
+}
+
 test('the 필기 ▾ tooltip stays inside its 280 px box at 14 and 15 pt, its words wrapped on two lines when they do not fit on one (carry-over 12)', async ({}, testInfo) => {
   const { app, page } = await open(testInfo);
   try {
@@ -1549,6 +1569,7 @@ test('the 필기 ▾ tooltip stays inside its 280 px box at 14 and 15 pt, its wo
       await page.mouse.move(700, 700);
       await hoverLikeUser(page, 'annot-folded');
       await expectTooltipText(page, /^필기— 하이라이트\sH\s· 밑줄\sU\s· 노트\sN\s· 펜\sP\s· 지우개\sE$/, 'annot-folded');
+      await standingTip(page);
       sizes[size] = await page.locator('.tooltip').last().evaluate((el) => {
         const lineHeight = parseFloat(getComputedStyle(el).lineHeight) || 1;
         const r = el.getBoundingClientRect();

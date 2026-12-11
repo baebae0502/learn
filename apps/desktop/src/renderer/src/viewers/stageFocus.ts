@@ -14,11 +14,14 @@ import { useEffect, type RefObject } from 'react';
 export const isNavigationKey = (e: Pick<KeyboardEvent, 'key'>, active: Element | null): boolean =>
   e.key === 'Tab' ||
   e.key === 'F6' ||
-  (e.key === 'Escape' && active !== null && (isField(active) || active.closest('[role="dialog"], [role="menu"], [role="listbox"]') !== null)) ||
+  // esc out of a field or a pop-up; or with the focus let go to the body while a pop-up is up (its pressed button went with its state).
+  (e.key === 'Escape' && active !== null && (isField(active) || active.closest(POPUP) !== null || (active === document.body && document.querySelector(POPUP) !== null))) ||
   // ↩ or space on a control that hands the focus on (영역 붙이기's button, a pop-up's row, the page field): the keyboard user's own move.
   ((e.key === 'Enter' || e.key === ' ') && active !== null && active.matches(ACTIVATES));
 
 const isField = (el: Element): boolean => el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || (el instanceof HTMLElement && el.isContentEditable);
+const POPUP = '[role="dialog"], [role="menu"], [role="listbox"]';
+const CONTROLS = `${POPUP}, [role="toolbar"], button, input, textarea, select, a[href]`;
 const ACTIVATES = 'button, a[href], input, [role="button"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"], [role="tab"]';
 
 /** How long after a navigation key a focus arriving counts as its: a pop-up's close gives the focus back a render or two after its esc. */
@@ -30,8 +33,12 @@ export function trackFocusOrigin(stage: HTMLElement, now: () => number = () => p
     if (isNavigationKey(e, document.activeElement)) navigatedAt = now();
   };
   const onFocusIn = () => stage.setAttribute('data-focus-from', now() - navigatedAt <= NAVIGATION_FOCUS_MS ? 'keyboard' : 'other');
-  // A press on the stage that has the focus already moves none: it is still the pointer's from now on.
-  const onPointer = () => stage.setAttribute('data-focus-from', 'other');
+  // A press on the page while the stage has the focus already moves none: the focus is the pointer's from now on. A press on a control or a
+  // pop-up in the stage (the find bar, the selection pop-up, a mark's pop-over) is not one on the page and leaves the mark as it was.
+  const onPointer = (e: PointerEvent) => {
+    if (e.target instanceof Element && e.target.closest(CONTROLS) !== null) return;
+    stage.setAttribute('data-focus-from', 'other');
+  };
   document.addEventListener('keydown', onKey, true);
   stage.addEventListener('focusin', onFocusIn);
   stage.addEventListener('pointerdown', onPointer, true);

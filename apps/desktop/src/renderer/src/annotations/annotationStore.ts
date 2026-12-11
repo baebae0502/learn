@@ -98,6 +98,11 @@ interface Runtime {
   aside: PendingOp[];
   /** The annotations whose changes 다시 시도 put back: a call that carries one and is refused for any reason but a passing one goes back aside. */
   resent: Set<string>;
+  /**
+   * The version each set-aside change of a stored mark was made against: a mark changed and saved since keeps its set-aside change aside on
+   * 다시 시도, so an older change never writes over a newer one (it would have met VERSION_CONFLICT as the call it was).
+   */
+  asideAt: Map<string, number>;
   debounce: unknown;
   nowQueued: boolean;
   retryTimer: unknown;
@@ -169,7 +174,7 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
     const ensure = (id: string): Runtime => {
       let rt = runtimes.get(id);
       if (!rt) {
-        rt = { sending: false, batch: null, aside: [], resent: new Set(), debounce: null, nowQueued: false, retryTimer: null, waiters: [], reloadAfter: false, readGen: 0, localGen: 0, loading: null };
+        rt = { sending: false, batch: null, aside: [], resent: new Set(), asideAt: new Map(), debounce: null, nowQueued: false, retryTimer: null, waiters: [], reloadAfter: false, readGen: 0, localGen: 0, loading: null };
         runtimes.set(id, rt);
       }
       if (!get().items[id]) {
@@ -276,6 +281,7 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
     function setAside(id: string, rt: Runtime, batch: Batch, code: ErrorCode): void {
       rt.batch = null;
       for (const o of batch.ops) rt.resent.delete(opId(o));
+      for (const w of batch.wire) if (w.op !== 'create' && !rt.asideAt.has(w.id)) rt.asideAt.set(w.id, w.expectedVersion);
       rt.aside = foldPending([...rt.aside, ...batch.ops]);
       rt.reloadAfter = true;
       patch(id, (it) => ({ inFlight: [], failures: 0, save: { ...it.save, code, unsaved: unsavedOf(it.pending, [], rt), refused: refusedOf(rt) } }));
@@ -328,7 +334,14 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
       rt.sending = false;
       rt.batch = null;
       // Changes put back by 다시 시도 and stored now made rows memory no longer shows (it was read again when they were set aside).
-      if (batch.ops.some((o) => rt.resent.delete(opId(o)))) rt.reloadAfter = true;
+      let resentStored = false;
+      for (const o of batch.ops) {
+        if (rt.resent.delete(opId(o))) {
+          rt.asideAt.delete(opId(o));
+          resentStored = true;
+        }
+      }
+      if (resentStored) rt.reloadAfter = true;
       const versions = new Map(applied.versions.map((v) => [v.id, v.version] as const));
       const stored = new Set(batch.ops.flatMap((o) => (o.kind === 'create' && o.image !== undefined ? [o.record.id] : [])));
       patch(id, (it) => {
@@ -575,12 +588,16 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
         // What main refused for good goes back at the head of the queue, folded with what waits, and is sent in new calls with the versions memory
         // has now (re-review N2): an edit of a mark made in a refused call is then part of its create, not an update of version 0.
         if (rt && it && rt.aside.length > 0) {
-          const back = rt.aside;
-          rt.aside = [];
-          for (const o of back) rt.resent.add(opId(o));
-          rt.reloadAfter = true;
-          const pending = foldPending([...back, ...it.pending]);
-          patch(id, (cur) => ({ pending, save: { ...cur.save, refused: 0, unsaved: unsavedOf(pending, cur.inFlight, rt) } }));
+          const version = versionOf(it);
+          const moved = (o: PendingOp): boolean => o.kind !== 'create' && rt.asideAt.has(opId(o)) && rt.asideAt.get(opId(o)) !== version(opId(o));
+          const back = rt.aside.filter((o) => !moved(o));
+          rt.aside = rt.aside.filter(moved);
+          if (back.length > 0) {
+            for (const o of back) rt.resent.add(opId(o));
+            rt.reloadAfter = true;
+            const pending = foldPending([...back, ...it.pending]);
+            patch(id, (cur) => ({ pending, save: { ...cur.save, refused: refusedOf(rt), unsaved: unsavedOf(pending, cur.inFlight, rt) } }));
+          }
         }
         pump(id, true);
       },

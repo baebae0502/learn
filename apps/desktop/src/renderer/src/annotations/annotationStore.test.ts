@@ -484,6 +484,26 @@ describe('a refusal that will not pass by itself (final review I2)', () => {
     expect(t.get().save).toMatchObject({ state: 'saved', refused: 0, unsaved: 0 });
   });
 
+  it('a set-aside edit of a stored mark that was changed and saved since stays aside on 다시 시도: it never writes over the newer change', async () => {
+    const a = highlight({ version: 1 });
+    const t = setup([a]);
+    await t.store.getState().load(ITEM);
+    t.state.failNext.push('VALIDATION_FAILED');
+    t.store.getState().act(ITEM, [{ kind: 'update', id: a.id, color: 3 }], { ...NOW, focus: focusOf(a) });
+    await flushMicro();
+    expect(t.get().save.refused).toBe(1);
+    // The person changes the mark again (memory was read again: version 1), and that is saved: version 2.
+    t.store.getState().act(ITEM, [{ kind: 'update', id: a.id, color: 5 }], { ...NOW, focus: focusOf(a) });
+    await flushMicro();
+    expect(t.applied).toHaveLength(2);
+    t.store.getState().retry(ITEM);
+    await flushMicro();
+    expect(t.applied).toHaveLength(2);
+    expect(t.get().records.get(a.id)?.color).toBe(5);
+    expect(t.get().save).toMatchObject({ refused: 1, unsaved: 1 });
+    expect(t.store.getState().unsavedOps(ITEM)).toEqual([{ op: 'update', id: a.id, expectedVersion: 2, color: 3 }]);
+  });
+
   it('a reset (a moved version on a later change) keeps what was set aside', async () => {
     const a = highlight({ version: 1 });
     const b = highlight({ version: 1 });

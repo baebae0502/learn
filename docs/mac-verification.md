@@ -835,6 +835,7 @@ T1a의 macOS 실행. 계획은 화면이 모두 들어간 중간 지점(Task 21 
 - M9a 중간 Mac 실행(48174279360)의 실패 22개가 이 모드에서 Mac과 같은 수로 재현됐다(1024 × 656으로 묶던 이전 모드는 폭까지 묶어 일부만 맞았다).
 - T1a의 spec(`tutor` · `tutor-layout` · `tutor-citations` · `tutor-failures` · `tutor-scope`), `keyboard`, `sidebar`, `collections`와 튜터 증거 파일이 이 크기에서 통과한다. 1024 창에서 깨지던 T1a의 폭을 이것으로 찾아 고쳤다(ff8dd7d).
 - 마일스톤이 Mac 실행 전에 크기를 확인하는 방법이다 — 러너 시간을 쓰기 전에 Linux에서 `pnpm e2e:macwin`으로 전체 E2E를 한 번 돌린다(M9a부터 Mac 실행마다).
+- 창은 화면의 작업 영역을 따른다(Mac `all` 1 디버그 d4c11e7): `-screen 0 1024x684x24`에서는 위와 같은 창이고, `-screen 0 1600x1175x24`에서는 m9a-shots가 표시 모드를 1600 × 1200으로 바꾼 뒤의 러너다(1600 × 900은 작업 영역이 875라 1440 × 900 창을 담지 못한다). `m9a-shots.evidence.ts`도 Mac 실행 전에 이 모드로 두 번 돌린다: 1024x684에서는 narrow · trash 묶음과 AC03 · 열림 시험이 통과하고 나머지 여섯 묶음은 "the display holds the window…"에서 바로 멈춘다(표시 모드를 바꾸지 못한 Mac이 보일 모습), 1600x1175에서는 그 여섯이 통과한다.
 
 ### 단계 한도 (ad11c0b)
 - Mac 기능 E2E 단계 62분(`--global-timeout` 61분 — M7c의 37.6분 × 1.317 = 49.5 + 25 %), 증거 단계 37분(그대로 — 21.6분 × 1.19 = 25.8 + 25 % = 32.2가 그 안), Mac 잡 109분(준비 5 + 증거 37 + 기능 E2E 62 + 5), Linux CI 잡 76분. 워크플로마다 주석이 숫자의 근거를 적는다.

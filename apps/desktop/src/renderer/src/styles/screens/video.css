@@ -19,6 +19,11 @@
       inset 0 0 0 calc(1px + var(--focus-ring-width)) var(--image-focus-dark),
       inset 0 0 0 calc(2px + var(--focus-ring-width)) var(--video-stage);
   }
+  /* The ring is for keyboard navigation (Mac critique M2): a focus that came into the stage by a pointer press or by the app (stageFocus.ts)
+     draws none, whatever key follows. */
+  .video-stage:not([data-focus-from='keyboard']):focus-visible::after {
+    box-shadow: none;
+  }
   /* The reader toolbar's one menu is as wide as the others' (design-spec 7.3). */
   .subtitles-menu .menu {
     min-width: 232px; /* local: the reader menus' width (design-spec 7.3 mockup) */
@@ -748,8 +753,16 @@
     color: var(--text-tertiary);
   }
   /* The hint on a selected card row is an instruction, not a field's placeholder, on the selected fill (2.5:1 in tertiary): the tail beside it is secondary for the same reason (T18B). */
-  .memo-row.is-selected .mr-text.is-placeholder {
-    color: var(--text-secondary);
+  /* Over the macOS vibrancy material the selected fill is lighter in dark (the runner's material under the fill): secondary text there is
+     3.5:1 (Mac all 48703731432), so a selected row's secondary texts, and those of the card being drawn on (the same fill), take the
+     sidebar's --sidebar-count-selected, 4.5:1 on that fill
+     (tokens.ts colorsVibrancySidebar), as a selected nav row's count does. Elsewhere, and in light, it is the secondary text. */
+  .memo-row.is-selected .mr-time > .num,
+  .memo-row.is-selected .mr-tail > span,
+  .memo-row.is-selected .mr-text.is-placeholder,
+  .memo-row.is-drawn .mr-time > .num,
+  .memo-row.is-drawn .mr-tail > span {
+    color: var(--sidebar-count-selected, var(--text-secondary));
   }
   .memo-row .fr-body .mr-edit-box {
     align-self: stretch;

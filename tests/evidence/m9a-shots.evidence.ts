@@ -18,6 +18,7 @@ import { FIXTURES, KEY_CODE, nativeKeyCode, displayRoom, importPaths, launch, ma
 import { M9A_EVIDENCE_GROUPS, M9A_GROUPS, plant, setTheme, strayFocus, type SceneCtx, type SceneGroup, type SceneShot } from '../e2e/m9a-scenes';
 import { expectNoSeriousA11y } from '../e2e/a11y';
 import { IS_MAC, focusApp, movePointer, nativeWindowShot, pageShot, record, tryExec, writeJson } from './capture';
+import { switchDisplayFor } from './display-mac';
 
 const TAG = { tag: '@m9a' };
 const THEMES = ['light', 'dark'] as const;
@@ -68,10 +69,21 @@ function shooter(ctx: SceneCtx, group: SceneGroup): (shot: SceneShot) => Promise
 for (const group of [...M9A_GROUPS, ...M9A_EVIDENCE_GROUPS]) {
   test(`M9a ${group.id}: ${group.what}`, TAG, async () => {
     test.setTimeout(360_000);
+    // The scenes are built for their window (1440 × 900, the tour's). The runner's 1024 × 768 screen gives 1024 × 684, where the pen's marks
+    // stand below the fold and the item panel folds while the checks pass (Mac all 48703731432: pdf and library failed on what they could not
+    // reach). A mode whose work area holds the window is taken for the group, as the demo does for its recording, and put back after it.
+    // A group whose pictures are of the runner's own window (`macDefault`: the narrow bar, the trashed tab at 684) runs on it as it is.
+    const display = IS_MAC && group.macDefault !== true ? await switchDisplayFor({ width: group.size[0], height: group.size[1] }) : null;
+    if (display) test.info().annotations.push({ type: 'display', description: JSON.stringify(display.result) });
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'learn-m9a-shots-'));
-    const s = await launch(path.join(dir, 'library'), path.join(dir, 'userdata'), { env: { LEARN_E2E_SETTINGS: '' }, colorScheme: null });
+    const s = await launch(path.join(dir, 'library'), path.join(dir, 'userdata'), { env: { LEARN_E2E_SETTINGS: '' }, colorScheme: null }).catch(async (e: unknown) => {
+      await display?.restore();
+      throw e;
+    });
     try {
       const room = await displayRoom(s.app);
+      // A smaller window than the scenes' is not their picture: fail here, saying why, rather than on a mark the pointer cannot reach.
+      if (group.macDefault !== true) expect([room.width >= group.size[0], room.height >= group.size[1]], `the display holds the window the scenes are built for, ${group.size[0]} × ${group.size[1]} (room ${room.width} × ${room.height}; display ${JSON.stringify(display?.result ?? 'not switched')})`).toEqual([true, true]);
       await (await mainWindow(s.app)).evaluate((w, [cw, ch]) => w.setContentSize(cw!, ch!), [Math.min(group.size[0], room.width), Math.min(group.size[1], room.height)] as const);
       if (IS_MAC) {
         await focusApp(s.app);
@@ -82,6 +94,7 @@ for (const group of [...M9A_GROUPS, ...M9A_EVIDENCE_GROUPS]) {
     } finally {
       await s.app.close().catch(() => {});
       fs.rmSync(dir, { recursive: true, force: true });
+      await display?.restore();
     }
   });
 }
@@ -176,8 +189,14 @@ test('M9a ①: 보기 as its icon, focused while a PDF opens — the ring inside
     if ((await page.getByTestId('shell').getAttribute('data-sidebar')) === 'hidden') await runMenuCommand(app, 'view.toggleSidebar');
     await openItem(page, 'sample');
     await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
+    // The first-run translation prompt answered 사용 안 함 through the prefs, before the panel shows: a click on it could come before the panel
+    // drew it, and the opening pictures then held the prompt (Mac critique minor 6). The reader is the window less 240 and 320 = 464, the Mac's default.
+    await page.evaluate(async () => {
+      const r = await window.learn.prefs.get();
+      if (r.ok && r.data.translation.enabled === null) await window.learn.prefs.set({ translation: { ...r.data.translation, enabled: false } });
+    });
     await runMenuCommand(app, 'view.inspectorInfo'); // the 정보 panel (320)
-    { const off = page.getByRole('button', { name: '사용 안 함' }); if (await off.isVisible().catch(() => false)) await off.click(); } // the first-run translation prompt: the reader is the window less 240 and 320 = 464, the Mac's default
+    await expect(page.locator('[data-testid="translation-consent"][data-state="consent"]')).toHaveCount(0);
     await showItemPanel(app, page);
     await expect.poll(async () => Math.round((await page.getByTestId('content').boundingBox())?.width ?? 0)).toBe(464);
     await runMenuCommand(app, 'tab.close');

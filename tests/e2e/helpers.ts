@@ -94,11 +94,12 @@ const CLOSE_GRACE_MS = 10_000;
  * LEARN_E2E_MAC_WINDOW=1 (off by default; `pnpm e2e:macwin`): the main window as the macOS runner has it, so a Linux run meets the Mac's sizes
  * before a Mac run does (Mac midpoint 48174279360: 22 failures, all reproduced this way). The runner's 1024 × 768 display has a work area of
  * 1024 × 684 and the window's title bar is hidden: it opens at content 1024 × 684, and macOS fits every later height to the 684 while it keeps
- * the width it is asked for (NSWindow constrainFrameRect:toScreen:, see windowReach). The launch does the same here: content 1024 × 684 and a
- * maximum of 684 high only. Run it under xvfb `-screen 0 1024x684x24`, which gives the page the runner's `screen.avail*` (pdf.js caps a page's
- * canvas by the screen's area, which changes how it rounds the page's box).
+ * the width it is asked for (NSWindow constrainFrameRect:toScreen:, see windowReach). The launch does the same here with the screen's work
+ * area: the content no larger than it, and a maximum of its height only. Run it under xvfb `-screen 0 1024x684x24`, the runner's own work
+ * area, which also gives the page the runner's `screen.avail*` (pdf.js caps a page's canvas by the screen's area, which changes how it rounds
+ * the page's box). The m9a-shots groups that switch the Mac's display to 1600 × 1200 (work area 1600 × 1175) run under
+ * `-screen 0 1600x1175x24`.
  */
-const MAC_WINDOW = { width: 1024, height: 684 } as const;
 /** The maximum width while only the height is capped: Electron reads a 0 in either side of setMaximumSize as no maximum at all. */
 const MAC_UNCAPPED_WIDTH = 10_000;
 const macWindow = () => process.env['LEARN_E2E_MAC_WINDOW'] === '1';
@@ -172,12 +173,13 @@ export async function launch(libraryDir: string | null, userDataDir: string | nu
     // setMaximumSize clamps every later setContentSize, setSize and setBounds too (checked on Linux).
     if (macWindow()) {
       await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((x) => x.webContents.getURL().includes('window=main')))).toBe(true);
+      const area = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea);
       await (await mainWindow(app)).evaluate((w, max) => {
         const [cw, ch] = w.getContentSize();
         const [ww, wh] = w.getSize();
         w.setMaximumSize(max.uncapped, max.height + (wh! - ch!));
         w.setContentSize(Math.min(cw!, max.width), Math.min(ch!, max.height));
-      }, { ...MAC_WINDOW, uncapped: MAC_UNCAPPED_WIDTH });
+      }, { width: area.width, height: area.height, uncapped: MAC_UNCAPPED_WIDTH });
     }
     shownTestIds(page);
     await expect(page.getByTestId('app-ready')).toBeAttached();
@@ -1316,8 +1318,44 @@ export const videoState = (page: Page, itemId?: string): Promise<VideoProbe | nu
 
 /** Waits for the shown video's first frame (the controls are on) and gives its state. */
 export async function videoReady(page: Page): Promise<VideoProbe> {
-  await expect.poll(async () => (await videoState(page))?.status).toBe('ready');
+  try {
+    await expect.poll(async () => (await videoState(page))?.status).toBe('ready');
+  } catch (e) {
+    // A video that never leaves 'opening' says where it stopped (Mac all 48703731432: once, 15 s, nothing in main.log).
+    if (e instanceof Error) e.message += `\n${await mediaDiagnosis(page).catch((err: unknown) => `the media element could not be read: ${String(err)}`)}`;
+    throw e;
+  }
   return (await videoState(page))!;
+}
+
+/**
+ * Where the shown tab's media element stands, for a failure message: its ready and network states (2 with nothing buffered: no bytes came; 1
+ * or bytes buffered with readyState 0: the media pipeline), its error and what it has buffered, then whether main answers a 2-byte range of the
+ * same asset and an IPC round trip now, with their times. (Chromium gives a media element's requests no resource timing.)
+ */
+async function mediaDiagnosis(page: Page): Promise<string> {
+  return page.evaluate(async () => {
+    const el = document.querySelector<HTMLMediaElement>('[data-testid="tab-panel"][data-active="true"] :is([data-testid="video"], [data-testid="audio"])');
+    if (!el) return 'the media element: none in the shown tab';
+    const src = el.currentSrc || el.src;
+    const buffered: string[] = [];
+    for (let i = 0; i < el.buffered.length; i++) buffered.push(`${el.buffered.start(i).toFixed(2)}–${el.buffered.end(i).toFixed(2)}`);
+    const element = { readyState: el.readyState, networkState: el.networkState, error: el.error?.code ?? null, preload: el.preload, paused: el.paused, src: src.replace(/[^/]+$/, '…'), buffered, now: Math.round(performance.now()) };
+    const timed = async <T,>(run: () => Promise<T>): Promise<string> => {
+      const t0 = performance.now();
+      try {
+        return `${String(await Promise.race([run(), new Promise((_, no) => setTimeout(() => no(new Error('no answer in 5 s')), 5_000))]))} in ${Math.round(performance.now() - t0)} ms`;
+      } catch (err) {
+        return `${String(err)} after ${Math.round(performance.now() - t0)} ms`;
+      }
+    };
+    const range = await timed(async () => {
+      const r = await fetch(src, { headers: { Range: 'bytes=0-1' } });
+      return `${r.status} ${r.headers.get('content-range') ?? ''} ${(await r.arrayBuffer()).byteLength} bytes`;
+    });
+    const ipc = await timed(async () => ((await window.learn.ui.windowState()).ok ? 'ok' : 'refused'));
+    return `the media element: ${JSON.stringify(element)}; a 2-byte range of its asset now: ${range}; an IPC round trip now: ${ipc}`;
+  });
 }
 
 /** The tab strip's first tab: the library (a window with no reader tab has no strip, so none). */

@@ -147,8 +147,10 @@ jobs:
       # Display spike (Task 13): the runner's screen is 1024×768 @1x, where the 1440×900 window shrinks to 1024×684.
       # Every suite: install displayplacer (v1.4.0, MIT, pinned by sha256) and save `displayplacer list` — every screen id
       # and mode — for env.json `displayModes`. The demo switches to the best mode around its own recording and puts the
-      # screen back (env.json `displaySwitch`), so the other suites measure the screen they always had. This step never
-      # fails the run: without displayplacer the demo records at the runner's own size.
+      # screen back (env.json `displaySwitch`); the m9a-shots groups built for 1440×900 do the same around each group, to a
+      # mode whose work area holds that window (1600×1200 here: 1600×900 leaves 875), with the result in the test's
+      # `display` annotation. The other suites measure the screen they always had. This step never fails the run: without
+      # displayplacer the demo records at the runner's own size, and those m9a groups stop at once saying the room is too small.
       - name: Display spike
         continue-on-error: true
         timeout-minutes: 3

@@ -214,7 +214,7 @@ type AnnotationOp =
 
 ### 5.5 본문 선택 메뉴 (네이티브, 디자인 명세 7.3 "리더 본문 선택(M9)")
 - 쪽의 글 층에서 선택이 있는 채 오른쪽 클릭 → `ui:showContextMenu { kind: 'pdfSelection', x, y }`(렌더러가 `contextmenu`를 막고 부른다 — 지금의 편집 메뉴(`M/menu/edit-context-menu.ts:10-23`)가 대신 뜨지 않는다): 하이라이트 ▸(8색 — 하위 메뉴 원천 `annotationColors`) · 밑줄 · 노트 추가 · — · 복사하기 ⌘C(역할 `copy` — 글 선택의 편집 메뉴 줄 그대로 (계획 판정 M9a P-27으로 고침 — 정본은 spec-amendments §19 A)). `CONTEXT_MENU_KINDS`(`D/commands.ts:154`)에 `'pdfSelection'` · `'annotation'`.
-- 어느 메뉴가 뜰지는 **누르기 전의 선택**이 정한다(Mac Blink는 오른쪽 클릭 아래 낱말을 `contextmenu` 전에 고른다). 선택 읽기는 주 단추만 보고, darwin의 ctrl+클릭도 컨텍스트 누름이며, 누름은 뗀 뒤 300ms까지 살아 있다(키를 눌러도 끝나지 않는다) (컨트롤러 판정, Task 12 비평 · 고침 2회 — 정본은 spec-amendments §19 A).
+- 어느 메뉴가 뜰지는 **누르기 전의 선택**이 정한다. darwin에서 그 선택 밖 낱말 위의 컨텍스트 클릭은 무대가 그 낱말을 골라 그 낱말의 선택 메뉴를 띄운다 — Mac은 컨텍스트 클릭 아래 낱말을 고르지만, Chromium 152는 그것을 `contextmenu`의 기본 동작에서 한다(리스너 뒤, 막히지 않았을 때만). 그래서 렌더러가 낱말을 직접 고르고 기본 동작을 막는다(`RP/contextWord.ts`. Mac `all` 48703731432에서 고침: 막지 않은 채 편집 메뉴의 복사하기만 떴다). 선택 읽기는 주 단추만 보고, darwin의 ctrl+클릭도 컨텍스트 누름이며, 누름은 뗀 뒤 300ms까지 살아 있다(키를 눌러도 끝나지 않는다) (컨트롤러 판정, Task 12 비평 · 고침 2회 — 정본은 spec-amendments §19 A).
 - 필기 위에서 오른쪽 클릭(4.3의 맞히기) → `{ kind: 'annotation', annotationId, color, type, x, y }` (계획 판정 M9a P-28으로 고침 — 정본은 spec-amendments §19 A): 색 ▸(8, 지금 색 ✓) · 노트 편집(하이라이트 · 밑줄 · 노트만) · — · 필기 삭제 ⌫.
 - 필기 칸 · 시간 메모 칸의 행도 같은 `annotation` 메뉴를 쓴다(메모 · 카드는 "노트 편집" 대신 "메모 편집").
 

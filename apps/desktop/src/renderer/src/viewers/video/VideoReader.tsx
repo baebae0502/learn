@@ -26,6 +26,7 @@ import { saveSetting } from '../../data/saveSetting';
 import { unfoldSidebar } from '../pdf/readerActions';
 import { flashMemo } from './memoFlash';
 import { INITIAL_MEMOS, INITIAL_TRANSCRIPT, patchTranscript, useVideo, type VideoHandle } from './videoStore';
+import { useFocusOriginRing } from '../stageFocus';
 
 const TIME_SAVE = { kind: 'throttle', ms: 2000 } as const;
 /** A first frame later than this shows the spinner: a quick open never flashes it (design-spec 6, 잠시 지나가는 상태). */
@@ -343,6 +344,7 @@ export function VideoReader({ item }: { item: LibraryItem }) {
   const final = error !== null;
   const stageRef = useRef<HTMLDivElement>(null);
   useStageToasts(stageRef, shown);
+  useFocusOriginRing(stageRef);
   // The sidebar says there is no transcript for a file that cannot be shown (spec 6.7).
   useEffect(() => {
     if (!final) return;

@@ -24,6 +24,7 @@ import { hitAnnotation } from '../../annotations/hitTest';
 import { closePopover, openPopover } from '../../annotations/annotateTab';
 import { startNote } from '../../annotations/startNote';
 import { layerModel, pageTextOf, rangeOf, textRects, type PageView } from './selectionAnchor';
+import { wordUnder } from './contextWord';
 import { dropOutline } from './outlineCache';
 import { goBack, goForward, recordJump } from './history';
 import { linkHistory } from './historyAdapter';
@@ -827,24 +828,23 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
           else if (scope.annotate.getState().selected !== null) scope.annotate.getState().patch({ selected: null });
           if (hit === null) closePopover(scope.annotate);
         };
-        // The native menus (spec 5.5). Where the system selects the word under a right-click (the Mac does, before `contextmenu` fires), the press is
-        // judged against the selection as it stood BEFORE it: recorded on pointerdown, which comes ahead of that default.
-        //  - A press inside the selection that stood, or none recorded (the menu key): the selection menu.
-        //  - Else a mark under the pointer, under any tool (the right button never draws): the system's selection of a word is let go and the annotation menu opens.
-        //  - Else a selection the press itself made (the Mac's word): the selection menu for that word.
+        // The native menus (spec 5.5). The press is judged against the selection as it stood when it went down (recorded on pointerdown).
+        //  - A press inside that selection, or none recorded (the menu key): the selection menu.
+        //  - Else a mark under the pointer, under any tool (the right button never draws): a selection elsewhere is let go and the annotation menu opens.
+        //  - Else, on the Mac, a word under the pointer: the stage takes it, as the Mac does, and the selection menu is for it. Chromium selects the
+        //    Mac's word only in this event's default action, after this listener (contextWord.ts), so the stage takes it here and prevents that default.
         //  - Else nothing: the page's own menu.
-        let ctxPress: { before: Range | null; inside: boolean } | null = null;
+        let ctxPress: { inside: boolean } | null = null;
         const liveRange = (): Range | null => {
           const live = window.getSelection();
           const r = live && live.rangeCount > 0 && !live.isCollapsed ? live.getRangeAt(0) : null;
           return r !== null && (r.startContainer instanceof Element ? r.startContainer : r.startContainer.parentElement)?.closest('.pdfViewer .textLayer') ? r : null;
         };
-        const sameRange = (a: Range, b: Range) => a.compareBoundaryPoints(Range.START_TO_START, b) === 0 && a.compareBoundaryPoints(Range.END_TO_END, b) === 0;
         const onContextPress = (e: PointerEvent) => {
           if (!isContextPress(e, currentPlatform())) return;
           const before = liveRange();
           const inside = before !== null && [...before.getClientRects()].some((r) => e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom);
-          ctxPress = { before: before?.cloneRange() ?? null, inside };
+          ctxPress = { inside };
         };
         const onContextMenu = (e: MouseEvent) => {
           const press = ctxPress;
@@ -869,13 +869,17 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
           const rec = hit == null ? undefined : annotationsStore.getState().items[scope.id]?.records.get(hit);
           if (rec) {
             e.preventDefault();
-            if (now !== null) releaseSelection(scope); // the word the system selected under the press is not the user's choice
+            if (now !== null) releaseSelection(scope); // the press chose the mark, not the selection elsewhere
             if (scope.annotate.getState().selected !== rec.id) scope.annotate.getState().patch({ selected: rec.id });
             void asked({ kind: 'annotation', annotationId: rec.id, color: rec.color, type: rec.type, x: e.clientX, y: e.clientY });
             return;
           }
-          if (now !== null && press !== null && (press.before === null || !sameRange(press.before, now))) {
+          const word = press !== null && currentPlatform() === 'darwin' ? wordUnder(e.clientX, e.clientY) : null;
+          if (word !== null) {
             e.preventDefault();
+            const live = window.getSelection()!;
+            live.removeAllRanges();
+            live.addRange(word);
             void asked({ kind: 'pdfSelection', x: e.clientX, y: e.clientY });
           }
         };

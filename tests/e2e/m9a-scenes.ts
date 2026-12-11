@@ -45,6 +45,11 @@ export interface SceneGroup {
   what: string;
   /** The window's content size. */
   size: readonly [number, number];
+  /**
+   * The group holds in the Mac runner's own 1024 × 684 window, and its Mac pictures are of that window (the narrow bar, the trashed tab's
+   * pop-over at 684): m9a-shots runs it on the runner's display as it is. The others get a display that holds `size` (Mac critique M3).
+   */
+  macDefault?: true;
   run(ctx: SceneCtx, shoot: Shoot): Promise<void>;
 }
 
@@ -580,6 +585,7 @@ const narrowGroup: SceneGroup = {
   id: 'narrow',
   what: '① the folded bar at 15 pt with no chip, 1024 with the tutor (필기 ▾ and the icon chip) and 960 with it folded',
   size: [1440, 900],
+  macDefault: true,
   async run(ctx, shoot) {
     const { app, page } = ctx;
     const win = await mainWindow(app);
@@ -738,6 +744,9 @@ const videoGroup: SceneGroup = {
       await expect(hint).toHaveCount(1);
       // The ratio of its colours, not of its drawn ink: the rasterizer decides that (4.44 in Linux CI's subpixel antialiasing, 4.71 in grayscale).
       expect(await cssContrast(hint), 'the hint\'s contrast on the selected card row').toBeGreaterThanOrEqual(4.5);
+      // And over the Mac's vibrancy material, where the selected fill is lighter in dark (3.5:1 in secondary, Mac all 48703731432): measured
+      // here too where the window has no material, so Linux holds the Mac's colours.
+      expect(await cssContrast(hint, { vibrancy: true }), 'the hint\'s contrast on the selected card row over the vibrancy material').toBeGreaterThanOrEqual(4.5);
     } });
     // The same card on a narrow stage: the 960 window letterboxes and the stroke stays on the subject.
     await win.evaluate((x) => x.setContentSize(960, 800));
@@ -860,6 +869,8 @@ const libraryGroup: SceneGroup = {
     await expect(rowByTitle(page, 'paragraphs')).toBeVisible();
     await rowByTitle(page, 'paragraphs').click();
     await shoot({ name: 'search-notes', what: 'a body search: the item panel lists the pages and the notes found with their pages, under one head that counts both ("쪽 N개 · 필기 M개")', axe: true, check: async () => {
+      // The panel is in the picture: a folded one (a window under its room, Mac all 48703731432 at 1024) keeps its rows, "visible" and unseen.
+      await expect(page.getByTestId('shell')).toHaveAttribute('data-inspector', 'shown');
       await expect(page.getByTestId('matches-section').locator('[data-testid="match-note-row"]').first()).toBeVisible();
       // The page's two notes in reading order, the higher one first.
       const texts = await page.getByTestId('matches-section').locator('[data-testid="match-note-row"]').allTextContents();
@@ -1250,6 +1261,7 @@ const trashGroup: SceneGroup = {
   id: 'trash',
   what: 'the trashed tab with the failed save chip (rest, hover, focus), its pop-over (keyboard, narrow, 15 pt), the 중복 항목 rows with 필기 있음 and the one toast of a clean-up that spared a copy with notes',
   size: [1440, 900],
+  macDefault: true,
   async run(ctx, shoot) {
     const { app, page } = ctx;
     const [paper] = await importPaths(page, [PARAGRAPHS]);
@@ -1343,6 +1355,13 @@ const trashGroup: SceneGroup = {
       const vw = await page.evaluate(() => innerWidth);
       expect(panel.x).toBeGreaterThanOrEqual(0);
       expect(panel.x + panel.width).toBeLessThanOrEqual(vw);
+      // Under the chip, or above the whole notice where there is no room under it (a 684-high window): never over the notice with its tile's top
+      // showing above the pop-over (Mac all 48703731432, critique minor 5).
+      const notice = (await page.getByTestId('reader-trashed').boundingBox())!;
+      const c = (await chip.boundingBox())!;
+      const below = panel.y >= c.y + c.height;
+      const above = panel.y + panel.height <= notice.y;
+      expect(below || above, `the pop-over (y ${Math.round(panel.y)}–${Math.round(panel.y + panel.height)}) is under the chip (${Math.round(c.y + c.height)}) or above the notice (${Math.round(notice.y)})`).toBe(true);
     } });
     await page.keyboard.press('Escape');
     await page.evaluate(() => window.learn.prefs.set({ fontSize: 13 }));

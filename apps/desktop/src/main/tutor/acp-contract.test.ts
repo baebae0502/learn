@@ -1137,6 +1137,21 @@ describe('the ACP contract: Learn\'s backend and service against the fake agent,
     await r.finish();
   });
 
+  it('propose, a question that asks for two of each ("둘씩"): four proposals, the second note on the page\'s second paragraph, all kept (the answer\'s four)', async () => {
+    const doc = paragraphDoc();
+    const r = await makeRig({ script: 'propose', pages: doc.pages, paragraphs: doc.paragraphs });
+    const asked = await r.ask('노트와 확인 문제를 둘씩 정리해 줘');
+    expect(await r.ended(asked.tutorMessageId)).toMatchObject({ kind: 'done', status: 'complete' });
+    const second = 'Page 3 paragraph 2 of the notes on membranes.';
+    expect(toolCalls(r).slice(4)).toEqual([
+      { name: 'propose', arguments: { kind: 'note', at: '[[p3¶2]]', text: `${second} — 핵심 정리` } },
+      { name: 'propose', arguments: { kind: 'check', at: '[[p3¶2]]', question: '3쪽의 둘째 문단이 말하는 것은 무엇입니까?', answer: second } },
+    ]);
+    expect(r.calls(asked.tutorMessageId).filter((x) => x.tool === 'propose').map((x) => x.outcome)).toEqual(['ok', 'ok', 'ok', 'ok']);
+    expect(r.repo.proposals(asked.tutorMessageId).map((x) => [x.kind, x.place.kind === 'page' ? x.place.para : null])).toEqual([['note', 0], ['check', null], ['note', 1], ['check', 1]]);
+    await r.finish();
+  });
+
   it('answer: a page that comes as ¶ blocks is quoted as its text reads, so the answer is the one a page read whole gets (the file\'s paragraphs in or not)', async () => {
     // paper-100's pages as the v2 extractor stores them: the 14 pt heading a paragraph of its own, the body the next; the page's text joins them with a space.
     const head = (p: number) => `Attention study - page ${p + 1}`;

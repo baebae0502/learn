@@ -9,7 +9,9 @@ export type ReadChipView =
   | { kind: 'read' | 'reading'; from: number; to: number; key: MaterialKey | null }
   // A time material's reads (K36): the milliseconds a read_transcript returned, 0-based like the cues'.
   | { kind: 'transcript'; fromMs: number; toMs: number; key: MaterialKey | null }
-  | { kind: 'transcriptReading'; fromMs: number; key: MaterialKey | null };
+  | { kind: 'transcriptReading'; fromMs: number; key: MaterialKey | null }
+  // A refused proposal (spec 13.5 끝, P-9): a place this answer had not read, the answer's budget of proposals.
+  | { kind: 'proposeRefused' } | { kind: 'proposeLimit' };
 
 /**
  * The chips of a search (spec 8.6): its query and the places it found (`key`: the one material it named, null for all of the session's),
@@ -42,7 +44,8 @@ function runs(spans: ReadonlyArray<readonly [number, number]>, gap = 1): Array<[
  * selection, the outline, every page read joined into runs where the first read of its material was (a run never crosses materials), a
  * refusal, a read that returned no pages (a transcript's: no subtitles when that was why, else not read — a malformed call on a recording
  * that has subtitles must not say it has none). Each kind once; a search once per query and material (spec 8.6): its places, none, or
- * the budget's neutral chip, and an out-of-scope one is the refusal. `running` (a call not yet recorded) adds "N쪽 읽는 중" or "찾는 중";
+ * the budget's neutral chip, and an out-of-scope one is the refusal; a proposal only when it was refused (spec 13.5): "제안을 받지 않음",
+ * the budget's neutral chip, or the refusal. `running` (a call not yet recorded) adds "N쪽 읽는 중" or "찾는 중";
  * a context or outline call is too quick to show.
  */
 export function mergeChips(chips: readonly ToolChip[], running: ToolChip | null = null): ChipView[] {
@@ -57,8 +60,15 @@ export function mergeChips(chips: readonly ToolChip[], running: ToolChip | null 
   const heard = new Map<MaterialKey | null, Array<[number, number]>>();
   const add = (into: typeof read, key: MaterialKey | null, span: [number, number]) => into.set(key, [...(into.get(key) ?? []), span]);
   for (const c of chips) {
-    // A proposal shows as its card; its refusal chips are drawn later (Task 12). Skipped first, so neither branch below names it.
-    if (c.tool === 'propose') continue;
+    // A proposal shows as its card, so an ok one has no chip; nor has a bad call (P-9), whose result the model reads and the user was not
+    // offered anything. A refusal is a chip: a place this answer had not read, the budget, or out of scope (the refusal chip, a read's too).
+    if (c.tool === 'propose') {
+      if (c.outcome !== 'refused') continue;
+      if (c.errorCode === 'UNVERIFIED_PLACE') once('proposeRefused', { kind: 'proposeRefused' });
+      else if (c.errorCode === 'PROPOSAL_BUDGET') once('proposeLimit', { kind: 'proposeLimit' });
+      else if (c.errorCode === 'OUT_OF_SCOPE') once('refused', { kind: 'refused' });
+      continue;
+    }
     if (c.tool === 'search_materials') {
       if (c.outcome === 'refused') {
         if (c.errorCode === 'SEARCH_BUDGET') once('searchLimit', { kind: 'searchLimit' });

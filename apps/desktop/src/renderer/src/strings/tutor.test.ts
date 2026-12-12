@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SPIKE_FACTS } from '@learn/domain';
+import { CONSENT_VERSION, SPIKE_FACTS } from '@learn/domain';
 import { consentConfigText, tutor } from './tutor';
 
 describe('the tutor copy (approved mockup, 2026-11-12)', () => {
@@ -30,6 +30,10 @@ describe('the tutor copy (approved mockup, 2026-11-12)', () => {
     expect(tutor.consent.lead).toContain('이 Mac');
     expect(tutor.consent.notSent.text).toContain('세션에 더하지 않은 자료');
     expect(JSON.stringify(tutor)).not.toMatch(/ACP|MCP|어댑터|백엔드|토큰|프로세스/);
+  });
+  it('says what the agent\'s tools are since the tutor proposes notes and check questions (spec 13.9, N38): the sentence verbatim, its binds in place; the card\'s version stays 1', () => {
+    expect(tutor.consent.tools.text).toBe('파일·셸·웹 도구를 끄고, Learn이 허락한 이\u00a0세션의 자료만 읽게 합니다. 노트와 확인\u00a0문제는 제안만 하고, 저장은 사용자가 고릅니다.');
+    expect(CONSENT_VERSION).toBe(1);
   });
   it('names the agent that starts with the right particle', () => {
     expect(tutor.agents.startWith(tutor.agentName('claude'))).toBe('Claude\u00a0Code로 시작');

@@ -47,7 +47,8 @@ export const tutor = {
       text: '지금 질문, 질문에 붙인 구간·문장·영역·화면, 이\u00a0세션의 앞선 대화, 세션\u00a0자료의 이름과 목차, 지금 보는 쪽이나 재생\u00a0위치와 그때의 자막, 튜터가 세션의 자료에서 찾아 읽은 쪽과 대본',
     },
     notSent: { title: '보내지 않는 것', text: '세션에 더하지 않은 자료와 라이브러리 전체는 보내지 않습니다. 영역과 동영상\u00a0화면은 붙이기를 누른 질문에만 보냅니다.' },
-    tools: { title: '에이전트의 도구', text: '파일·셸·웹 도구를 끄고, Learn이 허락한 이\u00a0세션의 자료만 읽게 합니다.' },
+    /** Since M9b the agent may propose notes and check questions; the user decides what is saved (spec 13.9, N38 — the card's version stays 1). */
+    tools: { title: '에이전트의 도구', text: '파일·셸·웹 도구를 끄고, Learn이 허락한 이\u00a0세션의 자료만 읽게 합니다. 노트와 확인\u00a0문제는 제안만 하고, 저장은 사용자가 고릅니다.' },
     config: { title: 'Learn 전용 설정', text: consentConfigText(SPIKE_FACTS) },
     login: { title: '로그인', text: '로그인 정보는 에이전트 프로그램이 직접 다룹니다. Learn은 이를 보거나 저장하지 않습니다.' },
     note: '질문마다 보낸 범위가 질문 아래에 표시됩니다.',
@@ -192,6 +193,11 @@ export const tutor = {
     searchNone: (query: string) => `‘${query}’ 찾은 곳 없음`,
     searchLimit: '찾기 한도에 닿음',
     searchLimitTip: `이번 질문에서 찾기는 ${TUTOR_LIMITS.searchesPerTurn}번까지입니다`,
+    /** propose refused (spec 13.5 끝, P-9): a place this answer had not read, and the answer's budget of proposals. */
+    proposeRefused: '제안을 받지 않음',
+    proposeRefusedTip: '튜터가 이번 답에서 읽지 않은 곳에 제안해 받지 않았습니다',
+    proposeLimit: '제안 한도에 닿음',
+    proposeLimitTip: `답 하나에 제안은 ${TUTOR_LIMITS.proposalsPerTurn}개까지입니다`,
   },
   /** The sent-scope line under a question and its list (spec 8.5): what went out, what the agent was let read, the pages it read. */
   scope: {
@@ -510,6 +516,16 @@ export const tutor = {
     removedCheck: '저장한 확인 문제를 지웠습니다',
     dismissed: '제안을 버렸습니다',
     restore: '되살리기',
+    /** 고치기 (spec 13.5): the button, the fields' names, and 취소. */
+    edit: '고치기',
+    noteField: '노트',
+    questionField: '문제',
+    answerField: '정답',
+    cancel: '취소',
+    /** Why the save is off (spec 13.5 쓸 수 없음): the material in the trash, taken out of the session, deleted for good. */
+    offTrashed: '이\u00a0자료가 휴지통에 있습니다',
+    offRemoved: '이\u00a0자료는 이\u00a0세션에서 뺐습니다',
+    offPurged: '삭제된 자료입니다',
   },
   /** The copied answer's cites (citationCopyText puts the label in parentheses): "42쪽", "42쪽 ¶3", "18:20", and "(출처 없음)". */
   copy: { page: (n: number, para: number | null) => (para === null ? `${n}쪽` : `${n}쪽 ¶${para}`), time: (clock: string) => clock, none: '(출처 없음)' },

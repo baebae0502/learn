@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { MaterialKey, ToolChip } from '@learn/domain';
+import { TUTOR_LIMITS, type MaterialKey, type ToolChip } from '@learn/domain';
 import { describeChip } from './ToolChipRow';
 import { mergeChips as mergeToolChips } from './toolChips';
 
@@ -92,15 +92,35 @@ describe('the tool chips over an answer', () => {
     expect(mergeToolChips([heard('B', 0, 30_000), heard('C', 30_000, 60_000)])).toEqual([{ kind: 'transcript', fromMs: 0, toMs: 30_000, key: 'B' }, { kind: 'transcript', fromMs: 30_000, toMs: 60_000, key: 'C' }]);
     expect(mergeToolChips([], { ...tr('pending', 5_000, null), key: 'C' })).toEqual([{ kind: 'transcriptReading', fromMs: 5_000, key: 'C' }]);
   });
-  it('propose draws no chip yet, its card and its refusal chips come later; a read refused in the same answer is still the refusal chip', () => {
-    const p = (outcome: ToolChip['outcome'], errorCode: string | null): ToolChip => ({ ...c('propose', outcome), errorCode, key: 'A' });
-    const proposes = [p('ok', null), p('refused', 'UNVERIFIED_PLACE'), p('refused', 'OUT_OF_SCOPE'), p('refused', 'PROPOSAL_BUDGET'), p('failed', 'BAD_ARGS')];
-    expect(mergeToolChips(proposes)).toEqual([]);
-    expect(mergeToolChips([c('get_context', 'ok'), ...proposes])).toEqual([{ kind: 'position' }]);
-    // Positive control: a refused read of the same answer is the refusal, "범위 밖 요청을 거절함".
-    const views = mergeToolChips([...proposes, { ...c('read_pdf_pages', 'refused'), errorCode: 'OUT_OF_SCOPE' }]);
-    expect(views).toEqual([{ kind: 'refused' }]);
-    expect(describeChip(views[0]!, null, new Map()).label).toBe('범위 밖 요청을 거절함');
+  const p = (outcome: ToolChip['outcome'], errorCode: string | null): ToolChip => ({ ...c('propose', outcome), errorCode, key: 'A' });
+  it('propose (spec 13.5, P-9): a place the answer had not read is "제안을 받지 않음", the budget "제안 한도에 닿음", out of scope the refusal; ok and a bad call draw none', () => {
+    expect(mergeToolChips([p('refused', 'UNVERIFIED_PLACE')])).toEqual([{ kind: 'proposeRefused' }]);
+    expect(mergeToolChips([p('refused', 'PROPOSAL_BUDGET')])).toEqual([{ kind: 'proposeLimit' }]);
+    expect(mergeToolChips([p('refused', 'OUT_OF_SCOPE')])).toEqual([{ kind: 'refused' }]);
+    expect(mergeToolChips([p('ok', null), p('failed', 'BAD_ARGS'), p('ok', null)])).toEqual([]);
+    // Positive control: the ok and the bad call beside a refusal leave only the refusal's chip.
+    expect(mergeToolChips([p('ok', null), p('refused', 'UNVERIFIED_PLACE'), p('failed', 'BAD_ARGS')])).toEqual([{ kind: 'proposeRefused' }]);
+  });
+  it('each kind of refusal once in an answer, in the order it first came; a read refused for scope and a proposal refused for scope are one refusal chip', () => {
+    expect(mergeToolChips([p('refused', 'UNVERIFIED_PLACE'), p('ok', null), p('refused', 'UNVERIFIED_PLACE')])).toEqual([{ kind: 'proposeRefused' }]);
+    expect(mergeToolChips([p('refused', 'PROPOSAL_BUDGET'), p('refused', 'PROPOSAL_BUDGET')])).toEqual([{ kind: 'proposeLimit' }]);
+    expect(mergeToolChips([c('get_context', 'ok'), p('refused', 'PROPOSAL_BUDGET'), c('read_pdf_pages', 'ok', 0), p('refused', 'UNVERIFIED_PLACE'), p('refused', 'OUT_OF_SCOPE'), c('read_pdf_pages', 'refused')]))
+      .toEqual([{ kind: 'position' }, { kind: 'proposeLimit' }, { kind: 'read', from: 0, to: 0, key: null }, { kind: 'proposeRefused' }, { kind: 'refused' }]);
+  });
+  it('a refused proposal of another code (none Learn records) draws no chip', () => {
+    expect(mergeToolChips([p('refused', 'NO_TURN'), p('refused', null)])).toEqual([]);
+  });
+  it('the proposal chips\' words, tooltips, glyph and tone: the refusal in the refusal\'s colour, the budget neutral, with the limit\'s number', () => {
+    const none = new Map<MaterialKey, number>();
+    expect(describeChip({ kind: 'proposeRefused' }, null, none)).toMatchObject({ label: '제안을 받지 않음', tip: '튜터가 이번 답에서 읽지 않은 곳에 제안해 받지 않았습니다', tone: 'warning' });
+    expect(describeChip({ kind: 'proposeRefused' }, null, none).icon?.displayName).toBe('CircleSlash');
+    const limit = describeChip({ kind: 'proposeLimit' }, null, none);
+    expect(limit).toMatchObject({ label: '제안 한도에 닿음', tip: `답 하나에 제안은 ${TUTOR_LIMITS.proposalsPerTurn}개까지입니다` });
+    expect(limit.tip).toBe('답 하나에 제안은 4개까지입니다');
+    expect(limit.tone).toBeUndefined();
+    expect(limit.icon?.displayName).toBe('CircleSlash');
+    // The refusal chip keeps its own words (the control).
+    expect(describeChip({ kind: 'refused' }, null, none).label).toBe('범위 밖 요청을 거절함');
   });
   it('the refusal and the unread chips are the same whatever material they were of', () => {
     expect(mergeToolChips([{ ...c('read_pdf_pages', 'failed'), key: 'B' }, { ...c('read_pdf_pages', 'refused'), key: 'B' }, { ...c('read_pdf_pages', 'refused'), key: 'A' }])).toEqual([{ kind: 'unread' }, { kind: 'refused' }]);

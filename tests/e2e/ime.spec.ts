@@ -4,8 +4,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
-import { FIXTURES, importPaths, ipcCalls, launch, openDialogCalls, openItem, runMenuCommand, settled, stubOpenDialog, tutorFakeLog, tutorFakeScript } from './helpers';
-import { attachPassage, consentAndChoose } from './tutor-helpers';
+import { FIXTURES, importPaths, ipcCalls, launch, openDialogCalls, openItem, runMenuCommand, settled, stubOpenDialog, textExtraction, textIdle, tutorFakeLog, tutorFakeScript } from './helpers';
+import { cardRows } from './annotation-helpers';
+import { attachPassage, consentAndChoose, shaOf } from './tutor-helpers';
 import { atMaterials, chipStates, clearComposer, composer, optionOf, options, picker, typeInComposer } from './tutor-scene';
 
 test('palette: ↓, Enter and Escape during a composition neither move, run nor close; after commit ↩ runs once', async ({}, testInfo) => {
@@ -286,6 +287,59 @@ test('the annotation pop-over\'s note field: ↩ and esc during a composition ne
     await page.keyboard.press('Escape');
     await expect(pop).toHaveCount(0);
     expect(await records()).toEqual(['증폭']);
+  } finally {
+    await app.close();
+  }
+});
+
+test('a proposal card\'s 고치기 fields: ↩ and esc during a composition neither add a line nor go back to the card; ⌘↩ during one saves nothing; after the commit ⌘↩ saves what the field holds, once', async ({}, testInfo) => {
+  test.setTimeout(180_000);
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'), { env: { LEARN_E2E_SETTINGS: '' } });
+  try {
+    await tutorFakeScript(app, 'propose');
+    const [doc] = await importPaths(page, [path.join(FIXTURES, 'paragraphs.pdf')]);
+    await textExtraction(app, 'now');
+    await textIdle(app);
+    await shaOf(page, doc!.id);
+    await openItem(page, 'paragraphs');
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-rendered', /^[1-9]/);
+    await consentAndChoose(page, 'fake');
+    const box = page.getByTestId('tutor-input');
+    await box.click();
+    await page.keyboard.insertText('이 쪽을 노트로 정리해 주세요.');
+    await page.keyboard.press('Enter');
+    const answer = page.getByTestId('tutor-answer').first();
+    await expect(answer).toHaveAttribute('data-status', 'complete');
+    const card = answer.locator('[data-testid="proposal-card"][data-ordinal="1"]');
+    await card.getByTestId('proposal-edit').click();
+    const question = card.getByTestId('proposal-field-question');
+    await expect(question).toBeFocused();
+    await question.evaluate((el: HTMLTextAreaElement) => el.select());
+    const decisions = async () => (await ipcCalls(app))['tutor:proposal'] ?? 0;
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.imeSetComposition', { text: '문', selectionStart: 1, selectionEnd: 1 });
+    // ↩ and esc that the IME owns (keyCode 229): no line break, and the card stays in 고치기.
+    for (const key of ['Enter', 'Escape'] as const) {
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code: key, windowsVirtualKeyCode: 229, nativeVirtualKeyCode: 229 });
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key, windowsVirtualKeyCode: 229, nativeVirtualKeyCode: 229 });
+    }
+    await settled(page);
+    await expect(card).toHaveAttribute('data-editing', '');
+    expect(await question.inputValue()).not.toContain('\n');
+    // ⌘↩ / ctrl+↩ from the IME saves nothing (a decision is sent from the key's own handler: counted once a later call to main came back).
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 229, nativeVirtualKeyCode: 229, modifiers: process.platform === 'darwin' ? 4 : 2 });
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 229, nativeVirtualKeyCode: 229, modifiers: process.platform === 'darwin' ? 4 : 2 });
+    await settled(page);
+    expect(await decisions()).toBe(0);
+    await expect(card).toHaveAttribute('data-editing', '');
+    // Committed: the field holds the words; ⌘↩ saves them, once (the control), and the card is its line.
+    await question.evaluate((el: HTMLTextAreaElement) => el.select());
+    await cdp.send('Input.insertText', { text: '문제를 고쳤습니다' });
+    await expect(question).toHaveValue('문제를 고쳤습니다');
+    await page.keyboard.press('ControlOrMeta+Enter');
+    await expect(answer.locator('[data-testid="proposal-line"][data-ordinal="1"]')).toHaveAttribute('data-line', 'accepted');
+    expect(await decisions()).toBe(1);
+    expect((await cardRows(app, doc!.id)).map((c) => c.question)).toEqual(['문제를 고쳤습니다']);
   } finally {
     await app.close();
   }

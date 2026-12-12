@@ -736,6 +736,7 @@ describe('the tutor hooks (spec 12)', () => {
       ['tutorNonce', () => h.tutorNonce('abcdefabcdef')],
       ['seedSessions', () => h.seedSessions({ itemId: 'x', sessions: 1, messagesPerSession: 2, citationsPerAnswer: 1 })],
       ['toolReads', () => h.toolReads('x')],
+      ['seedToolRead', () => h.seedToolRead('x', { tool: 'propose', outcome: 'refused', revisionId: null, materialKey: 'A', chunker: null, query: null, places: null, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0, chars: 0, errorCode: 'PROPOSAL_BUDGET', ms: 1 })],
       ['messageImage', () => h.messageImage({ messageId: 'x', ordinal: 0 })],
       ['sessionMaterials', () => h.sessionMaterials('x')],
     ];
@@ -768,6 +769,7 @@ describe('the tutor hooks (spec 12)', () => {
       sessions: vi.fn(() => ({ toolReads: vi.fn(() => reads), materials: vi.fn((id: string) => (id === 'c' ? materials : [])) }) as never),
       images: vi.fn(() => ({ messageImage: vi.fn((id: string, ordinal: number) => (id === 'm' && ordinal < 5 ? { mime: 'image/jpeg' as const, width: 1280, height: 720, bytes: Buffer.alloc(9, 7), sha256: 'a'.repeat(64) } : null)) }) as never),
       seed: vi.fn(() => ({ conversationIds: ['a', 'b'] })),
+      seedToolRead: vi.fn(),
     } satisfies TutorHooksDeps;
     install(tutor);
     const h = g.__learnTest!;
@@ -796,6 +798,10 @@ describe('the tutor hooks (spec 12)', () => {
     expect(h.seedSessions(input)).toEqual({ conversationIds: ['a', 'b'] });
     expect(tutor.seed).toHaveBeenCalledWith(input);
     expect(h.toolReads('m')).toBe(reads);
+    // A tool record on an answer (a fifth proposal's budget chip), handed on as it is.
+    const budget = { tool: 'propose' as const, outcome: 'refused' as const, revisionId: null, materialKey: 'A' as const, chunker: null, query: null, places: null, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0, chars: 0, errorCode: 'PROPOSAL_BUDGET', ms: 1 };
+    h.seedToolRead('m', budget);
+    expect(tutor.seedToolRead).toHaveBeenCalledWith('m', budget);
     // What main stored, by size and sha: the bytes are not carried.
     expect(h.messageImage({ messageId: 'm', ordinal: 0 })).toEqual({ sha256: 'a'.repeat(64), width: 1280, height: 720, bytes: 9 });
     expect(h.messageImage({ messageId: 'm', ordinal: 4 })).not.toBeNull();

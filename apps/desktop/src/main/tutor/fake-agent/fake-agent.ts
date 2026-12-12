@@ -116,6 +116,7 @@ const SAY = {
   note: (first: string, long: boolean) => [`${first} — 핵심 정리`, ...(long ? Array.from({ length: 8 }, (_, k) => `· 줄 ${k + 2}`) : [])].join('\n'),
   noteOf: (page: number) => `${page}쪽 — 핵심 정리`,
   pageQuestion: (page: number) => `${page}쪽의 첫 문단이 말하는 것은 무엇입니까?`,
+  secondQuestion: (page: number) => `${page}쪽의 둘째 문단이 말하는 것은 무엇입니까?`,
   cueQuestion: (label: string) => `${label} 장면의 첫 문장이 말하는 것은 무엇입니까?`,
   proposed: (cite: string) => `노트 하나와 확인 문제 하나를 제안했습니다 ${cite}.`,
   proposedAfterRead: (cite: string) => `읽은 뒤 노트 하나를 제안했습니다 ${cite}.`,
@@ -973,10 +974,13 @@ function run(cfg: Config): void {
 
   /** The question's last text, whether it asks for a long note. */
   const asksLong = (t: Turn): boolean => (overallOf(t) ?? '').includes('길게');
+  /** A question that asks for two of each ("둘씩"): the answer's four proposals (spec 13.5 — four cards in one answer). */
+  const asksFour = (t: Turn): boolean => (overallOf(t) ?? '').includes('둘씩');
 
   /**
    * A note and a check question: get_context → (a document) the page on screen → a note at its cite and a check question at its page, or (a
-   * recording) the window round the user's time → both at the first cue of it → an answer that cites the note's place.
+   * recording) the window round the user's time → both at the first cue of it → an answer that cites the note's place. A document's question
+   * that asks for two of each ("둘씩") adds a note and a check question on the page's second paragraph: four cards in one answer.
    */
   async function proposeScript(t: Turn): Promise<string> {
     const context = await tool(t, 'get_context', {});
@@ -1017,6 +1021,14 @@ function run(cfg: Config): void {
     const first = page.first ?? `${page.page}쪽`;
     await tool(t, 'propose', { kind: 'note', at: page.cite, text: SAY.note(first, long) });
     await tool(t, 'propose', { kind: 'check', at: pageToken(scope, on, page.page), question: SAY.pageQuestion(page.page), answer: first });
+    // Two of each: a note and a check question on the page's second paragraph, as read (the page's own when it came without marks).
+    const second = page.blocks?.find((b) => b.para === 2)?.text;
+    if (asksFour(t) && !t.cancelled) {
+      const at = second === undefined ? page.pageCite : withPara(page.pageCite, 2);
+      const said = second === undefined ? first : firstSentence(second);
+      await tool(t, 'propose', { kind: 'note', at, text: SAY.note(said, false) });
+      await tool(t, 'propose', { kind: 'check', at, question: SAY.secondQuestion(page.page), answer: said });
+    }
     if (t.cancelled) return 'cancelled';
     await stream(t, SAY.proposed(page.cite), 10, 20);
     return ended(t);

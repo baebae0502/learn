@@ -1,4 +1,4 @@
-import { BookOpenText, CircleAlert, ListTree, MapPin, Search, SearchX, ShieldX, TextSelect, type LucideIcon } from 'lucide-react';
+import { BookOpenText, CircleAlert, CircleSlash, ListTree, MapPin, Search, SearchX, ShieldX, TextSelect, type LucideIcon } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Focusable } from 'react-aria-components';
 import { formatClock, type MaterialKey, type ToolChip } from '@learn/domain';
@@ -53,6 +53,10 @@ export function describeChip(v: ChipView, durationMs: number | null, lengths: Re
       return { label: tools.searchNone(v.query), tip: null, icon: SearchX };
     case 'searchLimit':
       return { label: tools.searchLimit, tip: tools.searchLimitTip, icon: Search };
+    case 'proposeRefused':
+      return { label: tools.proposeRefused, tip: tools.proposeRefusedTip, icon: CircleSlash, tone: 'warning' };
+    case 'proposeLimit':
+      return { label: tools.proposeLimit, tip: tools.proposeLimitTip, icon: CircleSlash };
   }
 }
 

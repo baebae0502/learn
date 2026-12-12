@@ -199,6 +199,72 @@ test('the card is in the panel, not a sheet: the reader keeps its toolbar and th
   }
 });
 
+const SHOTS_M9B = process.env['LEARN_M9B_T12_SHOTS'];
+/** The consent card for the design check (M9b mockup ② state=2), light and dark at the window's size; never a check. */
+async function consentShot(page: Page, name: string): Promise<void> {
+  if (SHOTS_M9B === undefined) return;
+  for (const theme of ['light', 'dark'] as const) {
+    await page.evaluate((t) => window.learn.prefs.set({ theme: t }), theme);
+    await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(theme === 'dark');
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+    });
+    await page.waitForTimeout(400); // the page's last repaint after the theme change; there is no state to wait on
+    await page.screenshot({ path: path.join(SHOTS_M9B, `${name}-${theme}.png`) });
+  }
+  await page.evaluate(() => window.learn.prefs.set({ theme: 'light' }));
+}
+
+test('the consent card\'s 에이전트의 도구 says the tutor proposes and the user saves (spec 13.9, M9b): its words, its binds; a profile that agreed before sees no card again (the version is 1)', async ({}, testInfo) => {
+  const themed = SHOTS_M9B === undefined ? {} : { colorScheme: null };
+  let { app, page } = await launch(...dirs(testInfo), { ...UNSET, ...themed });
+  try {
+    await (await mainWindow(app)).evaluate((w) => w.setContentSize(1440, 900));
+    await openPaper(page);
+    const card = page.getByTestId('tutor-consent');
+    await expect(card).toBeVisible();
+    const tools = page.getByTestId('tutor-consent-tools');
+    await expect(tools.locator('.f-title')).toHaveText('에이전트의 도구');
+    const text = (await tools.locator('.f-text').textContent()) ?? '';
+    expect(nb(text)).toBe('파일·셸·웹 도구를 끄고, Learn이 허락한 이 세션의 자료만 읽게 합니다. 노트와 확인 문제는 제안만 하고, 저장은 사용자가 고릅니다.');
+    // The binds a narrow column must not split.
+    expect(text).toContain('이 세션의');
+    expect(text).toContain('확인 문제는');
+    expect(Math.round((await page.getByTestId('inspector-panel').boundingBox())!.width)).toBe(380);
+    await consentShot(page, 'consent-w380');
+    await card.getByRole('button', { name: '동의' }).click();
+    await expect.poll(async () => ((await prefs(page)) as { data: { tutor: { consent: { version: number } | null } } }).data.tutor.consent?.version).toBe(1);
+  } finally {
+    await app.close();
+  }
+  // The same profile again: the consent of version 1 stands, so the card does not (the chooser comes).
+  ({ app, page } = await launch(...dirs(testInfo), UNSET));
+  try {
+    await (await mainWindow(app)).evaluate((w) => w.setContentSize(1440, 900));
+    await expect(page.getByTestId('item-row').or(page.getByTestId('pdf-viewer')).first()).toBeVisible();
+    if ((await page.getByTestId('pdf-viewer').count()) === 0) await openItem(page, 'paper-100');
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
+    await expect(page.getByTestId('tutor-panel')).toHaveAttribute('data-state', 'chooser');
+    await expect(page.getByTestId('tutor-consent')).toHaveCount(0);
+    expect((await ipcCalls(app))['tutor:consent'] ?? 0).toBe(0);
+  } finally {
+    await app.close();
+  }
+  if (SHOTS_M9B === undefined) return;
+  // The card at the tutor's narrowest, 320 (a new profile, the panel's width stored at 320), for the design check.
+  ({ app, page } = await launch(testInfo.outputPath('library-320'), testInfo.outputPath('userdata-320'), { env: { LEARN_E2E_SETTINGS: JSON.stringify({ 'layout.panes': { 'inspector.tutor': 320 } }) }, ...themed }));
+  try {
+    await (await mainWindow(app)).evaluate((w) => w.setContentSize(1440, 900));
+    await openPaper(page);
+    await expect(page.getByTestId('tutor-consent')).toBeVisible();
+    expect(Math.round((await page.getByTestId('inspector-panel').boundingBox())!.width)).toBe(320);
+    await consentShot(page, 'consent-w320');
+  } finally {
+    await app.close();
+  }
+});
+
 // ---- The agent chooser (Task 16) ----
 
 type Layout = Parameters<typeof installFakeAgents>[1];

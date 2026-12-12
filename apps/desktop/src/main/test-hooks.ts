@@ -598,6 +598,8 @@ export interface TutorHooksDeps {
   images(): Pick<ConversationsRepository, 'messageImage'>;
   /** seedSessions in the open library, announced once. */
   seed(input: SeedSessionsInput): { conversationIds: string[] };
+  /** A tool record written on an answer, and its session announced (the thread is read again where it is shown). */
+  seedToolRead(messageId: string, read: ToolReadInput): void;
 }
 
 export interface LearnTestHooks {
@@ -729,6 +731,8 @@ export interface LearnTestHooks {
   seedSessions(input: SeedSessionsInput): { conversationIds: string[] };
   /** The tool reads recorded on an answer, in order. */
   toolReads(messageId: string): Array<ToolReadInput & { seq: number }>;
+  /** E2E and scenes only: a tool record on an answer (a fifth proposal's budget chip — the fake agent proposes four at most), its session announced. */
+  seedToolRead(messageId: string, read: ToolReadInput): void;
   /** The proposals stored on an answer as they are (the row, not the view), in ordinal order. */
   proposals(messageId: string): Array<{
     ordinal: number; kind: ProposalKind; materialKey: MaterialKey; anchorId: string | null; anchorPrecision: string | null;
@@ -1116,6 +1120,7 @@ export function installTestHooks(deps: {
     tutorFailAgents: (n) => tutor('tutorFailAgents').service.failNextAgents(n),
     seedSessions: (input) => tutor('seedSessions').seed(input),
     toolReads: (messageId) => tutor('toolReads').sessions().toolReads(messageId),
+    seedToolRead: (messageId, read) => tutor('seedToolRead').seedToolRead(messageId, read),
     proposals(messageId) {
       if (!deps.seedFiles) throw new Error('proposals: no library');
       const rows = deps.seedFiles().db.prepare(`SELECT p.ordinal, p.kind, p.material_key, p.anchor_id, a.precision, p.label, p.place_json, p.body_json, p.state, p.annotation_id, p.card_id, p.decided_at

@@ -648,6 +648,11 @@ if (!app.requestSingleInstanceLock()) {
             broadcast('sessions:changed', { reason: 'created', itemIds: [input.itemId], conversationIds: out.conversationIds });
             return out;
           },
+          seedToolRead(messageId, read) {
+            openCtx.conversations.addToolRead(messageId, read, new Date().toISOString());
+            const at = openCtx.db.prepare('SELECT c.id, c.item_id FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.id = ?').get(messageId) as { id: string; item_id: string };
+            broadcast('sessions:changed', { reason: 'updated', itemIds: [at.item_id], conversationIds: [at.id] });
+          },
         };
       }
     }

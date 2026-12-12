@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { annotationsApplyInput, type AnnotationOp, type AnnotationRecord, type AnnotationsApplied, type AnnotationsApplyInput, type AnnotationsList, type CardRecord, type ErrorCode } from '@learn/domain';
-import { bindAnnotationEvents, createAnnotationsStore, failureKind, hasRoom, organizeAfter, type AnnotationNotice, type AnnotationsDeps, type ItemAnnotations } from './annotationStore';
+import { bindAnnotationEvents, createAnnotationsStore, failureKind, hasRoom, organizeAfter, threadsAfterSave, touchesSavedProposals, type AnnotationNotice, type AnnotationsDeps, type ItemAnnotations } from './annotationStore';
 import { check, frame, highlight, ITEM, memo, uid } from './testkit';
 
 type ApplyInput = Parameters<AnnotationsDeps['apply']>[0];
@@ -1049,6 +1049,45 @@ describe('the organize snapshot after a note or a check question saved from the 
       organizeAfter({ itemId: ITEM, reason: 'accepted', ids: ['n'] });
       expect(spy).toHaveBeenCalledTimes(1);
       expect(spy.mock.calls[0]![0]).toEqual({ queryKey: keys.organize });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+describe('a saved proposal\'s note or check question deleted or brought back here: the threads are read again (spec 13.5 지운 줄)', () => {
+  const MESSAGE = '7d1e2f3a-4b5c-4d6e-8f70-81a2b3c4d5e6';
+  const fromTutor = highlight({ id: uid() });
+  const note = { ...fromTutor, type: 'note', body: { text: '노트' }, originMessageId: MESSAGE } as AnnotationRecord;
+  const own = highlight({ id: uid() });
+  const savedCard = { ...check({ id: uid() }), originMessageId: MESSAGE };
+  const ownCard = check({ id: uid() });
+  const live = { records: new Map([[note.id, note], [own.id, own]]), stash: new Map<string, AnnotationRecord>(), cards: [savedCard, ownCard], cardStash: new Map<string, CardRecord>() };
+  // The store moves a deleted record to its stash before the call goes: what is looked up there is the same record.
+  const gone = { records: new Map([[own.id, own]]), stash: new Map([[note.id, note]]), cards: [ownCard], cardStash: new Map([[savedCard.id, savedCard]]) };
+
+  it('a delete or a restore of a note or a check question that a proposal made, found live or in the stash', () => {
+    expect(touchesSavedProposals(gone, [{ op: 'delete', id: note.id, expectedVersion: 1 }])).toBe(true);
+    expect(touchesSavedProposals(live, [{ op: 'restore', id: note.id, expectedVersion: 2 }])).toBe(true);
+    expect(touchesSavedProposals(gone, [{ op: 'deleteCard', id: savedCard.id, expectedVersion: 1 }])).toBe(true);
+    expect(touchesSavedProposals(live, [{ op: 'update', id: own.id, expectedVersion: 1, color: 2 }, { op: 'restoreCard', id: savedCard.id, expectedVersion: 2 }])).toBe(true);
+  });
+  it('the reader\'s own marks and cards, an edit of a saved note, a create, an unknown id or no item: nothing to read again', () => {
+    expect(touchesSavedProposals(live, [{ op: 'delete', id: own.id, expectedVersion: 1 }, { op: 'deleteCard', id: ownCard.id, expectedVersion: 1 }])).toBe(false);
+    expect(touchesSavedProposals(live, [{ op: 'update', id: note.id, expectedVersion: 1, body: { text: '고침' } }])).toBe(false);
+    expect(touchesSavedProposals(live, [{ op: 'create', annotation: { id: uid(), type: 'highlight', color: 1, anchor: own.anchor, body: { comment: '' } } }])).toBe(false);
+    expect(touchesSavedProposals(live, [{ op: 'delete', id: uid(), expectedVersion: 1 }])).toBe(false);
+    expect(touchesSavedProposals(undefined, [{ op: 'delete', id: note.id, expectedVersion: 1 }])).toBe(false);
+  });
+  it('threadsAfterSave reads the session threads again only then', async () => {
+    const { queryClient } = await import('../data/query-client');
+    const spy = vi.spyOn(queryClient, 'invalidateQueries').mockResolvedValue(undefined);
+    try {
+      threadsAfterSave(live, [{ op: 'delete', id: own.id, expectedVersion: 1 }]);
+      expect(spy).not.toHaveBeenCalled();
+      threadsAfterSave(gone, [{ op: 'delete', id: note.id, expectedVersion: 1 }]);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy.mock.calls[0]![0]).toEqual({ queryKey: ['sessions', 'get'] });
     } finally {
       spy.mockRestore();
     }

@@ -5,15 +5,19 @@
 // Task 11 ("card"): the cards under the answer (spec 13.5, 13.6) — the place chip, the note or the question with its answer folded, off while
 // the answer comes, 노트로 저장 · 문제로 저장 · 버리기 · 되살리기 and the lines that stand for decided cards, through the screen. Its shots are
 // written only when LEARN_M9B_T11_SHOTS names a folder.
+// Task 12 ("states"): 고치기 (⌘↩ saves, esc goes back, a blank field puts the save off), the save off with its reason (the material in the trash,
+// taken out of the session), the line of a saved note or question deleted since and brought back (live, with no reload), a decision made
+// elsewhere read again, and the refusal and limit chips. Its shots are written only when LEARN_M9B_T12_SHOTS names a folder.
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import type { AnnotationOp } from '../../packages/domain/src/annotations';
 import { FIXTURES, importPaths, ipcCalls, launch, mainWindow, openItem, paragraphs, runMenuCommand, setPdfZoom, textExtraction, textIdle, toolReads, trashItems, tutorFakeScript, videoReady } from './helpers';
 import { annotationRows, applyOps, cardRows, plant } from './annotation-helpers';
-import { askViaApi, consentAndChoose, decideViaApi, holdAnswerAtText, importRecording, nextFakeScript, proposalRows, settled, shaOf } from './tutor-helpers';
+import { askViaApi, consentAndChoose, decideViaApi, holdAnswerAtText, importRecording, nextFakeScript, proposalRows, seedProposeRead, settled, shaOf } from './tutor-helpers';
 
 const PARAGRAPHS = path.join(FIXTURES, 'paragraphs.pdf');
+const SAMPLE = path.join(FIXTURES, 'sample.pdf');
 const READER = { pageIndex: 0, pageCount: 4, outline: [], outlineComplete: true, outlineTotal: 0 };
 
 type AnnPage = { __learnAnnotations: { getState(): { items: Record<string, { records: Map<string, unknown> } | undefined> } } };
@@ -469,8 +473,9 @@ const turnOrder = (answer: ReturnType<Page['locator']>) =>
   );
 
 /** paragraphs.pdf open at 100 % and 1440 wide, its text read, 튜터 shown, the consent given and the fake chosen with the `propose` script. */
-async function atCards(testInfo: { outputPath(...p: string[]): string }) {
-  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'), { ...UNSET, ...(SHOTS11 === undefined ? {} : { colorScheme: null }) });
+async function atCards(testInfo: { outputPath(...p: string[]): string }, o: { themed?: boolean } = {}) {
+  const themed = o.themed ?? SHOTS11 !== undefined;
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'), { ...UNSET, ...(themed ? { colorScheme: null } : {}) });
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   // Before any panel starts an agent ahead: the one agent of the test runs this script for every question.
@@ -513,6 +518,10 @@ test.describe('card', () => {
         await expect(cards.nth(k).getByTestId('proposal-save')).toHaveAccessibleDescription('답을 받는 중입니다');
         await expect(cards.nth(k).getByTestId('proposal-dismiss')).toHaveText(name);
         await expect(cards.nth(k).getByTestId('proposal-dismiss')).toHaveAttribute('aria-disabled', 'true');
+        // 고치기 too: all three are off while the answer comes (spec 13.5 "셋 다").
+        await expect(cards.nth(k).getByTestId('proposal-edit')).toHaveText('고치기');
+        await expect(cards.nth(k).getByTestId('proposal-edit')).toHaveAttribute('aria-disabled', 'true');
+        await expect(cards.nth(k).getByTestId('proposal-edit')).toHaveAccessibleDescription('답을 받는 중입니다');
       }
       // The tooltip names the button and its reason, 6 px under it (design-spec 6; mockup ① streaming).
       const save = cards.first().getByTestId('proposal-save');
@@ -525,7 +534,7 @@ test.describe('card', () => {
       await save.click({ force: true });
       // From the keyboard the tooltip opens at once (the shot keeps it); the off button keeps the focus.
       await page.mouse.move(10, 10);
-      await cards.first().getByTestId('proposal-dismiss').focus();
+      await cards.first().getByTestId('proposal-edit').focus();
       await page.keyboard.press('Tab');
       await expect(save).toBeFocused();
       await expect(tip).toHaveText(/^노트로 저장\s*답을 받는 중입니다$/);
@@ -552,9 +561,9 @@ test.describe('card', () => {
       await expect(cards.nth(1).getByTestId('proposal-place')).toHaveText('1쪽');
       await expect(cards.nth(0).getByTestId('proposal-text')).toContainText('— 핵심 정리');
       await expect(cards.nth(1).getByTestId('proposal-text')).toHaveText('1쪽의 첫 문단이 말하는 것은 무엇입니까?');
-      // Tab order: the chip, 정답 보기, 버리기, the save.
+      // Tab order: the chip, 정답 보기, 버리기, 고치기, the save.
       await cards.nth(1).getByTestId('proposal-place').focus();
-      for (const id of ['proposal-answer-toggle', 'proposal-dismiss', 'proposal-save']) {
+      for (const id of ['proposal-answer-toggle', 'proposal-dismiss', 'proposal-edit', 'proposal-save']) {
         await page.keyboard.press('Tab');
         await expect(cards.nth(1).getByTestId(id)).toBeFocused();
       }
@@ -813,6 +822,328 @@ test.describe('page mark jump', () => {
       await page.evaluate((id) => (window as unknown as { __learnReader: { getState(): { setPendingJump(j: unknown): void } } }).__learnReader.getState().setPendingJump({ kind: 'annotation', annotationId: id }), lowId);
       await expect(field).toHaveValue('1');
       await expect.poll(inView, { message: 'the pending jump shows the mark' }).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+// ---- Task 12: 고치기, the save off with its reason, the deleted lines, a conflict, the refusal and limit chips ----
+
+const SHOTS12 = process.env['LEARN_M9B_T12_SHOTS'];
+/** A shot for the design check, light and dark (cardShot's way), into Task 12's folder; never a check. */
+async function stateShot(page: Page, name: string, target?: ReturnType<Page['locator']>): Promise<void> {
+  if (SHOTS12 === undefined) return;
+  if (target !== undefined) await target.evaluate((el) => el.scrollIntoView({ block: 'nearest' }));
+  for (const theme of ['light', 'dark'] as const) {
+    await page.evaluate((t) => window.learn.prefs.set({ theme: t }), theme);
+    await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(theme === 'dark');
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+    });
+    await page.waitForTimeout(400); // the page's last repaint after the theme change; there is no state to wait on
+    await page.screenshot({ path: path.join(SHOTS12, `${name}-${theme}.png`) });
+  }
+  await page.evaluate(() => window.learn.prefs.set({ theme: 'light' }));
+}
+/** atCards, the window's theme free to follow the app's own when Task 12's shots are taken. */
+const atStates = (testInfo: { outputPath(...p: string[]): string }) => atCards(testInfo, { themed: SHOTS12 !== undefined });
+/** The card of `ordinal` under an answer while it waits (a decided one is its line). */
+const cardOf = (answer: ReturnType<Page['locator']>, ordinal: number) => answer.locator(`[data-testid="proposal-card"][data-ordinal="${ordinal}"]`);
+const lineOf9 = (answer: ReturnType<Page['locator']>, ordinal: number) => answer.locator(`[data-testid="proposal-line"][data-ordinal="${ordinal}"]`);
+/** The tutor's session shown in the tab. */
+const shownSession = async (page: Page) => (await page.getByTestId('tutor-conversation').getAttribute('data-conversation-id'))!;
+
+test.describe('states', () => {
+  test('고치기: the note\'s field takes its words and the focus, grows to ten lines, and ⌘↩ saves what it holds; a check question\'s two fields and esc back to the card, nothing made; a blank field puts the save off; esc in a card being edited leaves another answer coming', async ({}, testInfo) => {
+    test.setTimeout(240_000);
+    const { app, page, errors, itemId } = await atStates(testInfo);
+    try {
+      const first = await ask(page, '이 쪽에서 남길 만한 것을 노트와 확인 문제로 정리해 주세요.');
+      const [firstId] = await answerIds(page);
+      const [note, check] = [cardOf(first, 0), cardOf(first, 1)];
+      await expect(note).toBeVisible();
+      await expect(check).toBeVisible();
+      const stored = await proposalRows(app, firstId!);
+      const words = stored[0]!.body as { text: string };
+      const asked = stored[1]!.body as { question: string; answer: string };
+      // 고치기 stands between 버리기 and the save.
+      expect(await note.locator('.pc-actions button').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')))).toEqual(['proposal-dismiss', 'proposal-edit', 'proposal-save']);
+
+      // The note's 고치기: one field named 노트 with the proposal's words, focused with the caret at their end; 취소 and the save in place of the actions.
+      await note.getByTestId('proposal-edit').click();
+      await expect(note).toHaveAttribute('data-editing', '');
+      const field = note.getByTestId('proposal-field-text');
+      await expect(field).toBeFocused();
+      await expect(field).toHaveValue(words.text);
+      await expect(field).toHaveAccessibleName('노트');
+      expect(await field.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd])).toEqual([words.text.length, words.text.length]);
+      expect(await note.locator('.pc-actions button').evaluateAll((els) => els.map((e) => e.textContent))).toEqual(['취소', '노트로 저장']);
+      await expect(note.getByTestId('proposal-text')).toHaveCount(0);
+      // The save's tooltip names its key.
+      await hoverOn(page, note.getByTestId('proposal-save'));
+      await expect(page.getByRole('tooltip')).toHaveText(/^노트로 저장\s*(⌘↩|Ctrl\+\S+)$/);
+      await page.mouse.move(10, 10);
+      await stateShot(page, 'edit-note', check);
+      // The field grows with its lines to ten, then scrolls.
+      const height = () => field.evaluate((el) => el.clientHeight);
+      await field.fill(['하나', '둘', '셋'].join('\n'));
+      await expect.poll(height).toBe(3 * 20 + 12);
+      await field.fill(Array.from({ length: 14 }, (_, k) => `줄 ${k + 1}`).join('\n'));
+      await expect.poll(height).toBe(212);
+      expect(await field.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+      // ⌘↩ saves the edited words: the note is what was written, and the card is its line, the focus on its chip.
+      const edited = '고친 노트\n둘째 줄';
+      await field.fill(edited);
+      await page.keyboard.press('ControlOrMeta+Enter');
+      await expect(lineOf9(first, 0)).toHaveAttribute('data-line', 'accepted');
+      await expect(lineOf9(first, 0).getByTestId('proposal-made')).toBeFocused();
+      const noteId = (await proposalRows(app, firstId!))[0]!.annotationId!;
+      expect((await annotationRows(app, itemId)).find((r) => r.id === noteId)).toMatchObject({ type: 'note', body: { text: edited } });
+
+      // The check question's 고치기: 문제 and 정답, each named by its label, the answer open in its field; the question has the focus.
+      await check.getByTestId('proposal-edit').click();
+      const [question, answer] = [check.getByTestId('proposal-field-question'), check.getByTestId('proposal-field-answer')];
+      await expect(question).toBeFocused();
+      await expect(question).toHaveValue(asked.question);
+      await expect(answer).toHaveValue(asked.answer);
+      await expect(question).toHaveAccessibleName('문제');
+      await expect(answer).toHaveAccessibleName('정답');
+      await expect(check.locator('.pc-label')).toHaveText(['문제', '정답']);
+      await expect(check.getByTestId('proposal-answer')).toHaveCount(0);
+      await stateShot(page, 'edit-check', check);
+      // esc goes back to the card as it was, with nothing made, and the focus on 고치기 — in one press, even with a tooltip open (취소's,
+      // which names the key).
+      await question.fill('바꾼 문제');
+      await hoverOn(page, check.getByTestId('proposal-cancel'));
+      await expect(page.getByRole('tooltip')).toHaveText(/^취소\s*esc$/i);
+      await question.focus();
+      await page.keyboard.press('Escape');
+      await expect(check).not.toHaveAttribute('data-editing', '');
+      await expect(check.getByTestId('proposal-text')).toHaveText(asked.question);
+      await expect(check.getByTestId('proposal-edit')).toBeFocused();
+      await page.mouse.move(10, 10);
+      expect(await cardRows(app, itemId)).toEqual([]);
+      expect((await proposalRows(app, firstId!))[1]!.state).toBe('pending');
+
+      // A blank field puts the save off, and ⌘↩ then saves nothing; written again, the save is on. 취소 goes back.
+      await check.getByTestId('proposal-edit').click();
+      await expect(question).toHaveValue(asked.question);
+      const saveEdit = check.getByTestId('proposal-save');
+      await question.fill('  \n ');
+      await expect(saveEdit).toBeDisabled();
+      await page.keyboard.press('ControlOrMeta+Enter');
+      await answer.fill('정답만');
+      await question.fill('새 문제');
+      await expect(saveEdit).toBeEnabled();
+      await answer.fill('');
+      await expect(saveEdit).toBeDisabled();
+      await check.getByTestId('proposal-cancel').click();
+      await expect(check).not.toHaveAttribute('data-editing', '');
+      expect(await cardRows(app, itemId)).toEqual([]);
+      expect((await proposalRows(app, firstId!))[1]!.state).toBe('pending');
+
+      // Another question's answer coming: esc in the card being edited is the card's, and the answer goes on.
+      const hold = await holdAnswerAtText(app, '노트 하나와');
+      await sendFromComposer(page, '한 번 더 정리해 주세요.');
+      await expect.poll(() => hold.held()).toBe(true);
+      const coming = page.getByTestId('tutor-answer').nth(1);
+      await expect(coming).toHaveAttribute('data-status', 'streaming');
+      await check.getByTestId('proposal-edit').click();
+      await expect(question).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(check).not.toHaveAttribute('data-editing', '');
+      await page.waitForTimeout(300); // a stop would be sent at once; nothing to wait on when none is
+      await expect(coming).toHaveAttribute('data-status', 'streaming');
+      expect((await ipcCalls(app))['tutor:stop'] ?? 0).toBe(0);
+      await hold.release();
+      await expect(coming).toHaveAttribute('data-status', 'complete');
+      expect(errors).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  });
+
+  test('쓸 수 없음: another material\'s cards — in the trash the save is off with "이 자료가 휴지통에 있습니다" (버리기 and 고치기 still on), restored it is on; taken out of the session, "이 자료는 이 세션에서 뺐습니다"; the home\'s cards stay usable', async ({}, testInfo) => {
+    test.setTimeout(240_000);
+    const { app, page, errors } = await atStates(testInfo);
+    try {
+      const [sample] = await importPaths(page, [SAMPLE]);
+      await textExtraction(app, 'now');
+      await textIdle(app);
+      await shaOf(page, sample!.id);
+      const home = await ask(page, '이 쪽에서 남길 만한 것을 노트와 확인 문제로 정리해 주세요.');
+      const conversationId = await shownSession(page);
+      expect(await page.evaluate((a) => window.learn.sessions.addMaterial(a), { conversationId, itemId: sample!.id })).toMatchObject({ ok: true, data: { key: 'B' } });
+      // A question asked in B's reader (the material on screen is B): its cards are B's.
+      const asked = await settled(page, await askViaApi(page, { itemId: sample!.id, conversationId, text: 'B에서 남길 만한 것을 정리해 주세요.', reader: { pageIndex: 0, pageCount: 3, outline: [], outlineComplete: true, outlineTotal: 0 } }));
+      expect(asked.answer.status).toBe('complete');
+      const other = page.getByTestId('tutor-answer').nth(1);
+      await expect(cardOf(other, 0)).toBeVisible();
+      await expect(cardOf(other, 1)).toBeVisible();
+      expect(nb(await cardOf(other, 0).getAttribute('aria-label'))).toMatch(/^노트 제안 · B 1쪽/);
+      expect(nb(await cardOf(home, 0).getAttribute('aria-label'))).toMatch(/^노트 제안 · A 1쪽/);
+      await stateShot(page, 'multi', cardOf(other, 1));
+
+      // B in the trash: B's saves are off with the reason, in the tooltip after the name; 버리기 and 고치기 stay on; A's save is on.
+      const saveB = cardOf(other, 0).getByTestId('proposal-save');
+      expect(await trashItems(page, [sample!.id])).toBe(1);
+      await expect(saveB).toHaveAttribute('aria-disabled', 'true');
+      await expect(saveB).toHaveAccessibleDescription('이 자료가 휴지통에 있습니다');
+      await expect(cardOf(other, 1).getByTestId('proposal-save')).toHaveAccessibleDescription('이 자료가 휴지통에 있습니다');
+      await expect(cardOf(other, 0).getByTestId('proposal-dismiss')).not.toHaveAttribute('aria-disabled', 'true');
+      await expect(cardOf(other, 0).getByTestId('proposal-edit')).not.toHaveAttribute('aria-disabled', 'true');
+      await expect(cardOf(home, 0).getByTestId('proposal-save')).not.toHaveAttribute('aria-disabled', 'true');
+      // The cards in view first, so the tooltip the shot keeps stays under the button.
+      await cardOf(other, 1).evaluate((el) => el.scrollIntoView({ block: 'nearest' }));
+      await hoverOn(page, saveB);
+      await expect(page.getByRole('tooltip')).toHaveText(/^노트로 저장\s*이\u00a0자료가 휴지통에 있습니다$/);
+      await stateShot(page, 'trashed');
+      await page.mouse.move(10, 10);
+      // A press does nothing: no decision is sent (the control: the same press decides once B is back).
+      const decisions = (await ipcCalls(app))['tutor:proposal'] ?? 0;
+      await saveB.click({ force: true });
+      // 고치기 still opens; its save is off for the same reason.
+      await cardOf(other, 0).getByTestId('proposal-edit').click();
+      await expect(cardOf(other, 0).getByTestId('proposal-save')).toHaveAttribute('aria-disabled', 'true');
+      await expect(cardOf(other, 0).getByTestId('proposal-save')).toHaveAccessibleDescription('이 자료가 휴지통에 있습니다');
+      await page.keyboard.press('ControlOrMeta+Enter');
+      await page.keyboard.press('Escape');
+      await expect(cardOf(other, 0)).not.toHaveAttribute('data-editing', '');
+      expect((await ipcCalls(app))['tutor:proposal'] ?? 0).toBe(decisions);
+
+      // Restored: the save is on again.
+      expect(await page.evaluate((id) => window.learn.library.restore({ itemIds: [id] }), sample!.id)).toMatchObject({ ok: true, data: 1 });
+      await expect(saveB).not.toHaveAttribute('aria-disabled', 'true');
+      await expect(saveB).toHaveAccessibleDescription('');
+
+      // Taken out of the session: B's saves say so; A's stay on.
+      expect(await page.evaluate((id) => window.learn.sessions.removeMaterial({ conversationId: id, key: 'B' }), conversationId)).toMatchObject({ ok: true });
+      await expect(saveB).toHaveAttribute('aria-disabled', 'true');
+      await expect(saveB).toHaveAccessibleDescription('이 자료는 이 세션에서 뺐습니다');
+      await expect(cardOf(home, 0).getByTestId('proposal-save')).not.toHaveAttribute('aria-disabled', 'true');
+      await cardOf(other, 1).evaluate((el) => el.scrollIntoView({ block: 'nearest' }));
+      await hoverOn(page, saveB);
+      await expect(page.getByRole('tooltip')).toHaveText(/^노트로 저장\s*이\u00a0자료는 이\u00a0세션에서 뺐습니다$/);
+      await stateShot(page, 'removed-material');
+      expect((await ipcCalls(app))['tutor:proposal'] ?? 0).toBe(decisions);
+      expect(errors).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  });
+
+  test('a saved note deleted in the 필기 pane: its line says so at once ("저장한 노트를 지웠습니다"), ⌘Z in the reader brings back "노트로 저장했습니다"; a saved check question deleted, "저장한 확인 문제를 지웠습니다"; a proposal saved elsewhere first is read again on the press', async ({}, testInfo) => {
+    test.setTimeout(240_000);
+    const { app, page, errors, itemId } = await atStates(testInfo);
+    try {
+      const first = await ask(page, '이 쪽에서 남길 만한 것을 노트와 확인 문제로 정리해 주세요.');
+      const [firstId] = await answerIds(page);
+      await cardOf(first, 0).getByTestId('proposal-save').click();
+      await expect(lineOf9(first, 0)).toHaveAttribute('data-line', 'accepted');
+      await cardOf(first, 1).getByTestId('proposal-save').click();
+      await expect(lineOf9(first, 1)).toHaveAttribute('data-line', 'accepted');
+      const rows = await proposalRows(app, firstId!);
+      const [noteId, cardId] = [rows[0]!.annotationId!, rows[1]!.cardId!];
+
+      // ⌫ on the note's row: the line says it was deleted, with no chip — no reload.
+      await runMenuCommand(app, 'reader.showNotes');
+      const noteRow = page.locator(`[data-testid="notes-row"][data-id="${noteId}"]`);
+      await noteRow.click();
+      await page.keyboard.press('Backspace');
+      await expect(noteRow).toHaveCount(0);
+      await expect(lineOf9(first, 0)).toHaveAttribute('data-line', 'removed');
+      await expect(lineOf9(first, 0).locator('.pl-text')).toHaveText('저장한 노트를 지웠습니다');
+      await expect(lineOf9(first, 0).getByTestId('proposal-made')).toHaveCount(0);
+      // ⌘Z, the reader's: the note is back, and so is its line and chip.
+      await runMenuCommand(app, 'edit.undo');
+      await expect(noteRow).toHaveCount(1);
+      await expect(lineOf9(first, 0)).toHaveAttribute('data-line', 'accepted');
+      await expect(lineOf9(first, 0).locator('.pl-text')).toHaveText('노트로 저장했습니다 ·');
+      await expect(lineOf9(first, 0).getByTestId('proposal-made')).toHaveText('1쪽 ¶1');
+      expect((await annotationRows(app, itemId)).find((r) => r.id === noteId)?.deletedAt).toBeNull();
+
+      // ⌫ on the check question's row: "저장한 확인 문제를 지웠습니다"; ⌘Z brings back its line.
+      const cardRow = page.locator(`[data-testid="notes-row"][data-id="${cardId}"]`);
+      await cardRow.click();
+      await page.keyboard.press('Backspace');
+      await expect(cardRow).toHaveCount(0);
+      await expect(lineOf9(first, 1)).toHaveAttribute('data-line', 'removed');
+      await expect(lineOf9(first, 1).locator('.pl-text')).toHaveText('저장한 확인 문제를 지웠습니다');
+      await expect.poll(async () => (await cardRows(app, itemId)).find((c) => c.id === cardId)?.deletedAt ?? null).not.toBeNull();
+      await stateShot(page, 'removed-check', lineOf9(first, 1));
+      await runMenuCommand(app, 'edit.undo');
+      await expect(lineOf9(first, 1)).toHaveAttribute('data-line', 'accepted');
+      await expect(lineOf9(first, 1).locator('.pl-text')).toHaveText('확인 문제로 저장했습니다 ·');
+
+      // A proposal saved elsewhere (the API) while its card still stands here: the press meets the conflict, the thread is read again and
+      // shows its line; one note, no error.
+      const second = await ask(page, '한 번 더 정리해 주세요.');
+      const secondId = (await answerIds(page))[1]!;
+      expect(await decideViaApi(page, { messageId: secondId, ordinal: 0, action: 'accept' })).toMatchObject({ ok: true, data: { state: 'accepted' } });
+      await expect(cardOf(second, 0), 'the card still stands: nothing told this window').toBeVisible();
+      const notesBefore = (await annotationRows(app, itemId)).length;
+      const decisions = (await ipcCalls(app))['tutor:proposal'] ?? 0;
+      await cardOf(second, 0).getByTestId('proposal-save').click();
+      await expect(lineOf9(second, 0)).toHaveAttribute('data-line', 'accepted');
+      await expect(lineOf9(second, 0).locator('.pl-text')).toHaveText('노트로 저장했습니다 ·');
+      expect((await ipcCalls(app))['tutor:proposal']).toBe(decisions + 1);
+      expect((await annotationRows(app, itemId)).length).toBe(notesBefore);
+      await expect(page.getByTestId('proposal-failed')).toHaveCount(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  });
+
+  test('the refusal and limit chips: a proposal at a page the answer had not read is "제안을 받지 않음" with its tooltip; a fifth proposal\'s budget is "제안 한도에 닿음", once, over four cards', async ({}, testInfo) => {
+    test.setTimeout(240_000);
+    const { app, page, errors } = await atStates(testInfo);
+    try {
+      await nextFakeScript(page, app, 'propose-unread');
+      const unread = await ask(page, '다음 쪽의 내용도 노트로 정리해 주세요.');
+      const refused = unread.locator('[data-testid="tool-chip"][data-kind="proposeRefused"]');
+      await expect(refused).toHaveCount(1);
+      await expect(refused).toHaveText('제안을 받지 않음');
+      await expect(refused).toHaveAttribute('data-tone', 'warning');
+      await expect(unread.getByTestId('proposal-card')).toHaveCount(1);
+      await unread.getByTestId('proposal-card').evaluate((el) => el.scrollIntoView({ block: 'nearest' }));
+      await hoverOn(page, refused);
+      await expect(page.getByRole('tooltip')).toHaveText('튜터가 이번 답에서 읽지 않은 곳에 제안해 받지 않았습니다');
+      await stateShot(page, 'chip-refused');
+      await page.mouse.move(10, 10);
+
+      // Four cards in one answer (two of each, the first note long), then the budget's refusal on it: the neutral chip, once.
+      await nextFakeScript(page, app, 'propose');
+      const four = await ask(page, '이 쪽을 길게, 노트와 확인 문제를 둘씩 정리해 주세요.');
+      await expect(four.getByTestId('proposal-card')).toHaveCount(4);
+      await expect(four.getByTestId('proposal-more')).toHaveCount(1);
+      await cardOf(four, 3).getByTestId('proposal-answer-toggle').click();
+      await stateShot(page, 'four', cardOf(four, 3));
+      const fourId = (await answerIds(page)).at(-1)!;
+      await expect(four.locator('[data-testid="tool-chip"][data-kind="proposeLimit"]')).toHaveCount(0);
+      await seedProposeRead(app, fourId, { outcome: 'refused', errorCode: 'PROPOSAL_BUDGET' });
+      await seedProposeRead(app, fourId, { outcome: 'refused', errorCode: 'PROPOSAL_BUDGET' });
+      const limit = four.locator('[data-testid="tool-chip"][data-kind="proposeLimit"]');
+      await expect(limit).toHaveCount(1);
+      await expect(limit).toHaveText('제안 한도에 닿음');
+      await expect(limit).not.toHaveAttribute('data-tone');
+      await limit.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+      await hoverOn(page, limit);
+      await expect(page.getByRole('tooltip')).toHaveText('답 하나에 제안은 4개까지입니다');
+      await stateShot(page, 'chip-limit');
+      // A bad call and an ok one on record draw no chip (P-9); an out-of-scope one after them is the refusal chip (the control that the
+      // thread was read again after all three).
+      await page.mouse.move(10, 10);
+      const kinds = () => four.getByTestId('tool-chip').evaluateAll((els) => els.map((e) => e.getAttribute('data-kind')));
+      const before = await kinds();
+      expect(before).not.toContain('refused');
+      await seedProposeRead(app, fourId, { outcome: 'failed', errorCode: 'BAD_ARGS' });
+      await seedProposeRead(app, fourId, { outcome: 'ok', errorCode: null });
+      await seedProposeRead(app, fourId, { outcome: 'refused', errorCode: 'OUT_OF_SCOPE' });
+      await expect.poll(kinds).toEqual([...before, 'refused']);
       expect(errors).toEqual([]);
     } finally {
       await app.close();

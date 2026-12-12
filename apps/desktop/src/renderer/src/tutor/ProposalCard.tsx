@@ -1,19 +1,20 @@
-import { useLayoutEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent } from 'react';
 import { ChevronDown, CircleCheck, CircleSlash, Info, ListChecks, StickyNote, Trash2 } from 'lucide-react';
 import { Button as AriaButton } from 'react-aria-components';
-import type { MessageView, ProposalView, TutorProposalInput } from '@learn/domain';
+import { ANNOTATION_LIMITS, TUTOR_LIMITS, type MessageView, type ProposalView, type TutorProposalInput } from '@learn/domain';
 import { AnswerFold } from '../annotations/AnswerFold';
 import { t } from '../strings';
 import { Button } from '../ui/Button';
 import { cx } from '../ui/cx';
 import { Icon } from '../ui/Icon';
+import { isComposingKey } from '../ui/ime';
 import type { PendingJump } from '../viewers/pdf/readerStore';
 import type { CiteTarget } from './Bubble';
 import { CitationChip, type CiteState } from './CitationChip';
 import { pageSourceState, timeSourceState } from './citeState';
 import { leftTip } from './failureCopy';
 import { decide } from './proposalActions';
-import { cardLine, cardName, proposalCite, proposalSource } from './proposalState';
+import { actionsOff, cardLine, cardName, draftOf, editedOf, proposalCite, proposalSource, type ProposalDraft } from './proposalState';
 import type { LiveTurn } from './useSessionThread';
 
 const { proposal: words } = t.tutor;
@@ -95,28 +96,67 @@ function NoteText({ text }: { text: string }) {
   );
 }
 
+/** A field grows with its text to ten lines (the mockup's 212: ten of 20 and its padding), then scrolls. */
+const MAX_FIELD_PX = 212;
+
+/**
+ * One of 고치기's fields (spec 13.5): a text area that grows with its text to ten lines. Typed text is the field's own until it is saved; a
+ * syllable being composed is the IME's (the card's ⌘↩ and esc wait for its end). Named by its visible label, or by `name` where it has none
+ * (a note's one field).
+ */
+function EditField({ value, max, onChange, testId, name, labelledBy }: { value: string; max: number; onChange(v: string): void; testId: string; name?: string; labelledBy?: string }) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const f = ref.current;
+    if (!f) return;
+    f.style.height = 'auto';
+    f.style.height = `${Math.min(f.scrollHeight, MAX_FIELD_PX)}px`;
+  }, [value]);
+  return (
+    <textarea
+      ref={ref}
+      className="pc-field"
+      rows={1}
+      maxLength={max}
+      value={value}
+      aria-label={name}
+      aria-labelledby={labelledBy}
+      onChange={(e) => onChange(e.target.value)}
+      data-testid={testId}
+    />
+  );
+}
+
 /**
  * One proposal under its answer: the card while it waits, else its line (cardLine). The card (spec 13.5): the head — the kind's icon 16, its name
  * and the place chip —, the body — a note's text, or a check question and its folded answer (AnswerFold) —, and the actions — 버리기 (plain) at the
- * start, the save (the default button) at the end. Its Tab order is the chip, 정답 보기, 버리기, the save. While the answer comes the actions are off
- * with that reason; after a press the card is busy until main answers and a second press does nothing (the buttons keep the focus: no pending
- * state, whose announcement would outlive the button it names once the card is a line). A decision made from inside the card hands the focus
- * to the first control of what stands in its place (the line's chip, 되살리기; the card's chip again after 되살리기).
+ * start, then 고치기 and the save (the default button) at the end. Its Tab order is the chip, 정답 보기, 버리기, 고치기, the save. While the answer
+ * comes all three are off with that reason; a material in the trash, taken out of the session or deleted puts the save alone off, with its own
+ * (actionsOff). After a press the card is busy until main answers and a second press does nothing (the buttons keep the focus: no pending state,
+ * whose announcement would outlive the button it names once the card is a line). A decision made from inside the card hands the focus to the
+ * first control of what stands in its place (the line's chip, 되살리기; the card's chip again after 되살리기).
+ * 고치기: the body becomes its fields — a note's text, or 문제 and 정답 (the answer open) — with 취소 and the save; ⌘↩ saves what they hold and esc
+ * goes back to the card, from anywhere in it (neither during a composition, and neither reaches the panel's own esc); a blank field puts the
+ * save off. The focus goes into the first field, and back to 고치기 on 취소.
  */
 function Proposal({ view: v, messageId, streaming, target, conversationId }: { view: ProposalView; messageId: string; streaming: boolean; target: CiteTarget; conversationId: string }) {
   const line = cardLine(v);
   const root = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
+  // The fields of 고치기, or null while the card shows the proposal's own words.
+  const [draft, setDraft] = useState<ProposalDraft | null>(null);
+  const focusTo = useRef<'field' | 'edit' | null>(null);
+  const labels = useId();
   // The guard itself is a ref: two presses in one tick come before the state's render, and the second would send a second call.
   const pending = useRef(false);
   const handOff = useRef(false);
-  const run = async (action: TutorProposalInput['action']) => {
+  const run = async (action: TutorProposalInput['action'], edited?: ProposalDraft) => {
     if (pending.current) return;
     pending.current = true;
     handOff.current = root.current?.contains(document.activeElement) ?? false;
     setBusy(true);
     try {
-      const r = await decide(conversationId, { messageId, ordinal: v.ordinal, action });
+      const r = await decide(conversationId, { messageId, ordinal: v.ordinal, action, ...(edited === undefined ? {} : { edited }) });
       if (r === 'failed') handOff.current = false;
     } finally {
       pending.current = false;
@@ -128,6 +168,35 @@ function Proposal({ view: v, messageId, streaming, target, conversationId }: { v
     handOff.current = false;
     root.current?.querySelector<HTMLElement>('a, button, [tabindex="0"]')?.focus();
   }, [line.kind]);
+  // Decided elsewhere while it was edited (a conflict read again): what was typed goes with the card.
+  useEffect(() => {
+    if (line.kind !== 'card') setDraft(null);
+  }, [line.kind]);
+  const editing = draft !== null && line.kind === 'card';
+  // esc while the focus is in the card being edited is its 취소: heard in the window's capture phase, ahead of an open tooltip's own esc (which
+  // would take the press for itself) — the panel's esc that stops an answer leaves a card being edited alone. A composition's esc is the IME's.
+  useEffect(() => {
+    if (!editing) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || isComposingKey(e)) return;
+      const at = document.activeElement;
+      if (!(at instanceof Node) || root.current?.contains(at) !== true) return;
+      e.preventDefault();
+      focusTo.current = 'edit';
+      setDraft(null);
+    };
+    addEventListener('keydown', onKey, { capture: true });
+    return () => removeEventListener('keydown', onKey, { capture: true });
+  }, [editing]);
+  useLayoutEffect(() => {
+    const to = focusTo.current;
+    focusTo.current = null;
+    if (to === 'field') {
+      const f = root.current?.querySelector<HTMLTextAreaElement>('.pc-field');
+      f?.focus({ preventScroll: true });
+      f?.setSelectionRange(f.value.length, f.value.length);
+    } else if (to === 'edit') root.current?.querySelector<HTMLElement>('[data-testid="proposal-edit"]')?.focus({ preventScroll: true });
+  }, [editing]);
 
   if (line.kind !== 'card') {
     return (
@@ -159,15 +228,62 @@ function Proposal({ view: v, messageId, streaming, target, conversationId }: { v
   }
   const note = v.kind === 'note';
   const save = note ? words.saveNote : words.saveCheck;
-  const off = { isDisabled: streaming, disabledReason: words.receiving };
+  const receiving = { isDisabled: streaming, disabledReason: words.receiving };
+  // The save's reason; the same element tree whether it is off or not (a reason is always passed).
+  const saveOff = actionsOff(v, { streaming, material: target.materials.find((m) => m.key === v.key)?.state });
+  const edited = draft === null ? null : editedOf(draft);
+  const startEdit = () => {
+    focusTo.current = 'field';
+    setDraft(draftOf(v));
+  };
+  const cancel = () => {
+    if (root.current?.contains(document.activeElement)) focusTo.current = 'edit';
+    setDraft(null);
+  };
+  const saveEdited = () => {
+    if (edited !== null && saveOff === null) void run('accept', edited);
+  };
+  // ⌘↩ from anywhere in the card being edited saves (its esc is the window listener's above); a composition's keys are the IME's. Neither goes
+  // on to a key of the panel's.
+  const onEditKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (isComposingKey(e.nativeEvent)) return;
+    if (e.key === 'Escape') e.stopPropagation();
+    else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      e.stopPropagation();
+      saveEdited();
+    }
+  };
   return (
-    <div ref={root} className="proposal-card" role="group" aria-label={cardName(v, { multi: target.multi })} aria-busy={busy || undefined} data-testid="proposal-card" data-kind={v.kind} data-ordinal={v.ordinal}>
+    <div
+      ref={root}
+      className={cx('proposal-card', editing && 'is-editing')}
+      role="group"
+      aria-label={cardName(v, { multi: target.multi })}
+      aria-busy={busy || undefined}
+      data-testid="proposal-card"
+      data-kind={v.kind}
+      data-ordinal={v.ordinal}
+      data-editing={editing ? '' : undefined}
+      onKeyDown={editing ? onEditKey : undefined}
+    >
       <div className="pc-head">
         <Icon icon={note ? StickyNote : ListChecks} />
         <span className="pc-kind">{note ? words.note : words.check}</span>
         <PlaceChip v={v} messageId={messageId} target={target} />
       </div>
-      {note ? (
+      {editing ? (
+        'text' in draft ? (
+          <EditField value={draft.text} max={ANNOTATION_LIMITS.textChars} onChange={(text) => setDraft({ text })} name={words.noteField} testId="proposal-field-text" />
+        ) : (
+          <>
+            <span className="pc-label" id={`${labels}-q`}>{words.questionField}</span>
+            <EditField value={draft.question} max={TUTOR_LIMITS.proposalQuestionChars} onChange={(question) => setDraft({ ...draft, question })} labelledBy={`${labels}-q`} testId="proposal-field-question" />
+            <span className="pc-label" id={`${labels}-a`}>{words.answerField}</span>
+            <EditField value={draft.answer} max={TUTOR_LIMITS.proposalAnswerChars} onChange={(answer) => setDraft({ ...draft, answer })} labelledBy={`${labels}-a`} testId="proposal-field-answer" />
+          </>
+        )
+      ) : note ? (
         <NoteText text={v.note?.text ?? ''} />
       ) : (
         <>
@@ -177,15 +293,38 @@ function Proposal({ view: v, messageId, streaming, target, conversationId }: { v
           <AnswerFold answer={v.check?.answer ?? ''} testId="proposal-answer" />
         </>
       )}
-      <div className="pc-actions">
-        <Button variant="plain" size="small" {...off} tipName={words.dismiss} onPress={() => void run('dismiss')} testId="proposal-dismiss">
-          {words.dismiss}
-        </Button>
-        <span className="spacer" />
-        <Button variant="primary" size="small" {...off} tipName={save} onPress={() => void run('accept')} testId="proposal-save">
-          {save}
-        </Button>
-      </div>
+      {editing ? (
+        <div className="pc-actions">
+          <span className="spacer" />
+          <Button size="small" accelerator="Escape" onPress={cancel} testId="proposal-cancel">
+            {words.cancel}
+          </Button>
+          <Button
+            variant="primary"
+            size="small"
+            accelerator="CmdOrCtrl+Enter"
+            isDisabled={saveOff !== null || edited === null}
+            {...(saveOff === null ? {} : { disabledReason: saveOff })}
+            onPress={saveEdited}
+            testId="proposal-save"
+          >
+            {save}
+          </Button>
+        </div>
+      ) : (
+        <div className="pc-actions">
+          <Button variant="plain" size="small" {...receiving} tipName={words.dismiss} onPress={() => void run('dismiss')} testId="proposal-dismiss">
+            {words.dismiss}
+          </Button>
+          <span className="spacer" />
+          <Button size="small" {...receiving} tipName={words.edit} onPress={startEdit} testId="proposal-edit">
+            {words.edit}
+          </Button>
+          <Button variant="primary" size="small" isDisabled={saveOff !== null} disabledReason={saveOff ?? words.receiving} tipName={save} onPress={() => void run('accept')} testId="proposal-save">
+            {save}
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

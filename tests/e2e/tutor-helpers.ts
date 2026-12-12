@@ -353,3 +353,15 @@ export const proposalRows = (app: ElectronApplication, messageId: string): Promi
 export function decideViaApi(page: Page, input: TutorProposalInput): Promise<Result<ProposalView>> {
   return page.evaluate((i) => window.learn.tutor.proposal(i), input);
 }
+
+/**
+ * A tool record of propose on an answer (seedToolRead — E2E and scenes only): its outcome and code, and the material it was of (its key and the
+ * revision together, or neither — the repository's rule); the rest empty. Its session is announced.
+ */
+export function seedProposeRead(app: ElectronApplication, messageId: string, o: { outcome: 'ok' | 'refused' | 'failed'; errorCode: string | null; material?: { key: 'A' | 'B'; revisionId: string } }): Promise<void> {
+  const read = {
+    tool: 'propose' as const, outcome: o.outcome, revisionId: o.material?.revisionId ?? null, materialKey: o.material?.key ?? null, chunker: null, query: null, places: null, pageFrom: null, pageTo: null,
+    msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0, chars: 0, errorCode: o.errorCode, ms: 1,
+  };
+  return whenFree(() => inMainTurn<void>(app, 'seedToolRead', messageId, read));
+}

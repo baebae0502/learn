@@ -41,7 +41,7 @@ export function useTutorPanelState(): TutorPanelState {
  * esc stops the answer of the tab's session from anywhere in the tutor's part of the right pane — its head (the mode segment, 새 세션)
  * included — with one press, never during a composition (spec 8.4). The listener is the window's, in the capture phase, and it is there
  * only while the answer comes: it runs before an open tooltip takes esc for itself (the tooltip still closes too). A menu or a popover
- * holds the focus outside the pane, so its own esc is untouched.
+ * holds the focus outside the pane, so its own esc is untouched; a proposal card being edited keeps its esc (its 취소).
  */
 function useEscStops(streaming: boolean): void {
   const scope = useReaderScope();
@@ -52,6 +52,8 @@ function useEscStops(streaming: boolean): void {
       if (e.repeat || composerKey(e, { hasText: false, streaming: true, canSend: false }) !== 'stop') return;
       const at = document.activeElement;
       if (!(at instanceof Element) || at.closest('[data-pane="inspector"]') === null) return;
+      // A proposal card being edited takes esc for its own 취소 (spec 13.5): the answer of another question goes on.
+      if (at.closest('.proposal-card[data-editing]') !== null) return;
       stopAnswer(scope);
     };
     addEventListener('keydown', onKey, { capture: true });

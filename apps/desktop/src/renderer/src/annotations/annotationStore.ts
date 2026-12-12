@@ -702,6 +702,7 @@ export const annotationsStore: StoreApi<AnnotationsState> = createAnnotationsSto
     });
     // 중복 항목's 남김 and 필기 있음 follow which copies hold notes, and main pushes nothing to the window that saved (duplicateNotes.ts).
     if (changesDuplicateNotes(cachedSnapshot(), input.itemId, input.ops)) void queryClient.invalidateQueries({ queryKey: keys.organize });
+    threadsAfterSave(annotationsStore.getState().items[input.itemId], input.ops);
     return applied;
   },
   newId: () => crypto.randomUUID(),
@@ -720,7 +721,28 @@ const searchWords = createSearchWords({
   ms: 300,
 });
 
-/** Starts listening to main's events for this window; the caller keeps the stop function (the app's start). */
+/**
+ * Whether a saved call deleted or brought back a note (a time memo too) or a check question that a tutor proposal made (`originMessageId`): its
+ * card's line under the answer says so (spec 13.5 — "저장한 노트를 지웠습니다" ↔ "노트로 저장했습니다"). Looked up live or in the stash, where the
+ * store already moved a deleted one before the call went. An edit of such a note changes no line.
+ */
+export function touchesSavedProposals(item: Pick<ItemAnnotations, 'records' | 'stash' | 'cards' | 'cardStash'> | undefined, ops: readonly AnnotationOp[]): boolean {
+  if (item === undefined) return false;
+  return ops.some((op) => {
+    if (op.op === 'delete' || op.op === 'restore') return (item.records.get(op.id) ?? item.stash.get(op.id))?.originMessageId != null;
+    if (op.op === 'deleteCard' || op.op === 'restoreCard') return (item.cards.find((c) => c.id === op.id) ?? item.cardStash.get(op.id))?.originMessageId != null;
+    return false;
+  });
+}
+
+/**
+ * After a call main committed: the session threads are read again when it touched what a proposal saved (touchesSavedProposals). Main pushes
+ * nothing to the window that saved, and a thread does not say which item a proposal's result is in, so every thread read here is (few are).
+ */
+export function threadsAfterSave(item: Pick<ItemAnnotations, 'records' | 'stash' | 'cards' | 'cardStash'> | undefined, ops: readonly AnnotationOp[]): void {
+  if (touchesSavedProposals(item, ops)) void queryClient.invalidateQueries({ queryKey: ['sessions', 'get'] });
+}
+
 /**
  * A note or a check question saved from a tutor proposal is main's own write: a copy in a duplicate group may hold notes now, which the organize
  * snapshot says (OrganizeSnapshot.duplicateNotes), so it is read again. The store's own saves read it where they save (changesDuplicateNotes).
@@ -729,6 +751,7 @@ export function organizeAfter(p: AnnotationsChanged): void {
   if (p.reason === 'accepted') void queryClient.invalidateQueries({ queryKey: keys.organize });
 }
 
+/** Starts listening to main's events for this window; the caller keeps the stop function (the app's start). */
 export function startAnnotationEvents(): () => void {
   const stop = bindAnnotationEvents(annotationsStore, window.learn.on);
   const offWords = window.learn.on('annotations:changed', searchWords.changedElsewhere);

@@ -31,9 +31,14 @@ export interface ButtonProps extends Base {
    * for the same reason, where the reason alone would not say which one it is (a proposal card's 버리기 and 노트로 저장 while its answer comes).
    */
   tipName?: string;
+  /**
+   * The key of a text button's own action (Electron accelerator syntax), which its tooltip says after its name — `tipName`, else the text it
+   * shows (a proposal card's 취소 esc and 노트로 저장 ⌘↩ while it is edited). Off with a reason, the tooltip says the reason instead.
+   */
+  accelerator?: string;
 }
 
-export function Button({ children, variant = 'secondary', size = 'regular', icon, leading, testId, force, disabledReason, tipName, ...rest }: ButtonProps) {
+export function Button({ children, variant = 'secondary', size = 'regular', icon, leading, testId, force, disabledReason, tipName, accelerator, ...rest }: ButtonProps) {
   const reason = useDisabledReason(rest.isDisabled, disabledReason, rest['aria-describedby']);
   const button = (
     <AriaButton
@@ -47,10 +52,21 @@ export function Button({ children, variant = 'secondary', size = 'regular', icon
       {children}
     </AriaButton>
   );
-  if (disabledReason === undefined) return button;
+  if (disabledReason === undefined && accelerator === undefined) return button;
+  if (accelerator !== undefined) {
+    const name = tipName ?? (typeof children === 'string' ? children : '');
+    return (
+      <>
+        <Tooltip label={name} accelerator={reason.soft ? undefined : accelerator} reason={reason.soft ? disabledReason : undefined}>
+          <SoftDisabled>{button}</SoftDisabled>
+        </Tooltip>
+        {reason.description}
+      </>
+    );
+  }
   return (
     <>
-      <Tooltip label={tipName ?? disabledReason} reason={tipName === undefined ? undefined : disabledReason} isDisabled={!reason.soft}>
+      <Tooltip label={tipName ?? disabledReason!} reason={tipName === undefined ? undefined : disabledReason} isDisabled={!reason.soft}>
         <SoftDisabled>{button}</SoftDisabled>
       </Tooltip>
       {reason.description}

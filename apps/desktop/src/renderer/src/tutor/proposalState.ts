@@ -1,4 +1,4 @@
-import type { Cite, ProposalView, SessionThread, SourceChip } from '@learn/domain';
+import type { Cite, ProposalView, SessionMaterialState, SessionThread, SourceChip } from '@learn/domain';
 import { t } from '../strings';
 import type { PendingJump } from '../viewers/pdf/readerStore';
 
@@ -56,4 +56,33 @@ export function withProposal(list: readonly ProposalView[], view: ProposalView):
 /** The thread with one proposal of one answer as main now has it: only that message and its proposals are new. */
 export function patchProposal(thread: SessionThread, messageId: string, view: ProposalView): SessionThread {
   return { ...thread, messages: thread.messages.map((m) => (m.id === messageId ? { ...m, proposals: withProposal(m.proposals, view) } : m)) };
+}
+
+/**
+ * Why the save is off (spec 13.5), or null — four reasons: the answer still comes (then 버리기 and 고치기 are off too), or the material is in the
+ * trash, taken out of the session, deleted for good. `material`: the state of the thread's row of the proposal's key (`target.materials`, the
+ * home's row too); undefined while the thread lists none.
+ */
+export function actionsOff(v: ProposalView, o: { streaming: boolean; material: SessionMaterialState | undefined }): string | null {
+  if (o.streaming) return words.receiving;
+  if (v.state !== 'pending') return null;
+  if (o.material === 'trashed') return words.offTrashed;
+  if (o.material === 'removed') return words.offRemoved;
+  if (o.material === 'purged') return words.offPurged;
+  return null;
+}
+
+/** What 고치기's fields hold: a note's text, or a check question's question and answer. */
+export type ProposalDraft = { text: string } | { question: string; answer: string };
+
+/** The fields as 고치기 opens them: the proposal's own words. */
+export function draftOf(v: ProposalView): ProposalDraft {
+  return v.kind === 'note' ? { text: v.note?.text ?? '' } : { question: v.check?.question ?? '', answer: v.check?.answer ?? '' };
+}
+
+/** The edited words the save sends (spec 13.6 — main trims them and checks their lengths), or null while a field is blank: the save is off then. */
+export function editedOf(draft: ProposalDraft): ProposalDraft | null {
+  const blank = (s: string) => s.trim() === '';
+  if ('text' in draft) return blank(draft.text) ? null : { text: draft.text };
+  return blank(draft.question) || blank(draft.answer) ? null : { question: draft.question, answer: draft.answer };
 }

@@ -957,6 +957,41 @@
     gap: var(--space-8);
     margin-top: var(--space-4);
   }
+  /* 고치기 (spec 13.5; mockup .proposal.is-editing): the body becomes its fields, 6 apart; a check question's 문제 and 정답 are named over theirs. */
+  .proposal-card.is-editing {
+    gap: var(--space-6);
+  }
+  .proposal-card .pc-label {
+    margin-top: var(--space-2);
+    color: var(--text-secondary);
+    font: var(--type-caption);
+  }
+  /* A field on the card: the note pop-over's field, from one line to ten, then it scrolls. */
+  .proposal-card .pc-field {
+    box-sizing: border-box;
+    display: block;
+    width: 100%;
+    min-height: 40px; /* local: the mockup's smallest field (.p-field) */
+    max-height: 212px; /* local: ten lines of 20 and 12 of padding (spec 13.5 "10줄까지 자람") */
+    padding: var(--space-6) var(--space-8);
+    border: 0;
+    border-radius: var(--radius-md);
+    background: var(--bg-field);
+    box-shadow: inset 0 0 0 1px var(--separator-on-surface);
+    color: var(--text-primary);
+    font: var(--type-paragraph);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    overflow-y: auto;
+    resize: none;
+    outline: none;
+  }
+  .proposal-card .pc-field:focus {
+    box-shadow: inset 0 0 0 1.5px var(--focus);
+  }
+  .proposal-card.is-editing .pc-actions {
+    margin-top: var(--space-2);
+  }
   /* The chips of the cards and their lines are on the card's surface, not in a bubble: their hover and press are the surface's layers. */
   .tutor-proposals .cite[data-cite='go'][data-hovered] {
     background-image: linear-gradient(var(--fill-hover), var(--fill-hover));

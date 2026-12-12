@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MessageView, ProposalView, SessionThread } from '@learn/domain';
-import { cardLine, cardName, patchProposal, proposalCite, proposalSource } from './proposalState';
+import { actionsOff, cardLine, cardName, draftOf, editedOf, patchProposal, proposalCite, proposalSource } from './proposalState';
 
 const NB = ' ';
 const A1 = '0b5c8f7e-9d3a-4e21-b6f0-2c4d8a1e7f30';
@@ -85,5 +85,36 @@ describe('a decided proposal in the thread already read', () => {
   it('a proposal the message did not list yet goes in its ordinal\'s place', () => {
     const after = patchProposal(thread(message('m2', [pageCheck()])), 'm2', view());
     expect(after.messages[0]!.proposals.map((p) => p.ordinal)).toEqual([0, 1]);
+  });
+});
+
+describe('why the save is off (spec 13.5 쓸 수 없음)', () => {
+  it('while the answer still comes, whatever the material', () => {
+    expect(actionsOff(view(), { streaming: true, material: 'active' })).toBe('답을 받는 중입니다');
+    expect(actionsOff(view(), { streaming: true, material: 'trashed' })).toBe('답을 받는 중입니다');
+  });
+  it('the material in the trash, taken out of the session, deleted for good — each in its words (U+00A0 in "이 자료", "이 세션")', () => {
+    expect(actionsOff(view(), { streaming: false, material: 'trashed' })).toBe(`이${NB}자료가 휴지통에 있습니다`);
+    expect(actionsOff(timeCheck(), { streaming: false, material: 'removed' })).toBe(`이${NB}자료는 이${NB}세션에서 뺐습니다`);
+    expect(actionsOff(pageCheck(), { streaming: false, material: 'purged' })).toBe('삭제된 자료입니다');
+  });
+  it('an active material, or one the thread does not list yet: nothing stops the save', () => {
+    expect(actionsOff(view(), { streaming: false, material: 'active' })).toBeNull();
+    expect(actionsOff(view(), { streaming: false, material: undefined })).toBeNull();
+  });
+});
+
+describe('the fields of 고치기 and what they save (spec 13.5, 13.6)', () => {
+  it('start from the proposal\'s own words: a note\'s text, a check question\'s question and answer', () => {
+    expect(draftOf(view())).toEqual({ text: '증폭 배율 = 각 단계 배율의 곱' });
+    expect(draftOf(pageCheck())).toEqual({ question: '배율은?', answer: '10,000배' });
+  });
+  it('save what was written; a field left blank (spaces and line breaks only) saves nothing', () => {
+    expect(editedOf({ text: '고친 노트\n둘째 줄' })).toEqual({ text: '고친 노트\n둘째 줄' });
+    expect(editedOf({ question: '배율은 얼마입니까?', answer: '10,000배' })).toEqual({ question: '배율은 얼마입니까?', answer: '10,000배' });
+    expect(editedOf({ text: '' })).toBeNull();
+    expect(editedOf({ text: ' \n\t ' })).toBeNull();
+    expect(editedOf({ question: '배율은?', answer: '  ' })).toBeNull();
+    expect(editedOf({ question: '', answer: '10,000배' })).toBeNull();
   });
 });

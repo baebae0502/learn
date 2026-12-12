@@ -167,6 +167,10 @@ describe('the tool set', () => {
       get_context: read, get_outline: read, read_pdf_pages: read, read_transcript: read, search_materials: read,
       propose: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     });
+    // What every tools/list tells cannot be changed while the app runs.
+    expect(() => { (TOOL_ANNOTATIONS.get_outline as { readOnlyHint: boolean }).readOnlyHint = false; }).toThrow(TypeError);
+    expect(() => { (TOOL_ANNOTATIONS as Record<string, unknown>)['propose'] = read; }).toThrow(TypeError);
+    expect([TOOL_ANNOTATIONS.get_outline.readOnlyHint, TOOL_ANNOTATIONS.propose.readOnlyHint]).toEqual([true, false]);
   });
 
   it('reads propose\'s arguments as one object, loosely: a note needs its text, a check question its question and answer; the agent is told it strict', () => {
@@ -185,6 +189,16 @@ describe('the tool set', () => {
     expect(p.safeParse({ kind: 'note', at: 'x'.repeat(40), text: 'x'.repeat(2_000) }).success).toBe(true);
     expect(p.safeParse({ kind: 'note', at: '[[p42]]', text: 'x' })).toMatchObject({ success: true });
     expect(p.safeParse({ kind: 'note', at: '[[p42]]' }).error?.issues.map((i) => i.message)).toEqual(['a note needs text; a check question needs question and answer']);
+    // A control character (NUL breaks FTS5 and SQLite's length(); an accepted note is indexed and exported) is refused as search_materials refuses it;
+    // a line break and a tab are text.
+    for (const c of ['\u0000', '\u001b', '\u007f', '\u0008', '\u000b']) {
+      for (const args of [{ kind: 'note', text: `a${c}b` }, { kind: 'check', question: `a${c}b`, answer: 'a' }, { kind: 'check', question: 'q', answer: `a${c}b` }]) {
+        expect(p.safeParse({ at: '[[p42]]', ...args }).success, JSON.stringify(args)).toBe(false);
+      }
+      expect(TOOL_INPUTS.search_materials.safeParse({ query: `a${c}b` }).success, JSON.stringify(c)).toBe(false);
+    }
+    expect(p.safeParse({ kind: 'note', at: '[[p42]]', text: '첫 줄\n둘째 줄\t끝' })).toMatchObject({ success: true, data: { text: '첫 줄\n둘째 줄\t끝' } });
+    expect(p.safeParse({ kind: 'check', at: '[[p42]]', question: '무엇\n입니까?', answer: '\t정답' }).success).toBe(true);
     expect(toolInputSchemas.propose.safeParse({ kind: 'note', at: '[[p42]]', text: 't', foo: 1 }).success).toBe(false);
     expect(z.toJSONSchema(toolInputSchemas.propose, { io: 'input' })).toMatchObject({
       type: 'object', required: ['kind', 'at'], additionalProperties: false,

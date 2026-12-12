@@ -75,8 +75,8 @@ const chunkIdOf = (sha: string, pageIndex: number, index: number): number =>
   db.prepare('SELECT id FROM extracted_chunks WHERE sha256 = ? AND page_index = ? AND chunk_index = ?').pluck().get(sha, pageIndex, index) as number;
 
 interface Rig { scope: AcpScope; tutorMessageId: string; items: Array<{ itemId: string; revisionId: string; sha: string }> }
-/** One document A (or A and B), its first answer streaming, and the ACP session's scope on it. */
-function pdfRig(o: { v2?: boolean; two?: boolean } = {}): Rig {
+/** One document A (or A and B), its first answer streaming, and the ACP session's scope on it (`scopeRevision`: a scope that read another revision). */
+function pdfRig(o: { v2?: boolean; two?: boolean; scopeRevision?: string } = {}): Rig {
   const a = seedItem(db, { title: 'Cells' });
   const b = o.two ? seedItem(db, { title: 'Signals' }) : null;
   seedDoc(a.asset.sha256, o);
@@ -85,7 +85,7 @@ function pdfRig(o: { v2?: boolean; two?: boolean } = {}): Rig {
     conversationId: null, itemId: a.itemId, revisionId: a.revisionId, agent: 'fake', openedAt: { kind: 'page', pageIndex: 0 },
     materials: b ? [{ itemId: b.itemId, title: 'Signals' }] : [], user: { kind: 'question', text: '정리해 주세요', sent: SENT, passages: [] }, now: T0,
   });
-  const init = [pdfInit('A', { itemId: a.itemId, revisionId: a.revisionId, sha256: a.asset.sha256, title: 'Cells', pageCount: PAGES, readerPage: 41 })];
+  const init = [pdfInit('A', { itemId: a.itemId, revisionId: o.scopeRevision ?? a.revisionId, sha256: a.asset.sha256, title: 'Cells', pageCount: PAGES, readerPage: 41 })];
   if (b) init.push(pdfInit('B', { itemId: b.itemId, revisionId: b.revisionId, sha256: b.asset.sha256, title: 'Signals', pageCount: PAGES, readerPage: null }));
   const scope = createScopeRegistry().open(initOf(init, { conversationId: t.conversationId }));
   scope.activeTurn = newTurn(t.tutorMessageId);
@@ -188,6 +188,26 @@ describe('callPropose: the checks, in order', () => {
     expect(told(propose(r, note(' [[p57]] ')))).toEqual(['ok', null, 'A']);
   });
 
+  it('a page read in an earlier answer of the session is not read in this one: refused, until this answer reads it (a duplicate counts)', async () => {
+    const r = pdfRig();
+    await read(r, 'read_pdf_pages', { from: 42 });
+    expect(told(propose(r, note('[[p42]]')))).toEqual(['ok', null, 'A']);
+    repo.finishTurn(r.tutorMessageId, { status: 'complete', text: '답', stopReason: 'end_turn', errorCode: null, verified: [] }, T0);
+    // The next question of the same session, on the same ACP session (its pages returned stay returned).
+    const next = repo.beginTurn({
+      conversationId: r.scope.conversationId, itemId: r.items[0]!.itemId, revisionId: r.items[0]!.revisionId, agent: 'fake', openedAt: { kind: 'page', pageIndex: 41 },
+      user: { kind: 'question', text: '하나 더', sent: SENT, passages: [] }, now: T0,
+    });
+    r.scope.activeTurn = newTurn(next.tutorMessageId);
+    const second: Rig = { ...r, tutorMessageId: next.tutorMessageId };
+    const p = propose(second, note('[[p42]]'));
+    expect([p.text, ...told(p)]).toEqual([unverified('[[p42]]'), 'refused', 'UNVERIFIED_PLACE', 'A']);
+    expect(repo.proposals(next.tutorMessageId)).toEqual([]);
+    const again = await read(second, 'read_pdf_pages', { from: 42 });
+    expect(again.read).toMatchObject({ outcome: 'duplicate' });
+    expect(propose(second, note('[[p42]]')).proposal).toMatchObject({ ordinal: 0, label: '42쪽' });
+  });
+
   it('a paragraph of a page read without its marks is refused; the page itself is not', async () => {
     const r = pdfRig({ v2: false });
     await read(r, 'read_pdf_pages', { from: 42 });
@@ -223,6 +243,12 @@ describe('callPropose: the checks, in order', () => {
     expect(p.text).toBe('Proposed a note on 0:12 (card 1 of this answer). The user decides whether to save it.');
     expect(p.proposal).toMatchObject({ ordinal: 0, kind: 'note', key: 'A', label: '0:12', place: { kind: 'time', atMs: 12_000, startMs: 12_000 }, revisionId: r.items[0]!.revisionId });
     expect(p.envelope).toMatchObject({ tool: 'propose', proposal: { n: 1, kind: 'note', label: '0:12' }, provenance: { revisionId: r.items[0]!.revisionId, sha256: r.items[0]!.sha, parser: 'subtitle-1' } });
+    // Inside the window read (0:00–0:30) but on no cue (the last ends at 0:21), and past the recording's minute: neither is a place.
+    for (const at of ['[[t0:25]]', '[[t1:05]]', '[[t59:00]]']) {
+      const q = propose(r, note(at));
+      expect([q.text, ...told(q)], at).toEqual([unverified(at), 'refused', 'UNVERIFIED_PLACE', 'A']);
+    }
+    expect(repo.proposals(r.tutorMessageId)).toHaveLength(1);
   });
 
   it('[[t0:15]] after reading the cue of 0:15.5–0:18.5 is a time place on that cue: the cited second and the cue both kept', async () => {
@@ -324,6 +350,31 @@ describe('callPropose: what is left when the question ends', () => {
     await read(r, 'read_pdf_pages', { from: 42 });
     repo.finishTurn(r.tutorMessageId, { status: 'complete', text: '답', stopReason: 'end_turn', errorCode: null, verified: [] }, T0);
     expect(propose(r, note('[[p42]]'))).toEqual({ isError: true, text: ENDED, envelope: null, read: null, proposal: null });
+    expect(repo.proposals(r.tutorMessageId)).toEqual([]);
+  });
+
+  it('the repository refuses a place its session\'s material does not own (the scope read another file\'s revision): refused OUT_OF_SCOPE, recorded, a fixed log tag', async () => {
+    const other = seedItem(db, { title: 'Another file' });
+    const r = pdfRig({ scopeRevision: other.revisionId });
+    await read(r, 'read_pdf_pages', { from: 42 });
+    const p = propose(r, note('[[p42]]'));
+    expect([p.isError, p.text, p.envelope, p.proposal, ...told(p)]).toEqual([true, OUTSIDE, null, null, 'refused', 'OUT_OF_SCOPE', 'A']);
+    expect(p.read).toMatchObject({ revisionId: other.revisionId });
+    expect(repo.proposals(r.tutorMessageId)).toEqual([]);
+    expect(vi.mocked(console.info).mock.calls.map((c) => c[0])).toEqual(['[tutor] propose-misfit']);
+    // Positive control: the same call on a scope of the session's own revision is a card.
+    const own = pdfRig();
+    await read(own, 'read_pdf_pages', { from: 42 });
+    expect(propose(own, note('[[p42]]')).proposal).toMatchObject({ ordinal: 0 });
+  });
+
+  it('any other failure of the write is not the agent\'s to read: it goes up as an error (the server answers -32603), and nothing is written', async () => {
+    const r = pdfRig();
+    await read(r, 'read_pdf_pages', { from: 42 });
+    const sqlite = Object.assign(new Error('database disk image is malformed'), { name: 'SqliteError', code: 'SQLITE_CORRUPT' });
+    for (const thrown of [sqlite, new LearnError('INTERNAL', '안쪽 오류'), new LearnError('VERSION_CONFLICT', '다른 곳에서 바뀐 제안입니다.')]) {
+      expect(() => propose(r, note('[[p42]]'), deps({ addProposal: () => { throw thrown; } })), thrown.message).toThrow(thrown);
+    }
     expect(repo.proposals(r.tutorMessageId)).toEqual([]);
   });
 

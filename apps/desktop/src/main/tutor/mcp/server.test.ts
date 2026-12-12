@@ -3,7 +3,7 @@ import { newId, tutorEnvelope, type TutorEnvelope, type TutorTool } from '@learn
 import { createScopeRegistry, type AcpScope, type OutlineSnapshot } from '../scope';
 import { initOf, pdfInit, timeInit } from '../scope-kit';
 import { TOOL_ANNOTATIONS, TOOL_DESCRIPTIONS, callTool, toolDescription, type ToolCallResult, type ToolDeps } from '../tools';
-import { MCP_VERSIONS, createMcpServer, toolDefinitions, type McpConnection } from './server';
+import { MCP_VERSIONS, createMcpServer, toolDefinition, toolDefinitions, type McpConnection } from './server';
 
 const ITEM = newId();
 const ITEM_B = newId();
@@ -229,20 +229,16 @@ describe('createMcpServer', () => {
     });
   });
 
-  it('a list in which a reading tool is not read-only, or propose says it is, is never sent: -32603, its code alone in the log', async () => {
-    const hints = TOOL_ANNOTATIONS as unknown as Record<string, { readOnlyHint: boolean }>;
-    const c = await opened('2025-11-25');
-    for (const [tool, wrong] of [['get_outline', false], ['propose', true]] as const) {
-      hints[tool]!.readOnlyHint = wrong;
-      try {
-        expect(await server.handle(scope, c, { jsonrpc: '2.0', id: 40, method: 'tools/list' }), tool).toEqual({ jsonrpc: '2.0', id: 40, error: { code: -32603, message: 'Internal error' } });
-      } finally {
-        hints[tool]!.readOnlyHint = !wrong;
-      }
+  it('the list\'s own check refuses a reading tool that is not read-only and a propose that says it is; every definition as built passes it', () => {
+    const defs = toolDefinitions(mixedScopeOf());
+    expect(defs.map((d) => [d.name, toolDefinition.safeParse(d).success])).toEqual(defs.map((d) => [d.name, true]));
+    // Each tool with its read-only hint turned the other way, built as a copy: the hints themselves never change.
+    for (const d of defs) {
+      expect(toolDefinition.safeParse({ ...d, annotations: { ...d.annotations, readOnlyHint: !d.annotations.readOnlyHint } }).success, d.name).toBe(false);
     }
-    expect(info.mock.calls).toEqual([['[tutor] mcp-call-failed code=INTERNAL'], ['[tutor] mcp-call-failed code=INTERNAL']]);
-    // Positive control: the hints as they are list.
-    expect(await server.handle(scope, c, { jsonrpc: '2.0', id: 41, method: 'tools/list' })).toMatchObject({ result: { tools: expect.any(Array) } });
+    const propose = defs.find((d) => d.name === 'propose')!;
+    expect(toolDefinition.safeParse({ ...propose, annotations: { ...propose.annotations, destructiveHint: true } }).success).toBe(false);
+    expect(toolDefinition.safeParse({ ...propose, annotations: { ...propose.annotations, idempotentHint: true } }).success).toBe(true);
   });
 
   it('answers ping with an empty result', async () => {

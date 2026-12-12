@@ -18,6 +18,11 @@ const page = z.number().int().min(1).max(100_000);
 const item = z.uuid().optional();
 /** The material a call names by its key: one capital letter, A when left out (spec 6.3). */
 const material = z.string().regex(/^[A-Z]$/).optional();
+/**
+ * A text the agent writes, refused when it holds a control character: NUL breaks FTS5 and SQLite's length(), and a search's query and an accepted
+ * proposal's text both reach an index. Tab, newline and return stay: they only separate words and lines.
+ */
+const agentText = (max: number) => z.string().normalize('NFC').min(1).max(max).refine((q) => !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(q), { message: 'no control characters' });
 
 /** The arguments as Learn reads them: the fields it uses, checked; any other field dropped, not refused. */
 export const TOOL_INPUTS = {
@@ -27,15 +32,15 @@ export const TOOL_INPUTS = {
     .refine((a) => a.to === undefined || a.to >= a.from, { message: 'to comes after from', path: ['to'] }),
   read_transcript: z.object({ item, material, from_ms: z.number().int().min(0).max(DAY_MS - 1), to_ms: z.number().int().min(1).max(DAY_MS).optional() })
     .refine((a) => a.to_ms === undefined || a.to_ms > a.from_ms, { message: 'to_ms comes after from_ms', path: ['to_ms'] }),
-  // A control character (NUL breaks FTS5 and SQLite's length(); tab, newline and return stay, they only separate words) makes the call a bad one.
-  search_materials: z.object({ query: z.string().normalize('NFC').min(1).max(TUTOR_LIMITS.searchQuery).refine((q) => !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(q), { message: 'no control characters' }), material }),
+  // A control character makes the call a bad one.
+  search_materials: z.object({ query: agentText(TUTOR_LIMITS.searchQuery), material }),
   // One object, not a union of the two kinds: an MCP inputSchema must be of type object, and a union is written as anyOf.
   propose: z.object({
     kind: z.enum(['note', 'check']),
     at: z.string().min(1).max(TUTOR_LIMITS.proposalAtChars),
-    text: z.string().normalize('NFC').min(1).max(TUTOR_LIMITS.proposalNoteChars).optional(),
-    question: z.string().normalize('NFC').min(1).max(TUTOR_LIMITS.proposalQuestionChars).optional(),
-    answer: z.string().normalize('NFC').min(1).max(TUTOR_LIMITS.proposalAnswerChars).optional(),
+    text: agentText(TUTOR_LIMITS.proposalNoteChars).optional(),
+    question: agentText(TUTOR_LIMITS.proposalQuestionChars).optional(),
+    answer: agentText(TUTOR_LIMITS.proposalAnswerChars).optional(),
     material,
     item,
   }).refine((a) => (a.kind === 'note' ? a.text !== undefined : a.question !== undefined && a.answer !== undefined), { message: 'a note needs text; a check question needs question and answer' }),
@@ -77,16 +82,15 @@ export function toolDescription(tool: TutorTool, scope: Pick<AcpScope, 'material
   return scope.materials.size > 1 && (tool === 'get_outline' || tool === 'read_pdf_pages' || tool === 'read_transcript') ? `${base}${NAME_THE_MATERIAL}` : base;
 }
 
-type ToolHints = { readOnlyHint: boolean; destructiveHint: false; idempotentHint: boolean; openWorldHint: false };
-const reads = (): ToolHints => ({ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+const READS = Object.freeze({ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const);
 /**
- * Each tool's hints: harmless for Claude, and what a later read-only agent needs before it runs a tool unasked. propose leaves a card in the
- * conversation, so calling it is neither read-only nor the same twice; it is allowed without a prompt all the same (isolation.ts).
+ * Each tool's hints, fixed for the app's life: harmless for Claude, and what a later read-only agent needs before it runs a tool unasked. propose
+ * leaves a card in the conversation, so calling it is neither read-only nor the same twice; it is allowed without a prompt all the same (isolation.ts).
  */
-export const TOOL_ANNOTATIONS: Record<TutorTool, ToolHints> = {
-  get_context: reads(), get_outline: reads(), read_pdf_pages: reads(), read_transcript: reads(), search_materials: reads(),
-  propose: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-};
+export const TOOL_ANNOTATIONS = Object.freeze({
+  get_context: READS, get_outline: READS, read_pdf_pages: READS, read_transcript: READS, search_materials: READS,
+  propose: Object.freeze({ readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } as const),
+}) satisfies Record<TutorTool, { readOnlyHint: boolean; destructiveHint: false; idempotentHint: boolean; openWorldHint: false }>;
 
 export interface ToolDeps {
   text: Pick<TextRepository, 'pages' | 'stateOf' | 'paragraphs' | 'paragraphsReady' | 'paragraphsFailed' | 'docFacts'>;

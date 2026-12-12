@@ -1,7 +1,7 @@
 import type { AddProposalInput, ConversationsRepository } from '@learn/db';
 import { LearnError, TUTOR_LIMITS, checkCitations, citeToken, parseProposalAt, timeCiteToken, type ProposalBody, type ProposalView } from '@learn/domain';
 import { scopeCiteMaterials } from './facts';
-import { codeOf, tutorLog } from './log';
+import { tutorLog } from './log';
 import { placeOfVerified, type PlaceMaterial } from './places';
 import { guardToolArgs, materialOfArgs, type AcpScope, type ScopeMaterial } from './scope';
 import { SAY, TOOL_INPUTS, failed, itemOf, provenance, row, several, type Built, type ToolCallResult, type ToolDeps } from './tools';
@@ -104,13 +104,17 @@ export function callPropose(scope: AcpScope, rawArgs: unknown, deps: ProposeDeps
     added = conversations.addProposal(input, deps.nowIso());
   } catch (e) {
     // The answer is no longer one being written: as for any call whose question ended, nothing is left.
-    if (!(e instanceof LearnError) || e.code === 'NOT_FOUND') {
-      tutorLog('propose-not-kept', { code: codeOf(e) });
+    if (e instanceof LearnError && e.code === 'NOT_FOUND') {
+      tutorLog('propose-not-kept', { code: e.code });
       return ended();
     }
     // The session's material no longer fits the place (taken out for good, or not the file the scope read): the agent is told, as for a material outside.
-    tutorLog('propose-refused', { code: e.code });
-    return finish(failed(SAY.outside, row('refused', sm, 'OUT_OF_SCOPE')));
+    if (e instanceof LearnError && e.code === 'VALIDATION_FAILED') {
+      tutorLog('propose-misfit');
+      return finish(failed(SAY.outside, row('refused', sm, 'OUT_OF_SCOPE')));
+    }
+    // Anything else (a database error) is no answer for the agent to act on: the server answers it as an internal error, as for a read.
+    throw e;
   }
   if (!added.ok) return budget();
 

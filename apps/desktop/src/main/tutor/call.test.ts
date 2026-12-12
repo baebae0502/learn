@@ -3,6 +3,7 @@ import { ConversationsRepository, SubtitlesRepository, TextRepository, type Db }
 import { extractKey, newId, nowIso, type TutorTurnEvent } from '@learn/domain';
 import { freshDb, seedItem } from '../../../../../packages/db/test/fixtures';
 import { createTutorCall } from './call';
+import { createMcpServer } from './mcp/server';
 import { createScopeRegistry, type AcpScope } from './scope';
 import { initOf, pdfInit, timeInit } from './scope-kit';
 import type { ToolDeps } from './tools';
@@ -162,6 +163,32 @@ describe('tutorCall', () => {
     expect(events.map((e) => (e.kind === 'tool' ? [e.kind, e.running, e.chip.tool, e.chip.outcome, e.chip.errorCode] : [e.kind]))).toEqual([['tool', false, 'propose', 'refused', 'UNVERIFIED_PLACE']]);
     expect(rows().slice(-1)).toEqual([['propose', 'refused', null, null, 'UNVERIFIED_PLACE']]);
     expect(repo.proposals(tutorMessageId)).toHaveLength(1);
+  });
+
+  it('propose whose write fails for another reason (a database error): the agent gets the server\'s -32603, the window nothing, no record, no card', async () => {
+    const run = call();
+    await run(scope, 'read_pdf_pages', { from: 2 });
+    events.length = 0;
+    const broken = Object.assign(Object.create(repo) as ConversationsRepository, {
+      addProposal: () => { throw Object.assign(new Error('database disk image is malformed'), { name: 'SqliteError', code: 'SQLITE_CORRUPT' }); },
+    });
+    const server = createMcpServer({ call: createTutorCall({ deps, conversations: () => broken, emitTurn: (e) => events.push(e), now: nowIso }) });
+    const conn = { version: null } as { version: null | '2025-11-25' };
+    await server.handle(scope, conn, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25' } });
+    const reply = await server.handle(scope, conn, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'propose', arguments: { kind: 'note', at: '[[p2]]', text: '세포와 신호' } } });
+    expect(reply).toEqual({ jsonrpc: '2.0', id: 2, error: { code: -32603, message: 'Internal error' } });
+    expect(events).toEqual([]);
+    expect(rows().filter((r) => r[0] === 'propose')).toEqual([]);
+    expect(repo.proposals(tutorMessageId)).toEqual([]);
+    // The log has the code alone: no message, no note text.
+    expect(vi.mocked(console.info).mock.calls.map((c) => c[0])).toEqual(['[tutor] mcp-call-failed code=INTERNAL']);
+    // Positive control: the same call through the repository itself is a card, told to the window.
+    const ok = createMcpServer({ call: call() });
+    const conn2 = { version: null } as { version: null | '2025-11-25' };
+    await ok.handle(scope, conn2, { jsonrpc: '2.0', id: 3, method: 'initialize', params: { protocolVersion: '2025-11-25' } });
+    expect(await ok.handle(scope, conn2, { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'propose', arguments: { kind: 'note', at: '[[p2]]', text: '세포와 신호' } } }))
+      .toMatchObject({ result: { isError: false } });
+    expect(events.map((e) => e.kind)).toEqual(['tool', 'proposal']);
   });
 
   it('propose with no question being answered: nothing is told, recorded or written', async () => {

@@ -20,3 +20,5 @@ export * from './conversations-repository';
 export * from './anchor-sweep';
 export * from './subtitles-repository';
 export * from './annotations-repository';
+export * from './chunk-paragraph';
+export * from './proposals';

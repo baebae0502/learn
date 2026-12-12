@@ -157,14 +157,70 @@ describe('the tool set', () => {
       read_pdf_pages: 'Text of pages from..to (1-based), at most 5 pages per call. Each page comes with its cite token.',
       read_transcript: expect.stringContaining('Transcript of the recording'),
       search_materials: expect.stringContaining('Find where words appear'),
+      propose: 'Propose a note or a check question for the user to save. Learn shows it as a card under your answer; nothing is saved unless the user accepts it. '
+        + '`at` is one cite token of a place you read with read_pdf_pages or read_transcript in this answer, exactly as the tool gave it '
+        + '(for example [[p42¶3]], [[p42]], [[t18:20]], [[B:p3]]). At most 4 proposals per answer.',
     });
-    expect(TOOL_ANNOTATIONS).toEqual({ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+    // The reading tools are read-only and idempotent as they were; propose leaves a card in the conversation, so it is neither.
+    const read = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+    expect(TOOL_ANNOTATIONS).toEqual({
+      get_context: read, get_outline: read, read_pdf_pages: read, read_transcript: read, search_materials: read,
+      propose: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    });
+    // What every tools/list tells cannot be changed while the app runs.
+    expect(() => { (TOOL_ANNOTATIONS.get_outline as { readOnlyHint: boolean }).readOnlyHint = false; }).toThrow(TypeError);
+    expect(() => { (TOOL_ANNOTATIONS as Record<string, unknown>)['propose'] = read; }).toThrow(TypeError);
+    expect([TOOL_ANNOTATIONS.get_outline.readOnlyHint, TOOL_ANNOTATIONS.propose.readOnlyHint]).toEqual([true, false]);
+  });
+
+  it('reads propose\'s arguments as one object, loosely: a note needs its text, a check question its question and answer; the agent is told it strict', () => {
+    const p = TOOL_INPUTS.propose;
+    expect(p.safeParse({ kind: 'note', at: '[[p42]]', text: 'e\u0301', foo: 1, _meta: {} })).toEqual({ success: true, data: { kind: 'note', at: '[[p42]]', text: '\u00e9' } });
+    expect(p.safeParse({ kind: 'check', at: '[[t18:20]]', question: 'q', answer: 'a', material: 'B', item: ITEM }).success).toBe(true);
+    // The other kind's fields are read and left unused, as an unknown one is.
+    expect(p.safeParse({ kind: 'note', at: '[[p42]]', text: 't', question: 'q' }).success).toBe(true);
+    const bad = [
+      {}, { kind: 'note', at: '[[p42]]' }, { kind: 'check', at: '[[p42]]', question: 'q' }, { kind: 'check', at: '[[p42]]', answer: 'a' }, { kind: 'check', at: '[[p42]]', text: 't' },
+      { kind: 'memory', at: '[[p42]]', text: 't' }, { kind: 'note', at: '', text: 't' }, { kind: 'note', at: 'x'.repeat(41), text: 't' }, { kind: 'note', text: 't' },
+      { kind: 'note', at: '[[p42]]', text: '' }, { kind: 'note', at: '[[p42]]', text: 'x'.repeat(2_001) }, { kind: 'check', at: '[[p42]]', question: 'x'.repeat(501), answer: 'a' },
+      { kind: 'check', at: '[[p42]]', question: 'q', answer: 'x'.repeat(1_001) }, { kind: 'note', at: '[[p42]]', text: 't', material: 'b' }, { kind: 'note', at: '[[p42]]', text: 't', item: 'x' },
+    ];
+    for (const b of bad) expect(p.safeParse(b).success, JSON.stringify(b)).toBe(false);
+    expect(p.safeParse({ kind: 'note', at: 'x'.repeat(40), text: 'x'.repeat(2_000) }).success).toBe(true);
+    expect(p.safeParse({ kind: 'note', at: '[[p42]]', text: 'x' })).toMatchObject({ success: true });
+    expect(p.safeParse({ kind: 'note', at: '[[p42]]' }).error?.issues.map((i) => i.message)).toEqual(['a note needs text; a check question needs question and answer']);
+    // A control character (NUL breaks FTS5 and SQLite's length(); an accepted note is indexed and exported) is refused as search_materials refuses it;
+    // a line break and a tab are text.
+    for (const c of ['\u0000', '\u001b', '\u007f', '\u0008', '\u000b']) {
+      for (const args of [{ kind: 'note', text: `a${c}b` }, { kind: 'check', question: `a${c}b`, answer: 'a' }, { kind: 'check', question: 'q', answer: `a${c}b` }]) {
+        expect(p.safeParse({ at: '[[p42]]', ...args }).success, JSON.stringify(args)).toBe(false);
+      }
+      expect(TOOL_INPUTS.search_materials.safeParse({ query: `a${c}b` }).success, JSON.stringify(c)).toBe(false);
+    }
+    expect(p.safeParse({ kind: 'note', at: '[[p42]]', text: '첫 줄\n둘째 줄\t끝' })).toMatchObject({ success: true, data: { text: '첫 줄\n둘째 줄\t끝' } });
+    expect(p.safeParse({ kind: 'check', at: '[[p42]]', question: '무엇\n입니까?', answer: '\t정답' }).success).toBe(true);
+    expect(toolInputSchemas.propose.safeParse({ kind: 'note', at: '[[p42]]', text: 't', foo: 1 }).success).toBe(false);
+    expect(z.toJSONSchema(toolInputSchemas.propose, { io: 'input' })).toMatchObject({
+      type: 'object', required: ['kind', 'at'], additionalProperties: false,
+      properties: {
+        kind: { enum: ['note', 'check'] }, at: { type: 'string', minLength: 1, maxLength: 40 }, text: { type: 'string', minLength: 1, maxLength: 2_000 },
+        question: { maxLength: 500 }, answer: { maxLength: 1_000 }, material: { pattern: '^[A-Z]$' }, item: { format: 'uuid' },
+      },
+    });
   });
 
   it('a name that is not a Learn tool is the caller\'s to answer: it throws VALIDATION_FAILED', async () => {
     const err = await callTool(scopeOf(), 'read_file', {}, rig()).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(LearnError);
     expect((err as LearnError).code).toBe('VALIDATION_FAILED');
+  });
+
+  it('propose is not called here (call.ts sends it to callPropose first): it throws, and nothing is started', async () => {
+    const d = rig();
+    const err = await callTool(scopeOf(), 'propose', { kind: 'note', at: '[[p1]]', text: 't' }, d, (chip) => void d.chips.push(chip)).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(LearnError);
+    expect(err).toMatchObject({ code: 'VALIDATION_FAILED', message: 'propose is called through callPropose.' });
+    expect(d.chips).toEqual([]);
   });
 });
 
@@ -734,9 +790,9 @@ const cueLines = (r: ToolCallResult) => (blocks(r.text).find((b) => b.attr === '
 
 describe('the tools of each material', () => {
   it('lists get_context, get_outline and search_materials always, a reading tool for each kind present, in TUTOR_TOOLS order', () => {
-    expect(toolsOf(scopeOf())).toEqual(['get_context', 'get_outline', 'read_pdf_pages', 'search_materials']);
-    expect(toolsOf(timeScope())).toEqual(['get_context', 'get_outline', 'read_transcript', 'search_materials']);
-    expect(toolsOf(mixedScope())).toEqual(['get_context', 'get_outline', 'read_pdf_pages', 'read_transcript', 'search_materials']);
+    expect(toolsOf(scopeOf())).toEqual(['get_context', 'get_outline', 'read_pdf_pages', 'search_materials', 'propose']);
+    expect(toolsOf(timeScope())).toEqual(['get_context', 'get_outline', 'read_transcript', 'search_materials', 'propose']);
+    expect(toolsOf(mixedScope())).toEqual(['get_context', 'get_outline', 'read_pdf_pages', 'read_transcript', 'search_materials', 'propose']);
   });
 
   it('describes read_transcript with the limits it keeps, and a recording\'s outline as empty; one material\'s descriptions are as they were', () => {
@@ -758,11 +814,14 @@ describe('the tools of each material', () => {
     expect(toolDescription('get_outline', s)).toBe(`${TOOL_DESCRIPTIONS.get_outline}${tail}`);
     expect(toolDescription('get_context', s)).toBe(TOOL_DESCRIPTIONS.get_context);
     expect(toolDescription('get_outline', scopeOf())).not.toContain('Name the material');
+    // propose names its material by the token's key: its description is the spec's in every scope.
+    for (const scope of [s, scopeOf(), timeScope()]) expect(toolDescription('propose', scope)).toBe(TOOL_DESCRIPTIONS.propose);
   });
 
   it('every tool takes a material key of one capital letter; a lower-case one or two letters are refused when the arguments are read', () => {
-    for (const tool of ['get_context', 'get_outline', 'read_pdf_pages', 'read_transcript', 'search_materials'] as const) {
-      const base = tool === 'read_pdf_pages' ? { from: 1 } : tool === 'read_transcript' ? { from_ms: 0 } : tool === 'search_materials' ? { query: 'x' } : {};
+    for (const tool of ['get_context', 'get_outline', 'read_pdf_pages', 'read_transcript', 'search_materials', 'propose'] as const) {
+      const base = tool === 'read_pdf_pages' ? { from: 1 } : tool === 'read_transcript' ? { from_ms: 0 } : tool === 'search_materials' ? { query: 'x' }
+        : tool === 'propose' ? { kind: 'note', at: '[[B:p1]]', text: 't' } : {};
       expect(TOOL_INPUTS[tool].safeParse({ ...base, material: 'B' }).success, tool).toBe(true);
       for (const bad of ['a', 'AB', '', '1', 7]) expect(TOOL_INPUTS[tool].safeParse({ ...base, material: bad }).success, `${tool} ${String(bad)}`).toBe(false);
     }

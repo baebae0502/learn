@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import type { ImportQueueState, ImportReport } from '../../packages/domain/src/library';
-import { FIXTURES, clickToCloseSheet, expectWindow, launch } from './helpers';
+import { FIXTURES, clickToCloseSheet, expectWindow, launch, inMainTurn, type HookResult } from './helpers';
 
 // Subtitle files put in with their videos (spec 5.2): paired by name in main, attached once the video's item is known.
 interface Hooks {
@@ -11,8 +11,8 @@ interface Hooks {
   importReports(): ImportReport[];
 }
 type G = { __learnTest: Hooks };
-const enqueue = (app: ElectronApplication, paths: string[]) => app.evaluate((_e, paths) => (globalThis as unknown as G).__learnTest.enqueueImport({ paths }), paths);
-const reports = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as G).__learnTest.importReports());
+const enqueue = (app: ElectronApplication, paths: string[]) => inMainTurn<HookResult<G['__learnTest'], 'enqueueImport'>>(app, 'enqueueImport', { paths });
+const reports = (app: ElectronApplication) => inMainTurn<HookResult<G['__learnTest'], 'importReports'>>(app, 'importReports');
 const fixture = (name: string): string => path.join(FIXTURES, name);
 
 async function runEnds(app: ElectronApplication, count: number): Promise<ImportReport> {

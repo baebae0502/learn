@@ -261,13 +261,24 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
         // An edit of a mark whose create main refused for good waits with it: sent alone it names version 0, which main can only refuse.
         let pending = it.pending;
         const unborn = new Set(rt.aside.flatMap((o) => (o.kind === 'create' ? [o.record.id] : [])));
+        let emptied = false;
         if (unborn.size > 0 && pending.some((o) => unborn.has(opId(o)))) {
           rt.aside = foldPending([...rt.aside, ...pending.filter((o) => unborn.has(opId(o)))]);
           pending = pending.filter((o) => !unborn.has(opId(o)));
+          emptied = pending.length === 0;
           const held = pending;
           patch(id, (cur) => ({ pending: held, save: { ...cur.save, unsaved: unsavedOf(held, cur.inFlight, rt), refused: refusedOf(rt) } }));
         }
-        if (pending.length === 0) { settle(rt, 'saved'); return; }
+        if (pending.length === 0) {
+          if (emptied) {
+            // R2-1: the refused create took the waiting edits aside with it and nothing is left to send; end as setAside's end does.
+            const cur = item(id)!;
+            setSave(id, { state: cur.save.unsaved === 0 && cur.save.refused === 0 ? 'saved' : 'idle' });
+          }
+          settle(rt, refusedOf(rt) === 0 ? 'saved' : 'unsaved');
+          if (emptied) readAgainIfAsked(id, rt);
+          return;
+        }
         const ops = pending.slice(0, ANNOTATION_LIMITS.opsPerApply);
         rt.batch = { operationId: deps.newId(), wire: toWireOps(ops, versionOf(it)), ops };
         const rest = pending.slice(ops.length);
@@ -284,7 +295,7 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
     function setAside(id: string, rt: Runtime, batch: Batch, code: ErrorCode): void {
       rt.batch = null;
       for (const o of batch.ops) rt.resent.delete(opId(o));
-      for (const w of batch.wire) if (w.op !== 'create' && !rt.asideAt.has(w.id)) rt.asideAt.set(w.id, w.expectedVersion);
+      for (const w of batch.wire) if (w.op !== 'create') rt.asideAt.set(w.id, w.expectedVersion);
       rt.aside = foldPending([...rt.aside, ...batch.ops]);
       rt.reloadAfter = true;
       patch(id, (it) => ({ inFlight: [], failures: 0, save: { ...it.save, code, unsaved: unsavedOf(it.pending, [], rt), refused: refusedOf(rt) } }));
@@ -592,7 +603,9 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
         // has now (re-review N2): an edit of a mark made in a refused call is then part of its create, not an update of version 0.
         if (rt && it && rt.aside.length > 0) {
           const version = versionOf(it);
-          const moved = (o: PendingOp): boolean => o.kind !== 'create' && rt.asideAt.has(opId(o)) && rt.asideAt.get(opId(o)) !== version(opId(o));
+          // A newer change of the mark that is in the air or waits for its 2 s retry also means the refused one is older (R2-2).
+          const sent = new Set([...(rt.batch?.ops ?? []), ...it.inFlight].map(opId));
+          const moved = (o: PendingOp): boolean => o.kind !== 'create' && rt.asideAt.has(opId(o)) && (sent.has(opId(o)) || rt.asideAt.get(opId(o)) !== version(opId(o)));
           const back = rt.aside.filter((o) => !moved(o));
           rt.aside = rt.aside.filter(moved);
           if (back.length > 0) {

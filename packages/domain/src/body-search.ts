@@ -11,6 +11,8 @@ export const TEXT_LIMITS = {
   maxFileBytes: 512 * 1024 * 1024, maxPages: 5000, maxPageChars: 100_000, maxDocChars: 10_000_000,
   batchPages: 20, batchChars: 500_000, messageGapMs: 30_000, jobMs: 15 * 60_000, attempts: 3,
   emptyPerPage: 10, restartEvery: 50, idleMs: 30_000, startDelayMs: 5_000, likeChunk: 2000, pagesShown: 20,
+  /** The waits before the body text loop starts again after an unexpected error, in a row (a run that settles a job begins the count again). */
+  loopRestartMs: [1_000, 5_000, 30_000],
 } as const;
 
 export type BodyTextFailure = 'locked' | 'damaged' | 'too-large' | 'gave-up';

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type ElectronApplication } from '@playwright/test';
 import type { ImportQueueState, ImportReport } from '../../packages/domain/src/library';
-import { backFromReader, clickToCloseSheet, closeSheet, confirmCalls, distinctPdfs, expectWindow, importPaths, launch, openSheetPages, stubConfirm } from './helpers';
+import { backFromReader, clickToCloseSheet, closeSheet, confirmCalls, distinctPdfs, expectWindow, importPaths, launch, openSheetPages, stubConfirm, inMainTurn, type HookResult } from './helpers';
 
 // Main's import queue before any page can reach it (Task 4 connects the channels): the E2E hooks of main/test-hooks.ts
 // put files in, hold one at a fault point and read the reports.
@@ -16,12 +16,12 @@ interface QueueHooks {
   importReports(): ImportReport[];
 }
 type G = { __learnTest: QueueHooks };
-const pauseAt = (app: ElectronApplication, at: PausePoint | null) => app.evaluate((_e, at) => (globalThis as unknown as G).__learnTest.importPause({ at }), at);
-const resume = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as G).__learnTest.importResume());
-const waitingAt = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as G).__learnTest.importWaiting());
-const enqueue = (app: ElectronApplication, paths: string[]) => app.evaluate((_e, paths) => (globalThis as unknown as G).__learnTest.enqueueImport({ paths }), paths);
-const queueState = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as G).__learnTest.importQueueState());
-const reports = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as G).__learnTest.importReports());
+const pauseAt = (app: ElectronApplication, at: PausePoint | null) => inMainTurn<HookResult<G['__learnTest'], 'importPause'>>(app, 'importPause', { at });
+const resume = (app: ElectronApplication) => inMainTurn<HookResult<G['__learnTest'], 'importResume'>>(app, 'importResume');
+const waitingAt = (app: ElectronApplication) => inMainTurn<HookResult<G['__learnTest'], 'importWaiting'>>(app, 'importWaiting');
+const enqueue = (app: ElectronApplication, paths: string[]) => inMainTurn<HookResult<G['__learnTest'], 'enqueueImport'>>(app, 'enqueueImport', { paths });
+const queueState = (app: ElectronApplication) => inMainTurn<HookResult<G['__learnTest'], 'importQueueState'>>(app, 'importQueueState');
+const reports = (app: ElectronApplication) => inMainTurn<HookResult<G['__learnTest'], 'importReports'>>(app, 'importReports');
 const idle = (app: ElectronApplication) => expect.poll(async () => (await queueState(app)).state, { message: 'the queue went idle' }).toBe('idle');
 const filesUnder = (dir: string): string[] =>
   fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name);

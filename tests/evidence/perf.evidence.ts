@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { FIXTURES, ROOT, closeSheet, drag, dropSource, expectWindow, importPaths, ipcCalls, launch, mainWindow, openItem, renderCounts, runMenuCommand, seedBodyText, seedLibrary, seedRows, seedSessions, sheetPrepared, tutorProcesses, watchRenders } from '../e2e/helpers';
+import { FIXTURES, ROOT, closeSheet, drag, dropSource, expectWindow, importPaths, ipcCalls, launch, mainWindow, openItem, renderCounts, runMenuCommand, seedBodyText, seedLibrary, seedRows, seedSessions, sheetPrepared, tutorProcesses, watchRenders, inMainTurn } from '../e2e/helpers';
 import { T1B_PALETTE_BUDGET_MS, limitFailures, t1bPaletteLimits } from './budget';
 import { writeJson } from './capture';
 import { stallCause, summarizeLongFrames, type LongFrame, type Mark } from './long-frames';
@@ -441,10 +441,7 @@ test('10,000 items: list, first rows, quick search, scroll, sort and the item pa
   const seeded = await launch(lib, ud);
   try {
     const [from] = await importPaths(seeded.page, [path.join(FIXTURES, 'sample.pdf')]);
-    const added = await seeded.app.evaluate(
-      (_electron, input) => (globalThis as unknown as { __learnTest: { seedItems(i: typeof input): number } }).__learnTest.seedItems(input),
-      { fromItemId: from!.id, rows: libraryRows },
-    );
+    const added = await inMainTurn<number>(seeded.app, 'seedItems', { fromItemId: from!.id, rows: libraryRows });
     expect(added, 'main added every seeded row, in one transaction').toBe(LIBRARY_ITEMS);
     await expect.poll(() => shownTotal(seeded.page), { timeout: 30_000 }).toBeGreaterThanOrEqual(LIBRARY_ITEMS);
     // M5: spec 12's library — 200 collections, 50 tags, 30,000 memberships, 20,000 assignments, 50 duplicate groups — so the list,

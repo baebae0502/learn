@@ -6,13 +6,13 @@ import { frame, highlight, ITEM, memo, uid } from './testkit';
 type ApplyInput = Parameters<AnnotationsDeps['apply']>[0];
 class Fail extends Error { constructor(readonly code: ErrorCode) { super(code); } }
 
-function setup(initial: AnnotationRecord[] = []) {
+function setup(initial: AnnotationRecord[] = [], o: { persist?: boolean } = {}) {
   let ids = 1000;
   let now = 5_000;
   const applied: ApplyInput[] = [];
   const notices: Array<[string, AnnotationNotice]> = [];
   const gates: Array<{ resolve(): void; reject(e: unknown): void }> = [];
-  const state = { records: initial, gate: false, failNext: [] as ErrorCode[], lists: 0 };
+  const state = { records: initial, gate: false, failNext: [] as ErrorCode[], lists: 0, ok: [] as ApplyInput[] };
   const deps: AnnotationsDeps = {
     list: vi.fn(async (): Promise<AnnotationsList> => { state.lists += 1; return { annotations: structuredClone(state.records), cards: [] }; }),
     apply: vi.fn(async (input: ApplyInput): Promise<AnnotationsApplied> => {
@@ -27,6 +27,13 @@ function setup(initial: AnnotationRecord[] = []) {
       if (!annotationsApplyInput.safeParse(input).success) throw new Fail('VALIDATION_FAILED');
       // As main does (annotations-repository create): a card is refused without its picture.
       if (input.ops.some((o) => o.op === 'create' && o.annotation.type === 'frame' && o.annotation.image === undefined)) throw new Fail('VALIDATION_FAILED');
+      if (o.persist) {
+        state.ok.push(structuredClone(input));
+        for (const op of input.ops) {
+          if (op.op === 'create') state.records = [...state.records, { ...(op.annotation as unknown as AnnotationRecord), version: 1 }];
+          else state.records = state.records.map((r) => (r.id !== op.id ? r : ({ ...r, version: r.version + 1, ...(op.op === 'update' && op.body !== undefined ? { body: op.body } : {}), ...(op.op === 'update' && op.color !== undefined ? { color: op.color } : {}) } as AnnotationRecord)));
+        }
+      }
       return done();
     }),
     newId: () => uid((ids += 1)),
@@ -469,12 +476,12 @@ describe('a refusal that will not pass by itself (final review I2)', () => {
     await flushMicro();
     t.gates.shift()!.resolve();
     await flushMicro();
-    // The transient failure's resend (R-X9: the same call) is refused for good.
+    // The transient failure's resend (R-X9: the same call) is refused for good. The third edit is made while it waits for its 2 s: once it is
+    // refused the item is read again (R2-1) and memory no longer holds a mark main never stored.
     t.state.gate = false;
+    t.store.getState().act(ITEM, [{ kind: 'update', id: m.id, body: { text: 'abc' } }], NOW);
     await vi.advanceTimersByTimeAsync(2_000);
     t.gates.shift()?.resolve();
-    await flushMicro();
-    t.store.getState().act(ITEM, [{ kind: 'update', id: m.id, body: { text: 'abc' } }], NOW);
     await flushMicro();
     t.store.getState().retry(ITEM);
     await flushMicro();
@@ -834,5 +841,85 @@ describe('reading and events', () => {
     await vi.advanceTimersByTimeAsync(5_000);
     expect(t.applied).toHaveLength(0);
     expect(t.store.getState().items[ITEM]).toBeUndefined();
+  });
+});
+
+const lastSaved = (t: ReturnType<typeof setup>, id: string): string | undefined =>
+  t.state.ok.flatMap((i) => i.ops).filter((o) => o.op === 'update' && o.id === id).map((o) => ((o as { body?: { text: string } }).body)?.text).filter((x) => x !== undefined).at(-1);
+
+describe('final re-review 2 (R2-1 … R2-3)', () => {
+  it('R2-1: a create refused for good with its edits waiting behind it leaves the chip, and the item is read again', async () => {
+    const t = setup([], { persist: true }); await t.store.getState().load(ITEM);
+    const m = memo({ text: 'first' });
+    t.state.failNext.push('VALIDATION_FAILED'); t.state.gate = true;
+    t.store.getState().act(ITEM, [{ kind: 'create', record: m }], NOW);
+    await flushMicro();
+    t.store.getState().act(ITEM, [{ kind: 'update', id: m.id, body: { text: 'more' } }], NOW);
+    t.store.getState().act(ITEM, [{ kind: 'delete', id: m.id }], NOW);
+    const lists = t.state.lists;
+    t.state.gate = false; t.gates.shift()!.resolve();
+    await vi.advanceTimersByTimeAsync(3_000); await flushMicro();
+    expect(t.get().save).toMatchObject({ state: 'saved', unsaved: 0, refused: 0 });
+    expect(t.state.lists).toBeGreaterThan(lists);
+  });
+  it('R2-2: 다시 시도 while a newer change of the same mark is unanswered does not send the older refused one after it', async () => {
+    const a = memo({ text: 'v1', version: 1 }); const t = setup([a], { persist: true }); await t.store.getState().load(ITEM);
+    t.state.failNext.push('VALIDATION_FAILED');
+    t.store.getState().act(ITEM, [{ kind: 'update', id: a.id, body: { text: 'older, refused' } }], NOW);
+    await vi.advanceTimersByTimeAsync(3_000); await flushMicro();
+    expect(t.get().save.refused).toBe(1);
+    t.state.gate = true;
+    t.store.getState().act(ITEM, [{ kind: 'update', id: a.id, body: { text: 'newer' } }], NOW);
+    await flushMicro();
+    t.store.getState().retry(ITEM);
+    t.state.gate = false; t.gates.shift()!.resolve();
+    await vi.advanceTimersByTimeAsync(3_000); await flushMicro();
+    expect(lastSaved(t, a.id)).toBe('newer');
+    expect((t.state.records.find((r) => r.id === a.id)!.body as { text: string }).text).toBe('newer');
+    expect((t.get().records.get(a.id)!.body as { text: string }).text).toBe('newer');
+  });
+  it('R2-3: after a restore, 다시 시도 sends the last edit made before the trash, not the version the first refusal held', async () => {
+    const a = memo({ text: 'v1', version: 1 }); const t = setup([a], { persist: true }); await t.store.getState().load(ITEM);
+    t.state.failNext.push('VALIDATION_FAILED');
+    t.store.getState().act(ITEM, [{ kind: 'update', id: a.id, body: { text: 'refused once' } }], NOW); await vi.advanceTimersByTimeAsync(3_000);
+    t.store.getState().act(ITEM, [{ kind: 'update', id: a.id, body: { text: 'saved after' } }], NOW); await vi.advanceTimersByTimeAsync(3_000);
+    expect(lastSaved(t, a.id)).toBe('saved after');
+    t.store.getState().retry(ITEM); await vi.advanceTimersByTimeAsync(3_000);
+    expect(lastSaved(t, a.id)).toBe('saved after');
+    t.state.failNext.push('VALIDATION_FAILED');
+    t.store.getState().act(ITEM, [{ kind: 'update', id: a.id, body: { text: 'last before trash' } }], NOW); await vi.advanceTimersByTimeAsync(3_000);
+    t.store.getState().retry(ITEM); await vi.advanceTimersByTimeAsync(3_000); await flushMicro();
+    expect(lastSaved(t, a.id)).toBe('last before trash');
+    expect(t.state.records.find((r) => r.id === a.id)!.version).toBe(3);
+    expect(t.get().save.refused).toBe(0);
+  });
+  it('R2-1 round 1: a flush waiting while the create is refused for good with its edits behind it answers unsaved, not saved', async () => {
+    const t = setup([], { persist: true }); await t.store.getState().load(ITEM);
+    const m = memo({ text: 'first' });
+    t.state.failNext.push('VALIDATION_FAILED'); t.state.gate = true;
+    t.store.getState().act(ITEM, [{ kind: 'create', record: m }], NOW);
+    await flushMicro();
+    t.store.getState().act(ITEM, [{ kind: 'update', id: m.id, body: { text: 'more' } }], NOW);
+    const flushed = t.store.getState().flushItem(ITEM, 10_000);
+    t.state.gate = false; t.gates.shift()!.resolve();
+    await vi.advanceTimersByTimeAsync(3_000); await flushMicro();
+    await expect(flushed).resolves.toBe('unsaved');
+    expect(t.get().save.refused).toBe(1);
+  });
+  it('R2-1 round 1: an edit made after the create was refused for good is a no-op (the mark left the screen; its words live in the aside create)', async () => {
+    const t = setup([], { persist: true }); await t.store.getState().load(ITEM);
+    const m = memo({ text: 'first' });
+    t.state.failNext.push('VALIDATION_FAILED'); t.state.gate = true;
+    t.store.getState().act(ITEM, [{ kind: 'create', record: m }], NOW);
+    await flushMicro();
+    t.store.getState().act(ITEM, [{ kind: 'update', id: m.id, body: { text: 'more' } }], NOW);
+    t.state.gate = false; t.gates.shift()!.resolve();
+    await vi.advanceTimersByTimeAsync(3_000); await flushMicro();
+    expect(t.get().records.has(m.id)).toBe(false);
+    t.store.getState().act(ITEM, [{ kind: 'update', id: m.id, body: { text: 'after' } }], NOW);
+    await vi.advanceTimersByTimeAsync(3_000); await flushMicro();
+    expect(t.get().pending).toEqual([]);
+    expect(t.get().save).toMatchObject({ refused: 1, unsaved: 1 });
+    expect(t.store.getState().unsavedOps(ITEM)).toMatchObject([{ op: 'create', annotation: { id: m.id, body: { text: 'more' } } }]);
   });
 });

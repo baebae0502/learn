@@ -12,6 +12,7 @@ exports[`isolation > hands Claude Code an allow-listed environment: its Learn-on
           "mcp__learn__read_pdf_pages",
           "mcp__learn__read_transcript",
           "mcp__learn__search_materials",
+          "mcp__learn__propose",
         ],
         "promptSuggestions": false,
         "settingSources": [],

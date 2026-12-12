@@ -92,6 +92,16 @@ describe('the tool chips over an answer', () => {
     expect(mergeToolChips([heard('B', 0, 30_000), heard('C', 30_000, 60_000)])).toEqual([{ kind: 'transcript', fromMs: 0, toMs: 30_000, key: 'B' }, { kind: 'transcript', fromMs: 30_000, toMs: 60_000, key: 'C' }]);
     expect(mergeToolChips([], { ...tr('pending', 5_000, null), key: 'C' })).toEqual([{ kind: 'transcriptReading', fromMs: 5_000, key: 'C' }]);
   });
+  it('propose draws no chip yet, its card and its refusal chips come later; a read refused in the same answer is still the refusal chip', () => {
+    const p = (outcome: ToolChip['outcome'], errorCode: string | null): ToolChip => ({ ...c('propose', outcome), errorCode, key: 'A' });
+    const proposes = [p('ok', null), p('refused', 'UNVERIFIED_PLACE'), p('refused', 'OUT_OF_SCOPE'), p('refused', 'PROPOSAL_BUDGET'), p('failed', 'BAD_ARGS')];
+    expect(mergeToolChips(proposes)).toEqual([]);
+    expect(mergeToolChips([c('get_context', 'ok'), ...proposes])).toEqual([{ kind: 'position' }]);
+    // Positive control: a refused read of the same answer is the refusal, "범위 밖 요청을 거절함".
+    const views = mergeToolChips([...proposes, { ...c('read_pdf_pages', 'refused'), errorCode: 'OUT_OF_SCOPE' }]);
+    expect(views).toEqual([{ kind: 'refused' }]);
+    expect(describeChip(views[0]!, null, new Map()).label).toBe('범위 밖 요청을 거절함');
+  });
   it('the refusal and the unread chips are the same whatever material they were of', () => {
     expect(mergeToolChips([{ ...c('read_pdf_pages', 'failed'), key: 'B' }, { ...c('read_pdf_pages', 'refused'), key: 'B' }, { ...c('read_pdf_pages', 'refused'), key: 'A' }])).toEqual([{ kind: 'unread' }, { kind: 'refused' }]);
   });

@@ -10,7 +10,7 @@ import { SUBTITLE_PARSER } from './subtitles';
 /** A day or more is not a recording's time. */
 export const DAY_MS = 86_400_000;
 
-export const TUTOR_TOOLS = ['get_context', 'get_outline', 'read_pdf_pages', 'read_transcript', 'search_materials'] as const;
+export const TUTOR_TOOLS = ['get_context', 'get_outline', 'read_pdf_pages', 'read_transcript', 'search_materials', 'propose'] as const;
 export type TutorTool = (typeof TUTOR_TOOLS)[number];
 export const TOOL_OUTCOMES = ['ok', 'limited', 'duplicate', 'refused', 'failed', 'pending'] as const;
 export type ToolOutcome = (typeof TOOL_OUTCOMES)[number];
@@ -37,6 +37,7 @@ export const TUTOR_LIMITS = {
   /** What one question may carry (passages, images, the characters of each and of all) and what the session's basket and search may hold. */
   passagesPerQuestion: 8, imagesPerQuestion: 4, passageChars: 4_000, passagesChars: 16_000, cuesPerPassage: 60, passageQuestionChars: 200,
   materialsPerSession: 5, searchHits: 20, searchSnippet: 240, searchesPerTurn: 10, searchQuery: 200,
+  proposalsPerTurn: 4, proposalAtChars: 40, proposalNoteChars: 2_000, proposalQuestionChars: 500, proposalAnswerChars: 1_000,
 } as const;
 
 /** The picture a question carries (a frame or a region): its longest side, the JPEG quality and its retry, and the most bytes sent. */
@@ -93,12 +94,24 @@ export interface PassageView {
   /** A region's rectangle on its page (the anchor's one quad, page space, 8 numbers), for the outline a pressed picture draws; absent for the others. */
   quad?: number[] | null;
 }
+export type ProposalKind = 'note' | 'check';
+export type ProposalState = 'pending' | 'accepted' | 'dismissed';
+export type ProposalPlace =
+  | { kind: 'page'; pageIndex: number; para: number | null; paragraph: { from: number; to: number; head: string } | null }
+  | { kind: 'time'; atMs: number; startMs: number };
+export interface ProposalView {
+  ordinal: number; kind: ProposalKind; key: MaterialKey; label: string; place: ProposalPlace; anchorId: string | null; revisionId: string | null;
+  note: { text: string } | null; check: { question: string; answer: string } | null; state: ProposalState;
+  /** What accepting made and whether it is still there; null before, and once its row was swept (the state stays 'accepted'). */
+  result: { kind: 'annotation' | 'card'; id: string; live: boolean } | null;
+}
 export interface MessageView {
   id: string; seq: number; role: 'user' | 'tutor'; kind: 'question' | 'reground' | 'answer'; text: string; status: MessageStatus;
   stopReason: StopReason | null; errorCode: ErrorCode | null; agent: AgentId | null; createdAt: string;
   passages: PassageView[]; sources: SourceChip[]; tools: ToolChip[]; sent: SentScope | null;
   /** What the answer cited that no stored source holds, with the reason; null while it streams (the thread fills it). */
   unverified: UnverifiedCite[] | null;
+  proposals: ProposalView[];
 }
 export interface SessionSummary {
   id: string; itemId: string; title: string; renamed: boolean; agent: AgentId; mixedAgents: boolean; createdAt: string; updatedAt: string;
@@ -131,6 +144,7 @@ export interface RecentSessions { groups: Array<{ item: { id: string; title: str
 export type TutorTurnEvent = { conversationId: string; messageId: string } & (
   | { kind: 'text'; append: string }
   | { kind: 'tool'; chip: ToolChip; running: boolean }
+  | { kind: 'proposal'; proposal: ProposalView }
   | { kind: 'done'; status: 'complete' | 'stopped'; stopReason: StopReason | null; sources: SourceChip[]; unverified: UnverifiedCite[] }
   | { kind: 'failed'; phase: 'before' | 'during'; code: ErrorCode });
 /** tutor:ask's answer: the rows it wrote, or the other session's answer this question waits for (no row written). */
@@ -156,7 +170,10 @@ export interface SearchHit {
   cite: string | null; para: number | null; text: string;
 }
 
-/** What a tool returns (sent, so strict): read_pdf_pages' pages, get_context's context, get_outline's outline, read_transcript's cues or search_materials' places (that one has no item). */
+/**
+ * What a tool returns (sent, so strict): read_pdf_pages' pages, get_context's context, get_outline's outline, read_transcript's cues,
+ * search_materials' places (that one has no item) or the proposal propose made (its number in the answer, 1–4).
+ */
 export type TutorEnvelope = {
   tool: TutorTool;
   item?: { id: string; title: string; key: MaterialKey };
@@ -166,6 +183,7 @@ export type TutorEnvelope = {
   outline?: Array<{ title: string; depth: number; page: number | null; cite: string | null }>;
   transcript?: { text: string | null; cues: TranscriptCue[] };
   hits?: SearchHit[];
+  proposal?: { n: number; kind: ProposalKind; label: string };
   returned: number;
   total: number;
   limited: boolean;
@@ -204,6 +222,7 @@ export const tutorEnvelope: z.ZodType<TutorEnvelope> = z.object({
   outline: z.array(z.object({ title: z.string(), depth: z.number().int(), page: z.number().int().nullable(), cite: z.string().nullable() }).strict()).optional(),
   transcript: z.object({ text: z.string().nullable(), cues: z.array(transcriptCue) }).strict().optional(),
   hits: z.array(searchHit).max(TUTOR_LIMITS.searchHits).optional(),
+  proposal: z.object({ n: z.number().int().min(1).max(TUTOR_LIMITS.proposalsPerTurn), kind: z.enum(['note', 'check']), label: z.string().min(1) }).strict().optional(),
   returned: z.number().int(),
   total: z.number().int(),
   limited: z.boolean(),
@@ -214,8 +233,8 @@ export const tutorEnvelope: z.ZodType<TutorEnvelope> = z.object({
   ]),
 }).strict().refine(
   (e) => {
-    const given = (['pages', 'context', 'outline', 'transcript', 'hits'] as const).filter((k) => e[k] !== undefined);
-    const parts: Record<string, string> = { read_pdf_pages: 'pages', get_context: 'context', read_transcript: 'transcript', search_materials: 'hits' };
+    const given = (['pages', 'context', 'outline', 'transcript', 'hits', 'proposal'] as const).filter((k) => e[k] !== undefined);
+    const parts: Record<string, string> = { read_pdf_pages: 'pages', get_context: 'context', read_transcript: 'transcript', search_materials: 'hits', propose: 'proposal' };
     const want = parts[e.tool] ?? 'outline';
     return given.length === 1 && given[0] === want;
   },
@@ -313,6 +332,7 @@ export const tutorRetryInput = z.object({ messageId: z.uuid(), itemId: z.uuid(),
 export const sessionsListInput = z.object({ itemId: z.uuid() }).strict();
 /** sessions:get, delete and restore. */
 export const sessionIdInput = z.object({ conversationId: z.uuid() }).strict();
+export const sessionsExportInput = sessionIdInput;
 export const sessionsRenameInput = z.object({
   conversationId: z.uuid(),
   title: z.string().normalize('NFC').trim().min(1).max(TUTOR_LIMITS.sessionTitle).nullable(),
@@ -331,6 +351,7 @@ export type TutorStopInput = z.input<typeof tutorStopInput>;
 export type TutorRetryInput = z.input<typeof tutorRetryInput>;
 export type SessionsListInput = z.input<typeof sessionsListInput>;
 export type SessionIdInput = z.input<typeof sessionIdInput>;
+export type SessionsExportInput = z.input<typeof sessionsExportInput>;
 export type SessionsRenameInput = z.input<typeof sessionsRenameInput>;
 export type SessionsAddMaterialInput = z.input<typeof sessionsAddMaterialInput>;
 export type SessionsRemoveMaterialInput = z.input<typeof sessionsRemoveMaterialInput>;

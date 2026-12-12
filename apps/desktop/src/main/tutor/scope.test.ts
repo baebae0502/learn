@@ -101,9 +101,9 @@ describe('scopeKeys', () => {
 describe('the tools a scope lists', () => {
   it('get_context, get_outline and search_materials always, a reading tool for each kind of material present, in TUTOR_TOOLS order', () => {
     const reg = createScopeRegistry();
-    expect(toolsOf(reg.open(single()))).toEqual(['get_context', 'get_outline', 'read_pdf_pages', 'search_materials']);
-    expect(toolsOf(reg.open(initOf([B])))).toEqual(['get_context', 'get_outline', 'read_transcript', 'search_materials']);
-    expect(toolsOf(reg.open(several()))).toEqual(['get_context', 'get_outline', 'read_pdf_pages', 'read_transcript', 'search_materials']);
+    expect(toolsOf(reg.open(single()))).toEqual(['get_context', 'get_outline', 'read_pdf_pages', 'search_materials', 'propose']);
+    expect(toolsOf(reg.open(initOf([B])))).toEqual(['get_context', 'get_outline', 'read_transcript', 'search_materials', 'propose']);
+    expect(toolsOf(reg.open(several()))).toEqual(['get_context', 'get_outline', 'read_pdf_pages', 'read_transcript', 'search_materials', 'propose']);
   });
 });
 
@@ -162,6 +162,19 @@ describe('the guard', () => {
       const without = createScopeRegistry().open(initOf([A, C], { onScreen: 'A' }));
       without.activeTurn = turn();
       expect(guardToolArgs(without, 'read_pdf_pages', { material: 'B', from: 1 })).toMatchObject({ ok: false, code: 'OUT_OF_SCOPE' });
+    });
+
+    it('propose: the material its token or arguments name, of either kind, A when none; no page or time is judged here (the place check does that)', () => {
+      const s = open();
+      expect(guardToolArgs(s, 'propose', {})).toEqual({ ok: true, material: s.materials.get('A') });
+      expect(guardToolArgs(s, 'propose', { material: 'B' })).toEqual({ ok: true, material: s.materials.get('B') });
+      expect(guardToolArgs(s, 'propose', { material: 'C', item: C.itemId })).toEqual({ ok: true, material: s.materials.get('C') });
+      expect(guardToolArgs(s, 'propose', { item: B.itemId })).toEqual({ ok: true, material: s.materials.get('B') });
+      expect(guardToolArgs(s, 'propose', { material: 'Z' })).toMatchObject({ ok: false, code: 'OUT_OF_SCOPE' });
+      expect(guardToolArgs(s, 'propose', { item: OTHER_ITEM })).toMatchObject({ ok: false, code: 'OUT_OF_SCOPE' });
+      expect(guardToolArgs(s, 'propose', { material: 'B', item: C.itemId })).toMatchObject({ ok: false, code: 'BAD_ARGS' });
+      s.activeTurn = null;
+      expect(guardToolArgs(s, 'propose', {})).toEqual({ ok: false, code: 'NO_TURN' });
     });
 
     it('get_context names no material: a key it is given is not looked up', () => {

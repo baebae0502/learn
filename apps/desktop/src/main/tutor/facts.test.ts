@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { newId, type MaterialKey, type ReadingLocator, type SessionMaterial } from '@learn/domain';
-import { citeMaterialsOf, outlineOf, paragraphFactsOf, scopeMaterialsOf, type FactsDeps } from './facts';
+import { citeMaterialsOf, outlineOf, paragraphFactsOf, scopeCiteMaterials, scopeMaterialsOf, type FactsDeps } from './facts';
 import { createScopeRegistry } from './scope';
 import { initOf, pdfInit, timeInit } from './scope-kit';
 
@@ -225,5 +225,29 @@ describe('the check map of a session\'s materials', () => {
     expect(paragraphFactsOf(deps.text, a.sha, 1)).toBeNull();
     const notReady = seed({ type: 'pdf', doc: { pageCount: 2 }, ready: false, paragraphs: { 0: [0] } });
     expect(paragraphFactsOf(deps.text, notReady.sha, 0)).toBeNull();
+  });
+});
+
+describe('the check map of a scope\'s own materials (what a propose call may name)', () => {
+  it('a document\'s page count and its paragraph facts as paragraphFactsOf gives them, a recording\'s length; a key the scope does not hold is absent', () => {
+    const a = seed({ type: 'pdf', doc: { pageCount: 9 }, ready: true, paragraphs: { 0: [0, 11_999, 12_000] } });
+    const b = seed({ type: 'video' });
+    const c = seed({ type: 'audio' });
+    const scope = createScopeRegistry().open(initOf([
+      pdfInit('A', { itemId: a.itemId, sha256: a.sha, pageCount: 120 }), timeInit('B', { itemId: b.itemId, sha256: b.sha, durationMs: 90_000 }),
+      timeInit('C', { itemId: c.itemId, sha256: c.sha, media: 'audio', durationMs: null }),
+    ]));
+    const map = scopeCiteMaterials(scope, deps.text);
+    expect([...map.keys()].sort()).toEqual(['A', 'B', 'C']);
+    const pdf = map.get('A')!;
+    if (pdf === 'removed' || pdf === 'inactive' || pdf.kind !== 'pdf') throw new Error('a document');
+    // The scope's page count (the reader's), and the file's paragraphs as they are now.
+    expect(pdf.pageCount).toBe(120);
+    expect(pdf.paragraphs(0)).toEqual(paragraphFactsOf(deps.text, a.sha, 0));
+    expect(pdf.paragraphs(0)).toEqual({ count: 3, shown: 2 });
+    expect(pdf.paragraphs(1)).toBeNull();
+    expect(map.get('B')).toEqual({ kind: 'time', durationMs: 90_000 });
+    expect(map.get('C')).toEqual({ kind: 'time', durationMs: null });
+    expect(map.has('D')).toBe(false);
   });
 });

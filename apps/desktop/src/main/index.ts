@@ -596,9 +596,10 @@ if (!app.requestSingleInstanceLock()) {
       });
       const mcpServer = createMcpServer({
         version: app.getVersion(),
-        // A page or transcript read, or a search, with its record, timed for tutor-perf (spec 15: the reads in main).
+        // A page or transcript read, a search or a proposal, with its record, timed for tutor-perf (spec 15: the reads in main; 13.2: propose).
         call: (scope, name, args) => {
-          const step = name === 'read_pdf_pages' ? 'tutorReadPages' : name === 'read_transcript' ? 'tutorReadTranscript' : name === 'search_materials' ? 'tutorSearch' : null;
+          const step = name === 'read_pdf_pages' ? 'tutorReadPages' : name === 'read_transcript' ? 'tutorReadTranscript' : name === 'search_materials' ? 'tutorSearch'
+            : name === 'propose' ? 'tutorPropose' : null;
           return step === null ? call(scope, name, args) : timeLastAsync(step, () => call(scope, name, args));
         },
       });

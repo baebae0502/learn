@@ -15,8 +15,8 @@ import { startsLive, type LiveTurn } from './useSessionThread';
  * the thread read again then takes over.
  */
 export function applyTurnEvent(live: LiveTurn | null, e: TutorTurnEvent): LiveTurn | null {
-  if (e.kind === 'done' || e.kind === 'failed') return live;
-  const base: LiveTurn = live?.tutorMessageId === e.messageId ? live : { tutorMessageId: e.messageId, text: '', tools: [], running: null, readSoFar: [] };
+  if (e.kind === 'done' || e.kind === 'failed' || e.kind === 'proposal') return live;
+  const base: LiveTurn = live?.tutorMessageId === e.messageId ? live : { tutorMessageId: e.messageId, text: '', tools: [], running: null, readSoFar: [], proposals: [] };
   if (e.kind === 'text') return { ...base, text: base.text + e.append };
   if (e.running) return { ...base, running: e.chip };
   const tools = [...base.tools, e.chip];

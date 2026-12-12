@@ -106,12 +106,13 @@ export function scopeKeys(scope: Pick<AcpScope, 'materials'>): MaterialKey[] {
 }
 
 /**
- * The tools a scope lists, in TUTOR_TOOLS order: get_context, get_outline and search_materials always, read_pdf_pages with a document,
+ * The tools a scope lists, in TUTOR_TOOLS order: get_context, get_outline, search_materials and propose always, read_pdf_pages with a document,
  * read_transcript with a recording. A tool the agent is not told of is one the model never calls, so the list follows the kinds of material present.
  */
 export function toolsOf(scope: Pick<AcpScope, 'materials'>): TutorTool[] {
   const kinds = new Set([...scope.materials.values()].map((m) => m.material.kind));
-  return TUTOR_TOOLS.filter((t) => t === 'get_context' || t === 'get_outline' || t === 'search_materials' || (t === 'read_pdf_pages' && kinds.has('pdf')) || (t === 'read_transcript' && kinds.has('time')));
+  return TUTOR_TOOLS.filter((t) => t === 'get_context' || t === 'get_outline' || t === 'search_materials' || t === 'propose'
+    || (t === 'read_pdf_pages' && kinds.has('pdf')) || (t === 'read_transcript' && kinds.has('time')));
 }
 
 export type Guard = { ok: true; material: ScopeMaterial | null } | { ok: false; code: 'OUT_OF_SCOPE' | 'NO_TURN' | 'BAD_ARGS'; text?: string };
@@ -150,7 +151,8 @@ export function guardToolArgs(scope: AcpScope, tool: TutorTool, args: { material
   }
   const m = found.material;
 
-  if (tool === 'get_outline') return { ok: true, material: found };
+  // A proposal's place is a cite token, checked against what this answer read (propose.ts); here only its material is.
+  if (tool === 'get_outline' || tool === 'propose') return { ok: true, material: found };
   if (tool === 'read_pdf_pages' && m.kind !== 'pdf') return outOfScope(`Material ${found.key} is a recording: read it with read_transcript.`);
   if (tool === 'read_transcript' && m.kind !== 'time') return outOfScope(`Material ${found.key} is a document: read it with read_pdf_pages.`);
   if (m.kind === 'pdf') {

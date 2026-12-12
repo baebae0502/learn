@@ -135,6 +135,17 @@ describe('tutorEnvelope', () => {
     expect(tutorEnvelope.safeParse({ ...base, tool: 'read_pdf_pages' }).success).toBe(false);
     expect(tutorEnvelope.safeParse({ ...env, tool: 'get_context' }).success).toBe(false);
   });
+  it('propose holds its proposal alone (its number 1–4, its kind, its label), with its material\'s item and provenance', () => {
+    const { outline: _o, ...base } = env;
+    const proposed = { ...base, tool: 'propose', proposal: { n: 1, kind: 'note', label: '42쪽\u00a0¶3' } };
+    expect(tutorEnvelope.safeParse(proposed).success).toBe(true);
+    expect(tutorEnvelope.safeParse({ ...proposed, proposal: { n: 4, kind: 'check', label: '18:20' } }).success).toBe(true);
+    for (const bad of [
+      { ...proposed, proposal: { n: 0, kind: 'note', label: 'x' } }, { ...proposed, proposal: { n: 5, kind: 'note', label: 'x' } }, { ...proposed, proposal: { n: 1, kind: 'memory', label: 'x' } },
+      { ...proposed, proposal: { n: 1, kind: 'note', label: 'x', text: 't' } }, { ...base, tool: 'propose' }, { ...proposed, outline: [] }, { ...env, proposal: proposed.proposal },
+      { ...proposed, item: undefined },
+    ]) expect(tutorEnvelope.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+  });
 });
 
 describe('the time shapes', () => {
@@ -205,7 +216,7 @@ describe('the time shapes', () => {
     expect(tutorEnvelope.safeParse({ ...read, provenance: { ...read.provenance, parser: 'pdf-text-3' }, pages: [{ ...page, paragraphs: null }] }).success).toBe(false);
   });
   it('search_materials returns places, no item and its own provenance; every other tool keeps its item', () => {
-    expect(TUTOR_TOOLS).toEqual(['get_context', 'get_outline', 'read_pdf_pages', 'read_transcript', 'search_materials']);
+    expect(TUTOR_TOOLS).toEqual(['get_context', 'get_outline', 'read_pdf_pages', 'read_transcript', 'search_materials', 'propose']);
     const pageHit = { key: 'A', anchor: { kind: 'pdf', revisionId: ID2, precision: 'page', pageIndex: 41 }, label: 'p42', cite: '[[A:p42¶3]]', para: 3, text: 'x' };
     const cueHit = { key: 'B', anchor: { kind: 'video', revisionId: ID2, startMs: 1_100_000, endMs: 1_104_000 }, label: '18:20', cite: '[[B:t18:20]]', para: null, text: 'y' };
     const audioHit = { key: 'C', anchor: { kind: 'audio', revisionId: ID2, startMs: 5, endMs: 9 }, label: '0:00', cite: '[[C:t0:00]]', para: null, text: 'z' };

@@ -29,6 +29,9 @@ describe('isolation', () => {
       DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_TMPDIR: '/u/Tutor/tmp', GIT_CEILING_DIRECTORIES: '/u/Tutor', ELECTRON_RUN_AS_NODE: '1', NO_PROXY: '127.0.0.1,localhost',
     });
     expect({ meta: sessionMeta('claude'), system: systemPromptParam('I') }).toMatchSnapshot();
+    // Every Learn tool is allowed without a prompt (a permission request is always refused), propose, the one that is not read-only, too.
+    const options = (sessionMeta('claude') as { claudeCode: { options: { allowedTools: string[] } } }).claudeCode.options;
+    expect(options.allowedTools).toEqual(['mcp__learn__get_context', 'mcp__learn__get_outline', 'mcp__learn__read_pdf_pages', 'mcp__learn__read_transcript', 'mcp__learn__search_materials', 'mcp__learn__propose']);
   });
 
   it('makes an agent folder with Learn\'s empty .git in it, both private, and a second call changes nothing', () => {
@@ -82,6 +85,9 @@ describe('isolation', () => {
     expect(isLearnToolCall('claude', call({ toolName: 'mcp__learn__search_materials' }))).toBe(true);
     expect(isLearnToolCall('claude', call({ title: 'mcp__learn__read_transcript_x' }))).toBe(false);
     expect(isLearnToolCall('claude', call({ title: 'mcp__learn__search_materials_x' }))).toBe(false);
+    expect(isLearnToolCall('claude', call({ title: 'mcp__learn__propose' }))).toBe(true);
+    expect(isLearnToolCall('fake', call({ toolName: 'mcp__learn__propose' }))).toBe(true);
+    expect(isLearnToolCall('claude', call({ title: 'mcp__learn__propose_note' }))).toBe(false);
     for (const c of [call({ title: 'Bash' }), call({ title: 'Read', kind: 'read' }), call({ title: 'mcp__learn__read_pdf_pages_x' }), call({ toolName: 'mcp__other__get_context' }), call({ rawInput: { tool: 'read_pdf_pages' } })]) expect(isLearnToolCall('claude', c)).toBe(false);
   });
 

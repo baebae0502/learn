@@ -668,7 +668,7 @@ interface QueueTestHooks {
 }
 type WithQueueHooks = { __learnTest: QueueTestHooks };
 /** The next file of an import waits at `at` until importResume; null calls it off. */
-export const importPause = (app: ElectronApplication, at: ImportPausePoint | null) => app.evaluate((_e, at) => (globalThis as unknown as WithQueueHooks).__learnTest.importPause({ at }), at);
+export const importPause = (app: ElectronApplication, at: ImportPausePoint | null) => inMainTurn<HookResult<WithQueueHooks['__learnTest'], 'importPause'>>(app, 'importPause', { at });
 /**
  * Lets the held file go. A resume sent before the file has reached its hold is lost and the file then waits there for good (Mac
  * all 41387123318; here the empty-library busy screen test under taskset -c 0-3), so it waits for the file to be held first.
@@ -676,13 +676,13 @@ export const importPause = (app: ElectronApplication, at: ImportPausePoint | nul
  */
 export const importResume = async (app: ElectronApplication) => {
   await expect.poll(() => importWaiting(app), { timeout: 15_000 }).not.toBeNull().catch(() => undefined);
-  await app.evaluate(() => (globalThis as unknown as WithQueueHooks).__learnTest.importResume());
+  await inMainTurn<HookResult<WithQueueHooks['__learnTest'], 'importResume'>>(app, 'importResume');
 };
-export const importWaiting = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as WithQueueHooks).__learnTest.importWaiting());
-export const importQueueState = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as WithQueueHooks).__learnTest.importQueueState());
+export const importWaiting = (app: ElectronApplication) => inMainTurn<HookResult<WithQueueHooks['__learnTest'], 'importWaiting'>>(app, 'importWaiting');
+export const importQueueState = (app: ElectronApplication) => inMainTurn<HookResult<WithQueueHooks['__learnTest'], 'importQueueState'>>(app, 'importQueueState');
 /** A job of another kind holds the work line until releaseJob: an import put in meanwhile waits behind it. */
-export const holdJob = (app: ElectronApplication, kind: 'backup' | 'restore' = 'backup') => app.evaluate((_e, kind) => (globalThis as unknown as WithQueueHooks).__learnTest.holdJob({ kind }), kind);
-export const releaseJob = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as WithQueueHooks).__learnTest.releaseJob());
+export const holdJob = (app: ElectronApplication, kind: 'backup' | 'restore' = 'backup') => inMainTurn<HookResult<WithQueueHooks['__learnTest'], 'holdJob'>>(app, 'holdJob', { kind });
+export const releaseJob = (app: ElectronApplication) => inMainTurn<HookResult<WithQueueHooks['__learnTest'], 'releaseJob'>>(app, 'releaseJob');
 
 /**
  * Metadata (and, when given, a title) for an item through `learn.library.updateMetadata` from the page. Main
@@ -967,7 +967,7 @@ export function seedRows(count: number, seed = 1, base = Date.parse('2026-10-01T
  */
 export async function seedLibrary(app: ElectronApplication, opts: { count: number; from: LibraryItem; seed?: number }): Promise<void> {
   const input = { fromItemId: opts.from.id, rows: seedRows(opts.count, opts.seed) };
-  const added = await app.evaluate((_electron, arg) => (globalThis as unknown as { __learnTest: { seedItems(i: typeof arg): number } }).__learnTest.seedItems(arg), input);
+  const added = await inMainTurn<number>(app, 'seedItems', input);
   if (added !== opts.count) throw new Error(`seedLibrary: ${added} of ${opts.count} items added`);
 }
 
@@ -1801,9 +1801,9 @@ interface CheckTestHooks {
 }
 type WithCheckHooks = { __learnTest: CheckTestHooks };
 /** The newest library check and what the startup check did about the automatic sheet. */
-export const libraryCheckState = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as WithCheckHooks).__learnTest.libraryCheck());
+export const libraryCheckState = (app: ElectronApplication) => inMainTurn<HookResult<WithCheckHooks['__learnTest'], 'libraryCheck'>>(app, 'libraryCheck');
 /** A fresh check and the automatic sheet again (after a test sized the window). */
-export const requestLibraryCheck = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as WithCheckHooks).__learnTest.requestLibraryCheck());
+export const requestLibraryCheck = (app: ElectronApplication) => inMainTurn<HookResult<WithCheckHooks['__learnTest'], 'requestLibraryCheck'>>(app, 'requestLibraryCheck');
 
 // ---- M6 backup -------------------------------------------------------------------------------------------------------
 
@@ -1855,11 +1855,11 @@ type WithBackupHooks = {
 };
 /** The next backup holds its first copy once written, before it is read back, until backupResume (null lifts it). */
 export const backupPause = (app: ElectronApplication, at: 'afterCopy' | null = 'afterCopy') =>
-  app.evaluate((_e, at) => (globalThis as unknown as WithBackupHooks).__learnTest.backupPause({ at }), at);
-export const backupResume = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as WithBackupHooks).__learnTest.backupResume());
+  inMainTurn<HookResult<WithBackupHooks['__learnTest'], 'backupPause'>>(app, 'backupPause', { at });
+export const backupResume = (app: ElectronApplication) => inMainTurn<HookResult<WithBackupHooks['__learnTest'], 'backupResume'>>(app, 'backupResume');
 /** The held copy's path inside the backup being made, or null. */
-export const backupWaiting = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as WithBackupHooks).__learnTest.backupWaiting());
-export const backupState = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as WithBackupHooks).__learnTest.backupState());
+export const backupWaiting = (app: ElectronApplication) => inMainTurn<HookResult<WithBackupHooks['__learnTest'], 'backupWaiting'>>(app, 'backupWaiting');
+export const backupState = (app: ElectronApplication) => inMainTurn<HookResult<WithBackupHooks['__learnTest'], 'backupState'>>(app, 'backupState');
 /** Until main's backup has ended (its last notice sent). */
 export const waitBackupIdle = (app: ElectronApplication) =>
   expect.poll(async () => (await backupState(app)).state, { message: 'the backup ended' }).toBe('idle');
@@ -1906,11 +1906,11 @@ type WithRestoreHooks = {
 };
 /** The next restore holds its first copy once written, before it is read back, until restoreResume (null lifts it). */
 export const restorePause = (app: ElectronApplication, at: 'afterCopy' | null = 'afterCopy') =>
-  app.evaluate((_e, at) => (globalThis as unknown as WithRestoreHooks).__learnTest.restorePause({ at }), at);
-export const restoreResume = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as WithRestoreHooks).__learnTest.restoreResume());
+  inMainTurn<HookResult<WithRestoreHooks['__learnTest'], 'restorePause'>>(app, 'restorePause', { at });
+export const restoreResume = (app: ElectronApplication) => inMainTurn<HookResult<WithRestoreHooks['__learnTest'], 'restoreResume'>>(app, 'restoreResume');
 /** The held copy's path inside the library being made, or null. */
-export const restoreWaiting = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as WithRestoreHooks).__learnTest.restoreWaiting());
-export const restoreState = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as WithRestoreHooks).__learnTest.restoreState());
+export const restoreWaiting = (app: ElectronApplication) => inMainTurn<HookResult<WithRestoreHooks['__learnTest'], 'restoreWaiting'>>(app, 'restoreWaiting');
+export const restoreState = (app: ElectronApplication) => inMainTurn<HookResult<WithRestoreHooks['__learnTest'], 'restoreState'>>(app, 'restoreState');
 /** Until main's restore has ended (its last notice sent). */
 export const waitRestoreIdle = (app: ElectronApplication) =>
   expect.poll(async () => (await restoreState(app)).state, { message: 'the restore ended' }).toBe('idle');
@@ -1944,9 +1944,9 @@ type WithSeedHooks = {
 };
 /** Writes the files and rows in main, then announces one import; resolves with the ids and hashes in the rows' order. */
 export const seedAssets = (app: ElectronApplication, input: SeedAssetsInput): Promise<SeedAssetsResult> =>
-  app.evaluate((_electron, arg) => (globalThis as unknown as WithSeedHooks).__learnTest.seedAssets(arg), input);
+  inMainTurn<HookResult<WithSeedHooks['__learnTest'], 'seedAssets'>>(app, 'seedAssets', input);
 export const fsyncProbe = (app: ElectronApplication, input: FsyncProbeInput): Promise<FsyncProbeResult> =>
-  app.evaluate((_electron, arg) => (globalThis as unknown as WithSeedHooks).__learnTest.fsyncProbe(arg), input);
+  inMainTurn<HookResult<WithSeedHooks['__learnTest'], 'fsyncProbe'>>(app, 'fsyncProbe', input);
 
 // ---- M7a translation (main's fake engine, main/test-hooks.ts; E2E never reaches the real service) ----------------------------------
 
@@ -1954,9 +1954,9 @@ export type TranslationFakeMode = 'ok' | 'offline' | 'rateLimited' | 'blocked' |
 type WithTranslationHooks = { __learnTest: { translationFake(mode: TranslationFakeMode): void; translationCalls(): number } };
 /** How the fake engine answers from now on. */
 export const translationFake = (app: ElectronApplication, mode: TranslationFakeMode) =>
-  app.evaluate((_e, mode) => (globalThis as unknown as WithTranslationHooks).__learnTest.translationFake(mode), mode);
+  inMainTurn<HookResult<WithTranslationHooks['__learnTest'], 'translationFake'>>(app, 'translationFake', mode);
 /** Requests the fake engine has taken since launch (a cache hit, a refusal and Korean into Korean take none). */
-export const translationCalls = (app: ElectronApplication): Promise<number> => app.evaluate(() => (globalThis as unknown as WithTranslationHooks).__learnTest.translationCalls());
+export const translationCalls = (app: ElectronApplication): Promise<number> => inMainTurn<HookResult<WithTranslationHooks['__learnTest'], 'translationCalls'>>(app, 'translationCalls');
 
 /** One request the test's translation host took (main/translation/net-intercept.ts). */
 export interface TranslationNetRequest {
@@ -1971,7 +1971,7 @@ export interface TranslationNetRequest {
 export const TRANSLATION_NET_ENV = { LEARN_TRANSLATION_NET: 'intercept' } as const;
 /** What that host took and what it refused (every other https request). */
 export const translationNet = (app: ElectronApplication): Promise<{ requests: TranslationNetRequest[]; refused: string[] }> =>
-  app.evaluate(() => (globalThis as unknown as { __learnTest: { translationNet(): { requests: TranslationNetRequest[]; refused: string[] } } }).__learnTest.translationNet());
+  inMainTurn<{ requests: TranslationNetRequest[]; refused: string[] }>(app, 'translationNet');
 
 /** Selects the text of `sentence` in the text layer of page `pageNumber`, across the spans it runs through (a user's drag). */
 export async function selectInPage(page: Page, sentence: string, pageNumber = 1): Promise<void> {
@@ -2035,7 +2035,7 @@ type WithTextHooks = {
 export const extractFile = (
   app: ElectronApplication,
   input: Parameters<WithTextHooks['__learnTest']['extractFile']>[0],
-): Promise<ExtractFileResult> => app.evaluate((_e, arg) => (globalThis as unknown as WithTextHooks).__learnTest.extractFile(arg), input);
+): Promise<ExtractFileResult> => inMainTurn<HookResult<WithTextHooks['__learnTest'], 'extractFile'>>(app, 'extractFile', input);
 
 // ---- M7c body text scheduling (main/text/scheduler.ts, main/test-hooks.ts) -----------------------------------------------
 
@@ -2058,24 +2058,30 @@ type WithTextSchedulerHooks = {
   };
 };
 /** PDF items with their body text already stored, without waiting for the worker; announces one import. */
-export const seedBodyText = (app: ElectronApplication, input: SeedBodyTextInput) => app.evaluate((_e, arg) => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.seedBodyText(arg), input);
+export const seedBodyText = (app: ElectronApplication, input: SeedBodyTextInput) => inMainTurn<HookResult<WithTextSchedulerHooks['__learnTest'], 'seedBodyText'>>(app, 'seedBodyText', input);
 /** Video items with one subtitle track of `cuesEach` cues each (the first `lateTracks` a second one, written last), without files; announces one import. */
-export const seedCues = (app: ElectronApplication, input: { videos: number; cuesEach: number; lateTracks?: number; everyMs?: number }) => app.evaluate((_e, arg) => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.seedCues(arg), input);
+export const seedCues = (app: ElectronApplication, input: { videos: number; cuesEach: number; lateTracks?: number; everyMs?: number }) => inMainTurn<HookResult<WithTextSchedulerHooks['__learnTest'], 'seedCues'>>(app, 'seedCues', input);
 type TextSchedulerHooks = WithTextSchedulerHooks['__learnTest'];
 /**
- * A body-text hook that reads or writes the library, run from main's event loop. app.evaluate reaches main through the inspector, and Node
+ * A hook of main's `__learnTest`, run from main's event loop. app.evaluate reaches main through the inspector, and Node
  * runs an inspector message at the next interrupt check of whatever JavaScript main is running: between the statements of one of its
  * transactions (the hook's own then joins it), or inside better-sqlite3's row callback while a statement runs, where the connection is
  * busy and the hook's first statement is refused ("This database connection is busy executing a query"). CI 48798218441: textAsV1 inside
  * AnnotationsRepository.apply's read while the pen's strokes were saved; locally textExtraction('now') started the scheduler's loop there,
  * whose first read was refused (loop-error INTERNAL/TypeError, the loop stopped with a job queued, textIdle ran out). After a setImmediate
- * turn nothing of main's own is on its stack.
+ * turn nothing of main's own is on its stack. Every call of a hook goes through here (tests/e2e/hook-turn.unit.ts guards it); a caller that
+ * retries a busy refusal (whenFree) keeps that outside.
  */
-function fromMainLoop<K extends keyof TextSchedulerHooks>(app: ElectronApplication, name: K, ...args: Parameters<TextSchedulerHooks[K]>): Promise<Awaited<ReturnType<TextSchedulerHooks[K]>>> {
-  return app.evaluate(async (_e, [hook, input]) => {
+export function inMainTurn<T>(app: ElectronApplication, hook: string, ...args: unknown[]): Promise<T> {
+  return app.evaluate(async (_e, [name, input]) => {
     await new Promise<void>((resolve) => setImmediate(resolve));
-    return (globalThis as unknown as { __learnTest: Record<string, (...a: unknown[]) => unknown> }).__learnTest[hook]!(...input);
-  }, [name, args] as const) as Promise<Awaited<ReturnType<TextSchedulerHooks[K]>>>;
+    return (globalThis as unknown as { __learnTest: Record<string, (...a: unknown[]) => unknown> }).__learnTest[name as string]!(...(input as unknown[]));
+  }, [hook, args] as const) as Promise<T>;
+}
+/** What a hook of a hook table answers (the promise's value for an async one). */
+export type HookResult<H, K extends keyof H> = H[K] extends (...a: never[]) => infer R ? Awaited<R> : never;
+function fromMainLoop<K extends keyof TextSchedulerHooks>(app: ElectronApplication, name: K, ...args: Parameters<TextSchedulerHooks[K]>): Promise<HookResult<TextSchedulerHooks, K>> {
+  return inMainTurn<HookResult<TextSchedulerHooks, K>>(app, name as string, ...args);
 }
 /** Under E2E the body-text scheduler starts paused: 'now' runs it without the five-second delay (the startup check is still waited for). */
 export const textExtraction = (app: ElectronApplication, mode: 'pause' | 'resume' | 'now') => fromMainLoop(app, 'textExtraction', mode);
@@ -2129,43 +2135,43 @@ async function textReport(app: ElectronApplication): Promise<string> {
   }
 }
 /** The body-text scheduler's flags and trail, and main's steps its first start waits on (codes only). */
-export const textState = (app: ElectronApplication): Promise<TextStateSnapshot> => app.evaluate(() => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.textState());
-export const pageTextCount = (app: ElectronApplication, input: { itemId: string } | { sha256: string }) => whenFree(() => app.evaluate((_e, arg) => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.pageTextCount(arg), input));
-export const textJobs = (app: ElectronApplication) => whenFree(() => app.evaluate(() => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.textJobs()));
+export const textState = (app: ElectronApplication): Promise<TextStateSnapshot> => inMainTurn<HookResult<WithTextSchedulerHooks['__learnTest'], 'textState'>>(app, 'textState');
+export const pageTextCount = (app: ElectronApplication, input: { itemId: string } | { sha256: string }) => whenFree(() => inMainTurn<HookResult<WithTextSchedulerHooks['__learnTest'], 'pageTextCount'>>(app, 'pageTextCount', input));
+export const textJobs = (app: ElectronApplication) => whenFree(() => inMainTurn<HookResult<WithTextSchedulerHooks['__learnTest'], 'textJobs'>>(app, 'textJobs'));
 /** The page's paragraphs with their text; none until the file's v2 job is done. */
 export const paragraphs = (app: ElectronApplication, sha256: string, pageIndex: number) =>
-  whenFree(() => app.evaluate((_e, arg) => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.paragraphs(arg), { sha256, pageIndex }));
+  whenFree(() => inMainTurn<HookResult<WithTextSchedulerHooks['__learnTest'], 'paragraphs'>>(app, 'paragraphs', ({ sha256, pageIndex })));
 export const extractedDoc = (app: ElectronApplication, sha256: string) =>
-  whenFree(() => app.evaluate((_e, arg) => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.extractedDoc(arg), sha256));
+  whenFree(() => inMainTurn<HookResult<WithTextSchedulerHooks['__learnTest'], 'extractedDoc'>>(app, 'extractedDoc', sha256));
 /** A library as v1 left it: the file's text stays, its paragraphs and facts go, and a v2 job waits for the next textExtraction('now'). */
 export const textAsV1 = (app: ElectronApplication, sha256: string) => fromMainLoop(app, 'textAsV1', sha256);
-export const textHold = (app: ElectronApplication, afterPages: number | null) => app.evaluate((_e, arg) => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.textHold({ afterPages: arg }), afterPages);
-export const textHeld = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.textHeld());
-export const textStats = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.textStats());
+export const textHold = (app: ElectronApplication, afterPages: number | null) => inMainTurn<HookResult<WithTextSchedulerHooks['__learnTest'], 'textHold'>>(app, 'textHold', { afterPages: afterPages });
+export const textHeld = (app: ElectronApplication) => inMainTurn<HookResult<WithTextSchedulerHooks['__learnTest'], 'textHeld'>>(app, 'textHeld');
+export const textStats = (app: ElectronApplication) => inMainTurn<HookResult<WithTextSchedulerHooks['__learnTest'], 'textStats'>>(app, 'textStats');
 
 // ---- T1a tutor (main/test-hooks.ts: the fake agent only — E2E never runs a real agent) -------------------------------------
 
 type WithTutorHooks = { __learnTest: LearnTestHooks };
 /** The script the next fake agent start runs; a live fake that is not answering is closed, so none answers with an old one. */
-export const tutorFakeScript = (app: ElectronApplication, name: FakeScript) => app.evaluate((_e, arg) => (globalThis as unknown as WithTutorHooks).__learnTest.tutorFakeScript(arg), name);
+export const tutorFakeScript = (app: ElectronApplication, name: FakeScript) => inMainTurn<HookResult<WithTutorHooks['__learnTest'], 'tutorFakeScript'>>(app, 'tutorFakeScript', name);
 /** What the fake agents of this run logged (<userData>/fake-agent.log), oldest first. */
-export const tutorFakeLog = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as WithTutorHooks).__learnTest.tutorFakeLog());
+export const tutorFakeLog = (app: ElectronApplication) => inMainTurn<HookResult<WithTutorHooks['__learnTest'], 'tutorFakeLog'>>(app, 'tutorFakeLog');
 /** The network as the tutor sees it; null: Electron's own again. */
 export const tutorNetwork = (app: ElectronApplication, mode: 'online' | 'offline' | null) =>
-  app.evaluate((_e, arg) => (globalThis as unknown as WithTutorHooks).__learnTest.tutorNetwork(arg), mode);
+  inMainTurn<HookResult<WithTutorHooks['__learnTest'], 'tutorNetwork'>>(app, 'tutorNetwork', mode);
 /** Every ACP scope opened from now carries `nonce` (12 hex digits); null: random again. */
 export const tutorNonce = (app: ElectronApplication, nonce: string | null) =>
-  app.evaluate((_e, arg) => (globalThis as unknown as WithTutorHooks).__learnTest.tutorNonce(arg), nonce);
+  inMainTurn<HookResult<WithTutorHooks['__learnTest'], 'tutorNonce'>>(app, 'tutorNonce', nonce);
 /** Shorter turn limits and idle close. */
 export const tutorTimeouts = (app: ElectronApplication, input: Partial<{ firstUpdateMs: number; betweenMs: number; idleMs: number }>) =>
-  app.evaluate((_e, arg) => (globalThis as unknown as WithTutorHooks).__learnTest.tutorTimeouts(arg), input);
+  inMainTurn<HookResult<WithTutorHooks['__learnTest'], 'tutorTimeouts'>>(app, 'tutorTimeouts', input);
 /** The live agent processes (0 or 1), the most at once since launch or `resetMax`, and whose they are. */
 export const tutorProcesses = (app: ElectronApplication, input?: { resetMax?: true }) =>
-  app.evaluate((_e, arg) => (globalThis as unknown as WithTutorHooks).__learnTest.tutorProcesses(arg ?? undefined), input ?? null);
+  inMainTurn<HookResult<WithTutorHooks['__learnTest'], 'tutorProcesses'>>(app, 'tutorProcesses', input ?? undefined);
 /** SIGKILL to the agent's group now. */
-export const tutorKillAgent = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as WithTutorHooks).__learnTest.tutorKillAgent());
+export const tutorKillAgent = (app: ElectronApplication) => inMainTurn<HookResult<WithTutorHooks['__learnTest'], 'tutorKillAgent'>>(app, 'tutorKillAgent');
 /** The next `n` tutor:agents calls fail, as a detection that threw. */
-export const tutorFailAgents = (app: ElectronApplication, n: number) => app.evaluate((_e, arg) => (globalThis as unknown as WithTutorHooks).__learnTest.tutorFailAgents(arg), n);
+export const tutorFailAgents = (app: ElectronApplication, n: number) => inMainTurn<HookResult<WithTutorHooks['__learnTest'], 'tutorFailAgents'>>(app, 'tutorFailAgents', n);
 /** The sidebar dragged by its separator to `width` (180–360; a drag under 180 folds it). */
 export async function dragSidebarTo(page: Page, width: number): Promise<void> {
   const sep = (await page.locator('#pane-separator').boundingBox())!;
@@ -2231,20 +2237,20 @@ async function whenFree<T>(run: () => Promise<T>): Promise<T> {
  * transaction), and it is asked again.
  */
 export async function seedSessions(app: ElectronApplication, input: SeedSessionsInput): Promise<{ conversationIds: string[] }> {
-  return whenFree(() => app.evaluate((_e, arg) => (globalThis as unknown as WithTutorHooks).__learnTest.seedSessions(arg), input));
+  return whenFree(() => inMainTurn<HookResult<WithTutorHooks['__learnTest'], 'seedSessions'>>(app, 'seedSessions', input));
 }
 /** The tool reads recorded on an answer, in order. */
-export const toolReads = (app: ElectronApplication, messageId: string) => whenFree(() => app.evaluate((_e, arg) => (globalThis as unknown as WithTutorHooks).__learnTest.toolReads(arg), messageId));
+export const toolReads = (app: ElectronApplication, messageId: string) => whenFree(() => inMainTurn<HookResult<WithTutorHooks['__learnTest'], 'toolReads'>>(app, 'toolReads', messageId));
 /** The picture a message carried at a passage's number as main stored it (sha, size, byte count — not the bytes), or null. */
 export const messageImage = (app: ElectronApplication, messageId: string, ordinal = 0) =>
   // The hook can land inside a query the window is running (see whenFree).
-  whenFree(() => app.evaluate((_e, arg) => (globalThis as unknown as WithTutorHooks).__learnTest.messageImage(arg), { messageId, ordinal }));
+  whenFree(() => inMainTurn<HookResult<WithTutorHooks['__learnTest'], 'messageImage'>>(app, 'messageImage', ({ messageId, ordinal })));
 /** Every material row of a session with its state now (active, removed, trashed, purged). */
 export const sessionMaterials = (app: ElectronApplication, conversationId: string) =>
-  whenFree(() => app.evaluate((_e, arg) => (globalThis as unknown as WithTutorHooks).__learnTest.sessionMaterials(arg), conversationId));
+  whenFree(() => inMainTurn<HookResult<WithTutorHooks['__learnTest'], 'sessionMaterials'>>(app, 'sessionMaterials', conversationId));
 /** A stored page whose text no longer matches its PDF: the text is replaced, its paragraph rows kept. */
 export const replacePageText = (app: ElectronApplication, input: { sha256: string; pageIndex: number; text: string }) =>
-  whenFree(() => app.evaluate((_e, arg) => (globalThis as unknown as WithTutorHooks).__learnTest.replacePageText(arg), input));
+  whenFree(() => inMainTurn<HookResult<WithTutorHooks['__learnTest'], 'replacePageText'>>(app, 'replacePageText', input));
 
 /** The reader toolbar's smallest width (what READER_CONTENT_MIN must hold), at one text size. */
 export interface ToolbarMin {
@@ -2302,7 +2308,7 @@ export interface StageState {
   pending: boolean;
 }
 type WithStageHooks = { __learnTest: { stageState(): StageState } };
-export const stageState = (app: ElectronApplication): Promise<StageState> => app.evaluate(() => (globalThis as unknown as WithStageHooks).__learnTest.stageState());
+export const stageState = (app: ElectronApplication): Promise<StageState> => inMainTurn<HookResult<WithStageHooks['__learnTest'], 'stageState'>>(app, 'stageState');
 
 // ---- M8a subtitles (main/test-hooks.ts) -----------------------------------------------------------------------------------
 
@@ -2314,7 +2320,7 @@ type WithSubtitleHooks = {
 };
 /** How many cue texts are stored for an item's subtitle files, or for one file content. */
 export const cueTextCount = (app: ElectronApplication, input: { itemId: string } | { sha256: string }): Promise<number> =>
-  whenFree(() => app.evaluate((_e, arg) => (globalThis as unknown as WithSubtitleHooks).__learnTest.cueTextCount(arg), input));
+  whenFree(() => inMainTurn<HookResult<WithSubtitleHooks['__learnTest'], 'cueTextCount'>>(app, 'cueTextCount', input));
 /** The subtitle assets of the library: how many items link each, and whether its managed copy is on disk. */
 export const subtitleAssets = (app: ElectronApplication): Promise<Array<{ id: string; sha256: string; links: number; file: boolean }>> =>
-  whenFree(() => app.evaluate(() => (globalThis as unknown as WithSubtitleHooks).__learnTest.subtitleAssets()));
+  whenFree(() => inMainTurn<HookResult<WithSubtitleHooks['__learnTest'], 'subtitleAssets'>>(app, 'subtitleAssets'));

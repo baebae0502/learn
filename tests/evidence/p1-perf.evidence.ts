@@ -13,11 +13,7 @@ import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import type { ImportReport, LibraryCheck } from '../../packages/domain/src/library';
 import type { BackupDoneSheet } from '../../packages/domain/src/sheets';
-import {
-  FIXTURES, clickToCloseSheet, closeSheet, drag, dropSource, expectWindow, fsyncProbe, importFiles, importPause, importPaths, importQueueState,
-  importResume, importWaiting, launch, libraryCheckState, rowAt, runMenuAccelerator, runMenuCommand, seedAssets, seedRows, specialRow,
-  stubFolderPicker, stubFolderPicks, trashItems, waitImportIdle, type Session,
-} from '../e2e/helpers';
+import { FIXTURES, clickToCloseSheet, closeSheet, drag, dropSource, expectWindow, fsyncProbe, importFiles, importPause, importPaths, importQueueState, importResume, importWaiting, launch, libraryCheckState, rowAt, runMenuAccelerator, runMenuCommand, seedAssets, seedRows, specialRow, stubFolderPicker, stubFolderPicks, trashItems, waitImportIdle, type Session, inMainTurn, type HookResult } from '../e2e/helpers';
 import type { lastMs as mainLastMs } from '../../apps/desktop/src/main/perf';
 import { limitFailures } from './budget';
 import { EVIDENCE_ROOT, writeJson } from './capture';
@@ -87,7 +83,7 @@ const folder = (dir: string) => {
 const shownTotal = async (page: Page): Promise<number> =>
   Number(/^[\d,]+/.exec((await page.getByTestId('toolbar-count').textContent()) ?? '')?.[0]?.replace(/,/g, '') ?? 0);
 type WithReports = { __learnTest: { importReports(): ImportReport[] } };
-const importReports = (app: ElectronApplication): Promise<ImportReport[]> => app.evaluate(() => (globalThis as unknown as WithReports).__learnTest.importReports());
+const importReports = (app: ElectronApplication): Promise<ImportReport[]> => inMainTurn<HookResult<WithReports['__learnTest'], 'importReports'>>(app, 'importReports');
 type LastMs = typeof mainLastMs;
 const lastMs = (app: ElectronApplication): Promise<LastMs> => app.evaluate(() => ({ ...((globalThis as { __learnLastMs?: LastMs }).__learnLastMs ?? {}) }));
 const forgetPurgeTimes = (app: ElectronApplication) =>

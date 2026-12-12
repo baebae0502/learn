@@ -1,6 +1,6 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`createMcpServer > lists all five tools of a document with a recording, in TUTOR_TOOLS order, the reading ones told to name the material 1`] = `
+exports[`createMcpServer > lists all six tools of a document with a recording, in TUTOR_TOOLS order, the reading ones told to name the material 1`] = `
 [
   {
     "annotations": {
@@ -151,10 +151,66 @@ exports[`createMcpServer > lists all five tools of a document with a recording, 
     },
     "name": "search_materials",
   },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Propose a note or a check question for the user to save. Learn shows it as a card under your answer; nothing is saved unless the user accepts it. \`at\` is one cite token of a place you read with read_pdf_pages or read_transcript in this answer, exactly as the tool gave it (for example [[p42¶3]], [[p42]], [[t18:20]], [[B:p3]]). At most 4 proposals per answer.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "answer": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "type": "string",
+        },
+        "at": {
+          "maxLength": 40,
+          "minLength": 1,
+          "type": "string",
+        },
+        "item": {
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "type": "string",
+        },
+        "kind": {
+          "enum": [
+            "note",
+            "check",
+          ],
+          "type": "string",
+        },
+        "material": {
+          "pattern": "^[A-Z]$",
+          "type": "string",
+        },
+        "question": {
+          "maxLength": 500,
+          "minLength": 1,
+          "type": "string",
+        },
+        "text": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "kind",
+        "at",
+      ],
+      "type": "object",
+    },
+    "name": "propose",
+  },
 ]
 `;
 
-exports[`createMcpServer > lists the four read-only tools of a document with strict input schemas, each taking a material key (a renamed tool or field breaks this) 1`] = `
+exports[`createMcpServer > lists the four read-only tools of a document and propose with strict input schemas, each taking a material key (a renamed tool or field breaks this) 1`] = `
 [
   {
     "annotations": {
@@ -267,10 +323,66 @@ exports[`createMcpServer > lists the four read-only tools of a document with str
     },
     "name": "search_materials",
   },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Propose a note or a check question for the user to save. Learn shows it as a card under your answer; nothing is saved unless the user accepts it. \`at\` is one cite token of a place you read with read_pdf_pages or read_transcript in this answer, exactly as the tool gave it (for example [[p42¶3]], [[p42]], [[t18:20]], [[B:p3]]). At most 4 proposals per answer.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "answer": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "type": "string",
+        },
+        "at": {
+          "maxLength": 40,
+          "minLength": 1,
+          "type": "string",
+        },
+        "item": {
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "type": "string",
+        },
+        "kind": {
+          "enum": [
+            "note",
+            "check",
+          ],
+          "type": "string",
+        },
+        "material": {
+          "pattern": "^[A-Z]$",
+          "type": "string",
+        },
+        "question": {
+          "maxLength": 500,
+          "minLength": 1,
+          "type": "string",
+        },
+        "text": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "kind",
+        "at",
+      ],
+      "type": "object",
+    },
+    "name": "propose",
+  },
 ]
 `;
 
-exports[`createMcpServer > lists the four tools of a recording, one of them read_transcript, its own snapshot 1`] = `
+exports[`createMcpServer > lists the four tools of a recording, one of them read_transcript, and propose, its own snapshot 1`] = `
 [
   {
     "annotations": {
@@ -382,6 +494,62 @@ exports[`createMcpServer > lists the four tools of a recording, one of them read
       "type": "object",
     },
     "name": "search_materials",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Propose a note or a check question for the user to save. Learn shows it as a card under your answer; nothing is saved unless the user accepts it. \`at\` is one cite token of a place you read with read_pdf_pages or read_transcript in this answer, exactly as the tool gave it (for example [[p42¶3]], [[p42]], [[t18:20]], [[B:p3]]). At most 4 proposals per answer.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "answer": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "type": "string",
+        },
+        "at": {
+          "maxLength": 40,
+          "minLength": 1,
+          "type": "string",
+        },
+        "item": {
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "type": "string",
+        },
+        "kind": {
+          "enum": [
+            "note",
+            "check",
+          ],
+          "type": "string",
+        },
+        "material": {
+          "pattern": "^[A-Z]$",
+          "type": "string",
+        },
+        "question": {
+          "maxLength": 500,
+          "minLength": 1,
+          "type": "string",
+        },
+        "text": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "kind",
+        "at",
+      ],
+      "type": "object",
+    },
+    "name": "propose",
   },
 ]
 `;

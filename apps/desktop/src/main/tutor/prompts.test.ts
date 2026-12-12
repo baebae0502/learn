@@ -30,6 +30,17 @@ describe('instructions', () => {
     expect(INSTRUCTIONS(N, VIDEO)).toContain('search_materials shows where words appear in the transcript, so you know where to read.');
     expect(INSTRUCTIONS(N, PDF)).toContain('search_materials shows where words appear, so you know which page to read.');
   });
+  it('every head tells of propose in one line, just before its last two (write after the tools, answer in the user\'s language)', () => {
+    const line = 'You may call propose to offer the user a note or a check question about a place you read in this answer (at most one of each unless the user asks for more). '
+      + 'Learn shows it as a card; nothing is saved unless the user accepts it. Call it before you write the answer, like any other tool; never instead of answering.';
+    for (const m of [PDF, VIDEO, AUDIO, { count: 3 }] as const) {
+      const lines = INSTRUCTIONS(N, m).split('\n');
+      expect(lines.at(-3), JSON.stringify(m)).toBe(line);
+      expect(lines.at(-2)).toMatch(/^Write nothing before or between your tool calls/);
+      expect(lines.at(-1)).toBe('Answer in the language of the user\'s question.');
+      expect(lines.filter((l) => l.includes('propose'))).toEqual([line]);
+    }
+  });
   it('reads the head off a scope: one document, one recording, or the count', () => {
     const open = (m: Parameters<typeof initOf>[0]) => createScopeRegistry().open(initOf(m));
     expect(promptMaterialsOf(open([pdfInit('A')]))).toEqual(PDF);

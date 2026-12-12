@@ -3,6 +3,7 @@ import { ConversationsRepository, SubtitlesRepository, TextRepository, type Db }
 import { extractKey, newId, nowIso, type TutorTurnEvent } from '@learn/domain';
 import { freshDb, seedItem } from '../../../../../packages/db/test/fixtures';
 import { createTutorCall } from './call';
+import { createMcpServer } from './mcp/server';
 import { createScopeRegistry, type AcpScope } from './scope';
 import { initOf, pdfInit, timeInit } from './scope-kit';
 import type { ToolDeps } from './tools';
@@ -139,6 +140,63 @@ describe('tutorCall', () => {
     events.length = 0;
     await call()(scope, 'read_pdf_pages', { item: other, from: 1 });
     expect(events.map((e) => (e.kind === 'tool' ? [e.running, e.chip.outcome] : e.kind))).toEqual([[true, 'ok'], [false, 'refused']]);
+  });
+
+  it('propose: one record, its chip told once (no running chip), then the proposal; a refusal tells its chip and no proposal', async () => {
+    const run = call();
+    await run(scope, 'read_pdf_pages', { from: 2 });
+    events.length = 0;
+    const r = await run(scope, 'propose', { kind: 'note', at: '[[p2]]', text: '세포와 신호' });
+    expect(r).toMatchObject({ isError: false, text: 'Proposed a note on page 2 (card 1 of this answer). The user decides whether to save it.' });
+    expect(r).not.toHaveProperty('proposal');
+    const [stored] = repo.proposals(tutorMessageId);
+    expect(stored).toMatchObject({ ordinal: 0, kind: 'note', label: '2쪽', note: { text: '세포와 신호' } });
+    expect(events).toEqual([
+      { conversationId, messageId: tutorMessageId, kind: 'tool', running: false, chip: { tool: 'propose', outcome: 'ok', pageFrom: null, pageTo: null, msFrom: null, msTo: null, withSelection: false, errorCode: null, key: 'A', query: null, places: null } },
+      { conversationId, messageId: tutorMessageId, kind: 'proposal', proposal: stored },
+    ]);
+    expect(rows().slice(-1)).toEqual([['propose', 'ok', null, null, null]]);
+
+    events.length = 0;
+    const refused = await run(scope, 'propose', { kind: 'note', at: '[[p5]]', text: '읽지 않은 쪽' });
+    expect(refused).toMatchObject({ isError: true, text: expect.stringMatching(/^Learn could not verify \[\[p5\]\] in this answer/) });
+    expect(events.map((e) => (e.kind === 'tool' ? [e.kind, e.running, e.chip.tool, e.chip.outcome, e.chip.errorCode] : [e.kind]))).toEqual([['tool', false, 'propose', 'refused', 'UNVERIFIED_PLACE']]);
+    expect(rows().slice(-1)).toEqual([['propose', 'refused', null, null, 'UNVERIFIED_PLACE']]);
+    expect(repo.proposals(tutorMessageId)).toHaveLength(1);
+  });
+
+  it('propose whose write fails for another reason (a database error): the agent gets the server\'s -32603, the window nothing, no record, no card', async () => {
+    const run = call();
+    await run(scope, 'read_pdf_pages', { from: 2 });
+    events.length = 0;
+    const broken = Object.assign(Object.create(repo) as ConversationsRepository, {
+      addProposal: () => { throw Object.assign(new Error('database disk image is malformed'), { name: 'SqliteError', code: 'SQLITE_CORRUPT' }); },
+    });
+    const server = createMcpServer({ call: createTutorCall({ deps, conversations: () => broken, emitTurn: (e) => events.push(e), now: nowIso }) });
+    const conn = { version: null } as { version: null | '2025-11-25' };
+    await server.handle(scope, conn, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25' } });
+    const reply = await server.handle(scope, conn, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'propose', arguments: { kind: 'note', at: '[[p2]]', text: '세포와 신호' } } });
+    expect(reply).toEqual({ jsonrpc: '2.0', id: 2, error: { code: -32603, message: 'Internal error' } });
+    expect(events).toEqual([]);
+    expect(rows().filter((r) => r[0] === 'propose')).toEqual([]);
+    expect(repo.proposals(tutorMessageId)).toEqual([]);
+    // The log has the code alone: no message, no note text.
+    expect(vi.mocked(console.info).mock.calls.map((c) => c[0])).toEqual(['[tutor] mcp-call-failed code=INTERNAL']);
+    // Positive control: the same call through the repository itself is a card, told to the window.
+    const ok = createMcpServer({ call: call() });
+    const conn2 = { version: null } as { version: null | '2025-11-25' };
+    await ok.handle(scope, conn2, { jsonrpc: '2.0', id: 3, method: 'initialize', params: { protocolVersion: '2025-11-25' } });
+    expect(await ok.handle(scope, conn2, { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'propose', arguments: { kind: 'note', at: '[[p2]]', text: '세포와 신호' } } }))
+      .toMatchObject({ result: { isError: false } });
+    expect(events.map((e) => e.kind)).toEqual(['tool', 'proposal']);
+  });
+
+  it('propose with no question being answered: nothing is told, recorded or written', async () => {
+    scope.activeTurn = null;
+    expect(await call()(scope, 'propose', { kind: 'note', at: '[[p1]]', text: 'x' })).toMatchObject({ isError: true, read: null });
+    expect(events).toEqual([]);
+    expect(rows()).toEqual([]);
+    expect(repo.proposals(tutorMessageId)).toEqual([]);
   });
 
   it('a result that comes after its question ended is answered but recorded nowhere', async () => {

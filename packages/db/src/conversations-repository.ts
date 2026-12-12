@@ -3,16 +3,18 @@ import {
   ERROR_CODES, IMAGE_LIMITS, LearnError, STOP_REASONS, SUBTITLE_LIMITS, TOOL_OUTCOMES, TUTOR_LIMITS, TUTOR_TOOLS, agentIdSchema, countsTowardLimit, likePattern, materialKeySchema, materialState, newId, nextMaterialKey,
   passageQuestionSchema, pdfRegionAnchor, pdfSpanAnchor, sentScopeSchema, storedCiteKey, videoAnchor,
   type AgentId, type CueSpan, type ErrorCode, type ItemType, type MaterialKey, type MessageStatus, type MessageView, type PassageKind, type PassageView, type PdfRegionAnchor, type PdfSpanAnchor,
-  type PurgeVariant, type ReadUnits, type RecentSessions, type SentScope, type SessionHit, type SessionMaterial, type SessionSummary, type SessionThread, type SourceChip, type StopReason,
+  type ProposalView, type PurgeVariant, type ReadUnits, type RecentSessions, type SentScope, type SessionHit, type SessionMaterial, type SessionSummary, type SessionThread, type SourceChip, type StopReason,
   type TimeMedia, type ToolChip, type ToolOutcome, type TutorTool,
 } from '@learn/domain';
 import { AnchorsRepository, pageAnchorIn, timeAnchorIn } from './anchors-repository';
-import { attachedAnchorsOf, sweepAnchors } from './anchor-sweep';
+import { attachedAnchorsOf, proposalSpanAnchorsOf, sweepAnchors } from './anchor-sweep';
+import { paragraphOfChunk } from './chunk-paragraph';
 import type { Db } from './connection';
+import { addProposal, decideProposal, proposalsOf, type AddProposalInput, type AddProposalResult, type DecideDeps, type DecideInput, type Decided } from './proposals';
 
 const ANSWER_COLUMN_MAX = 200_000;
 /** The revision is one of this item's own: a source or an anchor never reaches across materials. */
-const OWN_REVISION = `SELECT EXISTS (SELECT 1 FROM item_assets ia JOIN source_revisions r ON r.asset_id = ia.asset_id WHERE ia.item_id = ? AND ia.role = 'original' AND r.id = ?)`;
+export const OWN_REVISION = `SELECT EXISTS (SELECT 1 FROM item_assets ia JOIN source_revisions r ON r.asset_id = ia.asset_id WHERE ia.item_id = ? AND ia.role = 'original' AND r.id = ?)`;
 /** The revision of an item's original file: one asset has one revision, so two items share it exactly when they share the file. */
 const ORIGINAL_REVISION = `SELECT r.id FROM item_assets ia JOIN source_revisions r ON r.asset_id = ia.asset_id WHERE ia.item_id = ? AND ia.role = 'original' ORDER BY r.rowid DESC LIMIT 1`;
 const LABEL = z.string().min(1).max(32);
@@ -222,10 +224,6 @@ function toToolChip(r: { tool: TutorTool; outcome: ToolOutcome; page_from: numbe
   return { tool: r.tool, outcome: r.outcome, pageFrom: r.page_from, pageTo: r.page_to, msFrom: r.ms_from, msTo: r.ms_to, withSelection, errorCode: r.error_code, key: r.material_key, query: r.query, places: r.places };
 }
 
-/** The first 16 code points count in JS: SQLite's substr counts code points of its own and would cut a pair of UTF-16 units wrong. */
-const HEAD_POINTS = 16;
-const headOf = (text: string, from: number, to: number): string => [...text.slice(from, to)].slice(0, HEAD_POINTS).join('');
-
 interface MaterialFacts { itemId: string; type: string; revisionId: string | null }
 
 /** Sessions (conversations), their materials, messages, the pages answers cited and the passages a question carried, and every tool read (spec 6). */
@@ -327,11 +325,13 @@ export class ConversationsRepository {
       if (!owner || owner.deleted_at !== null || owner.item_deleted !== null) throw new LearnError('VALIDATION_FAILED', '이 자료의 세션이 아닙니다.');
       const user = this.db.prepare(`SELECT id FROM messages WHERE conversation_id = ? AND seq = ? AND role = 'user'`).pluck().get(row.conversation_id, row.seq - 1) as string | undefined;
       if (user === undefined) throw new LearnError('NOT_FOUND', '질문을 찾을 수 없습니다.');
-      // A failure during the answer stored the times it had verified; their anchors are its own unless another row still points at one.
+      // A failure during the answer stored the times it had verified and the places it proposed; their anchors are its own unless another row still
+      // points at one. Its proposals go with it, accepted ones too; the notes and cards they made are the user's and stay, with no origin (SET NULL).
       const spans = this.db.prepare(`SELECT s.anchor_id FROM message_sources s JOIN anchors a ON a.id = s.anchor_id
                                      WHERE s.message_id = ? AND s.role = 'cited' AND a.precision = 'span'`).pluck().all(id) as string[];
+      const proposed = proposalSpanAnchorsOf(this.db, [id]);
       this.db.prepare('DELETE FROM messages WHERE id = ?').run(id);
-      sweepAnchors(this.db, spans);
+      sweepAnchors(this.db, [...spans, ...proposed]);
       const tutorMessageId = newId();
       this.db.prepare(`INSERT INTO messages (id, conversation_id, seq, role, kind, text, status, agent, created_at) VALUES (?, ?, ?, 'tutor', 'answer', '', 'streaming', ?, ?)`)
         .run(tutorMessageId, row.conversation_id, row.seq, a, at);
@@ -481,10 +481,7 @@ export class ConversationsRepository {
 
   /** The paragraph a stored cite names: its range in the page's text and its first words; null once the page's text was written again. */
   private paragraphOf(chunkId: number | null): SourceChip['paragraph'] {
-    if (chunkId === null) return null;
-    const r = this.db.prepare(`SELECT c.char_from, c.char_to, p.text FROM extracted_chunks c JOIN page_texts p ON p.sha256 = c.sha256 AND p.page_index = c.page_index WHERE c.id = ?`)
-      .get(chunkId) as { char_from: number; char_to: number; text: string } | undefined;
-    return r ? { from: r.char_from, to: r.char_to, head: headOf(r.text, r.char_from, r.char_to) } : null;
+    return paragraphOfChunk(this.db, chunkId);
   }
 
   dropBeforeAnswer(userMessageId: string, tutorMessageId: string): { conversationDeleted: boolean } {
@@ -496,10 +493,12 @@ export class ConversationsRepository {
       if (!user || !tutor || user.conversation_id !== tutor.conversation_id) throw new LearnError('NOT_FOUND', '지울 메시지를 찾을 수 없습니다.');
       if (tutor.status !== 'streaming' || user.seq !== tutor.seq - 1) throw new LearnError('VALIDATION_FAILED', '지울 수 없는 메시지입니다.');
       // The pictures, sources and (of a new session) material rows go with their rows; the anchors a passage made are its own unless another row points at one.
+      // The answer's proposals go with it (cascade), and the time anchors they named with them unless another row points at one.
       const anchors = this.db.prepare(`SELECT s.anchor_id FROM message_sources s JOIN anchors a ON a.id = s.anchor_id
                                        WHERE s.message_id = ? AND s.role = 'attached' AND a.precision IN ('span', 'region')`).pluck().all(userId) as string[];
+      const proposed = proposalSpanAnchorsOf(this.db, [tutorId]);
       this.db.prepare('DELETE FROM messages WHERE id IN (?, ?)').run(userId, tutorId);
-      sweepAnchors(this.db, anchors);
+      sweepAnchors(this.db, [...anchors, ...proposed]);
       const left = this.db.prepare(`SELECT COUNT(*) FROM messages WHERE conversation_id = ? AND role = 'user'`).pluck().get(user.conversation_id) as number;
       if (left > 0) return { conversationDeleted: false };
       // The opening anchor of a session made now is the question's own: a time anchor no one else points at would stay for good.
@@ -509,6 +508,22 @@ export class ConversationsRepository {
       sweepAnchors(this.db, opened);
       return { conversationDeleted: true };
     })();
+  }
+
+  /** A proposal of the answer still streaming, on its place's shared anchor (spec 13.4); see `addProposal`. */
+  addProposal(input: AddProposalInput, now: string): AddProposalResult {
+    return addProposal(this.db, input, now);
+  }
+
+  /** The answer's proposals in ordinal order. */
+  proposals(messageId: string): ProposalView[] {
+    const id = parse(idSchema, messageId);
+    return proposalsOf(this.db, [id]).get(id) ?? [];
+  }
+
+  /** Accept, dismiss or restore one proposal in one transaction (spec 13.6); see `decideProposal`. */
+  decideProposal(input: DecideInput, d: DecideDeps): Decided {
+    return decideProposal(this.db, input, d);
   }
 
   addToolRead(tutorMessageId: string, read: ToolReadInput, now: string): ToolChip {
@@ -743,6 +758,7 @@ export class ConversationsRepository {
       ...(s.passage === 'region' && s.quad_json !== null ? { quad: JSON.parse(s.quad_json) as number[] } : {}),
     });
     const selectionBySeq = new Map(rows.map((m) => [m.seq, (sources.get(m.id) ?? []).some((s) => s.role === 'attached')] as const));
+    const proposals = proposalsOf(this.db, rows.filter((m) => m.role === 'tutor').map((m) => m.id));
     const messages = rows.map((m): MessageView => {
       const own = sources.get(m.id) ?? [];
       return {
@@ -752,6 +768,7 @@ export class ConversationsRepository {
         tools: (tools.get(m.id) ?? []).map((t) => toToolChip(t, selectionBySeq.get(m.seq - 1) === true)),
         sent: m.sent_json === null ? null : (JSON.parse(m.sent_json) as SentScope),
         unverified: null,
+        proposals: proposals.get(m.id) ?? [],
       };
     });
     return { session: toSummary(summary), item, materials: this.materials(id), messages };

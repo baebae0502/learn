@@ -37,11 +37,16 @@ describe('the live turn: what the window heard of an answer still coming', () =>
     expect(applyTurnEvent(first, ev({ kind: 'done', status: 'complete', stopReason: 'end_turn', sources: [], unverified: [] }))).toBe(first);
     expect(applyTurnEvent(first, ev({ kind: 'failed', phase: 'during', code: 'AGENT_EXITED' }))).toBe(first);
   });
+  it('a proposal notice leaves the live turn as it is (the cards come with the stored thread until the cards are drawn live)', () => {
+    const first = applyTurnEvent(null, ev({ kind: 'text', append: 'a' }));
+    const proposal = { ordinal: 0, kind: 'note' as const, key: 'A' as const, label: 'p1', place: { kind: 'page' as const, pageIndex: 0, para: null, paragraph: null }, anchorId: null, revisionId: null, note: { text: 'n' }, check: null, state: 'pending' as const, result: null };
+    expect(applyTurnEvent(first, ev({ kind: 'proposal', proposal }))).toBe(first);
+  });
 });
 
 const answer = (over: Partial<MessageView> = {}): MessageView => ({
   id: M, seq: 2, role: 'tutor', kind: 'answer', text: '', status: 'streaming', stopReason: null, errorCode: null, agent: 'fake', createdAt: '2026-11-12T00:00:00.000Z',
-  passages: [], sources: [], tools: [], sent: null, unverified: null, ...over,
+  passages: [], sources: [], tools: [], sent: null, unverified: null, proposals: [], ...over,
 });
 const thread = (...messages: MessageView[]): SessionThread => ({
   session: { id: C, itemId: 'i', title: 'q', renamed: false, agent: 'fake', mixedAgents: false, createdAt: '2026-11-12T00:00:00.000Z', updatedAt: '2026-11-12T00:00:00.000Z', materials: 1, materialTitles: [] },
@@ -50,7 +55,7 @@ const thread = (...messages: MessageView[]): SessionThread => ({
 });
 
 describe('which of the live and the stored answer is drawn', () => {
-  const live = { tutorMessageId: M, text: '읽은 쪽을 바탕으로', tools: [read(41, 42)], running: null, readSoFar: [{ key: 'A' as const, from: 41, to: 42, marks: false }] };
+  const live = { tutorMessageId: M, text: '읽은 쪽을 바탕으로', tools: [read(41, 42)], running: null, readSoFar: [{ key: 'A' as const, from: 41, to: 42, marks: false }], proposals: [] };
   it('the live one while it holds all the stored one has (the stored text is saved every 2 s, a prefix of it)', () => {
     expect(liveOver(null, live)).toBe(live);
     expect(liveOver(thread(), live)).toBe(live);
@@ -86,7 +91,7 @@ describe('the answer still coming in a session: what 중지, esc and 답 중지 
     expect(comingAnswer(null, null)).toBeNull();
   });
   it('needs only the live answer\'s id: whatever its text says against the stored one, the same answer comes', () => {
-    const live = { tutorMessageId: M, text: '그 뒤의 글', tools: [read(41, 42)], running: null, readSoFar: [] };
+    const live = { tutorMessageId: M, text: '그 뒤의 글', tools: [read(41, 42)], running: null, readSoFar: [], proposals: [] };
     // Stored text that is not a prefix of the live one, or more tools stored: the stored one is drawn, and it is the same answer.
     for (const stored of [answer({ text: '앞서 받은 글 ' }), answer({ tools: [read(1), read(41, 42)] })]) {
       expect(liveOver(thread(stored), live)).toBeNull();

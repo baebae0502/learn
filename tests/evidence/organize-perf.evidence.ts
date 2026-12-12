@@ -9,7 +9,7 @@
 import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { organizeWireBytes, unpackOrganize } from '../../packages/domain/src/organize';
-import { FIXTURES, createCollection, importPaths, launch, recordedPopupTimes, rowAt, seedRows, stubContextMenu } from '../e2e/helpers';
+import { FIXTURES, createCollection, importPaths, launch, recordedPopupTimes, rowAt, seedRows, stubContextMenu, inMainTurn } from '../e2e/helpers';
 import { writeJson } from './capture';
 import { limitFailures } from './budget';
 import { seedOrganizeFixture, type ScopeFact } from './organize-fixture';
@@ -166,10 +166,7 @@ test('10,000 items with the organise fixture: organise IPC, view switch, tag fil
 
     // 1. The library: one real PDF, 10,000 items sharing its file, then the organise fixture over all 10,001.
     const [from] = await importPaths(page, [path.join(FIXTURES, 'sample.pdf')]);
-    const added = await app.evaluate(
-      (_electron, input) => (globalThis as unknown as { __learnTest: { seedItems(i: typeof input): number } }).__learnTest.seedItems(input),
-      { fromItemId: from!.id, rows: seedRows(ITEMS) },
-    );
+    const added = await inMainTurn<number>(app, 'seedItems', { fromItemId: from!.id, rows: seedRows(ITEMS) });
     expect(added, 'main added every seeded row, in one transaction').toBe(ITEMS);
     await expect.poll(shownTotal, { timeout: 30_000 }).toBeGreaterThanOrEqual(ITEMS);
     const org = await seedOrganizeFixture(app, page);

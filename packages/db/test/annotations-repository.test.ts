@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ANNOTATION_LIMITS, newId, type AnnotationOp, type AnnotationType, type SourceAnchor } from '@learn/domain';
-import { AnnotationsRepository, ConversationsRepository, pageAnchorIn, type CheckedFrameImage, type Db } from '../src/index';
+import { AnnotationsRepository, ConversationsRepository, pageAnchorIn, writeAnnotationRow, writeCardRow, type CheckedFrameImage, type Db } from '../src/index';
 import { expectLearnError, freshDb, seedItem } from './fixtures';
 
 const NOW = '2026-12-02T09:00:00.000Z';
@@ -462,5 +462,31 @@ describe('AnnotationsRepository.withDeleted (the E2E hooks\' view)', () => {
     expect(all.annotations[0]).toMatchObject({ type: 'note', body: { text: '세포막' } });
     expect(r.repo.list(r.itemId).annotations.map((x) => x.id)).toEqual([idOf(a)]);
     expect(all.cards).toEqual([]);
+  });
+});
+
+describe('writeAnnotationRow and writeCardRow (what accepting a proposal writes)', () => {
+  it('write a row on an anchor of its own with its origin, and refuse a body or an anchor that does not fit, writing nothing', () => {
+    const r = setup();
+    const t = new ConversationsRepository(r.db).beginTurn({ conversationId: null, itemId: r.itemId, revisionId: r.revisionId, agent: 'fake', openedAt: { kind: 'page', pageIndex: 0 }, materials: [],
+      user: { kind: 'question', text: 'q', sent: { selection: 0, replayedTurns: 0, preamble: true }, passages: [] }, now: NOW });
+    const page: SourceAnchor = { kind: 'pdf', revisionId: r.revisionId, precision: 'page', pageIndex: 4 };
+    const base = { itemId: r.itemId, anchor: page, operationId: 'proposal:x:0', originMessageId: t.tutorMessageId, now: NOW };
+    const write = (f: () => void) => r.db.transaction(f)();
+    const anchors = () => count(r.db, 'SELECT COUNT(*) FROM anchors');
+    const before = anchors();
+    expectLearnError(() => write(() => writeAnnotationRow(r.db, { ...base, id: newId(), type: 'memo', color: 2, body: { text: '노트' } })), 'VALIDATION_FAILED');
+    expectLearnError(() => write(() => writeAnnotationRow(r.db, { ...base, id: newId(), type: 'note', color: 2, body: { text: '' } })), 'VALIDATION_FAILED');
+    expectLearnError(() => write(() => writeCardRow(r.db, { ...base, id: newId(), anchor: span(r.revisionId), question: '문제', answer: '정답' })), 'VALIDATION_FAILED');
+    expectLearnError(() => write(() => writeCardRow(r.db, { ...base, id: newId(), question: 'q'.repeat(501), answer: '정답' })), 'VALIDATION_FAILED');
+    expect([count(r.db, 'SELECT COUNT(*) FROM annotations'), count(r.db, 'SELECT COUNT(*) FROM cards'), anchors()]).toEqual([0, 0, before]);
+    const noteId = newId(); const cardId = newId();
+    write(() => writeAnnotationRow(r.db, { ...base, id: noteId, type: 'note', color: 2, body: { text: '노트' } }));
+    write(() => writeCardRow(r.db, { ...base, id: cardId, question: '문제', answer: '정답' }));
+    const list = r.repo.list(r.itemId);
+    expect(list.annotations).toMatchObject([{ id: noteId, type: 'note', color: 2, originMessageId: t.tutorMessageId, anchor: page, body: { text: '노트' } }]);
+    expect(list.cards).toMatchObject([{ id: cardId, kind: 'check', question: '문제', answer: '정답', originMessageId: t.tutorMessageId, anchor: page, version: 1 }]);
+    expect(list.annotations[0]!.anchorId).not.toBe(list.cards[0]!.anchorId);
+    expect(r.db.prepare('SELECT text FROM annotation_texts WHERE annotation_id = ?').pluck().get(noteId)).toBe('노트');
   });
 });

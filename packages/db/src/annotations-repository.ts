@@ -1,5 +1,5 @@
 import {
-  ANNOTATION_LIMITS, ITEM_TYPES_OF, LearnError, annotationColorSchema, annotationShape, searchTextOf, sortReading, sourceAnchor,
+  ANNOTATION_LIMITS, ITEM_TYPES_OF, LearnError, annotationColorSchema, annotationShape, proposalBodySchema, searchTextOf, sortReading, sourceAnchor,
   type AnnotationBodies, type AnnotationColor, type AnnotationOp, type AnnotationRecord, type AnnotationType, type AnnotationsApplied, type AnnotationsList, type CardRecord,
   type SourceAnchor,
 } from '@learn/domain';
@@ -66,6 +66,46 @@ function toCard(r: CardDbRow): CardRecord | undefined {
 }
 
 const SOURCE_REVISION_OF_ITEM = `SELECT 1 FROM source_revisions r JOIN item_assets ia ON ia.asset_id = r.asset_id AND ia.role = 'original' WHERE ia.item_id = ? AND r.id = ?`;
+
+/**
+ * Inside the caller's transaction: one annotation on an anchor of its own (N5), its body checked with its anchor, and its text row for the body
+ * search. Both the renderer's create and an accepted proposal write here; the caller has checked the item, the type and the revision.
+ */
+export function writeAnnotationRow(db: Db, r: {
+  id: string; itemId: string; type: AnnotationType; color: AnnotationColor; anchor: SourceAnchor; body: unknown; operationId: string; originMessageId: string | null; now: string;
+}): void {
+  if (!annotationColorSchema.safeParse(r.color).success) throw bad();
+  const shaped = annotationShape(r.type, r.anchor, r.body);
+  if (!shaped.ok) throw bad();
+  const anchorId = insertAnchor(db, r.anchor).id;
+  db.prepare(`INSERT INTO annotations (id, item_id, anchor_id, type, color, body_json, version, operation_id, origin_message_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`)
+    .run(r.id, r.itemId, anchorId, r.type, r.color, JSON.stringify(shaped.body), r.operationId, r.originMessageId, r.now, r.now);
+  const text = searchTextOf(r.type, shaped.body as AnnotationBodies[AnnotationType]);
+  if (text !== null) db.prepare('INSERT INTO annotation_texts (annotation_id, text) VALUES (?, ?)').run(r.id, text);
+}
+
+/** A check question sits where its proposal pointed: on a page, or on one instant of a recording. */
+function cardAnchorFits(anchor: SourceAnchor): boolean {
+  if (anchor.kind === 'pdf') return anchor.precision === 'page';
+  if (anchor.kind !== 'video' && anchor.kind !== 'audio') return false;
+  return anchor.startMs === anchor.endMs && !('frame' in anchor && anchor.frame) && !('rect' in anchor && anchor.rect);
+}
+
+/** Inside the caller's transaction: one check question on an anchor of its own. Only accepting a proposal makes one (no create op — N40). */
+export function writeCardRow(db: Db, c: { id: string; itemId: string; anchor: SourceAnchor; question: string; answer: string; operationId: string; originMessageId: string | null; now: string }): void {
+  const parsed = sourceAnchor.safeParse(c.anchor);
+  if (!parsed.success || !cardAnchorFits(parsed.data)) throw bad();
+  const body = proposalBodySchema.check.safeParse({ question: c.question, answer: c.answer });
+  if (!body.success) throw bad();
+  const anchorId = insertAnchor(db, parsed.data).id;
+  db.prepare(`INSERT INTO cards (id, item_id, anchor_id, kind, question, answer, origin_message_id, version, operation_id, created_at, updated_at) VALUES (?, ?, ?, 'check', ?, ?, ?, 1, ?, ?, ?)`)
+    .run(c.id, c.itemId, anchorId, body.data.question, body.data.answer, c.originMessageId, c.operationId, c.now, c.now);
+}
+
+/** Inside the caller's transaction, after its writes: more live annotations than an item may hold undo them all. */
+export function checkAnnotationRoom(db: Db, itemId: string): void {
+  if (count(db, 'SELECT COUNT(*) FROM annotations WHERE item_id = ? AND deleted_at IS NULL', itemId) > ANNOTATION_LIMITS.perItem) throw new LearnError('LIMIT_REACHED', FULL);
+}
 
 /** Annotations of one item: each on an anchor of its own, written in one transaction per batch (spec 7.3, 14.2). */
 export class AnnotationsRepository {
@@ -154,7 +194,7 @@ export class AnnotationsRepository {
           this.toggle('cards', itemId, operationId, op.id, op.expectedVersion, op.op === 'restoreCard', now);
         }
       }
-      if (adds && count(this.db, 'SELECT COUNT(*) FROM annotations WHERE item_id = ? AND deleted_at IS NULL', itemId) > ANNOTATION_LIMITS.perItem) throw new LearnError('LIMIT_REACHED', FULL);
+      if (adds) checkAnnotationRoom(this.db, itemId);
       if (inkChanged && inkPoints(this.db, itemId) > ANNOTATION_LIMITS.inkPointsPerItem) throw new LearnError('LIMIT_REACHED', FULL);
       return versions();
     })();
@@ -186,25 +226,18 @@ export class AnnotationsRepository {
       throw bad();
     }
     if (!Object.hasOwn(ITEM_TYPES_OF, type) || !(ITEM_TYPES_OF[type] as readonly string[]).includes(itemType)) throw bad();
-    if (!annotationColorSchema.safeParse(color).success) throw bad();
     const parsed = sourceAnchor.safeParse(op.annotation.anchor);
     if (!parsed.success) throw bad();
     const anchor: SourceAnchor = parsed.data;
     if (!this.db.prepare(SOURCE_REVISION_OF_ITEM).get(itemId, anchor.revisionId)) throw bad();
     // The renderer makes no page notes in M9a; a note sits on a point of a page.
     if (type === 'note' && anchor.kind === 'pdf' && anchor.precision === 'page') throw bad();
-    const shaped = annotationShape(type, anchor, op.annotation.body);
-    if (!shaped.ok) throw bad();
     const image = type === 'frame' ? images?.get(id) : undefined;
     if (type === 'frame') {
       if (!image || image.bytes.length < 1 || image.bytes.length > IMAGE_MAX_BYTES || image.sha256.length !== 64
         || !(image.width >= 1 && image.width <= IMAGE_MAX_SIDE && image.height >= 1 && image.height <= IMAGE_MAX_SIDE)) throw bad();
     }
-    const anchorId = insertAnchor(this.db, anchor).id;
-    this.db.prepare(`INSERT INTO annotations (id, item_id, anchor_id, type, color, body_json, version, operation_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`)
-      .run(id, itemId, anchorId, type, color, JSON.stringify(shaped.body), operationId, now, now);
-    const text = searchTextOf(type, shaped.body as AnnotationBodies[AnnotationType]);
-    if (text !== null) this.db.prepare('INSERT INTO annotation_texts (annotation_id, text) VALUES (?, ?)').run(id, text);
+    writeAnnotationRow(this.db, { id, itemId, type, color, anchor, body: op.annotation.body, operationId, originMessageId: null, now });
     if (image) {
       this.db.prepare(`INSERT INTO annotation_images (annotation_id, mime, width, height, bytes, sha256, created_at) VALUES (?, 'image/jpeg', ?, ?, ?, ?, ?)`)
         .run(id, image.width, image.height, image.bytes, image.sha256, now);

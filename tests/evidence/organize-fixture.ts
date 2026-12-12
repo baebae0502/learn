@@ -4,6 +4,7 @@
 import { expect, type ElectronApplication, type Page } from '@playwright/test';
 import { unpackOrganize } from '../../packages/domain/src/organize';
 import { TAG_COLORS, type TagColorId } from '../../packages/domain/src/tag-colors';
+import { inMainTurn } from '../e2e/helpers';
 
 export interface OrganizeSeedInput {
   items: string[];
@@ -196,10 +197,7 @@ export async function seedOrganizeFixture(app: ElectronApplication, page: Page, 
     return r.data.map((i) => i.id);
   });
   const fixture = buildOrganizeFixture(ids.length, spec);
-  const seeded = await app.evaluate(
-    (_electron, input) => (globalThis as unknown as { __learnTest: { seedOrganize(i: typeof input): { collectionIds: string[]; tagIds: string[] } } }).__learnTest.seedOrganize(input),
-    { ...fixture.input, items: ids },
-  );
+  const seeded = await inMainTurn<{ collectionIds: string[]; tagIds: string[] }>(app, 'seedOrganize', { ...fixture.input, items: ids });
   const wire = await page.evaluate(async () => {
     const r = await window.learn.library.organize();
     if (!r.ok) throw new Error(`library.organize failed: ${r.code}`);

@@ -23,6 +23,7 @@ export * from './metadata';
 export * from './organize';
 export * from './page-text';
 export * from './pdf-outline';
+export * from './proposals';
 export * from './reading';
 export * from './result';
 export * from './settings';

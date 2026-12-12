@@ -1,11 +1,11 @@
-import { LearnError, TUTOR_LIMITS, checkCitations, formatClock, type CiteMaterials, type ErrorCode, type MaterialKey, type SourceChip, type StopReason, type TimeMedia, type TutorTurnEvent, type UnverifiedCite } from '@learn/domain';
+import { LearnError, TUTOR_LIMITS, checkCitations, type CiteMaterials, type ErrorCode, type MaterialKey, type SourceChip, type StopReason, type TutorTurnEvent, type UnverifiedCite } from '@learn/domain';
 import type { ConversationsRepository, FinishTurnInput } from '@learn/db';
-import { mainStrings } from '../strings';
 import { timeLast } from '../perf';
 import type { PromptBlock, PromptOutcome, SessionUpdate } from './acp/client';
 import { RpcError } from './acp/jsonrpc';
 import { isLoginRequired } from './agents/isolation';
 import { tutorLog } from './log';
+import { placeOfVerified, type PlaceMaterial } from './places';
 
 /**
  * What a finished answer's cites are checked against, and what each verified one is stamped with: `check` is the session's materials as
@@ -13,7 +13,7 @@ import { tutorLog } from './log';
  */
 export interface TurnMaterials {
   check: CiteMaterials;
-  of(key: MaterialKey): { revisionId: string; kind: 'pdf' } | { revisionId: string; kind: 'time'; media: TimeMedia; durationMs: number | null } | null;
+  of(key: MaterialKey): PlaceMaterial | null;
 }
 
 export interface TurnInput {
@@ -70,27 +70,17 @@ export function stripErrorTail(text: string, message: string): string {
 }
 
 /**
- * The sources a finished answer stores: its verified cites, each stamped with the revision of its own material and labelled (a page by
- * mainStrings, a paragraph with its page, a time by formatClock), and the cites left unverified for the renderer to judge.
+ * The sources a finished answer stores: its verified cites, each stamped with the revision of its own material and labelled as
+ * placeOfVerified places it (a cite of a material that is gone, or of the other kind, is dropped).
  */
 export function verifiedSources(text: string, repo: TurnDeps['repo'], tutorMessageId: string, m: TurnMaterials, chunkOf: TurnInput['chunkOf']):
   FinishTurnInput['verified'] {
   const check = timeLast('tutorCheck', () => checkCitations(text, repo.readUnits(tutorMessageId), m.check));
-  const verified = check.verified.flatMap((v): FinishTurnInput['verified'] => {
+  return check.verified.flatMap((v): FinishTurnInput['verified'] => {
     const material = m.of(v.key);
-    if (material === null) return [];
-    if (v.kind === 'page') {
-      if (material.kind !== 'pdf') return [];
-      return [{
-        kind: 'page', key: v.key, revisionId: material.revisionId, pageIndex: v.pageIndex, para: v.para,
-        chunkId: v.para === null ? null : chunkOf(v.key, v.pageIndex, v.para),
-        label: v.para === null ? mainStrings.tutor.pageLabel(v.pageIndex + 1) : mainStrings.tutor.paragraphLabel(v.pageIndex + 1, v.para + 1),
-      }];
-    }
-    if (material.kind !== 'time') return [];
-    return [{ kind: 'time', key: v.key, revisionId: material.revisionId, media: material.media, atMs: v.atMs, startMs: v.cue.startMs, endMs: v.cue.endMs, label: formatClock(v.atMs, material.durationMs ?? v.atMs) }];
+    const place = material === null ? null : placeOfVerified(v, material, (pageIndex, para) => chunkOf(v.key, pageIndex, para));
+    return place === null ? [] : [place];
   });
-  return verified;
 }
 
 /** What separates text that ends here from a new paragraph: nothing when it already ends one, the rest of the blank line otherwise. */

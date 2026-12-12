@@ -141,6 +141,37 @@ describe('tutorCall', () => {
     expect(events.map((e) => (e.kind === 'tool' ? [e.running, e.chip.outcome] : e.kind))).toEqual([[true, 'ok'], [false, 'refused']]);
   });
 
+  it('propose: one record, its chip told once (no running chip), then the proposal; a refusal tells its chip and no proposal', async () => {
+    const run = call();
+    await run(scope, 'read_pdf_pages', { from: 2 });
+    events.length = 0;
+    const r = await run(scope, 'propose', { kind: 'note', at: '[[p2]]', text: '세포와 신호' });
+    expect(r).toMatchObject({ isError: false, text: 'Proposed a note on page 2 (card 1 of this answer). The user decides whether to save it.' });
+    expect(r).not.toHaveProperty('proposal');
+    const [stored] = repo.proposals(tutorMessageId);
+    expect(stored).toMatchObject({ ordinal: 0, kind: 'note', label: '2쪽', note: { text: '세포와 신호' } });
+    expect(events).toEqual([
+      { conversationId, messageId: tutorMessageId, kind: 'tool', running: false, chip: { tool: 'propose', outcome: 'ok', pageFrom: null, pageTo: null, msFrom: null, msTo: null, withSelection: false, errorCode: null, key: 'A', query: null, places: null } },
+      { conversationId, messageId: tutorMessageId, kind: 'proposal', proposal: stored },
+    ]);
+    expect(rows().slice(-1)).toEqual([['propose', 'ok', null, null, null]]);
+
+    events.length = 0;
+    const refused = await run(scope, 'propose', { kind: 'note', at: '[[p5]]', text: '읽지 않은 쪽' });
+    expect(refused).toMatchObject({ isError: true, text: expect.stringMatching(/^Learn could not verify \[\[p5\]\] in this answer/) });
+    expect(events.map((e) => (e.kind === 'tool' ? [e.kind, e.running, e.chip.tool, e.chip.outcome, e.chip.errorCode] : [e.kind]))).toEqual([['tool', false, 'propose', 'refused', 'UNVERIFIED_PLACE']]);
+    expect(rows().slice(-1)).toEqual([['propose', 'refused', null, null, 'UNVERIFIED_PLACE']]);
+    expect(repo.proposals(tutorMessageId)).toHaveLength(1);
+  });
+
+  it('propose with no question being answered: nothing is told, recorded or written', async () => {
+    scope.activeTurn = null;
+    expect(await call()(scope, 'propose', { kind: 'note', at: '[[p1]]', text: 'x' })).toMatchObject({ isError: true, read: null });
+    expect(events).toEqual([]);
+    expect(rows()).toEqual([]);
+    expect(repo.proposals(tutorMessageId)).toEqual([]);
+  });
+
   it('a result that comes after its question ended is answered but recorded nowhere', async () => {
     // A PDF whose text is still pending: the read waits, and the question ends meanwhile.
     const pending = seedItem(db, { title: 'Pending' });

@@ -29,6 +29,16 @@ export const TOOL_INPUTS = {
     .refine((a) => a.to_ms === undefined || a.to_ms > a.from_ms, { message: 'to_ms comes after from_ms', path: ['to_ms'] }),
   // A control character (NUL breaks FTS5 and SQLite's length(); tab, newline and return stay, they only separate words) makes the call a bad one.
   search_materials: z.object({ query: z.string().normalize('NFC').min(1).max(TUTOR_LIMITS.searchQuery).refine((q) => !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(q), { message: 'no control characters' }), material }),
+  // One object, not a union of the two kinds: an MCP inputSchema must be of type object, and a union is written as anyOf.
+  propose: z.object({
+    kind: z.enum(['note', 'check']),
+    at: z.string().min(1).max(TUTOR_LIMITS.proposalAtChars),
+    text: z.string().normalize('NFC').min(1).max(TUTOR_LIMITS.proposalNoteChars).optional(),
+    question: z.string().normalize('NFC').min(1).max(TUTOR_LIMITS.proposalQuestionChars).optional(),
+    answer: z.string().normalize('NFC').min(1).max(TUTOR_LIMITS.proposalAnswerChars).optional(),
+    material,
+    item,
+  }).refine((a) => (a.kind === 'note' ? a.text !== undefined : a.question !== undefined && a.answer !== undefined), { message: 'a note needs text; a check question needs question and answer' }),
 } satisfies Record<TutorTool, z.ZodObject>;
 /** The same shapes strict, for the inputSchema the agent is told. */
 export const toolInputSchemas = {
@@ -37,6 +47,7 @@ export const toolInputSchemas = {
   read_pdf_pages: TOOL_INPUTS.read_pdf_pages.strict(),
   read_transcript: TOOL_INPUTS.read_transcript.strict(),
   search_materials: TOOL_INPUTS.search_materials.strict(),
+  propose: TOOL_INPUTS.propose.strict(),
 } satisfies Record<TutorTool, z.ZodObject>;
 
 export const TOOL_DESCRIPTIONS: Record<TutorTool, string> = {
@@ -50,6 +61,9 @@ export const TOOL_DESCRIPTIONS: Record<TutorTool, string> = {
     + 'Words of three or more letters are matched by an index, two-letter words as written, one-letter words are ignored; every word must appear in the same page or cue. '
     + `At most ${TUTOR_LIMITS.searchHits} places, each with a short snippet and the token to cite once you have read it. `
     + 'A place found here is a lead, not a read: cite it only after read_pdf_pages or read_transcript returns it.',
+  propose: 'Propose a note or a check question for the user to save. Learn shows it as a card under your answer; nothing is saved unless the user accepts it. '
+    + '`at` is one cite token of a place you read with read_pdf_pages or read_transcript in this answer, exactly as the tool gave it '
+    + `(for example [[p42¶3]], [[p42]], [[t18:20]], [[B:p3]]). At most ${TUTOR_LIMITS.proposalsPerTurn} proposals per answer.`,
 };
 
 const NAME_THE_MATERIAL = ' Name the material by its key with material (A when left out); get_context lists the keys.';
@@ -63,8 +77,16 @@ export function toolDescription(tool: TutorTool, scope: Pick<AcpScope, 'material
   return scope.materials.size > 1 && (tool === 'get_outline' || tool === 'read_pdf_pages' || tool === 'read_transcript') ? `${base}${NAME_THE_MATERIAL}` : base;
 }
 
-/** On every tool: harmless for Claude, and what a later read-only agent needs before it runs a tool unasked. */
-export const TOOL_ANNOTATIONS = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
+type ToolHints = { readOnlyHint: boolean; destructiveHint: false; idempotentHint: boolean; openWorldHint: false };
+const reads = (): ToolHints => ({ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+/**
+ * Each tool's hints: harmless for Claude, and what a later read-only agent needs before it runs a tool unasked. propose leaves a card in the
+ * conversation, so calling it is neither read-only nor the same twice; it is allowed without a prompt all the same (isolation.ts).
+ */
+export const TOOL_ANNOTATIONS: Record<TutorTool, ToolHints> = {
+  get_context: reads(), get_outline: reads(), read_pdf_pages: reads(), read_transcript: reads(), search_materials: reads(),
+  propose: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+};
 
 export interface ToolDeps {
   text: Pick<TextRepository, 'pages' | 'stateOf' | 'paragraphs' | 'paragraphsReady' | 'paragraphsFailed' | 'docFacts'>;
@@ -89,7 +111,8 @@ export interface ToolCallResult {
 /** Why a read was not ok, as tool_reads keeps it. */
 export type ReadCode =
   | 'BAD_ARGS' | 'OUT_OF_SCOPE' | 'PAGE_BUDGET' | 'TEXT_PENDING' | 'BEYOND_INDEX'
-  | 'TEXT_EMPTY' | 'TEXT_LOCKED' | 'TEXT_DAMAGED' | 'TEXT_TOO_LARGE' | 'TEXT_GAVE_UP' | 'TRANSCRIPT_BUDGET' | 'NO_TRANSCRIPT' | 'NO_WORDS' | 'SEARCH_BUDGET';
+  | 'TEXT_EMPTY' | 'TEXT_LOCKED' | 'TEXT_DAMAGED' | 'TEXT_TOO_LARGE' | 'TEXT_GAVE_UP' | 'TRANSCRIPT_BUDGET' | 'NO_TRANSCRIPT' | 'NO_WORDS' | 'SEARCH_BUDGET'
+  | 'UNVERIFIED_PLACE' | 'PROPOSAL_BUDGET';
 
 /** What the model reads: English, like the tool descriptions. */
 export const SAY = {
@@ -119,6 +142,11 @@ export const SAY = {
   searchLeads: 'these places are leads, not reads: a place can be cited only after read_pdf_pages or read_transcript returns it',
   searchMore: 'more places match: narrow the query or name one material',
   citeKeyed: 'Cite with the material\'s key: [[A:p42¶3]], [[B:t18:20]]. Read a place with read_pdf_pages or read_transcript before citing it: search_materials only shows where to read.',
+  proposeAt: 'at must be one cite token such as [[p42]] or [[t18:20]].',
+  unverifiedPlace: (at: string) => `Learn could not verify ${at} in this answer: read it with read_pdf_pages (or read_transcript) first, then propose again.`,
+  proposalBudget: `This answer already has ${TUTOR_LIMITS.proposalsPerTurn} proposals.`,
+  /** `what` is "a note on page 42 ¶3", "a check question on 18:20" or "a note on material B, page 3". */
+  proposed: (what: string, n: number) => `Proposed ${what} (card ${n} of this answer). The user decides whether to save it.`,
 } as const;
 
 export const NO_TEXT: Record<'empty' | BodyTextFailure, { why: string; code: ReadCode }> = {
@@ -144,11 +172,11 @@ export const several = (scope: Pick<AcpScope, 'materials'>): boolean => scope.ma
 export const keyIn = (scope: Pick<AcpScope, 'materials'>, sm: ScopeMaterial): MaterialKey | undefined => (several(scope) ? sm.key : undefined);
 const materialTail = (scope: Pick<AcpScope, 'materials'>, sm: ScopeMaterial): string => (several(scope) ? ` · material ${sm.key}` : '');
 /** Which extractor cut the text a PDF is read from: v2 once its paragraphs are in, v1 until then. */
-const provenance = (sm: ScopeMaterial, deps: ToolDeps): TutorEnvelope['provenance'] => ({
+export const provenance = (sm: ScopeMaterial, deps: Pick<ToolDeps, 'text'>): TutorEnvelope['provenance'] => ({
   revisionId: sm.revisionId, sha256: sm.sha256,
   parser: sm.material.kind === 'time' ? SUBTITLE_PARSER : deps.text.paragraphsReady(sm.sha256) ? PDF_TEXT_EXTRACTOR : PDF_TEXT_EXTRACTOR_V1,
 });
-const itemOf = (s: AcpScope, sm: ScopeMaterial): NonNullable<TutorEnvelope['item']> => ({ id: sm.itemId, title: wrapMaterial(sm.title, s.nonce, 'title'), key: sm.key });
+export const itemOf = (s: AcpScope, sm: ScopeMaterial): NonNullable<TutorEnvelope['item']> => ({ id: sm.itemId, title: wrapMaterial(sm.title, s.nonce, 'title'), key: sm.key });
 export const row = (outcome: ToolOutcome, sm: ScopeMaterial | null, errorCode: ReadCode | null, rest: Partial<Row> = {}): Row => ({
   outcome, revisionId: sm?.revisionId ?? null, materialKey: sm?.key ?? null, chunker: null, query: null, places: null, pageFrom: null, pageTo: null, msFrom: null, msTo: null, cueFrom: null, cueTo: null, trackSha256: null, duplicatePages: 0, chars: 0, errorCode, ...rest,
 });
@@ -586,6 +614,8 @@ export async function callTool(
   scope: AcpScope, name: string, rawArgs: unknown, deps: ToolDeps, onStart?: (chip: ToolChip) => void,
 ): Promise<ToolCallResult> {
   if (!isTutorTool(name)) throw new LearnError('VALIDATION_FAILED', 'Unknown tool.');
+  // Listed with the others so its input is one more TOOL_INPUTS entry; the caller sends it to callPropose before it gets here.
+  if (name === 'propose') throw new LearnError('VALIDATION_FAILED', 'propose is called through callPropose.');
   const tool = name;
   const started = deps.now();
   const parsed = TOOL_INPUTS[tool].safeParse(rawArgs === undefined ? {} : rawArgs);

@@ -10,7 +10,7 @@ import { SUBTITLE_PARSER } from './subtitles';
 /** A day or more is not a recording's time. */
 export const DAY_MS = 86_400_000;
 
-export const TUTOR_TOOLS = ['get_context', 'get_outline', 'read_pdf_pages', 'read_transcript', 'search_materials'] as const;
+export const TUTOR_TOOLS = ['get_context', 'get_outline', 'read_pdf_pages', 'read_transcript', 'search_materials', 'propose'] as const;
 export type TutorTool = (typeof TUTOR_TOOLS)[number];
 export const TOOL_OUTCOMES = ['ok', 'limited', 'duplicate', 'refused', 'failed', 'pending'] as const;
 export type ToolOutcome = (typeof TOOL_OUTCOMES)[number];
@@ -170,7 +170,10 @@ export interface SearchHit {
   cite: string | null; para: number | null; text: string;
 }
 
-/** What a tool returns (sent, so strict): read_pdf_pages' pages, get_context's context, get_outline's outline, read_transcript's cues or search_materials' places (that one has no item). */
+/**
+ * What a tool returns (sent, so strict): read_pdf_pages' pages, get_context's context, get_outline's outline, read_transcript's cues,
+ * search_materials' places (that one has no item) or the proposal propose made (its number in the answer, 1–4).
+ */
 export type TutorEnvelope = {
   tool: TutorTool;
   item?: { id: string; title: string; key: MaterialKey };
@@ -180,6 +183,7 @@ export type TutorEnvelope = {
   outline?: Array<{ title: string; depth: number; page: number | null; cite: string | null }>;
   transcript?: { text: string | null; cues: TranscriptCue[] };
   hits?: SearchHit[];
+  proposal?: { n: number; kind: ProposalKind; label: string };
   returned: number;
   total: number;
   limited: boolean;
@@ -218,6 +222,7 @@ export const tutorEnvelope: z.ZodType<TutorEnvelope> = z.object({
   outline: z.array(z.object({ title: z.string(), depth: z.number().int(), page: z.number().int().nullable(), cite: z.string().nullable() }).strict()).optional(),
   transcript: z.object({ text: z.string().nullable(), cues: z.array(transcriptCue) }).strict().optional(),
   hits: z.array(searchHit).max(TUTOR_LIMITS.searchHits).optional(),
+  proposal: z.object({ n: z.number().int().min(1).max(TUTOR_LIMITS.proposalsPerTurn), kind: z.enum(['note', 'check']), label: z.string().min(1) }).strict().optional(),
   returned: z.number().int(),
   total: z.number().int(),
   limited: z.boolean(),
@@ -228,8 +233,8 @@ export const tutorEnvelope: z.ZodType<TutorEnvelope> = z.object({
   ]),
 }).strict().refine(
   (e) => {
-    const given = (['pages', 'context', 'outline', 'transcript', 'hits'] as const).filter((k) => e[k] !== undefined);
-    const parts: Record<string, string> = { read_pdf_pages: 'pages', get_context: 'context', read_transcript: 'transcript', search_materials: 'hits' };
+    const given = (['pages', 'context', 'outline', 'transcript', 'hits', 'proposal'] as const).filter((k) => e[k] !== undefined);
+    const parts: Record<string, string> = { read_pdf_pages: 'pages', get_context: 'context', read_transcript: 'transcript', search_materials: 'hits', propose: 'proposal' };
     const want = parts[e.tool] ?? 'outline';
     return given.length === 1 && given[0] === want;
   },

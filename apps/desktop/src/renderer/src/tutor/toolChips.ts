@@ -57,6 +57,8 @@ export function mergeChips(chips: readonly ToolChip[], running: ToolChip | null 
   const heard = new Map<MaterialKey | null, Array<[number, number]>>();
   const add = (into: typeof read, key: MaterialKey | null, span: [number, number]) => into.set(key, [...(into.get(key) ?? []), span]);
   for (const c of chips) {
+    // A proposal shows as its card; its refusal chips are drawn later (Task 12). Skipped first, so neither branch below names it.
+    if (c.tool === 'propose') continue;
     if (c.tool === 'search_materials') {
       if (c.outcome === 'refused') {
         if (c.errorCode === 'SEARCH_BUDGET') once('searchLimit', { kind: 'searchLimit' });

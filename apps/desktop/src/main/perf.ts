@@ -20,7 +20,7 @@ export function markPerf(name: 'ready' | 'firstPaint' | 'windowShown' | 'windowC
  * a read_pdf_pages, read_transcript or search_materials call with its record, and the check of a finished time answer's cites;
  * annotation-perf.evidence.ts (M9a spec 19) annotations:apply (the repository's transaction) and annotations:list (the read and its rows).
  */
-export type TimedStep = 'purge' | 'emptyTrash' | 'purgeFiles' | 'tutorAsk' | 'tutorInitialize' | 'tutorReadPages' | 'tutorReadTranscript' | 'tutorSearch' | 'tutorCheck' | 'sessionsSearch' | 'annotationsApply' | 'annotationsList';
+export type TimedStep = 'purge' | 'emptyTrash' | 'purgeFiles' | 'tutorAsk' | 'tutorInitialize' | 'tutorReadPages' | 'tutorReadTranscript' | 'tutorSearch' | 'tutorPropose' | 'tutorCheck' | 'sessionsSearch' | 'annotationsApply' | 'annotationsList';
 
 /**
  * The newest duration of each timed step, in ms (performance.now, fractional), read through app.evaluate

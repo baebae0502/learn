@@ -495,10 +495,10 @@ describe('what a search records', () => {
 });
 
 describe('the tools a scope lists', () => {
-  it('a search is listed for every scope: four tools of a document or of a recording, five of both', () => {
+  it('a search is listed for every scope: five tools of a document or of a recording, six of both', () => {
     const one = (init: ReturnType<typeof pdfInit>) => createScopeRegistry().open(initOf([init]));
-    expect(toolsOf(one(pdfInit('A')))).toEqual(['get_context', 'get_outline', 'read_pdf_pages', 'search_materials']);
-    expect(toolsOf(one(timeInit('A')))).toEqual(['get_context', 'get_outline', 'read_transcript', 'search_materials']);
-    expect(toolsOf(several())).toEqual(['get_context', 'get_outline', 'read_pdf_pages', 'read_transcript', 'search_materials']);
+    expect(toolsOf(one(pdfInit('A')))).toEqual(['get_context', 'get_outline', 'read_pdf_pages', 'search_materials', 'propose']);
+    expect(toolsOf(one(timeInit('A')))).toEqual(['get_context', 'get_outline', 'read_transcript', 'search_materials', 'propose']);
+    expect(toolsOf(several())).toEqual(['get_context', 'get_outline', 'read_pdf_pages', 'read_transcript', 'search_materials', 'propose']);
   });
 });

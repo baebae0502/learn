@@ -1526,7 +1526,7 @@ describe('the tutor service with several materials', () => {
       const s = r.be.sessions.values().next().value!;
       expect([...s.scope!.materials.keys()]).toEqual(['A', 'B', 'C']);
       expect(textOf(r.be.prompts[0]![0]!)).toBe(INSTRUCTIONS(s.scope!.nonce, { count: 3 }));
-      expect(toolsOf(s.scope!)).toEqual(['get_context', 'get_outline', 'read_pdf_pages', 'read_transcript', 'search_materials']);
+      expect(toolsOf(s.scope!)).toEqual(['get_context', 'get_outline', 'read_pdf_pages', 'read_transcript', 'search_materials', 'propose']);
       expect(r.repo.thread(a.conversationId).messages[0]!.sent).toMatchObject({ materials: 3 });
     });
 
@@ -1677,7 +1677,7 @@ describe('the tutor service with several materials', () => {
   });
 
   describe('a material changes (spec 5.2, 5.3, 5.6)', () => {
-    it('adding one closes the session\'s idle process once; the next question starts anew with a new nonce, the head of several materials and the five tools', async () => {
+    it('adding one closes the session\'s idle process once; the next question starts anew with a new nonce, the head of several materials and the six tools', async () => {
       const r = rig();
       const first = askIds(await r.ask());
       await r.ended();
@@ -1695,7 +1695,7 @@ describe('the tutor service with several materials', () => {
       expect(after.scope!.nonce).not.toBe(before.scope!.nonce);
       expect([...after.scope!.materials.keys()]).toEqual(['A', 'B']);
       expect(textOf(r.be.prompts.at(-1)![0]!)).toBe(INSTRUCTIONS(after.scope!.nonce, { count: 2 }));
-      expect(toolsOf(after.scope!)).toHaveLength(5);
+      expect(toolsOf(after.scope!)).toHaveLength(6);
       // Taking it out again is the same way.
       r.service.removeMaterial({ conversationId: first.conversationId, key: 'B' });
       expect(r.supCtl.log.closedConversations).toEqual([first.conversationId, first.conversationId]);

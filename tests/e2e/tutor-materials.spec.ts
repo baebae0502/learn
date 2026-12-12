@@ -59,7 +59,7 @@ test('keys, removal and a new ACP session: A, B and C in the order they came; a 
     expect(answered.sources.map((s) => [s.key, s.pageIndex, s.para, s.atMs])).toEqual(expect.arrayContaining([['B', 1, 0, null], ['C', null, null, 11_000], ['A', 0, null, null]]));
     expect(answered.unverified).toEqual([]);
 
-    // B leaves: the next question opens a new ACP session (a new nonce, the head for several materials, still five tools because A is a
+    // B leaves: the next question opens a new ACP session (a new nonce, the head for several materials, still six tools because A is a
     // document and C a recording), and B's cite is no longer one that goes anywhere.
     const nonceBefore = sessionsOf(await tutorFakeLog(app)).at(-1)!.nonce;
     expect(await page.evaluate((id) => window.learn.sessions.removeMaterial({ conversationId: id, key: 'B' }), first.conversationId)).toMatchObject({ ok: true });
@@ -72,7 +72,7 @@ test('keys, removal and a new ACP session: A, B and C in the order they came; a 
     expect(opened.length).toBeGreaterThanOrEqual(2);
     expect(opened.at(-1)!.nonce).not.toBe(nonceBefore);
     expect(opened.at(-1)!.text).toContain('This conversation has 2 materials');
-    expect(toolCounts(log).at(-1)).toBe(5);
+    expect(toolCounts(log).at(-1)).toBe(6);
     const after = (await thread()).messages.at(-1)!;
     expect(after.unverified!.filter((u) => u.cite.key === 'B').map((u) => u.outside)).toEqual(['removed']);
     expect(after.unverified!.some((u) => u.cite.key === 'F' && u.outside === 'key'), 'a key no session holds').toBe(true);

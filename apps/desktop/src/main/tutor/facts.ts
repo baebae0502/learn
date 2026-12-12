@@ -136,3 +136,16 @@ export function citeMaterialsOf(d: FactsDeps, rows: readonly SessionMaterial[], 
   }
   return map;
 }
+
+/**
+ * The check map of a scope's own materials (all a propose call may name): a document's page count and paragraph facts, a recording's length.
+ * A key the scope does not hold is not in it, so a cite of it is outside ('key').
+ */
+export function scopeCiteMaterials(scope: Pick<AcpScope, 'materials'>, text: Pick<TextRepository, 'paragraphs'>): CiteMaterials {
+  const map = new Map<MaterialKey, CiteMaterial>();
+  for (const [key, sm] of scope.materials) {
+    const m = sm.material;
+    map.set(key, m.kind === 'pdf' ? { kind: 'pdf', pageCount: m.pageCount, paragraphs: (p) => paragraphFactsOf(text, sm.sha256, p) } : { kind: 'time', durationMs: m.durationMs });
+  }
+  return map;
+}

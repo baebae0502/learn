@@ -43,8 +43,8 @@ const PDF_HEAD = { count: 1, kind: 'pdf' } as const;
 /** What a one-material check takes: the document's page count or the recording's length. */
 const materialsOf = (m: { kind: 'pdf'; pageCount: number } | { kind: 'time'; durationMs: number }): ReadonlyMap<MaterialKey, CiteMaterial> =>
   new Map<MaterialKey, CiteMaterial>([['A', m.kind === 'pdf' ? { kind: 'pdf', pageCount: m.pageCount, paragraphs: () => null } : { kind: 'time', durationMs: m.durationMs }]]);
-const TIME_TOOLS = ['get_context', 'get_outline', 'read_transcript', 'search_materials'];
-const PDF_TOOLS = ['get_context', 'get_outline', 'read_pdf_pages', 'search_materials'];
+const TIME_TOOLS = ['get_context', 'get_outline', 'read_transcript', 'search_materials', 'propose'];
+const PDF_TOOLS = ['get_context', 'get_outline', 'read_pdf_pages', 'search_materials', 'propose'];
 const PAGES = 100;
 const SEED = 13;
 /**

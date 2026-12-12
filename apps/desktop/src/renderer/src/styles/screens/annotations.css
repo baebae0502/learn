@@ -603,4 +603,62 @@
   .notes-pane .pane-empty .btn {
     margin-top: var(--space-8);
   }
+  /* Under the kind 확인 문제 the colour dots are off (mockup ③ kind-check): a check question has no colour. */
+  .notes-colors[data-off] .cdot {
+    opacity: 0.4; /* local: mockup .notes-colors.is-disabled */
+  }
+  .notes-colors[data-off] .cdot:hover {
+    background: none;
+  }
+
+  /* A check question's row (spec 13.8, mockup .card-row): no colour bar (a card has no colour); its icon on the question's first line, a paragraph's. */
+  .notes-row.card-row::before {
+    content: none;
+  }
+  .notes-row[data-type='check'] .nr-icon {
+    font: var(--type-paragraph);
+  }
+  /* The folded answer (spec 13.5), the rows' and the proposal card's: the button hugs its label at the text column's edge (leading), the tail ends the line. */
+  .answer-fold {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  .answer-fold .af-line {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    min-width: 0;
+  }
+  .answer-fold-btn,
+  .answer-fold-btn .icon {
+    color: var(--text-secondary);
+  }
+  /* Inside an option the fold is no RAC button (the row holds no control), so its hover is the pointer's own. */
+  span.answer-fold-btn:hover {
+    background: var(--fill-hover);
+  }
+  .answer-fold .af-answer {
+    font: var(--type-footnote);
+    color: var(--text-secondary);
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+  }
+  .card-row .answer-fold-btn {
+    height: 20px; /* local: mockup .card-row — the disclosure sits in the row's rhythm, not a control row */
+  }
+  .card-row .cr-tail {
+    margin-left: auto;
+    font: var(--type-caption);
+    color: var(--text-secondary); /* not tertiary: 3.46:1 (light) · 3.79:1 (dark) is under 4.5:1 for text — M9b mockup critique round 1 */
+    white-space: nowrap;
+  }
+  /* A selected row's secondary words over the macOS vibrancy material: 4.5:1 on the selected fill, as the other rows' (above). */
+  .notes-row.is-selected .answer-fold-btn,
+  .notes-row.is-selected .answer-fold-btn .icon,
+  .notes-row.is-selected .af-answer,
+  .notes-row.is-selected .cr-tail {
+    color: var(--sidebar-count-selected, var(--text-secondary));
+  }
 }

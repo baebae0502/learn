@@ -19,6 +19,11 @@ export interface AnnotateTab {
   paneFilter: PaneFilter;
   /** The pen strokes a pen row of the notes pane selected together (`selected` is the topmost); ⌫ and a colour act on all. Let go when the selection is set another way. */
   group: readonly string[] | null;
+  /**
+   * A row the notes pane is to show, take the cursor to and flash once (by its annotation's or check question's id): a jump to a check question's row
+   * (spec 13.8) asks before the pane may be drawn, and the pane lets it go when it has.
+   */
+  rowFlash: string | null;
 }
 
 export type AnnotateTabStore = StoreApi<AnnotateTab & { patch(p: Partial<AnnotateTab>): void }>;
@@ -33,6 +38,7 @@ export function createAnnotateTab(): AnnotateTabStore {
     frameDrawing: null,
     paneFilter: NO_FILTER,
     group: null,
+    rowFlash: null,
     // A selection set without its group (a press on the page, esc, the pop-over) is a selection of one.
     patch: (p) => set('selected' in p && !('group' in p) ? { ...p, group: null } : p),
   }));

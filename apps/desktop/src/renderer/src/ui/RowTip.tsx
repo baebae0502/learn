@@ -15,9 +15,10 @@ const SIDEBAR_EDGE = 4;
  * A row's tooltip (the app's tooltip, ui/Tooltip.tsx), portalled over everything and kept inside the window, as wide as its longest line. A row
  * of a list is no trigger of its own, so it is placed here. `beside` (the session list): beside the sidebar, centred on its row's height, so it
  * covers none of the rows and labels around it. `below` (the notes pane, mockup ③ `tip`): 6 px under the row, centred on it and kept 4 px inside
- * the sidebar — over the window's bottom edge it opens 6 px above the row instead.
+ * the sidebar — over the window's bottom edge it opens 6 px above the row instead. `reason`: why what it stands under is off, after the name
+ * (the 필기 pane's colour dots under the kind 확인 문제).
  */
-export function RowTip({ row, text, place, testId }: { row: HTMLElement; text: string; place: 'beside' | 'below'; testId: string }) {
+export function RowTip({ row, text, reason, place, testId }: { row: HTMLElement; text: string; reason?: string; place: 'beside' | 'below'; testId: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<{ left: number; top: number } | null>(null);
   useLayoutEffect(() => {
@@ -46,10 +47,10 @@ export function RowTip({ row, text, place, testId }: { row: HTMLElement; text: s
     const left = within(within(r.left + r.width / 2 - w / 2, side.left + SIDEBAR_EDGE, side.right - SIDEBAR_EDGE - w), TIP_EDGE, innerWidth - TIP_EDGE - w);
     const below = r.bottom + TIP_OFFSET;
     setAt({ left, top: below + h <= innerHeight - TIP_EDGE ? below : Math.max(TIP_EDGE, r.top - TIP_OFFSET - h) });
-  }, [row, text, place]);
+  }, [row, text, reason, place]);
   return createPortal(
     <div ref={ref} className="tooltip row-tip" role="tooltip" data-testid={testId} data-place={place} style={at ? { left: at.left, top: at.top } : { visibility: 'hidden' }}>
-      <TooltipText label={text} />
+      <TooltipText label={text} reason={reason} />
     </div>,
     document.body,
   );

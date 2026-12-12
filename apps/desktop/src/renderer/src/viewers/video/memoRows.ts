@@ -1,9 +1,11 @@
-import { compareReading, formatClock, type AnnotationColor, type AnnotationRecord, type FrameStroke } from '@learn/domain';
+import { compareReading, formatClock, type AnnotationColor, type AnnotationRecord, type CardRecord, type FrameStroke } from '@learn/domain';
 
 export type MemoLine =
   | { kind: 'memo'; id: string; atMs: number; clock: string; color: AnnotationColor; text: string }
   /** A card: its strokes and the decoded size of its frame, which the thumbnail is laid out from (spec 10.5). */
   | { kind: 'frame'; id: string; atMs: number; clock: string; color: AnnotationColor; text: string; strokes: readonly FrameStroke[]; size: { width: number; height: number } }
+  /** A check question at its time (spec 13.8): the row reads its question and answer from the store's card. */
+  | { kind: 'card'; id: string; atMs: number; clock: string }
   | { kind: 'draft'; atMs: number; clock: string };
 
 /** The clock as the rows spell it: the whole list takes the shape of the longest time (a recording of an hour or more is h:mm:ss throughout). */
@@ -19,15 +21,25 @@ export function timedRecords(records: readonly AnnotationRecord[]): Array<Extrac
 
 /**
  * The 시간 메모 pane's lines (spec 9.4): the saved memos and cards by the time they stand on, and the draft at its own place in time — after
- * what stands on the same instant, as the newest. The clock is of the stored time.
+ * what stands on the same instant, as the newest. The clock is of the stored time. A check question at a time (spec 13.8) stands among them by its
+ * time, after what was made before it at the same instant.
  */
-export function memoLines(records: readonly AnnotationRecord[], draft: { atMs: number } | null, durationMs = 0): MemoLine[] {
-  const lines: MemoLine[] = timedRecords(records).map((r): MemoLine => {
+export function memoLines(records: readonly AnnotationRecord[], draft: { atMs: number } | null, durationMs = 0, cards: readonly CardRecord[] = []): MemoLine[] {
+  const placed = timedRecords(records).map((r) => {
     const line = { id: r.id, atMs: atOf(r), clock: memoClock(atOf(r), durationMs), color: r.color, text: r.body.text };
-    if (r.type !== 'frame') return { kind: 'memo', ...line };
+    if (r.type !== 'frame') return { line: { kind: 'memo', ...line } as MemoLine, made: r.createdAt };
     const frame = r.anchor.kind === 'video' ? r.anchor.frame : undefined;
-    return { kind: 'frame', ...line, strokes: r.body.strokes, size: { width: frame?.width ?? 16, height: frame?.height ?? 9 } };
+    return { line: { kind: 'frame', ...line, strokes: r.body.strokes, size: { width: frame?.width ?? 16, height: frame?.height ?? 9 } } as MemoLine, made: r.createdAt };
   });
+  for (const c of cards) {
+    if (c.anchor.kind !== 'video' && c.anchor.kind !== 'audio') continue;
+    const at = c.anchor.startMs;
+    // After every row of an earlier time, and after a row of the same time made before it.
+    let i = placed.length;
+    while (i > 0 && (placed[i - 1]!.line.atMs > at || (placed[i - 1]!.line.atMs === at && placed[i - 1]!.made > c.createdAt))) i--;
+    placed.splice(i, 0, { line: { kind: 'card', id: c.id, atMs: at, clock: memoClock(at, durationMs) }, made: c.createdAt });
+  }
+  const lines = placed.map((p) => p.line);
   if (!draft) return lines;
   let at = lines.length;
   while (at > 0 && lines[at - 1]!.atMs > draft.atMs) at--;

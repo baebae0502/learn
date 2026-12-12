@@ -797,7 +797,13 @@ export function MainWindow(_props: { info: AppInfo }) {
             ...(pdf.handle ? { pageNumber: pdf.pdf?.pageNumber ?? 0, jumpToPage: (n: number) => pdf.handle!.jumpToPage(n) } : {}),
             ...(video.handle ? { timeMs: video.timeMs, seekTo: (ms: number) => video.handle!.seekTo(ms) } : {}),
           }),
-        flash: (ids) => (video.handle ? flashMemo(currentScope().video, currentScope().annotate, ids, (id) => shown.kind === 'reader' && annotationsStore.getState().items[shown.itemId]?.records.has(id) === true) : pdf.handle?.flashAnnotation(ids)),
+        flash: (ids) => {
+          const it = shown.kind === 'reader' ? annotationsStore.getState().items[shown.itemId] : undefined;
+          // A check question brought back (spec 13.8) is a row of the memos list too: it rings and is chosen as a memo is.
+          const exists = (id: string) => it?.records.has(id) === true || it?.cards.some((c) => c.id === id) === true;
+          if (video.handle) flashMemo(currentScope().video, currentScope().annotate, ids, exists);
+          else pdf.handle?.flashAnnotation(ids);
+        },
       });
     },
     modal,

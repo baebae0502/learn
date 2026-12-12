@@ -335,3 +335,67 @@ test.describe('page mark', () => {
     }
   });
 });
+
+test.describe('cards', () => {
+  test('a jump to a check question (the 확인 문제로 저장했습니다 chip\'s): the 필기 pane shows, the question\'s row is chosen and flashes, the reader stands on its page; a card that is gone drops the jump', async ({}, testInfo) => {
+    const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    try {
+      const [doc] = await importPaths(page, [PARAGRAPHS]);
+      const itemId = doc!.id;
+      await textExtraction(app, 'now');
+      await textIdle(app);
+      await shaOf(page, itemId);
+      await consentAndChoose(page, 'fake');
+      await openItem(page, doc!.title);
+      await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-rendered', /^[1-9]/);
+      await page.waitForFunction(() => (window as unknown as Partial<MarkWin>).__learnAnnotations?.drawn !== undefined);
+      await expect.poll(() => page.evaluate((id) => (window as unknown as MarkWin).__learnAnnotations.state(id).loaded, itemId)).toBe(true);
+      await nextFakeScript(page, app, 'propose');
+      const asked = await settled(page, await askViaApi(page, { itemId, conversationId: null, text: '확인 문제를 하나 내 주세요.', reader: READER }));
+      const accepted = await decideViaApi(page, { messageId: asked.tutorMessageId, ordinal: 1, action: 'accept' });
+      if (!accepted.ok) throw new Error(accepted.code);
+      const cardId = accepted.data.result!.id;
+      type CardWin = { __learnAnnotations: { getState(): { items: Record<string, { cards: Array<{ id: string }> } | undefined> }; state(id: string): { selected: string | null } }; __learnReader: { getState(): { pendingJump: unknown; setPendingJump(j: unknown): void; handle: { jumpToPage(n: number): void } } } };
+      await expect.poll(() => page.evaluate(([i, c]) => (window as unknown as CardWin).__learnAnnotations.getState().items[i!]?.cards.some((x) => x.id === c) ?? false, [itemId, cardId] as const)).toBe(true);
+      const field = page.getByTestId('pdf-page-field');
+      const jump = (id: string) => page.evaluate((c) => (window as unknown as CardWin).__learnReader.getState().setPendingJump({ kind: 'card', cardId: c }), id);
+      const pending = () => page.evaluate(() => (window as unknown as CardWin).__learnReader.getState().pendingJump);
+      const selected = () => page.evaluate((id) => (window as unknown as CardWin).__learnAnnotations.state(id).selected, itemId);
+
+      // The sidebar on another list, the reader on page 3.
+      await page.getByTestId('reader-nav-thumbnails').click();
+      await jumpTo(page, 3);
+      await expect(field).toHaveValue('3');
+      const row = page.locator(`[data-testid="notes-row"][data-id="${cardId}"]`);
+      await jump(cardId);
+      // The flash first: it lasts 1.5 s.
+      await expect(row).toHaveClass(/is-flash/);
+      await expect.poll(pending).toBeNull();
+      await expect(page.getByTestId('reader-nav-notes')).toBeChecked();
+      await expect(row).toHaveAttribute('aria-selected', 'true');
+      await expect(field).toHaveValue('1');
+      expect(await selected()).toBe(cardId);
+      // The flash is a moment's: 1.5 s, then the row stays chosen.
+      await expect(row).not.toHaveClass(/is-flash/, { timeout: 4_000 });
+      await expect(row).toHaveAttribute('aria-selected', 'true');
+
+      // Gone (⌫ on its row): the jump is dropped and nothing moves.
+      await row.focus();
+      await page.keyboard.press('Backspace');
+      await expect(row).toHaveCount(0);
+      await page.getByTestId('reader-nav-thumbnails').click();
+      await jumpTo(page, 2);
+      await expect(field).toHaveValue('2');
+      await jump(cardId);
+      await expect.poll(pending).toBeNull();
+      await expect(page.getByTestId('reader-nav-thumbnails')).toBeChecked();
+      await expect(field).toHaveValue('2');
+      expect(await selected()).toBeNull();
+      expect(errors).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  });
+});

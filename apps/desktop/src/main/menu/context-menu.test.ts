@@ -255,6 +255,11 @@ describe('the selection menu and the annotation menu (M9a spec 5.5, R-X24)', () 
     expect(rows('note')).toEqual(['색', '노트 편집', '-', '필기 삭제']);
     expect(rows('underline')).toEqual(['색', '노트 편집', '-', '필기 삭제']);
   });
+  it('a check question (plan P-13: no colour, no editing) has 필기 삭제 alone, naming ⌫', () => {
+    const entries = contextMenuEntries('annotation', COMMANDS, { ...VIEWER_CTX, annotationSelected: true }, [], 'darwin', { color: null, type: 'card' });
+    expect(text(entries)).toEqual(['필기 삭제']);
+    expect(entries[0]).toMatchObject({ id: 'annotation.delete', enabled: true, hint: 'Backspace' });
+  });
   it('the popup turns the role row into an Electron role item and the colour rows into dotted radios that answer their value', async () => {
     const entries = contextMenuEntries('pdfSelection', COMMANDS, { ...VIEWER_CTX, pdfSelection: true }, [], 'darwin');
     const picked = popupCommandMenu(entries, { window: win, x: 3, y: 4 });

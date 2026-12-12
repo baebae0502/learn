@@ -83,11 +83,15 @@ export const annotations = {
     list: '필기',
     kindButton: '종류로 거르기',
     kindAll: '모든\u00a0종류',
-    /** The four kinds of the 종류 ▾ menu. */
-    kinds: { highlight: '하이라이트', underline: '밑줄', note: '노트', ink: '펜' },
+    /** The kinds of the 종류 ▾ menu: the four of 필기, and past a separator the check questions (spec 13.8 — shown while there are some). */
+    kinds: { highlight: '하이라이트', underline: '밑줄', note: '노트', ink: '펜', check: '확인\u00a0문제' },
     colorsGroup: '색으로 거르기',
+    /** Why the colour dots are off under the kind 확인 문제 (spec 17): a check question has no colour. */
+    colorsOff: '확인\u00a0문제에는 색이 없습니다',
     /** The count at the head's end: "필기 12개", and "5개 / 12개" while a filter is on. */
     count: (n: number) => `필기\u00a0${n.toLocaleString('en-US')}개`,
+    /** The count under the kind 확인 문제: the check questions, which "필기 N개" leaves out. */
+    checkCount: (n: number) => `확인\u00a0문제\u00a0${n.toLocaleString('en-US')}개`,
     countFiltered: (shown: number, total: number) => `${shown.toLocaleString('en-US')}개\u00a0/\u00a0${total.toLocaleString('en-US')}개`,
     pageHead: (pageIndex: number) => `${pageIndex + 1}쪽`,
     /** A page's pen strokes are one row. */
@@ -102,6 +106,16 @@ export const annotations = {
     emptyText: '본문을 골라 하이라이트하거나 도구 막대의 노트와 펜으로 필기하세요.',
     noneTitle: '맞는 필기가 없습니다',
     clearFilter: '거름 지우기',
+  },
+  /**
+   * A check question's row (spec 13.8, 17) in the 필기 and the 시간 메모 panes, and the folded answer it shares with the proposal card (13.5): the tail,
+   * the fold's two words, and the answer under it.
+   */
+  card: {
+    tail: '확인\u00a0문제',
+    show: '정답 보기',
+    hide: '정답 가리기',
+    answer: (a: string) => `정답 · ${a}`,
   },
   /** The time memos (spec 9, 17): the toolbar button, the 시간 메모 pane of the video's sidebar, its rows and the scrubber's dots. */
   /** A still frame kept as a card and drawn on (spec 10). */

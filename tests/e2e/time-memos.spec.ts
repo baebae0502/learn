@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { expectNoSeriousA11y } from './a11y';
-import { annotationRows, applyOps, seedAnnotations, waitSaved, annotationSaves } from './annotation-helpers';
+import { annotationRows, applyOps, cardRows, seedAnnotations, waitSaved, annotationSaves } from './annotation-helpers';
+import { askViaApi, consentAndChoose, decideViaApi, nextFakeScript, settled as answered, timeReader } from './tutor-helpers';
 import {
   FIXTURES, closeReaderTab, importPaths, launch, mainWindow, menuItemEnabled, openItem, runMenuAccelerator, runMenuCommand, stubContextMenu, recordedPopups, videoReady, videoState,
 } from './helpers';
@@ -13,7 +14,10 @@ import { randomUUID } from 'node:crypto';
 
 const MP4 = path.join(FIXTURES, 'lecture-60s.mp4');
 const MP3 = path.join(FIXTURES, 'lecture-60s.mp3');
+const SRT = path.join(FIXTURES, 'lecture-60s.ko.srt');
 const SHOTS = process.env['LEARN_T17_SHOTS'];
+/** M9b Task 10's design-check screens of the check question's row (1440 x 900, light and dark); written only when it names a folder, never a check. */
+const CHECK_SHOTS = process.env['LEARN_M9B_T10_SHOTS'];
 
 interface AnnWin {
   __learnAnnotations: { getState(): { items: Record<string, { loaded: boolean; records: Map<string, { type: string; color: number; body: { text: string }; anchor: { startMs: number } }> } | undefined>; reload(id: string): Promise<void> } };
@@ -657,6 +661,94 @@ test('the pane with several memos has no serious a11y findings, a roving cursor 
     await expect(rows(page).nth(0).getByTestId('memo-edit')).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(fieldOf(page)).toBeFocused();
+  } finally {
+    await app.close();
+  }
+});
+
+test('a check question at a time (spec 13.8): accepted from the tutor, its row stands among the memos by its time, its answer folded; "메모 N개" leaves it out; a press stands the video still at its time within 500 ms; ⌫ deletes it and ⌘Z brings it back; a jump to it shows its row', async ({}, testInfo) => {
+  test.setTimeout(120_000);
+  const { app, page, itemId } = await open(testInfo, { memos: 2 });
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  try {
+    const attached = await page.evaluate((input) => window.learn.subtitles.attach(input), { itemId, paths: [SRT] });
+    if (!attached.ok) throw new Error(attached.code);
+    await consentAndChoose(page, 'fake');
+    await nextFakeScript(page, app, 'propose');
+    const asked = await answered(page, await askViaApi(page, { itemId, conversationId: null, text: '이 장면으로 확인 문제를 하나 내 주세요.', reader: timeReader({ timeMs: 40_000, durationMs: 60_000, trackId: attached.data.added[0]!.assetId }) }));
+    const proposal = asked.answer.proposals?.find((p) => p.kind === 'check');
+    expect(proposal, 'the propose script asks a check question at a cue').toBeDefined();
+    const accepted = await decideViaApi(page, { messageId: asked.tutorMessageId, ordinal: proposal!.ordinal, action: 'accept' });
+    if (!accepted.ok) throw new Error(accepted.code);
+    const [card] = await cardRows(app, itemId);
+    expect(card).toMatchObject({ id: accepted.data.result!.id, deletedAt: null, anchor: { kind: 'video' } });
+    const at = (card!.anchor as { startMs: number }).startMs;
+    expect(at).toBeGreaterThan(0);
+    expect(at).toBeLessThan(30_000);
+
+    // Between the memos at 0:00 and 0:30, by its time; "메모 2개": the question is not a memo.
+    const row = page.locator(`[data-testid="memo-row"][data-kind="card"]`);
+    await expect(row).toHaveCount(1);
+    await expect(rows(page)).toHaveCount(3);
+    expect(await ats(page)).toEqual([0, at, 30_000]);
+    await expect(page.getByTestId('memos-count')).toHaveText('메모 2개');
+    await expect(row.getByTestId('card-question')).toHaveText(card!.question);
+    await expect(row).toContainText('확인 문제');
+    const toggle = row.getByTestId('card-fold-toggle');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(row.getByTestId('card-fold-answer')).toHaveCount(0);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(row.getByTestId('card-fold-answer')).toHaveText(`정답 · ${card!.answer}`);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    if (CHECK_SHOTS !== undefined) {
+      fs.mkdirSync(CHECK_SHOTS, { recursive: true });
+      await page.mouse.move(700, 300);
+      for (const theme of ['light', 'dark'] as const) {
+        await setTheme(app, page, theme);
+        await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+        await page.screenshot({ path: path.join(CHECK_SHOTS, `memos-check-${theme}.png`) });
+      }
+      await setTheme(app, page, 'light');
+    }
+    await expectNoSeriousA11y(page, 'the memos pane with a check question');
+
+    // A press while it plays: the video stands still at the question's time (as a still-frame card's row does).
+    await seekTo(page, 40_000);
+    await page.getByTestId('video-play').click();
+    await expect.poll(async () => (await videoState(page))!.paused).toBe(false);
+    await row.getByTestId('card-question').click();
+    await expect.poll(async () => Math.abs((await timeMs(page)) - at), { timeout: 500 }).toBeLessThanOrEqual(500);
+    await expect.poll(async () => (await videoState(page))!.paused, { timeout: 500 }).toBe(true);
+    await expect(row).toHaveAttribute('aria-current', 'true');
+
+    // ⌫ on the row deletes it in the library; ⌘Z brings it back; the memos are untouched.
+    await row.focus();
+    await page.keyboard.press('Backspace');
+    await expect(row).toHaveCount(0);
+    await expect.poll(async () => (await cardRows(app, itemId))[0]!.deletedAt).not.toBeNull();
+    await runMenuCommand(app, 'edit.undo');
+    await expect(row).toHaveCount(1);
+    await expect.poll(async () => (await cardRows(app, itemId))[0]!.deletedAt).toBeNull();
+    // Its menu is 필기 삭제 alone (plan P-13).
+    await stubContextMenu(app, null);
+    await row.click({ button: 'right' });
+    await expect.poll(async () => (await recordedPopups(app)).length).toBe(1);
+    expect((await recordedPopups(app))[0]!.map((i) => i.label)).toEqual(['필기 삭제']);
+    // A jump to the question (the tutor's 확인 문제로 저장했습니다 chip): the sidebar shows the memos, the row rung and chosen, the video still at its time.
+    await page.getByTestId('reader-nav-transcript').click();
+    await seekTo(page, 50_000);
+    await page.evaluate((c) => (window as unknown as { __learnReader: { getState(): { setPendingJump(j: unknown): void } } }).__learnReader.getState().setPendingJump({ kind: 'card', cardId: c }), card!.id);
+    // The flash first: it lasts 1.5 s.
+    await expect(row).toHaveClass(/is-flash/);
+    await expect(page.getByTestId('reader-nav-memos')).toBeChecked();
+    await expect(row).toHaveAttribute('aria-current', 'true');
+    await expect.poll(async () => Math.abs((await timeMs(page)) - at)).toBeLessThanOrEqual(500);
+    expect((await videoState(page))!.paused).toBe(true);
+    expect(await live(app, itemId)).toHaveLength(2);
+    expect(errors).toEqual([]);
   } finally {
     await app.close();
   }

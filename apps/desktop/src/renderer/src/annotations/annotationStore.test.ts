@@ -1,20 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { annotationsApplyInput, type AnnotationOp, type AnnotationRecord, type AnnotationsApplied, type AnnotationsApplyInput, type AnnotationsList, type ErrorCode } from '@learn/domain';
+import { annotationsApplyInput, type AnnotationOp, type AnnotationRecord, type AnnotationsApplied, type AnnotationsApplyInput, type AnnotationsList, type CardRecord, type ErrorCode } from '@learn/domain';
 import { bindAnnotationEvents, createAnnotationsStore, failureKind, hasRoom, type AnnotationNotice, type AnnotationsDeps, type ItemAnnotations } from './annotationStore';
-import { frame, highlight, ITEM, memo, uid } from './testkit';
+import { check, frame, highlight, ITEM, memo, uid } from './testkit';
 
 type ApplyInput = Parameters<AnnotationsDeps['apply']>[0];
 class Fail extends Error { constructor(readonly code: ErrorCode) { super(code); } }
 
-function setup(initial: AnnotationRecord[] = [], o: { persist?: boolean } = {}) {
+function setup(initial: AnnotationRecord[] = [], o: { persist?: boolean; cards?: CardRecord[] } = {}) {
   let ids = 1000;
   let now = 5_000;
   const applied: ApplyInput[] = [];
   const notices: Array<[string, AnnotationNotice]> = [];
   const gates: Array<{ resolve(): void; reject(e: unknown): void }> = [];
-  const state = { records: initial, gate: false, failNext: [] as ErrorCode[], lists: 0, ok: [] as ApplyInput[] };
+  // The library's check questions keep their versions and their deletion as main's cards table does (pre-flight #2): a read lists the live ones.
+  const state = { records: initial, cards: (o.cards ?? []).map((card) => ({ card, deleted: false })), gate: false, failNext: [] as ErrorCode[], lists: 0, ok: [] as ApplyInput[] };
   const deps: AnnotationsDeps = {
-    list: vi.fn(async (): Promise<AnnotationsList> => { state.lists += 1; return { annotations: structuredClone(state.records), cards: [] }; }),
+    list: vi.fn(async (): Promise<AnnotationsList> => {
+      state.lists += 1;
+      return { annotations: structuredClone(state.records), cards: structuredClone(state.cards.filter((c) => !c.deleted).map((c) => c.card)) };
+    }),
     apply: vi.fn(async (input: ApplyInput): Promise<AnnotationsApplied> => {
       applied.push(structuredClone(input));
       const fail = state.failNext.shift();
@@ -31,7 +35,9 @@ function setup(initial: AnnotationRecord[] = [], o: { persist?: boolean } = {}) 
         state.ok.push(structuredClone(input));
         for (const op of input.ops) {
           if (op.op === 'create') state.records = [...state.records, { ...(op.annotation as unknown as AnnotationRecord), version: 1 }];
-          else state.records = state.records.map((r) => (r.id !== op.id ? r : ({ ...r, version: r.version + 1, ...(op.op === 'update' && op.body !== undefined ? { body: op.body } : {}), ...(op.op === 'update' && op.color !== undefined ? { color: op.color } : {}) } as AnnotationRecord)));
+          else if (op.op === 'deleteCard' || op.op === 'restoreCard') {
+            state.cards = state.cards.map((c) => (c.card.id !== op.id ? c : { card: { ...c.card, version: c.card.version + 1 }, deleted: op.op === 'deleteCard' }));
+          } else state.records = state.records.map((r) => (r.id !== op.id ? r : ({ ...r, version: r.version + 1, ...(op.op === 'update' && op.body !== undefined ? { body: op.body } : {}), ...(op.op === 'update' && op.color !== undefined ? { color: op.color } : {}) } as AnnotationRecord)));
         }
       }
       return done();
@@ -921,5 +927,77 @@ describe('final re-review 2 (R2-1 … R2-3)', () => {
     expect(t.get().pending).toEqual([]);
     expect(t.get().save).toMatchObject({ refused: 1, unsaved: 1 });
     expect(t.store.getState().unsavedOps(ITEM)).toMatchObject([{ op: 'create', annotation: { id: m.id, body: { text: 'more' } } }]);
+  });
+});
+
+describe('check questions: ⌫ and ⌘Z through the save store (spec 13.8, N40)', () => {
+  it('a deleteCard moves the card to cardStash at once and sends its version; ⌘Z brings it back as a restoreCard of the next version, redo deletes it again; a read keeps the deleted one in cardStash', async () => {
+    const c = check({ page: 3, version: 1 });
+    const t = setup([], { cards: [c], persist: true });
+    await t.store.getState().load(ITEM);
+    expect(t.get().cards.map((x) => x.id)).toEqual([c.id]);
+    const f = { id: c.id, pageIndex: 3, atMs: null };
+    t.store.getState().act(ITEM, [{ kind: 'deleteCard', id: c.id }], { when: 'now', undo: true, focus: f });
+    expect(t.get().cards).toEqual([]);
+    expect(t.get().cardStash.get(c.id)).toMatchObject({ id: c.id, version: 1 });
+    expect(t.get().save.unsaved).toBe(1);
+    await flushMicro();
+    expect(t.applied[0]!.ops).toEqual([{ op: 'deleteCard', id: c.id, expectedVersion: 1 }]);
+    expect(t.get().cardStash.get(c.id)!.version).toBe(2);
+    expect(t.get().save).toMatchObject({ state: 'saved', unsaved: 0 });
+    expect(t.get().stacks.undo).toHaveLength(1);
+
+    expect(t.store.getState().undo(ITEM)).toEqual(f);
+    expect(t.get().cards.map((x) => x.id)).toEqual([c.id]);
+    expect(t.get().cardStash.has(c.id)).toBe(false);
+    await flushMicro();
+    expect(t.applied[1]!.ops).toEqual([{ op: 'restoreCard', id: c.id, expectedVersion: 2 }]);
+    expect(t.get().cards[0]!.version).toBe(3);
+
+    expect(t.store.getState().redo(ITEM)).toEqual(f);
+    await flushMicro();
+    expect(t.applied[2]!.ops).toEqual([{ op: 'deleteCard', id: c.id, expectedVersion: 3 }]);
+    await t.store.getState().reload(ITEM);
+    expect(t.get().cards).toEqual([]);
+    expect(t.get().cardStash.get(c.id)).toMatchObject({ version: 4 });
+    // ⌘Z after the read still has the card to bring back.
+    t.store.getState().undo(ITEM);
+    await flushMicro();
+    expect(t.applied[3]!.ops).toEqual([{ op: 'restoreCard', id: c.id, expectedVersion: 4 }]);
+  });
+
+  it('a deleteCard undone before it is sent sends nothing; a card that is not there makes no step and sends nothing', async () => {
+    const c = check();
+    const t = setup([], { cards: [c] });
+    await t.store.getState().load(ITEM);
+    const f = { id: c.id, pageIndex: 0, atMs: null };
+    t.store.getState().act(ITEM, [{ kind: 'deleteCard', id: c.id }], { when: 'debounce', undo: true, focus: f });
+    expect(t.get().save.unsaved).toBe(1);
+    t.store.getState().undo(ITEM);
+    expect(t.get().cards.map((x) => x.id)).toEqual([c.id]);
+    expect(t.get().save.unsaved).toBe(0);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(t.applied).toHaveLength(0);
+    const stacks = t.get().stacks;
+    t.store.getState().act(ITEM, [{ kind: 'deleteCard', id: uid() }], { when: 'now', undo: true, focus: f });
+    t.store.getState().act(ITEM, [{ kind: 'restoreCard', id: c.id }], { when: 'now', undo: true, focus: f });
+    expect(t.get().stacks.undo).toHaveLength(stacks.undo.length);
+    await flushMicro();
+    expect(t.applied).toHaveLength(0);
+  });
+
+  it('a read brings a card restored elsewhere back out of cardStash; the annotations are left as they were', async () => {
+    const c = check({ version: 1 });
+    const h = highlight({ version: 1 });
+    const t = setup([h], { cards: [c], persist: true });
+    await t.store.getState().load(ITEM);
+    t.store.getState().act(ITEM, [{ kind: 'deleteCard', id: c.id }], { when: 'now', undo: true, focus: { id: c.id, pageIndex: 0, atMs: null } });
+    await flushMicro();
+    expect(t.get().records.has(h.id)).toBe(true);
+    t.state.cards = t.state.cards.map((x) => ({ card: { ...x.card, version: 3 }, deleted: false }));
+    await t.store.getState().reload(ITEM);
+    expect(t.get().cards).toMatchObject([{ id: c.id, version: 3 }]);
+    expect(t.get().cardStash.has(c.id)).toBe(false);
+    expect(t.get().records.has(h.id)).toBe(true);
   });
 });

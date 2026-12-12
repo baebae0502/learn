@@ -6,13 +6,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import type { AnnotationOp } from '../../packages/domain/src/annotations';
-import { FIXTURES, importPaths, launch, mainWindow, openItem, quiet, recordedPopups, runMenuAccelerator, runMenuCommand, stubContextMenu } from './helpers';
+import { FIXTURES, importPaths, launch, mainWindow, openItem, quiet, recordedPopups, runMenuAccelerator, runMenuCommand, stubContextMenu, textExtraction, textIdle } from './helpers';
 import { expectNoSeriousA11y } from './a11y';
-import { applyOps, seedAnnotations } from './annotation-helpers';
+import { applyOps, cardRows, seedAnnotations } from './annotation-helpers';
+import { askViaApi, consentAndChoose, decideViaApi, nextFakeScript, settled, shaOf } from './tutor-helpers';
 
 const PAPER = path.join(FIXTURES, 'paper-100.pdf');
 const LOCKED = path.join(FIXTURES, 'locked.pdf');
+const PARAGRAPHS = path.join(FIXTURES, 'paragraphs.pdf');
 const SHOTS = process.env['LEARN_T16_SHOTS'];
+/** M9b Task 10's design-check screens of the check questions (1440 x 900, light and dark); written only when it names a folder, never a check. */
+const CHECK_SHOTS = process.env['LEARN_M9B_T10_SHOTS'];
 
 interface AnnWin {
   __learnAnnotations: {
@@ -648,9 +652,176 @@ test('at 180 px, 13 and 15 pt, the count is never cut: the kind button gives way
   }
 });
 
+// ---- M9b Task 10: check questions in the pane (spec 13.8, plan P-12, P-13) ----
+
+/**
+ * paragraphs.pdf (four pages) open at 1440 x 900 with its text read and the fake agent chosen; the check question the `propose` script asks on page 1
+ * accepted (as the proposal card's 문제로 저장 will), and a blue note of the reader's own on page 2 for the controls.
+ */
+async function openWithCheck(testInfo: { outputPath(...p: string[]): string }) {
+  const s = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'), { env: { LEARN_E2E_SETTINGS: '' }, colorScheme: null });
+  await (await mainWindow(s.app)).evaluate((w) => w.setContentSize(1440, 900));
+  const errors: string[] = [];
+  s.page.on('pageerror', (e) => errors.push(e.message));
+  const [doc] = await importPaths(s.page, [PARAGRAPHS]);
+  const itemId = doc!.id;
+  await textExtraction(s.app, 'now');
+  await textIdle(s.app);
+  await shaOf(s.page, itemId);
+  await consentAndChoose(s.page, 'fake');
+  await openItem(s.page, doc!.title);
+  await expect(s.page.getByTestId('pdf-viewer')).toHaveAttribute('data-rendered', /^[1-9]/);
+  await expect(s.page.getByTestId('pdf-scroll')).toHaveAttribute('data-restored', /.*/);
+  await s.page.waitForFunction(() => (window as unknown as Partial<AnnWin>).__learnAnnotations?.drawn !== undefined);
+  await expect.poll(() => s.page.evaluate((id) => (window as unknown as AnnWin).__learnAnnotations.state(id).loaded, itemId)).toBe(true);
+  const own = create(doc!.revisionId, 'note', 1, 4, 600, { text: '둘째 쪽의 내 노트' });
+  await plant(s.page, itemId, [own]);
+  await nextFakeScript(s.page, s.app, 'propose');
+  const asked = await settled(s.page, await askViaApi(s.page, { itemId, conversationId: null, text: '이 쪽으로 확인 문제를 하나 내 주세요.', reader: { pageIndex: 0, pageCount: 4, outline: [], outlineComplete: true, outlineTotal: 0 } }));
+  const proposal = asked.answer.proposals?.find((p) => p.kind === 'check');
+  expect(proposal, 'the propose script asks a check question').toBeDefined();
+  const accepted = await decideViaApi(s.page, { messageId: asked.tutorMessageId, ordinal: proposal!.ordinal, action: 'accept' });
+  if (!accepted.ok) throw new Error(accepted.code);
+  const [card] = await cardRows(s.app, itemId);
+  expect(card).toMatchObject({ id: accepted.data.result!.id, deletedAt: null, anchor: { kind: 'pdf', pageIndex: 0 } });
+  await expect.poll(() => s.page.evaluate(([i, c]) => {
+    const it = (window as unknown as { __learnAnnotations: { getState(): { items: Record<string, { cards: Array<{ id: string }> } | undefined> } } }).__learnAnnotations.getState().items[i!];
+    return it?.cards.some((x) => x.id === c) ?? false;
+  }, [itemId, card!.id] as const), 'the open reader hears the card accepted').toBe(true);
+  return { ...s, errors, itemId, card: card!, ownId: own.id };
+}
+
+test('check questions (spec 13.8): a question accepted from the tutor stands at the top of its page with its answer folded, 정답 보기 opens it; the count leaves it out; 확인 문제 shows it alone, its dots off with their reason; a colour hides it; a press goes to its page; its menu is 필기 삭제 alone; ⌫ deletes it and ⌘Z brings it back', async ({}, testInfo) => {
+  test.setTimeout(120_000);
+  const { app, page, errors, itemId, card, ownId } = await openWithCheck(testInfo);
+  if (CHECK_SHOTS !== undefined) fs.mkdirSync(CHECK_SHOTS, { recursive: true });
+  const checkShot = async (name: string, before?: () => Promise<void>) => {
+    if (CHECK_SHOTS !== undefined) await shot(page, name, before, CHECK_SHOTS);
+  };
+  try {
+    await runMenuCommand(app, 'reader.showNotes');
+    const cardRow = page.locator('[data-testid="notes-row"][data-type="check"]');
+    const ownRow = page.locator(`[data-testid="notes-row"][data-id="${ownId}"]`);
+    const toggle = cardRow.getByTestId('card-fold-toggle');
+    await expect(cardRow).toHaveCount(1);
+    await expect(ownRow).toBeVisible();
+    // Page 1's head, its question first; page 2's note after. "필기 1개": the question is no 필기 (plan P-12).
+    await expect(heads(page)).toHaveText(['1쪽', '2쪽']);
+    expect(await rows(page).evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset['type']))).toEqual(['check', 'note']);
+    await expect(countOf(page)).toHaveText('필기 1개');
+    await expect(cardRow.getByTestId('card-question')).toHaveText(card.question);
+    await expect(cardRow).toContainText('확인 문제');
+    // No colour bar on its row (the reader's note has one: the control).
+    const bar = (row: typeof ownRow) => row.evaluate((el) => getComputedStyle(el, '::before').content);
+    expect(await bar(ownRow)).not.toBe('none');
+    expect(await bar(cardRow)).toBe('none');
+    // The answer folded: 정답 보기, no answer drawn.
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggle).toHaveText('정답 보기');
+    await expect(cardRow.getByTestId('card-fold-answer')).toHaveCount(0);
+    await page.mouse.move(1439, 899);
+    await checkShot('check-folded');
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(toggle).toHaveText('정답 가리기');
+    await expect(cardRow.getByTestId('card-fold-answer')).toHaveText(`정답 · ${card.answer}`);
+    // The fold is not the row's press: the reader stays where it was, nothing chosen.
+    await expect.poll(() => page.evaluate((id) => (window as unknown as AnnWin).__learnAnnotations.state(id).selected, itemId)).toBeNull();
+    await page.mouse.move(1439, 899);
+    // The pane at rest, as the mockup draws it (the press on the fold put the focus on its row).
+    await checkShot('check-open', () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()));
+    await expectNoSeriousA11y(page, 'the notes pane with a check question open');
+    // Space on the focused row folds it again (the row's second action), and opens it.
+    await cardRow.focus();
+    await page.keyboard.press('Space');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await page.keyboard.press('Space');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('Space');
+
+    // 종류 ▾: … 펜, a separator, 확인 문제; chosen, the question alone and "확인 문제 1개", the dots off with their reason under them.
+    const kind = page.getByTestId('notes-kind');
+    await kind.click();
+    const menu = page.getByRole('menu', { name: '종류로 거르기' });
+    await expect(menu.getByRole('menuitemradio')).toHaveText(['모든 종류', '하이라이트', '밑줄', '노트', '펜', '확인 문제']);
+    await expect(menu.getByRole('separator')).toHaveCount(2);
+    await checkShot('kind-open');
+    await page.getByTestId('notes-kind-check').click();
+    await expect(menu).toHaveCount(0);
+    await expect(page.locator('[data-entering], [data-exiting]')).toHaveCount(0);
+    await expect(kind).toContainText('확인 문제');
+    await expect(rows(page)).toHaveCount(1);
+    await expect(rows(page)).toHaveAttribute('data-type', 'check');
+    await expect(countOf(page)).toHaveText('확인 문제 1개');
+    await expect(page.getByTestId('notes-colors')).toHaveAttribute('data-off', '');
+    await expect(page.getByTestId('notes-color-1')).toHaveAttribute('aria-disabled', 'true');
+    expect(await page.getByTestId('notes-color-1').evaluate((el) => getComputedStyle(el).opacity)).toBe('0.4');
+    // A dot pressed changes nothing; the pointer resting on the dots brings the reason, 6 px under their row.
+    // (Forced: Playwright does not press what says it is disabled; a person's click still lands on it.)
+    await page.getByTestId('notes-color-4').click({ force: true });
+    await expect(page.getByTestId('notes-color-4')).toHaveAttribute('aria-pressed', 'false');
+    await expect(rows(page)).toHaveCount(1);
+    const tip = page.getByTestId('notes-colors-tip');
+    await page.mouse.move(700, 450);
+    await page.getByTestId('notes-color-2').hover();
+    await expect(tip.locator('.tooltip-label')).toHaveText('색으로 거르기');
+    await expect(tip.locator('.tooltip-reason')).toHaveText('확인 문제에는 색이 없습니다');
+    const [dotsBox, tipBox] = await Promise.all([page.getByTestId('notes-colors').boundingBox(), tip.boundingBox()]);
+    expect(Math.abs(tipBox!.y - (dotsBox!.y + dotsBox!.height + 6))).toBeLessThanOrEqual(1);
+    await checkShot('kind-check');
+    await page.mouse.move(700, 450);
+    await expect(tip).toHaveCount(0);
+    await expectNoSeriousA11y(page, 'the notes pane under 확인 문제');
+    // Back to every kind; a colour on hides the question, which has none (the note of that colour stays: the control).
+    await kind.click();
+    await page.getByTestId('notes-kind-all').click();
+    await expect(cardRow).toHaveCount(1);
+    await page.getByTestId('notes-color-4').click();
+    await expect(ownRow).toBeVisible();
+    await expect(cardRow).toHaveCount(0);
+    await page.getByTestId('notes-color-4').click();
+    await expect(cardRow).toHaveCount(1);
+
+    // A press: page 1 from its top, the row chosen (the reader was on page 3).
+    await page.evaluate(() => (window as unknown as { __learnReader: { getState(): { handle: { jumpToPage(n: number): void } } } }).__learnReader.getState().handle.jumpToPage(3));
+    await expect(field(page)).toHaveValue('3');
+    await cardRow.getByTestId('card-question').click();
+    await expect(field(page)).toHaveValue('1');
+    await expect.poll(() => page.evaluate((id) => (window as unknown as AnnWin).__learnAnnotations.state(id).selected, itemId)).toBe(card.id);
+    await expect(cardRow).toHaveAttribute('aria-selected', 'true');
+
+    // The menu (plan P-13): 필기 삭제 alone — no colour, no editing.
+    await stubContextMenu(app, null);
+    await cardRow.click({ button: 'right' });
+    await expect.poll(async () => (await recordedPopups(app)).length).toBe(1);
+    expect((await recordedPopups(app))[0]!.map((i) => i.label)).toEqual(['필기 삭제']);
+
+    // ⌫ on the row deletes it in the library; ⌘Z brings it back.
+    await cardRow.focus();
+    await page.keyboard.press('Backspace');
+    await expect(cardRow).toHaveCount(0);
+    await expect.poll(async () => (await cardRows(app, itemId))[0]!.deletedAt).not.toBeNull();
+    await expect(countOf(page)).toHaveText('필기 1개');
+    await runMenuCommand(app, 'edit.undo');
+    await expect(cardRow).toHaveCount(1);
+    await expect.poll(async () => (await cardRows(app, itemId))[0]!.deletedAt).toBeNull();
+    // 필기 삭제 from its menu does the same.
+    await stubContextMenu(app, '필기 삭제');
+    await cardRow.click({ button: 'right' });
+    await expect(cardRow).toHaveCount(0);
+    await expect.poll(async () => (await cardRows(app, itemId))[0]!.deletedAt).not.toBeNull();
+    await runMenuCommand(app, 'edit.undo');
+    await expect(cardRow).toHaveCount(1);
+    await expect.poll(async () => (await cardRows(app, itemId))[0]!.deletedAt).toBeNull();
+    expect(errors).toEqual([]);
+  } finally {
+    await app.close();
+  }
+});
+
 // ---- Screens for the design critique (T16): 1440 x 900, light and dark; written only when LEARN_T16_SHOTS names a folder, never a check ----
 
-async function shot(page: Page, name: string, before?: () => Promise<void>): Promise<void> {
+async function shot(page: Page, name: string, before?: () => Promise<void>, folder: string = SHOTS!): Promise<void> {
   for (const theme of ['light', 'dark'] as const) {
     await page.evaluate((t) => window.learn.prefs.set({ theme: t }), theme);
     await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(theme === 'dark');
@@ -661,7 +832,7 @@ async function shot(page: Page, name: string, before?: () => Promise<void>): Pro
     await expect.poll(() => page.evaluate(() => document.querySelectorAll('[data-entering], [data-exiting]').length)).toBe(0);
     await before?.();
     await page.waitForTimeout(150); // the repaint after the theme change; there is no state to wait on
-    await page.screenshot({ path: path.join(SHOTS!, `${name}-${theme}.png`) });
+    await page.screenshot({ path: path.join(folder, `${name}-${theme}.png`) });
   }
   await page.evaluate(() => window.learn.prefs.set({ theme: 'light' }));
 }

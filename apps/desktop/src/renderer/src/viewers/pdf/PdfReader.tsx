@@ -2,6 +2,9 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Search } from 'lucide-react';
 import type { LibraryItem } from '@learn/domain';
 import { annotationsStore, useItemAnnotations } from '../../annotations/annotationStore';
+import { pressCardRow } from '../../annotations/CardRow';
+import { saveSetting } from '../../data/saveSetting';
+import { unfoldSidebar } from './readerActions';
 import { annotationBounds } from './annotationFocus';
 import { useCommands } from '../../commands/CommandProvider';
 import { usePrefs } from '../../data/queries';
@@ -77,6 +80,9 @@ export function PdfReader({ item }: { item: LibraryItem }) {
   // A note row of 본문 일치: the annotation to go to; its record once the item's annotations are read (undefined before, null when it is gone).
   const noteJump = useReader((s) => (s.pendingJump?.kind === 'annotation' ? s.pendingJump : null));
   const noteRecord = useItemAnnotations(item.id, (s) => (noteJump === null || !s?.loaded ? undefined : (s.records.get(noteJump.annotationId) ?? null)));
+  // A check question's row to show (spec 13.8): its card once the item's annotations are read (undefined before, null when it is gone).
+  const cardJump = useReader((s) => (s.pendingJump?.kind === 'card' ? s.pendingJump : null));
+  const cardRecord = useItemAnnotations(item.id, (s) => (cardJump === null || !s?.loaded ? undefined : (s.cards.find((c) => c.id === cardJump.cardId) ?? null)));
   const { run } = useCommands();
   const locked = open.status === 'password';
   const broken = open.status === 'failed' || viewFailed;
@@ -213,8 +219,8 @@ export function PdfReader({ item }: { item: LibraryItem }) {
 
   // A document that cannot be shown drops the page a 본문 일치 row left, also one left while this notice is up.
   useEffect(() => {
-    if ((pendingJump || noteJump) && !keepsPendingJump(open.status, viewFailed)) scope.reader.getState().setPendingJump(null);
-  }, [pendingJump, noteJump, open.status, viewFailed]);
+    if ((pendingJump || noteJump || cardJump) && !keepsPendingJump(open.status, viewFailed)) scope.reader.getState().setPendingJump(null);
+  }, [pendingJump, noteJump, cardJump, open.status, viewFailed]);
 
   /**
    * A 본문 일치 row's page is shown: the find bar opens on its query and searches, and pdf.js starts at the current page, so its
@@ -244,11 +250,12 @@ export function PdfReader({ item }: { item: LibraryItem }) {
     if (!shown || !ready || !pdf?.sized || !stageSettled || !pos.loaded || restored || !handle) return;
     // A note row opened this reader: its page is read from the annotation, so the restore waits for the records (a gone one is no jump).
     if (noteJump && noteRecord === undefined && !noteLoadFailed) return;
+    if (cardJump && cardRecord === undefined && !noteLoadFailed) return;
     const saved = pos.saved?.locator.kind === 'pdf' ? pos.saved.locator : undefined;
     // A 본문 일치 row opened this reader: it is placed at that page (in the saved zoom, rotation and modes), never first at the saved place.
     const pending = scope.reader.getState().pendingJump;
     const jump = pending?.kind === 'page' ? pending : null;
-    const notePage = noteRecord ? (annotationBounds(noteRecord)?.pageIndex ?? null) : null;
+    const notePage = noteRecord ? (annotationBounds(noteRecord)?.pageIndex ?? null) : cardRecord?.anchor.kind === 'pdf' ? cardRecord.anchor.pageIndex : null;
     const index = jump ? restorePageIndex({ kind: 'pdf', pageIndex: jump.pageIndex }, pdf.pagesCount) : notePage !== null ? restorePageIndex({ kind: 'pdf', pageIndex: notePage }, pdf.pagesCount) : restorePageIndex(pos.saved?.locator, pdf.pagesCount);
     place.current = null;
     // restore() ends in viewer.update(), which dispatches updateviewarea at once (pdf.js 6.4.299), so `place` is the real place here.
@@ -259,12 +266,26 @@ export function PdfReader({ item }: { item: LibraryItem }) {
     restoredRef.current = true;
     setRestored(true);
     if (jump) showMatch(jump);
-  }, [shown, ready, stageSettled, pos.loaded, pos.saved, pos.markRestored, restored, pdf, handle, noteJump, noteRecord, noteLoadFailed]);
+  }, [shown, ready, stageSettled, pos.loaded, pos.saved, pos.markRestored, restored, pdf, handle, noteJump, noteRecord, cardJump, cardRecord, noteLoadFailed]);
 
   // The records could not be read: the jump has nothing to go to.
   useEffect(() => {
-    if (noteJump && noteLoadFailed && noteRecord === undefined) scope.reader.getState().setPendingJump(null);
-  }, [noteJump, noteLoadFailed, noteRecord]);
+    if ((noteJump && noteRecord === undefined) || (cardJump && cardRecord === undefined)) {
+      if (noteLoadFailed) scope.reader.getState().setPendingJump(null);
+    }
+  }, [noteJump, cardJump, noteLoadFailed, noteRecord, cardRecord]);
+
+  // A check question's row for a reader that is placed (spec 13.8): the 필기 pane shown with that row chosen and flashed, then the row's press (its page
+  // from the top). Only while shown and settled, as the restore. A card that is gone (deleted since) drops the jump.
+  useEffect(() => {
+    if (!cardJump || cardRecord === undefined || !shown || !restored || !stageSettled || !handle) return;
+    scope.reader.getState().setPendingJump(null);
+    if (cardRecord === null || cardRecord.anchor.kind !== 'pdf') return;
+    saveSetting('reader.nav', 'notes');
+    unfoldSidebar();
+    scope.annotate.getState().patch({ rowFlash: cardRecord.id });
+    pressCardRow(scope, cardRecord);
+  }, [cardJump, cardRecord, shown, restored, stageSettled, handle]);
 
   // A note row of 본문 일치 for a reader that is placed: the notes pane's press on that annotation (its page, its top edge a third down the stage, its
   // flash, selected). Only while shown and settled, as the restore. An annotation that is gone (deleted since the search) drops the jump.

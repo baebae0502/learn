@@ -289,8 +289,10 @@ export const showContextMenuInput = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('session'), conversationId: z.uuid(), ...point }),
   // Text of a PDF is selected (M9a spec 5.5): the menu is judged on this, not on the last reported context (R-X24).
   z.object({ kind: z.literal('pdfSelection'), ...point }),
-  // An annotation (spec 5.5): its colour and type are the renderer's store's (a mark just made may not be saved yet, P-28).
-  z.object({ kind: z.literal('annotation'), annotationId: z.uuid(), color: annotationColorSchema, type: z.enum(ANNOTATION_TYPES), ...point }),
+  // An annotation (spec 5.5): its colour and type are the renderer's store's (a mark just made may not be saved yet, P-28). A check question's row
+  // (spec 13.8) is `card`, which has no colour; every other type has one.
+  z.object({ kind: z.literal('annotation'), annotationId: z.uuid(), color: annotationColorSchema.nullable(), type: z.enum([...ANNOTATION_TYPES, 'card']), ...point })
+    .refine((v) => (v.type === 'card') === (v.color === null), { message: 'a card has no colour, and a mark has one' }),
 ]);
 /** The table header's native menu: which columns show now, which a view forces on (drawn checked and fixed), and where the pointer is. */
 export const showColumnMenuInput = z

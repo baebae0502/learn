@@ -4,7 +4,12 @@ import type { AnnotationBodies, AnnotationColor, AnnotationOp, AnnotationRecord,
 export type PendingOp =
   | { kind: 'create'; record: AnnotationRecord; image?: ImageInput }
   | { kind: 'update'; id: string; color?: AnnotationColor; body?: AnnotationBodies[AnnotationType] }
-  | { kind: 'delete' | 'restore'; id: string };
+  | { kind: 'delete' | 'restore'; id: string }
+  /** A check question's delete and its undo (spec 13.8): a card is made only by accepting a proposal and never edited, so there is no create and no edit. */
+  | { kind: 'deleteCard' | 'restoreCard'; id: string };
+
+/** Each op that takes the other back unsent: the pair leaves nothing to write. */
+const UNDOES: Partial<Record<PendingOp['kind'], PendingOp['kind']>> = { delete: 'restore', restore: 'delete', deleteCard: 'restoreCard', restoreCard: 'deleteCard' };
 
 export const opId = (op: PendingOp): string => (op.kind === 'create' ? op.record.id : op.id);
 
@@ -17,7 +22,7 @@ function overlay(a: { color?: AnnotationColor; body?: AnnotationBodies[Annotatio
 
 /**
  * Adds `next` to the unsent changes, folding it into the last change of the same annotation (spec 7.2): a create then an update is one create
- * with the last content, two updates are one, an unsent create then a delete (or a delete then a restore) leave nothing to send. Every
+ * with the last content, two updates are one, an unsent create then a delete (or a delete then a restore, of a mark or of a check question) leave nothing to send. Every
  * other pair stays as two, in order. Pure.
  */
 export function mergePending(pending: readonly PendingOp[], next: PendingOp): PendingOp[] {
@@ -34,7 +39,7 @@ export function mergePending(pending: readonly PendingOp[], next: PendingOp): Pe
   }
   if (prev.kind === 'update' && next.kind === 'update') return replace({ kind: 'update', id, ...overlay(prev, next) });
   if (prev.kind === 'create' && next.kind === 'delete') return without();
-  if ((prev.kind === 'delete' && next.kind === 'restore') || (prev.kind === 'restore' && next.kind === 'delete')) return without();
+  if (UNDOES[prev.kind] === next.kind) return without();
   return [...pending, next];
 }
 

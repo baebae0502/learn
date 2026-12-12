@@ -36,7 +36,10 @@ export interface ItemAnnotations {
   records: Map<string, AnnotationRecord>;
   /** Deleted records, kept so an undo can bring them back. */
   stash: Map<string, AnnotationRecord>;
+  /** The item's live check questions (spec 13.8), as the library lists them. */
   cards: CardRecord[];
+  /** Deleted check questions, kept so an undo can bring them back. */
+  cardStash: Map<string, CardRecord>;
   byPage: Map<number, string[]>;
   byTime: string[];
   pending: PendingOp[];
@@ -182,7 +185,7 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
       }
       if (!get().items[id]) {
         const empty: ItemAnnotations = {
-          itemId: id, loaded: false, records: new Map(), stash: new Map(), cards: [], byPage: new Map(), byTime: [], pending: [], inFlight: [], stacks: EMPTY_STACKS,
+          itemId: id, loaded: false, records: new Map(), stash: new Map(), cards: [], cardStash: new Map(), byPage: new Map(), byTime: [], pending: [], inFlight: [], stacks: EMPTY_STACKS,
           save: freshSave(deps.nowMs()), failures: 0,
         };
         set((s) => ({ items: { ...s.items, [id]: empty } }));
@@ -199,7 +202,8 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
       const ws = rt.waiters.splice(0);
       for (const w of ws) w(r);
     };
-    const versionOf = (it: ItemAnnotations) => (id: string): number => it.records.get(id)?.version ?? it.stash.get(id)?.version ?? 0;
+    const versionOf = (it: ItemAnnotations) => (id: string): number =>
+      it.records.get(id)?.version ?? it.stash.get(id)?.version ?? it.cards.find((c) => c.id === id)?.version ?? it.cardStash.get(id)?.version ?? 0;
     const busy = (id: string): boolean => {
       const it = item(id);
       const rt = runtimes.get(id);
@@ -219,9 +223,11 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
       // The answer is older than a change made here: it is read again once there is nothing unsaved, so it cannot overwrite newer memory.
       if (rt.localGen !== local || busy(id)) { rt.reloadAfter = true; readAgainIfAsked(id, rt); return; }
       const records = new Map(list.annotations.map((r) => [r.id, r] as const));
+      const live = new Set(list.cards.map((c) => c.id));
       patch(id, (it) => {
         const stash = new Map([...it.stash].filter(([k]) => !records.has(k)));
-        return { loaded: true, records, stash, cards: list.cards, ...indexOf(records) };
+        const cardStash = new Map([...it.cardStash].filter(([k]) => !live.has(k)));
+        return { loaded: true, records, stash, cards: list.cards, cardStash, ...indexOf(records) };
       });
     }
     const readAgainIfAsked = (id: string, rt: Runtime): void => {
@@ -359,7 +365,7 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
       const versions = new Map(applied.versions.map((v) => [v.id, v.version] as const));
       const stored = new Set(batch.ops.flatMap((o) => (o.kind === 'create' && o.image !== undefined ? [o.record.id] : [])));
       patch(id, (it) => {
-        const bump = (m: Map<string, AnnotationRecord>): Map<string, AnnotationRecord> => {
+        const bump = <R extends { version: number }>(m: Map<string, R>): Map<string, R> => {
           let out = m;
           for (const [k, r] of m) {
             const v = versions.get(k);
@@ -370,9 +376,12 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
           }
           return out;
         };
+        const cards = it.cards.some((c) => versions.has(c.id) && versions.get(c.id) !== c.version)
+          ? it.cards.map((c) => (versions.has(c.id) ? { ...c, version: versions.get(c.id)! } : c))
+          : it.cards;
         const inFlight: PendingOp[] = [];
         return {
-          records: bump(it.records), stash: bump(it.stash), inFlight, failures: 0, stacks: dropPictures(it.stacks, stored),
+          records: bump(it.records), stash: bump(it.stash), cards, cardStash: bump(it.cardStash), inFlight, failures: 0, stacks: dropPictures(it.stacks, stored),
           save: { ...it.save, unsaved: unsavedOf(it.pending, inFlight, rt), refused: refusedOf(rt) },
         };
       });
@@ -408,9 +417,13 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
     }
 
     /** Changes memory by `ops` and returns what must be written, and what undoes each. Does not queue anything. */
-    function changeMemory(it: ItemAnnotations, rt: Runtime, ops: readonly PendingOp[]): { sent: PendingOp[]; inverse: PendingOp[]; records: Map<string, AnnotationRecord>; stash: Map<string, AnnotationRecord>; reindex: boolean } {
+    function changeMemory(it: ItemAnnotations, rt: Runtime, ops: readonly PendingOp[]): {
+      sent: PendingOp[]; inverse: PendingOp[]; records: Map<string, AnnotationRecord>; stash: Map<string, AnnotationRecord>; cards: CardRecord[]; cardStash: Map<string, CardRecord>; reindex: boolean;
+    } {
       const records = new Map(it.records);
       const stash = new Map(it.stash);
+      let cards = it.cards;
+      let cardStash = it.cardStash;
       const sent: PendingOp[] = [];
       const inverse: PendingOp[] = [];
       let reindex = false;
@@ -469,10 +482,30 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
             sent.push(op);
             return;
           }
+          // A check question is in the library from the start (a proposal accepted made it), so its delete and its undo are always sent.
+          case 'deleteCard': {
+            const c = cards.find((x) => x.id === id);
+            if (!c) return;
+            inverse.push(inverseOf(op, c));
+            cards = cards.filter((x) => x.id !== id);
+            cardStash = new Map(cardStash).set(id, c);
+            sent.push(op);
+            return;
+          }
+          case 'restoreCard': {
+            const c = cardStash.get(id);
+            if (!c) return;
+            inverse.push(inverseOf(op, c));
+            cardStash = new Map(cardStash);
+            cardStash.delete(id);
+            cards = [...cards, c];
+            sent.push(op);
+            return;
+          }
         }
       };
       for (const op of ops) run(op);
-      return { sent, inverse: inverse.reverse(), records, stash, reindex };
+      return { sent, inverse: inverse.reverse(), records, stash, cards, cardStash, reindex };
     }
 
     function apply(id: string, ops: readonly PendingOp[], when: 'now' | 'debounce'): { forward: PendingOp[]; inverse: PendingOp[] } | null {
@@ -483,7 +516,7 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
       let pending = it.pending;
       for (const op of m.sent) pending = mergePending(pending, op);
       patch(id, (cur) => ({
-        records: m.records, stash: m.stash, ...(m.reindex ? indexOf(m.records) : {}), pending,
+        records: m.records, stash: m.stash, cards: m.cards, cardStash: m.cardStash, ...(m.reindex ? indexOf(m.records) : {}), pending,
         save: { ...cur.save, touched: true, unsaved: unsavedOf(pending, cur.inFlight, rt) },
       }));
       rt.localGen += 1;
@@ -496,7 +529,8 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
       const first = ops[0];
       const rid = first ? opId(first) : '';
       const r = first?.kind === 'create' ? first.record : it?.records.get(rid) ?? it?.stash.get(rid);
-      const place = r ? readingPlace(r.anchor, r.body) : null;
+      const card = r === undefined ? (it?.cards.find((c) => c.id === rid) ?? it?.cardStash.get(rid)) : undefined;
+      const place = r ? readingPlace(r.anchor, r.body) : card ? readingPlace(card.anchor) : null;
       return { id: rid, pageIndex: place?.pageIndex ?? null, atMs: place?.atMs ?? null };
     };
 

@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { MessageSquarePlus, Pencil } from 'lucide-react';
 import { Button as AriaButton, MenuTrigger, Popover } from 'react-aria-components';
-import { ANNOTATION_LIMITS, TAG_COLORS, acceleratorLabel, commandById, commandMention, type AnnotationColor } from '@learn/domain';
+import { ANNOTATION_LIMITS, TAG_COLORS, acceleratorLabel, commandById, commandMention, type AnnotationColor, type CardRecord } from '@learn/domain';
 import { api, unwrap } from '../../api';
 import { annotationsStore, useItemAnnotations } from '../../annotations/annotationStore';
+import { MemoCardRow, pressCardRow } from '../../annotations/CardRow';
+import { deleteCard } from '../../annotations/selectedActions';
 import { useCommands } from '../../commands/CommandProvider';
 import { runPicked } from '../../commands/registry';
 import { t } from '../../strings';
@@ -25,6 +27,7 @@ import { patchMemos, useVideo } from './videoStore';
 
 const words = t.annotations.memos;
 const memoCommand = commandById('video.addMemo');
+const NO_CARDS: readonly CardRecord[] = [];
 let openCounter = 0;
 
 /** A frame of the page after a state change: the sidebar may still be folding open (inert), so the focus is tried for a few frames. */
@@ -42,6 +45,8 @@ function focusSoon(find: () => HTMLElement | null): void {
  * The video's and the audio's 시간 메모 pane (spec 9.4): a count line, then the memos by the time they stand on, the draft of a new one at its own place. A press or ↩ on a
  * row goes to its time and leaves the playing as it is; the words are changed in place (↩ ends, ⇧↩ breaks a line, esc goes back); the dot is the memo's colour; ⌫ deletes;
  * the menu key and a right click open the annotation menu. The list is a list with one roving Tab stop (a listbox's keys; a row holds two buttons, which an option may not).
+ * The recording's check questions (spec 13.8) stand among the memos by their time, their answers folded (the fold's button, or Space on the row); a press
+ * stands the video still at the question's time, and "메모 N개" leaves them out.
  */
 export function MemosPane() {
   const scope = useReaderScope();
@@ -50,6 +55,7 @@ export function MemosPane() {
   const { env, run } = useCommands();
   const loaded = useItemAnnotations(itemId, (s) => s?.loaded === true);
   const records = useItemAnnotations(itemId, (s) => s?.records);
+  const cards = useItemAnnotations(itemId, (s) => s?.cards) ?? NO_CARDS;
   const draft = useVideo((s) => s.memos.draft);
   const editing = useVideo((s) => s.memos.editing);
   const durationMs = useVideo((s) => s.durationMs);
@@ -57,7 +63,17 @@ export function MemosPane() {
   const selected = useStoreSelected(scope);
   const list = useMemo(() => (records ? [...records.values()] : []), [records]);
   const total = useMemo(() => timedRecords(list).length, [list]);
-  const lines = useMemo(() => memoLines(list, draft, durationMs), [list, draft, durationMs]);
+  const lines = useMemo(() => memoLines(list, draft, durationMs, cards), [list, draft, durationMs, cards]);
+  const cardById = useMemo(() => new Map(cards.map((c) => [c.id, c] as const)), [cards]);
+  // The check questions whose answers are open, by id.
+  const [openCards, setOpenCards] = useState<ReadonlySet<string>>(() => new Set());
+  const foldCard = (id: string, open: boolean) =>
+    setOpenCards((now) => {
+      const next = new Set(now);
+      if (open) next.add(id);
+      else next.delete(id);
+      return next;
+    });
   const keyOf = (l: MemoLine): string => (l.kind === 'draft' ? draft!.id : l.id);
   const [cursor, setCursor] = useState<string | null>(null);
   const drawingId = useAnnotate((s) => s.frameDrawing);
@@ -75,8 +91,13 @@ export function MemosPane() {
   useEffect(() => {
     if (drawingId !== null) rowEl(drawingId)?.scrollIntoView({ block: 'nearest' });
   }, [drawingId, lines.length]);
-  const press = (id: string, atMs: number, kind: 'memo' | 'frame' = 'memo') => {
+  const press = (id: string, atMs: number, kind: 'memo' | 'frame' | 'card' = 'memo') => {
     setCursor(id);
+    if (kind === 'card') {
+      const card = cardById.get(id);
+      if (card) pressCardRow(scope, card);
+      return;
+    }
     const plan = pressPlan(kind, id, scope.annotate.getState().frameDrawing);
     if (plan.select) scope.annotate.getState().patch({ selected: id });
     const handle = store.getState().handle;
@@ -93,7 +114,8 @@ export function MemosPane() {
   const remove = (id: string) => {
     const at = rows.findIndex((r) => r.id === id);
     const next = rows[at + 1] ?? rows[at - 1];
-    annotationsStore.getState().act(itemId, [{ kind: 'delete', id }], { when: 'now', undo: true });
+    if (cardById.has(id)) deleteCard(itemId, scope.annotate, annotationsStore.getState(), id);
+    else annotationsStore.getState().act(itemId, [{ kind: 'delete', id }], { when: 'now', undo: true });
     if (scope.annotate.getState().selected === id) scope.annotate.getState().patch({ selected: null, popover: null, popoverFocus: false });
     if (next) {
       setCursor(next.id);
@@ -104,8 +126,10 @@ export function MemosPane() {
   const openMenu = async (row: Extract<MemoLine, { id: string }>, at: { x: number; y: number }) => {
     if (scope.annotate.getState().frameDrawing !== row.id) scope.annotate.getState().patch({ selected: row.id });
     setCursor(row.id);
+    // A check question has no colour: its menu is 필기 삭제 alone.
+    const asked = row.kind === 'card' ? { color: null, type: 'card' as const } : { color: row.color, type: row.kind };
     try {
-      const picked = await unwrap(api().ui.showContextMenu({ kind: 'annotation', annotationId: row.id, color: row.color, type: row.kind, x: at.x, y: at.y }));
+      const picked = await unwrap(api().ui.showContextMenu({ kind: 'annotation', annotationId: row.id, ...asked, x: at.x, y: at.y }));
       if (picked) runPicked(picked, env, {});
     } catch (e) {
       showToast({ kind: 'error', title: t.toast.actionFailed, body: (e as Error).message, testId: 'action-error' });
@@ -136,6 +160,8 @@ export function MemosPane() {
     else if (e.key === 'End') moveTo(rows.length - 1);
     else if (e.key === 'Enter') press(row.id, row.atMs, row.kind);
     else if (e.key === 'Backspace' || e.key === 'Delete') remove(row.id);
+    // A check question's answer folds with Space too (as in the 필기 pane), beside its button.
+    else if (e.key === ' ' && row.kind === 'card') foldCard(row.id, !openCards.has(row.id));
     else return;
     e.preventDefault();
   };
@@ -183,8 +209,8 @@ export function MemosPane() {
           const row = rowOf(e.target);
           if (!row || (e.target instanceof Element && e.target.closest('button, textarea'))) return;
           press(row.id, row.atMs, row.kind);
-          // A press on the words changes them in place (spec 9.4).
-          if (e.target instanceof Element && e.target.closest('.mr-text')) {
+          // A press on the words changes them in place (spec 9.4); a check question's are not changed once saved (spec 13.8).
+          if (row.kind !== 'card' && e.target instanceof Element && e.target.closest('.mr-text')) {
             patchMemos(store, { editing: row.id });
           }
         }}
@@ -197,6 +223,22 @@ export function MemosPane() {
       >
         {lines.map((line) => {
           const id = keyOf(line);
+          if (line.kind === 'card') {
+            const card = cardById.get(line.id)!;
+            return (
+              <MemoCardRow
+                key={id}
+                card={card}
+                atMs={line.atMs}
+                clock={line.clock}
+                stop={id === stopId}
+                selected={selected === id}
+                flashing={flash === id}
+                open={openCards.has(id)}
+                onOpenChange={(open) => foldCard(id, open)}
+              />
+            );
+          }
           const field = line.kind === 'draft' || editing === id || draft?.id === id;
           return (
             <MemoRow
@@ -217,7 +259,7 @@ export function MemosPane() {
     </div>
   );
 
-  function setRowColor(id: string, line: MemoLine, color: AnnotationColor): void {
+  function setRowColor(id: string, line: Exclude<MemoLine, { kind: 'card' }>, color: AnnotationColor): void {
     if (line.kind === 'draft' || draft?.id === id) patchMemos(store, { draft: draft && { ...draft, color } });
     else annotationsStore.getState().act(itemId, [{ kind: 'update', id, color }], { when: 'now', undo: true });
     // The colour menu took the focus from the field: it goes back, so the draft is not ended by the blur.
@@ -236,7 +278,7 @@ function useStoreSelected(scope: ReturnType<typeof useReaderScope>): string | nu
 }
 
 interface RowProps {
-  line: MemoLine;
+  line: Exclude<MemoLine, { kind: 'card' }>;
   id: string;
   field: boolean;
   stop: boolean;

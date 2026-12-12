@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EMPTY_STACKS, inverseOf, popRedo, popUndo, pushStep, type UndoStep } from './undo';
-import { highlight, uid } from './testkit';
+import { check, highlight, uid } from './testkit';
 import type { PendingOp } from './saveQueue';
 
 const focus = (id: string, pageIndex: number | null = 0) => ({ id, pageIndex, atMs: null });
@@ -106,5 +106,14 @@ describe('the stacks', () => {
     popUndo(s);
     pushStep(s, step(uid(), 'b'));
     expect(JSON.stringify(s)).toBe(before);
+  });
+});
+
+describe('inverseOf a check question\'s op (spec 13.8, N40)', () => {
+  it('a deleteCard is undone by a restoreCard, and back', () => {
+    const c = check();
+    expect(inverseOf({ kind: 'deleteCard', id: c.id }, c)).toEqual({ kind: 'restoreCard', id: c.id });
+    expect(inverseOf({ kind: 'restoreCard', id: c.id }, c)).toEqual({ kind: 'deleteCard', id: c.id });
+    expect(inverseOf({ kind: 'deleteCard', id: c.id }, undefined)).toEqual({ kind: 'restoreCard', id: c.id });
   });
 });

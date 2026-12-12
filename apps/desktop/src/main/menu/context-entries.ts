@@ -16,9 +16,12 @@ export interface MenuExtras {
   tagId?: string;
   /** The grouped submenus; the registry's by default. */
   submenus?: readonly SubmenuSpec[];
-  /** The annotation menu: the colour of the mark (its row is ✓) and its type, both from the renderer's store (a mark just made may not be saved yet, P-28). */
-  color?: AnnotationColor;
-  type?: AnnotationType;
+  /**
+   * The annotation menu: the colour of the mark (its row is ✓) and its type, both from the renderer's store (a mark just made may not be saved yet, P-28). A check
+   * question is `card`, with no colour: it has neither a colour nor anything to edit.
+   */
+  color?: AnnotationColor | null;
+  type?: AnnotationType | 'card';
   /** A tab menu opened on the shown tab names the keys of its commands; on another tab it shows none (spec 3.4). */
   activeTab?: boolean;
 }
@@ -52,7 +55,7 @@ export function contextMenuEntries(
     organize: extras.organize ?? null,
     itemIds: extras.itemIds ?? [],
     ...(extras.tagId !== undefined ? { tagId: extras.tagId } : {}),
-    ...(extras.color !== undefined ? { color: extras.color } : {}),
+    ...(extras.color !== undefined && extras.color !== null ? { color: extras.color } : {}),
     context: ctx,
     enabledOf: (c: CommandSpec) => commandAvailable(c, ctx, targets),
   };
@@ -63,6 +66,8 @@ export function contextMenuEntries(
     if (!enabled && at.onlyWhenAvailable) return [];
     // 노트 편집 is for marks that carry a note: a pen stroke has none (colour and delete only, spec 6.5), and a memo or a card says 메모 편집.
     if (c.id === 'annotation.edit' && kind === 'annotation' && extras.type === 'ink') return [];
+    // A check question has no colour and is not edited once saved (spec 13.8): 필기 삭제 is its menu.
+    if ((c.id === 'annotation.edit' || c.id === 'annotation.setColor') && kind === 'annotation' && extras.type === 'card') return [];
     // ⌘⌫ is 영구 삭제… on a trash row (P-11); 열기 says how many tabs when the menu is for several items.
     const label = c.id === 'annotation.edit' && (extras.type === 'memo' || extras.type === 'frame') ? mainStrings.menu.editMemo : commandLabel(c, platform, kind === 'item' ? { ...ctx, selectionCount: targets.length } : ctx);
     // The shown tab's menu names its keys, and a session row's its ⌘⌫ (the key works on the focused row).

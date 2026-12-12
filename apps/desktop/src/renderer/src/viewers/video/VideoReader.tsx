@@ -22,6 +22,7 @@ import { VideoControls } from './VideoControls';
 import { VideoToolbar } from './VideoToolbar';
 import { FrameDraw } from './FrameDraw';
 import { annotationsStore, useItemAnnotations } from '../../annotations/annotationStore';
+import { pressCardRow } from '../../annotations/CardRow';
 import { saveSetting } from '../../data/saveSetting';
 import { unfoldSidebar } from '../pdf/readerActions';
 import { flashMemo } from './memoFlash';
@@ -181,6 +182,26 @@ export function VideoReader({ item }: { item: LibraryItem }) {
     unfoldSidebar();
     flashMemo(store, scope.annotate, [noteJump.annotationId]);
   }, [noteJump, noteRecord, placed, handle, error, scope, store]);
+
+  // A check question's row (spec 13.8): once the reader is placed and the item's annotations are read, the sidebar shows the memos with that row chosen
+  // and ringed, then the row's press stands the video still at its time. A card that is gone drops the jump.
+  const cardJump = useReader((s) => (s.pendingJump?.kind === 'card' ? s.pendingJump : null));
+  const cardRecord = useItemAnnotations(item.id, (s) => (cardJump === null || !s?.loaded ? undefined : (s.cards.find((c) => c.id === cardJump.cardId) ?? null)));
+  useEffect(() => {
+    if (!cardJump) return;
+    const reader = scope.reader.getState();
+    if (!keepsPendingJump(error ? 'failed' : 'ready', false)) {
+      reader.setPendingJump(null);
+      return;
+    }
+    if (!placed || !handle || cardRecord === undefined) return;
+    reader.setPendingJump(null);
+    if (cardRecord === null || (cardRecord.anchor.kind !== 'video' && cardRecord.anchor.kind !== 'audio')) return;
+    saveSetting('video.nav', 'memos');
+    unfoldSidebar();
+    flashMemo(store, scope.annotate, [cardRecord.id]);
+    pressCardRow(scope, cardRecord);
+  }, [cardJump, cardRecord, placed, handle, error, scope, store]);
 
   // Metadata can arrive before the saved position does (or the other way round).
   useEffect(() => {

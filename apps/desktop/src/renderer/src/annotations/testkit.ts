@@ -1,4 +1,4 @@
-import type { AnnotationRecord, PdfSpanAnchor, VideoAnchor } from '@learn/domain';
+import type { AnnotationRecord, CardRecord, PdfPageAnchor, PdfSpanAnchor, VideoAnchor } from '@learn/domain';
 
 export const ITEM = '3f0d9a0e-6b1e-4c1e-8f6a-1d2f9b7c5e11';
 const REV = 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d';
@@ -36,5 +36,17 @@ export function memo(over: { id?: string; atMs?: number; text?: string; version?
   return {
     id: over.id ?? uid(), itemId: ITEM, type: 'memo', color: 1, anchorId: '', anchor, body: { text: over.text ?? 'm' }, version: over.version ?? 0,
     createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-01T00:00:00.000Z', originMessageId: null, image: null,
+  };
+}
+
+/** A check question (a card saved from a tutor proposal): on a PDF page (its page anchor), or at a time of a recording when `atMs` is given. */
+export function check(over: { id?: string; page?: number; atMs?: number; version?: number; question?: string; answer?: string; createdAt?: string } = {}): CardRecord {
+  const anchor = over.atMs !== undefined
+    ? ({ kind: 'video', revisionId: REV, startMs: over.atMs, endMs: over.atMs } as unknown as VideoAnchor)
+    : ({ kind: 'pdf', revisionId: REV, precision: 'page', pageIndex: over.page ?? 0 } as PdfPageAnchor);
+  const at = over.createdAt ?? '2026-12-01T00:00:00.000Z';
+  return {
+    id: over.id ?? uid(), itemId: ITEM, kind: 'check', anchorId: 'b1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d', anchor, question: over.question ?? '문제', answer: over.answer ?? '정답',
+    version: over.version ?? 1, createdAt: at, updatedAt: at, originMessageId: null,
   };
 }

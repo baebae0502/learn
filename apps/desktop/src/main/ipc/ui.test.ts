@@ -35,9 +35,16 @@ vi.mock('../menu/column-menu', async (importOriginal) => ({
   popupColumnMenu: vi.fn(async () => ({ toggle: 'year' as const })),
 }));
 
+/** The entries the annotation menu would pop up (context-menu.ts builds them; only the native popup is stood in for). */
+vi.mock('../menu/context-menu', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../menu/context-menu')>()),
+  popupCommandMenu: vi.fn(async () => ({ commandId: 'annotation.delete' })),
+}));
+
 const { createHandle } = await import('./register');
 const { registerUiIpc } = await import('./ui');
 const { popupColumnMenu } = await import('../menu/column-menu');
+const { popupCommandMenu } = await import('../menu/context-menu');
 
 const MAIN = fakeSender(1, 'main');
 const SHEET = fakeSender(2, 'sheet');
@@ -236,5 +243,22 @@ describe('ui.confirm (a question as a sheet on the main window, in the renderer\
     expect(await invoke('ui:confirm', MAIN, { message: '', confirm: '삭제' })).toMatchObject({ ok: false, code: 'VALIDATION_FAILED' });
     expect(await invoke('ui:confirm', MAIN, { ...ask, extra: 1 })).toMatchObject({ ok: false, code: 'VALIDATION_FAILED' });
     expect(messageBox).not.toHaveBeenCalled();
+  });
+});
+
+describe('ui.showContextMenu for an annotation row (plan P-13: a check question is a card, with no colour)', () => {
+  const ID = '6f1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
+  const labels = () => (vi.mocked(popupCommandMenu).mock.lastCall?.[0] ?? []).map((e) => (e === 'separator' ? '-' : e.label));
+  it('takes a card with no colour and pops 필기 삭제 alone; a highlight keeps its colour row (the control)', async () => {
+    expect(await invoke('ui:showContextMenu', MAIN, { kind: 'annotation', annotationId: ID, color: null, type: 'card', x: 3, y: 4 })).toEqual({ ok: true, data: { commandId: 'annotation.delete' } });
+    expect(labels()).toEqual(['필기 삭제']);
+    expect(await invoke('ui:showContextMenu', MAIN, { kind: 'annotation', annotationId: ID, color: 4, type: 'highlight', x: 3, y: 4 })).toMatchObject({ ok: true });
+    expect(labels()).toEqual(['색', '노트 편집', '-', '필기 삭제']);
+  });
+  it('refuses a card with a colour, and a mark with none', async () => {
+    vi.mocked(popupCommandMenu).mockClear();
+    expect(await invoke('ui:showContextMenu', MAIN, { kind: 'annotation', annotationId: ID, color: 2, type: 'card', x: 3, y: 4 })).toMatchObject({ ok: false, code: 'VALIDATION_FAILED' });
+    expect(await invoke('ui:showContextMenu', MAIN, { kind: 'annotation', annotationId: ID, color: null, type: 'note', x: 3, y: 4 })).toMatchObject({ ok: false, code: 'VALIDATION_FAILED' });
+    expect(popupCommandMenu).not.toHaveBeenCalled();
   });
 });

@@ -103,7 +103,10 @@ export type PendingJump =
   // A note row of 본문 일치 (spec 11.3): the reader goes to that annotation once its records are read — a PDF to its page (the notes pane's press: the
   // annotation's top edge, its flash, selected), a video or audio to its time, paused, with its row in the memos list chosen. No find bar, no transcript
   // search: the words are a note's, not a page's text. An annotation that is gone drops the jump.
-  | { kind: 'annotation'; annotationId: string };
+  | { kind: 'annotation'; annotationId: string }
+  // A check question (spec 13.8 — the tutor's 확인 문제로 저장했습니다 chip): the pane that lists it shown (필기, 시간 메모), its row chosen and flashed,
+  // then the row's press (pressCardRow). A card that is gone drops the jump.
+  | { kind: 'card'; cardId: string };
 
 /**
  * Whether a reader keeps the page a 본문 일치 row left it: not once its document cannot be opened or shown, so a later open of

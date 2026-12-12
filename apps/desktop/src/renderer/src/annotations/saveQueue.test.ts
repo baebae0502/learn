@@ -109,3 +109,24 @@ describe('foldPending (re-review N1, N2): changes as they stand now', () => {
     expect(foldPending([])).toEqual([]);
   });
 });
+
+describe('a check question\'s delete and its undo (spec 13.8, N40)', () => {
+  it('an unsent deleteCard then a restoreCard leave nothing to send, and the other way round; a card\'s op does not fold into an annotation\'s', () => {
+    const id = uid();
+    expect(mergePending([{ kind: 'deleteCard', id }], { kind: 'restoreCard', id })).toEqual([]);
+    expect(mergePending([{ kind: 'restoreCard', id }], { kind: 'deleteCard', id })).toEqual([]);
+    const other: PendingOp = { kind: 'delete', id: uid() };
+    expect(mergePending([other, { kind: 'deleteCard', id }], { kind: 'restoreCard', id })).toEqual([other]);
+    // A deleteCard after a sent one's restoreCard is a new change: two of the same kind in a row stay two.
+    expect(mergePending([{ kind: 'deleteCard', id }], { kind: 'deleteCard', id })).toEqual([{ kind: 'deleteCard', id }, { kind: 'deleteCard', id }]);
+  });
+
+  it('goes on the wire with the card\'s version, one higher for the second op of a batch', () => {
+    const id = uid();
+    expect(toWireOps([{ kind: 'deleteCard', id }], () => 1)).toEqual([{ op: 'deleteCard', id, expectedVersion: 1 }]);
+    expect(toWireOps([{ kind: 'deleteCard', id }, { kind: 'restoreCard', id }], (x) => (x === id ? 4 : 0))).toEqual([
+      { op: 'deleteCard', id, expectedVersion: 4 },
+      { op: 'restoreCard', id, expectedVersion: 5 },
+    ]);
+  });
+});

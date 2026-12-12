@@ -1,4 +1,4 @@
-import type { AnnotationColor } from '@learn/domain';
+import { readingPlace, type AnnotationColor } from '@learn/domain';
 import type { AnnotateTabStore } from './annotateTab';
 import type { AnnotationsState } from './annotationStore';
 import { colorChange } from './chooseColor';
@@ -21,7 +21,9 @@ export function deleteSelected(itemId: string, tab: AnnotateTabStore, annotation
     return true;
   }
   const records = annotations.items[itemId]?.records;
-  if (id === null || !records?.has(id)) return false;
+  if (id === null) return false;
+  // A check question chosen in the notes pane (spec 13.8): its own delete, one step.
+  if (!records?.has(id)) return deleteCard(itemId, tab, annotations, id);
   // A pen row's strokes go together, one undo step.
   const ids = (selectedGroup(tab, id) ?? [id]).filter((x) => records.has(x));
   annotations.act(itemId, ids.map((x) => ({ kind: 'delete' as const, id: x })), { when: 'now', undo: true });
@@ -56,5 +58,19 @@ export function deleteIds(itemId: string, tab: AnnotateTabStore, annotations: St
   annotations.act(itemId, live.map((id) => ({ kind: 'delete' as const, id })), { when: 'now', undo: true });
   const now = tab.getState();
   if ((now.selected !== null && live.includes(now.selected)) || (now.popover !== null && live.includes(now.popover))) now.patch({ selected: null, popover: null, popoverFocus: false });
+  return true;
+}
+
+/**
+ * A check question's ⌫ (its row's, or 필기 삭제 with it chosen — spec 13.8): one `deleteCard` step, whose undo and redo take the reader to its page or
+ * its time; a selection of it is let go. False for a card the item does not hold.
+ */
+export function deleteCard(itemId: string, tab: AnnotateTabStore, annotations: Store, id: string): boolean {
+  const card = annotations.items[itemId]?.cards.find((c) => c.id === id);
+  if (!card) return false;
+  const place = readingPlace(card.anchor);
+  annotations.act(itemId, [{ kind: 'deleteCard', id }], { when: 'now', undo: true, focus: { id, pageIndex: place.pageIndex, atMs: place.atMs } });
+  const now = tab.getState();
+  if (now.selected === id) now.patch({ selected: null, popover: null, popoverFocus: false });
   return true;
 }

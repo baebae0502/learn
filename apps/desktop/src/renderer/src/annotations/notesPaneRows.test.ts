@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { AnnotationRecord, AnnotationColor, PaneRow, Quad, SourceAnchor } from '@learn/domain';
-import { highlight, memo, uid } from './testkit';
-import { NO_FILTER, countText, isFiltered, paneLines, rowIds, rowKey, rowOrigin, rowRecords, rowText, type PaneFilter } from './notesPaneRows';
+import type { AnnotationRecord, AnnotationColor, CardRecord, PaneRow, Quad, SourceAnchor } from '@learn/domain';
+import { check, highlight, memo, uid } from './testkit';
+import { NO_FILTER, cardKey, countText, isFiltered, paneLines, rowIds, rowKey, rowOrigin, rowRecords, rowText, type PaneFilter } from './notesPaneRows';
 
 const REV = 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d';
 const box = (x0: number, y0: number, x1: number, y1: number): Quad => [x0, y1, x1, y1, x0, y0, x1, y0];
@@ -13,7 +13,8 @@ const note = (id: string, page: number, top: number, color: AnnotationColor = 3)
   ({ ...highlight({ id }), type: 'note', color, anchor: region(page, box(100, top - 20, 120, top)), body: { text: `노트 ${id}` } }) as AnnotationRecord;
 const hl = (id: string, page: number, top: number, color: AnnotationColor = 1, comment = ''): AnnotationRecord => at(highlight({ id, color, comment }), page, top);
 const underline = (id: string, page: number, top: number, color: AnnotationColor = 2): AnnotationRecord => ({ ...hl(id, page, top, color), type: 'underline' }) as AnnotationRecord;
-const keys = (r: readonly AnnotationRecord[], f: PaneFilter = NO_FILTER) => paneLines(r, f).lines.map((l) => (l.kind === 'head' ? `${l.pageIndex + 1}쪽` : rowKey(l.row)));
+const keys = (r: readonly AnnotationRecord[], f: PaneFilter = NO_FILTER, cards: readonly CardRecord[] = []) =>
+  paneLines(r, f, cards).lines.map((l) => (l.kind === 'head' ? `${l.pageIndex + 1}쪽` : l.kind === 'card' ? cardKey(l.id) : rowKey(l.row)));
 
 describe('paneLines', () => {
   const all = [hl('b', 2, 300), hl('a', 0, 500), note('n', 0, 200), underline('u', 2, 700), ink('i1', 2, 100), ink('i2', 2, 600), hl('c', 0, 100)];
@@ -69,7 +70,7 @@ describe('paneLines', () => {
     expect(keys([a, b])).toEqual(['1쪽', 'one:y', 'one:z']);
   });
   it('an empty list has no lines', () => {
-    expect(paneLines([], NO_FILTER)).toEqual({ lines: [], shown: 0, total: 0 });
+    expect(paneLines([], NO_FILTER)).toEqual({ lines: [], shown: 0, total: 0, checks: 0 });
   });
 });
 
@@ -106,6 +107,45 @@ describe('a note saved from a tutor proposal (spec 13.7)', () => {
     expect(rowOrigin(records, { kind: 'one', id: 'n' })).toBeNull();
     expect(rowOrigin(records, { kind: 'one', id: 'a' })).toBeNull();
     expect(rowOrigin(records, { kind: 'ink', pageIndex: 0, ids: ['i'] })).toBeNull();
+  });
+});
+
+describe('check questions in the 필기 pane (spec 13.8, plan P-12)', () => {
+  const marks = [hl('a', 0, 500), note('n', 2, 300)];
+  const k1 = check({ id: 'k1', page: 0 });
+  const k2 = check({ id: 'k2', page: 1 });
+  const time = check({ id: 'kt', atMs: 5_000 });
+  const cards = [k2, time, k1];
+  const CHECK: PaneFilter = { kind: 'check', colors: new Set() };
+  it('a card stands at the top of its page\'s rows, above a note saved at the page; a page with only a card has its head; a time card is not for this pane', () => {
+    const page = ({ ...note('t', 0, 0), anchor: { kind: 'pdf', revisionId: REV, precision: 'page', pageIndex: 0 } as SourceAnchor }) as AnnotationRecord;
+    expect(keys([...marks, page], NO_FILTER, cards)).toEqual(['1쪽', 'card:k1', 'one:t', 'one:a', '2쪽', 'card:k2', '3쪽', 'one:n']);
+  });
+  it('"필기 N개" leaves the cards out; `checks` counts the cards of the pages', () => {
+    expect(paneLines(marks, NO_FILTER, cards)).toMatchObject({ shown: 2, total: 2, checks: 2 });
+    expect(paneLines([], NO_FILTER, cards)).toMatchObject({ shown: 0, total: 0, checks: 2 });
+    expect(paneLines([], NO_FILTER, cards).lines).toHaveLength(4);
+  });
+  it('the kind 확인 문제 shows the cards alone, by page; a colour left on does not hide them there', () => {
+    expect(keys(marks, CHECK, cards)).toEqual(['1쪽', 'card:k1', '2쪽', 'card:k2']);
+    expect(keys(marks, { kind: 'check', colors: new Set<AnnotationColor>([1]) }, cards)).toEqual(['1쪽', 'card:k1', '2쪽', 'card:k2']);
+    expect(paneLines(marks, CHECK, cards)).toMatchObject({ shown: 0, total: 2, checks: 2 });
+    expect(isFiltered(CHECK)).toBe(true);
+  });
+  it('a colour filter hides the cards, which have no colour (with none on they show: the control); another kind hides them too', () => {
+    expect(keys(marks, NO_FILTER, cards)).toContain('card:k1');
+    expect(keys(marks, { kind: 'all', colors: new Set<AnnotationColor>([1]) }, cards)).toEqual(['1쪽', 'one:a']);
+    expect(keys(marks, { kind: 'note', colors: new Set() }, cards)).toEqual(['3쪽', 'one:n']);
+  });
+  it('two cards of one page by the time made, then the id', () => {
+    const late = check({ id: 'b', page: 0, createdAt: '2026-12-01T00:00:09.000Z' });
+    const early = check({ id: 'c', page: 0, createdAt: '2026-12-01T00:00:01.000Z' });
+    const twin = check({ id: 'a', page: 0, createdAt: '2026-12-01T00:00:09.000Z' });
+    expect(keys([], NO_FILTER, [late, early, twin])).toEqual(['1쪽', 'card:c', 'card:a', 'card:b']);
+  });
+  it('the count under 확인 문제 reads "확인 문제 N개", bound with U+00A0', () => {
+    expect(countText(0, 5, true, 2)).toBe('확인\u00a0문제\u00a02개');
+    expect(countText(5, 5, false, null)).toBe('필기\u00a05개');
   });
 });
 void uid;

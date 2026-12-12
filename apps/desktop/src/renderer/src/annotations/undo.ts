@@ -1,4 +1,4 @@
-import { ANNOTATION_LIMITS, type AnnotationRecord } from '@learn/domain';
+import { ANNOTATION_LIMITS, type AnnotationRecord, type CardRecord } from '@learn/domain';
 import type { PendingOp } from './saveQueue';
 
 /** One user action: what it did and what takes it back, and where the reader looks when it is undone or redone (spec 7.5). */
@@ -65,13 +65,20 @@ export function popRedo(s: UndoStacks): { stacks: UndoStacks; step: UndoStep } |
   return { step, stacks: { undo: [...s.undo, step], redo: s.redo.slice(0, -1) } };
 }
 
-/** What takes `op` back: a create is undone by a delete, a delete by a restore and back, an update by an update to what its fields were in `before`. */
-export function inverseOf(op: PendingOp, before: AnnotationRecord | undefined): PendingOp {
+/**
+ * What takes `op` back: a create is undone by a delete, a delete by a restore and back (a check question's too), an update by an update to what its fields
+ * were in `before`.
+ */
+export function inverseOf(op: PendingOp, before: AnnotationRecord | CardRecord | undefined): PendingOp {
   switch (op.kind) {
     case 'create': return { kind: 'delete', id: op.record.id };
     case 'delete': return { kind: 'restore', id: op.id };
     case 'restore': return { kind: 'delete', id: op.id };
-    case 'update':
-      return { kind: 'update', id: op.id, ...(op.color !== undefined && before ? { color: before.color } : {}), ...(op.body !== undefined && before ? { body: before.body } : {}) };
+    case 'deleteCard': return { kind: 'restoreCard', id: op.id };
+    case 'restoreCard': return { kind: 'deleteCard', id: op.id };
+    case 'update': {
+      const was = before !== undefined && 'body' in before ? before : undefined;
+      return { kind: 'update', id: op.id, ...(op.color !== undefined && was ? { color: was.color } : {}), ...(op.body !== undefined && was ? { body: was.body } : {}) };
+    }
   }
 }

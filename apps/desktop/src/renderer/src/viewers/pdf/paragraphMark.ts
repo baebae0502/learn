@@ -5,6 +5,16 @@ import { placeLayer } from './pageLayers';
 /** One text item as the page's text is built from it. */
 export interface ItemRun { str: string; hasEOL: boolean }
 
+/**
+ * The page's items as the worker read them, for mapParagraph: getTextContent with marked content and normalization (the worker's request, not the
+ * text layer's), the items that carry text (a marked-content entry has a `type` and no text), in order. An empty string is an item too: the layer's
+ * indices count it.
+ */
+export async function normalizedRuns(page: { getTextContent(o: { includeMarkedContent: boolean }): Promise<{ items: ReadonlyArray<{ str?: string; hasEOL?: boolean; type?: string }> }> }): Promise<ItemRun[]> {
+  const content = await page.getTextContent({ includeMarkedContent: true });
+  return content.items.flatMap((i) => (typeof i.str === 'string' ? [{ str: i.str, hasEOL: i.hasEOL === true }] : []));
+}
+
 /** The item a raw page-text offset falls in, and its place inside that item; items with no text hold nothing. */
 function itemAt(starts: readonly number[], items: readonly ItemRun[], raw: number, edge: 'start' | 'end'): { item: number; offset: number } | null {
   if (edge === 'start') {

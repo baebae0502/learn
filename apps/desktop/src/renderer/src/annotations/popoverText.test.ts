@@ -55,6 +55,13 @@ describe('the pop-over\'s text (spec 6.5, 6.2, N14)', () => {
     editText({ ...ctx, store, tab, text: '' });
     expect(act).not.toHaveBeenCalled();
   });
+  it('a note saved from a tutor proposal (a page anchor, its paragraph in its body) keeps its paragraph when its text is edited (spec 13.7)', () => {
+    const para = { index: 0, from: 0, to: 120, head: 'Cells sense thei' };
+    const rec = note('튜터의 노트', { version: 1, originMessageId: '00000000-0000-4000-8000-0000000000f1', anchor: { kind: 'pdf', revisionId: '00000000-0000-4000-8000-0000000000f2', precision: 'page', pageIndex: 0 }, body: { text: '튜터의 노트', para } } as never);
+    const { act, tab, store, ctx } = rig(rec, true);
+    editText({ ...ctx, store, tab, text: '내가 고친 노트' });
+    expect(act).toHaveBeenCalledExactlyOnceWith(ITEM, [{ kind: 'update', id: ID, body: { text: '내가 고친 노트', para } }], { when: 'debounce', undo: true, key: `pop:${ID}:3` });
+  });
   it('a highlight\'s comment is an update at any text, empty too', () => {
     const rec = highlight({ id: ID, comment: 'x', version: 1 });
     const { act, tab, store, ctx } = rig(rec, true);

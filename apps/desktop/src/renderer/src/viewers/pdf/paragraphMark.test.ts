@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildPageText, cleanPageTextMap } from '@learn/domain';
-import { blocksOf, paragraphScroll, mapParagraph, type Box, type ItemRun } from './paragraphMark';
+import { blocksOf, normalizedRuns, paragraphScroll, mapParagraph, type Box, type ItemRun } from './paragraphMark';
 
 const run = (str: string, hasEOL = false): ItemRun => ({ str, hasEOL });
 /** The stored form a paragraph is kept in: the cleaned page text of the normalized items. */
@@ -72,6 +72,21 @@ describe('moving a stored paragraph onto the text layer (spec 7.7 L35)', () => {
   it('an empty paragraph range is no range', () => {
     const from = text.indexOf('A second');
     expect(mapParagraph({ normalized: items, layer: items, from, to: from, head: headOf(text, from) })).toBeNull();
+  });
+});
+
+describe('normalizedRuns: the page\'s items as the worker read them, for mapParagraph', () => {
+  it('reads the text with its marked content and keeps the items that carry text, in order, an empty string too; a missing line end is none', async () => {
+    const asked: unknown[] = [];
+    const page = {
+      getTextContent: async (o: { includeMarkedContent: boolean }) => {
+        asked.push(o);
+        return { items: [{ type: 'beginMarkedContent', id: 'mc0' }, { str: 'Cells ', hasEOL: false }, { str: '', hasEOL: true }, { type: 'endMarkedContent' }, { str: 'signal.' }] as Array<{ str?: string; hasEOL?: boolean }> };
+      },
+    };
+    expect(await normalizedRuns(page)).toEqual([run('Cells '), run('', true), run('signal.')]);
+    // The normalized text (the worker's), not the layer's: no disableNormalization.
+    expect(asked).toEqual([{ includeMarkedContent: true }]);
   });
 });
 

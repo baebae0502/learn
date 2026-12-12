@@ -69,11 +69,23 @@ describe('pageShapes: the three layers of a page from its records (spec 4.2)', (
     expect(s.tails).toEqual([{ id: 'h', color: 3, at: [0.4, 0.62], dir: [1, 0] }]);
   });
 
-  it('a note on a page alone (an accepted proposal) has no point: it is skipped and the point note beside it is still drawn', () => {
+  it('a note on a page alone (an accepted proposal) stands at the point found for it (spec 13.7), turned with the page, and is ringed as a point note is', () => {
     const pageNote = { ...note('p', 0, 0), anchor: { kind: 'pdf', revisionId: 'r', precision: 'page', pageIndex: 0 } as never };
-    const s = pageShapes([pageNote, note('n', 50, 25)], viewportAt(0), opts({ selected: 'p' }));
-    expect(s.notes).toEqual([{ id: 'n', color: 3, at: [0.25, 0.75] }]);
-    expect(s.rings).toEqual([]);
+    const pagePoints = new Map([['p', [20, 90] as const]]);
+    const s = pageShapes([pageNote, note('n', 50, 25)], viewportAt(0), opts({ selected: 'p', pagePoints }));
+    expect(s.notes).toEqual([{ id: 'p', color: 3, at: [0.1, 0.1] }, { id: 'n', color: 3, at: [0.25, 0.75] }]);
+    expect(s.rings).toEqual([{ id: 'p', flash: false, pad: [2, 2], box: { left: 0.1, top: 0.1, width: 0, height: 0 } }]);
+    // The reader's quarter turn carries the page-space point as it carries a point note's: viewport (y, x) of a 100 × 200 page.
+    expect(pageShapes([pageNote], viewportAt(90), opts({ pagePoints })).notes).toEqual([{ id: 'p', color: 3, at: [0.9, 0.1] }]);
+  });
+
+  it('a note on a page alone with no point yet (its page\'s text not read) is not drawn and throws nothing; the point note beside it is still drawn', () => {
+    const pageNote = { ...note('p', 0, 0), anchor: { kind: 'pdf', revisionId: 'r', precision: 'page', pageIndex: 0 } as never };
+    for (const pagePoints of [undefined, new Map([['other', [1, 1] as const]])]) {
+      const s = pageShapes([pageNote, note('n', 50, 25)], viewportAt(0), opts({ selected: 'p', ...(pagePoints ? { pagePoints } : {}) }));
+      expect(s.notes).toEqual([{ id: 'n', color: 3, at: [0.25, 0.75] }]);
+      expect(s.rings).toEqual([]);
+    }
   });
 
   it('the tail\'s corner follows a quarter turn', () => {
@@ -241,6 +253,12 @@ describe('noteMarkCentre: the mark\'s centre in CSS pixels of the page, kept 4 p
   });
   it('follows a quarter turn', () => {
     expect(at(100, 50, 90)).toEqual([50 * 2, 100 * 2]);
+  });
+  it('a note on a page alone takes the point found for it, as a point note at that point would', () => {
+    const pageAnchor = { kind: 'pdf', revisionId: 'r', precision: 'page', pageIndex: 0 } as never;
+    expect(noteMarkCentre(pageAnchor, viewportAt(0), page, [100, 50])).toEqual(at(100, 50));
+    expect(noteMarkCentre(pageAnchor, viewportAt(0), page, [0, 0])).toEqual(at(0, 0));
+    expect(() => noteMarkCentre(pageAnchor, viewportAt(0), page)).toThrow();
   });
 });
 

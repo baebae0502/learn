@@ -1,9 +1,13 @@
 // M9b Task 8: the tutor's proposals at the API — a note and a check question asked for by the fake agent's `propose` script, accepted, dismissed
 // and restored through window.learn.tutor.proposal, and what main wrote and announced. The fake agent only; the screens come in later tasks.
+// Task 9 ("page mark"): the accepted note's mark on its page (spec 13.7) and its notes-pane row. Its shots for the design check are written only
+// when LEARN_M9B_T9_SHOTS names a folder; never a check.
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { expect, test } from '@playwright/test';
-import { FIXTURES, importPaths, launch, openItem, textExtraction, textIdle, toolReads, trashItems } from './helpers';
-import { annotationRows, cardRows } from './annotation-helpers';
+import { expect, test, type Page } from '@playwright/test';
+import type { AnnotationOp } from '../../packages/domain/src/annotations';
+import { FIXTURES, importPaths, launch, openItem, runMenuCommand, setPdfZoom, textExtraction, textIdle, toolReads, trashItems } from './helpers';
+import { annotationRows, applyOps, cardRows } from './annotation-helpers';
 import { askViaApi, consentAndChoose, decideViaApi, nextFakeScript, proposalRows, settled, shaOf } from './tutor-helpers';
 
 const PARAGRAPHS = path.join(FIXTURES, 'paragraphs.pdf');
@@ -106,3 +110,160 @@ test.describe('API', () => {
   });
 });
 
+/** What the page's E2E hooks give: the annotation probe (viewers/pdf/annotationProbe.ts) and the reader's handle. */
+type MarkWin = {
+  __learnAnnotations: {
+    drawn(pageIndex: number): Array<{ id: string; mark?: [number, number] }>;
+    toPdf(pageIndex: number, x: number, y: number): [number, number];
+    state(itemId: string): { loaded: boolean; save: { unsaved: number } };
+    getState(): { reload(itemId: string): Promise<void> };
+  };
+  __learnReader: { getState(): { handle: { jumpToPage(n: number): void } } };
+};
+const SHOTS = process.env['LEARN_M9B_T9_SHOTS'];
+
+/** The note's mark on page `pageIndex` carried back to page space (its centre through pdf.js's own conversion), read with the layer in one step; null while it is not drawn. */
+const markPoint = (page: Page, pageIndex: number, id: string) =>
+  page.evaluate(([n, mark]) => {
+    const probe = (window as unknown as MarkWin).__learnAnnotations;
+    const found = probe.drawn(n!).find((d) => d.id === mark);
+    return found?.mark ? probe.toPdf(n!, found.mark[0], found.mark[1]) : null;
+  }, [pageIndex, id] as const);
+const jumpTo = (page: Page, n: number) => page.evaluate((to) => (window as unknown as MarkWin).__learnReader.getState().handle.jumpToPage(to), n);
+const apart = (a: readonly number[] | null, b: readonly number[]) => (a === null ? Infinity : Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!));
+
+/** Screens for the design check, light and dark, at the window's size; never a check. */
+async function shot(page: Page, name: string): Promise<void> {
+  if (SHOTS === undefined) return;
+  for (const theme of ['light', 'dark'] as const) {
+    await page.evaluate((t) => window.learn.prefs.set({ theme: t }), theme);
+    await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(theme === 'dark');
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+    });
+    await page.waitForTimeout(400); // the page's last repaint after the theme change; there is no state to wait on
+    await page.screenshot({ path: path.join(SHOTS, `${name}-${theme}.png`) });
+  }
+  await page.evaluate(() => window.learn.prefs.set({ theme: 'light' }));
+}
+
+test.describe('page mark', () => {
+  test('a note saved from a proposal stands 14 pt before its paragraph\'s first line, the same point at 100 % · 0° and 200 % · 90°; a note with no paragraph 24 · 24 pt in from the page\'s top left; its row says it came from a proposal; editing its text keeps its paragraph', async ({}, testInfo) => {
+    // The shots follow the app's theme (no colour scheme emulated); the check itself runs as every spec does.
+    const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'), SHOTS === undefined ? {} : { colorScheme: null });
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    try {
+      const [doc] = await importPaths(page, [PARAGRAPHS]);
+      const itemId = doc!.id;
+      await textExtraction(app, 'now');
+      await textIdle(app);
+      await shaOf(page, itemId);
+      await consentAndChoose(page, 'fake');
+      await openItem(page, doc!.title);
+      await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-rendered', /^[1-9]/);
+      await page.waitForFunction(() => (window as unknown as Partial<MarkWin>).__learnAnnotations?.drawn !== undefined);
+      await expect.poll(() => page.evaluate((id) => (window as unknown as MarkWin).__learnAnnotations.state(id).loaded, itemId)).toBe(true);
+      await setPdfZoom(page, 1);
+      await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-scale', '1');
+
+      const ask = async (conversationId: string | null, script: 'propose' | 'propose-unread') => {
+        await nextFakeScript(page, app, script);
+        return settled(page, await askViaApi(page, { itemId, conversationId, text: '이 쪽에서 남길 만한 것을 노트로 정리해 줘.', reader: READER }));
+      };
+      const accept = async (messageId: string): Promise<string> => {
+        const r = await decideViaApi(page, { messageId, ordinal: 0, action: 'accept' });
+        if (!r.ok) throw new Error(r.code);
+        return r.data.result!.id;
+      };
+      // The note at page 1's first paragraph (propose), and one at page 2 with no paragraph (propose-unread: the page after the one on screen).
+      const first = await ask(null, 'propose');
+      const noteId = await accept(first.tutorMessageId);
+      const unread = await ask(first.conversationId, 'propose-unread');
+      expect((await proposalRows(app, unread.tutorMessageId))[0]).toMatchObject({ kind: 'note', place: { kind: 'page', pageIndex: 1, para: null } });
+      const cornerId = await accept(unread.tutorMessageId);
+      const rowOf = async (id: string) => (await annotationRows(app, itemId)).find((r) => r.id === id)!;
+      const para = ((await rowOf(noteId)).body as { para?: { from: number; to: number; head: string } }).para!;
+      expect(para.head.length).toBeGreaterThan(0);
+      expect(((await rowOf(cornerId)).body as { para?: unknown }).para).toBeUndefined();
+
+      // A note of the reader's own beside them (a point near the page's right edge), for the control below.
+      const ownId = randomUUID();
+      const own = await applyOps(page, itemId, [{ op: 'create', annotation: { id: ownId, type: 'note', color: 4, anchor: { kind: 'pdf', revisionId: doc!.revisionId, precision: 'region', pageIndex: 0, quads: [[540, 700, 540, 700, 540, 700, 540, 700]], coordinateSpace: 'pdf-user-space' }, body: { text: '내 노트' } } } as AnnotationOp]);
+      expect(own.ok).toBe(true);
+      await page.evaluate((id) => (window as unknown as MarkWin).__learnAnnotations.getState().reload(id), itemId);
+
+      // The notes pane: both rows say where they came from, in their tooltip and their description; the reader's own note's row says nothing.
+      await runMenuCommand(app, 'reader.showNotes');
+      for (const id of [noteId, cornerId]) {
+        const row = page.locator(`[data-testid="notes-row"][data-id="${id}"]`);
+        await expect(row).toHaveAttribute('title', '튜터 제안에서 저장한 노트');
+        await expect(row).toHaveAttribute('aria-description', '튜터 제안에서 저장한 노트');
+      }
+      const ownRow = page.locator(`[data-testid="notes-row"][data-id="${ownId}"]`);
+      await expect(ownRow).toBeVisible();
+      await expect(ownRow).not.toHaveAttribute('title', /./);
+      await expect(ownRow).not.toHaveAttribute('aria-description', /./);
+      // The page note is the first row of its page (a page anchor stands above every place on it).
+      await expect(page.locator('[data-testid="notes-row"]').first()).toHaveAttribute('data-id', noteId);
+
+      // 100 % · 0°: the mark stands left of the paragraph's first line, 14 pt before its start, at the middle of its height.
+      await expect.poll(() => markPoint(page, 0, noteId), { message: 'the note\'s mark on page 1' }).not.toBeNull();
+      const upright = (await markPoint(page, 0, noteId))!;
+      const line = await page.evaluate((head) => {
+        const pageDiv = document.querySelector<HTMLElement>('.pdfViewer .page[data-page-number="1"]')!;
+        const span = [...pageDiv.querySelectorAll<HTMLElement>('.textLayer span:not(.markedContent)')].find((s) => (s.textContent ?? '').startsWith(head.slice(0, 10)))!;
+        const [b, r] = [pageDiv.getBoundingClientRect(), span.getBoundingClientRect()];
+        const toPdf = (window as unknown as MarkWin).__learnAnnotations.toPdf;
+        const [x, top] = toPdf(0, r.left - b.left, r.top - b.top);
+        const [, bottom] = toPdf(0, r.left - b.left, r.bottom - b.top);
+        return { x, top, bottom };
+      }, para.head);
+      expect(upright[0], 'left of the first line').toBeLessThan(line.x);
+      expect(Math.abs(line.x - upright[0] - 14), `14 pt before the line (${upright[0]} vs ${line.x})`).toBeLessThanOrEqual(2);
+      expect(upright[1], 'within the line\'s height').toBeGreaterThan(line.bottom);
+      expect(upright[1], 'within the line\'s height').toBeLessThan(line.top);
+      await shot(page, 'page-note-paragraph');
+
+      // The note with no paragraph: 24 pt · 24 pt in from the top left of page 2 (595 × 842).
+      await jumpTo(page, 2);
+      await expect.poll(async () => apart(await markPoint(page, 1, cornerId), [24, 818]), { message: 'the corner note on page 2' }).toBeLessThanOrEqual(2);
+      await shot(page, 'page-note-corner');
+
+      // 200 % · 90°: the same points of the pages (the reader's turn is not the page's own: the corner stays the page's).
+      await setPdfZoom(page, 2);
+      await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-scale', '2');
+      await runMenuCommand(app, 'reader.rotateCw');
+      await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-rotation', '90');
+      await expect.poll(async () => apart(await markPoint(page, 1, cornerId), [24, 818]), { message: 'the corner note at 200 % · 90°' }).toBeLessThanOrEqual(2);
+      await jumpTo(page, 1);
+      await expect.poll(async () => apart(await markPoint(page, 0, noteId), upright), { message: 'the paragraph note at 200 % · 90°' }).toBeLessThanOrEqual(2);
+      if (SHOTS !== undefined) await page.locator(`.pdfViewer .page[data-page-number="1"] [data-annot-mark="${noteId}"]`).evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'center' }));
+      await shot(page, 'page-note-turned');
+      await runMenuCommand(app, 'reader.rotateCcw');
+      await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-rotation', '0');
+      await setPdfZoom(page, 1);
+      await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-scale', '1');
+
+      // Its text edited in the pop-over: the paragraph stays in its body, and the mark where it was.
+      await expect.poll(() => markPoint(page, 0, noteId)).not.toBeNull();
+      const at = await page.evaluate((id) => {
+        const el = document.querySelector<HTMLElement>(`.pdfViewer .page[data-page-number="1"] [data-annot-mark="${id}"]`)!;
+        el.scrollIntoView({ block: 'center' });
+        const r = el.getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      }, noteId);
+      await page.mouse.click(at.x, at.y);
+      await expect(page.getByTestId('annot-pop')).toBeVisible();
+      await page.getByTestId('annot-pop-note').fill('내가 고친 노트');
+      await expect.poll(async () => ((await rowOf(noteId)).body as { text: string }).text).toBe('내가 고친 노트');
+      expect((await rowOf(noteId)).body).toEqual({ text: '내가 고친 노트', para });
+      expect((await rowOf(noteId)).anchor).toMatchObject({ kind: 'pdf', precision: 'page', pageIndex: 0 });
+      expect(apart(await markPoint(page, 0, noteId), upright)).toBeLessThanOrEqual(2);
+      expect(errors).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  });
+});

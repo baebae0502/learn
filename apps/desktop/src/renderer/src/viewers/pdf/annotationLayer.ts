@@ -1,4 +1,4 @@
-import { INK_SIZES, type AnnotationColor, type AnnotationRecord, type PdfAnchor, type Quad } from '@learn/domain';
+import { INK_SIZES, type AnnotationColor, type AnnotationRecord, type PdfAnchor, type PdfPageAnchor, type Quad } from '@learn/domain';
 import { MESSAGE_SQUARE, STICKY_NOTE, iconElement } from '../../annotations/iconPaths';
 import type { MarkViewport, PageShare } from './attachedMark';
 import { inkPathD } from '../inkSmooth';
@@ -28,6 +28,8 @@ export interface LayerOptions {
   scale?: number;
   /** The page's own /Rotate (`pdfPage.rotate`), which makes its text upright: the quads' corners are named in that frame. Left out, 0. */
   pageRotate?: number;
+  /** A page note's point (pageNotePoint, page space) by its id; a page note without one is not drawn yet (its page's text is still being read). */
+  pagePoints?: ReadonlyMap<string, readonly [number, number]>;
 }
 
 type Point = [number, number];
@@ -207,9 +209,8 @@ export function pageShapes(records: readonly AnnotationRecord[], base: MarkViewp
         ringBox(r.id, { x0: Math.min(...xs) - half, y0: Math.min(...ys) - half, x1: Math.max(...xs) + half, y1: Math.max(...ys) + half });
       }
     } else if (r.type === 'note') {
-      // An accepted tutor note sits on its page alone and has no mark yet (M9b: Task 9 draws it at the paragraph's edge); nothing to place here.
-      if (r.anchor.kind === 'pdf' && r.anchor.precision === 'page') continue;
-      const q = anchor.quads[0];
+      // A note on its page alone (an accepted tutor proposal) stands at the point found for it once its page's text was read (spec 13.7); a point note at its own.
+      const q = notePoint(r, opts.pagePoints);
       if (!q) continue;
       const p = base.convertToViewportPoint(q[0], q[1]);
       const at = share([p[0]!, p[1]!]);
@@ -220,9 +221,21 @@ export function pageShapes(records: readonly AnnotationRecord[], base: MarkViewp
   return out;
 }
 
-/** A note mark's centre in CSS pixels of the page (`pageCss` its size now): the point itself, pushed in so the 20 px mark stands 4 px inside the page's box. */
-export function noteMarkCentre(anchor: PdfAnchor, base: MarkViewport, pageCss: { width: number; height: number }): [number, number] {
-  const q = anchor.quads[0]!;
+/** Where a note's mark stands in page space: its anchor's point, or for a note on a page alone the point `pagePoints` holds for it (none yet: undefined). */
+function notePoint(r: AnnotationRecord, pagePoints: LayerOptions['pagePoints']): readonly [number, number] | undefined {
+  if (r.anchor.kind !== 'pdf') return undefined;
+  if (r.anchor.precision === 'page') return pagePoints?.get(r.id);
+  const q = (r.anchor as PdfAnchor).quads[0];
+  return q === undefined ? undefined : [q[0], q[1]];
+}
+
+/**
+ * A note mark's centre in CSS pixels of the page (`pageCss` its size now): the point itself, pushed in so the 20 px mark stands 4 px inside the page's box.
+ * A note on a page alone stands at `pagePoint` (pageNotePoint), which it must be given.
+ */
+export function noteMarkCentre(anchor: PdfAnchor | PdfPageAnchor, base: MarkViewport, pageCss: { width: number; height: number }, pagePoint?: readonly [number, number]): [number, number] {
+  const q = anchor.precision === 'page' ? pagePoint : anchor.quads[0];
+  if (!q) throw new Error('a note on a page alone has no point yet');
   const p = base.convertToViewportPoint(q[0], q[1]);
   const room = NOTE_MARK_PX / 2 + MARK_INSET_PX;
   const clamp = (v: number, size: number) => (size <= 2 * room ? size / 2 : Math.max(room, Math.min(size - room, v)));

@@ -81,3 +81,10 @@ export function rowText(records: readonly AnnotationRecord[] | ReadonlyMap<strin
 
 /** "필기 12개", or "5개 / 12개" while a filter is on; the unit is bound to its number (spec 17). */
 export const countText = (shown: number, total: number, filtered: boolean): string => (filtered ? t.annotations.pane.countFiltered(shown, total) : t.annotations.pane.count(total));
+
+/** Where a row's annotation came from, when it is not the reader's own (spec 13.7): a note saved from a tutor proposal says so in its tooltip and description. */
+export function rowOrigin(records: readonly AnnotationRecord[] | ReadonlyMap<string, AnnotationRecord>, row: PaneRow): string | null {
+  if (row.kind !== 'one') return null;
+  const [rec] = rowRecords(records, row);
+  return rec !== undefined && rec.originMessageId !== null ? t.annotations.pane.fromTutor : null;
+}

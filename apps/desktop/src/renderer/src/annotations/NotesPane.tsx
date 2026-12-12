@@ -19,7 +19,7 @@ import { CITE_FLASH_MS } from '../viewers/pdf/readerStore';
 import { useReader } from '../viewers/pdf/readerStore';
 import { useReaderScope } from '../viewers/readerScope';
 import { annotationsStore, useItemAnnotations } from './annotationStore';
-import { countText, isFiltered, NO_FILTER, paneLines, rowIds, rowKey, rowText, type PaneFilter, type PaneLine } from './notesPaneRows';
+import { countText, isFiltered, NO_FILTER, paneLines, rowIds, rowKey, rowOrigin, rowText, type PaneFilter, type PaneLine } from './notesPaneRows';
 import { deleteIds } from './selectedActions';
 
 const words = t.annotations.pane;
@@ -316,6 +316,7 @@ export function NotesPane() {
                     selected={isSelected}
                     flash={key === flashRow}
                     text={rowText(byId, line.row)}
+                    origin={rowOrigin(byId, line.row)}
                   />
                 </div>
               );
@@ -327,12 +328,15 @@ export function NotesPane() {
   );
 }
 
-function Row({ line, rowKey: key, stop, cursor, focused, selected, flash, text }: { line: PlainRow; rowKey: string; stop: boolean; cursor: boolean; focused: boolean; selected: boolean; flash: boolean; text: { quote: string; note: string; strokes: number } }) {
+/** A row; `origin` is where its annotation came from when it is not the reader's own (a tutor proposal's note): the row's tooltip and its description (spec 13.7, mockup ③ `tip`). */
+function Row({ line, rowKey: key, stop, cursor, focused, selected, flash, text, origin }: { line: PlainRow; rowKey: string; stop: boolean; cursor: boolean; focused: boolean; selected: boolean; flash: boolean; text: { quote: string; note: string; strokes: number }; origin: string | null }) {
   const kind = line.type as keyof typeof words.kinds;
   return (
     <div
       role="option"
       aria-selected={selected}
+      title={origin ?? undefined}
+      aria-description={origin ?? undefined}
       tabIndex={stop ? 0 : -1}
       className={cx('notes-row', cursor && focused && 'is-cursor', selected && 'is-selected', flash && 'is-flash')}
       data-testid="notes-row"

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AnnotationRecord, AnnotationColor, PaneRow, Quad, SourceAnchor } from '@learn/domain';
 import { highlight, memo, uid } from './testkit';
-import { NO_FILTER, countText, isFiltered, paneLines, rowIds, rowKey, rowRecords, rowText, type PaneFilter } from './notesPaneRows';
+import { NO_FILTER, countText, isFiltered, paneLines, rowIds, rowKey, rowOrigin, rowRecords, rowText, type PaneFilter } from './notesPaneRows';
 
 const REV = 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d';
 const box = (x0: number, y0: number, x1: number, y1: number): Quad => [x0, y1, x1, y1, x0, y0, x1, y0];
@@ -93,6 +93,19 @@ describe('rowText', () => {
     expect(rowText([hl('e', 0, 100)], { kind: 'one', id: 'e' }).note).toBe('');
     expect(rowText([note('n', 0, 100)], { kind: 'one', id: 'n' })).toEqual({ quote: '', note: '노트 n', strokes: 0 });
     expect(rowText([ink('a', 0, 100), ink('b', 0, 200)], { kind: 'ink', pageIndex: 0, ids: ['b', 'a'] })).toEqual({ quote: '', note: '', strokes: 2 });
+  });
+});
+describe('a note saved from a tutor proposal (spec 13.7)', () => {
+  const fromTutor = (id: string, page: number): AnnotationRecord =>
+    ({ ...note(id, page, 0), originMessageId: '00000000-0000-4000-8000-00000000aaaa', anchor: { kind: 'pdf', revisionId: REV, precision: 'page', pageIndex: page } as SourceAnchor, body: { text: '튜터의 노트', para: { index: 0, from: 0, to: 9, head: 'Cells' } } }) as AnnotationRecord;
+  it('stands at the top of its page\'s rows (a page anchor has no place on the page) and its row says where it came from; the others say nothing', () => {
+    const records = [hl('a', 0, 800), fromTutor('t', 0), note('n', 0, 200), ink('i', 0, 700)];
+    expect(keys(records)).toEqual(['1쪽', 'one:t', 'one:a', 'ink:0:1', 'one:n']);
+    expect(rowOrigin(records, { kind: 'one', id: 't' })).toBe('튜터 제안에서 저장한 노트');
+    expect(rowOrigin(new Map(records.map((r) => [r.id, r])), { kind: 'one', id: 't' })).toBe('튜터 제안에서 저장한 노트');
+    expect(rowOrigin(records, { kind: 'one', id: 'n' })).toBeNull();
+    expect(rowOrigin(records, { kind: 'one', id: 'a' })).toBeNull();
+    expect(rowOrigin(records, { kind: 'ink', pageIndex: 0, ids: ['i'] })).toBeNull();
   });
 });
 void uid;

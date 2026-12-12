@@ -96,6 +96,8 @@ export const annotations = {
     rowKind: (kind: string) => `${kind}, `,
     /** A highlight or underline with no quoted text and no note. */
     noText: '인용한 글이 없습니다',
+    /** The tooltip and the description of the row of a note saved from a tutor proposal (spec 13.7, 17). */
+    fromTutor: '튜터 제안에서 저장한 노트',
     emptyTitle: '필기가 없습니다',
     emptyText: '본문을 골라 하이라이트하거나 도구 막대의 노트와 펜으로 필기하세요.',
     noneTitle: '맞는 필기가 없습니다',

@@ -1468,9 +1468,10 @@
   .tutor-composer {
     container-type: inline-size;
   }
-  /* A composer narrower than about 300 also drops the flag while a status shows (the colour and the tooltip keep the state). */
+  /* A composer narrower than about 300 also drops the flag while a status shows (the colour and the tooltip keep the state). A status that
+     stepped aside (Composer's fit) takes no room, so the flag stays. */
   @container (max-width: 300px) {
-    .foot:has(> .tutor-status) .tutor-agent .flag {
+    .foot:has(> .tutor-status:not([data-fit='off'])) .tutor-agent .flag {
       display: none;
     }
   }

@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import type { AnnotationOp } from '../../packages/domain/src/annotations';
-import { FIXTURES, importPaths, launch, mainWindow, openItem, paragraphs, runMenuCommand, setPdfZoom, textExtraction, textIdle, toolReads, trashItems, tutorFakeScript, videoReady } from './helpers';
+import { FIXTURES, importPaths, ipcCalls, launch, mainWindow, openItem, paragraphs, runMenuCommand, setPdfZoom, textExtraction, textIdle, toolReads, trashItems, tutorFakeScript, videoReady } from './helpers';
 import { annotationRows, applyOps, cardRows, plant } from './annotation-helpers';
 import { askViaApi, consentAndChoose, decideViaApi, holdAnswerAtText, importRecording, nextFakeScript, proposalRows, settled, shaOf } from './tutor-helpers';
 
@@ -456,6 +456,18 @@ async function hoverOn(page: Page, target: ReturnType<Page['locator']>): Promise
   await target.hover();
 }
 
+/** The parts of a tutor's turn in the order they stand: its text, its foot (copy, how it ended), a failure's or unverified notice, its proposals. */
+const turnOrder = (answer: ReturnType<Page['locator']>) =>
+  answer.evaluate((el) =>
+    [...el.children].flatMap((c) => {
+      if (c.classList.contains('body')) return ['body'];
+      if (c.classList.contains('tutor-foot-row')) return ['foot'];
+      if (c.classList.contains('tutor-notice')) return ['notice'];
+      if (c.getAttribute('data-testid') === 'tutor-proposals') return ['proposals'];
+      return [];
+    }),
+  );
+
 /** paragraphs.pdf open at 100 % and 1440 wide, its text read, 튜터 shown, the consent given and the fake chosen with the `propose` script. */
 async function atCards(testInfo: { outputPath(...p: string[]): string }) {
   const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'), { ...UNSET, ...(SHOTS11 === undefined ? {} : { colorScheme: null }) });
@@ -493,6 +505,8 @@ test.describe('card', () => {
       await expect(answer).toHaveAttribute('data-status', 'streaming');
       const cards = answer.getByTestId('proposal-card');
       await expect(cards).toHaveCount(2);
+      // While it comes the turn has no foot: the cards stand right under its text.
+      expect(await turnOrder(answer)).toEqual(['body', 'proposals']);
       for (const [k, save, name] of [[0, '노트로 저장', '버리기'], [1, '문제로 저장', '버리기']] as const) {
         await expect(cards.nth(k).getByTestId('proposal-save')).toHaveText(save);
         await expect(cards.nth(k).getByTestId('proposal-save')).toHaveAttribute('aria-disabled', 'true');
@@ -521,6 +535,10 @@ test.describe('card', () => {
       await expect(cards).toHaveCount(2);
       await expect(cards.first().getByTestId('proposal-save')).not.toHaveAttribute('aria-disabled', 'true');
       await expect(cards.first().getByTestId('proposal-save')).toHaveAccessibleDescription('');
+      // Ended: the answer's own lines first — copy right under the text —, then Learn's line and the cards last (mockup ①, design-spec 2.6).
+      await expect.poll(() => turnOrder(answer)).toEqual(['body', 'foot', 'proposals']);
+      const [copy, note] = [(await answer.getByTestId('tutor-copy').boundingBox())!, (await answer.getByTestId('tutor-learn-note').boundingBox())!];
+      expect(copy.y + copy.height, 'copy stands above Learn\'s line').toBeLessThanOrEqual(note.y);
 
       // Learn's line, once, over the cards; each card a group named by its kind and place, its head and chip.
       await expect(answer.getByTestId('tutor-learn-note')).toHaveCount(1);
@@ -653,8 +671,15 @@ test.describe('card', () => {
       // A new answer's note: 버리기 → its line → 되살리기 → the card; dismissed again for the reload.
       const second = await ask(page, '한 번 더 정리해 주세요.');
       const note = second.getByTestId('proposal-card').first();
-      await note.getByTestId('proposal-dismiss').click();
+      // Two presses in one tick (a double click, a key held) send one decision.
+      const decisionsBefore = (await ipcCalls(app))['tutor:proposal'] ?? 0;
+      await note.getByTestId('proposal-dismiss').evaluate((el: HTMLElement) => {
+        el.click();
+        el.click();
+      });
       const dismissed = second.getByTestId('proposal-line');
+      await expect(dismissed).toHaveAttribute('data-line', 'dismissed');
+      expect((await ipcCalls(app))['tutor:proposal'], 'one tutor:proposal for the two presses').toBe(decisionsBefore + 1);
       await expect(dismissed).toHaveAttribute('data-line', 'dismissed');
       await expect(dismissed.locator('.pl-text')).toHaveText('제안을 버렸습니다');
       await expect(dismissed.getByTestId('proposal-restore')).toHaveText('되살리기');

@@ -111,10 +111,11 @@ function useFirstTextPaint(coming: boolean, hasText: boolean): void {
 }
 
 /**
- * The tutor's turn (design-spec 2.6): the tool chips over it, the answer on the left in --fill-hover (full width while it comes), the tutor's
- * proposal cards under its text (ProposalList — those heard so far while it comes), then copy, the line of how it ended and — in a session of
- * several agents — whose answer it is. While `live` (the answer coming, heard from its start) a cite of a page this turn read is a chip at once,
- * any other "확인 중"; once it ended, the stored sources decide.
+ * The tutor's turn (design-spec 2.6): the tool chips over it, the answer on the left in --fill-hover (full width while it comes), then copy,
+ * the line of how it ended and — in a session of several agents — whose answer it is (or its failure's notice), the unverified notice, and last
+ * the tutor's proposal cards (ProposalList, mockup ① — those heard so far while it comes, right under the text until the foot comes with the
+ * end). While `live` (the answer coming, heard from its start) a cite of a page this turn read is a chip at once, any other "확인 중"; once it
+ * ended, the stored sources decide.
  * A failed answer keeps the part that came, cut with "…", and its failure's notice in place of the foot (mockup ?state=8): what
  * stopped it — or, after a resend main refused (`refused`), that refusal — and 다시 보내기. A finished answer that cited pages it did not
  * read says so under its foot (failureCopy.unverifiedForm). Only the thread's `last` answer can be resent or asked again from the source
@@ -194,7 +195,6 @@ export const TutorBubble = memo(function TutorBubble({ message, live, mixed, tar
           <AnswerText text={text} streaming={streaming} cite={cite} end={failed ? <span className="tutor-cut" aria-hidden="true">{words.cutMark}</span> : undefined} />
         </div>
       )}
-      <ProposalList message={message} live={live} target={target} conversationId={conversationId} />
       {failure !== null ? (
         <TurnFailure code={failure} phase="during" agent={message.agent ?? agent} form={last ? 'full' : 'title'} onResend={() => void resendAnswer(scope, message.id)} />
       ) : (
@@ -214,6 +214,7 @@ export const TutorBubble = memo(function TutorBubble({ message, live, mixed, tar
       {unverified !== 'none' && check !== null && (
         <UnverifiedNotice check={check} form={unverified} onReground={() => void regroundAnswer(scope, message.id)} />
       )}
+      <ProposalList message={message} live={live} target={target} conversationId={conversationId} />
     </div>
   );
 });

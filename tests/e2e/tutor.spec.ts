@@ -1683,10 +1683,15 @@ test('the foot never overflows: while an answer comes, the agent button\'s longe
       seen.add(fit.shown);
       if (fit.shown) await expect(page.getByTestId('tutor-answering')).toBeAttached();
       else await expect(page.getByTestId('tutor-answering')).toBeHidden();
-      // The name stays whole; the state steps aside as a whole (the tooltip has it all); the flag goes only below about 300 of composer.
+      // The name stays whole; the state steps aside as a whole (the tooltip has it all); the flag goes only where a status that is shown needs
+      // its room in a composer under about 300 — a status that stepped aside leaves the flag where it was (M9b Task 11 design check minor 2).
       await expectAgentNameWhole(page, 'Claude Code · 지원하지 않는 버전');
-      if (tutor === 380) await expect(button.locator('.flag')).toBeVisible();
-      else await expect(button.locator('.flag')).toBeHidden();
+      const narrow = await page.getByTestId('tutor-composer').evaluate((el) => {
+        const cs = getComputedStyle(el);
+        return el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) <= 300;
+      });
+      if (fit.shown && narrow) await expect(button.locator('.flag')).toBeHidden();
+      else await expect(button.locator('.flag')).toBeVisible();
     }
     // Both answers came up between the two widths: the label held whole at the one, stepped aside at the other.
     expect([...seen].sort(), 'the label shown at one width and out of sight at the other').toEqual([false, true]);

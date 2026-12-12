@@ -107,14 +107,21 @@ function Proposal({ view: v, messageId, streaming, target, conversationId }: { v
   const line = cardLine(v);
   const root = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
+  // The guard itself is a ref: two presses in one tick come before the state's render, and the second would send a second call.
+  const pending = useRef(false);
   const handOff = useRef(false);
   const run = async (action: TutorProposalInput['action']) => {
-    if (busy) return;
+    if (pending.current) return;
+    pending.current = true;
     handOff.current = root.current?.contains(document.activeElement) ?? false;
     setBusy(true);
-    const r = await decide(conversationId, { messageId, ordinal: v.ordinal, action });
-    setBusy(false);
-    if (r === 'failed') handOff.current = false;
+    try {
+      const r = await decide(conversationId, { messageId, ordinal: v.ordinal, action });
+      if (r === 'failed') handOff.current = false;
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
   };
   useLayoutEffect(() => {
     if (!handOff.current) return;

@@ -80,7 +80,7 @@ interface AnnWin {
   };
 }
 type ReaderHandle = { zoomIn(): void; setZoom(z: number): void; goToPage(n: number): void };
-type ReaderWin = { __learnReader: { getState(): { handle: ReaderHandle } } };
+type ReaderWin = { __learnReader: { getState(): { handle: ReaderHandle; pdf: { placed: boolean } | null } } };
 
 const lastMs = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as { __learnLastMs: Record<string, number | undefined> }).__learnLastMs);
 
@@ -158,6 +158,9 @@ async function openPdf(page: Page, title: string, itemId: string): Promise<void>
   await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-rendered', /^[1-9]/);
   await page.waitForFunction(() => (window as unknown as Partial<AnnWin>).__learnAnnotations?.drawn !== undefined);
   await expect.poll(() => page.evaluate((id) => (window as unknown as AnnWin).__learnAnnotations.state(id).loaded, itemId)).toBe(true);
+  // The zoom is set once the reader is placed: its restore (every page sized, the stage still, the stored place read) applies the saved zoom,
+  // 'auto' for a file never opened, and a zoom set before it is undone (the gate's run under load: distinct-02 at 0.95 with data-zoom auto).
+  await expect.poll(() => page.evaluate(() => (window as unknown as ReaderWin).__learnReader.getState().pdf?.placed === true)).toBe(true);
   await page.evaluate(() => (window as unknown as ReaderWin).__learnReader.getState().handle.setZoom(1));
   await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-scale', '1');
 }

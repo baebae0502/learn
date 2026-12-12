@@ -864,6 +864,134 @@
     padding: 0 var(--space-4);
   }
 
+  /* The tutor's proposals under its answer (spec 13.5; design-spec 2.6; mockup .tu-learn-note, .proposal): Learn's line, then each card or the
+     line that stands for it, the column's full width, 8 apart as the turn's parts are. */
+  .tutor-proposals {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    min-width: 0;
+  }
+  /* Learn's own line in the conversation, not the agent's words: footnote in the secondary colour, its ⓘ tertiary on the first line. App copy,
+     so its lines are balanced: a narrow column leaves no one-word last line. */
+  .tutor-learn-note {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-6);
+    margin: 0;
+    color: var(--text-secondary);
+    font: var(--type-footnote);
+  }
+  .tutor-learn-note .icon {
+    flex: none;
+    margin-top: 1px; /* local: the 14 px glyph on the footnote's first line (mockup .tu-learn-note) */
+    color: var(--text-tertiary);
+  }
+  .tutor-learn-note > span {
+    text-wrap: balance;
+  }
+  /* A card: a group on --bg-raised + e0 — its head, its body and its actions 8 apart inside 12. The group itself takes no focus (no ring). */
+  .proposal-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    min-width: 0;
+    padding: var(--space-12);
+    border-radius: var(--radius-lg);
+    background: var(--bg-raised);
+    box-shadow: var(--shadow-e0);
+  }
+  /* The head: the kind's icon 16 in the accent, its name, and the place chip at the end. */
+  .proposal-card .pc-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+    min-width: 0;
+    color: var(--text-secondary);
+    font: var(--type-footnote);
+    font-weight: var(--weight-semibold);
+  }
+  .proposal-card .pc-head > .icon {
+    flex: none;
+    color: var(--accent-text);
+  }
+  .proposal-card .pc-kind {
+    white-space: nowrap;
+  }
+  .proposal-card .pc-head .cite {
+    flex: none;
+    margin-left: auto;
+  }
+  /* The agent's words: line breaks kept (text nodes only), a long word broken rather than overflowing the column. */
+  .proposal-card .pc-text {
+    margin: 0;
+    color: var(--text-primary);
+    font: var(--type-paragraph);
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+  }
+  /* A note past eight lines is cut there until 더 보기. */
+  .proposal-card .pc-text.is-clamped {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 8;
+    overflow: hidden;
+  }
+  /* The text takes the focus 더 보기 had (that button goes): no ring on words that cannot be pressed. */
+  .proposal-card .pc-text:focus {
+    outline: none;
+  }
+  /* 더 보기 and 정답 보기: disclosure buttons that hug their label at the body's start edge, 4 closer to the words above. */
+  .proposal-card :is(.pc-more, .answer-fold) {
+    align-self: flex-start;
+    margin-top: calc(var(--space-4) * -1);
+  }
+  .proposal-card .pc-more,
+  .proposal-card .pc-more .icon {
+    color: var(--text-secondary);
+  }
+  /* The actions: 버리기 at the start, the save (the default button) at the end. */
+  .proposal-card .pc-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    margin-top: var(--space-4);
+  }
+  /* The chips of the cards and their lines are on the card's surface, not in a bubble: their hover and press are the surface's layers. */
+  .tutor-proposals .cite[data-cite='go'][data-hovered] {
+    background-image: linear-gradient(var(--fill-hover), var(--fill-hover));
+  }
+  .tutor-proposals .cite[data-cite='go'][data-pressed] {
+    background-image: linear-gradient(var(--fill-pressed), var(--fill-pressed));
+    color: light-dark(var(--accent-pressed), var(--accent-text)); /* local: 5.18:1 in light (mockup .cite.is-pressed) */
+  }
+  /* A card that became one line (spec 13.5 상태 줄): 32 high on the card's own surface; the chip or 되살리기 follows the words. */
+  .proposal-card.is-line {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-6);
+    height: 32px; /* local: spec 13.5 — the decided card's one line */
+    padding: 0 var(--space-12);
+    color: var(--text-secondary);
+    font: var(--type-footnote);
+    white-space: nowrap;
+  }
+  .proposal-card.is-line > .icon {
+    flex: none;
+  }
+  .proposal-card .pl-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .proposal-card.is-line .cite {
+    flex: none;
+  }
+  .proposal-card.is-line .btn {
+    margin-left: auto;
+    margin-right: calc(var(--space-6) * -1);
+  }
+
   /* The part of an answer that came before it failed: cut off, the mark in the secondary colour (mockup .tu-cut). */
   .tutor-cut {
     color: var(--text-secondary);
@@ -1353,6 +1481,14 @@
     align-items: center;
     gap: var(--space-6);
     white-space: nowrap;
+  }
+  /* "답하는 중…" steps aside whole when the foot cannot hold it beside the other items (Composer measures it): out of flow and out of sight, its
+     words still measured for when the foot widens again (design-spec 6 튜터 입력창). */
+  .tutor-status[data-fit='off'] {
+    position: absolute;
+    width: 1px;
+    overflow: hidden;
+    visibility: hidden;
   }
   .tutor-agent.warn,
   .tutor-agent.warn .icon {

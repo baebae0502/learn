@@ -702,7 +702,7 @@ test('the streaming reason: while an answer comes the button is off with "답을
     await drag(page, 1, FIGURE_RECT.from, FIGURE_RECT.to);
     await expect(chips(page)).toHaveCount(1);
     await send(page, '천천히 답해 주세요.');
-    await expect(page.getByTestId('tutor-answering')).toBeVisible();
+    await expect(page.getByTestId('tutor-answering')).toBeAttached();
     await expectDisabledReason(button(page), '영역 붙이기 — 답을 받는 중입니다');
     await hoverLikeUser(page, 'attach-region');
     await expectTooltipText(page, /^영역\s붙이기답을 받는 중입니다$/, 'attach-region');

@@ -532,7 +532,7 @@ test('screen: while an answer comes the × of every material is off with its rea
     await nextFakeScript(page, app, 'hang');
     await typeInComposer(page, '천천히 답해 주세요.');
     await page.keyboard.press('Enter');
-    await expect(page.getByTestId('tutor-answering')).toBeVisible();
+    await expect(page.getByTestId('tutor-answering')).toBeAttached();
     // The line under the question counts the materials the agent was let read from the moment it stands, not after the answer.
     await expect(page.getByTestId('tutor-question').last().getByTestId('sent-scope')).toHaveText(nb('자료 2'));
     await expectDisabledReason(x, '답을 받는 중입니다');
@@ -670,7 +670,7 @@ test('screen: the first question of a new session with a pending material says �
     await composer(page).focus();
     await page.keyboard.insertText('천천히 답해 주세요.');
     await page.keyboard.press('Enter');
-    await expect(page.getByTestId('tutor-answering')).toBeVisible();
+    await expect(page.getByTestId('tutor-answering')).toBeAttached();
     const sent = page.getByTestId('tutor-question').last().getByTestId('sent-scope');
     await expect(sent, 'while the answer comes').toHaveText(nb('자료 2'));
     await page.getByTestId('tutor-stop').click();

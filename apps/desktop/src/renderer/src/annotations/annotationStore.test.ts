@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { annotationsApplyInput, type AnnotationOp, type AnnotationRecord, type AnnotationsApplied, type AnnotationsApplyInput, type AnnotationsList, type CardRecord, type ErrorCode } from '@learn/domain';
-import { bindAnnotationEvents, createAnnotationsStore, failureKind, hasRoom, type AnnotationNotice, type AnnotationsDeps, type ItemAnnotations } from './annotationStore';
+import { bindAnnotationEvents, createAnnotationsStore, failureKind, hasRoom, organizeAfter, type AnnotationNotice, type AnnotationsDeps, type ItemAnnotations } from './annotationStore';
 import { check, frame, highlight, ITEM, memo, uid } from './testkit';
 
 type ApplyInput = Parameters<AnnotationsDeps['apply']>[0];
@@ -1035,5 +1035,22 @@ describe('check questions: ⌫ and ⌘Z through the save store (spec 13.8, N40)'
     expect(t.get().cards).toMatchObject([{ id: c.id, version: 3 }]);
     expect(t.get().cardStash.has(c.id)).toBe(false);
     expect(t.get().records.has(h.id)).toBe(true);
+  });
+});
+
+describe('the organize snapshot after a note or a check question saved from the tutor (P-17)', () => {
+  it('an accepted proposal reads the snapshot again (a duplicate copy may now hold notes); the store\'s own saves do not', async () => {
+    const { queryClient } = await import('../data/query-client');
+    const { keys } = await import('../data/queries');
+    const spy = vi.spyOn(queryClient, 'invalidateQueries').mockResolvedValue(undefined);
+    try {
+      organizeAfter({ itemId: ITEM, reason: 'saved', ids: [] });
+      expect(spy).not.toHaveBeenCalled();
+      organizeAfter({ itemId: ITEM, reason: 'accepted', ids: ['n'] });
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy.mock.calls[0]![0]).toEqual({ queryKey: keys.organize });
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

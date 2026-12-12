@@ -5,19 +5,21 @@ import { queryClient } from '../data/query-client';
 import { useLearnEvent } from '../events';
 import { readerScopes } from '../viewers/readerScope';
 import { basketStore, inactiveItems } from './basketStore';
+import { withProposal } from './proposalState';
 import { leaveRemovedMaterialTabs } from './removedMaterial';
 import { turnFailed, turnSettled } from './useSend';
 import { startsLive, type LiveTurn } from './useSessionThread';
 
 /**
  * The live answer after one notice of it: text appended, a tool shown while it runs and kept once recorded — its pages then
- * count as verified so far (spec 7). A notice of another answer starts that one. The end (done, failed) changes nothing here:
+ * count as verified so far (spec 7) —, a proposal in its ordinal's place (its card stands at once, spec 13.5). A notice of another answer starts that one. The end (done, failed) changes nothing here:
  * the thread read again then takes over.
  */
 export function applyTurnEvent(live: LiveTurn | null, e: TutorTurnEvent): LiveTurn | null {
-  if (e.kind === 'done' || e.kind === 'failed' || e.kind === 'proposal') return live;
+  if (e.kind === 'done' || e.kind === 'failed') return live;
   const base: LiveTurn = live?.tutorMessageId === e.messageId ? live : { tutorMessageId: e.messageId, text: '', tools: [], running: null, readSoFar: [], proposals: [] };
   if (e.kind === 'text') return { ...base, text: base.text + e.append };
+  if (e.kind === 'proposal') return { ...base, proposals: withProposal(base.proposals, e.proposal) };
   if (e.running) return { ...base, running: e.chip };
   const tools = [...base.tools, e.chip];
   return { ...base, tools, running: null, readSoFar: pageReadsOf(tools) };

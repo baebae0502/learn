@@ -15,7 +15,7 @@ import { drawRegionRing, drawRegions } from './regionMark';
 import { drawParagraph, mapParagraph, normalizedRuns, paragraphScroll } from './paragraphMark';
 import { noteGround, pageNotePoint, type NoteGround } from './pageNotePlace';
 import { drawPageAnnotations } from './annotationLayer';
-import { annotationBounds, edgeTop, stageDelta } from './annotationFocus';
+import { annotationBounds, edgeTop, stageDelta, type AnnotationBounds } from './annotationFocus';
 import { attachPen, type PenDeps } from './penInput';
 import { createEraserSession, deletesOf, type EraserSession } from './eraser';
 import { drawColorNow, inkSizeNow } from '../../annotations/drawSettings';
@@ -654,8 +654,12 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
          * stays, never moved after.
          */
         const noteGrounds = new Map<number, NoteGround | null>();
-        const readNoteGround = (pageIndex: number, page: { view?: number[]; rotate: number }): Promise<NoteGround> =>
-          noteGround({
+        /** The one read of each page's ground, which the layer and a jump to a note on it share. */
+        const groundReads = new Map<number, Promise<NoteGround>>();
+        const readNoteGround = (pageIndex: number, page: { view?: number[]; rotate: number }): Promise<NoteGround> => {
+          const known = groundReads.get(pageIndex);
+          if (known !== undefined) return known;
+          const read = noteGround({
             view: page.view ?? [],
             rotate: page.rotate,
             text: async () => {
@@ -664,6 +668,9 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
               return { normalized, runs: loaded.runs, items: loaded.items };
             },
           });
+          groundReads.set(pageIndex, read);
+          return read;
+        };
         /** The points of the page's notes on a page alone, by id, found once for each (the paragraph is the note's own: an edit of its text keeps it); undefined until the page's text is in. */
         const notePoints = new Map<string, { para: NoteBody['para']; at: readonly [number, number] }>();
         const pagePointsOf = (pageIndex: number, records: readonly AnnotationRecord[], page: AnnotatedView['pdfPage']): ReadonlyMap<string, readonly [number, number]> | undefined => {
@@ -679,16 +686,20 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
           }
           const ground = noteGrounds.get(pageIndex);
           if (!ground) return undefined;
-          return new Map(
-            notes.map((r) => {
-              const para = (r.body as NoteBody).para;
-              const known = notePoints.get(r.id);
-              const at = known !== undefined && known.para === para ? known.at : pageNotePoint({ para, text: ground.text, view: ground.view, pageRotate: ground.rotate });
-              notePoints.set(r.id, { para, at });
-              return [r.id, at] as const;
-            }),
-          );
+          return new Map(notes.map((r) => [r.id, notePointOn(r, ground)] as const));
         };
+        /** A page note's point on its page's ground, found once and kept while its paragraph is the same (the mark and a jump to it agree). */
+        const notePointOn = (r: AnnotationRecord, ground: NoteGround): readonly [number, number] => {
+          const para = (r.body as NoteBody).para;
+          const known = notePoints.get(r.id);
+          if (known !== undefined && known.para === para) return known.at;
+          const at = pageNotePoint({ para, text: ground.text, view: ground.view, pageRotate: ground.rotate });
+          notePoints.set(r.id, { para, at });
+          return at;
+        };
+        /** Where a note on a page alone stands (spec 13.7), its page's ground read first if no mark on that page needed it yet. */
+        const pageNotePointOf = async (r: AnnotationRecord, pageIndex: number): Promise<readonly [number, number]> =>
+          notePointOn(r, noteGrounds.get(pageIndex) ?? (await readNoteGround(pageIndex, await doc.getPage(pageIndex + 1))));
         /** The page's annotations in its three layers, for the page at scale 1 in its present rotation (spec 4.1). */
         const drawAnnotations = (pageIndex: number, view: AnnotatedView) => {
           if (!view.div || !view.viewport) return;
@@ -781,11 +792,11 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
          */
         const goToAnnotation = (id: string, group?: readonly string[]) => {
           const rec = annotationsStore.getState().items[scope.id]?.records.get(id);
-          const at = rec ? annotationBounds(rec) : null;
-          if (!at) return;
-          handle.jumpToPage(at.pageIndex + 1);
+          const bounds = rec ? annotationBounds(rec) : null;
+          if (!rec || !bounds) return;
+          handle.jumpToPage(bounds.pageIndex + 1);
           const turn = markTurn;
-          const scrollTo = () => {
+          const scrollTo = (at: Exclude<AnnotationBounds, null>) => {
             const view = viewer.getPageView(at.pageIndex) as AnnotatedView | undefined;
             const div = view?.div;
             const viewport = view?.viewport;
@@ -804,10 +815,32 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
             }
             scrolled = { top: container.scrollTop, left: container.scrollLeft };
           };
-          scrollTo();
-          requestAnimationFrame(() => {
-            if (!cancelled && turn === markTurn) scrollTo();
-          });
+          // A note on a page alone stands where its paragraph begins, or at the page's corner (spec 13.7): that point, not the page's top, is what
+          // comes a third of the way down — at a high zoom a paragraph low on the page is off the stage from its page's top. Its point is the mark's
+          // own (found once, from its page's text); a page whose text is still being read is shown from its top until the point is known. The
+          // frame's second scroll goes to whichever is known by then.
+          const pointAt = (p: readonly [number, number]) => ({ pageIndex: bounds.pageIndex, x0: p[0], y0: p[1], x1: p[0], y1: p[1] });
+          const pageNote = 'page' in bounds && rec.type === 'note';
+          const known = pageNote ? notePoints.get(rec.id) : undefined;
+          let target: Exclude<AnnotationBounds, null> = known !== undefined && known.para === (rec.body as NoteBody).para ? pointAt(known.at) : bounds;
+          const settle = () => {
+            scrollTo(target);
+            requestAnimationFrame(() => {
+              if (!cancelled && turn === markTurn) scrollTo(target);
+            });
+          };
+          settle();
+          if (pageNote && 'page' in target) {
+            // A page that cannot be read leaves the jump at the page's top, where it already is.
+            pageNotePointOf(rec, bounds.pageIndex).then(
+              (p) => {
+                if (cancelled || turn !== markTurn) return;
+                target = pointAt(p);
+                settle();
+              },
+              () => undefined,
+            );
+          }
           scope.annotate.getState().patch({ selected: id, group: group !== undefined && group.length > 1 ? group : null, popover: null, popoverFocus: false });
           flashAnnotation(group ?? id);
         };

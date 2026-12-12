@@ -484,6 +484,33 @@ export const tutor = {
     deleteFailed: '세션을 삭제하지 못했습니다',
     renameFailed: '세션 이름을 바꾸지 못했습니다',
   },
+  /**
+   * The tutor's proposal cards under an answer (spec 13.5, 17 "제안 카드"): Learn's line over them, the head of each kind, the actions,
+   * and the one line that stands for a decided card. "노트 제안", "확인 문제" and "시간 메모" are one piece each; the place follows its words.
+   */
+  proposal: {
+    learnNote: '제안은 저장하기 전까지 노트와 확인 문제에 더해지지 않습니다.',
+    note: '노트 제안',
+    check: '확인 문제 제안',
+    /** The card's group name: its kind, then its place ("노트 제안 · 42쪽 ¶3"); in a session of several materials the place carries its letter. */
+    name: (kind: string, place: string) => `${kind} · ${place}`,
+    /** A note longer than its eight lines (spec 13.5). */
+    more: '더 보기',
+    dismiss: '버리기',
+    saveNote: '노트로 저장',
+    saveCheck: '문제로 저장',
+    /** Why the actions are off while the answer still comes. */
+    receiving: '답을 받는 중입니다',
+    /** A card accepted: these words, then its place's chip. */
+    acceptedNote: '노트로 저장했습니다 · ',
+    acceptedMemo: '시간 메모로 저장했습니다 · ',
+    acceptedCheck: '확인 문제로 저장했습니다 · ',
+    /** What it made was deleted since (a note and a time memo alike). */
+    removedNote: '저장한 노트를 지웠습니다',
+    removedCheck: '저장한 확인 문제를 지웠습니다',
+    dismissed: '제안을 버렸습니다',
+    restore: '되살리기',
+  },
   /** The copied answer's cites (citationCopyText puts the label in parentheses): "42쪽", "42쪽 ¶3", "18:20", and "(출처 없음)". */
   copy: { page: (n: number, para: number | null) => (para === null ? `${n}쪽` : `${n}쪽 ¶${para}`), time: (clock: string) => clock, none: '(출처 없음)' },
   /** An agent's name as a sentence has it: "Claude Code" is one piece. Anything but a known agent reads as the fake's neutral name. */

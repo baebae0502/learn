@@ -2,7 +2,7 @@ import { useStore } from 'zustand';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import {
   ANNOTATION_LIMITS, ERROR_CODES, readingPlace, type AnnotationOp, type AnnotationRecord, type AnnotationsApplied, type AnnotationsApplyInput,
-  type AnnotationsList, type CardRecord, type ErrorCode, type ImageInput, type LearnApi,
+  type AnnotationsChanged, type AnnotationsList, type CardRecord, type ErrorCode, type ImageInput, type LearnApi,
 } from '@learn/domain';
 import { unwrap } from '../api';
 import { keys } from '../data/queries';
@@ -721,12 +721,22 @@ const searchWords = createSearchWords({
 });
 
 /** Starts listening to main's events for this window; the caller keeps the stop function (the app's start). */
+/**
+ * A note or a check question saved from a tutor proposal is main's own write: a copy in a duplicate group may hold notes now, which the organize
+ * snapshot says (OrganizeSnapshot.duplicateNotes), so it is read again. The store's own saves read it where they save (changesDuplicateNotes).
+ */
+export function organizeAfter(p: AnnotationsChanged): void {
+  if (p.reason === 'accepted') void queryClient.invalidateQueries({ queryKey: keys.organize });
+}
+
 export function startAnnotationEvents(): () => void {
   const stop = bindAnnotationEvents(annotationsStore, window.learn.on);
   const offWords = window.learn.on('annotations:changed', searchWords.changedElsewhere);
+  const offOrganize = window.learn.on('annotations:changed', organizeAfter);
   return () => {
     stop();
     offWords();
+    offOrganize();
   };
 }
 

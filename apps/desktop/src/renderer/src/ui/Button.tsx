@@ -26,9 +26,14 @@ export interface ButtonProps extends Base {
    * this as its tooltip and description; it is never part of the label (ui/disabledReason.tsx).
    */
   disabledReason?: string;
+  /**
+   * The name the reason's tooltip says first, in the icon buttons' grammar (design-spec 6 툴팁): for a text button among others that are off
+   * for the same reason, where the reason alone would not say which one it is (a proposal card's 버리기 and 노트로 저장 while its answer comes).
+   */
+  tipName?: string;
 }
 
-export function Button({ children, variant = 'secondary', size = 'regular', icon, leading, testId, force, disabledReason, ...rest }: ButtonProps) {
+export function Button({ children, variant = 'secondary', size = 'regular', icon, leading, testId, force, disabledReason, tipName, ...rest }: ButtonProps) {
   const reason = useDisabledReason(rest.isDisabled, disabledReason, rest['aria-describedby']);
   const button = (
     <AriaButton
@@ -45,7 +50,7 @@ export function Button({ children, variant = 'secondary', size = 'regular', icon
   if (disabledReason === undefined) return button;
   return (
     <>
-      <Tooltip label={disabledReason} isDisabled={!reason.soft}>
+      <Tooltip label={tipName ?? disabledReason} reason={tipName === undefined ? undefined : disabledReason} isDisabled={!reason.soft}>
         <SoftDisabled>{button}</SoftDisabled>
       </Tooltip>
       {reason.description}

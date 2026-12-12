@@ -3,8 +3,8 @@
 import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { expectNoSeriousA11y } from './a11y';
-import { FIXTURES, displayRoom, dragAlong, hoverLikeUser, importPaths, ipcCalls, launch, mainWindow, menuSnapshot, openItem, readerToolbarMin, runMenuCommand, seedMetadata, textExtraction, textIdle, windowReach, type MenuNode } from './helpers';
-import { READER_100, askViaApi, consentAndChoose, turnEnded } from './tutor-helpers';
+import { FIXTURES, displayRoom, dragAlong, hoverLikeUser, importPaths, ipcCalls, launch, mainWindow, menuSnapshot, openItem, readerToolbarMin, runMenuCommand, seedMetadata, textExtraction, textIdle, tutorFakeScript, windowReach, type MenuNode } from './helpers';
+import { READER_100, askViaApi, consentAndChoose, holdAnswerAtText, turnEnded } from './tutor-helpers';
 
 const PAPER = path.join(FIXTURES, 'paper-100.pdf');
 const SAMPLE = path.join(FIXTURES, 'sample.pdf');
@@ -933,6 +933,118 @@ test('the composer with five materials, a full basket row and its four buttons d
     await expectNothingSideways(page, []);
     await expectNoSeriousA11y(page, 'the full composer at 960 shown on demand');
     await shot(page, 'narrow-w960-open');
+  } finally {
+    await app.close();
+  }
+});
+
+// ---- M9b Task 11 (spec 13.5): the proposal cards in the narrow columns ----
+
+/** Screens for the design check of the cards, written only when LEARN_M9B_T11_SHOTS names a folder (1440 × 900); never a check. */
+const CARD_SHOTS = process.env['LEARN_M9B_T11_SHOTS'];
+async function cardShot(page: Page, name: string): Promise<void> {
+  if (CARD_SHOTS === undefined) return;
+  for (const theme of ['light', 'dark'] as const) {
+    await page.evaluate((t) => window.learn.prefs.set({ theme: t }), theme);
+    await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(theme === 'dark');
+    await page.mouse.move(2, 2);
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+    });
+    await page.screenshot({ path: path.join(CARD_SHOTS, `${name}-${theme}.png`) });
+  }
+  await page.evaluate(() => window.learn.prefs.set({ theme: 'light' }));
+}
+
+/**
+ * The cards and the lines of the answers on screen against the conversation's column: each inside it, its actions on one line (버리기 and the save
+ * side by side, the row one control high), nothing wider than its box. What it looked at is returned too, so a check that saw nothing fails.
+ */
+const cardsFit = (page: Page) =>
+  page.evaluate(() => {
+    const out: string[] = [];
+    const log = document.querySelector<HTMLElement>('[data-testid="tutor-log"] .tutor-log-content');
+    if (log === null) return { out: ['no conversation'], cards: 0, lines: 0 };
+    const cs = getComputedStyle(log);
+    const box = log.getBoundingClientRect();
+    const [left, right] = [box.left + parseFloat(cs.paddingLeft), box.right - parseFloat(cs.paddingRight)];
+    const cards = [...log.querySelectorAll<HTMLElement>('[data-testid="proposal-card"]')];
+    const lines = [...log.querySelectorAll<HTMLElement>('[data-testid="proposal-line"]')];
+    for (const [k, el] of [...cards, ...lines, ...log.querySelectorAll<HTMLElement>('[data-testid="tutor-learn-note"]')].entries()) {
+      const r = el.getBoundingClientRect();
+      if (r.left < left - 0.5 || r.right > right + 0.5) out.push(`${el.dataset['testid']} ${k} ${r.left}–${r.right} outside ${left}–${right}`);
+      if (el.scrollWidth > el.clientWidth + 1) out.push(`${el.dataset['testid']} ${k} ${el.scrollWidth} > ${el.clientWidth}`);
+    }
+    for (const [k, card] of cards.entries()) {
+      const row = card.querySelector<HTMLElement>('.pc-actions')!;
+      const [dismiss, save] = [card.querySelector<HTMLElement>('[data-testid="proposal-dismiss"]')!, card.querySelector<HTMLElement>('[data-testid="proposal-save"]')!].map((b) => b.getBoundingClientRect());
+      if (Math.abs(dismiss!.top - save!.top) > 0.5) out.push(`card ${k}: 버리기 at ${dismiss!.top}, the save at ${save!.top}`);
+      if (row.getBoundingClientRect().height > save!.height + 4) out.push(`card ${k}: the actions ${row.getBoundingClientRect().height} high`);
+      if (row.scrollWidth > row.clientWidth + 1) out.push(`card ${k}: the actions ${row.scrollWidth} > ${row.clientWidth}`);
+    }
+    return { out, cards: cards.length, lines: lines.length };
+  });
+
+test('the proposal cards fit the tutor\'s column at 344 (1024), 380 (960, shown on demand) and 320 (1000): inside it, the actions on one line, a decided card\'s line too', async ({}, testInfo) => {
+  test.setTimeout(180_000);
+  const { app, page } = await launch(...dirs(testInfo), { ...UNSET, colorScheme: null });
+  try {
+    await tutorFakeScript(app, 'propose');
+    await contentWidth(app, 1024);
+    await importPaths(page, [path.join(FIXTURES, 'paragraphs.pdf')]);
+    await textExtraction(app, 'now');
+    await textIdle(app);
+    await openItem(page, 'paragraphs');
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
+    await consentAndChoose(page, 'fake');
+    await expect(page.getByTestId('tutor-empty')).toBeVisible();
+    const input = page.getByTestId('tutor-input');
+    const ask = async (text: string) => {
+      const before = await page.getByTestId('tutor-answer').count();
+      await expect(input).toBeEditable();
+      await input.click();
+      await page.keyboard.insertText(text);
+      await page.keyboard.press('Enter');
+      return page.getByTestId('tutor-answer').nth(before);
+    };
+    const first = await ask('이 쪽을 노트와 확인 문제로 정리해 주세요.');
+    await expect(first).toHaveAttribute('data-status', 'complete');
+    await expect(first.getByTestId('proposal-card')).toHaveCount(2);
+    // A decided card's line beside a card: the check question saved.
+    await first.getByTestId('proposal-card').nth(1).getByTestId('proposal-save').click();
+    await expect(first.getByTestId('proposal-line')).toHaveCount(1);
+
+    for (const [label, window_, slot] of [['344', 1024, 344], ['380', 960, 380], ['320', 1000, 320]] as const) {
+      await contentWidth(app, window_);
+      if (window_ === 960) {
+        // 960 folds the panel; shown on demand it is 380 and pushes the sidebar away (spec 2.5).
+        await expect.poll(() => shell(page, 'data-inspector')).toBe('hidden');
+        await runMenuCommand(app, 'view.toggleInspector');
+        await expect.poll(() => shell(page, 'data-inspector')).toBe('shown');
+      } else if (window_ === 1000 && (await shell(page, 'data-inspector')) === 'hidden') {
+        await runMenuCommand(app, 'view.toggleInspector');
+      }
+      await expect.poll(() => slotWidth(page), { message: `the tutor is ${slot} in a ${window_} window` }).toBe(slot);
+      await expect.poll(async () => (await cardsFit(page)).out, { message: `the cards fit at ${label}` }).toEqual([]);
+      expect(await cardsFit(page), `what was looked at, at ${label}`).toMatchObject({ cards: 1, lines: 1 });
+      await expectNothingSideways(page, []);
+      if (slot === 320) await expectNoSeriousA11y(page, 'the proposal card and its line at 320');
+      if (slot !== 344) await cardShot(page, `column-w${slot}`);
+    }
+
+    // The composer at 320 while an answer comes (the answer held on its text, after its cards): its foot holds what fits, nothing sideways.
+    const hold = await holdAnswerAtText(app, '노트 하나와');
+    const second = await ask('한 번 더 정리해 주세요.');
+    await expect.poll(() => hold.held()).toBe(true);
+    await expect(second).toHaveAttribute('data-status', 'streaming');
+    await expect(second.getByTestId('proposal-card')).toHaveCount(2);
+    await expect(page.getByTestId('tutor-answering')).toBeAttached();
+    const foot = page.getByTestId('tutor-composer').locator('.foot');
+    expect(await foot.evaluate((el) => el.scrollWidth <= el.clientWidth), 'the foot at 320 scrolls').toBe(true);
+    await cardShot(page, 'composer-w320-streaming');
+    await hold.release();
+    await expect(second).toHaveAttribute('data-status', 'complete');
   } finally {
     await app.close();
   }

@@ -134,6 +134,8 @@ export function Conversation({ conversationId, visible }: { conversationId: stri
         if (paragraph) void handle?.markParagraph(pageIndex, paragraph).then((mark) => (mark === 'unmapped' ? handle.flashPage(pageIndex) : undefined));
         else handle?.flashPage(pageIndex);
       },
+      // A saved proposal's note or check question (spec 13.5): this tab's reader goes there once it can show it.
+      jumpHere: (jump) => scope.reader.getState().setPendingJump(jump),
       // The page, as a cite goes there, and instead of the page's own outline the region's.
       goRegion: (pageIndex, key, revision, quad) => {
         setCurrentCite({ key, pageIndex, revisionId: revision, shown: false });
@@ -381,6 +383,7 @@ export function Conversation({ conversationId, visible }: { conversationId: stri
                   mixed={session.mixedAgents}
                   target={target}
                   agent={session.agent}
+                  conversationId={conversationId}
                   last={k === messages.length - 1}
                   refused={refused?.messageId === m.id ? refused.code : null}
                 />

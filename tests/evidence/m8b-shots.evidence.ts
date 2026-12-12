@@ -803,7 +803,7 @@ test('M8b ④: 지금 화면 붙이기 — the button and its tooltips, the chip
     await tutorInput(page).click();
     await page.keyboard.insertText('천천히 답해 주세요.');
     await page.keyboard.press('Enter');
-    await expect(page.getByTestId('tutor-answering')).toBeVisible();
+    await expect(page.getByTestId('tutor-answering')).toBeAttached();
     // The agent has the question (the new session below waits for this answer, and the button for it is on from then).
     await expect.poll(promptCount).toBe(asked + 1);
     await blur(page);

@@ -37,10 +37,17 @@ describe('the live turn: what the window heard of an answer still coming', () =>
     expect(applyTurnEvent(first, ev({ kind: 'done', status: 'complete', stopReason: 'end_turn', sources: [], unverified: [] }))).toBe(first);
     expect(applyTurnEvent(first, ev({ kind: 'failed', phase: 'during', code: 'AGENT_EXITED' }))).toBe(first);
   });
-  it('a proposal notice leaves the live turn as it is (the cards come with the stored thread until the cards are drawn live)', () => {
-    const first = applyTurnEvent(null, ev({ kind: 'text', append: 'a' }));
-    const proposal = { ordinal: 0, kind: 'note' as const, key: 'A' as const, label: 'p1', place: { kind: 'page' as const, pageIndex: 0, para: null, paragraph: null }, anchorId: null, revisionId: null, note: { text: 'n' }, check: null, state: 'pending' as const, result: null };
-    expect(applyTurnEvent(first, ev({ kind: 'proposal', proposal }))).toBe(first);
+  it('proposal notices stand in the live turn in their ordinal\'s order, whatever order they come in; the same ordinal again takes its place', () => {
+    const proposal = (ordinal: number, text: string) => ({ ordinal, kind: 'note' as const, key: 'A' as const, label: '1쪽', place: { kind: 'page' as const, pageIndex: 0, para: null, paragraph: null }, anchorId: null, revisionId: null, note: { text }, check: null, state: 'pending' as const, result: null });
+    let live = applyTurnEvent(null, ev({ kind: 'text', append: 'a' }));
+    live = applyTurnEvent(live, ev({ kind: 'proposal', proposal: proposal(1, 'second') }));
+    live = applyTurnEvent(live, ev({ kind: 'proposal', proposal: proposal(0, 'first') }));
+    expect(live!.proposals.map((p) => [p.ordinal, p.note!.text])).toEqual([[0, 'first'], [1, 'second']]);
+    expect(live!.text).toBe('a');
+    live = applyTurnEvent(live, ev({ kind: 'proposal', proposal: proposal(1, 'again') }));
+    expect(live!.proposals.map((p) => [p.ordinal, p.note!.text])).toEqual([[0, 'first'], [1, 'again']]);
+    // A proposal heard first starts the live turn, as any notice does.
+    expect(applyTurnEvent(null, ev({ kind: 'proposal', proposal: proposal(0, 'n') }))).toMatchObject({ tutorMessageId: M, text: '', proposals: [proposal(0, 'n')] });
   });
 });
 

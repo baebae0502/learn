@@ -7,10 +7,12 @@ import { cx } from '../ui/cx';
 import { perfMarkLatest } from '../ui/perfMarks';
 import { countRender } from '../ui/renderCount';
 import { useCopyFeedback } from '../ui/useCopyFeedback';
+import type { PendingJump } from '../viewers/pdf/readerStore';
 import { useReaderScope } from '../viewers/readerScope';
 import { AnswerText } from './AnswerText';
 import { answerCopyText, citeOutside } from './answerCopy';
 import { BubblePassages } from './BubblePassages';
+import { ProposalList } from './ProposalCard';
 import { CitationChip, type CiteState } from './CitationChip';
 import { pageSourceState as sourceState, timeSourceState, type SourceTarget } from './citeState';
 import { answerCheck, leftTip, unverifiedForm, unverifiedOf, unverifiedTip } from './failureCopy';
@@ -47,6 +49,8 @@ export interface CiteTarget extends Omit<SourceTarget, 'go'> {
   go(pageIndex: number, key: string, revisionId: string | null, paragraph?: { from: number; to: number; head: string } | null): void;
   /** A region picture's press (spec 3.11): the page, and the region's rectangle outlined there for a moment. */
   goRegion(pageIndex: number, key: string, revisionId: string | null, quad: Quad | null): void;
+  /** A jump of this tab's reader to what it holds (a saved proposal's note or check question — spec 13.5): it goes once the reader can show it. */
+  jumpHere(jump: PendingJump): void;
   current: string | null;
 }
 
@@ -107,9 +111,10 @@ function useFirstTextPaint(coming: boolean, hasText: boolean): void {
 }
 
 /**
- * The tutor's turn (design-spec 2.6): the tool chips over it, the answer on the left in --fill-hover (full width while it comes), then
- * copy, the line of how it ended and — in a session of several agents — whose answer it is. While `live` (the answer coming, heard from
- * its start) a cite of a page this turn read is a chip at once, any other "확인 중"; once it ended, the stored sources decide.
+ * The tutor's turn (design-spec 2.6): the tool chips over it, the answer on the left in --fill-hover (full width while it comes), the tutor's
+ * proposal cards under its text (ProposalList — those heard so far while it comes), then copy, the line of how it ended and — in a session of
+ * several agents — whose answer it is. While `live` (the answer coming, heard from its start) a cite of a page this turn read is a chip at once,
+ * any other "확인 중"; once it ended, the stored sources decide.
  * A failed answer keeps the part that came, cut with "…", and its failure's notice in place of the foot (mockup ?state=8): what
  * stopped it — or, after a resend main refused (`refused`), that refusal — and 다시 보내기. A finished answer that cited pages it did not
  * read says so under its foot (failureCopy.unverifiedForm). Only the thread's `last` answer can be resent or asked again from the source
@@ -119,12 +124,14 @@ function useFirstTextPaint(coming: boolean, hasText: boolean): void {
  * that did not change — a message keeps its identity through the thread's structural sharing, `target` is memoised, `live` is null —
  * so only the answer that comes, and a bubble whose message or place changed, is drawn again.
  */
-export const TutorBubble = memo(function TutorBubble({ message, live, mixed, target, agent, last = true, refused = null }: {
+export const TutorBubble = memo(function TutorBubble({ message, live, mixed, target, agent, conversationId, last = true, refused = null }: {
   message: MessageView;
   live: LiveTurn | null;
   mixed: boolean;
   target: CiteTarget;
   agent: AgentId;
+  /** The session the answer is in: what a proposal card's decision reads again. */
+  conversationId: string;
   last?: boolean;
   refused?: ErrorCode | null;
 }) {
@@ -187,6 +194,7 @@ export const TutorBubble = memo(function TutorBubble({ message, live, mixed, tar
           <AnswerText text={text} streaming={streaming} cite={cite} end={failed ? <span className="tutor-cut" aria-hidden="true">{words.cutMark}</span> : undefined} />
         </div>
       )}
+      <ProposalList message={message} live={live} target={target} conversationId={conversationId} />
       {failure !== null ? (
         <TurnFailure code={failure} phase="during" agent={message.agent ?? agent} form={last ? 'full' : 'title'} onResend={() => void resendAnswer(scope, message.id)} />
       ) : (

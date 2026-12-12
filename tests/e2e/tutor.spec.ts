@@ -1605,7 +1605,26 @@ test('the agent not known as ready does not hold the send back: ↩ checks it ag
   }
 });
 
-test('the foot never overflows: while an answer comes, the agent button\'s longest not-ready state steps aside whole and "Claude Code" stays whole, at tutor widths 380 and 320, and 중지 stays in the composer', async ({}, testInfo) => {
+/**
+ * "답하는 중…" against the composer's foot (design-spec 6 튜터 입력창): whether it is on screen, what the foot would need to hold it whole beside the
+ * other items at their full widths (the agent button's content, which the foot squeezes, counted whole), the room, and whether a shown one runs
+ * into the agent button's content or 중지.
+ */
+const answeringFit = (page: Page) =>
+  page.getByTestId('tutor-composer').locator('.foot').evaluate((foot) => {
+    const status = foot.querySelector<HTMLElement>('[data-testid="tutor-answering"]')!;
+    const others = [...foot.children].filter((c): c is HTMLElement => c instanceof HTMLElement && c !== status && getComputedStyle(c).display !== 'none' && getComputedStyle(c).position !== 'absolute');
+    const full = (c: HTMLElement) => (c.classList.contains('spacer') ? 0 : Math.max(c.offsetWidth, c.scrollWidth + c.offsetWidth - c.clientWidth));
+    const gap = parseFloat(getComputedStyle(foot).columnGap) || 0;
+    const need = others.reduce((a, c) => a + full(c), 0) + gap * others.length + Math.max(status.offsetWidth, status.scrollWidth);
+    const shown = getComputedStyle(status).visibility !== 'hidden' && status.getBoundingClientRect().width > 1;
+    const s = status.getBoundingClientRect();
+    const rights = [...foot.querySelectorAll<HTMLElement>('[data-testid="tutor-agent"] *')].filter((e) => getComputedStyle(e).position !== 'absolute' && e.getBoundingClientRect().width > 1).map((e) => e.getBoundingClientRect().right);
+    const stop = foot.querySelector<HTMLElement>('[data-testid="tutor-stop"]')!.getBoundingClientRect();
+    return { shown, need, room: foot.clientWidth, runsInto: shown && (Math.max(...rights) > s.left + 0.5 || s.right > stop.left + 0.5), cut: shown && status.scrollWidth > status.clientWidth + 1 };
+  });
+
+test('the foot never overflows: while an answer comes, the agent button\'s longest not-ready state steps aside whole and "Claude Code" stays whole, at tutor widths 380 and 320, and 중지 stays in the composer; "답하는 중…" shows only where the foot holds it whole', async ({}, testInfo) => {
   const dir = testInfo.outputPath('npm');
   // Claude Code's fake logs where tutorFakeLog reads (the isolated environment drops the fake's own variables).
   const log = path.join(dirs(testInfo)[1], 'fake-agent.log');
@@ -1624,7 +1643,7 @@ test('the foot never overflows: while an answer comes, the agent button\'s longe
     await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
     await consentAndChoose(page, 'claude');
     await sendFromComposer(page, '오래 걸리는 질문입니다.');
-    await expect(page.getByTestId('tutor-answering')).toBeVisible();
+    await expect(page.getByTestId('tutor-answering')).toBeAttached();
     await expect.poll(() => prompts(app)).toBe(1);
     // Meanwhile another tab's chooser finds Claude Code too old: the window's one report says so, and so does this tab's button.
     install({ cli: '2.1.300', adapter: '0.103.0' });
@@ -1637,12 +1656,13 @@ test('the foot never overflows: while an answer comes, the agent button\'s longe
     await readerTab(page, paper!.id).click();
     const button = page.getByTestId('tutor-agent');
     await expect(button).toHaveText('Claude Code · 지원하지 않는 버전');
-    await expect(page.getByTestId('tutor-answering')).toBeVisible();
+    await expect(page.getByTestId('tutor-answering')).toBeAttached();
     const stop = page.getByTestId('tutor-stop');
     // Where 380 fits beside the sidebar and a 440 reader, 380 then 320: the column narrows while the answer comes. A screen too narrow
     // for that (the 1024 px macOS runner) takes 320 first, beside the sidebar, then 380 with the sidebar folded.
     const wide = (await windowReach(app)).width >= 240 + 380 + 440;
     const steps: (readonly [number, 320 | 380])[] = wide ? [[1440, 380], [1000, 320]] : [[1000, 320], [1440, 380]];
+    const seen = new Set<boolean>();
     for (const [width, tutor] of steps) {
       await window.evaluate((w, x) => w.setContentSize(x, w.getContentSize()[1]!), width);
       if (tutor === 380 && !wide) {
@@ -1654,12 +1674,22 @@ test('the foot never overflows: while an answer comes, the agent button\'s longe
       expect(await foot.evaluate((el) => el.scrollWidth <= el.clientWidth), `the foot at ${tutor} scrolls`).toBe(true);
       const [c, b] = [(await page.getByTestId('tutor-composer').boundingBox())!, (await stop.boundingBox())!];
       expect(b.x + b.width, `중지 at ${tutor} is in the composer`).toBeLessThanOrEqual(c.x + c.width);
-      await expect(page.getByTestId('tutor-answering')).toBeVisible();
+      // "답하는 중…" is one piece: on screen only where the foot holds it whole (never cut, never over the agent's name or 중지), else out of sight —
+      // the placeholder, 중지 and the caret say the same. Not a fixed width: the measures decide (the mockup's 316 of 335 at 380, of 275 at 320).
+      // A label that stepped aside comes back with 2 px to spare (agentFit HYSTERESIS), so a foot at the very edge may keep it aside.
+      await expect.poll(async () => { const f = await answeringFit(page); return f.shown ? f.need <= f.room : f.need > f.room - 2; }, { message: `"답하는 중…" at ${tutor} follows the fit` }).toBe(true);
+      const fit = await answeringFit(page);
+      expect(fit, `"답하는 중…" at ${tutor}: ${JSON.stringify(fit)}`).toMatchObject({ runsInto: false, cut: false });
+      seen.add(fit.shown);
+      if (fit.shown) await expect(page.getByTestId('tutor-answering')).toBeAttached();
+      else await expect(page.getByTestId('tutor-answering')).toBeHidden();
       // The name stays whole; the state steps aside as a whole (the tooltip has it all); the flag goes only below about 300 of composer.
       await expectAgentNameWhole(page, 'Claude Code · 지원하지 않는 버전');
       if (tutor === 380) await expect(button.locator('.flag')).toBeVisible();
       else await expect(button.locator('.flag')).toBeHidden();
     }
+    // Both answers came up between the two widths: the label held whole at the one, stepped aside at the other.
+    expect([...seen].sort(), 'the label shown at one width and out of sight at the other').toEqual([false, true]);
     await hoverLikeUser(page, 'tutor-agent');
     await expectTooltipText(page, '에이전트: Claude Code · 지원하지 않는 버전 — 누르면 에이전트를 바꿉니다', 'tutor-agent');
     await stop.click();
@@ -2958,7 +2988,7 @@ test('a session deleted while its answer comes: main stops the answer first, so 
   try {
     await tutorFakeScript(app, 'slow');
     const asked = await ask(page, { itemId, conversationId: null, text: Q_A, reader: READER_41 });
-    await expect(page.getByTestId('tutor-answering')).toBeVisible();
+    await expect(page.getByTestId('tutor-answering')).toBeAttached();
     await runMenuCommand(app, 'reader.showSessions');
     await rowOf(page, asked.conversationId).click();
     await expect.poll(() => menuLabel(app, 'item.trash')).toBe('세션 삭제');

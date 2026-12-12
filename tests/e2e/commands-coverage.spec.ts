@@ -1009,7 +1009,7 @@ test('every registry command runs without a page error (library and reader menus
       });
       const asked = await askViaApi(page, { itemId, conversationId: null, text: '천천히 답해 주세요.', reader: { pageIndex: 0, pageCount: pages, outline: [], outlineComplete: true, outlineTotal: 0 } });
       if ('busyWith' in asked) throw new Error('the question waited for another answer');
-      await expect(page.getByTestId('tutor-answering')).toBeVisible();
+      await expect(page.getByTestId('tutor-answering')).toBeAttached();
       await runPalette(page, app, '답 중지', 'tutor.stop');
       ran.add('tutor.stop');
       expect((await turnEnded(page, asked.conversationId, asked.tutorMessageId)).status).toBe('stopped');

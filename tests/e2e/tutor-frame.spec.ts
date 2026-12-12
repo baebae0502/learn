@@ -345,7 +345,7 @@ test('once the answer is stored the window lets go of the picture it sent: the b
       img.src = u;
     }), url);
     await send(page, '천천히 답해 주세요.');
-    await expect(page.getByTestId('tutor-answering')).toBeVisible();
+    await expect(page.getByTestId('tutor-answering')).toBeAttached();
     // Positive control: while its answer comes, the bubble draws the address the chip had, and that address loads.
     await expect(bubble(page).locator('img')).toHaveAttribute('src', sentUrl);
     expect(await loads(sentUrl)).toBe(true);
@@ -544,7 +544,7 @@ test('while an answer comes the button is off with its reason after the name (it
   try {
     await seekTo(page, 12);
     await send(page, '천천히 답해 주세요.');
-    await expect(page.getByTestId('tutor-answering')).toBeVisible();
+    await expect(page.getByTestId('tutor-answering')).toBeAttached();
     await expectDisabledReason(button(page), '지금 화면 붙이기 — 답을 받는 중입니다');
     await expect.poll(() => menuItemEnabled(app, 'tutor.attach')).toBe(false);
     await hoverLikeUser(page, 'attach-frame');

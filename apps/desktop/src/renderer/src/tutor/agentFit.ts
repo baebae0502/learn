@@ -24,3 +24,22 @@ export function stateWordsFit(m: FootMeasure): boolean {
   const room = m.footWidth - m.otherWidths.reduce((a, b) => a + b, 0) - m.gap * (items - 1) - m.baseWidth;
   return m.stateWidth <= (m.shown ? room : room - HYSTERESIS);
 }
+
+/** What the status of the moment ("답하는 중…") is measured against: the foot, its other in-flow items at their full widths (a spacer 0), the gap. */
+export interface StatusMeasure {
+  footWidth: number;
+  otherWidths: readonly number[];
+  gap: number;
+  statusWidth: number;
+  shown: boolean;
+}
+
+/**
+ * Whether the status fits whole in the foot (design-spec 6 튜터 입력창): its room is the foot less every other item at its full width — the agent
+ * button's too, which the foot would squeeze to make room — and the gaps. Not a fixed panel width: the font, the 글자 크기 and the foot's buttons
+ * decide. A shown status goes as soon as it misses; a hidden one comes back with HYSTERESIS px to spare.
+ */
+export function statusFits(m: StatusMeasure): boolean {
+  const room = m.footWidth - m.otherWidths.reduce((a, b) => a + b, 0) - m.gap * m.otherWidths.length;
+  return m.statusWidth <= (m.shown ? room : room - HYSTERESIS);
+}

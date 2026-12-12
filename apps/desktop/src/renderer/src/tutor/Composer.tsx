@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { ArrowUp, AtSign, CircleAlert, CircleStop, ImagePlus, Scan } from 'lucide-react';
 import { Button as AriaButton } from 'react-aria-components';
 import { TUTOR_LIMITS } from '@learn/domain';
@@ -15,6 +15,7 @@ import { Tooltip } from '../ui/Tooltip';
 import { useReader } from '../viewers/pdf/readerStore';
 import { useReaderScope } from '../viewers/readerScope';
 import { AgentMenu } from './AgentMenu';
+import { statusFits } from './agentFit';
 import { MaterialPicker } from './MaterialPicker';
 import { MaterialsRow } from './MaterialsRow';
 import { composerKey, frameOffReason } from './composerKeys';
@@ -36,6 +37,56 @@ const { composer: words, agents, frame: frameWords, passage: passageWords, regio
  * so a focus on it stays on it. 보내기 is the accent square with its arrow, named 보내기, its tooltip "보내기 ↩" — or, off, the reason
  * (still focusable). 중지 is the plain button with its 14 px glyph and its word, its tooltip "중지 esc".
  */
+/**
+ * Whether the status of the moment ("답하는 중…") fits whole in the composer's foot (design-spec 6 튜터 입력창): measured in the running window (the
+ * real font and 글자 크기) against the foot's other items at their full widths — the agent button's too, which the foot would squeeze under it —, on
+ * every change of the foot, of its items and of the fonts. A status that does not fit steps aside whole (`data-fit="off"`, out of sight and still
+ * measured); the placeholder "답을 받는 중입니다", 중지 and the streaming caret say the same. Not measured while there is no status.
+ */
+function useStatusFit(status: RefObject<HTMLElement | null>, active: boolean): boolean {
+  const [fits, setFits] = useState(true);
+  const shown = useRef(true);
+  useLayoutEffect(() => {
+    const el = status.current;
+    const foot = el?.parentElement;
+    if (!active || !el || !foot) {
+      shown.current = true;
+      setFits(true);
+      return;
+    }
+    const measure = () => {
+      const others = [...foot.children].filter((c): c is HTMLElement => c instanceof HTMLElement && c !== el && getComputedStyle(c).display !== 'none' && getComputedStyle(c).position !== 'absolute');
+      // A squeezed item's full width is its content's (scrollWidth) and its border; a spacer counts 0, as it grows into what the others leave.
+      const full = (c: HTMLElement) => (c.classList.contains('spacer') ? 0 : Math.max(c.offsetWidth, c.scrollWidth + c.offsetWidth - c.clientWidth));
+      const gap = parseFloat(getComputedStyle(foot).columnGap) || 0;
+      const next = statusFits({ footWidth: foot.clientWidth, otherWidths: others.map(full), gap, statusWidth: Math.max(el.offsetWidth, el.scrollWidth), shown: shown.current });
+      if (next !== shown.current) {
+        shown.current = next;
+        setFits(next);
+      }
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    const watch = () => {
+      ro.disconnect();
+      ro.observe(foot);
+      for (const c of foot.children) ro.observe(c);
+    };
+    watch();
+    const mo = new MutationObserver(() => {
+      watch();
+      measure();
+    });
+    mo.observe(foot, { childList: true });
+    void document.fonts?.ready.then(measure);
+    return () => {
+      ro.disconnect();
+      mo.disconnect();
+    };
+  }, [status, active]);
+  return fits;
+}
+
 function SendStopButton({ streaming, onSend, onStop, reason }: { streaming: boolean; onSend(): void; onStop(): void; reason: string | null }) {
   const off = !streaming && reason !== null;
   const disabled = useDisabledReason(off, off ? reason : undefined);
@@ -162,6 +213,8 @@ export function Composer({ visible }: { visible: boolean }) {
   const draft = useTutorTab((s) => s.drafts[key] ?? '');
   const waiting = useTutorTab((s) => s.waiting);
   const streaming = useAnswerComing(conversationId) !== null;
+  const answering = useRef<HTMLSpanElement>(null);
+  const answeringFits = useStatusFit(answering, streaming);
   const onTheWay = useQuestionOnTheWay();
   // The agent checked again before a send (the window's one check): shown as the chooser shows a search, once it has run 300 ms.
   const { searching } = useAgents(visible);
@@ -325,7 +378,7 @@ export function Composer({ visible }: { visible: boolean }) {
           <AgentMenu visible={visible} disabled={opening} />
           <span className="spacer" />
           {streaming ? (
-            <span className="tutor-status t-footnote c-secondary" data-testid="tutor-answering">
+            <span ref={answering} className="tutor-status t-footnote c-secondary" data-fit={answeringFits ? undefined : 'off'} data-testid="tutor-answering">
               {words.answering}
             </span>
           ) : (

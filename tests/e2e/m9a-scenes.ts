@@ -212,10 +212,16 @@ async function closePanel(app: ElectronApplication, page: Page): Promise<void> {
   if ((await page.getByTestId('shell').getAttribute('data-inspector')) === 'shown') await runMenuCommand(app, 'view.toggleInspector');
   await expect(page.getByTestId('shell')).toHaveAttribute('data-inspector', /hidden|folded/);
 }
-/** The first-run translation prompt of the 정보 panel, answered "사용 안 함": a scene that shows the panel is not about it. */
+/**
+ * The first-run translation prompt of the 정보 panel, answered "사용 안 함": a scene that shows the panel is not about it. The menu command
+ * that shows the panel returns before the window has drawn it, so the section is waited for, then the answered state: a look taken at once
+ * found no button and answered nothing (CI 48931273607: 2 ms after the menu click, the prompt still unanswered in m9a-rotated-90).
+ */
 async function dismissTranslation(page: Page): Promise<void> {
-  const off = page.getByRole('button', { name: '사용 안 함' });
-  if (await off.isVisible().catch(() => false)) await off.click();
+  const consent = page.getByTestId('translation-consent');
+  await expect(consent).toBeVisible();
+  if ((await consent.getAttribute('data-state')) === 'consent') await consent.getByTestId('consent-decline').click();
+  await expect(consent).toHaveAttribute('data-state', 'off');
 }
 const unfocus = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 const savedNow = (page: Page, itemId: string) => expect.poll(async () => (await stateOf(page, itemId)).save.state).toBe('saved');

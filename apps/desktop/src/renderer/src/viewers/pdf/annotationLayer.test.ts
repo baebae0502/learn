@@ -69,6 +69,13 @@ describe('pageShapes: the three layers of a page from its records (spec 4.2)', (
     expect(s.tails).toEqual([{ id: 'h', color: 3, at: [0.4, 0.62], dir: [1, 0] }]);
   });
 
+  it('a note on a page alone (an accepted proposal) has no point: it is skipped and the point note beside it is still drawn', () => {
+    const pageNote = { ...note('p', 0, 0), anchor: { kind: 'pdf', revisionId: 'r', precision: 'page', pageIndex: 0 } as never };
+    const s = pageShapes([pageNote, note('n', 50, 25)], viewportAt(0), opts({ selected: 'p' }));
+    expect(s.notes).toEqual([{ id: 'n', color: 3, at: [0.25, 0.75] }]);
+    expect(s.rings).toEqual([]);
+  });
+
   it('the tail\'s corner follows a quarter turn', () => {
     // Last quad's upper right (80, 38) at 90°: viewport (y, x) = (38, 80) of a 100 × 200 page.
     const s = pageShapes([highlight('h', [box(10, 40, 110, 60), box(10, 20, 80, 38)], 'c')], viewportAt(90), opts());

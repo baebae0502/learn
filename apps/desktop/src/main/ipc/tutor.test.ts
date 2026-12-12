@@ -6,9 +6,13 @@ import { fakeSender, stubDeps } from './test-deps';
 
 type Listener = (event: unknown, raw: unknown) => Promise<Result<unknown>>;
 const handlers = new Map<string, Listener>();
+const sent: Array<{ win: number; channel: string; payload: unknown }> = [];
+function win(id: number) {
+  return { isDestroyed: () => false, webContents: { id, isDestroyed: () => false, send: (channel: string, payload: unknown) => sent.push({ win: id, channel, payload }) } };
+}
 vi.mock('electron', () => ({
   ipcMain: { handle: (channel: string, fn: Listener) => handlers.set(channel, fn) },
-  BrowserWindow: { getAllWindows: () => [] },
+  BrowserWindow: { getAllWindows: () => [win(41), win(42)] },
 }));
 
 const { createHandle } = await import('./register');
@@ -71,18 +75,20 @@ const VALID: Record<string, { input: unknown; called: (s: ReturnType<typeof fake
   'tutor:reground': { input: { messageId: MSG, itemId: MSG, reader: READER }, called: (s) => s.reground.mock.calls, args: [{ messageId: MSG, itemId: MSG, reader: READER }] },
 };
 const CHANNELS = Object.keys(VALID);
+const ALL_CHANNELS = [...CHANNELS, 'tutor:proposal'];
 
 beforeEach(() => {
   service = fakeService();
   deps.tutor = service;
+  sent.length = 0;
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.spyOn(console, 'debug').mockImplementation(() => {});
 });
 
 describe('tutor:* (spec 12)', () => {
-  it('registers the nine channels', () => {
+  it('registers the ten channels', () => {
     expect(CHANNELS.every((c) => handlers.has(c))).toBe(true);
-    expect([...handlers.keys()].filter((c) => c.startsWith('tutor:')).sort()).toEqual([...CHANNELS].sort());
+    expect([...handlers.keys()].filter((c) => c.startsWith('tutor:')).sort()).toEqual([...ALL_CHANNELS].sort());
   });
 
   it.each(CHANNELS)('%s: the main window\'s input reaches the service as it was parsed', async (channel) => {
@@ -147,5 +153,54 @@ describe('tutor:* (spec 12)', () => {
     deps.tutor = null;
     expect(await call(channel, v.input)).toMatchObject({ ok: false, code: 'LIBRARY_UNAVAILABLE' });
     expect(v.called(service)).toEqual([]);
+  });
+});
+
+describe('tutor:proposal (spec 13.6)', () => {
+  const VIEW = { ordinal: 0, kind: 'note', state: 'accepted' };
+  const input = { messageId: MSG, ordinal: 0, action: 'accept' as const };
+  const decideProposal = vi.fn();
+  const settings = { get: vi.fn((): unknown => undefined) };
+  let logged: string[] = [];
+  beforeEach(() => {
+    decideProposal.mockReset();
+    settings.get.mockReset();
+    deps.getContext = () => ({ conversations: { decideProposal }, settings }) as never;
+    logged = [];
+    vi.spyOn(console, 'log').mockImplementation((line: string) => { logged.push(line); });
+  });
+
+  it('an accept reaches storage with the drawing colour, an id and the time, answers the view and tells every window once', async () => {
+    decideProposal.mockReturnValue({ view: VIEW, changed: { itemId: ITEM, ids: [CONV] } });
+    settings.get.mockReturnValue(3);
+    expect(await call('tutor:proposal', input)).toEqual({ ok: true, data: VIEW });
+    const [got, d] = decideProposal.mock.calls[0]!;
+    expect(got).toEqual(input);
+    expect(d).toMatchObject({ color: 3 });
+    expect(typeof d.newId()).toBe('string');
+    expect(d.now).toMatch(/^\d{4}-\d\d-\d\dT/);
+    expect(settings.get).toHaveBeenCalledWith('annotations.color');
+    expect(sent).toEqual([41, 42].map((w) => ({ win: w, channel: 'evt:annotations-changed', payload: { itemId: ITEM, reason: 'accepted', ids: [CONV] } })));
+    expect(logged.filter((l) => l.startsWith('[tutor] proposal accept ok'))).toHaveLength(1);
+  });
+
+  it('an unset colour is the default; a dismiss tells nobody', async () => {
+    decideProposal.mockReturnValue({ view: VIEW, changed: null });
+    expect(await call('tutor:proposal', { ...input, action: 'dismiss' })).toMatchObject({ ok: true });
+    expect(decideProposal.mock.calls[0]![1]).toMatchObject({ color: 1 });
+    expect(sent).toEqual([]);
+  });
+
+  it('a refusal of storage keeps its code and is logged without text; wrong input is VALIDATION_FAILED; other windows are refused', async () => {
+    decideProposal.mockImplementation(() => { throw new LearnError('VERSION_CONFLICT', 'stale'); });
+    expect(await call('tutor:proposal', input)).toMatchObject({ ok: false, code: 'VERSION_CONFLICT' });
+    expect(logged.some((l) => /^\[tutor\] proposal accept failed code=VERSION_CONFLICT ordinal=0 ms=\d+$/.test(l))).toBe(true);
+    expect(sent).toEqual([]);
+    decideProposal.mockClear();
+    expect(await call('tutor:proposal', { ...input, ordinal: 9 })).toMatchObject({ ok: false, code: 'VALIDATION_FAILED' });
+    expect(await call('tutor:proposal', { ...input, extra: 1 })).toMatchObject({ ok: false, code: 'VALIDATION_FAILED' });
+    expect(await call('tutor:proposal', { ...input, action: 'dismiss', edited: { text: 'x' } })).toMatchObject({ ok: false, code: 'VALIDATION_FAILED' });
+    expect(await call('tutor:proposal', input, SETTINGS_PAGE)).toMatchObject({ ok: false, code: 'PERMISSION_DENIED' });
+    expect(decideProposal).not.toHaveBeenCalled();
   });
 });

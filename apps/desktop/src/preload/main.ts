@@ -21,7 +21,7 @@ exposeSurface({
     search: ['body', 'matches', 'progress'],
     backup: ['create', 'cancel', 'restore'],
     translation: ['translate', 'cancel'],
-    tutor: ['consent', 'agents', 'chooseAgent', 'view', 'warm', 'ask', 'stop', 'resend', 'reground'],
+    tutor: ['consent', 'agents', 'chooseAgent', 'view', 'warm', 'ask', 'stop', 'resend', 'reground', 'proposal'],
     sessions: ['list', 'recent', 'get', 'rename', 'delete', 'restore', 'image', 'addMaterial', 'removeMaterial', 'search'],
     annotations: ['list', 'apply', 'image', 'exportUnsaved', 'exportMarkdown'],
     subtitles: ['list', 'cues', 'pick', 'attach', 'remove', 'restore'],

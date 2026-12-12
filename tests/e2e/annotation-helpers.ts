@@ -14,7 +14,7 @@ export type CardRow = CardRecord & { operationId: string; deletedAt: string | nu
  * better-sqlite3 then refuses it ("busy executing a query") before it reads anything, and it is asked again, a few times.
  * (The same busy-retry helpers.ts keeps privately; the hooks here are objects in main and positional here, as textHold is.)
  */
-async function whenFree<T>(run: () => Promise<T>): Promise<T> {
+export async function whenFree<T>(run: () => Promise<T>): Promise<T> {
   for (let attempt = 1; ; attempt += 1) {
     try {
       return await run();

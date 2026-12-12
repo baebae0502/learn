@@ -4,7 +4,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import {
   PDF_TEXT_EXTRACTOR_V1, SUBTITLE_MIMES, TEXT_LIMITS, TUTOR_LIMITS, citeToken, extractKey, newId, nowIso, type ImportQueueState, type JobProgress, type LibraryCheck, type ImportReport, type LearnEventMap, type StorageMode,
-  type AgentId, type AnnotationColor, type AnnotationOp, type AnnotationRecord, type CardRecord, type SessionMaterial, type SourceAnchor, type TagColorId,
+  type AgentId, type AnnotationColor, type AnnotationOp, type AnnotationRecord, type CardRecord, type MaterialKey, type ProposalBody, type ProposalKind, type ProposalState, type SessionMaterial, type SourceAnchor, type StoredProposalPlace, type TagColorId,
 } from '@learn/domain';
 import {
   SqliteError, type AnnotationsRepository, type CollectionsRepository, type ConversationsRepository, type Db, type LibraryRepository, type SubtitlesRepository, type TagsRepository, type TextRepository, type ToolReadInput,
@@ -729,6 +729,11 @@ export interface LearnTestHooks {
   seedSessions(input: SeedSessionsInput): { conversationIds: string[] };
   /** The tool reads recorded on an answer, in order. */
   toolReads(messageId: string): Array<ToolReadInput & { seq: number }>;
+  /** The proposals stored on an answer as they are (the row, not the view), in ordinal order. */
+  proposals(messageId: string): Array<{
+    ordinal: number; kind: ProposalKind; materialKey: MaterialKey; anchorId: string | null; anchorPrecision: string | null;
+    label: string; place: StoredProposalPlace; body: ProposalBody; state: ProposalState; annotationId: string | null; cardId: string | null; decidedAt: string | null;
+  }>;
   /** The picture a message carried at a passage's number, as what main stored of it (never its bytes), or null. */
   messageImage(input: { messageId: string; ordinal: number }): { sha256: string; width: number; height: number; bytes: number } | null;
   /** Every material row of a session with its state now (active, removed, trashed, purged). */
@@ -1111,6 +1116,18 @@ export function installTestHooks(deps: {
     tutorFailAgents: (n) => tutor('tutorFailAgents').service.failNextAgents(n),
     seedSessions: (input) => tutor('seedSessions').seed(input),
     toolReads: (messageId) => tutor('toolReads').sessions().toolReads(messageId),
+    proposals(messageId) {
+      if (!deps.seedFiles) throw new Error('proposals: no library');
+      const rows = deps.seedFiles().db.prepare(`SELECT p.ordinal, p.kind, p.material_key, p.anchor_id, a.precision, p.label, p.place_json, p.body_json, p.state, p.annotation_id, p.card_id, p.decided_at
+        FROM message_proposals p LEFT JOIN anchors a ON a.id = p.anchor_id WHERE p.message_id = ? ORDER BY p.ordinal`).all(messageId) as Array<{
+        ordinal: number; kind: ProposalKind; material_key: MaterialKey; anchor_id: string | null; precision: string | null; label: string; place_json: string; body_json: string;
+        state: ProposalState; annotation_id: string | null; card_id: string | null; decided_at: string | null;
+      }>;
+      return rows.map((r) => ({
+        ordinal: r.ordinal, kind: r.kind, materialKey: r.material_key, anchorId: r.anchor_id, anchorPrecision: r.precision, label: r.label, place: JSON.parse(r.place_json) as StoredProposalPlace,
+        body: JSON.parse(r.body_json) as ProposalBody, state: r.state, annotationId: r.annotation_id, cardId: r.card_id, decidedAt: r.decided_at,
+      }));
+    },
     messageImage({ messageId, ordinal }) {
       const image = tutor('messageImage').images().messageImage(messageId, ordinal);
       return image && { sha256: image.sha256, width: image.width, height: image.height, bytes: image.bytes.byteLength };

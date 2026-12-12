@@ -6,7 +6,12 @@ import type { AgentId } from '../../packages/domain/src/agents';
 import type { MaterialSnapshot, MessageView, PassageInput, TimeSnapshot, TutorAskAnswer, TutorAskInput } from '../../packages/domain/src/tutor';
 import type { FakeLogEntry, FakeScript } from '../../apps/desktop/src/main/tutor/fake-agent/fake-agent';
 import type { LearnPdfProbe } from '../../apps/desktop/src/renderer/src/viewers/pdf/anchorProbe';
-import { ROOT, importPaths, tutorFakeScript, tutorProcesses } from './helpers';
+import type { Result } from '../../packages/domain/src/result';
+import type { TutorProposalInput } from '../../packages/domain/src/proposals';
+import type { ProposalView } from '../../packages/domain/src/tutor';
+import type { LearnTestHooks } from '../../apps/desktop/src/main/test-hooks';
+import { whenFree } from './annotation-helpers';
+import { ROOT, importPaths, inMainTurn, tutorFakeScript, tutorProcesses, type HookResult } from './helpers';
 
 declare global {
   interface Window {
@@ -338,4 +343,13 @@ export async function holdAtTool(app: ElectronApplication, tool: string): Promis
     held: () => app.evaluate(() => (globalThis as unknown as { __toolHold: Hold }).__toolHold.held()),
     release: () => app.evaluate(() => (globalThis as unknown as { __toolHold: Hold }).__toolHold.release()),
   };
+}
+
+/** The proposals stored on an answer as the rows hold them (state, what they made, the anchor's precision), in ordinal order. */
+export const proposalRows = (app: ElectronApplication, messageId: string): Promise<HookResult<{ __learnTest: LearnTestHooks }['__learnTest'], 'proposals'>> =>
+  whenFree(() => inMainTurn<HookResult<{ __learnTest: LearnTestHooks }['__learnTest'], 'proposals'>>(app, 'proposals', messageId));
+
+/** tutor:proposal as the card will send it; the refusal is returned, not thrown. */
+export function decideViaApi(page: Page, input: TutorProposalInput): Promise<Result<ProposalView>> {
+  return page.evaluate((i) => window.learn.tutor.proposal(i), input);
 }

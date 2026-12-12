@@ -102,6 +102,7 @@ export const CHANNEL_KINDS: Readonly<Record<Channel, readonly WindowKind[]>> = {
   'tutor:stop': MAIN,
   'tutor:resend': MAIN,
   'tutor:reground': MAIN,
+  'tutor:proposal': MAIN,
 
   'sessions:list': MAIN,
   'sessions:recent': MAIN,

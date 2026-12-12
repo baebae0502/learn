@@ -37,7 +37,7 @@ export const Channels = {
   translation: { translate: 'translation:translate', cancel: 'translation:cancel' },
   tutor: {
     consent: 'tutor:consent', agents: 'tutor:agents', chooseAgent: 'tutor:chooseAgent', view: 'tutor:view', warm: 'tutor:warm', ask: 'tutor:ask',
-    stop: 'tutor:stop', resend: 'tutor:resend', reground: 'tutor:reground',
+    stop: 'tutor:stop', resend: 'tutor:resend', reground: 'tutor:reground', proposal: 'tutor:proposal',
   },
   sessions: { list: 'sessions:list', recent: 'sessions:recent', get: 'sessions:get', rename: 'sessions:rename', delete: 'sessions:delete', restore: 'sessions:restore', image: 'sessions:image', addMaterial: 'sessions:addMaterial', removeMaterial: 'sessions:removeMaterial', search: 'sessions:search' },
   annotations: { list: 'annotations:list', apply: 'annotations:apply', image: 'annotations:image', exportUnsaved: 'annotations:exportUnsaved', exportMarkdown: 'annotations:exportMarkdown' },

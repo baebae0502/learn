@@ -207,6 +207,8 @@ export function pageShapes(records: readonly AnnotationRecord[], base: MarkViewp
         ringBox(r.id, { x0: Math.min(...xs) - half, y0: Math.min(...ys) - half, x1: Math.max(...xs) + half, y1: Math.max(...ys) + half });
       }
     } else if (r.type === 'note') {
+      // An accepted tutor note sits on its page alone and has no mark yet (M9b: Task 9 draws it at the paragraph's edge); nothing to place here.
+      if (r.anchor.kind === 'pdf' && r.anchor.precision === 'page') continue;
       const q = anchor.quads[0];
       if (!q) continue;
       const p = base.convertToViewportPoint(q[0], q[1]);

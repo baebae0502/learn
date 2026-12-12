@@ -7,6 +7,7 @@ import { ANNOTATION_TYPES, annotationColorSchema } from './annotations';
 import type { BackupInfo } from './backup';
 import type { BodyMatches } from './body-search';
 import type { LearnEventMap, WindowState } from './events';
+import type { TutorProposalInput } from './proposals';
 import type {
   AppInfo, Collection, DuplicateGroup, EditedCopy, ItemDetail, KeepOneResult, LibraryItem, PurgedRows, SearchText, Tag, TrashView,
 } from './library';
@@ -23,7 +24,7 @@ import { translationFromSchema, translationToSchema, type TranslationResult } fr
 import type { AgentsReport } from './agents';
 import type { AttachResult, Cue, RemovedTrack, SubtitleTrack } from './subtitles';
 import type {
-  RecentSessions, SessionHit, SessionIdInput, SessionImage, SessionMaterial, SessionsAddMaterialInput, SessionsImageInput, SessionsListInput, SessionsRemoveMaterialInput, SessionsRenameInput, SessionsSearchInput, SessionSummary, SessionThread, TutorAgentsInput, TutorAskAnswer, TutorAskInput,
+  ProposalView, RecentSessions, SessionHit, SessionIdInput, SessionImage, SessionMaterial, SessionsAddMaterialInput, SessionsImageInput, SessionsListInput, SessionsRemoveMaterialInput, SessionsRenameInput, SessionsSearchInput, SessionSummary, SessionThread, TutorAgentsInput, TutorAskAnswer, TutorAskInput,
   TutorChooseAgentInput, TutorConsentInput, TutorRetryInput, TutorStopInput, TutorViewInput, TutorWarmInput,
 } from './tutor';
 
@@ -549,6 +550,8 @@ export interface LearnApi {
     resend(input: TutorRetryInput): Promise<Result<{ tutorMessageId: string }>>;
     /** An answer whose citations were not read asked again, with the pages to read first. */
     reground(input: TutorRetryInput): Promise<Result<{ userMessageId: string; tutorMessageId: string }>>;
+    /** Accept, dismiss or restore one proposal of an answer (spec 13.6); an accept writes the note or card in main and announces annotations:changed 'accepted'. */
+    proposal(input: TutorProposalInput): Promise<Result<ProposalView>>;
   };
   /** The tutor's sessions (spec 12): the main window only; a change is announced as sessions:changed. */
   sessions: {

@@ -271,3 +271,36 @@ export function regroundGroups(targets: readonly Cite[]): RegroundGroup[] {
   }
   return [...groups.values()];
 }
+
+/** The words of the reground sentence: the renderer's (strings/tutor.ts `unverified`), the one place both readers of it take them from. */
+export interface RegroundWords {
+  placePage(page: number): string;
+  placePara(page: number, para: number): string;
+  placeTimes(first: string, ...more: string[]): string;
+  joined(first: string, ...more: string[]): string;
+  placeKeyed(key: string, place: string): string;
+  askPlaces(first: string, ...more: string[]): string;
+}
+
+/**
+ * The reground turn's sentence (spec 6.10, 14), as the transcript's bubble shows it and the session export writes it: the places its answer is
+ * to read first, as the answer before it left them unverified inside its materials; null for none. The places are grouped by material (the
+ * letter stands once for a group, and only when the answer cited more than A) and a group joins its pages and paragraphs, then its times, by
+ * the caller's words; groups are joined by commas. `clock` writes a time by its material's length; without it the times are not named (a
+ * document session's reader has no length to write them by).
+ */
+export function regroundAsk(check: Pick<CitationCheck, 'unverified'>, words: RegroundWords, clock: ((atMs: number, key: MaterialKey) => string) | null): string | null {
+  const targets = regroundTargets(check).filter((c) => c.kind === 'page' || clock !== null);
+  if (targets.length === 0) return null;
+  const keys = new Set(targets.map((c) => c.key));
+  const keyed = keys.size >= 2 || !keys.has('A');
+  const groups = regroundGroups(targets).map((g) => {
+    const places = g.places.map((p) => (p.para === null ? words.placePage(p.pageIndex + 1) : words.placePara(p.pageIndex + 1, p.para + 1)));
+    const times = clock === null ? [] : g.times.map((ms) => clock(ms, g.key));
+    const [first, ...more] = times;
+    const text = [...(places[0] === undefined ? [] : [words.joined(places[0], ...places.slice(1))]), ...(first === undefined ? [] : [words.placeTimes(first, ...more)])].join(', ');
+    return keyed ? words.placeKeyed(g.key, text) : text;
+  });
+  const [first, ...more] = groups;
+  return first === undefined ? null : words.askPlaces(first, ...more);
+}

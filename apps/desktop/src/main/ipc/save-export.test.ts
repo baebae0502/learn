@@ -101,6 +101,15 @@ describe('saveExport: the one save panel of the exports (D-6)', () => {
     expect(fs.existsSync(panel.answer)).toBe(false);
   });
 
+  it('the library check comes before the read again: a path inside the library is refused even when what is exported is gone, which is never read', async () => {
+    panel.answer = path.join(root, 'd.md');
+    const reread = vi.fn(() => {
+      throw new LearnError('NOT_FOUND', '없음');
+    });
+    await expect(saveExport(event(), deps, spec({ reread }))).rejects.toMatchObject({ code: 'VALIDATION_FAILED', message: mainStrings.exportCopy.inLibrary });
+    expect(reread).not.toHaveBeenCalled();
+  });
+
   it('a relative path is a bad request', async () => {
     panel.answer = 'relative.md';
     await expect(saveExport(event(), deps, spec())).rejects.toMatchObject({ code: 'VALIDATION_FAILED', message: mainStrings.badRequest });

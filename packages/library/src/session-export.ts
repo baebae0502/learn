@@ -1,4 +1,4 @@
-import { citationCopyText, cueCountOf, sourceCiteKey, type AgentId, type MaterialKey, type MessageView, type PassageView, type ProposalView, type SessionThread } from '@learn/domain';
+import { citationCopyText, cueCountOf, regroundAsk, sourceCiteKey, type AgentId, type MaterialKey, type MessageView, type PassageView, type ProposalView, type RegroundWords, type SessionThread } from '@learn/domain';
 import { escapeInline, escapedLines, oneLine, quotedLines } from './notes-export';
 
 /** The file's own words (main's strings): the heads, the labels and the proposals' states. */
@@ -7,6 +7,8 @@ export interface SessionExportWords {
   noteProposal: string; checkProposal: string; saved: string; dismissed: string; picture: string; problem: string; solution: string;
   /** The passage kinds' words: 구간 · 문장. */
   text: string; cues: string;
+  /** A reground turn with no place to name: the request's own name (원문 근거 요청 — the transcript's word). */
+  reground: string;
 }
 export interface SessionExportOptions {
   words: SessionExportWords;
@@ -17,6 +19,8 @@ export interface SessionExportOptions {
   clock(atMs: number, key: MaterialKey): string;
   /** "42쪽" · "42쪽 ¶3" (U+00A0 as the screen has it). */
   page(page1: number, para1: number | null): string;
+  /** The words of a reground turn's sentence, the transcript's bubble's own ("57쪽을 먼저 읽고 다시 답해 주세요."). */
+  regroundWords: RegroundWords;
 }
 
 /** A text's lines without the blank ones at its start and its end: they would only widen the gap between two blocks. */
@@ -31,7 +35,8 @@ function trimmed(lines: string[]): string[] {
 /**
  * Spec 13.11: one session as Markdown — a pure function, so the same thread always makes the same text. The user's, the agent's and the
  * library's text is escaped by the rules of the notes' file (12.2): a line through escapeLine, a piece of a line through escapeInline. The lines
- * Learn builds (the heads, a passage's number and place, a proposal's head, **질문**, **답**, the failed answer's line) stay as they are.
+ * Learn builds (the heads, a passage's number and place, a proposal's head, **질문**, **답**, the failed answer's line) stay as they are. A
+ * reground turn is written as the transcript shows it (the bubble's sentence, else the request's name), never as the instruction Learn sent.
  * Blocks are apart by one empty line; LF line ends, one final newline.
  */
 export function sessionMarkdown(thread: SessionThread, o: SessionExportOptions): string {
@@ -72,17 +77,24 @@ export function sessionMarkdown(thread: SessionThread, o: SessionExportOptions):
     return [head, ...labelled(w.problem, p.check?.question ?? ''), ...labelled(w.solution, p.check?.answer ?? '')];
   };
 
+  /** A reground turn: the places the answer before it is to read first (its unverified cites inside a material), else the request's name. */
+  const regroundLine = (answer: MessageView | null): string =>
+    (answer?.unverified ? regroundAsk({ unverified: answer.unverified }, o.regroundWords, o.clock) : null) ?? w.reground;
+
   const head = multi
     ? [`- ${w.material}:`, ...thread.materials.map((m) => `  - ${m.key} · ${inline(m.title)}`)]
     : [`- ${w.material}: ${inline(thread.materials[0]?.title ?? thread.item.title)}`];
   const blocks: string[][] = [[`# ${inline(thread.session.title)}`], [...head, `- ${w.started}: ${o.shown(thread.session.createdAt)}`, `- ${w.agent}: ${o.agentName(thread.session.agent)}`]];
-  for (const m of thread.messages) {
+  thread.messages.forEach((m, k) => {
     if (m.role === 'user') {
-      blocks.push([`**${w.question}**`], [...m.passages.map(passageLine), ...trimmed(escapedLines(m.text))]);
-      continue;
+      // A reground turn's text is the instruction Learn sent the agent: the file writes what the transcript shows for it, as the bubble does.
+      const before = thread.messages[k - 1];
+      const text = m.kind === 'reground' ? [regroundLine(before?.role === 'tutor' ? before : null)] : trimmed(escapedLines(m.text));
+      blocks.push([`**${w.question}**`], [...m.passages.map(passageLine), ...text]);
+      return;
     }
     blocks.push([`**${w.answer}**`], answerLines(m));
     for (const p of [...m.proposals].sort((a, b) => a.ordinal - b.ordinal)) blocks.push(proposalLines(p));
-  }
+  });
   return `${blocks.filter((b) => b.length > 0).map((b) => b.join('\n')).join('\n\n')}\n`;
 }

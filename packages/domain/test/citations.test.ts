@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkCitations, checkStored, citationCopyText, citedKeys, citeMarks, citeToken, pageReadsOf, regroundTargets, sourceCiteKey, storedCiteKey, timeCiteToken, type Cite, type CiteMaterial, type CiteMaterials, type CueSpan, type PageRead, type ParagraphFacts, type ReadUnits } from '../src/citations';
+import { checkCitations, checkStored, citationCopyText, citedKeys, citeMarks, citeToken, pageReadsOf, regroundAsk, regroundTargets, type RegroundWords, sourceCiteKey, storedCiteKey, timeCiteToken, type Cite, type CiteMaterial, type CiteMaterials, type CueSpan, type PageRead, type ParagraphFacts, type ReadUnits } from '../src/citations';
 import type { MaterialKey } from '../src/tutor';
 import { formatClock } from '../src/video';
 
@@ -220,5 +220,30 @@ describe('citationCopyText', () => {
   });
   it('lists the keys an answer cites in the order it first cites them', () => {
     expect(citedKeys('[[C:p1]] [[A:p2]] [[C:p3]] `[[B:p1]]`')).toEqual(['C', 'A']);
+  });
+});
+
+describe('regroundAsk: the reground turn\'s sentence, with the caller\'s words (the transcript\'s bubble and the session export share it)', () => {
+  const words: RegroundWords = {
+    placePage: (page) => `p${page}`,
+    placePara: (page, para) => `p${page}¶${para}`,
+    placeTimes: (first, ...more) => `[${[first, ...more].join(' ')}]`,
+    joined: (first, ...more) => [first, ...more].join(' & '),
+    placeKeyed: (key, place) => `${key}:${place}`,
+    askPlaces: (first, ...more) => `read ${[first, ...more].join(', ')}`,
+  };
+  const inside = (cite: Cite) => ({ cite, outside: false as const, detail: null });
+  const clock = (ms: number, key: MaterialKey) => `${key}${ms / 1000}s`;
+  it('names the places inside the materials, pages then paragraphs, a paragraph of a page asked whole left out; null when none is inside', () => {
+    const check = { unverified: [inside({ key: 'A', kind: 'page', pageIndex: 56, para: 2 }), inside({ key: 'A', kind: 'page', pageIndex: 60, para: null }), inside({ key: 'A', kind: 'page', pageIndex: 60, para: 1 })] };
+    expect(regroundAsk(check, words, null)).toBe('read p61 & p57¶3');
+    expect(regroundAsk({ unverified: [{ cite: { key: 'A', kind: 'page', pageIndex: 998, para: null }, outside: 'length', detail: 100 }] }, words, null)).toBeNull();
+    expect(regroundAsk({ unverified: [] }, words, clock)).toBeNull();
+  });
+  it('names times only with a clock, by their material; a letter stands for each group once the places are of more than A', () => {
+    const check = { unverified: [inside({ key: 'A', kind: 'page', pageIndex: 0, para: null }), inside({ key: 'B', kind: 'time', atMs: 30_000 }), inside({ key: 'B', kind: 'time', atMs: 20_000 })] };
+    expect(regroundAsk(check, words, clock)).toBe('read A:p1, B:[B30s B20s]');
+    expect(regroundAsk(check, words, null)).toBe('read p1');
+    expect(regroundAsk({ unverified: [inside({ key: 'A', kind: 'time', atMs: 5_000 })] }, words, null)).toBeNull();
   });
 });

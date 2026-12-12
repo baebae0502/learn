@@ -11,7 +11,7 @@ const AT = '2026-12-12T06:12:00.000Z';
 const WORDS: SessionExportOptions['words'] = {
   material: '자료', started: '시작', agent: '에이전트', question: '질문', answer: '답', noSource: '출처 없음', noAnswer: '답을 받지 못했습니다',
   noteProposal: `노트${NB}제안`, checkProposal: `확인${NB}문제 제안`, saved: '저장함', dismissed: '버림', picture: `붙인${NB}화면`, problem: '문제', solution: '정답',
-  text: '구간', cues: '문장',
+  text: '구간', cues: '문장', reground: '원문 근거 요청',
 };
 const LENGTHS = new Map<MaterialKey, number>([['B', 60_000]]);
 const OPTIONS: SessionExportOptions = {
@@ -20,6 +20,15 @@ const OPTIONS: SessionExportOptions = {
   agentName: (id) => ({ claude: 'Claude Code', fake: '가짜 에이전트' })[id],
   clock: (ms, key) => formatClock(ms, LENGTHS.get(key) ?? ms),
   page: (page1, para1) => (para1 === null ? `${page1}쪽` : `${page1}쪽${NB}¶${para1}`),
+  // The bubble's words in short (main passes the renderer's own, strings/tutor.ts `unverified`).
+  regroundWords: {
+    placePage: (page) => `${page}쪽`,
+    placePara: (page, para) => `${page}쪽${NB}문단${NB}${para}`,
+    placeTimes: (first, ...more) => `${[first, ...more].join(', ')} 대본`,
+    joined: (first, ...more) => [first, ...more].join('과 '),
+    placeKeyed: (key, place) => `${key}${NB}${place}`,
+    askPlaces: (first, ...more) => `${[first, ...more].join(', ')}을 먼저 읽고 다시 답해 주세요.`,
+  },
 };
 
 const material = (key: MaterialKey, title: string, type: SessionMaterial['type'] = 'pdf'): SessionMaterial => ({
@@ -135,5 +144,29 @@ describe('sessionMarkdown (spec 13.11)', () => {
     expect(md.startsWith('# 첫 줄 둘째 줄\n')).toBe(true);
     expect(md).toContain('- 에이전트: Claude Code\n');
     expect(md.endsWith('**답**\n\n반쯤 온 답\n\n(답을 받지 못했습니다)\n')).toBe(true);
+  });
+
+  it('a reground turn is written as the transcript shows it — the places its answer is to read first, else 원문 근거 요청 — never the instruction Learn sent the agent', () => {
+    const INSTRUCTION = 'Your previous answer cited page 57 without reading it in that answer. Read those places with Learn\'s tools first, then answer the previous question again, citing only what you read. Answer in the language of the previous question.';
+    const reground = (unverified: MessageView['unverified']) => sessionMarkdown(thread('다시', [material('A', '문서'), material('B', '강의', 'video')], [
+      message('user', '질문'),
+      message('tutor', '답 [[p57]] [[B:t0:30]] [[p999]]', { unverified }),
+      message('user', INSTRUCTION, { kind: 'reground' }),
+      message('tutor', '읽고 다시 답합니다.'),
+    ]), OPTIONS);
+    const md = reground([
+      { cite: { key: 'A', kind: 'page', pageIndex: 56, para: null }, outside: false, detail: null },
+      { cite: { key: 'B', kind: 'time', atMs: 30_000 }, outside: false, detail: null },
+      { cite: { key: 'A', kind: 'page', pageIndex: 998, para: null }, outside: 'length', detail: 100 },
+    ]);
+    expect(md).toContain(`**질문**\n\nA${NB}57쪽, B${NB}0:30 대본을 먼저 읽고 다시 답해 주세요.\n\n**답**\n\n읽고 다시 답합니다.\n`);
+    expect(md).not.toContain('Your previous answer');
+    expect(md).not.toContain('Answer in the language');
+    // Nothing inside a material to name (every cite outside, or not judged): the request's own name.
+    for (const none of [[{ cite: { key: 'A', kind: 'page', pageIndex: 998, para: null }, outside: 'length', detail: 100 }], null] as Array<MessageView['unverified']>) {
+      const plain = reground(none);
+      expect(plain).toContain('**질문**\n\n원문 근거 요청\n\n**답**');
+      expect(plain).not.toContain('Your previous answer');
+    }
   });
 });

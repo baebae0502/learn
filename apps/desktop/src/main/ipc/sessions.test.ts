@@ -7,6 +7,7 @@ import { LearnError, formatClock, nowIso, type MaterialKey, type Result, type Se
 import { sessionMarkdown } from '@learn/library';
 import { freshDb, seedItem } from '../../../../../packages/db/test/fixtures';
 import type { LibraryContext } from '../library-context';
+import { tutor as tutorCopy } from '../../renderer/src/strings/tutor';
 import { mainStrings } from '../strings';
 import { fakeSender, stubDeps } from './test-deps';
 
@@ -42,6 +43,8 @@ const asked: Array<[string, unknown]> = [];
 const stopConversation = (conversationId: string) => void stopped.push({ conversationId, live: ctx!.conversations.conversation(conversationId)?.deleted === false });
 /** The recordings' lengths the service tells (its own rule is the service's tests'). */
 const lengths = new Map<MaterialKey, number | null>();
+/** What the service judged of each answer's cites (its own rule is the service's tests'): none unless a test says. */
+let judge: ((thread: SessionThread) => SessionThread) | null = null;
 registerSessionsIpc(createHandle(null), stubDeps({
   getContext: () => {
     if (!ctx) throw new LearnError('LIBRARY_UNAVAILABLE', 'no library');
@@ -56,7 +59,8 @@ registerSessionsIpc(createHandle(null), stubDeps({
     removeMaterial: (i: unknown) => void asked.push(['remove', i]),
     thread: (id: string) => {
       if (!ctx) throw new LearnError('LIBRARY_UNAVAILABLE', 'no library');
-      return { ...ctx.conversations.thread(id), judged: true };
+      const thread = { ...ctx.conversations.thread(id), judged: true };
+      return judge ? judge(thread) : thread;
     },
     materialLengths: () => lengths } as never,
 }));
@@ -92,6 +96,7 @@ beforeEach(() => {
   panel.calls.length = 0;
   panel.during = null;
   lengths.clear();
+  judge = null;
   sent.length = 0;
   stopped.length = 0;
   asked.length = 0;
@@ -302,11 +307,12 @@ describe('sessions:* (spec 12)', () => {
       expect(panel.calls[0]).toMatchObject({ parent: 'MAIN', options: { title: '세션 내보내기', defaultPath: path.join('/dl', '세포막 정리 요약.md'), filters: [{ extensions: ['md'] }] } });
       const thread = ctx!.conversations.thread(s.conversationId);
       const expected = sessionMarkdown(thread, {
-        words: mainStrings.sessionExport.file,
+        words: { ...mainStrings.sessionExport.file, reground: tutorCopy.scope.reground },
         shown: (iso) => new Date(iso).toLocaleString('ko-KR', { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }),
         agentName: (id) => mainStrings.sessionExport.agentNames[id],
         clock: (ms, key) => formatClock(ms, lengths.get(key) ?? ms),
         page: (page1, para1) => (para1 === null ? `${page1}쪽` : `${page1}쪽\u00a0¶${para1}`),
+        regroundWords: tutorCopy.unverified,
       });
       const text = fs.readFileSync(file, 'utf8');
       expect(text).toBe(expected);
@@ -319,6 +325,30 @@ describe('sessions:* (spec 12)', () => {
       panel.answer = null;
       await call('sessions:export', { conversationId: s.conversationId });
       expect(path.dirname(panel.calls[1]!.options.defaultPath!)).toBe(path.join(tmp, 'out'));
+    });
+
+    it('a reground turn is written as the transcript\'s bubble says it, in the renderer\'s own words — never the English instruction it sent the agent', async () => {
+      const s = answered('다시 묻기');
+      const INSTRUCTION = 'Your previous answer cited page 1 without reading it in that answer. Read those places with Learn\'s tools first, then answer the previous question again, citing only what you read. Answer in the language of the previous question.';
+      const b = ctx!.conversations.beginTurn({
+        conversationId: s.conversationId, itemId: s.itemId, revisionId: ctx!.conversations.materials(s.conversationId)[0]!.revisionId!, agent: 'fake', openedAt: { kind: 'page', pageIndex: 0 },
+        user: { kind: 'reground', text: INSTRUCTION, sent: { selection: 0, replayedTurns: 0, preamble: false }, passages: [] }, now: nowIso(),
+      });
+      ctx!.conversations.finishTurn(b.tutorMessageId, { status: 'complete', text: '읽고 다시 답했습니다.', stopReason: 'end_turn', errorCode: null, verified: [] }, nowIso());
+      // The answer before the reground cited page 1 without reading it (what the service judges): the bubble asks for page 1.
+      const doubted = ctx!.conversations.thread(s.conversationId).messages.find((m) => m.role === 'tutor' && m.text.includes('[[t1:02:05]]'))!.id;
+      judge = (thread) => ({ ...thread, messages: thread.messages.map((m) => (m.id === doubted ? { ...m, unverified: [{ cite: { key: 'A', kind: 'page', pageIndex: 0, para: null }, outside: false, detail: null }] } : m)) });
+      const file = path.join(tmp, 'out', '다시.md');
+      panel.answer = file;
+      expect(await data('sessions:export', { conversationId: s.conversationId })).toEqual({ path: file });
+      const text = fs.readFileSync(file, 'utf8');
+      expect(text).toContain('**질문**\n\n1쪽을 먼저 읽고 다시 답해 주세요.\n\n**답**\n\n읽고 다시 답했습니다.\n');
+      expect(text).not.toContain('Your previous answer');
+      // Nothing to name: the request's own name, "원문 근거 요청".
+      judge = null;
+      expect(await data('sessions:export', { conversationId: s.conversationId })).toEqual({ path: file });
+      expect(fs.readFileSync(file, 'utf8')).toContain('**질문**\n\n원문 근거 요청\n\n**답**\n\n읽고 다시 답했습니다.\n');
+      expect(fs.readFileSync(file, 'utf8')).not.toContain('Your previous answer');
     });
 
     it('a cancelled panel answers null and writes nothing', async () => {

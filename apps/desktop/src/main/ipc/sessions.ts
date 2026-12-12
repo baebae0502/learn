@@ -8,6 +8,7 @@ import {
 } from '@learn/domain';
 import type { ConversationsRepository } from '@learn/db';
 import { safeBaseName, sessionMarkdown, writeFileAtomic } from '@learn/library';
+import { tutor as tutorCopy } from '../../renderer/src/strings/tutor';
 import { broadcast } from '../events';
 import { timeLast } from '../perf';
 import { mainStrings } from '../strings';
@@ -87,7 +88,9 @@ export function registerSessionsIpc(handle: Handle, deps: IpcDeps): void {
       write: async (file, { thread, lengths }) => {
         const started = performance.now();
         const text = sessionMarkdown(thread, {
-          words: words.file,
+          // A reground turn is written in the transcript's own words (its bubble's sentence, else 원문 근거 요청): the renderer's strings, read here, not copied.
+          words: { ...words.file, reground: tutorCopy.scope.reground },
+          regroundWords: tutorCopy.unverified,
           shown: (iso) => shownTime(new Date(iso)),
           agentName: (id) => words.agentNames[id],
           clock: (ms, key) => formatClock(ms, lengths.get(key) ?? ms),

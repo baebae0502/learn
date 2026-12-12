@@ -2061,8 +2061,24 @@ type WithTextSchedulerHooks = {
 export const seedBodyText = (app: ElectronApplication, input: SeedBodyTextInput) => app.evaluate((_e, arg) => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.seedBodyText(arg), input);
 /** Video items with one subtitle track of `cuesEach` cues each (the first `lateTracks` a second one, written last), without files; announces one import. */
 export const seedCues = (app: ElectronApplication, input: { videos: number; cuesEach: number; lateTracks?: number; everyMs?: number }) => app.evaluate((_e, arg) => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.seedCues(arg), input);
+type TextSchedulerHooks = WithTextSchedulerHooks['__learnTest'];
+/**
+ * A body-text hook that reads or writes the library, run from main's event loop. app.evaluate reaches main through the inspector, and Node
+ * runs an inspector message at the next interrupt check of whatever JavaScript main is running: between the statements of one of its
+ * transactions (the hook's own then joins it), or inside better-sqlite3's row callback while a statement runs, where the connection is
+ * busy and the hook's first statement is refused ("This database connection is busy executing a query"). CI 48798218441: textAsV1 inside
+ * AnnotationsRepository.apply's read while the pen's strokes were saved; locally textExtraction('now') started the scheduler's loop there,
+ * whose first read was refused (loop-error INTERNAL/TypeError, the loop stopped with a job queued, textIdle ran out). After a setImmediate
+ * turn nothing of main's own is on its stack.
+ */
+function fromMainLoop<K extends keyof TextSchedulerHooks>(app: ElectronApplication, name: K, ...args: Parameters<TextSchedulerHooks[K]>): Promise<Awaited<ReturnType<TextSchedulerHooks[K]>>> {
+  return app.evaluate(async (_e, [hook, input]) => {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    return (globalThis as unknown as { __learnTest: Record<string, (...a: unknown[]) => unknown> }).__learnTest[hook]!(...input);
+  }, [name, args] as const) as Promise<Awaited<ReturnType<TextSchedulerHooks[K]>>>;
+}
 /** Under E2E the body-text scheduler starts paused: 'now' runs it without the five-second delay (the startup check is still waited for). */
-export const textExtraction = (app: ElectronApplication, mode: 'pause' | 'resume' | 'now') => app.evaluate((_e, arg) => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.textExtraction(arg), mode);
+export const textExtraction = (app: ElectronApplication, mode: 'pause' | 'resume' | 'now') => fromMainLoop(app, 'textExtraction', mode);
 /** textIdle's longest wait unless a test says otherwise: search-perf reads 2,000 pages, 28 s on a Mac runner. */
 export const TEXT_IDLE_MS = 240_000;
 /** How long the state a timed-out textIdle reports may take: main that does not answer is the finding then. */
@@ -2083,7 +2099,7 @@ function textIdleTimeout(): number {
  */
 export async function textIdle(app: ElectronApplication, opts: { timeout?: number } = {}): Promise<void> {
   const timeout = opts.timeout ?? textIdleTimeout();
-  const idle = app.evaluate(() => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.textIdle()).then(() => true);
+  const idle = fromMainLoop(app, 'textIdle').then(() => true);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<false>((resolve) => {
     timer = setTimeout(() => resolve(false), timeout);
@@ -2122,8 +2138,7 @@ export const paragraphs = (app: ElectronApplication, sha256: string, pageIndex: 
 export const extractedDoc = (app: ElectronApplication, sha256: string) =>
   whenFree(() => app.evaluate((_e, arg) => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.extractedDoc(arg), sha256));
 /** A library as v1 left it: the file's text stays, its paragraphs and facts go, and a v2 job waits for the next textExtraction('now'). */
-export const textAsV1 = (app: ElectronApplication, sha256: string) =>
-  app.evaluate((_e, arg) => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.textAsV1(arg), sha256);
+export const textAsV1 = (app: ElectronApplication, sha256: string) => fromMainLoop(app, 'textAsV1', sha256);
 export const textHold = (app: ElectronApplication, afterPages: number | null) => app.evaluate((_e, arg) => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.textHold({ afterPages: arg }), afterPages);
 export const textHeld = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.textHeld());
 export const textStats = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.textStats());

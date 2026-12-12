@@ -6769,7 +6769,7 @@ h2,
 .card-row .cr-tail {
   margin-left: auto;
   font: var(--type-caption);
-  color: var(--text-tertiary);
+  color: var(--text-secondary); /* not tertiary: 3.46:1 (light) · 3.79:1 (dark) is under 4.5:1 for text — critique M9b round 1 */
   white-space: nowrap;
 }
 .card-row .cr-answer {
@@ -6795,4 +6795,45 @@ h2,
 /* The kind "확인 문제" (plan P-12): a card has no colour, so the colour filter is off. */
 .notes-colors.is-disabled .cdot {
   opacity: 0.4;
+}
+
+/* ── M9b fix round 1 ───────────────────────────────────────────────────────────────────────────────────────────────────── */
+/* design-spec 6 토스트, T1a R45: while the reader shows the tutor, a toast stands 16 left of the tutor pane, at the reader's bottom
+   right, clear of the composer's agent button, 보내기 and 중지; it is never wider than the window less the pane and 16 each side. */
+.window.has-tutor > .toasts {
+  right: calc(var(--tutor-w) + var(--space-16));
+  max-width: calc(100% - var(--tutor-w) - var(--space-16) * 2);
+}
+/* "답하는 중…" is one unbreakable unit; when the foot row cannot hold it whole it steps aside (mockup.js fitAnswering). */
+.tu-composer .foot .tu-answering {
+  flex: none;
+  white-space: nowrap;
+}
+/* The Learn line is app copy: balanced, so a narrow column leaves no one-word last line. */
+.tu-learn-note > span {
+  text-wrap: balance;
+}
+/* A disabled control with a reason keeps its focus ring at full strength (design-spec 6 비활성): the ring is drawn by a wrapper. */
+.ring-wrap {
+  display: inline-flex;
+  border-radius: var(--radius-sm);
+  outline: var(--focus-ring-width) solid var(--focus);
+  outline-offset: var(--focus-ring-offset);
+}
+/* A tooltip drawn in place on the component sheet (no target to hang from). */
+.tooltip.is-static {
+  position: static;
+}
+/* The component sheet's swatches of a card's parts: one row on the card's surface. */
+.proposal.p-swatch {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: var(--space-8) var(--space-12);
+}
+.proposal.p-swatch .p-answer-btn {
+  margin-top: 0;
+}
+.proposal.p-swatch .p-answer {
+  margin-top: 0;
 }

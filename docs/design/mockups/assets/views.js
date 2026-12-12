@@ -2988,7 +2988,7 @@
     const frameBtnHtml = frameBtn ? `<span class="icon-btn attach-frame ${frameBtn === 'on' ? '' : 'is-disabled'}" id="frame-btn" title="${frameTitle}" aria-label="지금 화면 붙이기" ${ms('M8b', '지금 화면 붙이기 단추(동영상 리더의 튜터에만)')}>${icon('image-plus')}</span>` : '';
     return `<div id="composer" class="tu-composer ${focus ? 'is-focus' : ''} ${disabled ? 'is-disabled' : ''} ${readonly ? 'is-readonly' : ''}" ${tag ? ms('T1a', '입력창(구간 첨부 · 에이전트 단추 · 보내기 · 중지)') : ''}>
       ${t1?.row ?? ''}${t1?.chips ?? ''}${chips}${input}
-      <div class="foot">${t1?.addBtn ?? ''}${frameBtnHtml}${t1?.regionBtn ?? ''}${agent}<span class="spacer"></span>${streaming ? '<span class="t-footnote c-secondary">답하는 중…</span>' : ''}${action}</div>
+      <div class="foot">${t1?.addBtn ?? ''}${frameBtnHtml}${t1?.regionBtn ?? ''}${agent}<span class="spacer"></span>${streaming ? '<span class="t-footnote c-secondary tu-answering">답하는 중…</span>' : ''}${action}</div>
     </div>`;
   }
   /** The agent menu: the detected agent (✓ when it is the current one and ready; "Claude Code — 상태" and disabled when not), the fake one in dev builds, 고르기…. */
@@ -3496,8 +3496,9 @@
             ${row('튜터', `<div class="tu-msg tutor"><div class="body"><p>${['', 'is-hover', 'is-pressed', 'is-current', 'is-focus'].map((st) => cite(42, { st })).join('')}${unverified(57)}${unverified(57, { st: 'is-hover' })}</p></div></div>`)}
           </section>
           <section class="panel">
-            <h3>제안 카드(M9 · M10) — 기본</h3>
-            ${noteCard()}
+            <h3>제안 카드(M9b) — 기본 · 정답 접힘</h3>
+            ${proposal9b({ kind: 'note', place: PL9.p41para, text: P9.note41, id: 'bp1' })}
+            ${proposal9b({ kind: 'check', place: PL9.p42, q: P9.check.q, a: P9.check.a, id: 'bp2' })}
           </section>
         </div>
         <div class="tu-col">
@@ -3512,9 +3513,15 @@
             <div class="state-row" style="align-items:flex-start"><span class="lbl">펼침</span><div class="tu-msg" style="flex:1 1 auto">${scopeLine({ sel: 1 }, { open: true, list: scopeList() })}</div></div>
           </section>
           <section class="panel">
-            <h3>제안 카드 — 포커스 · 저장함(비활성)</h3>
-            ${checkCard().replace('class="proposal"', 'class="proposal is-focus"')}
-            <div class="proposal is-done">${icon('circle-check', 'sm c-success')}<span>노트로 저장했습니다 · 42쪽</span></div>
+            <h3>제안 카드(M9b) — 정답 보기 · 꺼진 저장 · 상태 줄</h3>
+            ${row('정답 보기', `<div class="proposal p-swatch">${['', 'is-hover', 'is-focus', 'is-pressed'].map((st) => answerBtn9(false, '', st)).join('')}</div>`)}
+            ${row('펼침', `<div class="proposal p-swatch">${answerBtn9(true)}<span class="p-answer">정답 · ${esc(P9.check.a)}</span></div>`)}
+            ${row('꺼진 저장', `<div class="proposal p-swatch"><span class="ring-wrap"><span class="btn small primary is-disabled">노트로 저장</span></span><span class="tooltip is-static">노트로 저장<span class="why">답을 받는 중입니다</span></span></div>`)}
+            ${okLine9('note', PL9.p42para, 'bps1', 'is-hover')}
+            ${removedLine9('note')}
+            ${dismissedLine9('is-hover')}
+            ${dismissedLine9('is-focus')}
+            <div class="state-row t-caption c-tertiary">정답 보기는 기본 · 호버 · 포커스 · 누름. 꺼진 저장의 링은 흐리지 않고(감싸개) 이유는 툴팁. 카드 자체는 포커스를 받지 않는다</div>
           </section>
         </div>
         <div class="tu-col">
@@ -5445,7 +5452,7 @@
         <span class="btn small plain has-menu ${kindOpen ? 'is-pressed' : ''}" id="kind-btn" aria-haspopup="menu" title="종류로 거르기">${o.kind ?? '모든&nbsp;종류'}${icon('chevron-down', 'xs')}</span>
         <span class="notes-count">${cntTxt}</span>
       </div>
-      <div class="notes-colors ${filtered && colors.length ? 'has-filter' : ''} ${o.kindCheck ? 'is-disabled' : ''}" role="group" aria-label="색으로 거르기" ${o.kindCheck ? `aria-disabled="true" ${ms('M9b', '색 거름 점 꺼짐(종류가 확인 문제 — 카드에는 색이 없다)')}` : ms('M9a', '필기 칸 머리 둘째 줄(높이 28 — 색 거름 점 여덟, 18px 단추)')}>${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `<span class="cdot ${colors.includes(n) ? 'is-on' : ''} ${o.kindCheck ? 'is-disabled' : ''}" data-c="${n}" role="button" aria-pressed="${colors.includes(n)}" aria-label="${COLOR_NAMES9[n - 1]}" title="${COLOR_NAMES9[n - 1]}"></span>`).join('')}</div>`;
+      <div class="notes-colors ${filtered && colors.length ? 'has-filter' : ''} ${o.kindCheck ? 'is-disabled' : ''}" id="notes-colors" role="group" aria-label="색으로 거르기" ${o.kindCheck ? `aria-disabled="true" ${ms('M9b', '색 거름 점 꺼짐(종류가 확인 문제 — 카드에는 색이 없다)')}` : ms('M9a', '필기 칸 머리 둘째 줄(높이 28 — 색 거름 점 여덟, 18px 단추)')}>${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `<span class="cdot ${colors.includes(n) ? 'is-on' : ''} ${o.kindCheck ? 'is-disabled' : ''}" data-c="${n}" role="button" aria-pressed="${colors.includes(n)}" aria-label="${COLOR_NAMES9[n - 1]}" title="${COLOR_NAMES9[n - 1]}"></span>`).join('')}</div>`;
     let body;
     if (o.empty === 'none') {
       body = `<div class="pane-empty top" ${ms('M9a', '필기 칸 빈 상태(필기 없음)')}>${icon('highlighter')}<div class="pe-title">필기가 없습니다</div><div class="pe-text">본문을 골라 하이라이트하거나 도구 막대의 노트와 펜으로 필기하세요.</div></div>`;
@@ -5856,7 +5863,9 @@
   //   reader-pdf    ③ &nav=notes&pane=check|check-open|kind-open|kind-check|tutor-note|tutor-note-fallback|tip|check-menu
   //   reader-video  ④ &tutor=1&memos=check|from-tutor|card-time
   const P9 = D.m9b;
-  const NB9 = ' ';
+  const NB9 = '\u00a0';
+  /** A disabled control's tooltip — its name and its reason — 6 below the target (design-spec 6; only the composer's foot opens above). */
+  const whyBelow9 = (anchor, name, why) => whyTip(anchor, name, why).replace(' data-place="above"', '');
 
   // ── the parts (spec 13.5) ───────────────────────────────────────────────────────────────────────────────────────────────
   /** Places: a paragraph or a page of a PDF, a cue of a time material; `key` = the material mark in a session of several. */
@@ -5869,15 +5878,15 @@
     t1829: { label: '18:29', time: true },
   };
   /** The place chip is the citation chip's own part (T1b 6.9): the material mark, "42쪽 ¶3" · "42쪽" · "18:20"; it goes where it says. */
-  const placeChip9 = (pl, id = '') => {
+  const placeChip9 = (pl, id = '', st = '') => {
     const who = pl.key ? `${pl.key} · ${esc(pl.title ?? t1[pl.key])} · ` : '';
     return pl.time
-      ? timeChipT1(pl.label, { key: pl.key ?? null, id, title: `${who}${pl.label} 지점으로 이동` })
-      : pageChipT1(pl.label.replace(' ', NB9), { key: pl.key ?? null, id, title: `${who}${pl.go}으로 이동` });
+      ? timeChipT1(pl.label, { key: pl.key ?? null, id, title: `${who}${pl.label} 지점으로 이동` }).replace('class="cite"', `class="cite ${st}"`)
+      : pageChipT1(pl.label.replace(' ', NB9), { key: pl.key ?? null, id, st, title: `${who}${pl.go}으로 이동` });
   };
   /** The folded answer (spec N34): 정답 보기 › / 정답 가리기 ⌄ — the card and the list row alike. */
-  const answerBtn9 = (open, id = '') =>
-    `<span class="btn small plain leading has-icon p-answer-btn" ${id ? `id="${id}"` : ''} role="button" aria-expanded="${open}">${icon(open ? 'chevron-down' : 'chevron-right', 'xs')}${open ? '정답 가리기' : '정답 보기'}</span>`;
+  const answerBtn9 = (open, id = '', st = '') =>
+    `<span class="btn small plain leading has-icon p-answer-btn ${st}" ${id ? `id="${id}"` : ''} role="button" aria-expanded="${open}">${icon(open ? 'chevron-down' : 'chevron-right', 'xs')}${open ? '정답 가리기' : '정답 보기'}</span>`;
 
   /**
    * A proposal card (spec 13.5): head (the kind's icon 16 · "노트 제안" / "확인 문제 제안" · the place chip), the body (text nodes, line breaks
@@ -5886,7 +5895,7 @@
    * off, its reason in the tooltip). The card is a group named "노트 제안 · 42쪽 ¶3".
    */
   function proposal9b(o) {
-    const { kind, place, id = 'p1', st = 'pending', open = false, more = false, why = '' } = o;
+    const { kind, place, id = 'p1', st = 'pending', open = false, more = false, why = '', answerSt = '', saveRing = false } = o;
     const note = kind === 'note';
     const name = note ? '노트 제안' : '확인 문제 제안';
     const save = note ? '노트로 저장' : '문제로 저장';
@@ -5900,7 +5909,7 @@
     } else {
       body = `<div class="p-body p-text ${more ? 'is-clamped' : ''}">${esc(note ? o.text : o.q)}</div>`;
       if (more) body += `<span class="btn small plain leading has-icon p-more" role="button" aria-expanded="false">${icon('chevron-down', 'xs')}더 보기</span>`;
-      if (!note) body += `${answerBtn9(open, `${id}-answer`)}${open ? `<div class="p-answer">정답 · ${esc(o.a)}</div>` : ''}`;
+      if (!note) body += `${answerBtn9(open, `${id}-answer`, answerSt)}${open ? `<div class="p-answer">정답 · ${esc(o.a)}</div>` : ''}`;
     }
     const off = st === 'streaming';
     const saveWhy = off ? '답을 받는 중입니다' : st === 'unusable' ? why : '';
@@ -5908,7 +5917,7 @@
     const actions =
       st === 'editing'
         ? `<div class="p-actions"><span class="spacer"></span><span class="btn small" title="취소 esc">취소</span><span class="btn small primary" title="${save} ⌘↩">${save}</span></div>`
-        : `<div class="p-actions"><span class="btn small plain leading ${off ? 'is-disabled' : ''}" ${offTitle('버리기')}>버리기</span><span class="spacer"></span><span class="btn small ${off ? 'is-disabled' : ''}" ${offTitle('고치기')}>고치기</span><span class="btn small primary ${saveWhy ? 'is-disabled' : ''}" id="${id}-save" ${saveWhy ? `title="${save} — ${saveWhy}"` : ''}>${save}</span></div>`;
+        : `<div class="p-actions"><span class="btn small plain leading ${off ? 'is-disabled' : ''}" ${offTitle('버리기')}>버리기</span><span class="spacer"></span><span class="btn small ${off ? 'is-disabled' : ''}" ${offTitle('고치기')}>고치기</span>${(() => { const b = `<span class="btn small primary ${saveWhy ? 'is-disabled' : ''}" id="${id}-save" ${saveWhy ? `title="${save} — ${saveWhy}"` : ''}>${save}</span>`; return saveRing ? `<span class="ring-wrap">${b}</span>` : b; })()}</div>`;
     const what = st === 'editing' ? `${name} 카드 · 고치는 중(${note ? '노트 글 영역 — 10줄까지 자람' : '문제 · 정답 두 글 영역, 정답은 펼친 채'} · 취소 · ${save} ⌘↩ · esc)`
       : st === 'streaming' ? `${name} 카드 · 받는 동안(버리기 · 고치기 · ${save} 꺼짐 — 답을 받는 중입니다)`
       : st === 'unusable' ? `${name} 카드 · 쓸 수 없음(${save} 꺼짐 — 툴팁이 이유)`
@@ -5919,15 +5928,15 @@
   /** A card that became one line (spec 13.5 상태 줄): height 32 on the card's own surface. */
   const pstate9b = ({ ic, tone, text, chip = '', action = '', tag }) =>
     `<div class="proposal p-state" role="status" ${ms('M9b', tag)}>${icon(ic, `sm ${tone}`)}<span class="ps-text">${text}</span>${chip}${action}</div>`;
-  const okLine9 = (kind, place, id = 'ps-chip') => {
+  const okLine9 = (kind, place, id = 'ps-chip', chipSt = '') => {
     const text = { note: '노트로 저장했습니다 ·', memo: `시간${NB9}메모로 저장했습니다 ·`, check: `확인${NB9}문제로 저장했습니다 ·` }[kind];
     const where = { note: '누르면 저장한 노트로 — 깜박임', memo: '누르면 시간 메모 칸의 그 행으로', check: '누르면 그 자료의 필기 칸 행으로' }[kind];
-    return pstate9b({ ic: 'circle-check', tone: 'c-success', text, chip: placeChip9(place, id), tag: `받음 줄(높이 32 — circle-check · "${text.replace(NB9, ' ')} " + 자리 칩, ${where})` });
+    return pstate9b({ ic: 'circle-check', tone: 'c-success', text, chip: placeChip9(place, id, chipSt), tag: `받음 줄(높이 32 — circle-check · "${text.replace(NB9, ' ')} " + 자리 칩, ${where})` });
   };
   const removedLine9 = (kind) =>
     pstate9b({ ic: 'trash-2', tone: 'c-tertiary', text: kind === 'note' ? '저장한 노트를 지웠습니다' : `저장한 확인${NB9}문제를 지웠습니다`, tag: '지운 줄(높이 32 — 저장한 것이 칸에서 지워짐, 칩 없음)' });
-  const dismissedLine9 = () =>
-    pstate9b({ ic: 'circle-slash', tone: 'c-tertiary', text: '제안을 버렸습니다', action: '<span class="btn small plain" title="다시 카드로">되살리기</span>', tag: '버림 줄(높이 32 — circle-slash 3차색 · 되살리기 plain small)' });
+  const dismissedLine9 = (btnSt = '') =>
+    pstate9b({ ic: 'circle-slash', tone: 'c-tertiary', text: '제안을 버렸습니다', action: `<span class="btn small plain ${btnSt}" title="다시 카드로">되살리기</span>`, tag: '버림 줄(높이 32 — circle-slash 3차색 · 되살리기 plain small)' });
   const learnNote9 = () => learnNote(`제안은 저장하기 전까지 노트와 확인${NB9}문제에 더해지지 않습니다.`).replace('class="tu-learn-note"', `class="tu-learn-note" ${ms('M9b', 'Learn 안내 줄(카드가 하나라도 있으면 그 위 — footnote 2차색, ⓘ 3차색)')}`);
   /** The refused proposal's chips (spec 13.5 끝): "제안을 받지 않음" in the refusal's colour; "제안 한도에 닿음" neutral. */
   const chipRefused9 = tool('circle-slash', '제안을 받지 않음', { st: 'is-refused', title: '튜터가 이번 답에서 읽지 않은 곳에 제안해 받지 않았습니다' }).replace('<span class="tool ', `<span id="chip-refused" ${ms('M9b', '도구 칩 "제안을 받지 않음"(circle-slash · 거절의 색 — 읽지 않은 곳)')} class="tool `);
@@ -5973,11 +5982,8 @@
     document.documentElement.dataset.msg = 'bubble';
     document.documentElement.dataset.page = M.isDark() ? 'dark' : 'original';
     const st = q1('state');
-    // Under 380 the foot row (@ · 영역 · 에이전트 · 중지) has no room for "답하는 중…" — the placeholder already says it, so it is left out
-    // there (T1b's composer wraps it at 344 too; the controller decides the rule for the app).
-    const narrowFoot = (html) => (slotWidth1() < 380 ? html.replace('<span class="t-footnote c-secondary">답하는 중…</span>', '') : html);
     const conv = (inner, compOpts = {}, extra = {}) =>
-      panel({ head: {}, body: thread(inner, { end: extra.end ?? true }), comp: narrowFoot(composerT1({ ...compOpts, streaming: !!extra.streaming, focus: !extra.streaming && !extra.blur, region: extra.streaming ? 'streaming' : compOpts.region ?? 'on' })), tooltip: extra.tooltip ?? '' });
+      panel({ head: {}, body: thread(inner, { end: extra.end ?? true }), comp: composerT1({ ...compOpts, streaming: !!extra.streaming, focus: !extra.streaming && !extra.blur, region: extra.streaming ? 'streaming' : compOpts.region ?? 'on' }), tooltip: extra.tooltip ?? '' });
     const win = (p, o = {}) => t1Win({ panel: p, notesSeg: true, ...o });
 
     // ② the consent card
@@ -6006,7 +6012,7 @@
         return win(conv(dateHead1() + prev9() + turn9({ q: Q9.check, body: BODY9.check(), cards: [pCheck9({ open: true })] })));
       case 'streaming': {
         const inner = dateHead1() + prev9() + turn9({ body: BODY9.streaming(), cards: [pNote9({ st: 'streaming' }), pCheck9({ st: 'streaming' })], streaming: true });
-        return win(conv(inner, {}, { streaming: true, tooltip: whyTip('p1-save', '노트로 저장', '답을 받는 중입니다') }));
+        return win(conv(inner, {}, { streaming: true, tooltip: whyBelow9('p1-save', '노트로 저장', '답을 받는 중입니다') }));
       }
       case 'edit-note': // the focus is in the card's field, so the composer has none
         return both([pNote9({ st: 'editing' }), pCheck9()], { extra: { blur: true } });
@@ -6033,16 +6039,16 @@
           proposal9b({ kind: 'check', place: { ...PL9.p42, key: 'A' }, q: P9.check.q, a: P9.check.a, id: 'p2' }),
         ];
         const inner = dateHead1() + turn9({ q: Q9.multi.replace('강의', '리뷰'), mats: 3, tools, body: `<p>리뷰의 분류를 노트로, 교재의 계산을 확인 문제로 ${tail('정리했습니다.', pageChipT1('3쪽', { key: 'C', title: `C · ${esc(t1.C)} · 3쪽으로 이동` }))}</p>`, cards });
-        return win(conv(inner, { row: SESS_T, multi: true }, { tooltip: whyTip('p1-save', '노트로 저장', '이&nbsp;자료가 휴지통에 있습니다') }));
+        return win(conv(inner, { row: SESS_T, multi: true }, { tooltip: whyBelow9('p1-save', '노트로 저장', '이&nbsp;자료가 휴지통에 있습니다') }));
       }
       case 'chip-refused': {
         const inner = dateHead1() + turn9({ q: Q9.unread, tools: [chipRefused9, tool('book-open-text', '43쪽 읽음', { title: '43쪽 본문을 읽었습니다' })], body: `<p>43쪽을 읽고 G 단백질 연결 수용체의 설명을 노트로 ${tail('정리했습니다.', pageChipT1('43쪽', { title: '43쪽으로 이동' }))}</p>`, cards: [proposal9b({ kind: 'note', place: PL9.p43, text: P9.note43, id: 'p1' })] });
-        return win(conv(inner, {}, { end: false, tooltip: wrapTip('chip-refused', '튜터가 이번 답에서 읽지 않은 곳에 제안해 받지 않았습니다', 'above') }));
+        return win(conv(inner, {}, { end: false, tooltip: wrapTip('chip-refused', '튜터가 이번 답에서 읽지 않은 곳에 제안해 받지 않았습니다') }));
       }
       case 'chip-limit': {
         const cards = [pNote9(), pCheck9(), proposal9b({ kind: 'note', place: PL9.p41para, text: P9.note41, id: 'p3' }), proposal9b({ kind: 'check', place: PL9.p42, q: P9.check2.q, a: P9.check2.a, id: 'p4' })];
         const inner = dateHead1() + turn9({ q: Q9.limit, tools: [tool('book-open-text', '41–42쪽 읽음', { title: '41–42쪽 본문을 읽었습니다' }), chipLimit9], body: `<p>41–42쪽을 노트 둘과 확인 문제 둘로 ${tail('정리했습니다.', chip42())}</p>`, cards });
-        return win(conv(inner, {}, { end: false, tooltip: tip('chip-limit', '답 하나에 제안은 4개까지입니다', '', { place: 'above' }) }));
+        return win(conv(inner, {}, { end: false, tooltip: tip('chip-limit', '답 하나에 제안은 4개까지입니다') }));
       }
       case 'multi': {
         const cards = [
@@ -6097,7 +6103,11 @@
     let note = '';
     if (spec === 'check-open') o.openCard = 'k1';
     if (spec === 'kind-open') Object.assign(o, { kindOpen: true, from: 0 });
-    if (spec === 'kind-check') Object.assign(o, { kindCheck: true, kind: `확인${NB9}문제`, from: 0 });
+    if (spec === 'kind-check') {
+      Object.assign(o, { kindCheck: true, kind: `확인${NB9}문제`, from: 0 });
+      // The reason is new copy (§17 has none for plan P-12's dots): proposed for spec-amendments §19 B3.
+      overlays = `<span class="tooltip" data-anchor="notes-colors" role="tooltip" ${ms('M9b', '꺼진 색 점의 이유 툴팁(제안 문구 "확인 문제에는 색이 없습니다")')}>색으로 거르기<span class="why">확인${NB9}문제에는 색이 없습니다</span></span>`;
+    }
     if (spec === 'tip') {
       o.hover = 't1';
       overlays = `<span class="tooltip" data-anchor="nrow-t1" role="tooltip" ${ms('M9b', '제안 노트 행의 툴팁 "튜터 제안에서 저장한 노트"(접근성 설명에도)')}>${TUTOR_NOTE9}</span>`;

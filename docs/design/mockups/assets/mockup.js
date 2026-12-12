@@ -136,7 +136,8 @@ window.Mockup = (() => {
       const host = hostEl.getBoundingClientRect();
       const w = tip.offsetWidth;
       // T1b: inside the tutor panel a tooltip keeps the panel's 16 px margin; elsewhere 8 px from the window's edge.
-      const gut = tip.classList.contains('is-wrap') ? 16 : ['t1b', '9b'].includes(params.get('m')) ? (hostEl.classList.contains('inspector') ? 16 : 8) : 4; // a wrapping tooltip stays inside the panel's 16 gutter (M9b keeps T1b's rule)
+      // design-spec 6: a wrapping tooltip stays inside the panel's 16 gutter; M9b — 4 px inside the right panel's edge (M8b), 8 from the window's.
+      const gut = tip.classList.contains('is-wrap') ? 16 : params.get('m') === '9b' ? (hostEl.classList.contains('inspector') ? 4 : 8) : params.get('m') === 't1b' ? (hostEl.classList.contains('inspector') ? 16 : 8) : 4;
       const left = Math.max(gut, Math.min(r.left + r.width / 2 - w / 2 - host.left, host.width - w - gut));
       // data-place="above": a target at the window's bottom (the composer's chip) — open 6 px over it instead.
       tip.style.top = `${Math.round(tip.dataset.place === 'above' ? r.top - host.top - tip.offsetHeight - 6 : r.bottom - host.top + 6)}px`;
@@ -386,9 +387,21 @@ window.Mockup = (() => {
     }
   }
 
+  /**
+   * "답하는 중…" (design-spec 6, 튜터 입력창): one unbreakable unit beside 중지; when the composer's foot row cannot hold it whole next to its
+   * buttons it steps aside whole — the placeholder "답을 받는 중입니다", 중지 and the caret say the same (M9b critique round 1).
+   */
+  function fitAnswering() {
+    for (const label of document.querySelectorAll('.tu-composer .foot .tu-answering')) {
+      const foot = label.parentElement;
+      if (foot.scrollWidth > foot.clientWidth + 0.5) label.remove();
+    }
+  }
+
   async function mount(html) {
     document.body.innerHTML = html;
     await document.fonts.ready;
+    fitAnswering();
     scrollToEnd();
     scrollLists();
     scrollInto();

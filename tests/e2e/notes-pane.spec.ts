@@ -658,7 +658,7 @@ test('at 180 px, 13 and 15 pt, the count is never cut: the kind button gives way
  * paragraphs.pdf (four pages) open at 1440 x 900 with its text read and the fake agent chosen; the check question the `propose` script asks on page 1
  * accepted (as the proposal card's 문제로 저장 will), and a blue note of the reader's own on page 2 for the controls.
  */
-async function openWithCheck(testInfo: { outputPath(...p: string[]): string }) {
+async function openWithCheck(testInfo: { outputPath(...p: string[]): string }, edited?: { question: string; answer: string }) {
   const s = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'), { env: { LEARN_E2E_SETTINGS: '' }, colorScheme: null });
   await (await mainWindow(s.app)).evaluate((w) => w.setContentSize(1440, 900));
   const errors: string[] = [];
@@ -680,7 +680,7 @@ async function openWithCheck(testInfo: { outputPath(...p: string[]): string }) {
   const asked = await settled(s.page, await askViaApi(s.page, { itemId, conversationId: null, text: '이 쪽으로 확인 문제를 하나 내 주세요.', reader: { pageIndex: 0, pageCount: 4, outline: [], outlineComplete: true, outlineTotal: 0 } }));
   const proposal = asked.answer.proposals?.find((p) => p.kind === 'check');
   expect(proposal, 'the propose script asks a check question').toBeDefined();
-  const accepted = await decideViaApi(s.page, { messageId: asked.tutorMessageId, ordinal: proposal!.ordinal, action: 'accept' });
+  const accepted = await decideViaApi(s.page, { messageId: asked.tutorMessageId, ordinal: proposal!.ordinal, action: 'accept', ...(edited ? { edited } : {}) });
   if (!accepted.ok) throw new Error(accepted.code);
   const [card] = await cardRows(s.app, itemId);
   expect(card).toMatchObject({ id: accepted.data.result!.id, deletedAt: null, anchor: { kind: 'pdf', pageIndex: 0 } });
@@ -731,13 +731,28 @@ test('check questions (spec 13.8): a question accepted from the tutor stands at 
     // The pane at rest, as the mockup draws it (the press on the fold put the focus on its row).
     await checkShot('check-open', () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()));
     await expectNoSeriousA11y(page, 'the notes pane with a check question open');
+    // A screen reader does not reach inside an option: the option carries the fold. Its name is the kind and the question, Space is its key, its
+    // description the fold's action and, open, the answer; the reader's polite live region says each change.
+    const said = page.getByTestId('pdf-said');
+    const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    await expect(cardRow).toHaveAccessibleName(new RegExp(`^확인\\s문제, ${escaped(card.question)}$`));
+    await expect(cardRow).toHaveAttribute('aria-keyshortcuts', 'Space');
+    await expect(cardRow).toHaveAccessibleDescription(`정답 가리기, 정답 · ${card.answer}`);
+    await expect(said).toContainText(`정답 · ${card.answer}`);
     // Space on the focused row folds it again (the row's second action), and opens it.
     await cardRow.focus();
     await page.keyboard.press('Space');
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(cardRow).toHaveAccessibleDescription('정답 보기');
+    await expect(said).toContainText('정답 보기');
+    await expect(cardRow).toHaveAccessibleName(new RegExp(`^확인\\s문제, ${escaped(card.question)}$`));
     await page.keyboard.press('Space');
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(cardRow).toHaveAccessibleDescription(`정답 가리기, 정답 · ${card.answer}`);
+    await expect(said).toContainText(`정답 · ${card.answer}`);
+    await expectNoSeriousA11y(page, 'the notes pane with a check question opened by Space');
     await page.keyboard.press('Space');
+    await expect(cardRow).toHaveAccessibleDescription('정답 보기');
 
     // 종류 ▾: … 펜, a separator, 확인 문제; chosen, the question alone and "확인 문제 1개", the dots off with their reason under them.
     const kind = page.getByTestId('notes-kind');
@@ -814,6 +829,45 @@ test('check questions (spec 13.8): a question accepted from the tutor stands at 
     await expect(cardRow).toHaveCount(1);
     await expect.poll(async () => (await cardRows(app, itemId))[0]!.deletedAt).toBeNull();
     expect(errors).toEqual([]);
+  } finally {
+    await app.close();
+  }
+});
+
+const LONG_QUESTION = '수용체 하나가 G 단백질 50개를 켜고, 고리화효소 하나가 cAMP 200개를 만든다면 두 단계의 증폭 배율은 얼마이며, 실제 세포에서는 신호를 끄는 반응 때문에 그 배율이 어떻게 달라지는지 그림 6-4의 화살표 굵기와 함께 설명하십시오. 각 단계에서 활성화된 분자가 다음 단계의 분자를 여러 개 활성화한다는 점을 이용하십시오.';
+const LONG_ANSWER = '50 × 200 = 10,000배입니다. 다만 실제 세포에서는 G 단백질의 GTP 가수분해와 포스포다이에스터레이스가 신호를 끄기 때문에 배율은 이보다 작고, 화살표가 굵어지는 정도도 그만큼 줄어듭니다. 신호를 끄는 반응의 속도가 느릴수록 한 번의 자극이 더 오래 지속됩니다.';
+
+test('screens for the design check (M9b Task 10 fix round): a long question at its 4-line clamp, a long answer opened, a selected row, the fold under the pointer', async ({}, testInfo) => {
+  test.skip(CHECK_SHOTS === undefined, 'written only for the design check (LEARN_M9B_T10_SHOTS)');
+  test.setTimeout(180_000);
+  fs.mkdirSync(CHECK_SHOTS!, { recursive: true });
+  const { app, page, card } = await openWithCheck(testInfo, { question: LONG_QUESTION, answer: LONG_ANSWER });
+  try {
+    expect(card.question).toBe(LONG_QUESTION);
+    await runMenuCommand(app, 'reader.showNotes');
+    const cardRow = page.locator('[data-testid="notes-row"][data-type="check"]');
+    const question = cardRow.getByTestId('card-question');
+    await expect(cardRow).toHaveCount(1);
+    // Four lines and cut: the box is shorter than its text.
+    expect(await question.evaluate((el) => el.scrollHeight > el.clientHeight + 2)).toBe(true);
+    await page.mouse.move(1439, 899);
+    await shot(page, 'check-long-question', undefined, CHECK_SHOTS);
+    await cardRow.getByTestId('card-fold-toggle').click();
+    await expect(cardRow.getByTestId('card-fold-answer')).toBeVisible();
+    await page.mouse.move(1439, 899);
+    await shot(page, 'check-long-answer', () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()), CHECK_SHOTS);
+    await cardRow.getByTestId('card-fold-toggle').click();
+    // Chosen by a press, its flash over, the focus elsewhere: the selected fill.
+    await question.click();
+    await expect(cardRow).toHaveAttribute('aria-selected', 'true');
+    await expect(cardRow).not.toHaveClass(/is-flash/, { timeout: 4_000 });
+    await page.mouse.move(1439, 899);
+    await shot(page, 'check-selected', () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()), CHECK_SHOTS);
+    // The pointer on the fold: the row's hover and the fold's own.
+    await shot(page, 'check-fold-hover', async () => {
+      await page.mouse.move(700, 450);
+      await cardRow.getByTestId('card-fold-toggle').hover();
+    }, CHECK_SHOTS);
   } finally {
     await app.close();
   }

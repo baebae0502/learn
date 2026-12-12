@@ -29,7 +29,9 @@ export function pressCardRow(scope: ReaderScope, card: CardRecord): void {
 /**
  * A check question's row in the 필기 pane (spec 13.8, mockup ③ `check`): `list-checks` 14, the question (4 lines), the folded answer and the tail "확인 문제";
  * no colour bar (a card has no colour). An option of the pane's listbox, kept by `rowKey` like every row: the pane's own handlers take its press, ⌫ and
- * menu, and the fold is the row's (`open`, Space). The tail is said by the hidden kind before the question, so it is not read twice.
+ * menu, and the fold is the row's (`open`, Space). A screen reader does not reach inside an option, so the option itself carries the fold: its name is
+ * the kind and the question (the tail is said by the hidden kind, so it is not read twice), `aria-keyshortcuts` names Space, and its description is the
+ * fold's action in the button's own words — "정답 보기", or open "정답 가리기" and "정답 · <정답>".
  */
 export function CardRow({ card, rowKey, stop, cursor, focused, selected, flashing, open, onOpenChange }: {
   card: CardRecord;
@@ -52,6 +54,8 @@ export function CardRow({ card, rowKey, stop, cursor, focused, selected, flashin
       data-row-key={rowKey}
       data-type="check"
       data-id={card.id}
+      aria-keyshortcuts="Space"
+      aria-description={foldDescription(card.answer, open)}
     >
       <span className="nr-icon">
         <Icon icon={ListChecks} size="sm" />
@@ -66,6 +70,9 @@ export function CardRow({ card, rowKey, stop, cursor, focused, selected, flashin
     </div>
   );
 }
+
+/** What a check question's option says of its fold (CardRow): the action the fold offers, and the answer while it is open. */
+export const foldDescription = (answer: string, open: boolean): string => (open ? `${words.hide}, ${words.answer(answer)}` : words.show);
 
 /**
  * The same question in the 시간 메모 pane (mockup ④ `check`): its clock, `list-checks` in the colour dot's place, the question, the fold and the tail. A

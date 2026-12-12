@@ -74,13 +74,17 @@ export function NotesPane() {
   const [dot, setDot] = useState(0);
   // The check questions whose answers are open, by id: the rows come and go as the list scrolls, the fold stays.
   const [openCards, setOpenCards] = useState<ReadonlySet<string>>(() => new Set());
-  const foldCard = (id: string, open: boolean) =>
+  const foldCard = (id: string, open: boolean) => {
     setOpenCards((now) => {
       const next = new Set(now);
       if (open) next.add(id);
       else next.delete(id);
       return next;
     });
+    // The reader's polite live region says what the fold did (the option's description changes without a word): the answer, or the action back.
+    const card = cardById.get(id);
+    if (card) scope.say.current?.(open ? t.annotations.card.answer(card.answer) : t.annotations.card.show);
+  };
   // A row that says where its annotation came from (a tutor proposal's note) has that as its tooltip, under the row (mockup ③ `tip`), by its row key.
   const { tip, rest, hide: hideTip } = useRowTip<string>((a, b) => a === b);
   // Under the kind 확인 문제 the colour dots are off, and say why under their row (mockup ③ `kind-check`).

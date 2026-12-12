@@ -986,6 +986,42 @@ describe('check questions: ⌫ and ⌘Z through the save store (spec 13.8, N40)'
     expect(t.applied).toHaveLength(0);
   });
 
+  it('a check question\'s delete refused for good goes aside with its version, the card shown again as the library has it; a later change is not held; 다시 시도 deletes it then — nothing lost', async () => {
+    const c = check({ version: 1 });
+    const h = highlight({ version: 1 });
+    const t = setup([h], { cards: [c], persist: true });
+    await t.store.getState().load(ITEM);
+    t.state.failNext.push('VALIDATION_FAILED');
+    t.store.getState().act(ITEM, [{ kind: 'deleteCard', id: c.id }], { when: 'now', undo: true, focus: { id: c.id, pageIndex: 0, atMs: null } });
+    await flushMicro();
+    const wire = [{ op: 'deleteCard', id: c.id, expectedVersion: 1 }];
+    expect(t.applied[0]!.ops).toEqual(wire);
+    expect(t.get().save).toMatchObject({ refused: 1, unsaved: 1, code: 'VALIDATION_FAILED' });
+    // Kept for 임시 내보내기 and 다시 시도, as an annotation's change is.
+    expect(t.store.getState().unsavedOps(ITEM)).toEqual(wire);
+    // Memory is what the library holds again: the card stands, not stashed, at the version it has.
+    expect(t.state.cards[0]).toMatchObject({ deleted: false, card: { version: 1 } });
+    expect(t.get().cards.map((x) => [x.id, x.version])).toEqual([[c.id, 1]]);
+    expect(t.get().cardStash.has(c.id)).toBe(false);
+    // A later change goes out by itself.
+    t.store.getState().act(ITEM, [{ kind: 'update', id: h.id, color: 4 }], { ...NOW, focus: focusOf(h) });
+    await flushMicro();
+    expect(t.applied[1]!.ops).toEqual([{ op: 'update', id: h.id, expectedVersion: 1, color: 4 }]);
+    expect(t.get().save).toMatchObject({ refused: 1, unsaved: 1 });
+    // 다시 시도: the delete once more, in a new call, against the card's version; stored, the counts empty and the item read again.
+    t.store.getState().retry(ITEM);
+    await flushMicro();
+    expect(t.applied).toHaveLength(3);
+    expect(t.applied[2]!.ops).toEqual(wire);
+    expect(t.applied[2]!.operationId).not.toBe(t.applied[0]!.operationId);
+    expect(t.state.cards[0]).toMatchObject({ deleted: true, card: { version: 2 } });
+    expect(t.state.records.find((r) => r.id === h.id)).toMatchObject({ color: 4, version: 2 });
+    expect(t.get().save).toMatchObject({ state: 'saved', refused: 0, unsaved: 0 });
+    expect(t.store.getState().unsavedOps(ITEM)).toEqual([]);
+    expect(t.get().cards).toEqual([]);
+    expect(t.get().records.get(h.id)).toMatchObject({ color: 4 });
+  });
+
   it('a read brings a card restored elsewhere back out of cardStash; the annotations are left as they were', async () => {
     const c = check({ version: 1 });
     const h = highlight({ version: 1 });

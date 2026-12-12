@@ -12,8 +12,10 @@ const BUTTON = 'btn btn-plain btn-small has-icon leading answer-fold-btn';
  * (chevron-down) folds it again; the proposal card's and the list rows' alike (spec 13.5, 13.8). The answer is the model's words, drawn as a text node.
  * It keeps its own state unless `open` is given (a virtual list keeps its rows' folds, which come and go as it scrolls); `onOpenChange` hears each press.
  * `tail`: what stands at the line's end (a row's "확인 문제"). `inOption`: inside a listbox's option, which may hold no focusable control (axe
- * nested-interactive) — the fold is then a press target of the row's, which the row's Space also folds. `tabbable`: whether the button is a Tab stop
- * (a roving list gives its rows' buttons one only on the cursor row).
+ * nested-interactive) and whose children a screen reader does not reach (they are presentational): the fold is then a pointer's press target only,
+ * hidden from the accessibility tree, and the option carries it — Space on the row folds it, `aria-keyshortcuts` names the key, the option's
+ * description says the action and, open, the answer (CardRow). `tabbable`: whether the button is a Tab stop (a roving list gives its rows' buttons one
+ * only on the cursor row).
  */
 export function AnswerFold({ answer, testId, open: given, onOpenChange, tail, inOption = false, tabbable = true }: {
   answer: string;
@@ -38,9 +40,10 @@ export function AnswerFold({ answer, testId, open: given, onOpenChange, tail, in
     </>
   );
   return (
-    <div className="answer-fold" data-testid={testId} data-open={open ? '' : undefined}>
+    <div className="answer-fold" data-testid={testId} data-open={open ? '' : undefined} aria-hidden={inOption ? true : undefined}>
       <div className="af-line">
         {inOption ? (
+          // No key handler and no tab stop, on purpose: the option it is in has the focus and folds it with Space (see above).
           <span
             role="button"
             className={BUTTON}

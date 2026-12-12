@@ -19,7 +19,7 @@
       inset 0 0 0 calc(1px + var(--focus-ring-width)) var(--image-focus-dark),
       inset 0 0 0 calc(2px + var(--focus-ring-width)) var(--video-stage);
   }
-  /* After a command shortcut (K, J, L …) the stage's ring is quiet until the next navigation key or pointer press (stageFocus.ts, Mac critique M2). */
+  /* After a command shortcut (K, J, L …) the stage's ring is quiet until the next navigation key (stageFocus.ts, Mac critique M2). */
   :root[data-stage-ring-quiet] .video-stage:focus-visible::after {
     box-shadow: none;
   }

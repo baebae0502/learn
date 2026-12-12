@@ -15,7 +15,7 @@ import { noteRingInput } from '../viewers/stageFocus';
 export function useMenuCommands(env: CommandEnv): void {
   useLearnEvent('menuCommand', ({ commandId, args, byKey }) => {
     if (byKey && yieldsToText(commandId) && isEditing(document.activeElement)) return;
-    // A menu accelerator (⌘Z, ⌘R, ⌥⌘4 …) is a command shortcut: the stages' rings are quiet until the next navigation key or press (stageFocus.ts).
+    // A menu accelerator (⌘Z, ⌘R, ⌥⌘4 …) is a command shortcut: the stages' rings are quiet until the next navigation key (stageFocus.ts).
     if (byKey) noteRingInput({ kind: 'accelerator' });
     const run = () => runCommand(commandId, env, { ...menuTarget(commandId, env), ...(args ? { args } : {}) });
     // ⌘Z and ⇧⌘Z in the open palette are its field's: it stays open, and the handler sends them to the field (R-X18).

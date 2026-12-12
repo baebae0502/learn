@@ -25,12 +25,27 @@ describe('the stage rings after an input (ruling on review I1)', () => {
   it('a menu accelerator quiets them: ⌘Z, ⇧⌘Z, ⌘R, ⌥⌘4', () => {
     expect(ringsQuietAfter(false, { kind: 'accelerator' })).toBe(true);
   });
-  it('a navigation key or a pointer press wakes them, even when the key also runs a command (F6, ← on a video)', () => {
+  it('a navigation key wakes them, even when the key also runs a command (F6, ← on a video)', () => {
     expect(ringsQuietAfter(true, key('Tab'))).toBe(false);
     expect(ringsQuietAfter(true, key('F6', { command: true }))).toBe(false);
     expect(ringsQuietAfter(true, key('ArrowLeft', { command: true }))).toBe(false);
     expect(ringsQuietAfter(true, key('Escape', { inField: true }))).toBe(false);
-    expect(ringsQuietAfter(true, { kind: 'pointer' })).toBe(false);
+  });
+  it('a pointer press keeps them as they were (re-check finding 7: a press on a mark moves no focus)', () => {
+    expect(ringsQuietAfter(true, { kind: 'pointer' })).toBe(true);
+    expect(ringsQuietAfter(false, { kind: 'pointer' })).toBe(false);
+  });
+  it('the sequence of finding 7: a drag, H, a press on the mark stays quiet; esc out of the note field wakes them', () => {
+    let quiet = false;
+    quiet = ringsQuietAfter(quiet, { kind: 'pointer' });
+    quiet = ringsQuietAfter(quiet, key('h', { command: true }));
+    expect(quiet).toBe(true);
+    quiet = ringsQuietAfter(quiet, { kind: 'pointer' });
+    expect(quiet, 'the press on the highlight').toBe(true);
+    quiet = ringsQuietAfter(quiet, { kind: 'pointer' });
+    expect(quiet, 'a colour dot').toBe(true);
+    quiet = ringsQuietAfter(quiet, key('Escape', { inField: true }));
+    expect(quiet, 'esc out of the note field').toBe(false);
   });
   it('any other key leaves them as they were: ↩ that opens a reader, ↩ on the stage, typing', () => {
     expect(ringsQuietAfter(false, key('Enter'))).toBe(false);
@@ -71,6 +86,9 @@ describe('the root carries the state', () => {
     noteRingInput({ kind: 'accelerator' }, root);
     expect(writes).toBe(1);
     noteRingInput({ kind: 'pointer' }, root);
+    expect(attrs.has(RING_QUIET_ATTRIBUTE), 'a press keeps it').toBe(true);
+    expect(writes).toBe(1);
+    noteRingInput(key('Tab'), root);
     expect(attrs.has(RING_QUIET_ATTRIBUTE)).toBe(false);
     expect(writes).toBe(2);
   });

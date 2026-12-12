@@ -9,9 +9,11 @@ import { lastInput } from '../ui/inputModality';
  * Chromium counts any key without ⌘, ⌥ or ctrl as keyboard input (KeyboardEventManager → Node::UpdateHadKeyboardEvent) and keeps every later
  * focus visible until a pointer press focuses another element (Element::SetFocused, SelectorChecker::MatchesFocusVisiblePseudoClass,
  * Chromium 152). So after a drag and H the page's text layer (pdf.js gives each a tab stop) rang, and the stage rang whenever a command
- * gave it the focus back: 54 of the Mac demo's 132 PDF seconds. The next navigation key or pointer press lets the ring follow
- * `:focus-visible` again. The navigation keys are Tab and ⇧Tab, F6 and ⇧F6, the arrows, and esc out of a field or a pop-up (the
- * keyboard's way back to the stage).
+ * gave it the focus back: 54 of the Mac demo's 132 PDF seconds. The next navigation key lets the ring follow `:focus-visible` again: Tab
+ * and ⇧Tab, F6 and ⇧F6, the arrows, and esc out of a field or a pop-up (the keyboard's way back to the stage). A pointer press keeps the
+ * state as it is (ruling on the Mac critique's re-check, finding 7): a press on a mark moves no focus, so the text layer stays
+ * `:focus-visible` and a press that woke the rings brought H's ring back round the page; a press that does move the focus is a pointer
+ * focus, which Chromium does not show anyway.
  *
  * The state is the root's `data-stage-ring-quiet`; the screens' CSS draws no stage ring under it (pdf-viewer.css, video.css).
  */
@@ -25,7 +27,7 @@ export function isNavigationKey(input: { key: string; modified: boolean; inField
 
 /** Whether the stage rings are quiet after an input, from whether they were. */
 export function ringsQuietAfter(quiet: boolean, input: RingInput): boolean {
-  if (input.kind === 'pointer') return false;
+  if (input.kind === 'pointer') return quiet;
   if (input.kind === 'accelerator') return true;
   if (isNavigationKey(input)) return false;
   return input.command ? true : quiet;

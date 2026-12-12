@@ -96,13 +96,7 @@ export function useKeymap(env: CommandEnv, active: boolean): void {
       e.preventDefault();
       e.stopPropagation();
     };
-    // A pointer press lets the stages' rings follow :focus-visible again (Chromium's own rule then hides a mouse focus's ring).
-    const onPointer = () => noteRingInput({ kind: 'pointer' });
     addEventListener('keydown', onKey, { capture: true });
-    addEventListener('pointerdown', onPointer, { capture: true });
-    return () => {
-      removeEventListener('keydown', onKey, { capture: true });
-      removeEventListener('pointerdown', onPointer, { capture: true });
-    };
+    return () => removeEventListener('keydown', onKey, { capture: true });
   }, []);
 }

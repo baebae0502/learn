@@ -99,12 +99,20 @@ export async function plant(page: Page, itemId: string, revisionId: string, spec
     if (spec.type === 'highlight' || spec.type === 'underline') {
       const n = spec.page ?? 0;
       const { from, to } = await spanOf(page, n, spec.words);
-      await page.evaluate(async ([p, f, t]) => {
-        (document.activeElement as HTMLElement | null)?.blur();
-        await window.__learnPdf!.selectText(p!, f!, t!);
-      }, [n, from, to] as const);
-      anchor = await page.evaluate(() => window.__learnPdf!.anchorOfSelection());
-      await page.evaluate(() => window.getSelection()?.removeAllRanges());
+      // The selection is made and read in one turn of the page, and made again until it gives an anchor. A page drawn at a new scale hides its
+      // text layer until it is drawn and the selection goes with it (anchorOfSelection: null), so a read in a later evaluate can meet a refit that
+      // came in between: the reader's 'auto' refit after closePanel (Mac all 48798224524: the board group planted 2 ms after the panel went, and
+      // a record with a null anchor reached act).
+      await expect(async () => {
+        anchor = await page.evaluate(async ([p, f, t]) => {
+          (document.activeElement as HTMLElement | null)?.blur();
+          await window.__learnPdf!.selectText(p!, f!, t!);
+          const made = window.__learnPdf!.anchorOfSelection();
+          window.getSelection()?.removeAllRanges();
+          return made;
+        }, [n, from, to] as const);
+        expect(anchor, `the words ${spec.words[0]}–${spec.words[1]} of page ${n + 1} anchored`).not.toBeNull();
+      }).toPass({ timeout: 10_000 });
     }
     ids.push(
       await page.evaluate(

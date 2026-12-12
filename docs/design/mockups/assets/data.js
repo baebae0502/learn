@@ -474,5 +474,34 @@ window.MockupData = (() => {
     { id: 'c2', at: '27:35', sec: 1655, type: 'frame', color: 3, text: '' },
   ];
 
-  return { notes9a, memos9a, t1b, imageRows, imageItem, snippets, matchPages, tags, plainTags, dimTags, collections, items, selectedItem, outline, cues, cues8a, cues8b, audio8b, timeSessions, cueLong, cueLong3, cuesEn, timeMany, timeTwoTracks, memos, tutor, trash, duplicates, edited };
+  // ── M9b (same spec §13, §18 M9b ①–⑤): the tutor's proposals ──────────────────────────────────────────────────────────────
+  // What the agent proposed (model output — drawn as text nodes, line breaks kept). A note's place is a paragraph or a cue
+  // ("42쪽 ¶3" · "18:20"), a check question's a page or a cue ("42쪽" · "18:29"); `long` is past eight lines (더 보기).
+  const m9b = {
+    note: '증폭 배율 = 각 단계 배율의 곱\n수용체 하나 → G 단백질 약 100개\n고리화효소 하나 → cAMP 약 100개\n두 단계로 100 × 100 = 10,000배. 실제로는 끄는 반응 때문에 더 작다.',
+    check: { q: '수용체 하나가 G 단백질 50개를 켜고, 고리화효소 하나가 cAMP 200개를 만든다면 두 단계의 배율은 얼마입니까?', a: '50 × 200 = 10,000배' },
+    long:
+      '연쇄 반응과 증폭 배율 정리\n' +
+      '1. 신호 분자 하나가 수용체에 붙으면 세포 안에서 효소 반응이 차례로 일어난다.\n' +
+      '2. 각 단계에서 켜진 분자는 다음 단계의 분자를 여러 개씩 켠다 — 배율은 더해지지 않고 곱해진다.\n' +
+      '3. 활성 수용체 하나 → G 단백질 수백 개, 고리화효소 하나 → 1초에 cAMP 수천 개.\n' +
+      '4. 두 단계만 곱해도 100 × 100 = 10,000배.\n' +
+      '5. 실제 세포에서는 신호를 끄는 반응이 동시에 일어나 배율이 이보다 작다.\n' +
+      '6. 신호의 세기는 증폭뿐 아니라 각 분자가 켜져 있는 시간에도 달려 있다.',
+    note41: '경로의 각 단계가 하는 일 — 신호를 키우기 · 다른 경로의 신호와 합치기 · 세포의 여러 부분으로 나누어 보내기.',
+    check2: { q: '신호를 끄는 반응이 없다면 배율은 어떻게 됩니까? 실제 세포에서는 왜 그렇지 않습니까?', a: '단계 배율의 곱만큼 커진다. 실제로는 G 단백질의 GTP 가수분해처럼 신호를 끄는 반응이 동시에 일어나 배율이 작아진다.' },
+    note43: 'G 단백질 연결 수용체 — 세포막을 일곱 번 통과하는 수용체. 사람 유전체에서 가장 큰 수용체 무리.',
+    noteC: '리뷰 3쪽: 2차 전령은 cAMP · 칼슘 이온 · IP3 세 가지로 나눈다.',
+    // The lecture (a time material): a note at 18:20 (saved as a time memo) and a check question at 18:29.
+    timeNote: '신호가 단계마다 수백 배로 커진다.\n교재 42쪽 그림 6-4와 같은 그림 — 화살표의 굵기가 신호의 세기.',
+    timeCheck: { q: '강의에서 그림 6-4의 화살표가 단계마다 굵어지는 것은 무엇을 뜻합니까?', a: '각 단계에서 켜지는 분자의 수가 늘어 신호가 커진다(증폭)는 것.' },
+    // The 필기 칸 of the textbook after two check questions and one tutor note were saved (spec 13.7, 13.8).
+    cards: [
+      { id: 'k2', page: 12, q: '수용체에 신호 분자가 결합하면 수용체에서 무엇이 바뀝니까?', a: '수용체의 입체 구조가 바뀌어 세포질 쪽에 있는 단백질을 활성화한다.' },
+      { id: 'k1', page: 42, q: '수용체 하나가 G 단백질 50개를 켜고, 고리화효소 하나가 cAMP 200개를 만든다면 두 단계의 배율은 얼마입니까?', a: '50 × 200 = 10,000배' },
+    ],
+    tutorNote: { id: 't1', page: 42, type: 'note', color: 1, origin: 'tutor', text: '증폭 배율 = 각 단계 배율의 곱. 두 단계로 100 × 100 = 10,000배. 실제로는 끄는 반응 때문에 더 작다.' },
+  };
+
+  return { m9b, notes9a, memos9a, t1b, imageRows, imageItem, snippets, matchPages, tags, plainTags, dimTags, collections, items, selectedItem, outline, cues, cues8a, cues8b, audio8b, timeSessions, cueLong, cueLong3, cuesEn, timeMany, timeTwoTracks, memos, tutor, trash, duplicates, edited };
 })();

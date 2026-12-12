@@ -1,7 +1,7 @@
 // Which mockup renders exist. Shared by scripts/render-mockups.mjs (Linux, xvfb) and
 // tests/evidence/mockups.evidence.ts (macOS runner, real SF fonts).
 
-/** @typedef {{ name: string, page: string, query: Record<string, string>, group: 'base' | 'variant' | 'tutor' | 'm6' | 'm7a' | 'm7b' | 'm7c' | 'm8a' | 'm8b' | 't1b' | 'm9a', label: string }} Render */
+/** @typedef {{ name: string, page: string, query: Record<string, string>, group: 'base' | 'variant' | 'tutor' | 'm6' | 'm7a' | 'm7b' | 'm7c' | 'm8a' | 'm8b' | 't1b' | 'm9a' | 'm9b', label: string }} Render */
 
 export const SCREENS = [
   ['library', '라이브러리'],
@@ -558,6 +558,50 @@ export const VARIANTS = [
       ['narrow', '사이드바 최소 180 · 하이라이트 ▾ · 거름 둘'], ['cursor', '커서 행(칸에 포커스)'], ['cursor-blur', '커서 행(포커스 없음)'], ['empty', '빈 칸'], ['filtered-empty', '거른 빈 칸'], ['flash', '필기 칸에서 간 쪽의 깜박임'],
     ].map(([id, label]) => ['reader-pdf', { m: '9a', nav: 'notes', pane: id }, `m9a-notes-${id}`, `④ ${label}`]),
   ].flatMap(([screen, query, suffix, label]) => THEMES.map((t) => ({ ...variant(screen, t, 'B', query, suffix, label), group: /** @type {const} */ ('m9a') }))),
+  // M9b (docs/superpowers/specs/2026-11-27-m9-annotations-proposals-design.md §18 M9b ①–⑤): layout B, both themes. `--only m9b` renders these.
+  ...[
+    // ① tutor.html (`m=9b&state=7&card=…`): the proposal cards in every state, at the tutor's two widths (`w` = the panel's).
+    ...[
+      ['note', '노트 제안 카드(머리 · 자리 칩 "42쪽 ¶3" · 줄바꿈을 지킨 몸 · 버리기 · 고치기 · 노트로 저장)'],
+      ['check', '확인 문제 제안 카드 · 정답 접힘("정답 보기")'],
+      ['check-open', '확인 문제 제안 카드 · 정답 펼침("정답 가리기" · "정답 · …")'],
+      ['streaming', '받는 동안 · 동작 셋 꺼짐 · 툴팁 "답을 받는 중입니다"'],
+      ['edit-note', '고치기 · 노트(글 영역 · 취소 · 노트로 저장)'],
+      ['edit-check', '고치기 · 확인 문제(문제 · 정답 두 영역)'],
+      ['accepted-note', '받음 줄 · "노트로 저장했습니다 · 42쪽 ¶3" · 쪽의 표지'],
+      ['accepted-memo', '받음 줄 · "시간 메모로 저장했습니다 · B 18:20"(여러 자료)'],
+      ['accepted-check', '받음 줄 · "확인 문제로 저장했습니다 · 42쪽"'],
+      ['removed-note', '지운 줄 · "저장한 노트를 지웠습니다"'],
+      ['removed-check', '지운 줄 · "저장한 확인 문제를 지웠습니다"'],
+      ['dismissed', '버림 줄 · "제안을 버렸습니다" + 되살리기'],
+      ['trashed', '쓸 수 없음 · 자료가 휴지통 · 저장 꺼짐 + 툴팁'],
+      ['chip-refused', '도구 칩 "제안을 받지 않음" + 툴팁 · 다시 읽고 선 카드'],
+      ['chip-limit', '도구 칩 "제안 한도에 닿음" + 툴팁 · 카드 넷'],
+      ['multi', '여러 자료 · 자료 표지를 단 자리 칩(A 42쪽 ¶3 · B 18:29)'],
+      ['four', '한 답에 카드 넷 · 긴 노트의 "더 보기" · 정답 펼침'],
+      ['retired', '"검증 안 됨" 카드(T1a)를 거둔 상태 7'],
+    ].flatMap(([card, label]) => ['320', '380'].map((w) => ['tutor', { m: '9b', state: '7', card, w }, `m9b-card-${card}-w${w}`, `① ${label}(튜터 ${w})`])),
+    // ② the consent card's 에이전트의 도구 sentence.
+    ...['320', '380'].map((w) => ['tutor', { m: '9b', state: '2', w }, `m9b-consent-w${w}`, `② 동의 카드 · "에이전트의 도구" 문장(튜터 ${w})`]),
+    // ③ reader-pdf.html (`m=9b&nav=notes&pane=…`): check-question rows, the 확인 문제 kind, the tutor note's cover and tooltip.
+    ...[
+      ['check', '필기 칸의 확인 문제 행 · 접힘(쪽 맨 위)'],
+      ['check-open', '확인 문제 행 · 펼침("정답 · …")'],
+      ['kind-open', '종류 ▾ 열림 · "확인 문제"'],
+      ['kind-check', '종류 "확인 문제" · "확인 문제 2개" · 색 점 꺼짐'],
+      ['tutor-note', '튜터 제안 노트의 표지 · 문단 첫 줄 앞 14pt'],
+      ['tutor-note-fallback', '튜터 제안 노트의 표지 · 쪽 왼쪽 위 24pt로 물러남'],
+      ['tip', '제안 노트 행의 툴팁 "튜터 제안에서 저장한 노트"'],
+      ['check-menu', '확인 문제 행의 필기 메뉴(네이티브) · "필기 삭제" 하나'],
+    ].map(([pane, label]) => ['reader-pdf', { m: '9b', nav: 'notes', pane }, `m9b-notes-${pane}`, `③ ${label}`]),
+    // ④ reader-video.html (`m=9b&tutor=1&memos=…`): the memo pane's rows and the time material's proposal.
+    ['reader-video', { m: '9b', tutor: '1', memos: 'check' }, 'm9b-memos-check', '④ 시간 메모 칸의 확인 문제 행 · 튜터의 받음 줄'],
+    ['reader-video', { m: '9b', tutor: '1', memos: 'from-tutor' }, 'm9b-memos-from-tutor', '④ 제안에서 온 메모 · 툴팁'],
+    ['reader-video', { m: '9b', tutor: '1', memos: 'card-time' }, 'm9b-memos-card-time', '④ 튜터 열의 시간 자료 제안 카드("18:20" · "18:29")'],
+    // ⑤ tutor.html (`m=9b&state=9&menu=…`): the session menu's 내보내기… and its toast.
+    ['tutor', { m: '9b', state: '9', menu: 'session' }, 'm9b-session-menu', '⑤ 세션 메뉴(네이티브) · 이름 바꾸기 · 내보내기… · 세션 삭제'],
+    ['tutor', { m: '9b', state: '9', menu: 'toast' }, 'm9b-session-toast', '⑤ 토스트 "세션을 내보냈습니다" + Finder에서 보기'],
+  ].flatMap(([screen, query, suffix, label]) => THEMES.map((t) => ({ ...variant(screen, t, 'B', query, suffix, label), group: /** @type {const} */ ('m9b') }))),
 ];
 
 /**

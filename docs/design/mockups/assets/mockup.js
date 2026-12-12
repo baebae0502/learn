@@ -128,7 +128,7 @@ window.Mockup = (() => {
     for (const tip of document.querySelectorAll('.tooltip[data-anchor]')) {
       const anchor = document.getElementById(tip.dataset.anchor);
       if (!anchor) {
-        if (params.get('m') === 't1b') tip.remove(); // a tooltip whose target is not drawn is not drawn either
+        if (['t1b', '9b'].includes(params.get('m'))) tip.remove(); // a tooltip whose target is not drawn is not drawn either
         continue;
       }
       const r = anchor.getBoundingClientRect();
@@ -136,7 +136,7 @@ window.Mockup = (() => {
       const host = hostEl.getBoundingClientRect();
       const w = tip.offsetWidth;
       // T1b: inside the tutor panel a tooltip keeps the panel's 16 px margin; elsewhere 8 px from the window's edge.
-      const gut = tip.classList.contains('is-wrap') ? 16 : params.get('m') === 't1b' ? (hostEl.classList.contains('inspector') ? 16 : 8) : 4; // a wrapping tooltip stays inside the panel's 16 gutter
+      const gut = tip.classList.contains('is-wrap') ? 16 : ['t1b', '9b'].includes(params.get('m')) ? (hostEl.classList.contains('inspector') ? 16 : 8) : 4; // a wrapping tooltip stays inside the panel's 16 gutter (M9b keeps T1b's rule)
       const left = Math.max(gut, Math.min(r.left + r.width / 2 - w / 2 - host.left, host.width - w - gut));
       // data-place="above": a target at the window's bottom (the composer's chip) — open 6 px over it instead.
       tip.style.top = `${Math.round(tip.dataset.place === 'above' ? r.top - host.top - tip.offsetHeight - 6 : r.bottom - host.top + 6)}px`;
@@ -307,8 +307,10 @@ window.Mockup = (() => {
     // T1b
     '.pq-head, .region-bar, .at-picker .at-note, .tu-attach-fail span, .tooltip .why, ' +
     // M9a
-    '.save-pop p, .frame-fail, .frame-bar .fb-title, .d-sub, .notes-pane .pe-text, .memo-list .pe-text';
-  const COMPOUNDS = ['쪽 번호', '디스크 공간', '필기와 태그', '지운 것', '새 위치', 'G 단백질', '새 컬렉션', '어느 쪽', '원본 파일', '자막 파일', '현재 위치', '본문 일치', '끌어 놓', '지금 화면', '읽은 대본', '필기 색', '필기 도구', '필기 칸', '시간 메모', '정지 화면', '확인 문제', '임시 내보내기', '필기 내보내기', '펜 필기'];
+    '.save-pop p, .frame-fail, .frame-bar .fb-title, .d-sub, .notes-pane .pe-text, .memo-list .pe-text, ' +
+    // M9b
+    '.proposal .p-kind, .proposal .ps-text, .notes-count, .cr-tail';
+  const COMPOUNDS = ['쪽 번호', '디스크 공간', '필기와 태그', '지운 것', '새 위치', 'G 단백질', '새 컬렉션', '어느 쪽', '원본 파일', '자막 파일', '현재 위치', '본문 일치', '끌어 놓', '지금 화면', '읽은 대본', '필기 색', '필기 도구', '필기 칸', '시간 메모', '정지 화면', '확인 문제', '임시 내보내기', '필기 내보내기', '펜 필기', '노트 제안'];
   function copyLint() {
     const issues = [];
     for (const el of document.querySelectorAll(COPY)) {

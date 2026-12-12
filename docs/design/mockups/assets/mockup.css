@@ -6654,3 +6654,145 @@ h2,
   bottom: var(--space-4);
   max-width: min(1300px, calc(100% - 16px));
 }
+
+/* ── M9b (spec 2026-11-27 §13, mockups §18 M9b): proposal cards, their state lines, check-question rows ───────────────────────── */
+/* The card (13.5): a group on --bg-raised + e0 over the column's full width; the head's kind icon is 16. */
+.proposal .p-head > .icon {
+  flex: none;
+}
+.proposal .p-head .p-kind {
+  white-space: nowrap;
+}
+/* The agent's text: line breaks kept (text nodes only), long words broken rather than overflowing the column. */
+.proposal .p-text {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.proposal .p-text.is-clamped {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 8;
+  overflow: hidden;
+}
+/* 더 보기 and 정답 보기 are disclosure buttons that hug their label at the body's start edge (the chevron on the text's edge). */
+.proposal .p-more,
+.proposal .p-answer-btn {
+  align-self: flex-start;
+  margin-top: calc(var(--space-4) * -1);
+  color: var(--text-secondary);
+}
+.proposal .p-answer {
+  margin-top: calc(var(--space-6) * -1);
+  font: var(--type-footnote);
+  color: var(--text-secondary);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+/* Receiving: the actions are off until the turn ends ("답을 받는 중입니다"). */
+.proposal.is-streaming .p-actions .btn {
+  pointer-events: none;
+}
+/* Editing (13.5 고치기): the body becomes fields — a note's grows to 10 lines, then scrolls; a check question has 문제 and 정답. */
+.proposal.is-editing {
+  gap: var(--space-6);
+}
+.proposal .p-label {
+  margin-top: var(--space-2);
+  font: var(--type-caption);
+  color: var(--text-secondary);
+}
+.proposal .p-field {
+  min-height: 40px; /* local: two lines of 20 — the smallest field */
+  max-height: 212px; /* local: ten lines of 20 + 12 */
+  overflow: hidden;
+  padding: var(--space-6) var(--space-8);
+  border-radius: var(--radius-md);
+  background: var(--bg-field);
+  box-shadow: inset 0 0 0 1px var(--separator-on-surface);
+  font: var(--type-paragraph);
+  color: var(--text-primary);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.proposal .p-field.is-focus {
+  box-shadow: inset 0 0 0 1.5px var(--focus);
+}
+.proposal .p-field .caret {
+  display: inline-block;
+  width: 1px;
+  height: 15px; /* local: the field caret of 13 px text */
+  margin-left: 1px;
+  vertical-align: text-bottom;
+  background: var(--text-primary);
+}
+.proposal.is-editing .p-actions {
+  margin-top: var(--space-2);
+}
+/* A card that became one line (13.5 상태 줄): height 32, the same surface; the chip or 되살리기 follows the words. */
+.proposal.p-state {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-6);
+  height: 32px;
+  padding: 0 var(--space-12);
+  font: var(--type-footnote);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.proposal.p-state .ps-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.proposal.p-state .cite {
+  flex: none;
+}
+.proposal.p-state .btn {
+  margin-left: auto;
+  margin-right: calc(var(--space-6) * -1);
+}
+
+/* Check-question rows (13.8): the 필기 칸 row without a colour bar; the 시간 메모 칸 row with the icon in the dot's place. */
+.card-row::before {
+  display: none;
+}
+.card-row .cr-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+.card-row .cr-foot .p-answer-btn {
+  height: 20px; /* local: a row's line — the disclosure sits in the row's rhythm, not a control row */
+  color: var(--text-secondary);
+}
+.card-row .cr-tail {
+  margin-left: auto;
+  font: var(--type-caption);
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+.card-row .cr-answer {
+  font: var(--type-footnote);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.memo-row.card-row .mr-time .icon {
+  width: 14px;
+  height: 14px;
+  margin: 0 -1px; /* local: a 12 px box — the dot's — so the text column stands where the memo rows' does */
+  color: var(--text-secondary);
+}
+.memo-row.card-row .cr-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.memo-row.card-row .cr-body .mr-text {
+  -webkit-line-clamp: 4;
+}
+/* The kind "확인 문제" (plan P-12): a card has no colour, so the colour filter is off. */
+.notes-colors.is-disabled .cdot {
+  opacity: 0.4;
+}

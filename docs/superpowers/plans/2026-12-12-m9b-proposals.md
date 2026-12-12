@@ -54,7 +54,7 @@
 - **P-8 제안의 앵커 쓸기**(M9a Task 5 리뷰 → `m9b-carry.md`): `attachedAnchorsOf`가 세션의 제안 앵커 가운데 `span` · `region`(시간 앵커)을 모은다 — 쪽 앵커는 모든 세션이 함께 쓰므로 세션과 함께 쓸지 않는다(`message_sources`와 같은 규칙). 같은 이유로 `dropBeforeAnswer` · `retryTurn`이 지우는 답의 제안 앵커도 쓸어 간다(`proposalSpanAnchorsOf`). 시험: 쓸려 간 필기의 앵커를 가리키는 제안. → Task 5
 - **P-15 스트리밍 중의 받아들이기는 main이 거절한다**: 렌더러의 꺼진 단추만 믿지 않는다 — 답이 `streaming`이면 `VALIDATION_FAILED` "답을 받는 중입니다.". 실패 · 중지한 답의 제안은 받아들일 수 있다(13.4). → Task 5
 - **P-22 시간 자리의 저장 검사**(사전 점검 D-1): `checkCitations`는 큐의 `endMs > atMs`이고 `startMs < atMs + 1000`이면 시간 인용을 확인한다(`cuesAt`, `D/citations.ts:117-128`) — 표기는 초를 내려 쓰므로 0:15.5에 시작하는 큐(`lecture-60s.ko.srt`)를 `[[t0:15]]`가 확인한다. 그래서 `storedProposalPlace`의 시간 갈래 검사는 `startMs < atMs + 1000 && atMs < endMs`다(명세 13.4의 `{ atMs; startMs; endMs }`에 그 짝 규칙을 더함). 비용: 없음 — 확인된 큐는 늘 통과한다. → Task 4 · 5 · 6
-- **P-25 다시 보내기는 받아들인 것을 지우지 않는다**(사전 점검 D-15, 컨트롤러): 실패한 답을 다시 보내면(`retryTurn`) 그 답이 사라지지만, 받아들인 제안이 만든 노트 · 시간 메모 · 확인 문제는 사용자의 것이라 그대로 남고 출처도 잃지 않는다 — `retryTurn`이 새 답 행을 만든 뒤 그 답의 `accepted` 제안 행을 새 답으로 옮기고(`message_id`), `annotations` · `cards`의 `origin_message_id`를 새 답으로 바꾼 다음 옛 답을 지운다. 사라지는 것은 바뀐 답의 `pending` · `dismissed` 제안뿐이다(그 시간 앵커는 쓸린다). 새 답의 순번은 `MAX(ordinal) + 1`부터이고 옮긴 행도 넷에 든다. 비용: 다시 보낸 답이 받아들인 제안만큼 한도를 덜 갖는다(드문 길). → Task 5
+- **P-25 다시 보내기와 받아들인 것**(사전 점검 D-15, 컨트롤러 — 좁은 읽기): 실패한 답을 다시 보내면(`retryTurn`) 그 답의 행이 지워지고 그 제안 행도 모두(받아들인 것까지) `CASCADE`로 함께 간다. 받아들인 제안이 만든 노트 · 시간 메모 · 확인 문제는 사용자의 것이라 남고, 그 답이 사라졌으므로 `origin_message_id`는 `NULL`이 된다 — 009의 두 외래 키(`annotations.origin_message_id` `:20`, `cards.origin_message_id` `:83`)가 이미 `ON DELETE SET NULL`이라 코드는 바뀌지 않고 시험 하나로 못박는다. 새 답은 제안 0개로 시작한다(옮기지 않는다 — 출처를 잘못 붙이지 않고 새 답의 넷을 쓰지 않는다). 비용: 그 노트의 칸 툴팁 "튜터 제안에서 저장한 노트"가 사라진다. → Task 5
 - **P-20 `propose`의 검사와 쓰기 사이에 `await`가 없다**: 한도와 순번은 `addProposal`의 트랜잭션 하나가 정하고, `callPropose`는 동기 함수다 — 같은 답의 두 호출이 순번 3을 함께 갖지 못한다. → Task 5 · 6
 
 **렌더러와 화면**
@@ -529,7 +529,7 @@ LiveTurn += proposals: ProposalView[]   // every place that makes a LiveTurn sta
 
 **Files:**
 - Create: `DB/proposals.ts`(+ `packages/db/test/proposals.test.ts`), `DB/chunk-paragraph.ts`(`paragraphOfChunk` — 문단 행의 범위와 머리를 읽는 SQL의 한 곳, P-7).
-- Modify: `DB/conversations-repository.ts`(메서드 셋, `thread`가 `proposalsOf`로 채움, 비공개 `paragraphOf` `:483`이 `paragraphOfChunk`를 부르고 `headOf`는 그 모듈로 옮김, `dropBeforeAnswer` · `retryTurn`이 그 답의 제안 앵커도 쓸어 감 — P-8, `retryTurn`의 받아들인 제안 옮기기 — P-25, `OWN_REVISION` `:15`를 내보내 `DB/proposals.ts`와 함께 씀), `DB/annotations-repository.ts`(`writeAnnotationRow`를 내보내고 `create`가 그것을 부름, `writeCardRow`는 받아들이기만 씀 — P-7), `DB/anchor-sweep.ts`(`attachedAnchorsOf` + `proposalSpanAnchorsOf`), `DB/index.ts`.
+- Modify: `DB/conversations-repository.ts`(메서드 셋, `thread`가 `proposalsOf`로 채움, 비공개 `paragraphOf` `:483`이 `paragraphOfChunk`를 부르고 `headOf`는 그 모듈로 옮김, `dropBeforeAnswer` · `retryTurn`이 그 답의 제안 앵커도 쓸어 감 — P-8, `OWN_REVISION` `:15`를 내보내 `DB/proposals.ts`와 함께 씀), `DB/annotations-repository.ts`(`writeAnnotationRow`를 내보내고 `create`가 그것을 부름, `writeCardRow`는 받아들이기만 씀 — P-7), `DB/anchor-sweep.ts`(`attachedAnchorsOf` + `proposalSpanAnchorsOf`), `DB/index.ts`.
 - Test: `packages/db/test/anchor-sweep.test.ts`(이월 시험), `conversations-repository.test.ts`(스레드 · 지움), `annotations-repository.test.ts`(바뀐 `create`가 그대로).
 
 **Interfaces:** Consumes: Task 4 전부, `pageAnchorIn` · `timeAnchorIn` · `insertAnchor`, `annotationShape` · `searchTextOf` · `ANNOTATION_LIMITS`. Produces:
@@ -541,7 +541,7 @@ export interface AddProposalInput {
   anchor: { kind: 'page'; revisionId: string; pageIndex: number } | { kind: 'time'; media: TimeMedia; revisionId: string; startMs: number; endMs: number };
 }
 export type AddProposalResult = { ok: true; view: ProposalView } | { ok: false; code: 'PROPOSAL_BUDGET' };
-/** One transaction: the answer must be a tutor message still streaming (NOT_FOUND otherwise); with four proposals already it is the budget; else ordinal MAX(ordinal) + 1 (P-25: a resent answer may hold moved accepted rows). */
+/** One transaction: the answer must be a tutor message still streaming (NOT_FOUND otherwise); with four proposals already it is the budget; else the next ordinal (0–3). */
 export function addProposal(db: Db, input: AddProposalInput, now: string): AddProposalResult;
 /** The proposals of these messages in ordinal order, as the thread and the card draw them (one query). */
 export function proposalsOf(db: Db, messageIds: readonly string[]): Map<string, ProposalView[]>;
@@ -574,7 +574,7 @@ decideProposal(input: DecideInput, d: DecideDeps): Decided;
   - 쓴 뒤 살아 있는 필기 > `ANNOTATION_LIMITS.perItem` → `LIMIT_REACHED`(전체 되돌림). 제안 행 `accepted` · `annotation_id`/`card_id` · `decided_at`. `changed = { itemId, ids: [새 id] }`.
 - 버리기 → `dismissed` · `decided_at`; 되살리기 → `pending` · `decided_at NULL`. 둘 다 `changed: null`.
 - 쓸기(P-8): `attachedAnchorsOf`에 `UNION SELECT p.anchor_id FROM message_proposals p JOIN anchors a ON a.id = p.anchor_id JOIN messages m ON m.id = p.message_id WHERE m.conversation_id IN (…) AND a.precision IN ('span', 'region')`. `dropBeforeAnswer`는 답의 `proposalSpanAnchorsOf([tutorId])`를 지우기 전에 모아 쓴다.
-- 다시 보내기(P-25): `retryTurn`은 새 답 행을 넣은 뒤 옛 답의 `accepted` 제안을 새 답으로 옮기고(`UPDATE message_proposals SET message_id = 새 답 WHERE message_id = 옛 답 AND state = 'accepted'`), `annotations` · `cards`의 `origin_message_id`를 옛 답에서 새 답으로 바꾸고, 남은(`pending` · `dismissed`) 제안의 시간 앵커를 모은 다음 옛 답을 지우고 그 앵커를 쓴다 — 받아들인 것이 만든 노트 · 메모 · 카드와 그 출처는 그대로다.
+- 다시 보내기(P-25 · P-8): `retryTurn`은 실패한 답의 `proposalSpanAnchorsOf([그 답])`를 지우기 전에 모으고, 답을 지운 뒤 그 앵커를 쓴다. 받아들인 것이 만든 노트 · 메모 · 카드는 건드리지 않는다 — 009의 `ON DELETE SET NULL`이 그 `origin_message_id`를 비운다(따로 지우거나 비우는 코드 없음).
 
 **시험**
 | 사례 | 기대 |
@@ -592,7 +592,7 @@ decideProposal(input: DecideInput, d: DecideDeps): Decided;
 | 누르지 않은 제안 둘과 받아들인 하나 | 필기 · 카드 행은 받아들인 하나뿐(양성 대조) |
 | 받아들인 노트를 지움 → `sweepDeleted` | 보기의 `result.live` false → `result: null` · 상태 `accepted` |
 | `dropBeforeAnswer` | 제안 행이 사라지고 그 시간 앵커가 쓸림(다른 세션의 같은 큐 인용이 있으면 남음 — 양성 대조) |
-| `retryTurn` — 실패한 답에 받아들인 노트 하나 · 받아들인 카드 하나 · 기다리는 시간 제안 하나 · 버린 제안 하나(P-25) | 노트 · 카드 행은 그대로이고 `deleted_at` 없음, 그 `origin_message_id`는 새 답; 받아들인 제안 둘은 새 답의 행(같은 순번 · `accepted` · 같은 결과 id); 기다림 · 버림은 사라지고 그 시간 앵커가 쓸림; 새 답의 `addProposal`은 순번 `MAX + 1`부터, 옮긴 둘을 넷에 셈 |
+| `retryTurn` — 실패한 답에서 받아들인 노트 하나 · 받아들인 카드 하나 · 기다리는 시간 제안 하나(P-25) | 노트 · 카드 행은 그대로이고 `deleted_at` 없음, 둘 다 `origin_message_id`가 `NULL`; 실패한 답의 제안 행은 하나도 남지 않고 기다리던 제안의 시간 앵커가 쓸림; 새 답의 `proposals()`는 빈 배열이고 첫 `addProposal`의 순번은 0 |
 | 실패(`failed`)한 답 · 중지(`stopped`)한 답의 제안 받아들이기(13.4) | 됨 — 노트 행이 생김(양성 대조: 같은 제안이 `streaming`일 때는 "답을 받는 중입니다.") |
 | 시간 자리의 `addProposal` — 0:15.5–0:18.5 큐를 `[[t0:15]]`로(P-22) | 행이 생기고 `place_json`이 `{ atMs: 15000, startMs: 15500, endMs: 18500 }` |
 | `paragraphOfChunk` | 행 → 범위와 16 code point 머리(`ConversationsRepository.paragraphOf`의 지금 시험이 그대로 통과); 없는 id · `null` → `null` |
@@ -622,7 +622,7 @@ it('a proposal holds an anchor while it is there, and its session takes it away 
 
 **게이트 spec**: 화면 무관 — `pnpm typecheck && pnpm test`, `E/trash-data.spec.ts` · `E/tutor-failures.spec.ts`(다시 보내기 · 답 전 실패의 지움).
 
-- [ ] **Step 1**: 시험 → 실패. **Step 2**: `DB/proposals.ts` · 메서드 · 쓸기 → 통과. **Step 3**: 작업마다 녹색. 커밋 `feat(db): tutor proposals — written on the place's shared anchor with the answer's next ordinal (four at most), read with the paragraph and whether what they made is still there, accepted in one transaction as a page note with its paragraph, a time memo or a card on an anchor of its own; a session's purge, a dropped answer and a resend sweep their proposals' time anchors (m9b carry), and a resend moves the accepted proposals and their notes' origin to the new answer`.
+- [ ] **Step 1**: 시험 → 실패. **Step 2**: `DB/proposals.ts` · 메서드 · 쓸기 → 통과. **Step 3**: 작업마다 녹색. 커밋 `feat(db): tutor proposals — written on the place's shared anchor with the answer's next ordinal (four at most), read with the paragraph and whether what they made is still there, accepted in one transaction as a page note with its paragraph, a time memo or a card on an anchor of its own; a session's purge, a dropped answer and a resend sweep their proposals' time anchors (m9b carry), and a resend keeps the notes and cards accepted from the answer it replaces, with no origin`.
 
 ---
 
@@ -1149,7 +1149,7 @@ export const M9B_EVIDENCE_GROUPS: readonly SceneGroup[];   // 증거에만 있�
 
 **요구 사항**
 - 데모(명세 20.5, 1분): 튜터에게 노트와 확인 문제를 부탁 → 카드 → 노트로 저장 → 쪽 표지 → 문제로 저장 → 필기 칸의 확인 문제 → 세션 내보내기. 장 제목과 시각은 `demo-chapters.json`.
-- `spec-amendments.md` 19절 B: B1 범위(명세 13절 · N1), B2 계획 판정 P-4 · P-5 · P-6 · P-9 · P-10 · P-11 · P-12 · P-13 · P-14 · P-22 · P-23 · P-25(표 — M9a A6의 꼴), B3 목업 승인 때 바뀐 값과 17절 밖의 새 글(사전 점검 D-13 — 저장 패널 제목 "세션 내보내기", 칸의 "확인 문제 N개"(P-12), main의 거절 글 "제안을 찾을 수 없습니다." · "다른 곳에서 바뀐 제안입니다." · "이 자료에 맞지 않는 자리입니다.", 세션 내보내기 머리의 "자료" · "시작" · "에이전트"), B4 구현 중 판정(컨트롤러)과 진행 판정(P-2 · P-16), B5 소유자 확인(PR에서) — 제안 습관 · 정답 접힘(N34) · 받아들이기는 되돌리기 밖(N37) · 세션 내보내기의 꺾기(P-11) · 다시 보낸 답이 받아들인 제안을 옮김(P-25).
+- `spec-amendments.md` 19절 B: B1 범위(명세 13절 · N1), B2 계획 판정 P-4 · P-5 · P-6 · P-9 · P-10 · P-11 · P-12 · P-13 · P-14 · P-22 · P-23 · P-25(표 — M9a A6의 꼴), B3 목업 승인 때 바뀐 값과 17절 밖의 새 글(사전 점검 D-13 — 저장 패널 제목 "세션 내보내기", 칸의 "확인 문제 N개"(P-12), main의 거절 글 "제안을 찾을 수 없습니다." · "다른 곳에서 바뀐 제안입니다." · "이 자료에 맞지 않는 자리입니다.", 세션 내보내기 머리의 "자료" · "시작" · "에이전트"), B4 구현 중 판정(컨트롤러)과 진행 판정(P-2 · P-16), B5 소유자 확인(PR에서) — 제안 습관 · 정답 접힘(N34) · 받아들이기는 되돌리기 밖(N37) · 세션 내보내기의 꺾기(P-11) · 다시 보낸 답에서 받아들인 노트 · 카드는 남되 출처를 잃음(P-25).
 - `acceptance.md`: "M9b 완료 조건"(명세 1.2의 줄마다 그것을 증명한 시험 — Task 14 · 13 · 15), AC11 · AC15 · AC19에 M9b 근거. `next-session.md`: "M9b 결과"(측정값 — `propose` main · 받아들이기 → 표지, Mac 실행 id) · "M10 입력"(`get_notes`, 긴 세션 탭, 라이브러리 확인 문제 묶음, 확인 문제의 고치기, 판본이 바뀔 때의 재앵커) · 이 계획이 밖에 둔 M9a 남은 것(자기 점검 끝의 표). `mac-verification.md` "M9b": 실행 id, 실제 Mac의 실기 줄 — frame-ready(Task 15의 나눔으로), 카드 글 영역의 한글 IME(다크), VoiceOver로 카드 · 받음 줄 · 확인 문제 행.
 - 컨트롤러:
   1. 로컬 전체 E2E(`taskset -c 0-3 pnpm e2e:xvfb`) → **`pnpm e2e:macwin`**(P-19) → Linux CI 녹색 → Mac `all`(최종 코드에서 두 번까지). 간헐 실패는 줄마다 적고 원인을 찾는다.
@@ -1240,7 +1240,7 @@ export const M9B_EVIDENCE_GROUPS: readonly SceneGroup[];   // 증거에만 있�
 | 판본이 바뀔 때의 재앵커 | 밖 — 새 판본 경로가 생기는 M12 · M14(받아들인 노트도 같은 규칙) |
 
 ### 그 밖의 점검
-- **명세 고침과 판정**: P-4(`CONFLICT` → `VERSION_CONFLICT`) · P-5(입력 객체 하나) · P-6(`place.paragraph`) · P-9(`BAD_ARGS` 칩 없음) · P-10(물러난 자리의 회전) · P-11(세션 내보내기의 꺾기 — 라벨은 그대로 — 와 상태 낱말) · P-12(칸의 개수) · P-13(카드 메뉴) · P-14(`inject`의 주입 카드) · P-22(시간 자리의 저장 검사) · P-23(지운 시간 메모의 줄) · P-25(다시 보내기가 받아들인 것을 옮김)가 명세 글을 바꾼다. Task 17이 `spec-amendments.md` 19절 B에 모으고 명세 본문에 표시한다(P-21). P-2(시작 기준)와 P-16(투어 그림)은 진행 판정이라 B4에 적는다.
+- **명세 고침과 판정**: P-4(`CONFLICT` → `VERSION_CONFLICT`) · P-5(입력 객체 하나) · P-6(`place.paragraph`) · P-9(`BAD_ARGS` 칩 없음) · P-10(물러난 자리의 회전) · P-11(세션 내보내기의 꺾기 — 라벨은 그대로 — 와 상태 낱말) · P-12(칸의 개수) · P-13(카드 메뉴) · P-14(`inject`의 주입 카드) · P-22(시간 자리의 저장 검사) · P-23(지운 시간 메모의 줄) · P-25(다시 보내기 — 받아들인 것은 남고 출처는 `NULL`)가 명세 글을 바꾼다. Task 17이 `spec-amendments.md` 19절 B에 모으고 명세 본문에 표시한다(P-21). P-2(시작 기준)와 P-16(투어 그림)은 진행 판정이라 B4에 적는다.
 - **문구 검사**: 새 화면 문구는 명세 17절 M9b 줄에서만 온다. 판정으로 쓰는 낱말 셋 — "확인 문제 N개"(17절 "필기 내보내기" 줄의 낱말, P-12), 받아들이기 · 세션 내보내기 실패 토스트의 제목은 main의 원인 글(새 문구 없음), 세션 내보내기 머리의 "자료" · "시작" · "에이전트"(13.11 원문의 낱말, `M/strings.ts`). `COMPOUNDS`에 "노트 제안"(Task 11). DB의 거절 글은 렌더러의 비활성 이유와 같은 낱말이다(Task 5 · 12).
 - **이름의 일관성**: 아래 이름이 만드는 작업과 쓰는 작업에서 같은지 확인했다.
   - `ProposalKind` · `ProposalState` · `ProposalPlace` · `ProposalView`(`result.live`) · `MessageView.proposals` · `TutorTurnEvent`의 `proposal` · `LiveTurn.proposals`(4) → 5 · 6 · 8 · 11 · 12 · 13. `StoredProposalPlace` · `storedProposalPlace` · `ProposalBody` · `proposalBodySchema` · `parseProposalAt` · `tutorProposalInput` · `TutorProposalInput` · `sessionsExportInput` · `TUTOR_LIMITS.proposalsPerTurn` · `proposalAtChars` · `proposalNoteChars` · `proposalQuestionChars` · `proposalAnswerChars`(4) → 5 · 6 · 8 · 11 · 13. `AnnotationsChanged.reason 'accepted'`(4) → 8 · 11.
@@ -1255,4 +1255,4 @@ export const M9B_EVIDENCE_GROUPS: readonly SceneGroup[];   // 증거에만 있�
 - **가짜 컨트롤 없음**: 리더 쪽(9 · 10)을 카드(11)보다 먼저 지어 받음 줄의 칩이 갈 곳이 먼저 서고, [고치기]는 처리기와 함께 Task 12에서 그린다.
 - **자리표시 없음**: 값 · 글 · 차례는 표와 코드로 두었다. 긴 고정 내용(문구 17절 · 장면 18절 · 예산 19절 · 도구 설명 13.1 · 지시문 13.3 · 대본 13.10)은 명세 절을 가리킨다(P-0). 시험 파일 안의 도움 함수(Task 5의 이월 시험 · Task 13의 `THREAD` · `OPTIONS`)는 무엇을 짓는지 적었다.
 - **한 곳에서 함께 씀**(사전 점검 D-6 — 베끼라는 지시가 없다): `plant` → `E/annotation-helpers.ts`, 문단 행의 SQL → `DB/chunk-paragraph.ts`의 `paragraphOfChunk`, 확인된 인용 → 자리 · 라벨 → `MT/places.ts`의 `placeOfVerified`, 저장 패널 처리기 → `M/ipc/save-export.ts`의 `saveExport`(과 `shownTime`), 쪽의 정규화한 항목 → `RP/paragraphMark.ts`의 `normalizedRuns`, 꺾기 도움 → `L/notes-export.ts`의 `escapeInline` · `escapedLines` · `quotedLines`.
-- **범위**: 결정에 없던 것은 더하지 않았다. 판정이 더한 것(`place.paragraph` · `writeAnnotationRow` · `writeCardRow` · `proposalSpanAnchorsOf` · `paragraphOfChunk` · `placeOfVerified` · `scopeCiteMaterials` · `saveExport` · `materialLengths` · `seedToolRead` · `inMainTurn` · `pageNotePoint` · `normalizedRuns` · `AnswerFold` · `frameReady`의 나눔 · 다시 보내기의 옮김)은 모두 명세의 동작이나 M9a 이월 · 사전 점검을 지키기 위한 것이다. 새 런타임 의존성 · 마이그레이션은 없다.
+- **범위**: 결정에 없던 것은 더하지 않았다. 판정이 더한 것(`place.paragraph` · `writeAnnotationRow` · `writeCardRow` · `proposalSpanAnchorsOf` · `paragraphOfChunk` · `placeOfVerified` · `scopeCiteMaterials` · `saveExport` · `materialLengths` · `seedToolRead` · `inMainTurn` · `pageNotePoint` · `normalizedRuns` · `AnswerFold` · `frameReady`의 나눔)은 모두 명세의 동작이나 M9a 이월 · 사전 점검을 지키기 위한 것이다. 새 런타임 의존성 · 마이그레이션은 없다.

@@ -752,6 +752,7 @@ export class ConversationsRepository {
         tools: (tools.get(m.id) ?? []).map((t) => toToolChip(t, selectionBySeq.get(m.seq - 1) === true)),
         sent: m.sent_json === null ? null : (JSON.parse(m.sent_json) as SentScope),
         unverified: null,
+        proposals: [],
       };
     });
     return { session: toSummary(summary), item, materials: this.materials(id), messages };

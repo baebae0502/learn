@@ -213,4 +213,4 @@ export interface AnnotationsList { annotations: AnnotationRecord[]; cards: CardR
 export interface AnnotationsApplied { versions: Array<{ id: string; version: number }> }
 export interface AnnotationImage { mime: 'image/jpeg'; data: string; width: number; height: number }
 /** After a commit: another window reads again; `origin` is the window that wrote, which ignores it (P-5). */
-export interface AnnotationsChanged { itemId: string; reason: 'saved'; ids?: string[]; origin?: number }
+export interface AnnotationsChanged { itemId: string; reason: 'saved' | 'accepted'; ids?: string[]; origin?: number }

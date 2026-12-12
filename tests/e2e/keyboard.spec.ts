@@ -5,12 +5,7 @@ import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { expectNoSeriousA11y } from './a11y';
 import { beginDrag, cancelDrag, hover } from './dnd-helpers';
-import {
-  FIXTURES, addToCollection, closeSheet, displayRoom, createCollection, distinctPdfs, drag, dropSource, enabledMenuCommands, expectWindow, holdCopies, holdOpenDialog, holdSaveDialog, importFiles, importPause, importPaths, importResume, importWaiting, launch, libraryTab, mainWindow, readerTab, runMenuAccelerator,
-  makeTags, menuItemEnabled, openItem, organizeSnapshot, releaseCopies, releaseOpenDialog, releaseSaveDialog, rowAt, rowByTitle, runMenuCommand, selectRows, sheetReleased, showItemPanel,
-  specialRow, stubContextMenu, stubFolderPicker, stubFolderPicks, stubOpenDialog, tagChip, trashItems, translationFake, treeRow, waitImportIdle,
-  selectInPage, textExtraction, textIdle, imageState, quiet, videoReady, menuSnapshot, videoState, setPdfZoom,
-} from './helpers';
+import { FIXTURES, addToCollection, closeSheet, displayRoom, createCollection, distinctPdfs, drag, dropSource, enabledMenuCommands, expectWindow, holdCopies, holdOpenDialog, holdSaveDialog, importFiles, importPause, importPaths, importResume, importWaiting, launch, libraryTab, mainWindow, readerTab, runMenuAccelerator, makeTags, menuItemEnabled, openItem, organizeSnapshot, releaseCopies, releaseOpenDialog, releaseSaveDialog, rowAt, rowByTitle, runMenuCommand, selectRows, sheetReleased, showItemPanel, specialRow, stubContextMenu, stubFolderPicker, stubFolderPicks, stubOpenDialog, tagChip, trashItems, translationFake, treeRow, waitImportIdle, selectInPage, textExtraction, textIdle, imageState, quiet, videoReady, menuSnapshot, videoState, setPdfZoom, inMainTurn } from './helpers';
 import { attachPassage, consentAndChoose } from './tutor-helpers';
 import { atMaterials, chipOf, clearComposer, composer, options, optionOf, picker, shot, typeInComposer } from './tutor-scene';
 
@@ -1127,11 +1122,11 @@ test('the video reader\'s other states pass axe: the stage mode, the 1024 window
 
     // The stage mode: the controls on the dark bar and a sentence on the picture.
     await page.getByTestId('video-fullscreen').click();
-    await expect.poll(() => app.evaluate(() => (globalThis as unknown as { __learnTest: { stageState(): { stage: boolean; fullScreen: boolean; pending: boolean } } }).__learnTest.stageState())).toMatchObject({ stage: true, fullScreen: true, pending: false });
+    await expect.poll(() => inMainTurn<{ stage: boolean; fullScreen: boolean; pending: boolean }>(app, 'stageState')).toMatchObject({ stage: true, fullScreen: true, pending: false });
     await expectNoSeriousA11y(page, 'video reader, the stage mode');
     await page.getByTestId('video-stage').focus();
     await page.keyboard.press('Escape');
-    await expect.poll(() => app.evaluate(() => (globalThis as unknown as { __learnTest: { stageState(): { stage: boolean; pending: boolean } } }).__learnTest.stageState())).toMatchObject({ stage: false, pending: false });
+    await expect.poll(() => inMainTurn<{ stage: boolean; pending: boolean }>(app, 'stageState')).toMatchObject({ stage: false, pending: false });
 
     // The 1024 window: the reader and the transcript at their narrowest.
     const win = await mainWindow(app);

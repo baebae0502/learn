@@ -793,9 +793,73 @@ describe('state (E2E textState)', () => {
       expect(settled).not.toHaveBeenCalled();
       expect(job(a.sha)).toMatchObject({ state: 'queued', attempts: 0 }); // what the database of a stalled run shows
       expect(r.s.state()).toMatchObject({ live: true, looping: false, lastError: 'INTERNAL/SQLITE_BUSY', idleWaiters: 1 });
-      expect(whats(r.s).slice(-4)).toEqual(['loop-start', 'idle-wait', 'loop-error INTERNAL/SQLITE_BUSY', 'loop-end error']);
-      expect(warn.mock.calls).toEqual([['[text] the body text loop stopped: INTERNAL/SQLITE_BUSY']]);
+      expect(whats(r.s).slice(-5)).toEqual(['loop-start', 'idle-wait', 'loop-error INTERNAL/SQLITE_BUSY', 'loop-restart 1000', 'loop-end error']);
+      expect(warn.mock.calls).toEqual([]); // a restart that may work says nothing: the event and lastError say why
       expect(JSON.stringify(r.s.state())).not.toContain('secret');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('a loop that fails twice and then works starts again after each wait, and the job is done with the count back at zero', async () => {
+    const a = addPdf(1);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const busy = Object.assign(new Error('database is locked'), { code: 'SQLITE_BUSY' });
+      let fileReads = 0;
+      const r = rig([reads(1)], { paused: true, files: (sha) => { fileReads += 1; if (fileReads <= 2) throw busy; return `/files/${sha.slice(0, 4)}.pdf`; } });
+      r.s.firstIdle();
+      r.s.startupChecked();
+      r.s.control('now');
+      const settled = vi.fn();
+      void r.s.idle().then(settled);
+      await tick();
+      expect(r.delays.map((d) => d.ms)).toEqual([1000]);
+      r.delays.splice(0)[0]!.go();
+      await tick();
+      expect(r.delays.map((d) => d.ms)).toEqual([5000]);
+      expect(settled).not.toHaveBeenCalled();
+      r.delays.splice(0)[0]!.go();
+      await until(() => settled.mock.calls.length === 1);
+      expect(job(a.sha).state).toBe('done');
+      expect(whats(r.s).filter((w) => w.startsWith('loop-restart'))).toEqual(['loop-restart 1000', 'loop-restart 5000']);
+      // The count began again at the job: a new failure waits the first time again.
+      expect(warn.mock.calls).toEqual([]);
+      fileReads = 0;
+      addPdf(2);
+      r.s.wake();
+      await tick();
+      expect(r.delays.map((d) => d.ms)).toEqual([1000]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('a loop that always fails waits 1 s, 5 s and 30 s, then stays stopped with idle() waiting and one warning', async () => {
+    addPdf(1);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const busy = Object.assign(new Error('database is locked'), { code: 'SQLITE_BUSY' });
+      const r = rig([reads(1)], { paused: true, files: () => { throw busy; } });
+      r.s.firstIdle();
+      r.s.startupChecked();
+      r.s.control('now');
+      const settled = vi.fn();
+      void r.s.idle().then(settled);
+      for (const ms of [1000, 5000, 30000]) {
+        await tick();
+        expect(r.delays.map((d) => d.ms)).toEqual([ms]);
+        expect(warn.mock.calls).toEqual([]);
+        r.delays.splice(0)[0]!.go();
+      }
+      await tick();
+      await tick();
+      expect(r.delays).toEqual([]);
+      expect(whats(r.s).filter((w) => w.startsWith('loop-restart'))).toEqual(['loop-restart 1000', 'loop-restart 5000', 'loop-restart 30000']);
+      expect(whats(r.s).at(-1)).toBe('loop-end error');
+      expect(settled).not.toHaveBeenCalled();
+      expect(r.s.state()).toMatchObject({ looping: false, lastError: 'INTERNAL/SQLITE_BUSY', idleWaiters: 1 });
+      expect(warn.mock.calls).toEqual([['[text] the body text loop gave up after 3 restarts: INTERNAL/SQLITE_BUSY']]);
     } finally {
       warn.mockRestore();
     }

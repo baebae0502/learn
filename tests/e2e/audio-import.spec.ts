@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import type { ImportReport } from '../../packages/domain/src/library';
-import { FIXTURES, importPaths, launch } from './helpers';
+import { FIXTURES, importPaths, launch, inMainTurn, type HookResult } from './helpers';
 
 // Audio items have no screen yet: what is checked is what main knows of the files, through the page's API.
 interface Hooks {
@@ -58,10 +58,10 @@ test('an mp4 with only a sound track is audio, not video', async ({}, testInfo) 
 test('subtitle sentences find an audio item, and its matches are time rows', async ({}, testInfo) => {
   const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
   try {
-    const enqueue = (paths: string[]) => app.evaluate((_e, paths) => (globalThis as unknown as G).__learnTest.enqueueImport({ paths }), paths);
+    const enqueue = (paths: string[]) => inMainTurn<HookResult<G['__learnTest'], 'enqueueImport'>>(app, 'enqueueImport', { paths });
     expect(await enqueue([fixture('lecture-60s.mp3'), fixture('lecture-60s.ko.srt')])).toBe(1);
-    await expect.poll(() => app.evaluate(() => (globalThis as unknown as G).__learnTest.importReports().length), { message: 'the run reported' }).toBe(1);
-    const report = await app.evaluate(() => (globalThis as unknown as G).__learnTest.importReports()[0]!);
+    await expect.poll(() => inMainTurn<unknown[]>(app, 'importReports').then((r) => r.length), { message: 'the run reported' }).toBe(1);
+    const report = (await inMainTurn<HookResult<G['__learnTest'], 'importReports'>>(app, 'importReports'))[0]!;
     expect(report).toMatchObject({ imported: 1, failed: [], subtitles: { attached: 1, failed: [] } });
     const list = await rows(page);
     const audio = list!.find((i) => i.type === 'audio')!;

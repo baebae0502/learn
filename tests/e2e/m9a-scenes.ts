@@ -10,7 +10,7 @@ import { holdReplies } from './dnd-helpers';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
-import { applyOps, annotationRows, failAnnotationSaves, fillFrameCard, seedAnnotations } from './annotation-helpers';
+import { applyOps, annotationRows, failAnnotationSaves, fillFrameCard, plant, seedAnnotations, spanOf, type PlantSpec } from './annotation-helpers';
 import { expectNoSeriousA11y } from './a11y';
 import { cssContrast, inkContrast } from './contrast';
 
@@ -76,74 +76,8 @@ export const setTheme = async (page: Page, theme: 'light' | 'dark'): Promise<voi
   await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(theme === 'dark');
 };
 
-type Spec =
-  | { type: 'highlight' | 'underline'; color: number; words: [number, number]; comment?: string; page?: number }
-  | { type: 'note'; color: number; at: [number, number]; text?: string }
-  | { type: 'ink'; color: number; size?: 1 | 2 | 3; points: Array<[number, number]> };
-
-/** The words of page `n`: text offsets of the `a`-th to `b`-th word, from the reader's own text. */
-const spanOf = (page: Page, n: number, [a, b]: [number, number]) =>
-  page.evaluate(async ([p, x, y]) => {
-    const text = await window.__learnPdf!.pageText(p!);
-    const all = [...text.matchAll(/\S+/g)];
-    const first = all[Math.min(x!, all.length - 1)]!;
-    const last = all[Math.min(y!, all.length - 1)]!;
-    return { from: first.index!, to: last.index! + last[0].length };
-  }, [n, a, b] as const);
-
-/** Plants records on page 1 through the store: highlights and underlines on real words (anchored as a selection anchors them), notes and strokes at points of the page div (CSS px). */
-export async function plant(page: Page, itemId: string, revisionId: string, specs: Spec[]): Promise<string[]> {
-  const ids: string[] = [];
-  for (const spec of specs) {
-    let anchor: unknown = null;
-    if (spec.type === 'highlight' || spec.type === 'underline') {
-      const n = spec.page ?? 0;
-      const { from, to } = await spanOf(page, n, spec.words);
-      // The selection is made and read in one turn of the page, and made again until it gives an anchor. A page drawn at a new scale hides its
-      // text layer until it is drawn and the selection goes with it (anchorOfSelection: null), so a read in a later evaluate can meet a refit that
-      // came in between: the reader's 'auto' refit after closePanel (Mac all 48798224524: the board group planted 2 ms after the panel went, and
-      // a record with a null anchor reached act).
-      await expect(async () => {
-        anchor = await page.evaluate(async ([p, f, t]) => {
-          (document.activeElement as HTMLElement | null)?.blur();
-          await window.__learnPdf!.selectText(p!, f!, t!);
-          const made = window.__learnPdf!.anchorOfSelection();
-          window.getSelection()?.removeAllRanges();
-          return made;
-        }, [n, from, to] as const);
-        expect(anchor, `the words ${spec.words[0]}–${spec.words[1]} of page ${n + 1} anchored`).not.toBeNull();
-      }).toPass({ timeout: 10_000 });
-    }
-    ids.push(
-      await page.evaluate(
-        ([itemId, revisionId, spec, anchor]) => {
-          const toPdf = (x: number, y: number) => (window as unknown as AnnWin).__learnAnnotations.toPdf(0, x, y);
-          const s = spec as Spec;
-          const now = new Date().toISOString();
-          const id = crypto.randomUUID();
-          const common = { id, itemId: itemId as string, color: s.color, anchorId: '', version: 0, createdAt: now, updatedAt: now, originMessageId: null, image: null };
-          const region = (quad: number[]) => ({ kind: 'pdf', revisionId: revisionId as string, precision: 'region', pageIndex: 0, quads: [quad], coordinateSpace: 'pdf-user-space' });
-          let record: unknown;
-          if (s.type === 'highlight' || s.type === 'underline') record = { ...common, type: s.type, anchor, body: { comment: s.comment ?? '' } };
-          else if (s.type === 'note') {
-            const [x, y] = toPdf(s.at[0], s.at[1]);
-            record = { ...common, type: 'note', anchor: region([x, y, x, y, x, y, x, y]), body: { text: s.text ?? '노트' } };
-          } else if (s.type === 'ink') {
-            const flat = s.points.flatMap(([x, y]) => toPdf(x, y)).map((v) => Math.round(v * 100) / 100);
-            const xs = flat.filter((_, i) => i % 2 === 0);
-            const ys = flat.filter((_, i) => i % 2 === 1);
-            const [x0, x1, y0, y1] = [Math.min(...xs) - 1, Math.max(...xs) + 1, Math.min(...ys) - 1, Math.max(...ys) + 1];
-            record = { ...common, type: 'ink', anchor: region([x0, y1, x1, y1, x0, y0, x1, y0]), body: { size: s.size ?? 2, points: flat } };
-          }
-          (window as unknown as AnnWin).__learnAnnotations.getState().act(itemId as string, [{ kind: 'create', record } as never], { when: 'now', undo: true });
-          return id;
-        },
-        [itemId, revisionId, spec, anchor] as const,
-      ),
-    );
-  }
-  return ids;
-}
+type Spec = PlantSpec;
+export { plant, spanOf };
 
 /** The revision of an item (the scenes that open an item their own way need it to make a mark). */
 async function openPdfIds(page: Page, itemId: string): Promise<{ revisionId: string }> {

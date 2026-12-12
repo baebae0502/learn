@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { shouldGuardMissing } from './snapshot-guard';
-import { ROOT, importQueueState, launch, mainWindow, textExtraction, textIdle, type Session } from '../helpers';
+import { ROOT, importQueueState, launch, mainWindow, textExtraction, textIdle, type Session, inMainTurn } from '../helpers';
 
 /** @2x captures for the design critic (same size as docs/design/renders, 2880×1800). Not committed. */
 export const TOUR_DIR = path.join(ROOT, 'test-results', 'tour');
@@ -42,7 +42,7 @@ export async function bodyIndexDone(page: Page): Promise<void> {
 /** Per tour window: how many import runs main had reported when an import that reads no bodies itself began (importStarting). */
 const unread = new WeakMap<Page, number>();
 const importRuns = (app: ElectronApplication) =>
-  app.evaluate(() => (globalThis as unknown as { __learnTest: { importReports(): unknown[] } }).__learnTest.importReports().length);
+  inMainTurn<unknown[]>(app, 'importReports').then((r) => r.length);
 
 /** An import that does not wait for its PDFs' bodies begins in this window (the menu's import, a drop): see readEndedImports. */
 export async function importStarting(page: Page): Promise<void> {

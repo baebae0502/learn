@@ -2,6 +2,7 @@
 // move, up), so dragstart, React Aria's own handlers and dragend are the browser's; Finder's files are CDP drag events
 // carrying a real file.
 import { expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
+import { inMainTurn } from './helpers';
 
 /** The platform's move key while dropping (React Aria: ⌘ on macOS, Shift elsewhere). */
 export const MOVE_KEY = process.platform === 'darwin' ? 'Meta' : 'Shift';
@@ -126,7 +127,7 @@ export async function finderDrag(page: Page, file: string) {
 
 /** Main runs calls of these IPC channels `ms` late from now on — their change, its notice and the answer (test-hooks holdReplies); 0 puts it back. */
 export async function holdReplies(app: ElectronApplication, channels: string[], ms: number): Promise<void> {
-  await app.evaluate((_electron, input) => (globalThis as unknown as { __learnTest: { holdReplies(i: typeof input): void } }).__learnTest.holdReplies(input), { channels, ms });
+  await inMainTurn<void>(app, 'holdReplies', { channels, ms });
 }
 
 /** The next call of an IPC channel is refused (an error answer); the calls after it go to the handler that was there. */

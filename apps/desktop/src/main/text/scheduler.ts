@@ -63,7 +63,7 @@ export interface TextSchedulerEvent {
   what:
     | 'firstIdle' | 'startupChecked' | 'control' | 'start-waits' | 'delay' | 'begin' | 'kick-refused' | 'wake' | 'libraryChanged'
     | 'loop-start' | 'loop-end' | 'lane-wait' | 'lane-free' | 'job-start' | 'job-skip' | 'job-end' | 'loop-error'
-    | 'idle-wait' | 'idle-settled' | 'stop' | 'dispose' | 'prioritize';
+    | 'loop-restart' | 'idle-wait' | 'idle-settled' | 'stop' | 'dispose' | 'prioritize';
   detail?: string;
 }
 
@@ -122,6 +122,8 @@ export function createTextScheduler(d: TextSchedulerDeps): TextScheduler {
   let idleWaiters: Array<() => void> = [];
   const stats = { batchMs: [] as number[], pagesWritten: 0, activeMs: 0 };
   let lastError: string | null = null;
+  /** Restarts after an unexpected error since a job last settled. */
+  let restarts = 0;
   const events: TextSchedulerEvent[] = [];
   const note = (what: TextSchedulerEvent['what'], detail?: string): void => {
     events.push(detail === undefined ? { at: Date.now(), what } : { at: Date.now(), what, detail });
@@ -257,6 +259,7 @@ export function createTextScheduler(d: TextSchedulerDeps): TextScheduler {
   }
 
   function settle(repo: TextRepository, job: { id: string; sha256: string }, outcome: ExtractOutcome): void {
+    restarts = 0;
     note('job-end', `${short(job.id)} ${outcome.kind}`);
     switch (outcome.kind) {
       case 'done':
@@ -337,7 +340,16 @@ export function createTextScheduler(d: TextSchedulerDeps): TextScheduler {
     } catch (e) {
       lastError = errorCode(e);
       note('loop-error', lastError);
-      console.warn(`[text] the body text loop stopped: ${lastError}`); // codes only: no names in a log
+      const waits = TEXT_LIMITS.loopRestartMs;
+      if (restarts < waits.length) {
+        // The reason is lastError (and the loop-error event): a restart that works needs no log line.
+        const ms = waits[restarts]!;
+        restarts += 1;
+        note('loop-restart', String(ms));
+        void delay(ms).then(() => {
+          if (!disposed) kick();
+        });
+      } else console.warn(`[text] the body text loop gave up after ${waits.length} restarts: ${lastError}`); // codes only: no names in a log
     } finally {
       looping = false;
       note('loop-end', ended);

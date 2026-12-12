@@ -8,7 +8,7 @@ import { FIXTURES, expectWindow, libraryTab, rowByTitle, expectTooltipText, hove
 import { consentAndChoose, shaOf } from './tutor-helpers';
 import { inkContrast } from './contrast';
 import { canvasMask, savedPathMask, windowsOfDifference } from './ink-compare';
-import { annotationRows, annotationSaves, failAnnotationSaves, seedAnnotations } from './annotation-helpers';
+import { annotationRows, annotationSaves, failAnnotationSaves, plant, seedAnnotations, spanOf, type PlantSpec } from './annotation-helpers';
 
 const PARAGRAPHS = path.join(FIXTURES, 'paragraphs.pdf');
 const UNSET = { LEARN_E2E_SETTINGS: '' };
@@ -35,11 +35,6 @@ interface ReaderWin {
   __learnReader: { getState(): { handle: { flashAnnotation(id: string): void; markParagraph(pageIndex: number, p: { from: number; to: number; head: string }): Promise<string> } } };
 }
 
-type Spec =
-  | { type: 'highlight' | 'underline'; color: number; words: [number, number]; comment?: string }
-  | { type: 'note'; color: number; at: [number, number]; text?: string }
-  | { type: 'ink'; color: number; size?: 1 | 2 | 3; points: Array<[number, number]> };
-
 /** Opens paragraphs.pdf at 1440 × 900 (the critique's size), its pages drawn; `tutor` also gives the consent and the fake agent, so the basket takes passages. */
 async function open(where: { outputPath(...p: string[]): string }, tutor = false, file: { path: string; title: string } = { path: PARAGRAPHS, title: 'paragraphs' }): Promise<{ app: ElectronApplication; page: Page; itemId: string; revisionId: string }> {
   const s = await launch(where.outputPath('library'), where.outputPath('userdata'), { env: UNSET, colorScheme: null });
@@ -52,61 +47,6 @@ async function open(where: { outputPath(...p: string[]): string }, tutor = false
   await s.page.waitForFunction(() => window.__learnPdf !== undefined && (window as unknown as AnnWin).__learnAnnotations?.drawn !== undefined);
   await expect.poll(() => s.page.evaluate((id) => (window as unknown as AnnWin).__learnAnnotations!.state!(id).loaded, doc!.id)).toBe(true);
   return { app: s.app, page: s.page, itemId: doc!.id, revisionId: doc!.revisionId };
-}
-
-/** The words of page `pageIndex`, `size` of them from the `n`-th group of `every` words: text offsets of a span a person could select. */
-async function spanOf(page: Page, pageIndex: number, words: [number, number]): Promise<{ from: number; to: number }> {
-  return page.evaluate(async ([p, a, b]) => {
-    const text = await window.__learnPdf!.pageText(p!);
-    const all = [...text.matchAll(/\S+/g)];
-    const first = all[Math.min(a!, all.length - 1)]!;
-    const last = all[Math.min(b!, all.length - 1)]!;
-    return { from: first.index!, to: last.index! + last[0].length };
-  }, [pageIndex, words[0], words[1]] as const);
-}
-
-/** Plants records on page 1 through the store, as the tools will: highlights and underlines on real text (their anchors made as a selection makes them), notes and strokes at points of the page div (CSS px). */
-async function plant(page: Page, itemId: string, revisionId: string, specs: Spec[]): Promise<string[]> {
-  const ids: string[] = [];
-  for (const spec of specs) {
-    let anchor: unknown = null;
-    if (spec.type === 'highlight' || spec.type === 'underline') {
-      const { from, to } = await spanOf(page, 0, spec.words);
-      await page.evaluate(async ([f, t]) => {
-        (document.activeElement as HTMLElement | null)?.blur();
-        await window.__learnPdf!.selectText(0, f!, t!);
-      }, [from, to] as const);
-      anchor = await page.evaluate(() => window.__learnPdf!.anchorOfSelection());
-      await page.evaluate(() => window.getSelection()?.removeAllRanges());
-    }
-    const id = await page.evaluate(
-      ([itemId, revisionId, spec, anchor]) => {
-        const toPdf = (x: number, y: number) => (window as unknown as AnnWin).__learnAnnotations!.toPdf!(0, x, y);
-        const s = spec as Spec;
-        const now = new Date().toISOString();
-        const id = crypto.randomUUID();
-        const common = { id, itemId: itemId as string, color: s.color, anchorId: '', version: 0, createdAt: now, updatedAt: now, originMessageId: null, image: null };
-        const region = (quad: number[]) => ({ kind: 'pdf', revisionId: revisionId as string, precision: 'region', pageIndex: 0, quads: [quad], coordinateSpace: 'pdf-user-space' });
-        let record: unknown;
-        if (s.type === 'highlight' || s.type === 'underline') record = { ...common, type: s.type, anchor, body: { comment: s.comment ?? '' } };
-        else if (s.type === 'note') {
-          const [x, y] = toPdf(s.at[0], s.at[1]);
-          record = { ...common, type: 'note', anchor: region([x, y, x, y, x, y, x, y]), body: { text: s.text ?? '노트' } };
-        } else if (s.type === 'ink') {
-          const flat = s.points.flatMap(([x, y]) => toPdf(x, y)).map((v) => Math.round(v * 100) / 100);
-          const xs = flat.filter((_, i) => i % 2 === 0);
-          const ys = flat.filter((_, i) => i % 2 === 1);
-          const [x0, x1, y0, y1] = [Math.min(...xs) - 1, Math.max(...xs) + 1, Math.min(...ys) - 1, Math.max(...ys) + 1];
-          record = { ...common, type: 'ink', anchor: region([x0, y1, x1, y1, x0, y0, x1, y0]), body: { size: s.size ?? 2, points: flat } };
-        }
-        (window as unknown as AnnWin).__learnAnnotations!.getState().act(itemId as string, [{ kind: 'create', record } as never], { when: 'now', undo: true });
-        return id;
-      },
-      [itemId, revisionId, spec, anchor] as const,
-    );
-    ids.push(id);
-  }
-  return ids;
 }
 
 const drawn = (page: Page, n = 0) => page.evaluate((i) => (window as unknown as AnnWin).__learnAnnotations!.drawn!(i), n);
@@ -133,9 +73,9 @@ async function shot(page: Page, name: string, before?: () => Promise<void>): Pro
 }
 
 /** Eight highlights and eight underlines, one of each colour, on separate runs of words down the page. */
-const EIGHT: Spec[] = [
-  ...Array.from({ length: 8 }, (_, i): Spec => ({ type: 'highlight', color: i + 1, words: [i * 6, i * 6 + 2] })),
-  ...Array.from({ length: 8 }, (_, i): Spec => ({ type: 'underline', color: i + 1, words: [60 + i * 8, 60 + i * 8 + 2] })),
+const EIGHT: PlantSpec[] = [
+  ...Array.from({ length: 8 }, (_, i): PlantSpec => ({ type: 'highlight', color: i + 1, words: [i * 6, i * 6 + 2] })),
+  ...Array.from({ length: 8 }, (_, i): PlantSpec => ({ type: 'underline', color: i + 1, words: [60 + i * 8, 60 + i * 8 + 2] })),
 ];
 
 test('the planted annotations are drawn on their page in the three layers, in the order of spec 4.2, and nowhere else: not on another page, not in a thumbnail', async ({}, testInfo) => {

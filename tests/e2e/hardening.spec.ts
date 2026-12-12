@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type ElectronApplication } from '@playwright/test';
 import { ERROR_COPY } from '../../packages/domain/src/errors';
-import { clickToCloseSheet, expectWindow, importFiles, launch, stubOpenDialog } from './helpers';
+import { clickToCloseSheet, expectWindow, importFiles, launch, stubOpenDialog, inMainTurn } from './helpers';
 
 /** Bytes that sniff as a PDF; `body` makes the hash differ. */
 function fakePdf(dir: string, name: string, body: string): string {
@@ -14,9 +14,7 @@ function fakePdf(dir: string, name: string, body: string): string {
 
 /** main's E2E hook (test-hooks.ts stageCommitFailures): import commits fail as SQLite fails on a full disk, or not. */
 const failImportCommits = (app: ElectronApplication, code: 'SQLITE_FULL' | null) =>
-  app.evaluate((_electron, c) => {
-    (globalThis as unknown as { __learnTest: { failImportCommits(input: { code: 'SQLITE_FULL' | null }): void } }).__learnTest.failImportCommits({ code: c });
-  }, code);
+  inMainTurn<void>(app, 'failImportCommits', { code });
 
 test('a full disk at the import commit says so with the next step; once there is room the same file imports', async ({}, testInfo) => {
   const file = fakePdf(testInfo.outputPath('src'), '강의 노트.pdf', 'full disk');

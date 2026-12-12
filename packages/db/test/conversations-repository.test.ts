@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { checkCitations, checkStored, newId, sourceCiteKey, nowIso, type MaterialKey, type PdfRegionAnchor, type PdfSpanAnchor } from '@learn/domain';
-import { AnchorsRepository, ConversationsRepository, LibraryRepository, SubtitlesRepository, purgeTrash, type AssetRow, type BeginTurnInput, type Db, type FinishTurnInput, type ToolReadInput, type VerifiedSource } from '../src/index';
+import { checkCitations, checkStored, newId, sourceCiteKey, nowIso, type MaterialKey, type PdfRegionAnchor, type PdfSpanAnchor, type ProposalView } from '@learn/domain';
+import {
+  AnchorsRepository, AnnotationsRepository, ConversationsRepository, LibraryRepository, SubtitlesRepository, purgeTrash,
+  type AddProposalInput, type AddProposalResult, type AssetRow, type BeginTurnInput, type Db, type FinishTurnInput, type ToolReadInput, type VerifiedSource,
+} from '../src/index';
 import { expectLearnError, freshDb, seedItem } from './fixtures';
 
 const SENT = { selection: 0, replayedTurns: 0, preamble: true } as const;
@@ -1280,5 +1283,79 @@ describe('ConversationsRepository: a cite of a material deleted for good', () =>
     expect(repo.message(wrong.tutorMessageId)).toMatchObject({ status: 'streaming' });
     expect(repo.finishTurn(wrong.tutorMessageId, { ...FINISH, verified: [] }, NOW)).toEqual([]);
     expect(repo.message(wrong.tutorMessageId)).toMatchObject({ status: 'complete' });
+  });
+});
+
+describe('ConversationsRepository: an answer\'s proposals in the thread and when the answer goes', () => {
+  const DEPS = { color: 1 as const, newId, now: NOW };
+  const pageProposal = (messageId: string, s: Seeded, pageIndex: number, kind: 'note' | 'check' = 'note'): AddProposalInput => ({
+    messageId, kind, key: 'A', label: `${pageIndex + 1}쪽`, body: kind === 'note' ? { text: `노트 ${pageIndex}` } : { question: '문제', answer: '정답' },
+    place: { kind: 'page', pageIndex, para: null, chunkId: null }, anchor: { kind: 'page', revisionId: s.revisionId, pageIndex },
+  });
+  const timeProposal = (messageId: string, s: Seeded, startMs: number, endMs: number, kind: 'note' | 'check' = 'note'): AddProposalInput => ({
+    messageId, kind, key: 'A', label: `0:0${Math.floor(startMs / 1000)}`, body: kind === 'note' ? { text: '시간 노트' } : { question: '문제', answer: '정답' },
+    place: { kind: 'time', atMs: startMs, startMs, endMs }, anchor: { kind: 'time', media: 'video', revisionId: s.revisionId, startMs, endMs },
+  });
+  const added = (r: AddProposalResult): ProposalView => {
+    if (!r.ok) throw new Error(r.code);
+    return r.view;
+  };
+  const has = (db: Db, id: string) => db.prepare('SELECT COUNT(*) FROM anchors WHERE id = ?').pluck().get(id) === 1;
+
+  it('thread() gives each answer its proposals in ordinal order, and a question none', () => {
+    const db = freshDb(); const s = seedItem(db); const repo = new ConversationsRepository(db);
+    const t = go(repo, s);
+    for (const [n, kind] of [[5, 'note'], [2, 'check'], [9, 'note']] as const) repo.addProposal(pageProposal(t.tutorMessageId, s, n, kind), NOW);
+    done(repo, s, t.tutorMessageId);
+    repo.decideProposal({ messageId: t.tutorMessageId, ordinal: 1, action: 'dismiss' }, DEPS);
+    const next = go(repo, s, { conversationId: t.conversationId });
+    repo.addProposal(pageProposal(next.tutorMessageId, s, 0), NOW);
+    const [question, answer, , later] = repo.thread(t.conversationId).messages;
+    expect(question!.proposals).toEqual([]);
+    expect(answer!.proposals.map((p) => [p.ordinal, p.kind, p.label, p.state])).toEqual([[0, 'note', '6쪽', 'pending'], [1, 'check', '3쪽', 'dismissed'], [2, 'note', '10쪽', 'pending']]);
+    expect(answer!.proposals[1]).toEqual({
+      ordinal: 1, kind: 'check', key: 'A', label: '3쪽', place: { kind: 'page', pageIndex: 2, para: null, paragraph: null }, anchorId: expect.any(String), revisionId: s.revisionId,
+      note: null, check: { question: '문제', answer: '정답' }, state: 'dismissed', result: null,
+    });
+    expect(answer!.proposals).toEqual(repo.proposals(t.tutorMessageId));
+    expect(later!.proposals.map((p) => [p.ordinal, p.label])).toEqual([[0, '1쪽']]);
+  });
+
+  it('a failure before the answer takes its proposals and their time anchors; a cue another session cites keeps its anchor', () => {
+    const db = freshDb(); const v = seedItem(db, { type: 'video' }); const repo = new ConversationsRepository(db);
+    const other = begin(repo, v, { openedAt: { kind: 'time', ms: 0 } });
+    const [chip] = repo.finishTurn(other.tutorMessageId, { ...FINISH, verified: [tm(v, 'video', 5_000, 5_000, 5_900, '0:05')] }, NOW);
+    const t = begin(repo, v, { openedAt: { kind: 'time', ms: 0 } });
+    const cited = added(repo.addProposal(timeProposal(t.tutorMessageId, v, 5_000, 5_900), NOW));
+    const own = added(repo.addProposal(timeProposal(t.tutorMessageId, v, 9_000, 9_900, 'check'), NOW));
+    expect(cited.anchorId).toBe(chip!.anchorId);
+    // Positive control: both anchors are there before the drop.
+    expect([has(db, cited.anchorId!), has(db, own.anchorId!)]).toEqual([true, true]);
+    expect(repo.dropBeforeAnswer(t.userMessageId, t.tutorMessageId)).toEqual({ conversationDeleted: true });
+    expect(count(db, 'SELECT COUNT(*) FROM message_proposals')).toBe(0);
+    expect([has(db, cited.anchorId!), has(db, own.anchorId!)]).toEqual([true, false]);
+  });
+
+  it('a resend keeps the note and the card accepted from the failed answer, with no origin, sweeps its proposals and starts the new answer with none', () => {
+    const db = freshDb(); const v = seedItem(db, { type: 'video' }); const repo = new ConversationsRepository(db);
+    const t = begin(repo, v, { openedAt: { kind: 'time', ms: 0 } });
+    repo.addProposal(timeProposal(t.tutorMessageId, v, 1_000, 1_900), NOW);
+    repo.addProposal(timeProposal(t.tutorMessageId, v, 2_000, 2_900, 'check'), NOW);
+    const waiting = added(repo.addProposal(timeProposal(t.tutorMessageId, v, 3_000, 3_900), NOW));
+    failed(repo, v, t.tutorMessageId);
+    const note = repo.decideProposal({ messageId: t.tutorMessageId, ordinal: 0, action: 'accept' }, DEPS).view.result!;
+    const card = repo.decideProposal({ messageId: t.tutorMessageId, ordinal: 1, action: 'accept' }, DEPS).view.result!;
+    // Positive control: before the resend the rows name the failed answer and the waiting proposal holds its anchor.
+    expect(db.prepare('SELECT origin_message_id FROM annotations WHERE id = ?').pluck().get(note.id)).toBe(t.tutorMessageId);
+    expect(db.prepare('SELECT origin_message_id FROM cards WHERE id = ?').pluck().get(card.id)).toBe(t.tutorMessageId);
+    expect(has(db, waiting.anchorId!)).toBe(true);
+    const r = repo.retryTurn(t.tutorMessageId, 'fake', NOW);
+    expect(db.prepare('SELECT deleted_at, origin_message_id FROM annotations WHERE id = ?').get(note.id)).toEqual({ deleted_at: null, origin_message_id: null });
+    expect(db.prepare('SELECT deleted_at, origin_message_id FROM cards WHERE id = ?').get(card.id)).toEqual({ deleted_at: null, origin_message_id: null });
+    expect(new AnnotationsRepository(db).list(v.itemId)).toMatchObject({ annotations: [{ id: note.id, type: 'memo', originMessageId: null }], cards: [{ id: card.id, originMessageId: null }] });
+    expect(db.prepare('SELECT COUNT(*) FROM message_proposals WHERE message_id = ?').pluck().get(t.tutorMessageId)).toBe(0);
+    expect(has(db, waiting.anchorId!)).toBe(false);
+    expect(repo.proposals(r.tutorMessageId)).toEqual([]);
+    expect(added(repo.addProposal(timeProposal(r.tutorMessageId, v, 3_000, 3_900), NOW)).ordinal).toBe(0);
   });
 });

@@ -2050,7 +2050,7 @@ test('after a command shortcut the reader rings nothing — H, ⌘Z, ⇧⌘Z, �
     for (let i = 0; i < 6 && !(await stage.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press('Shift+Tab');
     await expect(stage).toBeFocused();
     expect.soft(await rings(), '⇧Tab back to the stage').toEqual(['the stage']);
-    // A pointer press on the page takes it away again (the page turned back first, for the drag's words).
+    // A drag and U, a command again: quiet again (the page turned back first, for the drag's words).
     await runMenuAccelerator(app, 'reader.rotateCcw');
     await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-rotation', '0');
     await quiet(page);
@@ -2058,6 +2058,44 @@ test('after a command shortcut the reader rings nothing — H, ⌘Z, ⇧⌘Z, �
     await page.keyboard.press('u');
     await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(2);
     expect.soft(await rings(), 'the pointer again, then U').toEqual([]);
+  } finally {
+    await app.close();
+  }
+});
+
+test('after H a press on the new highlight opens its pop-over with no ring on the page or the stage, and a colour press keeps none; esc out of its note field rings the stage, as ruled (Mac critique re-check, finding 7)', async ({}, testInfo) => {
+  const { app, page, itemId } = await open(testInfo);
+  try {
+    const stage = page.getByTestId('pdf-stage');
+    const rings = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>('.pdf-stage, .pdf-stage .textLayer')]
+          .filter((el) => el.matches(':focus-visible') && (el.classList.contains('pdf-stage') ? getComputedStyle(el, '::after').boxShadow !== 'none' : getComputedStyle(el).outlineStyle !== 'none'))
+          .map((el) => (el.classList.contains('pdf-stage') ? 'the stage' : `the text layer of page ${el.closest<HTMLElement>('.page')?.dataset['pageNumber']}`)),
+      );
+    await dragWords(page);
+    await expect.poll(async () => (await selectedString(page)).length).toBeGreaterThan(0);
+    await page.keyboard.press('h');
+    await expect.poll(async () => (await madeOf(page, itemId)).length).toBe(1);
+    const [made] = await madeOf(page, itemId);
+    expect(await rings(), 'after the drag and H').toEqual([]);
+    // The press on the mark moves no focus: the page's text layer keeps it, and Chromium still calls it visible (the control of what follows).
+    const at = await centreOf(page, made!.id);
+    await page.mouse.click(at.x, at.y);
+    await expect(popOf(page)).toBeVisible();
+    expect(await page.evaluate(() => document.activeElement?.classList.contains('textLayer') === true && document.activeElement.matches(':focus-visible')), 'the text layer keeps the focus, :focus-visible').toBe(true);
+    expect(await rings(), 'while the pop-over stands').toEqual([]);
+    // A colour from the pop-over, by the pointer: the mark takes it, and still no ring.
+    await page.getByTestId('annot-pop-color-4').click();
+    await expect.poll(async () => (await madeOf(page, itemId))[0]?.color).toBe(4);
+    expect(await rings(), 'after a colour press').toEqual([]);
+    // The note field by the pointer, a word, esc: esc out of a field is the keyboard's way back, and the stage it returns to rings (ruling).
+    await noteField(page).click();
+    await page.keyboard.insertText('메모');
+    await page.keyboard.press('Escape');
+    await expect(popOf(page)).toHaveCount(0);
+    await expect(stage).toBeFocused();
+    expect(await rings(), 'esc out of the note field').toEqual(['the stage']);
   } finally {
     await app.close();
   }

@@ -314,6 +314,9 @@ describe('sidebar text over the macOS vibrancy material (design-spec 8.3)', () =
           expectContrast(`textTertiary/${name}`, pick('textTertiary'), bg, 3); // section labels, counts
         }
         expectContrast('sidebarCountSelected/selected row', pick('sidebarCountSelected'), selected, 4.5);
+        // The selected card's hint: 4.5:1 on the selected row, and in dark under the primary text it would otherwise read as (re-check finding 9).
+        expectContrast('sidebarHintSelected/selected row', pick('sidebarHintSelected'), selected, 4.5);
+        if (theme === 'dark' && mode === 'default') expect(toOklch(pick('sidebarHintSelected')).l, 'the hint under the primary\'s lightness').toBeLessThan(toOklch(pick('textPrimary')).l - 0.04);
         // A drop target's count and the heading's label (dnd.css) sit on the soft fill over the material and take the selected row's count colour.
         expectContrast('sidebarCountSelected/accentSoft over the material', pick('sidebarCountSelected'), composite(pick('accentSoft'), material), 4.5);
         expectContrast('focus/material', pick('focus'), material, 3);

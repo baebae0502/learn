@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GAP_TEXT, popoverPlace } from './popoverPlace';
+import { GAP_RING, GAP_TEXT, RING_OUTLINE_PX, popoverPlace, textMarkBox } from './popoverPlace';
 
 const room = { width: 1000, height: 700 };
 const size = { width: 280 as const, height: 160 };
@@ -41,5 +41,38 @@ describe('popoverPlace: under the annotation, over it when there is no room, nul
   });
   it('an annotation that shows only in part still has its pop-over', () => {
     expect(popoverPlace({ left: 400, top: -10, right: 600, bottom: 10 }, room, size)).toEqual({ left: 360, top: 18, flipped: false });
+  });
+});
+
+describe('a text mark\'s pop-over keeps its gap from the ring\'s outer edge (T13; Mac critique re-check, finding 8)', () => {
+  const ringOf = (b: { left: number; top: number; right: number; bottom: number }, below = 0.5) => ({ left: b.left - 1, top: b.top - 0.5, right: b.right + 1, bottom: b.bottom + below });
+  it('a highlight: the ring\'s outer edge is 2 px out of the wash, so the pop-over stands where 4 from the wash put it', () => {
+    const wash = { left: 400, top: 100, right: 600, bottom: 120 };
+    const { box, gap } = textMarkBox(wash, [ringOf(wash)]);
+    expect(gap).toBe(GAP_RING);
+    expect(popoverPlace(box, room, size, gap)).toEqual(popoverPlace(wash, room, size, GAP_TEXT));
+  });
+  it('an underline: the ring stands its line\'s width and 2.5 px below the line, and the pop-over keeps 2 px clear of the ring', () => {
+    // The quad's lower edge at 120, a line 1.2 wide under it (120–121.2), the ring's box let down by the width and 0.5, padded 0.5 more.
+    const line = { left: 400, top: 120, right: 600, bottom: 121.2 };
+    const ring = { left: 399, top: 99.5, right: 601, bottom: 120 + 1.2 + 0.5 + 0.5 };
+    const ringOuter = ring.bottom + RING_OUTLINE_PX;
+    const { box, gap } = textMarkBox({ left: 400, top: 100, right: 600, bottom: 121.2 }, [ring]);
+    const top = popoverPlace(box, room, size, gap)!.top;
+    expect(top - ringOuter, 'clear space under the ring').toBeCloseTo(2, 5);
+    // The old measure, 4 from the line: 1.5 px, which at 1× is the ring's row and the border's next to it.
+    expect(popoverPlace(line, room, size, GAP_TEXT)!.top - ringOuter).toBeCloseTo(1.5, 5);
+  });
+  it('over the mark when flipped: the same clear space above the ring', () => {
+    const wash = { left: 400, top: 560, right: 600, bottom: 580 };
+    const ring = ringOf(wash);
+    const { box, gap } = textMarkBox(wash, [ring]);
+    const p = popoverPlace(box, room, size, gap)!;
+    expect(p.flipped).toBe(true);
+    expect(ring.top - RING_OUTLINE_PX - (p.top + size.height)).toBeCloseTo(2, 5);
+  });
+  it('no ring drawn yet: the mark\'s own box and GAP_TEXT', () => {
+    const wash = { left: 400, top: 100, right: 600, bottom: 120 };
+    expect(textMarkBox(wash, [])).toEqual({ box: wash, gap: GAP_TEXT });
   });
 });

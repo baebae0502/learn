@@ -399,8 +399,14 @@ const pdfGroup: SceneGroup = {
     const first = (await drawn(page)).filter((d) => d.type === 'highlight')[0]!;
     const click = async (d: Drawn) => page.mouse.click(box.x + (d.box.left + d.box.right) / 2, box.y + (d.box.top + d.box.bottom) / 2);
     await click(first);
+    /** The clear space between the selection ring's outer edge (its 1.5 px outline outside its box) and the pop-over's edge under it. */
+    const clearOfRing = () => page.evaluate(() => {
+      const ring = document.querySelector('.pdfViewer .annot-ring')!.getBoundingClientRect();
+      return document.querySelector('[data-testid="annot-pop"]')!.getBoundingClientRect().top - (ring.bottom + 1.5);
+    });
     await shoot({ name: 'pop-highlight', what: 'the pop-over of a highlight with no note: colours, the note field, 삭제', axe: true, check: async () => {
       await expect(page.getByTestId('annot-pop')).toBeVisible();
+      expect(await clearOfRing(), 'the pop-over stands 2 px clear of the ring (T13): a clear row at 1× whatever the fraction').toBeGreaterThanOrEqual(1.9);
     } });
     await page.getByTestId('annot-pop-note').fill('이 문단은 시험 범위입니다.');
     await shoot({ name: 'pop-note-typed', what: 'a note being written on a highlight', check: async () => {
@@ -436,9 +442,11 @@ const pdfGroup: SceneGroup = {
     await page.keyboard.press('Escape');
     await unfocus(page);
     await page.mouse.click(...(await pointIn(eightIds[10]!)));
-    await shoot({ name: 'pop-underline', what: 'the pop-over of an underline', check: async () => {
+    await shoot({ name: 'pop-underline', what: 'the pop-over of an underline, its edge 2 px clear of the ring', check: async () => {
       await expect(page.getByTestId('annot-pop')).toBeVisible();
       expect((await stateOf(page, itemId)).selected).toBe(eightIds[10]);
+      // Under an underline the ring stands 2.5 px below the line: measured from the line, the edge touched the ring at 1× (Mac re-check, finding 8).
+      expect(await clearOfRing(), 'the pop-over stands 2 px clear of the ring (T13): a clear row at 1× whatever the fraction').toBeGreaterThanOrEqual(1.9);
     } });
     await page.keyboard.press('Escape');
     await page.mouse.click(box.x + 6, box.y + 6); // let go of the selection
@@ -755,6 +763,20 @@ const videoGroup: SceneGroup = {
       // And over the Mac's vibrancy material, where the selected fill is lighter in dark (3.5:1 in secondary, Mac all 48703731432): measured
       // here too where the window has no material, so Linux holds the Mac's colours.
       expect(await cssContrast(hint, { vibrancy: true }), 'the hint\'s contrast on the selected card row over the vibrancy material').toBeGreaterThanOrEqual(4.5);
+      // An instruction, not the user's words: over the material too it is not drawn in the primary text (Mac re-check, finding 9).
+      const [hintColour, primary] = await hint.evaluate((el) => {
+        const root = document.documentElement;
+        const had = root.getAttribute('data-vibrancy');
+        root.setAttribute('data-vibrancy', '1');
+        const probe = el.parentElement!.appendChild(document.createElement('span'));
+        probe.style.color = 'var(--text-primary)';
+        const both = [getComputedStyle(el).color, getComputedStyle(probe).color] as const;
+        probe.remove();
+        if (had === null) root.removeAttribute('data-vibrancy');
+        else root.setAttribute('data-vibrancy', had);
+        return both;
+      });
+      expect(hintColour, 'the hint over the material is not the primary text').not.toBe(primary);
     } });
     // The same card on a narrow stage: the 960 window letterboxes and the stroke stays on the subject.
     await win.evaluate((x) => x.setContentSize(960, 800));

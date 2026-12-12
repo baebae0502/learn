@@ -227,6 +227,12 @@ export const colorsContrastMore = {
 export const colorsVibrancySidebar = {
   textTertiary: { light: colors.textTertiary.light, dark: 'oklch(70% 0.008 250)' },
   sidebarCountSelected: { light: colors.textSecondary.light, dark: colors.textPrimary.dark },
+  /**
+   * The hint on a selected row ("메모 쓰기" on a still-frame card): an instruction, 4.5:1 on the selected fill, but not the user's own words.
+   * In dark the count's primary made it as bright as the memo's text (Mac critique re-check, finding 9): 87 % is 4.7:1 on the worst-case
+   * material #404040 under the fill and stays under the primary's 94 %.
+   */
+  sidebarHintSelected: { light: colors.textSecondary.light, dark: 'oklch(87% 0.006 250)' },
   fieldPlaceholder: { light: colors.textTertiary.light, dark: 'oklch(76% 0.008 250)' },
   kbdText: { light: colors.textSecondary.light, dark: colors.textPrimary.dark },
 } as const satisfies Record<string, ThemePair>;
@@ -235,6 +241,8 @@ export const colorsVibrancySidebar = {
 export const colorsVibrancySidebarContrastMore = {
   textTertiary: colorsContrastMore.textTertiary,
   sidebarCountSelected: { light: colorsContrastMore.textSecondary.light, dark: colors.textPrimary.dark },
+  // More contrast asked for: the hint reads as the count does (the stronger selected fill leaves 87 % under 4.5:1).
+  sidebarHintSelected: { light: colorsContrastMore.textSecondary.light, dark: colors.textPrimary.dark },
   fieldPlaceholder: { light: colorsContrastMore.textTertiary.light, dark: colorsContrastMore.textSecondary.dark },
   kbdText: { light: colorsContrastMore.textSecondary.light, dark: colors.textPrimary.dark },
 } as const satisfies Record<keyof typeof colorsVibrancySidebar, ThemePair>;

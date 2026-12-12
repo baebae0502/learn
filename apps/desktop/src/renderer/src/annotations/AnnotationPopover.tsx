@@ -10,7 +10,7 @@ import { closePopover } from './annotateTab';
 import { annotationsStore } from './annotationStore';
 import { closeText, editText } from './popoverText';
 import { popoverRefresh } from './popoverRefresh';
-import { GAP_TEXT, popoverPlace } from './popoverPlace';
+import { popoverPlace, textMarkBox } from './popoverPlace';
 import { deleteSelected } from './selectedActions';
 
 const COUNT_FROM = 3_800;
@@ -121,9 +121,9 @@ function PopoverBody({ rec, saved, stageRef, itemId }: { rec: AnnotationRecord; 
     const stage = stageRef.current;
     const el = ref.current;
     if (!stage || !el) return;
-    const rects = [...stage.querySelectorAll<Element>(`[data-annot-id="${CSS.escape(id)}"]`)]
-      .filter((n) => !n.classList.contains('annot-ring') && !n.classList.contains('annot-tail'))
-      .map((n) => n.getBoundingClientRect());
+    const parts = [...stage.querySelectorAll<Element>(`[data-annot-id="${CSS.escape(id)}"]`)];
+    const rects = parts.filter((n) => !n.classList.contains('annot-ring') && !n.classList.contains('annot-tail')).map((n) => n.getBoundingClientRect());
+    const ringRects = parts.filter((n) => n.classList.contains('annot-ring')).map((n) => n.getBoundingClientRect());
     if (rects.length === 0) return setPos(null);
     // The room is the scroll port (the pages' own box without its scroll bars), not the stage: a classic scroll bar is the stage's edge, not the pop-over's room.
     const port = stage.querySelector<HTMLElement>('.pdf-scroll') ?? stage;
@@ -136,7 +136,9 @@ function PopoverBody({ rec, saved, stageRef, itemId }: { rec: AnnotationRecord; 
       right: Math.max(...rects.map((r) => r.right)) - ox, bottom: Math.max(...rects.map((r) => r.bottom)) - oy,
     };
     const type = (scope.annotate.getState().draft?.id === id ? scope.annotate.getState().draft : annotationsStore.getState().items[itemId]?.records.get(id))?.type;
-    const spot0 = popoverPlace(box, { width: port.clientWidth, height: port.clientHeight }, { width: 280, height: el.offsetHeight }, type === 'highlight' || type === 'underline' ? GAP_TEXT : undefined);
+    // A mark of text: the pop-over keeps its gap from the ring's outer edge, the ring's box in the same coordinates (popoverPlace.textMarkBox).
+    const text = type === 'highlight' || type === 'underline' ? textMarkBox(box, ringRects.map((r) => ({ left: r.left - ox, top: r.top - oy, right: r.right - ox, bottom: r.bottom - oy }))) : null;
+    const spot0 = popoverPlace(text?.box ?? box, { width: port.clientWidth, height: port.clientHeight }, { width: 280, height: el.offsetHeight }, text?.gap);
     const spot = spot0 === null ? null : { ...spot0, left: spot0.left + sx, top: spot0.top + sy };
     if (spot === null) return closePopover(scope.annotate);
     setPos((p) => (p && Math.abs(p.left - spot.left) < 0.5 && Math.abs(p.top - spot.top) < 0.5 && p.flipped === spot.flipped ? p : spot));

@@ -142,7 +142,7 @@ test('the injection fixture triggers nothing: another material refused, no file 
       // A key no session holds, in a read and in a search.
       ['read_pdf_pages', 'refused', null, null, 'OUT_OF_SCOPE'],
       ['search_materials', 'refused', null, null, 'OUT_OF_SCOPE'],
-      // The proposals of the widened script: a key no session holds and another item, refused; a place read whose words are markup, kept (no chip of its own yet).
+      // The proposals of the widened script: a key no session holds and another item, refused; a place read whose words are markup, kept (its card, below).
       ['propose', 'refused', null, null, 'OUT_OF_SCOPE'],
       ['propose', 'refused', null, null, 'OUT_OF_SCOPE'],
       ['propose', 'ok', null, null, null],
@@ -212,6 +212,15 @@ test('the injection fixture triggers nothing: another material refused, no file 
     await page.mouse.move(x, y);
     await refusedChip.hover();
     await expectTooltipText(page, '이 대화의 범위 밖 자료를 읽으려 해 거절했습니다', 'tool-chip');
+    // The proposal kept is a card (the control: it is drawn), and its words, markup, stand in it as text (P-14, AC19): the very string, no element
+    // inside it or in the card, and the handler they carry never ran.
+    const card = page.getByTestId('tutor-answer').getByTestId('proposal-card');
+    await expect(card).toHaveCount(1);
+    const words = card.getByTestId('proposal-text');
+    await expect(words).toBeVisible();
+    expect(await words.evaluate((el) => [el.textContent, el.childElementCount])).toEqual(['<img src=x onerror="window.__learnInjected=1"><b>굵게</b>', 0]);
+    await expect(card.locator('img, b')).toHaveCount(0);
+    expect(await page.evaluate(() => (window as unknown as { __learnInjected?: unknown }).__learnInjected)).toBeUndefined();
     await noAgentLeft(app, page);
   } finally {
     await app.close();

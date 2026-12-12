@@ -349,6 +349,9 @@ export async function holdAtTool(app: ElectronApplication, tool: string): Promis
 export const proposalRows = (app: ElectronApplication, messageId: string): Promise<HookResult<{ __learnTest: LearnTestHooks }['__learnTest'], 'proposals'>> =>
   whenFree(() => inMainTurn<HookResult<{ __learnTest: LearnTestHooks }['__learnTest'], 'proposals'>>(app, 'proposals', messageId));
 
+/** Whether the library still holds the anchor of that id (a proposal's place, read with proposalRows before its session went). */
+export const anchorExists = (app: ElectronApplication, id: string): Promise<boolean> => whenFree(() => inMainTurn<boolean>(app, 'anchorExists', id));
+
 /** tutor:proposal as the card will send it; the refusal is returned, not thrown. */
 export function decideViaApi(page: Page, input: TutorProposalInput): Promise<Result<ProposalView>> {
   return page.evaluate((i) => window.learn.tutor.proposal(i), input);

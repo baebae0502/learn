@@ -7,8 +7,10 @@ import { expect, test, type Page } from '@playwright/test';
 import type { KeepOneResult, KeepOneUndo, LibraryItem, PurgedRows, TrashView } from '../../packages/domain/src/library';
 import { annotationImage, annotationRows, annotationTexts, applyOps, cardRows, seedAnnotations } from './annotation-helpers';
 import {
-  FIXTURES, addToCollection, assignTag, createCollection, createTag, clickToCloseSheet, distinctPdfs, expectWindow, importPaths, launch, organizeSnapshot, rowByTitle, runMenuCommand, seedLibrary, specialRow, trashItems,
+  FIXTURES, addToCollection, assignTag, createCollection, createTag, clickToCloseSheet, distinctPdfs, expectWindow, importPaths, launch, organizeSnapshot, rowByTitle, runMenuCommand, seedLibrary, specialRow, textExtraction,
+  textIdle, trashItems, tutorFakeScript,
 } from './helpers';
+import { anchorExists, askViaApi, consentAndChoose, decideViaApi, importRecording, proposalRows, settled, timeReader } from './tutor-helpers';
 
 const dirs = (i: { outputPath(...p: string[]): string }) => [i.outputPath('library'), i.outputPath('userdata')] as const;
 
@@ -162,6 +164,72 @@ test('the purge sheet says how many annotations go with the items (one item, sev
       expect(await cardRows(s.app, id), 'cards').toEqual([]);
     }
     expect(await annotationImage(s.app, frameId), 'the frame picture').toBeNull();
+  } finally {
+    await s.app.close();
+  }
+});
+
+// M9b (spec 14.3, 20.2): a purge with what proposals made and the places they name.
+test('M9b purge: the sheet counts the note and the check question accepted from proposals, with their session; after it no note, card or proposal of the PDF is left', async ({}, testInfo) => {
+  test.setTimeout(180_000);
+  const [lib, ud] = dirs(testInfo);
+  const s = await launch(lib, ud);
+  try {
+    const [doc] = await importPaths(s.page, [path.join(FIXTURES, 'paragraphs.pdf')]);
+    await textExtraction(s.app, 'now');
+    await textIdle(s.app);
+    await consentAndChoose(s.page, 'fake');
+    await tutorFakeScript(s.app, 'propose');
+    const asked = await settled(s.page, await askViaApi(s.page, { itemId: doc!.id, conversationId: null, text: '이 쪽을 노트와 확인 문제로 정리해 주세요.', reader: { pageIndex: 0, pageCount: 4, outline: [], outlineComplete: true, outlineTotal: 0 } }));
+    for (const ordinal of [0, 1]) expect(await decideViaApi(s.page, { messageId: asked.tutorMessageId, ordinal, action: 'accept' })).toMatchObject({ ok: true, data: { state: 'accepted' } });
+    // What the purge must take (the control for the empty lists after it): the note, the card and the two proposals.
+    expect((await annotationRows(s.app, doc!.id)).map((r) => [r.type, r.originMessageId])).toEqual([['note', asked.tutorMessageId]]);
+    expect((await cardRows(s.app, doc!.id)).map((c) => c.originMessageId)).toEqual([asked.tutorMessageId]);
+    expect(await proposalRows(s.app, asked.tutorMessageId)).toHaveLength(2);
+
+    await trashItems(s.page, [doc!.id]);
+    await specialRow(s.page, 'trash').click();
+    await rowByTitle(s.page, doc!.title).click();
+    const sheet = await expectWindow(s.app, 'sheet', () => runMenuCommand(s.app, 'item.trash'));
+    // The note and the card are its 필기 2개 (the page anchor the proposals share is every session's, never counted); the session goes too.
+    await expect(sheet.getByTestId('purge-text')).toHaveText('되돌릴 수 없습니다. 라이브러리 안의 사본도 지웁니다. 외부 연결 원본은 지우지 않습니다. 이 자료의 필기 2개와 세션 1개도 함께 지웁니다.');
+    await clickToCloseSheet(sheet, sheet.getByTestId('purge-confirm'));
+    await expect.poll(async () => (await annotationRows(s.app, doc!.id)).length, { message: 'annotation rows' }).toBe(0);
+    expect(await cardRows(s.app, doc!.id), 'cards').toEqual([]);
+    expect(await proposalRows(s.app, asked.tutorMessageId), 'proposals').toEqual([]);
+  } finally {
+    await s.app.close();
+  }
+});
+
+test('M9b purge: a recording\'s pending time proposal — the time anchor its session made for the place goes with the purge (P-8), while the same file\'s other item keeps its memo', async ({}, testInfo) => {
+  test.setTimeout(180_000);
+  const [lib, ud] = dirs(testInfo);
+  const s = await launch(lib, ud);
+  try {
+    const lecture = path.join(FIXTURES, 'lecture-60s.mp4');
+    const rec = await importRecording(s.page, lecture, path.join(FIXTURES, 'lecture-60s.ko.srt'));
+    // The same file again, as another item: its asset stays in use after the purge, so the revision's anchors are not removed wholesale with it
+    // (removeUnusedAssets) and only the purge's sweep of the session's anchors (removeItems → attachedAnchorsOf) can take the proposal's place.
+    const [copy] = await importPaths(s.page, [lecture], { allowDuplicate: true });
+    expect(copy!.revisionId, 'one revision for the two items').toBe(rec.revisionId);
+    const memoId = crypto.randomUUID();
+    expect(await applyOps(s.page, copy!.id, [{ op: 'create', annotation: { id: memoId, type: 'memo', color: 2, anchor: { kind: 'video', revisionId: copy!.revisionId, startMs: 20_000, endMs: 20_000 }, body: { text: '같은 파일의 메모' } } }])).toMatchObject({ ok: true });
+
+    await consentAndChoose(s.page, 'fake');
+    await tutorFakeScript(s.app, 'propose');
+    const asked = await settled(s.page, await askViaApi(s.page, { itemId: rec.id, conversationId: null, text: '지금 장면을 노트로 정리해 주세요.', reader: timeReader({ durationMs: 60_000, trackId: rec.trackId }) }));
+    const [proposal] = await proposalRows(s.app, asked.tutorMessageId);
+    expect(proposal).toMatchObject({ kind: 'note', state: 'pending', place: { kind: 'time' }, anchorPrecision: 'span' });
+    const anchorId = proposal!.anchorId!;
+    expect(await anchorExists(s.app, anchorId), 'the place\'s anchor before the purge').toBe(true);
+
+    await trashItems(s.page, [rec.id]);
+    expect(await s.page.evaluate((id) => window.learn.library.purge({ itemIds: [id], collectionIds: [] }), rec.id)).toMatchObject({ ok: true, data: { itemIds: [rec.id] } });
+    // The control: the other item's memo and its anchor on the shared revision stay. The proposal's place does not.
+    expect((await annotationRows(s.app, copy!.id)).map((r) => [r.id, r.deletedAt, r.anchor.kind])).toEqual([[memoId, null, 'video']]);
+    expect(await proposalRows(s.app, asked.tutorMessageId), 'the session and its proposals went with the item').toEqual([]);
+    expect(await anchorExists(s.app, anchorId), 'the place\'s anchor after the purge').toBe(false);
   } finally {
     await s.app.close();
   }

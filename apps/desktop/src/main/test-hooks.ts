@@ -738,6 +738,8 @@ export interface LearnTestHooks {
     ordinal: number; kind: ProposalKind; materialKey: MaterialKey; anchorId: string | null; anchorPrecision: string | null;
     label: string; place: StoredProposalPlace; body: ProposalBody; state: ProposalState; annotationId: string | null; cardId: string | null; decidedAt: string | null;
   }>;
+  /** Whether the library holds an anchor row of that id (a proposal's place swept with its session — spec 14.3, P-8). */
+  anchorExists(id: string): boolean;
   /** The picture a message carried at a passage's number, as what main stored of it (never its bytes), or null. */
   messageImage(input: { messageId: string; ordinal: number }): { sha256: string; width: number; height: number; bytes: number } | null;
   /** Every material row of a session with its state now (active, removed, trashed, purged). */
@@ -1132,6 +1134,10 @@ export function installTestHooks(deps: {
         ordinal: r.ordinal, kind: r.kind, materialKey: r.material_key, anchorId: r.anchor_id, anchorPrecision: r.precision, label: r.label, place: JSON.parse(r.place_json) as StoredProposalPlace,
         body: JSON.parse(r.body_json) as ProposalBody, state: r.state, annotationId: r.annotation_id, cardId: r.card_id, decidedAt: r.decided_at,
       }));
+    },
+    anchorExists(id) {
+      if (!deps.seedFiles) throw new Error('anchorExists: no library');
+      return deps.seedFiles().db.prepare('SELECT 1 FROM anchors WHERE id = ?').get(id) !== undefined;
     },
     messageImage({ messageId, ordinal }) {
       const image = tutor('messageImage').images().messageImage(messageId, ordinal);

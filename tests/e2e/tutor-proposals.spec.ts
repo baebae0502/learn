@@ -8,11 +8,13 @@
 // Task 12 ("states"): 고치기 (⌘↩ saves, esc goes back, a blank field puts the save off), the save off with its reason (the material in the trash,
 // taken out of the session), the line of a saved note or question deleted since and brought back (live, with no reload), a decision made
 // elsewhere read again, and the refusal and limit chips. Its shots are written only when LEARN_M9B_T12_SHOTS names a folder.
+// Task 14 ("M9b journey"): spec 1.2's proposal line, each of its steps asserted once — the journey on one PDF, then an unread page's proposal, a
+// session of two materials and a recording.
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { AnnotationOp } from '../../packages/domain/src/annotations';
-import { FIXTURES, importPaths, ipcCalls, launch, mainWindow, openItem, paragraphs, runMenuCommand, setPdfZoom, textExtraction, textIdle, toolReads, trashItems, tutorFakeScript, videoReady } from './helpers';
+import { FIXTURES, importPaths, ipcCalls, launch, libraryTab, mainWindow, openItem, paragraphs, readerTab, runMenuCommand, setPdfZoom, textExtraction, textIdle, toolReads, trashItems, tutorFakeScript, videoReady } from './helpers';
 import { annotationRows, applyOps, cardRows, plant } from './annotation-helpers';
 import { askViaApi, consentAndChoose, decideViaApi, holdAnswerAtText, importRecording, nextFakeScript, proposalRows, seedProposeRead, settled, shaOf } from './tutor-helpers';
 
@@ -1144,6 +1146,217 @@ test.describe('states', () => {
       await seedProposeRead(app, fourId, { outcome: 'ok', errorCode: null });
       await seedProposeRead(app, fourId, { outcome: 'refused', errorCode: 'OUT_OF_SCOPE' });
       await expect.poll(kinds).toEqual([...before, 'refused']);
+      expect(errors).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+// ---- Task 14: the M9b journey (spec 1.2's proposal line and 20.2's M9b rows, each step asserted once) ----
+
+const PAPER = path.join(FIXTURES, 'paper-100.pdf');
+/** Each proposal under an answer as it stands now: its ordinal, and 'card' while it waits or its line's kind. */
+const standing = (answer: Locator) =>
+  answer
+    .locator('[data-testid="proposal-card"], [data-testid="proposal-line"]')
+    .evaluateAll((els) => els.map((e) => [Number(e.getAttribute('data-ordinal')), e.getAttribute('data-testid') === 'proposal-card' ? 'card' : e.getAttribute('data-line')] as const));
+/** The tab on screen's tutor (every reader tab keeps its own panel; the others are hidden). */
+const shownComposer = (page: Page) => page.locator('[data-testid="tutor-input"]:visible');
+const shownAnswers = (page: Page) => page.locator('[data-testid="tutor-answer"]:visible');
+const shownSessionId = async (page: Page): Promise<string | null> => {
+  const convo = page.locator('[data-testid="tutor-conversation"]:visible');
+  return (await convo.count()) === 0 ? null : convo.getAttribute('data-conversation-id');
+};
+/** A question sent from the composer of the tab on screen, and its own answer once it ended. */
+async function askShown(page: Page, text: string): Promise<Locator> {
+  const before = await shownAnswers(page).count();
+  const input = shownComposer(page);
+  await expect(input).toBeEditable();
+  await input.click();
+  await page.keyboard.insertText(text);
+  await expect(input).toHaveValue(text);
+  await page.keyboard.press('Enter');
+  const answer = shownAnswers(page).nth(before);
+  await expect(answer).toHaveAttribute('data-status', 'complete');
+  return answer;
+}
+/** A session's answers, in order, as main stores them. */
+async function answersOf(page: Page, conversationId: string): Promise<string[]> {
+  const r = await page.evaluate((id) => window.learn.sessions.get({ conversationId: id }), conversationId);
+  if (!r.ok) throw new Error(r.code);
+  return r.data.messages.filter((m) => m.role === 'tutor').map((m) => m.id);
+}
+
+test.describe('M9b journey', () => {
+  test('M9b: propose, read places, save a note and a question, edit, dismiss and restore, read the session again, nothing saved unpressed', async ({}, testInfo) => {
+    test.setTimeout(300_000);
+    const { app, page, errors, itemId } = await atCards(testInfo, { themed: false });
+    try {
+      const field = page.getByTestId('pdf-page-field');
+      // 1. `propose`: a note card and a check question card; the place chip is the page and paragraph this answer read, and goes there.
+      const first = await ask(page, '이 쪽에서 남길 만한 것을 노트와 확인 문제로 정리해 주세요.');
+      const [firstId] = await answerIds(page);
+      await expect(first.getByTestId('proposal-card')).toHaveCount(2);
+      await expect(cardOf(first, 0)).toHaveAttribute('data-kind', 'note');
+      await expect(cardOf(first, 1)).toHaveAttribute('data-kind', 'check');
+      expect((await toolReads(app, firstId!)).filter((r) => r.tool === 'read_pdf_pages').map((r) => [r.outcome, r.pageFrom, r.pageTo]), 'the answer read page 1').toEqual([['ok', 0, 0]]);
+      await expect(cardOf(first, 0).getByTestId('proposal-place')).toHaveText('1쪽 ¶1');
+      await expect(cardOf(first, 1).getByTestId('proposal-place')).toHaveText('1쪽');
+      await jumpTo(page, 3);
+      await expect(field).toHaveValue('3');
+      await cardOf(first, 0).getByTestId('proposal-place').click();
+      await expect(field).toHaveValue('1');
+      await expect(page.getByTestId('cite-para').first(), 'its paragraph marked').toBeVisible();
+
+      // 2. 노트로 저장: the note's mark on that page and its row in the 필기 pane; the note names the answer it came from.
+      await cardOf(first, 0).getByTestId('proposal-save').click();
+      await expect(lineOf9(first, 0)).toHaveAttribute('data-line', 'accepted');
+      const noteId = (await proposalRows(app, firstId!))[0]!.annotationId!;
+      expect((await annotationRows(app, itemId)).find((r) => r.id === noteId)).toMatchObject({ type: 'note', originMessageId: firstId, anchor: { kind: 'pdf', precision: 'page', pageIndex: 0 }, deletedAt: null });
+      await expect.poll(() => markPoint(page, 0, noteId), { message: 'the note\'s mark on page 1' }).not.toBeNull();
+      await runMenuCommand(app, 'reader.showNotes');
+      await expect(page.locator(`[data-testid="notes-row"][data-id="${noteId}"]`)).toBeVisible();
+
+      // 3. 문제로 저장: the 필기 pane's "확인 문제" row with its answer folded (Space on the row opens it: the control); the card's anchor is that page.
+      await cardOf(first, 1).getByTestId('proposal-save').click();
+      await expect(lineOf9(first, 1)).toHaveAttribute('data-line', 'accepted');
+      const cardId = (await proposalRows(app, firstId!))[1]!.cardId!;
+      expect((await cardRows(app, itemId)).find((c) => c.id === cardId)).toMatchObject({ originMessageId: firstId, anchor: { kind: 'pdf', pageIndex: 0 }, deletedAt: null });
+      const cardRow = page.locator(`[data-testid="notes-row"][data-id="${cardId}"]`);
+      await expect(cardRow).toHaveAttribute('data-type', 'check');
+      await expect(cardRow.locator('.cr-tail')).toHaveText('확인 문제');
+      await expect(cardRow.getByTestId('card-question')).toHaveText('1쪽의 첫 문단이 말하는 것은 무엇입니까?');
+      await expect(cardRow.getByTestId('card-fold-toggle')).toHaveText('정답 보기');
+      await cardRow.focus();
+      await page.keyboard.press('Space');
+      await expect(cardRow.getByTestId('card-fold-answer')).toHaveText(/^정답 · .+/);
+      await page.keyboard.press('Space');
+      await expect(cardRow.getByTestId('card-fold-answer'), 'folded').toHaveCount(0);
+
+      // 4. The second question's note, saved with words edited in 고치기: the note keeps what was written.
+      const second = await ask(page, '한 번 더 정리해 주세요.');
+      const secondId = (await answerIds(page))[1]!;
+      const edited = '내 말로 고친 노트\n둘째 줄';
+      await cardOf(second, 0).getByTestId('proposal-edit').click();
+      await cardOf(second, 0).getByTestId('proposal-field-text').fill(edited);
+      await cardOf(second, 0).getByTestId('proposal-save').click();
+      await expect(lineOf9(second, 0)).toHaveAttribute('data-line', 'accepted');
+      const editedId = (await proposalRows(app, secondId))[0]!.annotationId!;
+      expect((await annotationRows(app, itemId)).find((r) => r.id === editedId)).toMatchObject({ type: 'note', originMessageId: secondId, body: { text: edited }, deletedAt: null });
+      await expect(page.locator(`[data-testid="notes-row"][data-id="${editedId}"]`)).toContainText('내 말로 고친 노트');
+
+      // 5. The third question's note: 버리기 — its line —, then 되살리기 — the card again; its check question dismissed and left so.
+      const third = await ask(page, '세 번째로 정리해 주세요.');
+      const thirdId = (await answerIds(page))[2]!;
+      await cardOf(third, 0).getByTestId('proposal-dismiss').click();
+      await expect(lineOf9(third, 0)).toHaveAttribute('data-line', 'dismissed');
+      await lineOf9(third, 0).getByTestId('proposal-restore').click();
+      await expect(cardOf(third, 0)).toBeVisible();
+      await cardOf(third, 1).getByTestId('proposal-dismiss').click();
+      await expect(lineOf9(third, 1)).toHaveAttribute('data-line', 'dismissed');
+      expect((await proposalRows(app, thirdId)).map((r) => r.state)).toEqual(['pending', 'dismissed']);
+
+      // 6. The window read again: every card and line stands as it did, from what main stored.
+      const before = [await standing(first), await standing(second), await standing(third)];
+      expect(before).toEqual([[[0, 'accepted'], [1, 'accepted']], [[0, 'accepted'], [1, 'card']], [[0, 'card'], [1, 'dismissed']]]);
+      await page.reload();
+      await expect(page.getByTestId('app-ready')).toBeAttached();
+      const answers = page.getByTestId('tutor-answer');
+      await expect(answers).toHaveCount(3);
+      await expect.poll(async () => [await standing(answers.nth(0)), await standing(answers.nth(1)), await standing(answers.nth(2))], { message: 'the same cards and lines after the reload' }).toEqual(before);
+
+      // 7. A fourth question's two cards, not pressed: what the pressed cards made is there (the control), and this answer made no note and no card.
+      const fourth = await ask(page, '네 번째로 정리해 주세요.');
+      await expect(fourth.getByTestId('proposal-card')).toHaveCount(2);
+      const fourthId = (await answerIds(page))[3]!;
+      const notes = await annotationRows(app, itemId);
+      const cards = await cardRows(app, itemId);
+      expect(notes.filter((r) => r.originMessageId === firstId).map((r) => r.id)).toEqual([noteId]);
+      expect(notes.filter((r) => r.originMessageId === secondId).map((r) => r.id)).toEqual([editedId]);
+      expect(cards.filter((c) => c.originMessageId === firstId).map((c) => c.id)).toEqual([cardId]);
+      expect(notes.filter((r) => r.originMessageId === fourthId), 'no note of the cards not pressed').toEqual([]);
+      expect(cards.filter((c) => c.originMessageId === fourthId), 'no card of the cards not pressed').toEqual([]);
+      expect((await proposalRows(app, fourthId)).map((r) => [r.state, r.annotationId, r.cardId])).toEqual([['pending', null, null], ['pending', null, null]]);
+      expect(errors).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  });
+
+  test('M9b: a proposal at a page the answer had not read is refused, then a card once read; in a session of two materials the cards asked in B\'s tab are B\'s and save B\'s note, and that note\'s chip in A\'s tab brings B\'s tab forward; a recording\'s note is a time memo', async ({}, testInfo) => {
+    test.setTimeout(360_000);
+    const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'), UNSET);
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    try {
+      await tutorFakeScript(app, 'propose-unread');
+      await (await mainWindow(app)).evaluate((w) => w.setContentSize(1440, w.getContentSize()[1]!));
+      const [a, b] = await importPaths(page, [PAPER, PARAGRAPHS]);
+      const rec = await importRecording(page, path.join(FIXTURES, 'lecture-60s.mp4'), path.join(FIXTURES, 'lecture-60s.ko.srt'));
+      await textExtraction(app, 'now');
+      await textIdle(app);
+      await consentAndChoose(page, 'fake');
+      await openItem(page, a!.title);
+      await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-rendered', /^[1-9]/);
+      await runMenuCommand(app, 'view.inspectorTutor');
+      await expect(page.locator('[data-testid="tutor-empty"]:visible')).toBeVisible();
+
+      // `propose-unread` in A: the proposal at page 2, which the answer had not read, is refused (its chip); once read, the same proposal is a card there.
+      const unread = await askShown(page, '다음 쪽의 내용도 노트로 정리해 주세요.');
+      const conversationId = (await shownSessionId(page))!;
+      const [unreadId] = await answersOf(page, conversationId);
+      await expect(unread.locator('[data-testid="tool-chip"][data-kind="proposeRefused"]')).toHaveText('제안을 받지 않음');
+      expect((await toolReads(app, unreadId!)).map((r) => (r.tool === 'read_pdf_pages' ? [r.tool, r.pageFrom] : [r.tool, r.outcome, r.errorCode]))).toEqual([
+        ['get_context', 'ok', null], ['read_pdf_pages', 0], ['propose', 'refused', 'UNVERIFIED_PLACE'], ['read_pdf_pages', 1], ['propose', 'ok', null],
+      ]);
+      await expect(unread.getByTestId('proposal-card')).toHaveCount(1);
+      await expect(cardOf(unread, 0).getByTestId('proposal-place')).toHaveText('2쪽');
+
+      // B added to the session; its chip opens B's tab on the same session.
+      expect(await page.evaluate((x) => window.learn.sessions.addMaterial(x), { conversationId, itemId: b!.id })).toMatchObject({ ok: true, data: { key: 'B' } });
+      await page.locator('[data-testid="material-chip"][data-key="B"]:visible').getByTestId('material-chip-body').click();
+      await expect(readerTab(page, b!.id)).toHaveAttribute('aria-selected', 'true');
+      await expect.poll(() => shownSessionId(page), { message: 'B\'s tab shows the session' }).toBe(conversationId);
+
+      // Asked in B's tab: the cards are B's (its letter on the chip), and 노트로 저장 makes B's note — and none of A's.
+      await nextFakeScript(page, app, 'propose');
+      const inB = await askShown(page, '이 쪽에서 남길 만한 것을 노트와 확인 문제로 정리해 주세요.');
+      const bAnswer = (await answersOf(page, conversationId))[1]!;
+      expect(nb(await cardOf(inB, 0).getAttribute('aria-label'))).toBe('노트 제안 · B 1쪽 ¶1');
+      await expect(cardOf(inB, 0).getByTestId('proposal-place')).toHaveAttribute('data-key', 'B');
+      await cardOf(inB, 0).getByTestId('proposal-save').click();
+      await expect(lineOf9(inB, 0)).toHaveAttribute('data-line', 'accepted');
+      const bNote = (await proposalRows(app, bAnswer))[0]!.annotationId!;
+      expect((await annotationRows(app, b!.id)).map((r) => [r.id, r.type, r.originMessageId])).toEqual([[bNote, 'note', bAnswer]]);
+      expect(await annotationRows(app, a!.id), 'none on A').toEqual([]);
+
+      // In A's tab, the same session: the saved note's chip brings B's tab forward, its note flashing.
+      await readerTab(page, a!.id).click();
+      await expect(readerTab(page, a!.id)).toHaveAttribute('aria-selected', 'true');
+      await expect(readerTab(page, b!.id)).toHaveAttribute('aria-selected', 'false');
+      await expect.poll(() => shownSessionId(page)).toBe(conversationId);
+      const fromA = shownAnswers(page).nth(1);
+      await expect(lineOf9(fromA, 0)).toHaveAttribute('data-line', 'accepted');
+      await lineOf9(fromA, 0).getByTestId('proposal-made').click();
+      await expect(readerTab(page, b!.id)).toHaveAttribute('aria-selected', 'true');
+      await expect(page.locator(`[data-annot-mark="${bNote}"]`)).toHaveClass(/is-flash/);
+
+      // A recording (lecture-60s and its subtitles): the note saved is a time memo at its cue's start, in the 시간 메모 pane.
+      await libraryTab(page).click();
+      await openItem(page, rec.title);
+      await videoReady(page);
+      await expect(page.locator('[data-testid="tutor-empty"]:visible')).toBeVisible();
+      const timed = await askShown(page, '지금 장면을 노트로 정리해 주세요.');
+      await expect(cardOf(timed, 0).getByTestId('proposal-place')).toHaveText(/^0:\d\d$/);
+      await cardOf(timed, 0).getByTestId('proposal-save').click();
+      await expect(lineOf9(timed, 0)).toHaveAttribute('data-line', 'accepted');
+      const [timedAnswer] = await answersOf(page, (await shownSessionId(page))!);
+      const [proposal] = await proposalRows(app, timedAnswer!);
+      const cueStart = (proposal!.place as { kind: 'time'; startMs: number }).startMs;
+      expect((await annotationRows(app, rec.id)).find((r) => r.id === proposal!.annotationId)).toMatchObject({ type: 'memo', originMessageId: timedAnswer, anchor: { kind: 'video', startMs: cueStart, endMs: cueStart }, deletedAt: null });
+      await runMenuCommand(app, 'reader.showNotes');
+      await expect(page.locator(`[data-testid="memo-row"][data-row-id="${proposal!.annotationId}"]`)).toBeVisible();
       expect(errors).toEqual([]);
     } finally {
       await app.close();

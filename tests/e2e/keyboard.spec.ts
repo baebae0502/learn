@@ -5,8 +5,9 @@ import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { expectNoSeriousA11y } from './a11y';
 import { beginDrag, cancelDrag, hover } from './dnd-helpers';
-import { FIXTURES, addToCollection, closeSheet, displayRoom, createCollection, distinctPdfs, drag, dropSource, enabledMenuCommands, expectWindow, holdCopies, holdOpenDialog, holdSaveDialog, importFiles, importPause, importPaths, importResume, importWaiting, launch, libraryTab, mainWindow, readerTab, runMenuAccelerator, makeTags, menuItemEnabled, openItem, organizeSnapshot, releaseCopies, releaseOpenDialog, releaseSaveDialog, rowAt, rowByTitle, runMenuCommand, selectRows, sheetReleased, showItemPanel, specialRow, stubContextMenu, stubFolderPicker, stubFolderPicks, stubOpenDialog, tagChip, trashItems, translationFake, treeRow, waitImportIdle, selectInPage, textExtraction, textIdle, imageState, quiet, videoReady, menuSnapshot, videoState, setPdfZoom, inMainTurn } from './helpers';
-import { attachPassage, consentAndChoose } from './tutor-helpers';
+import { FIXTURES, addToCollection, closeSheet, displayRoom, createCollection, distinctPdfs, drag, dropSource, enabledMenuCommands, expectWindow, holdCopies, holdOpenDialog, holdSaveDialog, importFiles, importPause, importPaths, importResume, importWaiting, launch, libraryTab, mainWindow, readerTab, runMenuAccelerator, makeTags, menuItemEnabled, openItem, organizeSnapshot, releaseCopies, releaseOpenDialog, releaseSaveDialog, rowAt, rowByTitle, runMenuCommand, selectRows, sheetReleased, showItemPanel, specialRow, stubContextMenu, stubFolderPicker, stubFolderPicks, stubOpenDialog, tagChip, trashItems, translationFake, treeRow, waitImportIdle, selectInPage, textExtraction, textIdle, imageState, quiet, videoReady, menuSnapshot, videoState, setPdfZoom, inMainTurn, tutorFakeScript } from './helpers';
+import { attachPassage, consentAndChoose, proposalRows } from './tutor-helpers';
+import { annotationRows } from './annotation-helpers';
 import { atMaterials, chipOf, clearComposer, composer, options, optionOf, picker, shot, typeInComposer } from './tutor-scene';
 
 const PDF = path.join(FIXTURES, 'sample.pdf');
@@ -2205,6 +2206,115 @@ test('keyboard only: select, highlight, note, the notes pane, undo — axe at ev
     await expect(page.getByTestId('notes-row')).toHaveCount(1);
     await expect(page.getByTestId('notes-count')).toHaveText('필기 1개');
     await expectNoSeriousA11y(page, 'g7: after ⌘Z');
+  } finally {
+    await app.close();
+  }
+});
+
+// M9b Task 14 (spec 13.5, AC18): the proposal cards by the keyboard alone. The question is typed and ↩ sends it; from the answer's own last stop
+// (답 복사) Tab walks each card — its place chip, (정답 보기,) 버리기, 고치기, the save — with the ring drawn at every stop; ↩ opens the answer;
+// 고치기's esc goes back to the card and ⌘↩ (a key the card hears itself) saves what was typed; the focus is then on the accepted line's chip,
+// whose ↩ goes to the note. Nothing is clicked after the reader opens; axe at every new state.
+test('M9b keyboard only: from the answer Tab through the cards (chip → 정답 보기 → 버리기 → 고치기 → 저장, the ring drawn) → ↩ opens the answer → 고치기 → esc → 고치기 → ⌘↩ saves → the accepted line\'s chip → ↩ goes to the note, with axe at every new state', async ({}, testInfo) => {
+  test.setTimeout(180_000);
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+  const composer = page.getByTestId('tutor-input');
+  /** The focused stop: the ordinal of the card or line it is in, and its test id. */
+  const stop = () =>
+    page.evaluate(() => {
+      const el = document.activeElement as HTMLElement | null;
+      return [Number(el?.closest('[data-ordinal]')?.getAttribute('data-ordinal') ?? -1), el?.closest('[data-testid]')?.getAttribute('data-testid') ?? null];
+    });
+  /** The focused control draws its ring: the outline a button's or a cite chip's keyboard focus gives it. */
+  const ringed = () =>
+    page.evaluate(() => {
+      const el = document.activeElement as HTMLElement | null;
+      if (el === null) return false;
+      const s = getComputedStyle(el);
+      return s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0;
+    });
+  try {
+    // Before any panel starts an agent ahead: the one agent of the test runs this script.
+    await tutorFakeScript(app, 'propose');
+    const [doc] = await importPaths(page, [path.join(FIXTURES, 'paragraphs.pdf')]);
+    await textExtraction(app, 'now');
+    await textIdle(app);
+    await consentAndChoose(page, 'fake');
+    await openItem(page, doc!.title);
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-rendered', /^[1-9]/);
+
+    // 1. ⌃⌘2 into the composer; the question and ↩: the answer comes with a note card and a check question card.
+    await runMenuAccelerator(app, 'view.inspectorTutor');
+    await expect(composer).toBeFocused();
+    await page.keyboard.type('이 쪽을 노트와 확인 문제로 정리해 주세요.');
+    await page.keyboard.press('Enter');
+    const answer = page.getByTestId('tutor-answer');
+    await expect(answer).toHaveAttribute('data-status', 'complete');
+    const cardAt = (ordinal: number) => answer.locator(`[data-testid="proposal-card"][data-ordinal="${ordinal}"]`);
+    await expect(cardAt(0)).toHaveAttribute('data-kind', 'note');
+    await expect(cardAt(1)).toHaveAttribute('data-kind', 'check');
+    await expect(composer).toBeFocused();
+    const conversationId = (await page.getByTestId('tutor-conversation').getAttribute('data-conversation-id'))!;
+    const thread = await page.evaluate((id) => window.learn.sessions.get({ conversationId: id }), conversationId);
+    if (!thread.ok) throw new Error(thread.code);
+    const answerId = thread.data.messages.find((m) => m.role === 'tutor')!.id;
+    const proposed = ((await proposalRows(app, answerId))[0]!.body as { text: string }).text;
+    await expectNoSeriousA11y(page, 'm9b-cards: the answer with its two cards');
+
+    // 2. ⇧Tab back to the answer's own last stop, 답 복사; from there Tab walks the cards in their order, every stop with its ring.
+    for (let i = 0; i < 14 && (await focusedTestId(page)) !== 'tutor-copy'; i++) await page.keyboard.press('Shift+Tab');
+    expect(await focusedTestId(page)).toBe('tutor-copy');
+    const walk: Array<[number, string]> = [
+      [0, 'proposal-place'], [0, 'proposal-dismiss'], [0, 'proposal-edit'], [0, 'proposal-save'],
+      [1, 'proposal-place'], [1, 'proposal-answer-toggle'], [1, 'proposal-dismiss'], [1, 'proposal-edit'], [1, 'proposal-save'],
+    ];
+    for (const [ordinal, id] of walk) {
+      await page.keyboard.press('Tab');
+      await expect.poll(stop, { message: `Tab to card ${ordinal}'s ${id}` }).toEqual([ordinal, id]);
+      expect(await ringed(), `card ${ordinal}'s ${id} draws its ring`).toBe(true);
+    }
+    await expectNoSeriousA11y(page, 'm9b-cards: the check question\'s save with the focus');
+
+    // 3. ⇧Tab back to 정답 보기 and ↩: the answer opens under the question.
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+Tab');
+    await expect.poll(stop).toEqual([1, 'proposal-answer-toggle']);
+    await page.keyboard.press('Enter');
+    await expect(cardAt(1).getByTestId('proposal-answer-toggle')).toHaveAttribute('aria-expanded', 'true');
+    await expect(cardAt(1).getByTestId('proposal-answer-answer')).toHaveText(/^정답 · .+/);
+    await expectNoSeriousA11y(page, 'm9b-cards: the answer opened by ↩');
+
+    // 4. ⇧Tab to the note's 고치기 and ↩: its field takes the focus with the proposal's words; esc goes back to the card, the focus on 고치기, the
+    // proposal still waiting.
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+Tab');
+    await expect.poll(stop).toEqual([0, 'proposal-edit']);
+    await page.keyboard.press('Enter');
+    const field = cardAt(0).getByTestId('proposal-field-text');
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue(proposed);
+    await expectNoSeriousA11y(page, 'm9b-cards: the note being edited');
+    await page.keyboard.press('Escape');
+    await expect(cardAt(0)).not.toHaveAttribute('data-editing', '');
+    await expect.poll(stop).toEqual([0, 'proposal-edit']);
+    expect((await proposalRows(app, answerId))[0]!.state).toBe('pending');
+    await expectNoSeriousA11y(page, 'm9b-cards: the card again after esc');
+
+    // 5. ↩ on 고치기 again, words added at the caret (its end), ⌘↩: the note is saved with them, and its line's chip takes the focus, ringed.
+    await page.keyboard.press('Enter');
+    await expect(field).toBeFocused();
+    await page.keyboard.insertText(' — 키보드로 고침');
+    await page.keyboard.press('ControlOrMeta+Enter');
+    const line = answer.locator('[data-testid="proposal-line"][data-ordinal="0"]');
+    await expect(line).toHaveAttribute('data-line', 'accepted');
+    await expect.poll(stop, { message: 'the accepted line\'s chip has the focus' }).toEqual([0, 'proposal-made']);
+    expect(await ringed(), 'the line\'s chip draws its ring').toBe(true);
+    const noteId = (await proposalRows(app, answerId))[0]!.annotationId!;
+    expect((await annotationRows(app, doc!.id)).find((r) => r.id === noteId)).toMatchObject({ type: 'note', body: { text: `${proposed} — 키보드로 고침` }, deletedAt: null });
+    await expectNoSeriousA11y(page, 'm9b-cards: the accepted line, its chip with the focus');
+
+    // 6. ↩ on the chip: the reader goes to the note, whose mark flashes.
+    await page.keyboard.press('Enter');
+    await expect(page.locator(`[data-annot-mark="${noteId}"]`)).toHaveClass(/is-flash/);
+    await expectNoSeriousA11y(page, 'm9b-cards: the note shown from its line\'s chip');
   } finally {
     await app.close();
   }

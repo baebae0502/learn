@@ -6,11 +6,11 @@ import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import {
   FIXTURES, addToCollection, assignTag, backupPause, backupResume, backupWaiting, clickToCloseSheet, closeSheet, confirmCalls, createCollection, createTag, distinctPdfs,
-  documentsDir, enabledMenuCommands, expectWindow, folderPicks, importFiles, importPause, importPaths, importResume, launch, messageImage, paragraphs, runMenuCommand, runPalette,
-  sessionMaterials, shellCalls, stubConfirm, stubFolderPicker, stubFolderPicks, stubShell, textExtraction, textIdle, trashItems, waitBackupIdle, waitImportIdle,
+  documentsDir, enabledMenuCommands, expectWindow, folderPicks, importFiles, importPause, importPaths, importResume, launch, mainWindow, messageImage, openItem, paragraphs, runMenuCommand, runPalette,
+  sessionMaterials, shellCalls, stubConfirm, stubFolderPicker, stubFolderPicks, stubShell, textExtraction, textIdle, trashItems, tutorFakeScript, waitBackupIdle, waitImportIdle,
 } from './helpers';
-import { annotationImage, annotationSnapshot, applyOps, seedAnnotations } from './annotation-helpers';
-import { askViaApi, consentAndChoose, jpegOf, settled, shaOf, timeReader, turnEnded } from './tutor-helpers';
+import { annotationImage, annotationRows, annotationSnapshot, applyOps, cardRows, seedAnnotations } from './annotation-helpers';
+import { askViaApi, consentAndChoose, decideViaApi, jpegOf, proposalRows, settled, shaOf, timeReader, turnEnded } from './tutor-helpers';
 
 /** manifest.json as the backup writes it (packages/library/src/backup.ts BackupManifest). */
 interface Manifest {
@@ -446,6 +446,72 @@ test('annotations: the backup counts the notes, their pictures, the cards and th
     const after = [...(await annotationSnapshot(second.app, pdfId)), ...(await annotationSnapshot(second.app, videoId))];
     expect(after, 'the same notes, versions and bodies').toEqual(before);
     expect(await annotationImage(second.app, frameId)).toMatchObject({ sha256: frameSha, width: 1280, height: 720 });
+  } finally {
+    await second.app.close();
+  }
+});
+
+test('M9b: accepted proposals in a backup', async ({}, testInfo) => {
+  test.setTimeout(180_000);
+  const lib = testInfo.outputPath('library');
+  const parent = folderFor(testInfo.outputPath('backups'));
+  const s = await launch(lib, testInfo.outputPath('userdata'));
+  let restored = '';
+  let doc = { id: '', title: '' };
+  let asked = { conversationId: '', tutorMessageId: '' };
+  let noteId = '';
+  let cardId = '';
+  try {
+    const [imported] = await importPaths(s.page, [path.join(FIXTURES, 'paragraphs.pdf')]);
+    doc = { id: imported!.id, title: imported!.title };
+    await textExtraction(s.app, 'now');
+    await textIdle(s.app);
+    await shaOf(s.page, doc.id);
+    await consentAndChoose(s.page, 'fake');
+    await tutorFakeScript(s.app, 'propose');
+    asked = await settled(s.page, await askViaApi(s.page, { itemId: doc.id, conversationId: null, text: '이 쪽을 노트와 확인 문제로 정리해 주세요.', reader: { pageIndex: 0, pageCount: 4, outline: [], outlineComplete: true, outlineTotal: 0 } }));
+    // The note and the check question accepted: a note, a card, and the two proposals that made them.
+    const [note, card] = [await decideViaApi(s.page, { messageId: asked.tutorMessageId, ordinal: 0, action: 'accept' }), await decideViaApi(s.page, { messageId: asked.tutorMessageId, ordinal: 1, action: 'accept' })];
+    if (!note.ok || !card.ok) throw new Error('accepting a proposal failed');
+    noteId = note.data.result!.id;
+    cardId = card.data.result!.id;
+
+    await stubFolderPicker(s.app, parent);
+    await closeSheet(await expectWindow(s.app, 'sheet', () => runMenuCommand(s.app, 'file.backup')), 'Enter');
+    const [name] = fs.readdirSync(parent).filter((n) => n.startsWith('Learn 백업'));
+    const backup = path.join(parent, name!);
+    expect(readManifest(backup).counts).toMatchObject({ annotations: 1, cards: 1, messageProposals: 2 });
+
+    // Restored into an empty folder: the restore's own count check finds the manifest's numbers.
+    await expect.poll(() => enabledMenuCommands(s.app)).toContain('file.restore');
+    await stubShell(s.app);
+    await stubFolderPicks(s.app, [backup, path.dirname(lib)]);
+    const sheet = await expectWindow(s.app, 'sheet', () => runMenuCommand(s.app, 'file.restore'));
+    await expect(sheet.getByTestId('restore-title')).toHaveText('백업을 복원했습니다');
+    await expect(sheet.getByTestId('restore-issues'), 'the restored counts are the manifest\'s').toHaveCount(0);
+    restored = path.join(path.dirname(lib), fs.readdirSync(path.dirname(lib)).find((n) => n.startsWith('Learn 복원'))!);
+    await closeSheet(sheet, 'Escape');
+  } finally {
+    await s.app.close();
+  }
+  const second = await launch(restored, testInfo.outputPath('userdata-2'));
+  try {
+    // The same rows: the note and the card, each from its answer, and the proposals still pointing at what accepting made.
+    expect((await annotationRows(second.app, doc.id)).map((r) => [r.id, r.type, r.originMessageId, r.deletedAt])).toEqual([[noteId, 'note', asked.tutorMessageId, null]]);
+    expect((await cardRows(second.app, doc.id)).map((c) => [c.id, c.originMessageId, c.deletedAt])).toEqual([[cardId, asked.tutorMessageId, null]]);
+    expect((await proposalRows(second.app, asked.tutorMessageId)).map((r) => [r.state, r.annotationId, r.cardId])).toEqual([['accepted', noteId, null], ['accepted', null, cardId]]);
+    // The restored session on screen (the tab put on it as a reload keeps it): its two proposals stand as accepted lines.
+    await consentAndChoose(second.page, 'fake');
+    await (await mainWindow(second.app)).evaluate((w) => w.setContentSize(1440, w.getContentSize()[1]!));
+    await second.page.evaluate(([k, v]) => sessionStorage.setItem(k!, v!), [`learn.tutor.session.${doc.id}`, asked.conversationId] as const);
+    await openItem(second.page, doc.title);
+    await runMenuCommand(second.app, 'view.inspectorTutor');
+    const lines = second.page.getByTestId('tutor-answer').getByTestId('proposal-line');
+    await expect(lines).toHaveCount(2);
+    await expect(lines.nth(0)).toHaveAttribute('data-line', 'accepted');
+    await expect(lines.nth(0).locator('.pl-text')).toHaveText('노트로 저장했습니다 ·');
+    await expect(lines.nth(1)).toHaveAttribute('data-line', 'accepted');
+    await expect(lines.nth(1).locator('.pl-text')).toHaveText('확인 문제로 저장했습니다 ·');
   } finally {
     await second.app.close();
   }

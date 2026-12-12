@@ -763,6 +763,20 @@ const videoGroup: SceneGroup = {
       // And over the Mac's vibrancy material, where the selected fill is lighter in dark (3.5:1 in secondary, Mac all 48703731432): measured
       // here too where the window has no material, so Linux holds the Mac's colours.
       expect(await cssContrast(hint, { vibrancy: true }), 'the hint\'s contrast on the selected card row over the vibrancy material').toBeGreaterThanOrEqual(4.5);
+      // An instruction, not the user's words: over the material too it is not drawn in the primary text (Mac re-check, finding 9).
+      const [hintColour, primary] = await hint.evaluate((el) => {
+        const root = document.documentElement;
+        const had = root.getAttribute('data-vibrancy');
+        root.setAttribute('data-vibrancy', '1');
+        const probe = el.parentElement!.appendChild(document.createElement('span'));
+        probe.style.color = 'var(--text-primary)';
+        const both = [getComputedStyle(el).color, getComputedStyle(probe).color] as const;
+        probe.remove();
+        if (had === null) root.removeAttribute('data-vibrancy');
+        else root.setAttribute('data-vibrancy', had);
+        return both;
+      });
+      expect(hintColour, 'the hint over the material is not the primary text').not.toBe(primary);
     } });
     // The same card on a narrow stage: the 960 window letterboxes and the stroke stays on the subject.
     await win.evaluate((x) => x.setContentSize(960, 800));

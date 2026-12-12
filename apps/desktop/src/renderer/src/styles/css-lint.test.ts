@@ -77,6 +77,12 @@ describe('the drop row\'s count colour (dark vibrancy material: nothing fails on
   });
 });
 
+describe('the selected card\'s hint over the vibrancy material (Mac critique re-check, finding 9)', () => {
+  it('screens/video.css: the selected card\'s hint takes its own token, secondary text as the fallback', () => {
+    expect(declarationsOf('screens/video.css', '.memo-row.is-selected .mr-text.is-placeholder')).toBe('color: var(--sidebar-hint-selected, var(--text-secondary));');
+  });
+});
+
 describe('the selected rows\' colour under prefers-contrast: more (review M2)', () => {
   // Off the vibrancy material the rows fall back to --text-secondary, whose contrast-more value is 36 % in light; over it they take
   // --sidebar-count-selected, which must follow it there, or the selected memo and notes rows would read weaker than they did.
@@ -96,7 +102,6 @@ describe('a selected memo or notes row\'s secondary texts (dark vibrancy materia
   it.each([
     ['screens/video.css', '.memo-row.is-selected .mr-time > .num'],
     ['screens/video.css', '.memo-row.is-selected .mr-tail > span'],
-    ['screens/video.css', '.memo-row.is-selected .mr-text.is-placeholder'],
     ['screens/video.css', '.memo-row.is-drawn .mr-time > .num'],
     ['screens/video.css', '.memo-row.is-drawn .mr-tail > span'],
     ['screens/annotations.css', '.notes-row.is-selected .nr-icon .icon'],

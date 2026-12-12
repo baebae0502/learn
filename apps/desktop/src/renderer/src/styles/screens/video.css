@@ -758,10 +758,14 @@
      (tokens.ts colorsVibrancySidebar), as a selected nav row's count does. Elsewhere, and in light, it is the secondary text. */
   .memo-row.is-selected .mr-time > .num,
   .memo-row.is-selected .mr-tail > span,
-  .memo-row.is-selected .mr-text.is-placeholder,
   .memo-row.is-drawn .mr-time > .num,
   .memo-row.is-drawn .mr-tail > span {
     color: var(--sidebar-count-selected, var(--text-secondary));
+  }
+  /* The hint on the selected card has its own value over the material: 4.5:1 there, and in dark under the memo's words (the count's primary
+     made it as bright as them: Mac critique re-check, finding 9). */
+  .memo-row.is-selected .mr-text.is-placeholder {
+    color: var(--sidebar-hint-selected, var(--text-secondary));
   }
   .memo-row .fr-body .mr-edit-box {
     align-self: stretch;

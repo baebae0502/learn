@@ -705,7 +705,7 @@ GitHub 러너로는 확인할 수 없다. Scaleway Mac mini나 사용자 Mac에�
 ## M9a 결과 (2026-12)
 
 계획 [`superpowers/plans/2026-12-02-m9a-annotations.md`](superpowers/plans/2026-12-02-m9a-annotations.md), 명세 [`superpowers/specs/2026-11-27-m9-annotations-proposals-design.md`](superpowers/specs/2026-11-27-m9-annotations-proposals-design.md)(M9a = 3–12 · 14절, M9b = 13절), 브랜치 `m9-notes`(T1b가 병합된 `main` `3ffa058`을 `258abc2`로 병합했다 — 계획 P-2). 검증 숫자는 [`acceptance.md`](acceptance.md) "M9a 완료 조건" · "P2 게이트"와 AC03 · AC04 · AC05 · AC06 · AC15 · AC16 · AC17 · AC18 · AC19, Mac 실행은 [`mac-verification.md`](mac-verification.md) "M9a", 명세를 바꾼 판정은 [`spec-amendments.md`](spec-amendments.md) 19절 A.
-- **최종 Linux CI와 Mac `all`**: Linux CI ‹대기: Linux CI — 컨트롤러›, Mac `all`(최종 코드에서 두 번까지) ‹대기: Mac `all` — 컨트롤러›, Mac 디자인 비평 ‹대기: Mac 비평 — 컨트롤러›, PR ‹대기: PR 번호 — 컨트롤러›.
+- **최종 Linux CI와 Mac `all`**: Linux CI는 세 번이 나왔다(run 48694231272 — 제품 둘과 시험 · 장면 여섯, 48730768579 — T1b 장면 하나, 48798218441 — E2E 1,140 · 0, 증거의 시험 훅 하나. `acceptance.md` "M9a 완료 조건"), 네 번째 run 48931273607은 그 줄의 칸에 쓴다. 최종 머리의 Linux CI: ‹대기: 최종 Linux CI — 컨트롤러›. Mac `all`은 **두 번을 다 썼다** — run 48703731432(`a00d278`: 증거 4 · E2E 2 실패, 제품 버그 셋 — 고르지 않은 낱말의 오른쪽 클릭 · 다크 고른 행의 대비 · 중복 항목 재읽기, 원인 모름 하나 — `tutor-frame:268`), run 48798224524(`b0e9fa3`: 기능 E2E 1,062 · 0, 증거 151 · 1 — `m9a-shots` board, 시험). Mac 디자인 비평: 1회차와 재검토 1 모두 "고쳐야 함"(blocker 0, 마지막 큰 지적 7은 `4bb68b0`로 고쳤고 **실제 Mac에서는 보지 못했다**). 병합은 초록이 아닌 Mac이라 소유자의 결정이다: ‹대기: 소유자 결정 — 컨트롤러›. PR ‹대기: PR 번호 — 컨트롤러›.
 - 중간 Mac `e2e` run 48174279360(`4c510c2`): 1,017 통과 · 22 실패 · 107 건너뜀(2.4시간) — 원인 일곱 가운데 제품은 하나(쪽 넘김의 사다리, `d69a52b`)였다. 그 뒤 이 서버(`579b704`): 단위 495 파일 · 5,773 통과 · 14 건너뜀, 성능 파일 20개 · 49 통과, 전체 E2E 1,047 통과 · 36 건너뜀 · 0 실패(1.6시간), Mac 창 방식으로 찾은 여섯 고침 뒤 바뀐 spec 넷 183 / 0.
 
 ### M9a에서 해결한 것
@@ -718,7 +718,9 @@ GitHub 러너로는 확인할 수 없다. Scaleway Mac mini나 사용자 Mac에�
 - **P2 게이트**(명세 1.3): G1–G7의 시험이 섰고 이 서버에서 G1–G5 · G7이 통과했다(G6은 증거를 기다림) — `acceptance.md` "P2 게이트". 게이트는 Linux CI와 Mac `all` 모두에서 닫는다.
 - **넘어온 것을 닫았다**: M6의 "필기가 생기면" 두 줄(점검 줄 "자료와 필기", 자료별 앵커 규칙 — 위 "M6에서 나온 M7 입력"), M8a · M8b의 "M9로 남긴 것"(시간 메모 세그먼트 · 메모 점 · ⇧⌘M · 정지 프레임 필기 — `video` 앵커의 `frame`만 쓰고 `rect`는 쓰지 않는다), T1a J54의 ⌥⌘4 자리, spec-amendments 8절의 "노트 본문 검색은 M9"(M9a — 필기 글).
 - **측정**(Linux, 괄호는 예산 — 판정은 증거와 Mac): 마이그레이션 009(자료 · 앵커 · 필기 1만) **98 ms**(단위 상한 2초, 같은 실행의 008은 557 ms). `annotations:apply` 획 1,000점 · 지우개 50획은 단위 한도 40 ms(예산 20의 2배) 안, `list` 5,000행은 240 ms 안 — 값은 남기지 않았다. 펜 반응(Task 14, 두 코어, 획 하나 85점): 중앙값 **6.1 ms** · p95 **11.3 ms** · 최대 15.2 ms(AC17 예산 50). 검색: `noteItemIds` 필기 글 2만 **8.5 ms**, `noteMatches` 필기 1,000개 자료 **29 ms**(2글자 16 ms). 필기 칸 `paneLines` 2만 **40–55 ms**(100). 필기 내보내기 2,000개 + 그림 50장은 단위 상한 2초 안(1초 안쪽). 증거(`annotation-perf.json`의 AC17 세 줄과 나머지, `search-perf`의 필기 시드): 펜 반응 p95 29.9 ms(50), 추출 중 프레임 간격 p95 16.8 ms(16.7 — 온 프레임 단위 판정) · 가장 긴 50 ms(100), `annotations:list` main 133.5 ms(120 — 2배 안), 층 다시 그리기 3.2–3.9 ms · 회전 2.2–2.5 ms · 지우개 `pointermove` 1.55 ms(4), ⌘+는 통제군보다 한 프레임(16.5 ms) 위, `search:body` p95 185.5 ms(300) · `search:matches` p95 55 ms(100). 증거 전체 153 통과 · 50.9분, E2E 1,052 통과 · 89.3분(1 worker).
-- **검증**: 새 E2E `annotations` · `annotations-geometry` · `annotation-save` · `notes-pane` · `time-memos` · `frame-cards` · `notes-export` · `p2-gate`와 `body-search` · `backup` · `trash-data` · `recovery` · `keyboard` · `ime` · `commands-coverage` · `menus` · `tutor-layout`의 더한 줄, 증거 `m9a-shots`(suite `m9a`, 86상태 · 라이트 · 다크 172장), 명령 전수 `M9A_COMMANDS`, 새 상태마다 axe, 데모 `m9a-demo` Linux 228.4초(13장). 투어 기준 그림은 소유자가 허락했고(2026-12-10) 다시 만든 수 1차 재생성 509장(새 172 · 바뀐 337) · 2차(검토 뒤 바뀐 장면)의 최종 수 ‹대기: 재생성 2의 최종 수 — 컨트롤러›.
+- **마지막 숫자**(고침 `876782d` · 투어 `5591afb`): 단위 499 파일 · 5,860 통과 · 14 건너뜀, 성능 파일 21개 · 51 통과, Linux 전체 E2E 1,140 · 0(36 건너뜀), Mac 창 방식 전체 E2E 1,061 · 0, 마지막 고침의 spec 다섯 두 방식 모두 189 · 0, 갱신 없는 투어 79/79, Mac `all` 2/2의 기능 E2E 1,062 · 0.
+- **Mac 실행이 낸 고침**(`m9-notes`에 병합): 실제 오른쪽 클릭 — darwin에서 무대가 낱말을 직접 고름(`f574067`), 다크 비침 위 고른 행의 글색 `--sidebar-count-selected`와 고른 카드 힌트 `--sidebar-hint-selected`(`e444303` · `876782d`), 무대 · 쪽의 포커스 고리는 `:focus-visible`을 따르되 명령 키 뒤에는 조용하고 누름은 조용함을 그대로 둠(`d3efc65` · `4d33f2c` · `4bb68b0`), 밑줄 아래 판이 고리에서 2 px(`5729630`), Mac 증거의 화면 바꾸기(`d4c11e7`), 시험 훅과 심기의 경합(`8a57c9b` · `76f1743` · `341e5cc`). 규칙은 `spec-amendments.md` 19절 A8.
+- **검증**: 새 E2E `annotations` · `annotations-geometry` · `annotation-save` · `notes-pane` · `time-memos` · `frame-cards` · `notes-export` · `p2-gate`와 `body-search` · `backup` · `trash-data` · `recovery` · `keyboard` · `ime` · `commands-coverage` · `menus` · `tutor-layout`의 더한 줄, 증거 `m9a-shots`(suite `m9a`, 86상태 · 라이트 · 다크 172장), 명령 전수 `M9A_COMMANDS`, 새 상태마다 axe, 데모 `m9a-demo` Linux 228.4초(13장). 투어 기준 그림은 소유자가 허락했고(2026-12-10) 다시 만든 수 1차 재생성 509장(새 172 · 바뀐 337) · 2차(검토 뒤 바뀐 장면) **12장**(6장면 × 라이트 · 다크 — `a00d278` 13 pt 6장 · `b0e9fa3` 영상 4장 · `5591afb` `m9a-pop-underline` 2장; `git diff --name-status 35335759 HEAD`로 센 12줄, 모두 바뀜 · 새 파일 없음), 폴더 PNG 762장.
 
 ### 소유자 할 일 (M9a)
 - **컨트롤러 판정의 확인**(`spec-amendments.md` 19절 A11): 지우개는 펜 획만(N10), 사다리의 차례(Mac 기본 창이 확대 ▾와 보기의 낱말을 내준다), 하이라이트 · 밑줄 도구의 선택은 바구니에 들지 않음(R-X25), 키보드 고르기는 둘째 ↩로 긋기, 칩 칸을 처음부터 비워 둠, Mac 비침에서 끈적이지 않는 필기 칸 머리, 내보내기의 펜 줄(쪽마다) 대 칸(쪽 · 색마다), 내보낸 Markdown의 U+00A0.
@@ -727,6 +729,7 @@ GitHub 러너로는 확인할 수 없다. Scaleway Mac mini나 사용자 Mac에�
 
 ### 실기에서만 확인할 것 (M9a)
 - 실제 한글 IME로 필기 판의 노트 칸 · 메모 칸 · 카드 글을 **다크 테마**에서 조합(받침이 있는 음절 "의" 꼴로) — Chromium의 노란 조합 바탕(#FFDD55)이 보이면 모든 글 칸의 blocker다. 조합 중 ↩ · ⌘↩ · esc.
+- **Mac 러너 · CI가 못 찍은 것의 모음**(Mac 비평의 번호): 정지 화면으로 메모 → 그리기 모드가 서는 시간(`frameReadyP95` — 러너에서 513.9 ms로 2배 선 400을 넘었다), ⌘C의 복사하기(C5), 네이티브 "노트 추가" / "노트 편집" 줄(C7), 다크의 한글 IME 조합(C1), 2× 선택 고리의 끝(C3), 2× 지우개 커서(C12), 다크로 스크롤한 필기 칸(C4), `tutor-narrow-980`의 15 pt(C9), 그리고 **큰 지적 7을 실제 Mac에서** — 도구 키 H 뒤 새 하이라이트를 눌러도 쪽에 고리가 서지 않고 판이 떠 있는 동안도 그대로인지(데모 27초 안팎의 장면). C3 · C9는 러너에 확대 방식이 없고 투어가 Mac에서 건너뛰어 사진이 없다. 아래 항목들이 같은 것을 자세히 말한다.
 - 트랙패드 · 실제 포인터의 펜 반응(AC17 Mac 값)과 Retina(2×)의 AC03 오차 · 지우개 고리의 2× 래스터 · 선택 고리 끝이 줄의 마지막 글자에 닿지 않는지, 1×에서 밑줄의 고리와 판의 가장자리가 닿지 않는지.
 - 필기 위 실제 오른쪽 클릭이 필기 메뉴를 여는지(Mac은 클릭 아래 낱말을 먼저 고른다), 복사하기의 ⌘C 표시, 네이티브 메뉴의 "노트 추가" / "노트 편집" 줄.
 - macOS 비침 사이드바에서 필기 칸의 쪽 머리와 시간 메모 칸(다크로 한 번 스크롤) — 불투명한 띠가 없어야 한다.
@@ -739,10 +742,55 @@ GitHub 러너로는 확인할 수 없다. Scaleway Mac mini나 사용자 Mac에�
 3. **`annotations:1220`**(Mac 중간 실행): 두 쪽에 걸친 선택에서 필기가 하나만 생겼다 — 원인을 못 찾았고 `selectionSpans`가 버린 쪽과 까닭을 남기게 했다(`92fc17c`). 다음 Mac 실행에서 떨어지면 그 기록을 읽는다.
 4. **Mac 창 방식은 Mac 그 자체가 아니다**: 세 시험이 이 방식에서만 떨어졌다(Linux 글꼴과 고전 스크롤 막대가 기하를 바꾼다 — 저마다 원인에서 고쳤다). Mac에 없는 실패를 보일 수 있고 글꼴만의 실패는 놓친다 — Mac 실행 전 확인으로 쓰고 Mac의 판정을 대신하지 않는다.
 5. **받아들인 minor**: 다시 그려진 실패 칩이 실패 알림을 한 번 더 읽을 수 있다(Task 15 부분 B), 하이라이트 도구로 빈 자리를 끌면 "선택한 곳에 글이 없습니다"가 뜰 수 있다(Task 12 — 알려 주는 것), 선택이 있는 N은 되돌리기 두 단계(하이라이트 · 노트 — Task 13), '본문 일치'의 20행 상한이 쪽 행과 필기 행을 함께 세어 "외 N개"가 넘쳐 셀 수 있다(Task 7), 메모 누름 · 지우기의 읽기 알림 줄은 명세에 없어 두지 않았다(Task 17), 필기 글의 파싱은 SQL이 아니라 저장소에서 한다 · 색인하는 동안의 20행 공유(Task 19 부분 B 리뷰 minor 1 · 3 — 설명함).
-6. **보기 ▾의 아이콘**(`d69a52b`): 리더 460–499에서만 보기의 낱말 대신 아이콘을 쓴다 — 처음엔 lucide `View`(목업의 `view` 글리프)였으나 디자인 확인(opus: 큰 지적 셋 · 작은 지적 여섯)이 `Scan`과 틀이 같다고 하여 `Eye`로 바꿨다. 28×28 · `--radius-md` · 안쪽 고리, ▾ 없음, 440 리더에서는 낱말이 돌아오고, 낱말 상태의 안쪽 여백은 `.btn-small`의 8(`cbf7887`은 되돌림). 검토(sonnet)와 다시 확인(opus)이 모두 승인했다(`bc0f1c2` · `883ce01` · `468618b` · `22efd6c`). 작은 지적 둘(보기 아이콘의 포커스 고리가 여는 동안 바깥에 선 것, 459–460 사이 소수 너비가 두 규칙에 모두 안 걸려 넘침)은 Task 21 부분 B의 편집자에게 보냈다.
+6. **보기 ▾의 아이콘**(`d69a52b`): 리더 460–499에서만 보기의 낱말 대신 아이콘을 쓴다 — 처음엔 lucide `View`(목업의 `view` 글리프)였으나 디자인 확인(opus: 큰 지적 셋 · 작은 지적 여섯)이 `Scan`과 틀이 같다고 하여 `Eye`로 바꿨다. 28×28 · `--radius-md` · 안쪽 고리, ▾ 없음, 440 리더에서는 낱말이 돌아오고, 낱말 상태의 안쪽 여백은 `.btn-small`의 8(`cbf7887`은 되돌림). 검토(sonnet)와 다시 확인(opus)이 모두 승인했다(`bc0f1c2` · `883ce01` · `468618b` · `22efd6c`). 작은 지적 둘(보기 아이콘의 포커스 고리가 여는 동안 바깥에 선 것, 459–460 사이 소수 너비가 두 규칙에 모두 안 걸려 넘침)은 **고쳤다**: `e42ccc6`(아이콘 꼴의 보기가 PDF를 여는 동안 래퍼의 고리를 28 px 상자 안에 그린다) · `5d64ee9`(아이콘 상태와 쪽 넘김의 사다리가 소수 리더 너비 459 px에서 틈 없이 만난다).
 7. **툴팁의 줄 폭**(Task 21 부분 A 재검토의 Important): 줄바꿈한 "이름 + 이유" 툴팁이 줄마다 가장 넓은 글 조각으로 재어 내용보다 좁게 감쌀 수 있다 — 후속 고침 `296ff0a`(`rowExtents`, 단위 5,776 + 49). 툴팁은 트리거가 비활성이 되면 닫히기도 한다(`22efd6c`).
+8. **최종 재검토 2의 minor 셋(R2-1 · R2-2 · R2-3 — M9b의 첫 일)**: 모두 `annotationStore`의 드문 길이다(휴지통 밖에서 `VALIDATION_FAILED` · `NOT_FOUND`로 영구 거절되는 살아 있는 자료가 있어야 한다). 데이터는 잃지 않는다 — 변경은 임시 내보내기에 남는다. 재현은 원장의 `rr2.test.ts.txt`(git 제외, 스크래치 복사본은 사라진다)이고 아래에 옮겼다. 시험 도구 `setup()`은 main의 대역이다: 서버 표를 두고, main의 쪽처럼 zod를 보고, 저장소처럼 판을 맞추고, 호출을 붙들거나(`hold`) 실패시킬 수(`failNext`) 있다. `settle()`은 마이크로태스크 50번과 3초 타이머를 네 번 돈다.
+   - **R2-1 — 칩이 "저장하는 중"에서 멈춘다.** 만든 필기의 create가 영구 거절되는데 그 필기의 고치기 · 지우기가 뒤에 기다리면 `pump`의 "태어나지 않음" 걸음이 `pending`을 비워 `annotationStore.ts:267`에서 `settle(rt, 'saved')`로 돌아오고, `send`가 둔 'saving' 상태를 풀지 않는다(저장 안 된 0 · 거절 0인데 칩은 돎, `readAgainIfAsked`도 안 돎. 끝내기는 막지 않는다). 고침 방향: 그 걸음이 `pending`을 비우면 `setAside`의 끝과 같게 상태를 `idle`(저장 안 된 것이 없으면 `saved`)로 두고 `readAgainIfAsked`를 부른다.
+     ```ts
+     const t = setup(); await t.store.getState().load(ITEM);
+     const m = memo({ text: 'first' });
+     t.state.failNext.push('VALIDATION_FAILED'); t.state.hold = true;
+     t.store.getState().act(ITEM, [{ kind: 'create', record: m }], NOW);
+     for (let i = 0; i < 50; i++) await Promise.resolve();
+     t.store.getState().act(ITEM, [{ kind: 'update', id: m.id, body: { text: 'more' } }], NOW);
+     t.store.getState().act(ITEM, [{ kind: 'delete', id: m.id }], NOW);
+     t.state.hold = false; t.state.gate?.(); await settle();
+     // 기대: 칩이 풀린다. 실제: t.get().save.state === 'saving' (refused 0, unsaved 0)
+     ```
+   - **R2-2 — 지킴이 아직 확인받지 못한 새 변경을 보지 못한다.** `moved`(`annotationStore.ts:592`)는 메모리의 판만 보는데, 날아가는 중이거나 실패한 호출에서 2초 재시도를 기다리는 새 변경은 판을 아직 올리지 않았다. 그래서 다시 시도가 오래된 거절 변경을 되돌려 새것 뒤에 보내고 서버와 메모리가 오래된 글로 끝난다(`3910030`의 "오래된 변경이 새것을 덮지 않는다"를 깬다). `pending`에 기다리는 새 변경은 안전하다(필드별 병합). 고침 방향: `moved`가 `rt.batch` · `inFlight`에 그 필기의 연산이 있어도 움직였다고 본다.
+     ```ts
+     const a = memo({ text: 'v1', version: 1 }); const t = setup([a]); await t.store.getState().load(ITEM);
+     t.state.failNext.push('VALIDATION_FAILED');
+     t.store.getState().act(ITEM, [{ kind: 'update', id: a.id, body: { text: 'older, refused' } }], NOW);
+     await settle();                                   // refused 1
+     t.state.hold = true;
+     t.store.getState().act(ITEM, [{ kind: 'update', id: a.id, body: { text: 'newer' } }], NOW);
+     for (let i = 0; i < 50; i++) await Promise.resolve();
+     t.store.getState().retry(ITEM);                   // 다시 시도 while 'newer' is in flight
+     t.state.hold = false; t.state.gate?.(); await settle();
+     // 기대: 서버 · 메모리가 'newer'. 실제: 'older, refused' (둘째 변형: 새 변경의 호출이 INTERNAL로 한 번 실패해 2초 재시도 중일 때도 같다)
+     ```
+   - **R2-3 — `asideAt`이 첫 거절의 판을 쥔다.** `setAside`는 그 필기의 `asideAt`을 아직 없을 때만 적는다(`annotationStore.ts:284`)고 지움은 놓았던 변경이 저장될 때뿐이라, 지킴이 한 번 놓아 둔 뒤 같은 필기의 더 새 변경이 거절되어 그 항목에 접히면 낡은 판을 쥔 채 복원 뒤에도 놓여 있다. 서버는 "saved after"에 머물고 휴지통 직전의 마지막 고침은 다시 보내지지 않는다(거절 1, 칩은 실패, 변경은 임시 내보내기에 있다). 고침 방향: 더 새 거절 변경이 접힐 때 그 변경의 기대 판을 적거나, 지킴이 놓아 둔 필기를 사용자가 다시 고치면 그 필기의 항목을 지운다.
+     ```ts
+     const a = memo({ text: 'v1', version: 1 }); const t = setup([a]); await t.store.getState().load(ITEM);
+     t.state.failNext.push('VALIDATION_FAILED');
+     t.store.getState().act(ITEM, [{ kind: 'update', id: a.id, body: { text: 'refused once' } }], NOW); await settle();
+     t.store.getState().act(ITEM, [{ kind: 'update', id: a.id, body: { text: 'saved after' } }], NOW); await settle();
+     t.store.getState().retry(ITEM); await settle();   // 지킴이 오래된 것을 놓아 둔다 (asideAt 1)
+     t.state.failNext.push('VALIDATION_FAILED');       // 휴지통
+     t.store.getState().act(ITEM, [{ kind: 'update', id: a.id, body: { text: 'last before trash' } }], NOW); await settle();
+     t.store.getState().retry(ITEM); await settle();   // 복원
+     // 기대: 서버가 'last before trash'. 실제: 'saved after', save.refused 1
+     ```
+9. **CI 고침 검토의 minor 셋**(sonnet, Linux CI 1의 제품 고침): (a) 정리 스냅숏이 `annotations:changed`로 새로 고쳐지지 않는다 — 쓰는 창이 메인 창 하나인 동안은 해가 없고 두 번째 쓰는 쪽이 생기면 문제다. (b) `cssContrast`가 불투명도와 배경 그림을 모른다 — 힌트에는 둘 다 없다. (c) 늦은 스크롤 지킴이 같은 프레임의 휠 스크롤은 놓친다(이미 있던 일).
+10. **Mac 고침 검토(`mac-all-1-review.md`)의 남은 것**: M1 — 낱말 고르기는 텍스트 노드마다 `Intl.Segmenter`로 해서 pdf.js의 두 `span`에 걸친 낱말은 일부만 고르고 `PDF를`은 둘로 갈리며(macOS는 통째로 고를 수 있다) 로캘이 `undefined`라 CJK 분절이 앱 로캘을 따른다 — **실제 Mac에서만 확인할 수 있다**. M6 — `m9a-shots`의 "자리가 없으면 멈춤"으로 `setContentSize`의 `Math.min(size, room)`은 비-macDefault 묶음에서 죽은 코드다(무해, 지울 수 있다). (I1과 minor 2 · 3 · 4는 `d3efc65`..`4d33f2c`에서 고쳤다. M5 — 링크를 누르면 고리의 출처를 되돌리지 않는 것 — 는 누름이 조용함을 바꾸지 않게 되어(`4bb68b0`) 없어졌다.)
+11. **마지막 Mac · Linux 실행에서 나온 시험 쪽 위험**(`last-runs-debug.md`): 시험 훅 가운데 `textAsV1` · `textExtraction` · `textIdle`만 `fromMainLoop`(main이 자기 질의 안에 있지 않은 `setImmediate` 턴에서 호출)를 지난다 — `seedAnnotations` · `annotations()` · `seedItems` · `seedBodyText`와 `whenFree` 열한 개는 아직 인스펙터로 main에 곧장 들어가고, `whenFree`는 거절을 다시 시도하지만 창 트랜잭션의 문 사이에 떨어진 훅은 거절되지 않고 그 트랜잭션에 쓴다. `annotations.spec.ts`의 자체 `plant`도 두 번 읽는 같은 꼴이라 둘 사이의 쪽 맞춤 새로 고침이 오면 같은 실패가 난다. 제품 쪽: 텍스트 추출 스케줄러는 예상 밖 오류에 루프를 멈추고 다음 자극까지 대기 작업을 둔 채 `main.log` 한 줄만 남긴다(테스트만 `idle()`을 기다리지만 멈춘 루프가 조용하다).
+12. **`tutor-frame.spec.ts:268`의 원인은 아직 모른다**: Mac 실행 1에서 한 번 영상이 15초 동안 'opening'이었다(실행 2에서는 나지 않았다). 후보는 main의 프로토콜이 범위 요청에 답하지 않았거나 미디어 파이프라인이 바이트를 받고 멈춘 것이다. `videoReady`가 실패하면 요소 상태 · 2바이트 범위 요청 · IPC 왕복을 말한다(`6ed9fe1`) — 다음에 나면 그것을 읽는다.
+13. **`frameReadyP95`(정지 화면으로 메모 → 그리기 모드 준비, 1280×720)**: Mac 러너에서 513.9 ms(실행 1 800.9, 예산 200, 2배 선 400, Linux CI 3 44.4) — 2배 선을 넘고 Linux의 약 11배다. 원인은 조사하지 않았다(러너가 VM이라 영상 프레임 읽기가 소프트웨어 길을 탈 수 있다는 추정). 실제 Mac에서도 느리면 프레임 캡처 길을 프로파일한다.
+14. **알려진 소음**: 영상을 열 때마다 `subtitles:list failed: VALIDATION_FAILED`가 로그에 남는다(렌더러가 잘못된 인자로 부름 — 소음이지만 고칠 일).
 
 ### M9b 입력
+- **원장의 `m9b-carry.md`**(`.superpowers/sdd/2026-12-02-m9a-annotations/`, git 제외)는 항목 하나다 — Task 5 리뷰의 판정(제안의 앵커 쓸기, 아래 "제안의 앵커 쓸기"에 그대로 적었다). 머리글은 없다. M9b의 시작에서 위 "M9a에서 남은 것"의 8(R2-1 · R2-2 · R2-3)을 먼저 본다.
 - **리더 최소 폭과 사다리**(Task 11 · 15 · Mac 중간): 리더 최소는 440 그대로이고 도구 막대는 잰 사다리(쪽 수 < 570 · 확대 ▾ < 520 · 보기의 낱말 < 500 · 쪽 넘김 < 460, 칩 칸 100을 늘 셈)로 접힌다. M9b가 PDF 도구 막대에 무엇이든 더하면 `tutor-layout.spec.ts`의 사다리 훑기(리더 440–580, 13 · 14 · 15pt)로 다시 재고 Mac 기본 리더 464에서 쪽 넘김이 서는지 본다. 제안 카드는 튜터 열(1024에서 344, 960에서 380)에 들어야 한다.
 - **판본이 바뀔 때의 재앵커**(명세 23절): 외부 연결 원본이 앱 밖에서 바뀌면 판본 확인 없이 열려(`L/availability.ts`는 열 때 해시를 다시 보지 않는다) 필기가 어긋날 수 있다. M9는 판본을 바꾸는 길을 만들지 않았다 — `ok/review/orphan` 재앵커는 새 판본 경로가 생기는 마일스톤(M12 · M14)의 일이고, 받아들인 노트(쪽 앵커 + 문단 범위 — N33)도 같은 규칙을 따른다.
 - **투어 기준 그림**(계획 P-19): 기준 그림은 소유자의 허락이 있을 때만 다시 만든다(하위 에이전트의 `--update-snapshots`는 쓰지 않는다). M9a는 2026-12-10에 허락을 받았다. M9b의 새 장면(제안 카드 · 확인 문제 행)은 새 허락이 필요하다.

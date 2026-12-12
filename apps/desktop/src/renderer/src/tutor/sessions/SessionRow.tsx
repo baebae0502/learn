@@ -1,5 +1,4 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
-import { createPortal } from 'react-dom';
 import { FlaskConical, MessageSquare, MessagesSquare } from 'lucide-react';
 import { mergeProps, useFocusRing, useHover } from 'react-aria';
 import type { ItemType, SessionSummary } from '@learn/domain';
@@ -13,8 +12,7 @@ import { Icon } from '../../ui/Icon';
 import { isComposingKey } from '../../ui/ime';
 import { isContextMenuKey, isKeyMenuEcho, menuPointFor } from '../../ui/contextMenuKey';
 import { showActionFailed } from '../../ui/toasts';
-import { TooltipText } from '../../ui/Tooltip';
-import { useTooltipsBlocked } from '../../ui/tooltipGate';
+import { RowTip, useRowTip } from '../../ui/RowTip';
 import { useNow } from '../../useNow';
 import { neighborOf, sessionIcon } from './sessionGroups';
 import { cancelRename, finishRename, startRename, type NextRow } from './sessionActions';
@@ -22,47 +20,6 @@ import { titleTooLong, useSessionEdit } from './sessionEdit';
 
 const words = t.tutor.sessions;
 export const SESSION_GLYPHS = { 'messages-square': MessagesSquare, 'message-square': MessageSquare, 'flask-conical': FlaskConical } as const;
-/** The hover before a row's tooltip, as every tooltip of the app waits (ui/Tooltip.tsx). */
-const TIP_DELAY_MS = 600;
-/** The tooltip's distance from the sidebar's edge, and the room it keeps from the window's edges (ui/Tooltip.tsx's offset). */
-const TIP_OFFSET = 6;
-const TIP_EDGE = 8;
-
-/**
- * A row's tooltip (the app's tooltip, ui/Tooltip.tsx): beside the sidebar, centred on its row's height, so it covers none of the rows
- * and labels around it; kept inside the window; as wide as its longest line. A row of a list is no trigger of its own, so it is placed
- * here.
- */
-function RowTip({ row, text }: { row: HTMLElement; text: string }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [at, setAt] = useState<{ left: number; top: number } | null>(null);
-  useLayoutEffect(() => {
-    const tip = ref.current;
-    if (!tip) return;
-    // Wrapped, the tooltip keeps its maximum width; its text is narrowed to the longest line (the lines break where they did), so
-    // the box is as wide as that line. The span is TooltipText's, which sets no style of its own.
-    const label = tip.querySelector<HTMLElement>('.tooltip-label');
-    if (label) {
-      label.style.width = '';
-      const range = document.createRange();
-      range.selectNodeContents(label);
-      const longest = Math.ceil(range.getBoundingClientRect().width);
-      if (longest < label.offsetWidth) label.style.width = `${longest}px`;
-    }
-    const r = row.getBoundingClientRect();
-    const edge = (row.closest('.sidebar') ?? row).getBoundingClientRect().right;
-    const left = Math.max(TIP_EDGE, Math.min(edge + TIP_OFFSET, innerWidth - TIP_EDGE - tip.offsetWidth));
-    const top = Math.max(TIP_EDGE, Math.min(r.top + r.height / 2 - tip.offsetHeight / 2, innerHeight - TIP_EDGE - tip.offsetHeight));
-    setAt({ left, top });
-  }, [row, text]);
-  return createPortal(
-    <div ref={ref} className="tooltip row-tip" role="tooltip" data-testid="session-tip" style={at ? { left: at.left, top: at.top } : { visibility: 'hidden' }}>
-      <TooltipText label={text} />
-    </div>,
-    document.body,
-  );
-}
-
 /** A group of the tree: a day of the reader's list, or an item of the library's (its line a label that cannot be pressed). */
 export interface SessionGroupView {
   key: string;
@@ -294,27 +251,8 @@ export function SessionTree(props: {
     focus(row.rowKey);
   });
 
-  const [tip, setTip] = useState<{ session: SessionSummary; el: HTMLElement } | null>(null);
-  const tipTimer = useRef<number | undefined>(undefined);
-  const blocked = useTooltipsBlocked();
-  useEffect(() => () => window.clearTimeout(tipTimer.current), []);
-  const onRest = (session: SessionSummary, el: HTMLElement | null) => {
-    window.clearTimeout(tipTimer.current);
-    if (el === null) return setTip((now) => (now?.session.id === session.id ? null : now));
-    tipTimer.current = window.setTimeout(() => setTip({ session, el }), TIP_DELAY_MS);
-  };
-  const hideTip = () => {
-    window.clearTimeout(tipTimer.current);
-    setTip(null);
-  };
-  // Whatever scrolls under a shown tip (the list, or the sidebar it scrolls in) takes it away.
-  const tipShown = tip !== null;
-  useEffect(() => {
-    if (!tipShown) return;
-    const hide = () => setTip(null);
-    addEventListener('scroll', hide, { capture: true });
-    return () => removeEventListener('scroll', hide, { capture: true });
-  }, [tipShown]);
+  // The row tooltip's rest, its leaving and whatever scrolls under it (the list, or the sidebar it scrolls in) are ui/RowTip.tsx's.
+  const { tip, rest: onRest, hide: hideTip } = useRowTip<SessionSummary>((a, b) => a.id === b.id);
 
   const menuAt = useRef<number | null>(null);
   const openMenu = async (session: SessionSummary, at: { x: number; y: number }) => {
@@ -384,7 +322,7 @@ export function SessionTree(props: {
   // A session of several materials is named in one row: the one it was asked on, else its first.
   const named = rows.filter((r) => r.s.id === renaming);
   const nameRow = (named.find((r) => r.rowKey === renamingRow) ?? named[0])?.rowKey ?? null;
-  const tipSession = tip && tip.session.id !== renaming && !blocked && tip.el.isConnected ? tip : null;
+  const tipSession = tip && tip.of.id !== renaming ? tip : null;
   return (
     <div className={props.className} role="tree" aria-label={words.tree} onKeyDown={onKeyDown} data-testid={props.testId}>
       {groups.map((g) => (
@@ -422,7 +360,7 @@ export function SessionTree(props: {
             ))}
         </div>
       ))}
-      {tipSession && <RowTip row={tipSession.el} text={words.tip(tipSession.session.title, when(tipSession.session))} />}
+      {tipSession && <RowTip row={tipSession.el} text={words.tip(tipSession.of.title, when(tipSession.of))} place="beside" testId="session-tip" />}
     </div>
   );
 }

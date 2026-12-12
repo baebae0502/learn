@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clipAttached, droppedMessage, foldAttached, pageLines, pagesBetween, trimSpan } from './selectionAnchor';
+import { DEFAULT_ASCENT, ascentShare, clipAttached, droppedMessage, foldAttached, pageLines, pagesBetween, trimSpan } from './selectionAnchor';
 
 describe('the passage a question carries (spec 8.4)', () => {
   it('keeps the first 4,000 characters of a longer one and says it was cut', () => {
@@ -93,5 +93,16 @@ describe('the diagnostic of a selection that lost parts', () => {
   });
   it('names a single page without a range', () => {
     expect(droppedMessage([4], [{ pageIndex: 4, why: 'white space only' }])).toBe('[annotations] selection parts dropped: 1 of pages 5–5: page 5: white space only');
+  });
+});
+
+describe('ascentShare: the share of a line above its baseline in the text layer\'s box, as pdf.js finds it', () => {
+  it('the browser\'s box of the family first (its descent taken as a size), then the PDF font\'s ascent, then 1 + its descent, then 0.8', () => {
+    expect(ascentShare({ ascent: 27.84, descent: 6.96 }, { ascent: 0.7 })).toBeCloseTo(0.8, 6);
+    expect(ascentShare({ ascent: 30, descent: -10 }, undefined)).toBeCloseTo(0.75, 6);
+    expect(ascentShare(null, { ascent: 0.718, descent: -0.207 })).toBe(0.718);
+    expect(ascentShare({ ascent: 0, descent: 0 }, { descent: -0.25 })).toBe(0.75);
+    expect(ascentShare(null, {})).toBe(DEFAULT_ASCENT);
+    expect(ascentShare(null, undefined)).toBe(0.8);
   });
 });

@@ -1,6 +1,7 @@
 import { defaultRangeExtractor, useVirtualizer, type Range } from '@tanstack/react-virtual';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { Highlighter, PenLine, SearchX, StickyNote, Underline } from 'lucide-react';
+import { mergeProps, useFocusRing, useHover } from 'react-aria';
 import { useStore } from 'zustand';
 import { TAG_COLORS, type AnnotationColor, type AnnotationType } from '@learn/domain';
 import { api, unwrap } from '../api';
@@ -14,6 +15,7 @@ import { Icon } from '../ui/Icon';
 import { isContextMenuKey, isKeyMenuEcho, menuPointFor } from '../ui/contextMenuKey';
 import { MENU_SEPARATOR, MenuButton, type MenuEntry } from '../ui/MenuButton';
 import { PaneEmpty } from '../ui/PaneEmpty';
+import { RowTip, useRowTip } from '../ui/RowTip';
 import { showToast } from '../ui/toasts';
 import { CITE_FLASH_MS } from '../viewers/pdf/readerStore';
 import { useReader } from '../viewers/pdf/readerStore';
@@ -58,6 +60,8 @@ export function NotesPane() {
   const [flashRow, setFlashRow] = useState<string | null>(null);
   const [hasFocus, setHasFocus] = useState(false);
   const [dot, setDot] = useState(0);
+  // A row that says where its annotation came from (a tutor proposal's note) has that as its tooltip, under the row (mockup ③ `tip`), by its row key.
+  const { tip, rest, hide: hideTip } = useRowTip<string>((a, b) => a === b);
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
     if (flashTimer.current !== null) clearTimeout(flashTimer.current);
@@ -119,6 +123,7 @@ export function NotesPane() {
   });
 
   const press = (line: RowLine) => {
+    hideTip();
     setCursor(rowKey(line.row));
     const ids = rowIds(line.row);
     handle?.goToAnnotation(ids[0]!, ids.length > 1 ? ids : undefined);
@@ -138,6 +143,7 @@ export function NotesPane() {
   };
   const menuOpenedAt = useRef<number | null>(null);
   const openMenu = async (line: RowLine, at: { x: number; y: number }) => {
+    hideTip();
     const ids = rowIds(line.row);
     scope.annotate.getState().patch({ selected: ids[0]!, group: ids.length > 1 ? ids : null });
     setCursor(rowKey(line.row));
@@ -212,6 +218,8 @@ export function NotesPane() {
   };
   const items = virtualizer.getVirtualItems();
   const stickyHead = activeHead.current;
+  const tipLine = tip === null ? undefined : rowLines.find((r) => rowKey(r.row) === tip.of);
+  const tipText = tipLine === undefined ? null : rowOrigin(byId, tipLine.row);
   return (
     <div className="notes-pane" data-testid="notes-pane">
       <div className="notes-head" data-testid="notes-head">
@@ -317,6 +325,7 @@ export function NotesPane() {
                     flash={key === flashRow}
                     text={rowText(byId, line.row)}
                     origin={rowOrigin(byId, line.row)}
+                    onRest={(el, delayMs) => rest(key, el, delayMs)}
                   />
                 </div>
               );
@@ -324,18 +333,34 @@ export function NotesPane() {
           </div>
         </div>
       )}
+      {tip !== null && tipText !== null && <RowTip row={tip.el} text={tipText} place="below" testId="notes-row-tip" />}
     </div>
   );
 }
 
-/** A row; `origin` is where its annotation came from when it is not the reader's own (a tutor proposal's note): the row's tooltip and its description (spec 13.7, mockup ③ `tip`). */
-function Row({ line, rowKey: key, stop, cursor, focused, selected, flash, text, origin }: { line: PlainRow; rowKey: string; stop: boolean; cursor: boolean; focused: boolean; selected: boolean; flash: boolean; text: { quote: string; note: string; strokes: number }; origin: string | null }) {
+/**
+ * A row; `origin` is where its annotation came from when it is not the reader's own (a tutor proposal's note): the row's description, and its tooltip
+ * (spec 13.7, mockup ③ `tip`) — after the 600 ms rest of a hover, at once when the keyboard's cursor lands on the row (design-spec 6). `onRest` tells the
+ * pane the row the tooltip is for (null: the pointer or the cursor left it).
+ */
+function Row({ line, rowKey: key, stop, cursor, focused, selected, flash, text, origin, onRest }: { line: PlainRow; rowKey: string; stop: boolean; cursor: boolean; focused: boolean; selected: boolean; flash: boolean; text: { quote: string; note: string; strokes: number }; origin: string | null; onRest(el: HTMLElement | null, delayMs?: number): void }) {
   const kind = line.type as keyof typeof words.kinds;
+  const own = useRef<HTMLDivElement>(null);
+  const { focusProps, isFocusVisible } = useFocusRing();
+  const { hoverProps } = useHover({ isDisabled: origin === null, onHoverStart: () => onRest(own.current), onHoverEnd: () => onRest(null) });
+  const tipOnFocus = isFocusVisible && origin !== null;
+  useEffect(() => {
+    if (!tipOnFocus) return;
+    onRest(own.current, 0);
+    return () => onRest(null);
+    // The row's rest starts when the cursor lands on it; a new callback for the same row restarts nothing.
+  }, [tipOnFocus]);
   return (
     <div
+      {...mergeProps(focusProps, hoverProps)}
+      ref={own}
       role="option"
       aria-selected={selected}
-      title={origin ?? undefined}
       aria-description={origin ?? undefined}
       tabIndex={stop ? 0 : -1}
       className={cx('notes-row', cursor && focused && 'is-cursor', selected && 'is-selected', flash && 'is-flash')}

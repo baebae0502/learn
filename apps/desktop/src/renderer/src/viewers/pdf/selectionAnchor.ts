@@ -20,11 +20,13 @@ export interface PageView {
 
 /**
  * Where an item of the page's text sits: whether a line ends after it, and — for text set square to the page — the start of its baseline,
- * its height, its length along the text and the direction it runs in (page space); null for text set at another angle.
+ * its height, its length along the text and the direction it runs in (page space); null for text set at another angle. `ascent`: the share of
+ * its height the text layer puts above the baseline (its span's box is [baseline − (1 − ascent)·h, baseline + ascent·h] across the line); left out,
+ * pdf.js's default 0.8.
  */
 export interface ItemGeom {
   hasEOL: boolean;
-  at: { x: number; y: number; h: number; w: number; turn: Turn } | null;
+  at: { x: number; y: number; h: number; w: number; turn: Turn; ascent?: number } | null;
 }
 
 /** A page's text as its text layer was made from it: the text, which items are empty (no span), and where each item sits. */
@@ -48,17 +50,56 @@ interface TextItem {
   hasEOL?: boolean;
   transform?: number[];
   width?: number;
+  fontName?: string;
+}
+
+/** A font of the page's text as getTextContent describes it: the family the text layer draws it in, and the PDF font's own ascent and descent. */
+export interface TextStyle {
+  fontFamily?: string;
+  ascent?: number;
+  descent?: number;
+}
+
+/** pdf.js's default share of a line above its baseline (TextLayer, when nothing better is known). */
+export const DEFAULT_ASCENT = 0.8;
+
+/**
+ * The share of a line's height the text layer puts above the baseline, as pdf.js's TextLayer finds it (#getAscent, pdf.js 6.4): the browser's box
+ * for the family the span is drawn in (its font-bounding-box ascent over ascent + descent), else the PDF font's ascent, else 1 + its descent, else
+ * 0.8. `metrics` is that box, null where the browser does not give it.
+ */
+export function ascentShare(metrics: { ascent: number; descent: number } | null, style: TextStyle | undefined): number {
+  if (metrics !== null && metrics.ascent > 0) return metrics.ascent / (metrics.ascent + Math.abs(metrics.descent));
+  if (style?.ascent) return style.ascent;
+  if (style?.descent) return 1 + style.descent;
+  return DEFAULT_ASCENT;
+}
+
+/** The browser's font-bounding box of a family, measured once (pdf.js measures at 30 px; Chromium names the family as pdf.js passes it). Null outside a page. */
+const familyBoxes = new Map<string, { ascent: number; descent: number } | null>();
+function familyBox(family: string | undefined): { ascent: number; descent: number } | null {
+  if (family === undefined || typeof document === 'undefined') return null;
+  if (familyBoxes.has(family)) return familyBoxes.get(family)!;
+  const ctx = document.createElement('canvas').getContext('2d');
+  let box: { ascent: number; descent: number } | null = null;
+  if (ctx) {
+    ctx.font = `30px ${family}`;
+    const m = ctx.measureText('');
+    box = m.fontBoundingBoxAscent ? { ascent: m.fontBoundingBoxAscent, descent: m.fontBoundingBoxDescent } : null;
+  }
+  familyBoxes.set(family, box);
+  return box;
 }
 
 const texts = new WeakMap<PDFDocumentProxy, Map<number, Promise<LoadedText>>>();
 
 /** Where an item sits, when its text runs square to the page (any of the four ways); null when it is set at another angle. */
-function geomOf(item: TextItem): ItemGeom['at'] {
+function geomOf(item: TextItem, ascent: number): ItemGeom['at'] {
   const [a = 0, b = 0, c = 0, d = 0, x = 0, y = 0] = item.transform ?? [];
   const angle = (Math.atan2(b, a) * 180) / Math.PI;
   const turn = (((Math.round(angle / 90) * 90) % 360) + 360) % 360;
   if (Math.abs(angle - Math.round(angle / 90) * 90) > 1 || Math.hypot(a, b) === 0) return null;
-  return { x, y, h: Math.hypot(c, d), w: item.width ?? 0, turn: turn as Turn };
+  return { x, y, h: Math.hypot(c, d), w: item.width ?? 0, turn: turn as Turn, ascent };
 }
 
 /** The page's text, read once per document: the same request the viewer's text layer makes, so the items are the ones its spans were made from. */
@@ -72,11 +113,17 @@ export function pageTextOf(doc: PDFDocumentProxy, pageIndex: number): Promise<Lo
       .then((p) => p.getTextContent({ includeMarkedContent: true, disableNormalization: true }))
       .then((c) => {
         const items = c.items.flatMap((i) => ('str' in i ? [i as TextItem] : []));
+        const styles = c.styles as Record<string, TextStyle | undefined>;
+        // The family is the one the text layer draws the span in (pdf.js maps a family only for Firefox on Windows).
+        const ascentOf = (fontName: string | undefined) => {
+          const style = fontName === undefined ? undefined : styles[fontName];
+          return ascentShare(familyBox(style?.fontFamily), style);
+        };
         return {
           page: buildPageText(items.map((i) => ({ str: i.str, hasEOL: i.hasEOL === true }))),
           runs: items.map((i) => ({ str: i.str, hasEOL: i.hasEOL === true })),
           empty: items.map((i) => i.str === ''),
-          items: items.map((i) => ({ hasEOL: i.hasEOL === true, at: geomOf(i) })),
+          items: items.map((i) => ({ hasEOL: i.hasEOL === true, at: geomOf(i, ascentOf(i.fontName)) })),
         };
       });
     pages.set(pageIndex, hit);

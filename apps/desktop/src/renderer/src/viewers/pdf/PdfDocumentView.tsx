@@ -13,7 +13,7 @@ import { CITE_FLASH_MS, INITIAL_PDF, useReader, type ParagraphMark, type PdfPlac
 import { drawAttached, type MarkViewport } from './attachedMark';
 import { drawRegionRing, drawRegions } from './regionMark';
 import { drawParagraph, mapParagraph, normalizedRuns, paragraphScroll } from './paragraphMark';
-import { pageNotePoint } from './pageNotePlace';
+import { noteGround, pageNotePoint, type NoteGround } from './pageNotePlace';
 import { drawPageAnnotations } from './annotationLayer';
 import { annotationBounds, edgeTop, stageDelta } from './annotationFocus';
 import { attachPen, type PenDeps } from './penInput';
@@ -631,7 +631,7 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
         const basketKey = () => basketKeyOf(scope.tutor.getState().conversationId, scope.id);
         const spansHere = (pageIndex: number) => spansOnPage(basketStore.getState().baskets[basketKey()] ?? [], scope.id, revisionId, pageIndex);
         const regionsOf = (pageIndex: number) => regionsOnPage(basketStore.getState().baskets[basketKey()] ?? [], scope.id, revisionId, pageIndex);
-        type AnnotatedView = { div?: HTMLElement; viewport?: MarkViewport & { clone(o: { scale: number }): MarkViewport; convertToPdfPoint(x: number, y: number): number[] }; renderingState?: number; pdfPage?: { rotate: number } };
+        type AnnotatedView = { div?: HTMLElement; viewport?: MarkViewport & { clone(o: { scale: number }): MarkViewport; convertToPdfPoint(x: number, y: number): number[] }; renderingState?: number; pdfPage?: { rotate: number; view?: number[] } };
         /** The annotations the store holds for this item that stand on page `pageIndex`, in the order they were made. */
         const recordsOn = (it: { records: ReadonlyMap<string, AnnotationRecord>; byPage: ReadonlyMap<number, string[]> } | undefined, pageIndex: number): AnnotationRecord[] =>
           (it?.byPage.get(pageIndex) ?? []).flatMap((id) => {
@@ -649,32 +649,30 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
         const hiddenNow = (): ReadonlySet<string> => (penHidden === null ? NONE : new Set([penHidden]));
         /**
          * Spec 13.7: what a note on a page alone (an accepted tutor proposal) is placed by — the page's items as the layer and the worker read them, its box and its
-         * own /Rotate —, read once per page, the first time such a note is drawn on it (null while it is being read). A page whose text cannot be read places its
-         * notes at the corner. The point is found once the text is in and the page is drawn again then: the mark stands where it stays, never moved after.
+         * own /Rotate —, read once per page, the first time such a note is drawn on it (null while it is being read). A page whose text cannot be read (its page or
+         * its text refused) places its notes at the corner. The point is found once the text is in and the page is drawn again then: the mark stands where it
+         * stays, never moved after.
          */
-        type NoteGround = { text: Parameters<typeof pageNotePoint>[0]['text']; view: [number, number, number, number]; rotate: 0 | 90 | 180 | 270 };
         const noteGrounds = new Map<number, NoteGround | null>();
-        const readNoteGround = async (pageIndex: number): Promise<NoteGround | null> => {
-          const page = await doc.getPage(pageIndex + 1).catch(() => null);
-          if (page === null) return null;
-          const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = page.view;
-          const ground = { view: [x0, y0, x1, y1] as [number, number, number, number], rotate: ((((page.rotate % 360) + 360) % 360) as 0 | 90 | 180 | 270) };
-          try {
-            const [loaded, normalized] = await Promise.all([pageTextOf(doc, pageIndex), normalizedRuns(page)]);
-            return { ...ground, text: { normalized, runs: loaded.runs, items: loaded.items } };
-          } catch {
-            return { ...ground, text: null };
-          }
-        };
+        const readNoteGround = (pageIndex: number, page: { view?: number[]; rotate: number }): Promise<NoteGround> =>
+          noteGround({
+            view: page.view ?? [],
+            rotate: page.rotate,
+            text: async () => {
+              const proxy = await doc.getPage(pageIndex + 1);
+              const [loaded, normalized] = await Promise.all([pageTextOf(doc, pageIndex), normalizedRuns(proxy)]);
+              return { normalized, runs: loaded.runs, items: loaded.items };
+            },
+          });
         /** The points of the page's notes on a page alone, by id, found once for each (the paragraph is the note's own: an edit of its text keeps it); undefined until the page's text is in. */
         const notePoints = new Map<string, { para: NoteBody['para']; at: readonly [number, number] }>();
-        const pagePointsOf = (pageIndex: number, records: readonly AnnotationRecord[]): ReadonlyMap<string, readonly [number, number]> | undefined => {
+        const pagePointsOf = (pageIndex: number, records: readonly AnnotationRecord[], page: AnnotatedView['pdfPage']): ReadonlyMap<string, readonly [number, number]> | undefined => {
           const notes = records.filter((r) => r.type === 'note' && r.anchor.kind === 'pdf' && r.anchor.precision === 'page');
-          if (notes.length === 0) return undefined;
+          if (notes.length === 0 || page === undefined) return undefined;
           if (!noteGrounds.has(pageIndex)) {
             noteGrounds.set(pageIndex, null);
-            void readNoteGround(pageIndex).then((ground) => {
-              if (cancelled || ground === null) return;
+            void readNoteGround(pageIndex, page).then((ground) => {
+              if (cancelled) return;
               noteGrounds.set(pageIndex, ground);
               redrawAnnotationsOn(pageIndex);
             });
@@ -707,7 +705,7 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
             going: eraserGoing,
             scale: view.viewport.scale,
             pageRotate: view.pdfPage?.rotate ?? 0,
-            pagePoints: pagePointsOf(pageIndex, records),
+            pagePoints: pagePointsOf(pageIndex, records, view.pdfPage),
           });
         };
         /** The page's marks, one for each span of the basket on it, drawn for its viewport now, or taken off a page none is on; and its annotations. */

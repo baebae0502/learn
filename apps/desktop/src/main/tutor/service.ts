@@ -46,6 +46,8 @@ export interface TutorService {
   materialsChanged(conversationIds: readonly string[]): void;
   /** The session as the list reads it: every finished answer carries the cites its stored sources do not hold, judged by main. */
   thread(conversationId: string): SessionThread;
+  /** Each active recording's length (null when it cannot be read) from the facts the cites are judged by, in one read: what an export's clocks are written by. */
+  materialLengths(conversationId: string): ReadonlyMap<MaterialKey, number | null>;
   /** The answer of this session, if one is coming, stops as stop() stops it: a session deleted meanwhile keeps no answer coming. */
   stopConversation(conversationId: string): void;
   resend(i: TutorRetryInput): Promise<{ tutorMessageId: string }>;
@@ -748,6 +750,14 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
         m.unverified = m.status === 'streaming' ? null : judgeStored(conversationId, m.text, m.sources, facts);
       }
       return thread;
+    },
+
+    materialLengths(conversationId) {
+      const lengths = new Map<MaterialKey, number | null>();
+      for (const [key, held] of citeMaterialsOf(factsDeps(), repo().materials(conversationId))) {
+        if (held !== 'removed' && held !== 'inactive' && held.kind === 'time') lengths.set(key, held.durationMs);
+      }
+      return lengths;
     },
 
     removeWorkFolders,

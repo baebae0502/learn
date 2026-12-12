@@ -1,17 +1,33 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConversationsRepository, LibraryRepository, type Db } from '@learn/db';
-import { LearnError, nowIso, type Result, type SessionSummary, type SessionThread } from '@learn/domain';
+import { LearnError, formatClock, nowIso, type MaterialKey, type Result, type SessionSummary, type SessionThread } from '@learn/domain';
+import { sessionMarkdown } from '@learn/library';
 import { freshDb, seedItem } from '../../../../../packages/db/test/fixtures';
 import type { LibraryContext } from '../library-context';
+import { mainStrings } from '../strings';
 import { fakeSender, stubDeps } from './test-deps';
 
 type Listener = (event: unknown, raw: unknown) => Promise<Result<unknown>>;
 const handlers = new Map<string, Listener>();
 const sent: Array<[string, unknown]> = [];
 const fakeWindow = { isDestroyed: () => false, webContents: { isDestroyed: () => false, send: (ch: string, p: unknown) => sent.push([ch, p]) } };
+/** The save panel: its answer, what it was asked to show, and what happens while it is up. */
+const panel = { answer: null as string | null, calls: [] as Array<{ parent: unknown; options: { title?: string; defaultPath?: string; filters?: Array<{ extensions: string[] }> } }>, during: null as (() => void) | null };
 vi.mock('electron', () => ({
   ipcMain: { handle: (channel: string, fn: Listener) => handlers.set(channel, fn) },
-  BrowserWindow: { getAllWindows: () => [fakeWindow] },
+  BrowserWindow: { getAllWindows: () => [fakeWindow], fromWebContents: () => 'MAIN' },
+  dialog: {
+    showSaveDialog: async (parent: unknown, options: never) => {
+      panel.calls.push({ parent, options });
+      panel.during?.();
+      return panel.answer === null ? { canceled: true, filePath: '' } : { canceled: false, filePath: panel.answer };
+    },
+  },
+  app: { getPath: () => '/dl' },
+  shell: {},
 }));
 
 const { createHandle } = await import('./register');
@@ -24,6 +40,8 @@ const stopped: Array<{ conversationId: string; live: boolean }> = [];
 /** What the tutor service was asked to do for a session's materials (its own rules are the service's tests'). */
 const asked: Array<[string, unknown]> = [];
 const stopConversation = (conversationId: string) => void stopped.push({ conversationId, live: ctx!.conversations.conversation(conversationId)?.deleted === false });
+/** The recordings' lengths the service tells (its own rule is the service's tests'). */
+const lengths = new Map<MaterialKey, number | null>();
 registerSessionsIpc(createHandle(null), stubDeps({
   getContext: () => {
     if (!ctx) throw new LearnError('LIBRARY_UNAVAILABLE', 'no library');
@@ -39,7 +57,8 @@ registerSessionsIpc(createHandle(null), stubDeps({
     thread: (id: string) => {
       if (!ctx) throw new LearnError('LIBRARY_UNAVAILABLE', 'no library');
       return { ...ctx.conversations.thread(id), judged: true };
-    } } as never,
+    },
+    materialLengths: () => lengths } as never,
 }));
 const MAIN_PAGE = fakeSender(51, 'main');
 const SETTINGS_PAGE = fakeSender(52, 'settings');
@@ -62,9 +81,17 @@ function session(title = '어텐션이 뭐야?') {
   return { itemId: item.itemId, conversationId: b.conversationId, userMessageId: b.userMessageId };
 }
 
+let tmp: string;
 beforeEach(() => {
   db = freshDb();
-  ctx = { db, repo: new LibraryRepository(db), conversations: new ConversationsRepository(db) } as unknown as LibraryContext;
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'learn-sessions-ipc-'));
+  fs.mkdirSync(path.join(tmp, 'library', 'assets'), { recursive: true });
+  fs.mkdirSync(path.join(tmp, 'out'));
+  ctx = { db, repo: new LibraryRepository(db), conversations: new ConversationsRepository(db), layout: { root: path.join(tmp, 'library') } } as unknown as LibraryContext;
+  panel.answer = null;
+  panel.calls.length = 0;
+  panel.during = null;
+  lengths.clear();
   sent.length = 0;
   stopped.length = 0;
   asked.length = 0;
@@ -74,10 +101,11 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   db.close();
+  fs.rmSync(tmp, { recursive: true, force: true });
 });
 
 const CHANNELS = [
-  'sessions:list', 'sessions:recent', 'sessions:get', 'sessions:rename', 'sessions:delete', 'sessions:restore', 'sessions:image', 'sessions:addMaterial', 'sessions:removeMaterial', 'sessions:search',
+  'sessions:list', 'sessions:recent', 'sessions:get', 'sessions:rename', 'sessions:delete', 'sessions:restore', 'sessions:image', 'sessions:addMaterial', 'sessions:removeMaterial', 'sessions:search', 'sessions:export',
 ];
 const inputOf = (channel: string, s: { itemId: string; conversationId: string; userMessageId: string }): unknown =>
   ({
@@ -91,10 +119,11 @@ const inputOf = (channel: string, s: { itemId: string; conversationId: string; u
     'sessions:addMaterial': { conversationId: s.conversationId, itemId: s.itemId },
     'sessions:removeMaterial': { conversationId: s.conversationId, key: 'B' },
     'sessions:search': { query: '어텐션' },
+    'sessions:export': { conversationId: s.conversationId },
   })[channel];
 
 describe('sessions:* (spec 12)', () => {
-  it('registers the ten channels', () => {
+  it('registers the eleven channels', () => {
     expect([...handlers.keys()].sort()).toEqual([...CHANNELS].sort());
   });
 
@@ -239,5 +268,87 @@ describe('sessions:* (spec 12)', () => {
     expect(await call('sessions:search', { query: '' })).toMatchObject({ ok: false, code: 'VALIDATION_FAILED' });
     expect(await call('sessions:search', { query: 'x'.repeat(201) })).toMatchObject({ ok: false, code: 'VALIDATION_FAILED' });
     expect(await call('sessions:search', {})).toMatchObject({ ok: false, code: 'VALIDATION_FAILED' });
+  });
+
+  describe('sessions:export (M9b spec 13.11)', () => {
+    /** A session whose answer came, with a time cite of its own material by the length the service tells. */
+    function answered(title: string) {
+      const s = session(title);
+      const b = ctx!.conversations.beginTurn({
+        conversationId: s.conversationId, itemId: s.itemId, revisionId: ctx!.conversations.materials(s.conversationId)[0]!.revisionId!, agent: 'fake', openedAt: { kind: 'page', pageIndex: 0 },
+        user: { kind: 'question', text: '두 번째 질문', sent: { selection: 0, replayedTurns: 1, preamble: false }, passages: [] }, now: nowIso(),
+      });
+      ctx!.conversations.finishTurn(b.tutorMessageId, { status: 'complete', text: '<b>답</b> [[t1:02:05]]', stopReason: 'end_turn', errorCode: null, verified: [] }, nowIso());
+      return s;
+    }
+
+    it('the file words are spec 17\'s, U+00A0 where the screen binds them', () => {
+      expect(mainStrings.sessionExport.file).toEqual({
+        material: '자료', started: '시작', agent: '에이전트', question: '질문', answer: '답', noSource: '출처 없음', noAnswer: '답을 받지 못했습니다',
+        noteProposal: '노트\u00a0제안', checkProposal: '확인\u00a0문제 제안', saved: '저장함', dismissed: '버림', picture: '붙인\u00a0화면', problem: '문제', solution: '정답',
+        text: '구간', cues: '문장',
+      });
+      expect(mainStrings.sessionExport.agentNames).toEqual({ claude: 'Claude Code', fake: '가짜 에이전트' });
+    });
+
+    it('asks in a sheet with its title, the session\'s name and the Markdown filter, then writes sessionMarkdown of the thread read after the panel; the log has counts only', async () => {
+      const s = answered('세포막/정리: <요약>');
+      lengths.set('A', 4_000_000);
+      const file = path.join(tmp, 'out', '세션.md');
+      panel.answer = file;
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      expect(await data('sessions:export', { conversationId: s.conversationId })).toEqual({ path: file });
+      expect(panel.calls).toHaveLength(1);
+      expect(panel.calls[0]).toMatchObject({ parent: 'MAIN', options: { title: '세션 내보내기', defaultPath: path.join('/dl', '세포막 정리 요약.md'), filters: [{ extensions: ['md'] }] } });
+      const thread = ctx!.conversations.thread(s.conversationId);
+      const expected = sessionMarkdown(thread, {
+        words: mainStrings.sessionExport.file,
+        shown: (iso) => new Date(iso).toLocaleString('ko-KR', { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }),
+        agentName: (id) => mainStrings.sessionExport.agentNames[id],
+        clock: (ms, key) => formatClock(ms, lengths.get(key) ?? ms),
+        page: (page1, para1) => (para1 === null ? `${page1}쪽` : `${page1}쪽\u00a0¶${para1}`),
+      });
+      const text = fs.readFileSync(file, 'utf8');
+      expect(text).toBe(expected);
+      // The answer's cite is unverified (no stored source): "(출처 없음)"; an hour-long recording's clock would read h:mm:ss.
+      expect(text).toContain('**답**\n\n&lt;b>답&lt;/b> (출처 없음)\n');
+      expect(text).toContain('- 에이전트: 가짜 에이전트\n');
+      const lines = log.mock.calls.map((c) => String(c[0])).filter((l) => l.startsWith('[sessions]'));
+      expect(lines).toEqual([expect.stringMatching(/^\[sessions\] export ok turns=2 proposals=0 ms=\d+$/)]);
+      // The next panel opens where this one wrote.
+      panel.answer = null;
+      await call('sessions:export', { conversationId: s.conversationId });
+      expect(path.dirname(panel.calls[1]!.options.defaultPath!)).toBe(path.join(tmp, 'out'));
+    });
+
+    it('a cancelled panel answers null and writes nothing', async () => {
+      const s = answered('취소');
+      expect(await data('sessions:export', { conversationId: s.conversationId })).toBeNull();
+      expect(fs.readdirSync(path.join(tmp, 'out'))).toEqual([]);
+    });
+
+    it('a session that is gone is NOT_FOUND before any panel; one deleted, or whose item went to the trash, while the panel was up is NOT_FOUND after it, and nothing is written', async () => {
+      const gone = answered('지운 세션');
+      ctx!.conversations.remove(gone.conversationId, nowIso());
+      expect(await call('sessions:export', { conversationId: gone.conversationId })).toMatchObject({ ok: false, code: 'NOT_FOUND' });
+      expect(panel.calls).toEqual([]);
+      const s = answered('패널 동안 지움');
+      panel.answer = path.join(tmp, 'out', 'a.md');
+      panel.during = () => ctx!.conversations.remove(s.conversationId, nowIso());
+      expect(await call('sessions:export', { conversationId: s.conversationId })).toMatchObject({ ok: false, code: 'NOT_FOUND' });
+      const t = answered('패널 동안 휴지통');
+      panel.during = () => void ctx!.repo.trash([t.itemId]);
+      expect(await call('sessions:export', { conversationId: t.conversationId })).toMatchObject({ ok: false, code: 'NOT_FOUND' });
+      expect(panel.calls).toHaveLength(2);
+      expect(fs.readdirSync(path.join(tmp, 'out'))).toEqual([]);
+    });
+
+    it('refuses a destination inside the library, and a folder that refuses the write answers in the export\'s words', async () => {
+      const s = answered('거절');
+      panel.answer = path.join(tmp, 'library', 'assets', 'a.md');
+      expect(await call('sessions:export', { conversationId: s.conversationId })).toMatchObject({ ok: false, code: 'VALIDATION_FAILED', message: mainStrings.exportCopy.inLibrary });
+      panel.answer = path.join(tmp, 'gone', 'a.md');
+      expect(await call('sessions:export', { conversationId: s.conversationId })).toMatchObject({ ok: false, code: 'NOT_FOUND', message: mainStrings.exportCopy.folderGone });
+    });
   });
 });

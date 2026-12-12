@@ -91,6 +91,20 @@ export const mainStrings = {
   },
   /** 임시 내보내기 (ipc/annotations.ts exportUnsaved): the save panel's title and filter, and the file's default name before its date. */
   unsavedExport: { title: '저장하지 못한 필기\u00a0내보내기', filterName: 'JSON', nameTail: '저장하지 못한 필기' },
+  /**
+   * 세션 내보내기… (ipc/sessions.ts export, M9b spec 13.11, 17): the save panel, the file's own words (U+00A0 in "붙인 화면", "노트 제안",
+   * "확인 문제" as the screen has them) and the agents' names (the renderer's own: main otherwise knows only Claude Code's, from the catalog).
+   */
+  sessionExport: {
+    title: '세션 내보내기',
+    filterName: 'Markdown',
+    file: {
+      material: '자료', started: '시작', agent: '에이전트', question: '질문', answer: '답', noSource: '출처 없음', noAnswer: '답을 받지 못했습니다',
+      noteProposal: '노트\u00a0제안', checkProposal: '확인\u00a0문제 제안', saved: '저장함', dismissed: '버림', picture: '붙인\u00a0화면', problem: '문제', solution: '정답',
+      text: '구간', cues: '문장',
+    },
+    agentNames: { claude: 'Claude Code', fake: '가짜 에이전트' },
+  },
   /** The table header's native column menu (menu/column-menu.ts); the column names come from the catalogue. */
   columnMenu: { reset: '열 구성 되돌리기' },
   /** A request that fails its schema (ipc/register.ts), or a sheet's answer of the wrong kind (sheets.ts). */

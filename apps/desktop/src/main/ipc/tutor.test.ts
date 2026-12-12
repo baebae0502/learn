@@ -48,6 +48,7 @@ function fakeService() {
     removeMaterial: vi.fn(() => {}),
     materialsChanged: vi.fn(() => {}),
     thread: vi.fn(() => ({}) as never),
+    materialLengths: vi.fn(() => new Map()),
   } satisfies TutorService;
 }
 

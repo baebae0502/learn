@@ -1,13 +1,20 @@
+import path from 'node:path';
+import { performance } from 'node:perf_hooks';
+import { app } from 'electron';
 import {
-  Channels, LearnError, emptyInput, nowIso, sessionIdInput, sessionsAddMaterialInput, sessionsImageInput, sessionsListInput, sessionsRemoveMaterialInput, sessionsRenameInput, sessionsSearchInput,
+  Channels, LearnError, emptyInput, formatClock, nowIso, sessionIdInput, sessionsAddMaterialInput, sessionsExportInput, sessionsImageInput, sessionsListInput, sessionsRemoveMaterialInput, sessionsRenameInput,
+  sessionsSearchInput, toLearnError,
   type SessionsChanged,
 } from '@learn/domain';
 import type { ConversationsRepository } from '@learn/db';
+import { safeBaseName, sessionMarkdown, writeFileAtomic } from '@learn/library';
 import { broadcast } from '../events';
 import { timeLast } from '../perf';
 import { mainStrings } from '../strings';
 import type { TutorService } from '../tutor/service';
+import { exportError, lastExportFolder } from './library';
 import type { Handle, IpcDeps } from './register';
+import { saveExport, shownTime } from './save-export';
 
 /** The tutor's sessions (spec 12): reads, and the changes the session list makes — each announced to every window once it is written. */
 export function registerSessionsIpc(handle: Handle, deps: IpcDeps): void {
@@ -61,5 +68,42 @@ export function registerSessionsIpc(handle: Handle, deps: IpcDeps): void {
     const r = repo();
     r.restore(conversationId);
     announce(r, 'restored', conversationId);
+  });
+
+  // 세션 내보내기… (M9b spec 13.11): the session as Markdown through the one save panel. A session that is gone (deleted, or its item in the
+  // trash) answers NOT_FOUND before any panel and after it, read again then; the clocks are each material's own length, read with it. The log
+  // has counts and a time, never a word of the session.
+  handle(Channels.sessions.export, sessionsExportInput, async ({ conversationId }, event) => {
+    const first = tutor().thread(conversationId);
+    const words = mainStrings.sessionExport;
+    return saveExport(event, deps, {
+      options: {
+        title: words.title,
+        defaultPath: path.join(lastExportFolder() ?? app.getPath('downloads'), `${safeBaseName(first.session.title)}.md`),
+        properties: ['createDirectory', 'showOverwriteConfirmation'],
+        filters: [{ name: words.filterName, extensions: ['md'] }],
+      },
+      reread: () => ({ thread: tutor().thread(conversationId), lengths: tutor().materialLengths(conversationId) }),
+      write: async (file, { thread, lengths }) => {
+        const started = performance.now();
+        const text = sessionMarkdown(thread, {
+          words: words.file,
+          shown: (iso) => shownTime(new Date(iso)),
+          agentName: (id) => words.agentNames[id],
+          clock: (ms, key) => formatClock(ms, lengths.get(key) ?? ms),
+          page: (page1, para1) => (para1 === null ? mainStrings.tutor.pageLabel(page1) : mainStrings.tutor.paragraphLabel(page1, para1)),
+        });
+        await writeFileAtomic(file, text);
+        const turns = thread.messages.filter((m) => m.role === 'user').length;
+        const proposals = thread.messages.reduce((n, m) => n + m.proposals.length, 0);
+        console.log(`[sessions] export ok turns=${turns} proposals=${proposals} ms=${Math.round(performance.now() - started)}`);
+      },
+      failure: (e) => {
+        const failure = exportError(e);
+        console.log(`[sessions] export failed code=${toLearnError(failure).code}`);
+        return failure;
+      },
+      remember: true,
+    });
   });
 }

@@ -114,6 +114,7 @@ export const CHANNEL_KINDS: Readonly<Record<Channel, readonly WindowKind[]>> = {
   'sessions:addMaterial': MAIN,
   'sessions:removeMaterial': MAIN,
   'sessions:search': MAIN,
+  'sessions:export': MAIN,
 
   'subtitles:list': MAIN,
   'subtitles:cues': MAIN,

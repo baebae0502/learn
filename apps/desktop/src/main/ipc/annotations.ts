@@ -1,15 +1,16 @@
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { app, BrowserWindow, dialog, type SaveDialogOptions } from 'electron';
+import { app, BrowserWindow } from 'electron';
 import type { AnnotationsRepository, CheckedFrameImage } from '@learn/db';
 import { Channels, LearnError, UNSAVED_EXPORT_MAX_CHARS, annotationsApplyInput, annotationsExportMarkdownInput, annotationsExportUnsavedInput, annotationsImageInput, annotationsListInput, nowIso, toLearnError, type AnnotationsApplied } from '@learn/domain';
-import { cardImageNames, exportDestinationRefusal, imageFileName, notesMarkdown, safeBaseName, writeFileAtomic, writeNotesExport } from '@learn/library';
+import { cardImageNames, imageFileName, notesMarkdown, safeBaseName, writeFileAtomic, writeNotesExport } from '@learn/library';
 import { sendEvent } from '../events';
 import { timeLast } from '../perf';
 import { mainStrings } from '../strings';
 import { checkImage, checkImageBytes } from '../tutor/image';
-import { exportError, lastExportFolder, rememberExport } from './library';
+import { exportError, lastExportFolder } from './library';
 import type { Handle, IpcDeps } from './register';
+import { saveExport, shownTime } from './save-export';
 
 
 /** E2E only (test-hooks.ts failAnnotationSaves): the next `n` applies fail as SQLite fails, with this code of the three the user can meet. */
@@ -40,11 +41,6 @@ function notesExportError(e: unknown): unknown {
   const mapped = exportError(e);
   if (mapped instanceof LearnError && mapped.code === 'INTERNAL' && mapped.message === mainStrings.exportCopy.failed) return new LearnError('INTERNAL', mainStrings.notesExport.failed, { cause: e, retryable: true });
   return mapped;
-}
-
-/** The local time as it is read in the file ("2026. 12. 2. 오후 3:12"). */
-function shownTime(d: Date): string {
-  return d.toLocaleString('ko-KR', { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' });
 }
 
 /**
@@ -101,27 +97,21 @@ export function registerAnnotationsIpc(handle: Handle, deps: IpcDeps): void {
     const title = deps.getContext().repo.findItem(itemId)?.title;
     if (title === undefined) throw new LearnError('NOT_FOUND', mainStrings.itemFile.noItem);
     const words = mainStrings.unsavedExport;
-    const options: SaveDialogOptions = {
-      title: words.title,
-      defaultPath: path.join(app.getPath('downloads'), `${safeBaseName(title)} ${words.nameTail} ${stamp(new Date())}.json`),
-      properties: ['createDirectory', 'showOverwriteConfirmation'],
-      filters: [{ name: words.filterName, extensions: ['json'] }],
-    };
-    const win = BrowserWindow.fromWebContents(event.sender);
-    const res = win ? await deps.windows.asSheet(win, () => dialog.showSaveDialog(win, options)) : await dialog.showSaveDialog(options);
-    if (res.canceled || !res.filePath) return null;
-    // The panel may have been up a long time: the item must still be there (in the trash or not) to be written about.
-    if (!deps.getContext().repo.findItem(itemId)) throw new LearnError('NOT_FOUND', mainStrings.itemFile.noItem);
-    try {
-      // Never into the library (the root, assets/, staging/): a stored copy could be replaced, and the check lists strays under assets/.
-      // The helper compares a source with the destination; the library's own folder stands in for it, so only "inside the library" answers.
-      const root = deps.getContext().layout.root;
-      if ((await exportDestinationRefusal(root, res.filePath, root)) !== null) throw new LearnError('VALIDATION_FAILED', mainStrings.exportCopy.inLibrary);
-      await writeFileAtomic(res.filePath, JSON.stringify(payload, null, 2));
-    } catch (e) {
-      throw exportError(e);
-    }
-    return { path: res.filePath };
+    return saveExport(event, deps, {
+      options: {
+        title: words.title,
+        defaultPath: path.join(app.getPath('downloads'), `${safeBaseName(title)} ${words.nameTail} ${stamp(new Date())}.json`),
+        properties: ['createDirectory', 'showOverwriteConfirmation'],
+        filters: [{ name: words.filterName, extensions: ['json'] }],
+      },
+      // The panel may have been up a long time: the item must still be there (in the trash or not) to be written about.
+      reread: () => {
+        if (!deps.getContext().repo.findItem(itemId)) throw new LearnError('NOT_FOUND', mainStrings.itemFile.noItem);
+      },
+      write: (file) => writeFileAtomic(file, JSON.stringify(payload, null, 2)),
+      failure: exportError,
+      remember: false,
+    });
   });
 
   // 필기 내보내기… (spec 12): the stored notes as Markdown with a folder of the cards' pictures. Nothing to export answers NOT_FOUND before any
@@ -143,58 +133,55 @@ export function registerAnnotationsIpc(handle: Handle, deps: IpcDeps): void {
     readRows(first.type);
 
     const words = mainStrings.notesExport;
-    const options: SaveDialogOptions = {
-      title: words.title,
-      defaultPath: path.join(lastExportFolder() ?? app.getPath('downloads'), `${safeBaseName(`${first.title} ${words.nameTail}`)}.md`),
-      properties: ['createDirectory', 'showOverwriteConfirmation'],
-      filters: [{ name: words.filterName, extensions: ['md'] }],
-    };
-    const win = BrowserWindow.fromWebContents(event.sender);
-    const res = win ? await deps.windows.asSheet(win, () => dialog.showSaveDialog(win, options)) : await dialog.showSaveDialog(options);
-    if (res.canceled || !res.filePath) return null;
-    if (!path.isAbsolute(res.filePath)) throw new LearnError('VALIDATION_FAILED', mainStrings.badRequest);
-
-    // The panel may have been up a long time: the item, then its rows, are read again.
-    const item = readItem();
-    const rows = readRows(item.type);
-    const started = performance.now();
-    try {
-      const root = deps.getContext().layout.root;
-      if ((await exportDestinationRefusal(root, res.filePath, root)) !== null) throw new LearnError('VALIDATION_FAILED', mainStrings.exportCopy.inLibrary);
-      // The pictures are the stored bytes, checked again (their header and size) as each is written, one in memory at a time; a card whose picture does not
-      // pass is written without it.
-      const names = cardImageNames(rows, imageFileName);
-      const owners = new Map<string, string>();
-      const pictures = rows.annotations.flatMap((r) => {
-        if (r.type !== 'frame' || r.image === null) return [];
-        const name = names.get(r.id)!;
-        owners.set(r.id, name);
-        return [{
-          name,
-          bytes: () => {
-            const stored = repo().image(r.id);
-            return stored ? (checkImageBytes(stored.bytes as Buffer<ArrayBuffer>, stored.width, stored.height)?.bytes ?? null) : null;
-          },
-        }];
-      });
-      const written = await writeNotesExport({
-        file: res.filePath,
-        folderName: safeBaseName(`${item.title} ${words.folderTail}`),
-        pictures,
-        markdown: (folder, done) =>
-          notesMarkdown(
-            { title: item.title, type: item.type as 'pdf' | 'video' | 'audio', authors: item.creators.length > 0 ? item.creators.join(', ') : null, year: item.year === null ? null : String(item.year) },
-            rows,
-            { exportedAt: shownTime(new Date()), imageDir: folder ?? '', imageName: imageFileName, hasImage: (id) => done.has(owners.get(id) ?? '') },
-          ),
-      });
-      console.log(`[annotations] export ok notes=${rows.annotations.length} cards=${rows.cards.length} pictures=${written.written.length} folder=${written.folder !== null} ms=${Math.round(performance.now() - started)}`);
-    } catch (e) {
-      const failure = notesExportError(e);
-      console.log(`[annotations] export failed code=${toLearnError(failure).code}`);
-      throw failure;
-    }
-    rememberExport(res.filePath);
-    return { path: res.filePath };
+    return saveExport(event, deps, {
+      options: {
+        title: words.title,
+        defaultPath: path.join(lastExportFolder() ?? app.getPath('downloads'), `${safeBaseName(`${first.title} ${words.nameTail}`)}.md`),
+        properties: ['createDirectory', 'showOverwriteConfirmation'],
+        filters: [{ name: words.filterName, extensions: ['md'] }],
+      },
+      // The panel may have been up a long time: the item, then its rows, are read again.
+      reread: () => {
+        const item = readItem();
+        return { item, rows: readRows(item.type) };
+      },
+      write: async (file, { item, rows }) => {
+        const started = performance.now();
+        // The pictures are the stored bytes, checked again (their header and size) as each is written, one in memory at a time; a card whose picture does not
+        // pass is written without it.
+        const names = cardImageNames(rows, imageFileName);
+        const owners = new Map<string, string>();
+        const pictures = rows.annotations.flatMap((r) => {
+          if (r.type !== 'frame' || r.image === null) return [];
+          const name = names.get(r.id)!;
+          owners.set(r.id, name);
+          return [{
+            name,
+            bytes: () => {
+              const stored = repo().image(r.id);
+              return stored ? (checkImageBytes(stored.bytes as Buffer<ArrayBuffer>, stored.width, stored.height)?.bytes ?? null) : null;
+            },
+          }];
+        });
+        const written = await writeNotesExport({
+          file,
+          folderName: safeBaseName(`${item.title} ${words.folderTail}`),
+          pictures,
+          markdown: (folder, done) =>
+            notesMarkdown(
+              { title: item.title, type: item.type as 'pdf' | 'video' | 'audio', authors: item.creators.length > 0 ? item.creators.join(', ') : null, year: item.year === null ? null : String(item.year) },
+              rows,
+              { exportedAt: shownTime(new Date()), imageDir: folder ?? '', imageName: imageFileName, hasImage: (id) => done.has(owners.get(id) ?? '') },
+            ),
+        });
+        console.log(`[annotations] export ok notes=${rows.annotations.length} cards=${rows.cards.length} pictures=${written.written.length} folder=${written.folder !== null} ms=${Math.round(performance.now() - started)}`);
+      },
+      failure: (e) => {
+        const failure = notesExportError(e);
+        console.log(`[annotations] export failed code=${toLearnError(failure).code}`);
+        return failure;
+      },
+      remember: true,
+    });
   });
 }

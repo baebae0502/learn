@@ -235,7 +235,7 @@ test('⌘⌫\'s menu-bar line is 세션 삭제 while a tutor session row has the
     await stubContextMenu(app, null);
     await page.keyboard.press('Shift+F10');
     await expect.poll(async () => (await recordedPopups(app)).length).toBe(1);
-    expect((await recordedPopups(app))[0]!.map((i) => [i.label, i.type])).toEqual([['이름 바꾸기', 'normal'], ['', 'separator'], ['세션 삭제', 'normal']]);
+    expect((await recordedPopups(app))[0]!.map((i) => [i.label, i.type])).toEqual([['이름 바꾸기', 'normal'], ['내보내기…', 'normal'], ['', 'separator'], ['세션 삭제', 'normal']]);
     const box = (await rows.first().boundingBox())!;
     const [at] = await recordedPopupPoints(app);
     expect(Math.abs(at!.y - (box.y + box.height))).toBeLessThanOrEqual(1);

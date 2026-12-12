@@ -39,7 +39,7 @@ function clockOf(atMs: number): string {
 }
 
 /** What may not stay as it is anywhere in a line: HTML, what starts an entity, and the brackets of links and pictures (a quote from a PDF is not the user's). */
-function inline(text: string): string {
+export function escapeInline(text: string): string {
   return text.replace(/&(?=#?[A-Za-z0-9]+;)/g, '&amp;').replace(/</g, '&lt;').replace(/\[/g, '\\[').replace(/\]/g, '\\]');
 }
 
@@ -55,19 +55,22 @@ export function escapeLine(line: string): string {
   const text = line.length - end >= 2 ? `${line.slice(0, end)} ` : line;
   const indent = /^[ \t]*/.exec(text)![0];
   const rest = text.slice(indent.length);
-  if (indent.replace(/\t/g, '    ').length >= 4) return `&#32;${indent.slice(1)}${inline(rest)}`;
+  if (indent.replace(/\t/g, '    ').length >= 4) return `&#32;${indent.slice(1)}${escapeInline(rest)}`;
   let head = rest;
   if (/^[#>\-*+`|]/.test(head) || /^=+\s*$/.test(head) || /^(?:_[ \t]*){3,}$/.test(head) || head.startsWith('~~~')) head = `\\${head}`;
   else head = head.replace(/^(\d{1,9})([.)])(?=[ \t]|$)/, '$1\\$2');
-  // The backslash above is the one thing `inline` must leave: it only rewrites < & [ ].
-  return indent + inline(head);
+  // The backslash above is the one thing `escapeInline` must leave: it only rewrites < & [ ].
+  return indent + escapeInline(head);
 }
 
 /** A text of any line ends, as lines. */
 const linesOf = (text: string): string[] => text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').split(/\r\n|[\r\n\u2028\u2029]/);
-const block = (text: string): string[] => linesOf(text).map(escapeLine);
-const oneLine = (text: string): string => linesOf(text).join(' ').replace(/\s+/g, ' ').trim();
-const quote = (text: string): string[] => linesOf(text).map((l) => (l.trim() === '' ? '>' : `> ${escapeLine(l)}`));
+/** A user's, a material's or an agent's text of any line ends, every line through escapeLine. */
+export const escapedLines = (text: string): string[] => linesOf(text).map(escapeLine);
+/** A title as one line: its line ends and runs of white space one space each. */
+export const oneLine = (text: string): string => linesOf(text).join(' ').replace(/\s+/g, ' ').trim();
+/** The text as a quote: "> " and the escaped line, an empty line ">" alone. */
+export const quotedLines = (text: string): string[] => linesOf(text).map((l) => (l.trim() === '' ? '>' : `> ${escapeLine(l)}`));
 
 const colorName = (color: number): string => TAG_COLORS[color - 1]?.label ?? TAG_COLORS[0].label;
 
@@ -123,23 +126,23 @@ export function notesMarkdown(item: NotesExportItem, rows: AnnotationsList, o: N
       case 'underline': {
         const exact = r.anchor.kind === 'pdf' && r.anchor.precision === 'span' ? r.anchor.text?.quote.exact : undefined;
         const lines = [`### ${r.type === 'highlight' ? '하이라이트' : '밑줄'} · ${colorName(r.color)}`];
-        if (exact) lines.push(...quote(exact));
-        if (r.body.comment.trim() !== '') lines.push(...(exact ? [''] : []), ...block(r.body.comment));
+        if (exact) lines.push(...quotedLines(exact));
+        if (r.body.comment.trim() !== '') lines.push(...(exact ? [''] : []), ...escapedLines(r.body.comment));
         entry(lines);
         break;
       }
       case 'note':
-        entry([`### 노트 · ${colorName(r.color)}`, ...block(r.body.text)]);
+        entry([`### 노트 · ${colorName(r.color)}`, ...escapedLines(r.body.text)]);
         break;
       case 'memo':
-        entry([`### 시간${NB}메모 · ${colorName(r.color)}`, ...block(r.body.text)]);
+        entry([`### 시간${NB}메모 · ${colorName(r.color)}`, ...escapedLines(r.body.text)]);
         break;
       case 'frame': {
         const strokes = r.body.strokes.length;
         const lines = [`### 정지${NB}화면${strokes > 0 ? ` · 펜${NB}필기${NB}${strokes}획` : ''}`];
         const name = names.get(r.id);
         if (name !== undefined && (o.hasImage?.(r.id) ?? true)) lines.push(`![정지${NB}화면 ${clockOf(at.atMs ?? 0)}](<${dir}/${name}>)`);
-        if (r.body.text.trim() !== '') lines.push('', ...block(r.body.text));
+        if (r.body.text.trim() !== '') lines.push('', ...escapedLines(r.body.text));
         entry(lines);
         break;
       }
@@ -147,8 +150,8 @@ export function notesMarkdown(item: NotesExportItem, rows: AnnotationsList, o: N
   }
 
   for (const c of rows.cards) {
-    const question = block(c.question);
-    const answer = block(c.answer);
+    const question = escapedLines(c.question);
+    const answer = escapedLines(c.answer);
     entries.push({
       at: readingPlace(c.anchor),
       order: c,
@@ -160,10 +163,10 @@ export function notesMarkdown(item: NotesExportItem, rows: AnnotationsList, o: N
 
   const out: string[] = [`# ${escapeLine(oneLine(item.title))}`, ''];
   const made: string[] = [TYPE_NAME[item.type]];
-  if (item.authors !== null && oneLine(item.authors) !== '') made.push(inline(oneLine(item.authors)));
-  if (item.year !== null && oneLine(item.year) !== '') made.push(inline(oneLine(item.year)));
+  if (item.authors !== null && oneLine(item.authors) !== '') made.push(escapeInline(oneLine(item.authors)));
+  if (item.year !== null && oneLine(item.year) !== '') made.push(escapeInline(oneLine(item.year)));
   out.push(`- 자료: ${made.join(' · ')}`);
-  out.push(`- 내보냄: ${inline(oneLine(o.exportedAt))} · 필기${NB}${rows.annotations.length.toLocaleString('en-US')}개${rows.cards.length > 0 ? ` · 확인${NB}문제${NB}${rows.cards.length.toLocaleString('en-US')}개` : ''}`);
+  out.push(`- 내보냄: ${escapeInline(oneLine(o.exportedAt))} · 필기${NB}${rows.annotations.length.toLocaleString('en-US')}개${rows.cards.length > 0 ? ` · 확인${NB}문제${NB}${rows.cards.length.toLocaleString('en-US')}개` : ''}`);
 
   let place: string | null = null;
   for (const e of entries) {

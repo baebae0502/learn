@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { columnsMask, commandById, commandLabel, commandMention, tagPositionsMask, type AnnotationColor, type AppInfo, type LibraryItem, type Prefs, type Result, type StorageMode } from '@learn/domain';
+import { columnsMask, commandById, commandLabel, commandMention, tagPositionsMask, type AnnotationColor, type AppInfo, type LibraryItem, type Prefs, type RecentSessions, type Result, type SessionSummary, type SessionThread, type StorageMode } from '@learn/domain';
 import { ApiError, api, unwrap } from '../api';
 import { CommandProvider } from '../commands/CommandProvider';
 import { useKeymap } from '../commands/keymap';
@@ -56,6 +56,7 @@ import { Shell } from '../shell/Shell';
 import { revealInspector, showInspectorMode, useInspectorHidden, useToggleInspector } from '../shell/useInspector';
 import { useInspectorMode } from '../shell/inspectorMode';
 import { useTutorPrefs } from '../tutor/useTutorPrefs';
+import { createExportSession, sessionFileName } from '../tutor/exportSession';
 import { useAgentsReread } from '../tutor/useAgents';
 import { useTutorPanelState } from '../tutor/TutorPanel';
 import { useTutorTab } from '../tutor/tutorStore';
@@ -135,6 +136,15 @@ const fileNameOf = (itemId: string): string => queryClient.getQueryData<LibraryI
 const notesFileNameOf = (itemId: string): string => {
   const title = queryClient.getQueryData<LibraryItem[]>(keys.items)?.find((i) => i.id === itemId)?.title;
   return title === undefined ? '' : notesFileName(title);
+};
+/** The file 세션 내보내기… writes, as the panel names it by default: the busy toast's second line, from the session's name as the window last read it. */
+const sessionFileNameOf = (conversationId: string): string => {
+  const listed = (): SessionSummary[] => [
+    ...queryClient.getQueriesData<SessionSummary[]>({ queryKey: ['sessions', 'list'] }).flatMap(([, data]) => data ?? []),
+    ...(queryClient.getQueryData<RecentSessions>(keys.sessionsRecent)?.groups.flatMap((g) => g.sessions) ?? []),
+  ];
+  const title = queryClient.getQueryData<SessionThread>(keys.sessionThread(conversationId))?.session.title ?? listed().find((x) => x.id === conversationId)?.title;
+  return title === undefined ? '' : sessionFileName(title);
 };
 const fileAction = (kind: 'open' | 'reveal', itemId: string, call: () => Promise<Result<void>>): void => void runFileAction(kind, fileNameOf(itemId), call).catch(actionFailed);
 /** A window that paints no frame after a drop (hidden at once) still starts the import after this long. */
@@ -323,6 +333,20 @@ export function MainWindow(_props: { info: AppInfo }) {
         reveal: () => void unwrap(api().library.revealExport()).catch(actionFailed),
         show: showToast,
         log: (e) => console.error(`[export] the notes call failed: ${e instanceof ApiError ? e.code : ((e as Error)?.name ?? 'Error')}`),
+      }),
+    [],
+  );
+
+  const exportSession = useMemo(
+    () =>
+      createExportSession({
+        setPanel: setExportPanel,
+        watchPanel: () => whenPanelCloses((cb) => api().on('windowState', cb)),
+        run: (conversationId, countFrom) => runFileAction('export', sessionFileNameOf(conversationId), () => api().sessions.export({ conversationId }), { countFrom }),
+        revealLabel: commandLabel(commandById('item.showInFolder'), currentPlatform()),
+        reveal: () => void unwrap(api().library.revealExport()).catch(actionFailed),
+        show: showToast,
+        log: (e) => console.error(`[export] the session call failed: ${e instanceof ApiError ? e.code : ((e as Error)?.name ?? 'Error')}`),
       }),
     [],
   );
@@ -708,6 +732,7 @@ export function MainWindow(_props: { info: AppInfo }) {
       if (viewKind === 'reader') readerActions.showReaderNav('sessions');
       startRename(conversationId);
     },
+    exportSession: (conversationId) => void exportSession(conversationId),
     // At once, with 실행 취소; the focus goes on to the next row when it was on this one (and is still there once it is done).
     deleteSession: (conversationId) => {
       // From the row last pressed, focused or given a menu, which need not be the focused one.

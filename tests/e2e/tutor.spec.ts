@@ -2870,13 +2870,13 @@ test('the library\'s 세션 section: the items talked about last, each with its 
     expect((await section.boundingBox())!.y).toBeGreaterThanOrEqual((await page.getByTestId('sidebar-hint').boundingBox())!.y);
     await expectNoSeriousA11y(page, 'library session section');
 
-    // A row's menu: 이름 바꾸기 · — · 세션 삭제 with its ⌘⌫; 이름 바꾸기 names the row in place, here in the library.
+    // A row's menu: 이름 바꾸기 · 내보내기… · — · 세션 삭제 with its ⌘⌫; 이름 바꾸기 names the row in place, here in the library.
     await stubContextMenu(app, '이름 바꾸기');
     await rowOf(page, a).click({ button: 'right' });
     const field = section.getByTestId('session-name-input');
     await expect(field).toBeFocused();
     const [lines] = await recordedPopups(app);
-    expect(lines!.map((l) => [l.label, l.type, l.enabled])).toEqual([['이름 바꾸기', 'normal', true], ['', 'separator', true], ['세션 삭제', 'normal', true]]);
+    expect(lines!.map((l) => [l.label, l.type, l.enabled])).toEqual([['이름 바꾸기', 'normal', true], ['내보내기…', 'normal', true], ['', 'separator', true], ['세션 삭제', 'normal', true]]);
     await page.keyboard.insertText('6장 요약');
     await page.keyboard.press('Enter');
     await expect(rowOf(page, a)).toHaveText('6장 요약');

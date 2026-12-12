@@ -165,7 +165,7 @@ describe('command registry', () => {
       'app.palette', 'app.settings', 'app.shortcuts', 'collection.addItems', 'collection.delete', 'collection.importInto', 'collection.new', 'collection.newChild', 'collection.removeItems', 'collection.rename', 'duplicates.keepOne', 'duplicates.keepOneAll', 'edit.redo', 'edit.undo', 'file.backup', 'file.cancelImport', 'file.checkLibrary', 'file.importLinked', 'file.importManaged',
       'file.restore', 'item.editInfo', 'item.exportCopy', 'item.exportNotes', 'item.open', 'item.openExternally', 'item.openInBackground', 'item.relink', 'item.restore', 'item.showInFolder', 'item.trash', 'library.find', 'library.findEverywhere', 'library.sortBy', 'nav.back', 'nav.historyBack', 'nav.historyForward',
       'reader.findNext', 'reader.findPrevious', 'reader.findSelection', 'reader.goToPage', 'reader.imageBackgroundChecker', 'reader.imageBackgroundDark', 'reader.imageBackgroundLight', 'reader.pageColorAuto', 'reader.pageColorDark', 'reader.pageColorOriginal', 'reader.pageColorSepia', 'reader.rotateCcw', 'reader.rotateCw', 'reader.scrollHorizontal', 'reader.scrollPage', 'reader.scrollVertical', 'reader.showNotes', 'reader.showOutline', 'reader.showSessions', 'reader.showThumbnails', 'reader.spreadEven', 'reader.spreadNone', 'reader.spreadOdd', 'reader.zoomAuto', 'reader.zoomPageFit', 'reader.zoomPageWidth',
-      'session.rename', 'tab.close', 'tab.closeOthers', 'tab.goTo2', 'tab.goTo3', 'tab.goTo4', 'tab.goTo5', 'tab.goTo6', 'tab.goTo7', 'tab.goTo8', 'tab.last', 'tab.moveLeft', 'tab.moveRight', 'tab.next', 'tab.previous', 'tab.reopenClosed', 'tab.revealInLibrary',
+      'session.export', 'session.rename', 'tab.close', 'tab.closeOthers', 'tab.goTo2', 'tab.goTo3', 'tab.goTo4', 'tab.goTo5', 'tab.goTo6', 'tab.goTo7', 'tab.goTo8', 'tab.last', 'tab.moveLeft', 'tab.moveRight', 'tab.next', 'tab.previous', 'tab.reopenClosed', 'tab.revealInLibrary',
       'tag.clearColor', 'tag.color1', 'tag.color2', 'tag.color3', 'tag.color4', 'tag.color5', 'tag.color6', 'tag.color7', 'tag.color8', 'tag.delete', 'tag.rename', 'tag.setColor', 'tags.clearFilter', 'translation.translateSelection', 'trash.empty', 'tutor.addMaterial', 'tutor.attach', 'tutor.attachRegion', 'tutor.chooseAgent', 'tutor.newSession', 'tutor.stop',
       'video.addMemo', 'video.addSubtitles', 'video.back10', 'video.back5', 'video.exitFullScreen', 'video.faster', 'video.forward10', 'video.forward5', 'video.frameBack', 'video.frameForward', 'video.frameMemo', 'video.playPause', 'video.slower', 'video.toggleCaptions', 'video.toggleFullScreen', 'video.toggleMute',
       'view.inspectorInfo', 'view.inspectorTutor', 'view.nextPane', 'view.previousPane', 'view.textBigger', 'view.textReset', 'view.textSmaller', 'view.toggleInspector', 'view.toggleSidebar',
@@ -1014,19 +1014,26 @@ describe('the session list (T1a spec 8.9, 11)', () => {
       expect(holders('Alt+CmdOrCtrl+4'), platform).toEqual(['reader.showNotes']);
     }
   });
-  it('a session row has its own context menu: 이름 바꾸기, then 세션 삭제 — the one ⌘⌫ command, item.trash', () => {
+  it('a session row has its own context menu: 이름 바꾸기 · 내보내기…, then 세션 삭제 — the one ⌘⌫ command, item.trash', () => {
     expect(CONTEXT_MENU_KINDS).toContain('session');
     expect(commandById('session.rename')).toMatchObject({
       label: '이름 바꾸기', paletteLabel: '세션 이름 바꾸기', contexts: ['viewer', 'session'], contextMenu: { kinds: ['session'], group: 1, order: 1 },
     });
+    // M9b spec 13.11: 내보내기… after 이름 바꾸기 in the same group; the palette names it 세션 내보내기….
+    expect(commandById('session.export')).toMatchObject({
+      label: '내보내기…', paletteLabel: '세션 내보내기…', contexts: ['viewer', 'session'], contextMenu: { kinds: ['session'], group: 1, order: 2 },
+    });
+    expect(commandById('session.export').accelerator).toBeUndefined();
+    expect(commandById('session.export').menu).toBeUndefined();
     const trash = commandById('item.trash');
     expect(trash.contexts).toContain('session');
     expect(trash.contextMenu).toMatchObject({ kinds: expect.arrayContaining(['item', 'trash', 'session']), group: 4 });
     expect(trash.accelerator).toBe('CmdOrCtrl+Backspace');
     const menu = COMMANDS.filter((c) => c.contextMenu?.kinds.includes('session')).sort((a, b) => a.contextMenu!.group - b.contextMenu!.group || a.contextMenu!.order - b.contextMenu!.order);
-    expect(menu.map((c) => c.id)).toEqual(['session.rename', 'item.trash']);
-    // A session is no palette target of its own: 세션 이름 바꾸기 is listed (it falls back on the tutor's session).
+    expect(menu.map((c) => c.id)).toEqual(['session.rename', 'session.export', 'item.trash']);
+    // A session is no palette target of its own: 세션 이름 바꾸기 and 세션 내보내기… are listed (they fall back on the tutor's session).
     expect(inPalette(commandById('session.rename'))).toBe(true);
+    expect(inPalette(commandById('session.export'))).toBe(true);
   });
   it('⌘⌫ is named 세션 삭제 while a session row has the focus — before the trash view\'s 영구 삭제…', () => {
     const c = commandById('item.trash');
@@ -1064,13 +1071,13 @@ describe('the session list (T1a spec 8.9, 11)', () => {
     expect(availableMenuCommands({ ...LIB, libraryCount: 3 })).not.toContain('item.trash');
     expect(availableMenuCommands({ ...PDF, sessionFocused: true, blocked: true })).not.toContain('item.trash');
   });
-  it('세션 이름 바꾸기: a session row\'s (its menu or the focused row), or from the palette the tutor\'s session that has a question', () => {
-    expect(isCommandAvailable('session.rename', { ...PDF, sessionFocused: true }, [SESSION_TARGET])).toBe(true);
-    expect(isCommandAvailable('session.rename', { ...LIB, libraryCount: 3, sessionFocused: true }, [SESSION_TARGET])).toBe(true); // the library's section
-    expect(isCommandAvailable('session.rename', { ...PDF, inspectorMode: 'tutor', tutorHasMessages: true })).toBe(true); // the palette
-    expect(isCommandAvailable('session.rename', { ...PDF, inspectorMode: 'tutor' })).toBe(false); // a new empty session
-    expect(isCommandAvailable('session.rename', { ...LIB, libraryCount: 3 })).toBe(false);
-    expect(isCommandAvailable('session.rename', { ...PDF, tutorHasMessages: true, blocked: true })).toBe(false);
+  it.each(['session.rename', 'session.export'] as const)('%s: a session row\'s (its menu or the focused row), or from the palette the tutor\'s session that has a question', (id) => {
+    expect(isCommandAvailable(id, { ...PDF, sessionFocused: true }, [SESSION_TARGET])).toBe(true);
+    expect(isCommandAvailable(id, { ...LIB, libraryCount: 3, sessionFocused: true }, [SESSION_TARGET])).toBe(true); // the library's section
+    expect(isCommandAvailable(id, { ...PDF, inspectorMode: 'tutor', tutorHasMessages: true })).toBe(true); // the palette
+    expect(isCommandAvailable(id, { ...PDF, inspectorMode: 'tutor' })).toBe(false); // a new empty session
+    expect(isCommandAvailable(id, { ...LIB, libraryCount: 3 })).toBe(false);
+    expect(isCommandAvailable(id, { ...PDF, tutorHasMessages: true, blocked: true })).toBe(false);
   });
   it('the reported focus is part of the context and renames the menu bar\'s ⌘⌫ line', () => {
     expect(sameCommandContext(PDF, { ...PDF, sessionFocused: true })).toBe(false);
@@ -1350,7 +1357,7 @@ describe('the tutor beside a time reader (M8b spec 6.1, 12)', () => {
   });
   it('the palette\'s keyless panel and sidebar commands are off on the stage too (에이전트 고르기…, 새 세션, 세션 이름 바꾸기): each would show or choose in what the stage hides', () => {
     const TALKED: CommandContextState = { ...VIDEO, tutorConsented: true, tutorHasMessages: true, inspectorMode: 'tutor' };
-    for (const id of ['tutor.chooseAgent', 'tutor.newSession', 'session.rename'] as const) {
+    for (const id of ['tutor.chooseAgent', 'tutor.newSession', 'session.rename', 'session.export'] as const) {
       expect(isCommandAvailable(id, { ...TALKED, videoStage: false }), `${id} off the stage`).toBe(true);
       expect(isCommandAvailable(id, { ...TALKED, videoStage: true }), `${id} on the stage`).toBe(false);
       expect(isCommandAvailable(id, { ...VIEWER, pdfOpen: true, tutorConsented: true, tutorHasMessages: true, inspectorMode: 'tutor' }), `${id} pdf`).toBe(true);
@@ -1359,6 +1366,8 @@ describe('the tutor beside a time reader (M8b spec 6.1, 12)', () => {
     expect(isCommandAvailable('session.rename', { ...VIDEO, videoStage: true, sessionFocused: true }, [SESSION_TARGET])).toBe(false);
     expect(isCommandAvailable('session.rename', { ...VIDEO, sessionFocused: true }, [SESSION_TARGET])).toBe(true);
     expect(isCommandAvailable('session.rename', { ...LIB, libraryCount: 3, sessionFocused: true, videoStage: true }, [SESSION_TARGET])).toBe(true);
+    expect(isCommandAvailable('session.export', { ...VIDEO, videoStage: true, sessionFocused: true }, [SESSION_TARGET])).toBe(false);
+    expect(isCommandAvailable('session.export', { ...VIDEO, sessionFocused: true }, [SESSION_TARGET])).toBe(true);
   });
 });
 

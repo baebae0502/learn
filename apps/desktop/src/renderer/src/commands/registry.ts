@@ -91,6 +91,8 @@ export interface CommandEnv extends CommandContextState {
   stopAnswer(): void;
   /** 이름 바꾸기 on a session: its row in the sidebar becomes its name field (the reader's 세션 pane shown first when it is the tutor's). */
   renameSession(conversationId: string): void;
+  /** 세션 내보내기…: main's save panel, then the session as Markdown; the toast that says it is written can reveal it. */
+  exportSession(conversationId: string): void;
   /** 세션 삭제: at once, with 실행 취소; a tab that showed it goes to a new empty session. */
   deleteSession(conversationId: string): void;
   /** A library session row (spec 8.9): its item's tab the way 열기 opens it (an open edit asked first), on that session, the tutor shown. */
@@ -253,7 +255,7 @@ const itemOf = (target: CommandTarget): string => target.itemIds![0]!;
 const collectionOf = (target: CommandTarget): string => target.collectionIds![0]!;
 /** The one tag a tag command acts on (its availability rule asks for exactly one). */
 const tagOf = (target: CommandTarget): string => target.tagIds![0]!;
-/** The session a session command acts on: its row's, else the focused row's (⌘⌫ from the menu bar), else — for 이름 바꾸기 from the palette — the tutor's. */
+/** The session a session command acts on: its row's, else the focused row's (⌘⌫ from the menu bar), else — for 이름 바꾸기 and 내보내기… from the palette — the tutor's. */
 const sessionOf = (env: CommandEnv, target: CommandTarget, orCurrent: boolean): string | null =>
   target.conversationIds?.[0] ?? (env.sessionFocused ? env.focusedSession() : null) ?? (orCurrent ? env.currentSession() : null);
 /** A colour key: the tag at the slot goes on the items handed over (the table selection), or off them when all have it. */
@@ -334,6 +336,10 @@ export const COMMAND_HANDLERS: Record<CommandId, Handler> = {
   'session.rename': (env, t) => {
     const id = sessionOf(env, t, true);
     if (id !== null) env.renameSession(id);
+  },
+  'session.export': (env, t) => {
+    const id = sessionOf(env, t, true);
+    if (id !== null) env.exportSession(id);
   },
   'library.findEverywhere': (env) => env.findEverywhere(),
   'nav.back': (env) => env.back(),

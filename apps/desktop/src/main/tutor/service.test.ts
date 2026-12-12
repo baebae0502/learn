@@ -1721,6 +1721,20 @@ describe('the tutor service with several materials', () => {
       expect(r.service.thread(first.conversationId).materials.map((m) => [m.key, m.durationMs ?? null])).toEqual([['A', null], ['B', 4_000_000]]);
     });
 
+    it('materialLengths: each recording\'s length from the facts, read once; a document has none, and a material taken out has none', async () => {
+      const r = rig();
+      const first = askIds(await r.ask());
+      await r.ended();
+      expect([...r.service.materialLengths(first.conversationId)]).toEqual([]);
+      const video = seedTimed('video', 4_000_000);
+      r.service.addMaterial({ conversationId: first.conversationId, itemId: video.itemId });
+      vi.mocked(citeMaterialsOf).mockClear();
+      expect([...r.service.materialLengths(first.conversationId)]).toEqual([['B', 4_000_000]]);
+      expect(vi.mocked(citeMaterialsOf)).toHaveBeenCalledTimes(1);
+      r.service.removeMaterial({ conversationId: first.conversationId, key: 'B' });
+      expect([...r.service.materialLengths(first.conversationId)]).toEqual([]);
+    });
+
     it('a recording read only through a tool (no time cite, no sentence attached) still gets its length: an hour-long one is written as h:mm:ss in the chip and the sent list', async () => {
       const r = rig();
       const first = askIds(await r.ask());

@@ -156,6 +156,12 @@ const T1B_COMMANDS: readonly CommandId[] = ['tutor.attachRegion', 'tutor.addMate
 const M9A_COMMANDS: readonly CommandId[] = ['edit.undo', 'edit.redo', 'annotate.highlight', 'annotate.underline', 'annotate.note', 'annotate.pen', 'annotate.eraser', 'annotate.select', 'annotate.highlightSelection', 'annotate.underlineSelection', 'annotate.noteSelection', 'annotation.setColor', 'annotation.edit', 'annotation.delete', 'reader.showNotes', 'video.addMemo', 'video.frameMemo', 'item.exportNotes'];
 
 /**
+ * M9b's command. 내보내기… (spec 13.11) is a session row's menu item and the palette's 세션 내보내기… (no menu-bar item, no key): the session block
+ * runs it from both, through the stubbed save panel, and reads the file each wrote. Its file's text is session-export.spec's.
+ */
+const M9B_COMMANDS: readonly CommandId[] = ['session.export'];
+
+/**
  * Enabled in the library with one row selected, but running them here would trash the one sample the rest of the loop
  * (and the reader pass) needs: ⌘⌫ is 휴지통으로 이동. Their test is the COVERED_ELSEWHERE entry of the same id.
  */
@@ -1045,6 +1051,20 @@ test('every registry command runs without a page error (library and reader menus
       await page.keyboard.press('Enter');
       await expect(row).toHaveText('팔레트에서 바꾼 이름');
       ran.add('session.rename');
+      // 내보내기… from the row's menu, then 세션 내보내기… from the palette (the tutor shows the same session): each through the save panel, each a
+      // file with the session's name as its head, and the toast that says so.
+      const sessionFiles = [path.join(exported, 'from-session-menu.md'), path.join(exported, 'from-session-palette.md')];
+      await stubSaveDialog(app, sessionFiles[0]!);
+      await stubContextMenu(app, '내보내기…');
+      await row.click({ button: 'right' });
+      await expect(page.getByTestId('export-session-done').last()).toContainText('세션을 내보냈습니다');
+      await stubSaveDialog(app, sessionFiles[1]!);
+      await runPalette(page, app, '세션 내보내기', 'session.export');
+      await expect.poll(() => saveDialogCalls(app)).toBe(1);
+      await expect.poll(() => fs.existsSync(sessionFiles[1]!)).toBe(true);
+      for (const file of sessionFiles) expect(fs.readFileSync(file, 'utf8').startsWith('# 팔레트에서 바꾼 이름\n'), file).toBe(true);
+      ran.add('session.export');
+      await stubSaveDialog(app, exportFromMenu);
       await stubContextMenu(app, '세션 삭제');
       await row.click({ button: 'right' });
       await expect(page.getByTestId('session-undo')).toContainText('세션을 삭제했습니다');
@@ -1241,6 +1261,10 @@ test('every registry command runs without a page error (library and reader menus
     expect(M9A_COMMANDS.filter((id) => !all.includes(id)), 'M9a commands gone from the registry').toEqual([]);
     expect(M9A_COMMANDS.filter((id) => !ran.has(id)), 'M9a commands this test did not run itself').toEqual([]);
     expect(Object.keys(COVERED_ELSEWHERE).filter((id) => M9A_COMMANDS.includes(id as CommandId)), 'M9a commands left to another test').toEqual([]);
+    expect(M9B_COMMANDS.filter((id) => !all.includes(id)), 'M9b commands gone from the registry').toEqual([]);
+    expect(M9B_COMMANDS.filter((id) => !ran.has(id)), 'M9b commands this test did not run itself').toEqual([]);
+    expect(Object.keys(COVERED_ELSEWHERE).filter((id) => M9B_COMMANDS.includes(id as CommandId)), 'M9b commands left to another test').toEqual([]);
+    expect(all.filter((id) => id.startsWith('session.')).sort(), 'the session commands in the registry').toEqual([...T1A_COMMANDS.filter((id) => id.startsWith('session.')), ...M9B_COMMANDS].sort());
     // The 편집 and annotation commands in the registry are exactly M9a's (the reader, video and item ones are counted with their own prefixes).
     expect(all.filter((id) => id.startsWith('edit.') || id.startsWith('annotate.') || id.startsWith('annotation.')).sort(), 'the 편집 and annotation commands in the registry').toEqual(M9A_COMMANDS.filter((id) => !id.startsWith('reader.') && !id.startsWith('video.') && !id.startsWith('item.')).sort());
     expect(all.filter((id) => id.startsWith('tutor.attach')).sort(), 'the attach commands in the registry').toEqual([...M8B_COMMANDS, ...T1B_COMMANDS.filter((id) => id.startsWith('tutor.attach'))].sort());

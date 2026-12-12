@@ -17,3 +17,4 @@ export * from './notes-export';
 export * from './notes-export-write';
 export { readSubtitle, type SubtitleResult } from './subtitles';
 export { attachSubtitleFiles, type AttachDeps } from './subtitles/attach';
+export * from './session-export';

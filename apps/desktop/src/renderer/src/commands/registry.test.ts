@@ -91,6 +91,7 @@ const env = (over: Partial<CommandEnv> = {}): CommandEnv => ({
   keepAllDuplicates: vi.fn(),
   cancelImport: vi.fn(),
   renameSession: vi.fn(),
+  exportSession: vi.fn(),
   deleteSession: vi.fn(),
   openSession: vi.fn(),
   currentSession: () => null,
@@ -1082,6 +1083,20 @@ describe('the session rows (T1a spec 8.9, 11)', () => {
     expect(e.purge).not.toHaveBeenCalled();
     expect(runPicked({ commandId: 'session.rename' }, e, { conversationIds: [S] })).toBe(true);
     expect(e.renameSession).toHaveBeenCalledExactlyOnceWith(S);
+    expect(runPicked({ commandId: 'session.export' }, e, { conversationIds: [S] })).toBe(true);
+    expect(e.exportSession).toHaveBeenCalledExactlyOnceWith(S);
+  });
+  it('세션 내보내기…: the row\'s or the focused row\'s session, or from the palette the tutor\'s session once it has a question', () => {
+    const row = focused({ view: 'viewer', pdfOpen: true, currentSession: () => T });
+    expect(menuTarget('session.export', row)).toEqual({ conversationIds: [S] });
+    expect(runCommand('session.export', row, menuTarget('session.export', row))).toBe(true);
+    expect(row.exportSession).toHaveBeenCalledExactlyOnceWith(S);
+    const palette = env({ view: 'viewer', pdfOpen: true, inspectorMode: 'tutor', tutorHasMessages: true, currentSession: () => T, targetsOf: withSessions });
+    expect(runCommand('session.export', palette)).toBe(true);
+    expect(palette.exportSession).toHaveBeenCalledExactlyOnceWith(T);
+    const empty = env({ view: 'viewer', pdfOpen: true, inspectorMode: 'tutor', currentSession: () => null, targetsOf: withSessions });
+    expect(runCommand('session.export', empty)).toBe(false);
+    expect(empty.exportSession).not.toHaveBeenCalled();
   });
   it('세션 이름 바꾸기: the focused row\'s session, or from the palette the tutor\'s session once it has a question', () => {
     const row = focused({ view: 'viewer', pdfOpen: true, currentSession: () => T });

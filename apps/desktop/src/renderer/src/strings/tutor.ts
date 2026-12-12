@@ -529,6 +529,8 @@ export const tutor = {
   },
   /** The copied answer's cites (citationCopyText puts the label in parentheses): "42쪽", "42쪽 ¶3", "18:20", and "(출처 없음)". */
   copy: { page: (n: number, para: number | null) => (para === null ? `${n}쪽` : `${n}쪽 ¶${para}`), time: (clock: string) => clock, none: '(출처 없음)' },
+  /** 세션 내보내기… (M9b spec 13.11, 17): the toast once the file is written (its action is 사본 내보내기's); a failure is titled with main's own cause. */
+  exportSession: { saved: '세션을 내보냈습니다' },
   /** An agent's name as a sentence has it: "Claude Code" is one piece. Anything but a known agent reads as the fake's neutral name. */
   agentName: (id: AgentId): string => AGENT_NAMES[id] ?? AGENT_NAMES.fake,
 } as const;

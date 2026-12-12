@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AnnotationRecord, AnnotationsList, CardRecord, SourceAnchor } from '@learn/domain';
-import { escapeLine, imageFileName, notesMarkdown, cardImageNames, type NotesExportItem } from '../src/notes-export';
+import { escapeInline, escapeLine, escapedLines, imageFileName, notesMarkdown, cardImageNames, oneLine, quotedLines, type NotesExportItem } from '../src/notes-export';
 
 const NB = ' ';
 const REV = '00000000-0000-4000-8000-000000000001';
@@ -81,6 +81,21 @@ describe('escapeLine', () => {
   });
   it('keeps a Korean sentence whole', () => {
     expect(escapeLine('세포막은 인지질 이중층이다.')).toBe('세포막은 인지질 이중층이다.');
+  });
+});
+
+describe('the helpers another export writes with (the session export, spec 13.11)', () => {
+  it('escapeInline turns off HTML, an entity\'s & and the brackets anywhere in a piece of a line, and leaves a marker at its head', () => {
+    expect(escapeInline('# <i>제목</i> [1] &amp; R&D')).toBe('# &lt;i>제목&lt;/i> \\[1\\] &amp;amp; R&D');
+  });
+  it('escapedLines is escapeLine for every line, whatever its line ends, without the control characters', () => {
+    expect(escapedLines('# 하나\r\n> 둘\n\n3. 셋 <b>\u0007')).toEqual(['\\# 하나', '\\> 둘', '', '3\\. 셋', '&lt;b>']);
+  });
+  it('quotedLines quotes each line, an empty one as ">" alone', () => {
+    expect(quotedLines('# 하나\n\n- 둘')).toEqual(['> \\# 하나', '>', '> \\- 둘']);
+  });
+  it('oneLine joins the lines and the runs of white space of a title into one line', () => {
+    expect(oneLine(' 세포막\n  정리\t제목 ')).toBe('세포막 정리 제목');
   });
 });
 
@@ -214,7 +229,7 @@ describe('notesMarkdown', () => {
     const out = md(video, [frame(5000, 'a')], [], { imageDir: 'R&amp;D 필기 그림' });
     expect(out).toContain('(<R&amp;amp;D 필기 그림/00-05-000.jpg>)');
   });
-  it('leaves an ampersand that starts no entity as it is in the link folder, as inline() does', () => {
+  it('leaves an ampersand that starts no entity as it is in the link folder, as escapeInline() does', () => {
     expect(md(video, [frame(5000, 'a')], [], { imageDir: 'R&D 필기 그림' })).toContain('(<R&D 필기 그림/00-05-000.jpg>)');
     expect(md(video, [frame(5000, 'a')], [], { imageDir: 'A & B; &#65; &c' })).toContain('(<A & B; &amp;#65; &c/00-05-000.jpg>)');
   });

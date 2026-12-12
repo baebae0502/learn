@@ -24,7 +24,7 @@ import { translationFromSchema, translationToSchema, type TranslationResult } fr
 import type { AgentsReport } from './agents';
 import type { AttachResult, Cue, RemovedTrack, SubtitleTrack } from './subtitles';
 import type {
-  ProposalView, RecentSessions, SessionHit, SessionIdInput, SessionImage, SessionMaterial, SessionsAddMaterialInput, SessionsImageInput, SessionsListInput, SessionsRemoveMaterialInput, SessionsRenameInput, SessionsSearchInput, SessionSummary, SessionThread, TutorAgentsInput, TutorAskAnswer, TutorAskInput,
+  ProposalView, RecentSessions, SessionHit, SessionIdInput, SessionImage, SessionMaterial, SessionsAddMaterialInput, SessionsExportInput, SessionsImageInput, SessionsListInput, SessionsRemoveMaterialInput, SessionsRenameInput, SessionsSearchInput, SessionSummary, SessionThread, TutorAgentsInput, TutorAskAnswer, TutorAskInput,
   TutorChooseAgentInput, TutorConsentInput, TutorRetryInput, TutorStopInput, TutorViewInput, TutorWarmInput,
 } from './tutor';
 
@@ -574,6 +574,8 @@ export interface LearnApi {
     removeMaterial(input: SessionsRemoveMaterialInput): Promise<Result<void>>;
     /** Sessions whose name or first question holds the words, newest first (spec 12). */
     search(input: SessionsSearchInput): Promise<Result<SessionHit[]>>;
+    /** 세션 내보내기… (M9b spec 13.11): the save panel, then the session as Markdown written atomically; null when the panel was cancelled, NOT_FOUND for a session that is gone. */
+    export(input: SessionsExportInput): Promise<Result<{ path: string } | null>>;
   };
   /** A reader's notes (spec 3, 7): the main window only; a save is announced to the other windows as annotations:changed. */
   annotations: {

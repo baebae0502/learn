@@ -124,6 +124,7 @@ export type CommandId =
   | 'reader.showNotes'
   | 'reader.showSessions'
   | 'session.rename'
+  | 'session.export'
   | 'reader.pageColorAuto'
   | 'reader.pageColorOriginal'
   | 'reader.pageColorSepia'
@@ -694,6 +695,11 @@ export const COMMANDS: readonly CommandSpec[] = [
     id: 'session.rename', label: '이름 바꾸기', paletteLabel: '세션 이름 바꾸기', contexts: ['viewer', 'session'], contextMenu: { kinds: ['session'], group: 1, order: 1 },
     keywords: ['세션', '이름', '바꾸기', '고치기', '튜터', 'rename', 'session'],
   },
+  // One session as Markdown (M9b spec 13.11): after 이름 바꾸기 in the row's menu; the palette exports the tutor's session, as it renames it.
+  {
+    id: 'session.export', label: '내보내기…', paletteLabel: '세션 내보내기…', contexts: ['viewer', 'session'], contextMenu: { kinds: ['session'], group: 1, order: 2 },
+    keywords: ['세션', '내보내기', '저장', '파일', '마크다운', 'export', 'markdown', 'session'],
+  },
   // 쪽 색 ▸ is one group in SUBMENUS (P-14): the four members carry no placement, the group holds it. The palette names each
   // one with the group's word.
   ...(
@@ -1157,6 +1163,11 @@ const hasTab = (n: number): Rule => (c) => (c.tabCount ?? 0) >= n - 1;
 const pdfAnnotatable: Rule = (c) => c.pdfAnnotatable === true;
 /** A still-frame card being drawn on takes the pen and the eraser too. */
 const frameDrawing: Rule = (c) => c.frameDrawing === true;
+/**
+ * A session command (이름 바꾸기, 내보내기…): a session row's (its menu, a focused row), or the session the tutor shows once it has a question
+ * (the palette). In the reader the row is in the 세션 pane, which the stage hides; the library's section has no stage.
+ */
+const sessionCommand: Rule = (c, t) => (t.sessions.length > 0 || c.tutorHasMessages === true) && (c.view !== 'viewer' || c.videoStage !== true);
 const RULES: Partial<Record<CommandId, Rule>> = {
   'annotate.highlight': pdfAnnotatable,
   'annotate.underline': pdfAnnotatable,
@@ -1184,9 +1195,9 @@ const RULES: Partial<Record<CommandId, Rule>> = {
   'reader.showOutline': (c) => tutorMaterial(c) && c.videoStage !== true,
   'reader.showNotes': (c) => (c.pdfOpen === true || c.videoOpen === true) && c.videoStage !== true,
   'reader.showSessions': (c) => tutorMaterial(c) && c.videoStage !== true,
-  // A session row's (its menu, a focused row), or the session the tutor shows once it has a question (the palette). In the reader it
-  // shows the 세션 pane first, which the stage hides; the library's section has no stage.
-  'session.rename': (c, t) => (t.sessions.length > 0 || c.tutorHasMessages === true) && (c.view !== 'viewer' || c.videoStage !== true),
+  // 이름 바꾸기 shows the 세션 pane first in the reader; 내보내기… exports the same session the same way.
+  'session.rename': sessionCommand,
+  'session.export': sessionCommand,
   // Only with a search to keep, and only from a view that narrows it (spec 7.1).
   'library.findEverywhere': (c) => c.searchActive && c.scope !== 'all',
   // An empty library has no panel (design-spec 2.4).

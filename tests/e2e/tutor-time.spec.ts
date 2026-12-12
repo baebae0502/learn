@@ -167,6 +167,7 @@ test('on the stage the palette offers none of 에이전트 고르기…, 새 세
     await field.fill('세션');
     await expect(row('tutor.newSession')).toHaveCount(1);
     await expect(row('session.rename')).toHaveCount(1);
+    await expect(row('session.export')).toHaveCount(1);
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('palette')).toHaveCount(0);
 
@@ -182,7 +183,7 @@ test('on the stage the palette offers none of 에이전트 고르기…, 새 세
     await expect(page.locator('html')).toHaveAttribute('data-video-stage', '');
     await runMenuCommand(app, 'app.palette');
     // The palette works on the stage (its full-screen row is listed); each query's list replaces that row before it is read.
-    for (const [query, absent] of [['에이전트 고르기', ['tutor.chooseAgent']], ['세션', ['tutor.newSession', 'session.rename', 'reader.showSessions']]] as const) {
+    for (const [query, absent] of [['에이전트 고르기', ['tutor.chooseAgent']], ['세션', ['tutor.newSession', 'session.rename', 'session.export', 'reader.showSessions']]] as const) {
       await field.fill('전체 화면');
       await expect(row('video.toggleFullScreen')).toHaveCount(1);
       await field.fill(query);

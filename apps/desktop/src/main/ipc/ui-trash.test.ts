@@ -94,13 +94,14 @@ describe('the trash rows\' menu (P-10): only rows still in the trash, named by t
   });
 });
 
-describe('a session row\'s menu (T1a spec 11): 이름 바꾸기 · — · 세션 삭제 with its ⌘⌫, for a live session only', () => {
-  it('lists the two lines, 세션 삭제 named by the focused row (even in the trash view) with the key it shares, and hands the pick back', async () => {
+describe('a session row\'s menu (T1a spec 11, M9b spec 13.11): 이름 바꾸기 · 내보내기… · — · 세션 삭제 with its ⌘⌫, for a live session only', () => {
+  it('lists the three lines, 세션 삭제 named by the focused row (even in the trash view) with the key it shares, and hands the pick back', async () => {
     popup.mockResolvedValueOnce({ commandId: 'item.trash' });
     expect(await invoke('ui:showContextMenu', MAIN, { kind: 'session', conversationId: SESSION, x: 7, y: 8 })).toEqual({ ok: true, data: { commandId: 'item.trash' } });
     const [entries, at] = popup.mock.lastCall as unknown as [unknown[], { x: number; y: number }];
     expect(entries).toEqual([
       { id: 'session.rename', label: '이름 바꾸기', enabled: true },
+      { id: 'session.export', label: '내보내기…', enabled: true },
       'separator',
       { id: 'item.trash', label: '세션 삭제', enabled: true, hint: platformAccelerator('CmdOrCtrl+Backspace', process.platform) },
     ]);

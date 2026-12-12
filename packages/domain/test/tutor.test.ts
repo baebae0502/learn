@@ -251,7 +251,7 @@ describe('the tutor and sessions over IPC (spec 12)', () => {
     });
     expect(Channels.sessions).toEqual({
       list: 'sessions:list', recent: 'sessions:recent', get: 'sessions:get', rename: 'sessions:rename', delete: 'sessions:delete', restore: 'sessions:restore', image: 'sessions:image',
-      addMaterial: 'sessions:addMaterial', removeMaterial: 'sessions:removeMaterial', search: 'sessions:search',
+      addMaterial: 'sessions:addMaterial', removeMaterial: 'sessions:removeMaterial', search: 'sessions:search', export: 'sessions:export',
     });
   });
   it('pushes the turn and the sessions notice on their own channels', () => {

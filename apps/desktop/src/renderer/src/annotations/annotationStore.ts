@@ -275,7 +275,7 @@ export function createAnnotationsStore(deps: AnnotationsDeps): StoreApi<Annotati
             const cur = item(id)!;
             setSave(id, { state: cur.save.unsaved === 0 && cur.save.refused === 0 ? 'saved' : 'idle' });
           }
-          settle(rt, 'saved');
+          settle(rt, refusedOf(rt) === 0 ? 'saved' : 'unsaved');
           if (emptied) readAgainIfAsked(id, rt);
           return;
         }

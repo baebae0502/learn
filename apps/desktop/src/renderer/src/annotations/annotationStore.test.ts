@@ -893,4 +893,33 @@ describe('final re-review 2 (R2-1 … R2-3)', () => {
     expect(t.state.records.find((r) => r.id === a.id)!.version).toBe(3);
     expect(t.get().save.refused).toBe(0);
   });
+  it('R2-1 round 1: a flush waiting while the create is refused for good with its edits behind it answers unsaved, not saved', async () => {
+    const t = setup([], { persist: true }); await t.store.getState().load(ITEM);
+    const m = memo({ text: 'first' });
+    t.state.failNext.push('VALIDATION_FAILED'); t.state.gate = true;
+    t.store.getState().act(ITEM, [{ kind: 'create', record: m }], NOW);
+    await flushMicro();
+    t.store.getState().act(ITEM, [{ kind: 'update', id: m.id, body: { text: 'more' } }], NOW);
+    const flushed = t.store.getState().flushItem(ITEM, 10_000);
+    t.state.gate = false; t.gates.shift()!.resolve();
+    await vi.advanceTimersByTimeAsync(3_000); await flushMicro();
+    await expect(flushed).resolves.toBe('unsaved');
+    expect(t.get().save.refused).toBe(1);
+  });
+  it('R2-1 round 1: an edit made after the create was refused for good is a no-op (the mark left the screen; its words live in the aside create)', async () => {
+    const t = setup([], { persist: true }); await t.store.getState().load(ITEM);
+    const m = memo({ text: 'first' });
+    t.state.failNext.push('VALIDATION_FAILED'); t.state.gate = true;
+    t.store.getState().act(ITEM, [{ kind: 'create', record: m }], NOW);
+    await flushMicro();
+    t.store.getState().act(ITEM, [{ kind: 'update', id: m.id, body: { text: 'more' } }], NOW);
+    t.state.gate = false; t.gates.shift()!.resolve();
+    await vi.advanceTimersByTimeAsync(3_000); await flushMicro();
+    expect(t.get().records.has(m.id)).toBe(false);
+    t.store.getState().act(ITEM, [{ kind: 'update', id: m.id, body: { text: 'after' } }], NOW);
+    await vi.advanceTimersByTimeAsync(3_000); await flushMicro();
+    expect(t.get().pending).toEqual([]);
+    expect(t.get().save).toMatchObject({ refused: 1, unsaved: 1 });
+    expect(t.store.getState().unsavedOps(ITEM)).toMatchObject([{ op: 'create', annotation: { id: m.id, body: { text: 'more' } } }]);
+  });
 });

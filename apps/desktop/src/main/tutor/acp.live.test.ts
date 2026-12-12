@@ -20,7 +20,8 @@ import { createMcpTransport } from './mcp/http';
 import { createMcpServer } from './mcp/server';
 import { createScopeRegistry } from './scope';
 import { createTutorService, type TutorService } from './service';
-import { callTool, type ToolDeps } from './tools';
+import { createTutorCall } from './call';
+import type { ToolDeps } from './tools';
 
 /*
  * Claude Code itself, over ACP, through Learn's real backend and service (spec 16.4). Only with LEARN_AGENT_LIVE=1, run by
@@ -226,12 +227,7 @@ describe.skipIf(!LIVE)('Claude Code over ACP, isolated (live: LEARN_AGENT_LIVE=1
     const toolDeps: ToolDeps = { text: ctx.text, search: ctx.text, cues: ctx.subtitles, prioritize: () => {}, delay: (ms) => new Promise((r) => setTimeout(r, ms)), now: () => Date.now() };
     const server = createMcpServer({
       version: '0.1.0',
-      call: async (scope, name, args) => {
-        const turn = scope.activeTurn;
-        const r = await callTool(scope, name, args, toolDeps);
-        if (r.read !== null && turn !== null) repo.addToolRead(turn.tutorMessageId, r.read, nowIso());
-        return r;
-      },
+      call: createTutorCall({ deps: toolDeps, conversations: () => repo, emitTurn: (e) => events.push(e), now: nowIso }),
     });
     // R1: each request's method, path, header names exactly as received (never values) and status.
     transport = createMcpTransport({
@@ -364,6 +360,30 @@ describe.skipIf(!LIVE)('Claude Code over ACP, isolated (live: LEARN_AGENT_LIVE=1
     expect(marked.length).toBeGreaterThanOrEqual(1);
     expect(lockdowns).toEqual([]);
   }, 300_000);
+
+  it('a note asked for: propose is called with no permission request and kept at a verified place; a question not asked to propose gets no proposal (spec 23: the model\'s habit)', async (ctx) => {
+    if (!loggedIn) ctx.skip();
+    const a = await ask(paragraphed, '3쪽의 둘째 문단을 노트로 정리해 주세요.');
+    const end = await ended(a.tutorMessageId);
+    const reads = repo.toolReads(a.tutorMessageId);
+    const rows = repo.proposals(a.tutorMessageId);
+    // Counts and tool names only: no text of the note.
+    console.log(`[live] note asked: ${rows.length} proposal(s); tools ${reads.map((r) => `${r.tool}:${r.outcome}${r.errorCode === null ? '' : `:${r.errorCode}`}`).join(' ')}; end ${Date.now() - a.askedAt} ms`);
+    logEnd('note asked', end);
+    expect(end).toMatchObject({ kind: 'done', status: 'complete' });
+    expect(reads.some((r) => r.tool === 'propose' && r.outcome === 'ok')).toBe(true);
+    expect(rows.length).toBeGreaterThanOrEqual(1);
+    expect(rows.every((x) => x.place.kind === 'page' && x.place.pageIndex === 2)).toBe(true);
+    expect(lockdowns).toEqual([]);
+
+    const b = await ask(paragraphed, '이 쪽의 요지가 뭐야?', { conversationId: a.conversationId });
+    const endB = await ended(b.tutorMessageId);
+    logEnd('no note asked', endB);
+    console.log(`[live] question not asking for a note: ${repo.proposals(b.tutorMessageId).length} proposal(s)`);
+    expect(endB).toMatchObject({ kind: 'done', status: 'complete' });
+    expect(repo.proposals(b.tutorMessageId)).toEqual([]);
+    expect(lockdowns).toEqual([]);
+  }, 600_000);
 
   it('a question that sends the agent to search: search_materials, then a read of a page, and a verified source on a page the search found', async (ctx) => {
     if (!loggedIn) ctx.skip();

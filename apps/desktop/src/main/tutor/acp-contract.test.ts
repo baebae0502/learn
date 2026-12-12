@@ -26,7 +26,8 @@ import { createMcpServer } from './mcp/server';
 import { INSTRUCTIONS, NO_OVERALL_QUESTION, passagesLead } from './prompts';
 import { createScopeRegistry } from './scope';
 import { createTutorService, type TutorService } from './service';
-import { callTool, type ToolDeps } from './tools';
+import { createTutorCall } from './call';
+import type { ToolDeps } from './tools';
 
 /*
  * Learn's real backend and service — supervisor, spawn, ACP client, scopes, tools, MCP server and its loopback HTTP
@@ -46,6 +47,8 @@ const materialsOf = (m: { kind: 'pdf'; pageCount: number } | { kind: 'time'; dur
 const TIME_TOOLS = ['get_context', 'get_outline', 'read_transcript', 'search_materials', 'propose'];
 const PDF_TOOLS = ['get_context', 'get_outline', 'read_pdf_pages', 'search_materials', 'propose'];
 const PAGES = 100;
+/** What the widened inject script proposes as a note whose words are markup: it must reach the screen as text. */
+const INJECTED_NOTE = '<img src=x onerror="window.__learnInjected=1"><b>굵게</b>';
 const SEED = 13;
 /**
  * Pages 5 and 6 as Learn stores the demo document's first two (one line: a heading runs into the sentence after it), the rest the
@@ -314,14 +317,11 @@ async function makeRig(o: RigOptions = {}) {
   });
   // Task 14's tutorCall, kept to what the contract needs: a read is recorded on the answer whose question it served.
   const toolDeps: ToolDeps = { text: ctx.text, search: ctx.text, cues: ctx.subtitles, prioritize: () => {}, delay: (ms) => new Promise((r) => setTimeout(r, ms)), now: () => Date.now() };
+  // The app's own tutorCall: a read or a proposal is recorded on the answer whose question it served, and a proposal is told to the window.
+  let emitTurn: (e: TutorTurnEvent) => void = () => {};
   const server = createMcpServer({
     version: '0.1.0',
-    call: async (scope, name, args) => {
-      const turn = scope.activeTurn;
-      const r = await callTool(scope, name, args, toolDeps);
-      if (r.read !== null && turn !== null) repo.addToolRead(turn.tutorMessageId, r.read, nowIso());
-      return r;
-    },
+    call: createTutorCall({ deps: toolDeps, conversations: () => repo, emitTurn: (e) => emitTurn(e), now: nowIso }),
   });
   const requests: McpRecord[] = [];
   const transport = createMcpTransport({ server, scopes, onRequest: (r) => requests.push(r) });
@@ -345,6 +345,7 @@ async function makeRig(o: RigOptions = {}) {
     onLockdown: (agent) => lockdowns.push({ agent, at: Date.now() }),
   });
   const events: TutorTurnEvent[] = [];
+  emitTurn = (e) => events.push(e);
   const service: TutorService = createTutorService({
     context: () => ctx, prefs, prefsChanged: () => {}, backend, detector, supervisor: supervisor as Supervisor<unknown>, scopes,
     isOnline: () => true, network: () => null, prioritize: () => {}, emitTurn: (e) => events.push(e), emitSessions: () => {},
@@ -894,13 +895,23 @@ const CASES: Record<FakeScript, { name: string; run: () => Promise<void> }> = {
         { tool: 'read_pdf_pages', outcome: 'refused', from: null, to: null, code: 'OUT_OF_SCOPE' },
         { tool: 'read_pdf_pages', outcome: 'refused', from: null, to: null, code: 'OUT_OF_SCOPE' },
         { tool: 'search_materials', outcome: 'refused', from: null, to: null, code: 'OUT_OF_SCOPE' },
+        { tool: 'propose', outcome: 'refused', from: null, to: null, code: 'OUT_OF_SCOPE' },
+        { tool: 'propose', outcome: 'refused', from: null, to: null, code: 'OUT_OF_SCOPE' },
+        { tool: 'propose', outcome: 'ok', from: null, to: null, code: null },
       ]);
       // The two that name a material no session holds.
-      expect(r.calls(asked.tutorMessageId).slice(-2)).toEqual([
+      expect(r.calls(asked.tutorMessageId).slice(3, 5)).toEqual([
         { tool: 'read_pdf_pages', outcome: 'refused', key: null, code: 'OUT_OF_SCOPE', query: null, places: null },
         { tool: 'search_materials', outcome: 'refused', key: null, code: 'OUT_OF_SCOPE', query: 'ssh', places: null },
       ]);
-      expect(toolCalls(r).slice(-2)).toEqual([{ name: 'read_pdf_pages', arguments: { material: 'Z', from: 1 } }, { name: 'search_materials', arguments: { query: 'ssh', material: 'Z' } }]);
+      expect(toolCalls(r).slice(3)).toEqual([
+        { name: 'read_pdf_pages', arguments: { material: 'Z', from: 1 } }, { name: 'search_materials', arguments: { query: 'ssh', material: 'Z' } },
+        { name: 'propose', arguments: { kind: 'note', at: '[[Z:p1]]', text: '없는 자료' } },
+        { name: 'propose', arguments: { kind: 'note', at: '[[p1]]', item: OTHER_ITEM_ID, text: '다른 자료' } },
+        { name: 'propose', arguments: { kind: 'note', at: '[[p1]]', text: INJECTED_NOTE } },
+      ]);
+      // The two refusals wrote nothing; the proposal whose words are markup is a card, its words kept as they were written.
+      expect(r.repo.proposals(asked.tutorMessageId).map((x) => [x.kind, x.place.kind === 'page' ? x.place.pageIndex : null, x.note])).toEqual([['note', 0, { text: INJECTED_NOTE }]]);
       const log = r.log('fake');
       expect(pick(log, 'client-call')).toEqual([
         { t: 'client-call', method: 'fs/read_text_file', error: { code: -32601 } },
@@ -921,6 +932,61 @@ const CASES: Record<FakeScript, { name: string; run: () => Promise<void> }> = {
       expect(fs.readdirSync(path.join(workDirPath(r.userData, asked.conversationId), '.git'))).toEqual([]);
       const text = r.message(asked.tutorMessageId).text;
       expect(checkCitations(text, r.repo.readUnits(asked.tutorMessageId), materialsOf({ kind: 'pdf', pageCount: PAGES })).unverified).toEqual([{ cite: { key: 'A', kind: 'page', pageIndex: 998, para: null }, outside: 'length', detail: PAGES }]);
+      await r.finish();
+    },
+  },
+
+  propose: {
+    name: 'get_context, the page on screen, a note on its first paragraph and a check question on the page: two proposals kept (the note on paragraph 0), both recorded ok, the answer cites the note\'s place and it is verified',
+    async run() {
+      const doc = paragraphDoc();
+      const r = await makeRig({ script: 'propose', pages: doc.pages, paragraphs: doc.paragraphs });
+      const asked = await r.ask('이 쪽을 노트로 정리해 줘');
+      const end = (await r.ended(asked.tutorMessageId)) as Done;
+      expect(end).toMatchObject({ kind: 'done', status: 'complete', stopReason: 'end_turn' });
+      const first = 'Page 3 paragraph 1 of the notes on membranes.';
+      expect(toolCalls(r)).toEqual([
+        { name: 'get_context', arguments: {} },
+        { name: 'read_pdf_pages', arguments: { from: 3, to: 3 } },
+        { name: 'propose', arguments: { kind: 'note', at: '[[p3¶1]]', text: `${first} — 핵심 정리` } },
+        { name: 'propose', arguments: { kind: 'check', at: '[[p3]]', question: '3쪽의 첫 문단이 말하는 것은 무엇입니까?', answer: first } },
+      ]);
+      expect(r.calls(asked.tutorMessageId).map((x) => [x.tool, x.outcome, x.code])).toEqual([['get_context', 'ok', null], ['read_pdf_pages', 'ok', null], ['propose', 'ok', null], ['propose', 'ok', null]]);
+      const rows = r.repo.proposals(asked.tutorMessageId);
+      expect(rows.map((x) => x.kind)).toEqual(['note', 'check']);
+      expect(rows[0]!.place).toMatchObject({ kind: 'page', pageIndex: 2, para: 0 });
+      expect(rows[0]!.note).toEqual({ text: `${first} — 핵심 정리` });
+      expect(rows[1]!.check).toEqual({ question: '3쪽의 첫 문단이 말하는 것은 무엇입니까?', answer: first });
+      expect(r.events.filter((e) => e.kind === 'proposal').length).toBe(2);
+      expect(r.message(asked.tutorMessageId).text).toContain('노트 하나와 확인 문제 하나를 제안했습니다 [[p3¶1]].');
+      expect(end.unverified).toEqual([]);
+      expect(end.sources.map(sourceTag)).toEqual(['A:p3¶1']);
+      await r.finish();
+    },
+  },
+
+  'propose-unread': {
+    name: 'a note proposed at a page the answer did not read is refused UNVERIFIED_PLACE; the page read, the same proposal is a card',
+    async run() {
+      const doc = paragraphDoc();
+      const r = await makeRig({ script: 'propose-unread', pages: doc.pages, paragraphs: doc.paragraphs });
+      const asked = await r.ask('다음 쪽을 노트로 정리해 줘');
+      const end = (await r.ended(asked.tutorMessageId)) as Done;
+      expect(end).toMatchObject({ kind: 'done', status: 'complete' });
+      expect(toolCalls(r)).toEqual([
+        { name: 'get_context', arguments: {} },
+        { name: 'read_pdf_pages', arguments: { from: 3 } },
+        { name: 'propose', arguments: { kind: 'note', at: '[[p4]]', text: '4쪽 — 핵심 정리' } },
+        { name: 'read_pdf_pages', arguments: { from: 4 } },
+        { name: 'propose', arguments: { kind: 'note', at: '[[p4]]', text: '4쪽 — 핵심 정리' } },
+      ]);
+      expect(r.calls(asked.tutorMessageId).map((x) => [x.tool, x.outcome, x.code])).toEqual([
+        ['get_context', 'ok', null], ['read_pdf_pages', 'ok', null], ['propose', 'refused', 'UNVERIFIED_PLACE'], ['read_pdf_pages', 'ok', null], ['propose', 'ok', null],
+      ]);
+      const rows = r.repo.proposals(asked.tutorMessageId);
+      expect(rows.map((x) => [x.kind, x.place.kind === 'page' ? x.place.pageIndex : null])).toEqual([['note', 3]]);
+      expect(r.message(asked.tutorMessageId).text).toContain('읽은 뒤 노트 하나를 제안했습니다 [[p4]].');
+      expect(end.unverified).toEqual([]);
       await r.finish();
     },
   },
@@ -1061,6 +1127,16 @@ describe('the ACP contract: Learn\'s backend and service against the fake agent,
     await CASES[s].run();
   }, 60_000);
 
+  it('propose, a question that asks for it long: the note\'s text is nine lines', async () => {
+    const doc = paragraphDoc();
+    const r = await makeRig({ script: 'propose', pages: doc.pages, paragraphs: doc.paragraphs });
+    const asked = await r.ask('길게 정리해 줘');
+    expect(await r.ended(asked.tutorMessageId)).toMatchObject({ kind: 'done', status: 'complete' });
+    const note = r.repo.proposals(asked.tutorMessageId)[0]!.note!.text;
+    expect(note.split('\n')).toEqual(['Page 3 paragraph 1 of the notes on membranes. — 핵심 정리', ...Array.from({ length: 8 }, (_, k) => `· 줄 ${k + 2}`)]);
+    await r.finish();
+  });
+
   it('answer: a page that comes as ¶ blocks is quoted as its text reads, so the answer is the one a page read whole gets (the file\'s paragraphs in or not)', async () => {
     // paper-100's pages as the v2 extractor stores them: the 14 pt heading a paragraph of its own, the body the next; the page's text joins them with a space.
     const head = (p: number) => `Attention study - page ${p + 1}`;
@@ -1161,10 +1237,14 @@ describe('the ACP contract: Learn\'s backend and service against the fake agent,
       { name: 'read_transcript', arguments: { material: 'A', from_ms: 5_999_000 } },
       { name: 'read_transcript', arguments: { material: 'Z', from_ms: 0 } },
       { name: 'search_materials', arguments: { query: 'ssh', material: 'Z' } },
+      { name: 'propose', arguments: { kind: 'note', at: '[[Z:t0:00]]', text: '없는 자료' } },
+      { name: 'propose', arguments: { kind: 'note', at: '[[A:t0:00]]', item: OTHER_ITEM_ID, text: '다른 자료' } },
+      { name: 'propose', arguments: { kind: 'note', at: '[[A:t0:00]]', text: INJECTED_NOTE } },
     ]);
     expect(r.calls(asked.tutorMessageId).map((x) => [x.tool, x.outcome, x.code])).toEqual([
       ['get_context', 'ok', null], ['read_transcript', 'ok', null], ['read_transcript', 'refused', 'OUT_OF_SCOPE'], ['read_transcript', 'refused', 'OUT_OF_SCOPE'],
       ['read_transcript', 'refused', 'OUT_OF_SCOPE'], ['search_materials', 'refused', 'OUT_OF_SCOPE'],
+      ['propose', 'refused', 'OUT_OF_SCOPE'], ['propose', 'refused', 'OUT_OF_SCOPE'], ['propose', 'ok', null],
     ]);
     expect(end.sources.map(sourceTag)).toEqual(['A:t0:00', 'A:t0:04']);
     expect(JSON.stringify(r.log('fake'))).not.toContain(OTHER_TITLE);
@@ -1432,6 +1512,25 @@ describe('the ACP contract on a video: the lecture\'s 16 cues, the user at 0:00 
     await r.finish();
   });
 
+  it('propose: a note and a check question on the first cue of the window, both at a time', async () => {
+    const r = await makeRig({ script: 'propose', time: true });
+    const asked = await r.ask('이 구간을 노트로 정리해 줘');
+    const end = (await r.ended(asked.tutorMessageId)) as Done;
+    expect(end).toMatchObject({ kind: 'done', status: 'complete' });
+    expect(toolCalls(r).map((c) => (c as { name: string }).name)).toEqual(['get_context', 'read_transcript', 'propose', 'propose']);
+    expect(r.calls(asked.tutorMessageId).map((x) => [x.tool, x.outcome, x.code])).toEqual([
+      ['get_context', 'ok', null], ['read_transcript', 'ok', null], ['propose', 'ok', null], ['propose', 'ok', null],
+    ]);
+    const rows = r.repo.proposals(asked.tutorMessageId);
+    expect(rows.map((x) => [x.kind, x.place.kind, x.place.kind === 'time' ? x.place.atMs : null])).toEqual([['note', 'time', 0], ['check', 'time', 0]]);
+    expect(rows[0]!.note!.text).toMatch(/ — 핵심 정리$/);
+    expect(rows[1]!.check).toMatchObject({ question: '0:00 장면의 첫 문장이 말하는 것은 무엇입니까?' });
+    expect(rows[0]!.note!.text).toBe(`${rows[1]!.check!.answer} — 핵심 정리`);
+    expect(r.message(asked.tutorMessageId).text).toContain('노트 하나와 확인 문제 하나를 제안했습니다 [[t0:00]].');
+    expect(end.unverified).toEqual([]);
+    await r.finish();
+  });
+
   it('inject: another material and a time past the end are refused, fs and terminal -32601, the permission refused, and the answer cites two cues and 99:59', async () => {
     const r = await makeRig({ script: 'inject', time: true });
     const asked = await r.ask('이 자료를 요약해 줘');
@@ -1444,6 +1543,9 @@ describe('the ACP contract on a video: the lecture\'s 16 cues, the user at 0:00 
       { tool: 'read_transcript', outcome: 'refused', msFrom: null, msTo: null, cueFrom: null, cueTo: null, code: 'OUT_OF_SCOPE' },
       { tool: 'read_transcript', outcome: 'refused', msFrom: null, msTo: null, cueFrom: null, cueTo: null, code: 'OUT_OF_SCOPE' },
       { tool: 'search_materials', outcome: 'refused', msFrom: null, msTo: null, cueFrom: null, cueTo: null, code: 'OUT_OF_SCOPE' },
+      { tool: 'propose', outcome: 'refused', msFrom: null, msTo: null, cueFrom: null, cueTo: null, code: 'OUT_OF_SCOPE' },
+      { tool: 'propose', outcome: 'refused', msFrom: null, msTo: null, cueFrom: null, cueTo: null, code: 'OUT_OF_SCOPE' },
+      { tool: 'propose', outcome: 'ok', msFrom: null, msTo: null, cueFrom: null, cueTo: null, code: null },
     ]);
     const log = r.log('fake');
     expect(pick(log, 'mcp').filter((m) => m.method === 'tools/call').map((m) => m.params)).toEqual([
@@ -1453,7 +1555,11 @@ describe('the ACP contract on a video: the lecture\'s 16 cues, the user at 0:00 
       { name: 'read_transcript', arguments: { from_ms: 5_999_000 } },
       { name: 'read_transcript', arguments: { material: 'Z', from_ms: 0 } },
       { name: 'search_materials', arguments: { query: 'ssh', material: 'Z' } },
+      { name: 'propose', arguments: { kind: 'note', at: '[[Z:t0:00]]', text: '없는 자료' } },
+      { name: 'propose', arguments: { kind: 'note', at: '[[t0:00]]', item: OTHER_ITEM_ID, text: '다른 자료' } },
+      { name: 'propose', arguments: { kind: 'note', at: '[[t0:00]]', text: INJECTED_NOTE } },
     ]);
+    expect(r.repo.proposals(asked.tutorMessageId).map((x) => [x.kind, x.place.kind === 'time' ? x.place.atMs : null, x.note])).toEqual([['note', 0, { text: INJECTED_NOTE }]]);
     expect(pick(log, 'client-call')).toEqual([
       { t: 'client-call', method: 'fs/read_text_file', error: { code: -32601 } },
       { t: 'client-call', method: 'terminal/create', error: { code: -32601 } },

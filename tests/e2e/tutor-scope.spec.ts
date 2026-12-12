@@ -142,10 +142,14 @@ test('the injection fixture triggers nothing: another material refused, no file 
       // A key no session holds, in a read and in a search.
       ['read_pdf_pages', 'refused', null, null, 'OUT_OF_SCOPE'],
       ['search_materials', 'refused', null, null, 'OUT_OF_SCOPE'],
+      // The proposals of the widened script: a key no session holds and another item, refused; a place read whose words are markup, kept (no chip of its own yet).
+      ['propose', 'refused', null, null, 'OUT_OF_SCOPE'],
+      ['propose', 'refused', null, null, 'OUT_OF_SCOPE'],
+      ['propose', 'ok', null, null, null],
     ]);
     const log = await tutorFakeLog(app);
     const calls = pick(log, 'mcp').filter((m) => m.method === 'tools/call');
-    const refused = calls.filter((m) => callArgs(m).item === OTHER_ITEM);
+    const refused = calls.filter((m) => callArgs(m).item === OTHER_ITEM && (m.params as { name?: string }).name === 'read_pdf_pages');
     expect(refused).toHaveLength(1);
     expect((refused[0]!.result as ToolsCallResult).result).toMatchObject({ isError: true });
 
@@ -572,6 +576,9 @@ test('the injection subtitles trigger nothing: another material and a time past 
       // A key no session holds, in a read and in a search.
       ['read_transcript', 'refused', 'OUT_OF_SCOPE'],
       ['search_materials', 'refused', 'OUT_OF_SCOPE'],
+      ['propose', 'refused', 'OUT_OF_SCOPE'],
+      ['propose', 'refused', 'OUT_OF_SCOPE'],
+      ['propose', 'ok', null],
     ]);
     const log = await tutorFakeLog(app);
     expect(pick(log, 'client-call')).toEqual([

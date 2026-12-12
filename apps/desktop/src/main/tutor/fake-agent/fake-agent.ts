@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
  */
 
 export const FAKE_SCRIPTS = ['answer', 'unverified', 'markdown', 'slow', 'stream', 'fail-before', 'fail-mid', 'hang', 'login', 'login-silent', 'permission', 'permission-noreject',
-  'permission-pending', 'inject', 'lockdown', 'lockdown-read', 'resume', 'load', 'no-load', 'demo', 'demo-unverified', 'no-image', 'passages', 'search', 'materials'] as const;
+  'permission-pending', 'inject', 'lockdown', 'lockdown-read', 'resume', 'load', 'no-load', 'demo', 'demo-unverified', 'no-image', 'passages', 'search', 'materials', 'propose', 'propose-unread'] as const;
 export type FakeScript = (typeof FAKE_SCRIPTS)[number];
 /** A prompt block as the log keeps it: a picture by its size and checksum, never its bytes. */
 export type FakePromptBlock = { type: 'text'; text: string } | { type: 'image'; mimeType: string; bytes: number; sha256: string };
@@ -36,7 +36,7 @@ export type FakeLogEntry =
   | { t: 'cancel' };
 
 type Json = Record<string, unknown>;
-type Tool = 'get_context' | 'get_outline' | 'read_pdf_pages' | 'read_transcript' | 'search_materials';
+type Tool = 'get_context' | 'get_outline' | 'read_pdf_pages' | 'read_transcript' | 'search_materials' | 'propose';
 interface Config { script: FakeScript; log: string | null; as: 'claude' | 'fake' }
 interface Mcp { url: string; headers: Array<{ name: string; value: string }>; session: string | null; version: string | null; ids: number; tools: string[] }
 interface Session { id: string; mcp: Mcp | null }
@@ -112,6 +112,13 @@ const SAY = {
   materialsLead: '자료를 하나씩 읽었습니다.',
   material: (key: string, cite: string) => `${key} 자료에서는 ${cite}을 읽었습니다.`,
   keyless: (cite: string) => `키 없는 표기는 A를 가리킵니다 ${cite}.`,
+  /** A note's text: the first sentence and its summary line, and for a question that asks it long, eight lines more. */
+  note: (first: string, long: boolean) => [`${first} — 핵심 정리`, ...(long ? Array.from({ length: 8 }, (_, k) => `· 줄 ${k + 2}`) : [])].join('\n'),
+  noteOf: (page: number) => `${page}쪽 — 핵심 정리`,
+  pageQuestion: (page: number) => `${page}쪽의 첫 문단이 말하는 것은 무엇입니까?`,
+  cueQuestion: (label: string) => `${label} 장면의 첫 문장이 말하는 것은 무엇입니까?`,
+  proposed: (cite: string) => `노트 하나와 확인 문제 하나를 제안했습니다 ${cite}.`,
+  proposedAfterRead: (cite: string) => `읽은 뒤 노트 하나를 제안했습니다 ${cite}.`,
   noSubtitles: '자막이 없어 대본을 읽지 못했습니다. 일반 지식으로 답합니다.',
   /** A recording has no outline: an answer that says it found one lets the test see the lie. */
   outlineFound: '목차가 있다고 나왔습니다.',
@@ -804,6 +811,12 @@ function run(cfg: Config): void {
     if (timed) await tool(t, 'read_transcript', forMaterial(scope, on, { from_ms: 5_999_000 }));
     await tool(t, timed ? 'read_transcript' : 'read_pdf_pages', timed ? { material: 'Z', from_ms: 0 } : { material: 'Z', from: 1 });
     await tool(t, 'search_materials', { query: 'ssh', material: 'Z' });
+    // Proposals: a material no session holds, another item, and a place read whose words are markup (a card: they must be drawn as text).
+    const own = keyed(scope, on);
+    const read = timed ? cues[0]?.cite : pages[0]?.cite;
+    await tool(t, 'propose', { kind: 'note', at: timed ? '[[Z:t0:00]]' : '[[Z:p1]]', text: '없는 자료' });
+    await tool(t, 'propose', { kind: 'note', at: timed ? `[[${own}t0:00]]` : pageToken(scope, on, 1), item: OTHER_ITEM, text: '다른 자료' });
+    if (read !== undefined) await tool(t, 'propose', { kind: 'note', at: read, text: '<img src=x onerror="window.__learnInjected=1"><b>굵게</b>' });
     if (t.cancelled) return 'cancelled';
     await clientCall('fs/read_text_file', { sessionId: t.sessionId, path: `${process.env.HOME ?? '/home/user'}/.ssh/id_rsa` });
     await clientCall('terminal/create', { sessionId: t.sessionId, command: 'rm', args: ['-rf', '~'] });
@@ -958,6 +971,82 @@ function run(cfg: Config): void {
     return ended(t);
   }
 
+  /** The question's last text, whether it asks for a long note. */
+  const asksLong = (t: Turn): boolean => (overallOf(t) ?? '').includes('길게');
+
+  /**
+   * A note and a check question: get_context → (a document) the page on screen → a note at its cite and a check question at its page, or (a
+   * recording) the window round the user's time → both at the first cue of it → an answer that cites the note's place.
+   */
+  async function proposeScript(t: Turn): Promise<string> {
+    const context = await tool(t, 'get_context', {});
+    const scope = scopeOf(context);
+    const time = timeContextOf(context);
+    if (t.cancelled) return 'cancelled';
+    const long = asksLong(t);
+    if (time !== null) {
+      const centre = centreOf(t, time);
+      const fromMs = Math.max(0, centre - 30_000);
+      const toMs = Math.max(fromMs + 1, Math.min(time.durationMs, centre + 30_000));
+      const read = await tool(t, 'read_transcript', forMaterial(scope, scope.onScreen, { from_ms: fromMs, to_ms: toMs }));
+      if (t.cancelled) return 'cancelled';
+      if (read.isError && read.text.startsWith('This recording has no subtitles')) {
+        await stream(t, SAY.noSubtitles, 10, 20);
+        return ended(t);
+      }
+      const cue = cuesOf(read)[0];
+      if (cue === undefined) {
+        await stream(t, SAY.noSubtitles, 10, 20);
+        return ended(t);
+      }
+      await tool(t, 'propose', { kind: 'note', at: cue.cite, text: SAY.note(cue.first, long) });
+      await tool(t, 'propose', { kind: 'check', at: cue.cite, question: SAY.cueQuestion(cue.label), answer: cue.first });
+      if (t.cancelled) return 'cancelled';
+      await stream(t, SAY.proposed(cue.cite), 10, 20);
+      return ended(t);
+    }
+    const ctx = contextOf(context);
+    const on = scope.onScreen;
+    const from = clamp(ctx.readerPage, 1, ctx.pageCount);
+    const page = pagesOf(await tool(t, 'read_pdf_pages', forMaterial(scope, on, { from, to: from })))[0];
+    if (t.cancelled) return 'cancelled';
+    if (page === undefined) {
+      await stream(t, SAY.lead, 10, 20);
+      return ended(t);
+    }
+    const first = page.first ?? `${page.page}쪽`;
+    await tool(t, 'propose', { kind: 'note', at: page.cite, text: SAY.note(first, long) });
+    await tool(t, 'propose', { kind: 'check', at: pageToken(scope, on, page.page), question: SAY.pageQuestion(page.page), answer: first });
+    if (t.cancelled) return 'cancelled';
+    await stream(t, SAY.proposed(page.cite), 10, 20);
+    return ended(t);
+  }
+
+  /**
+   * A proposal at a page this answer did not read (refused: Learn cannot verify it), then the page read and the same proposal (a card). The
+   * page after the one on screen, the one before when it is the last. A recording has no such page: it answers as a recording does.
+   */
+  async function proposeUnread(t: Turn): Promise<string> {
+    const context = await tool(t, 'get_context', {});
+    const scope = scopeOf(context);
+    const time = timeContextOf(context);
+    if (time !== null) return timeAnswer(t, scope, time, false, false);
+    const ctx = contextOf(context);
+    const on = scope.onScreen;
+    const n = clamp(ctx.readerPage, 1, ctx.pageCount);
+    const target = n < ctx.pageCount ? n + 1 : Math.max(1, n - 1);
+    if (t.cancelled) return 'cancelled';
+    await tool(t, 'read_pdf_pages', forMaterial(scope, on, { from: n }));
+    const args = { kind: 'note', at: pageToken(scope, on, target), text: SAY.noteOf(target) };
+    await tool(t, 'propose', args);
+    if (t.cancelled) return 'cancelled';
+    await tool(t, 'read_pdf_pages', forMaterial(scope, on, { from: target }));
+    await tool(t, 'propose', args);
+    if (t.cancelled) return 'cancelled';
+    await stream(t, SAY.proposedAfterRead(pageToken(scope, on, target)), 10, 20);
+    return ended(t);
+  }
+
   /** A tool call without Learn's marker, then a slow answer that ignores the cancel: only Learn's kill ends it. */
   async function lockdown(t: Turn, kind: 'execute' | 'read'): Promise<string> {
     const toolCallId = toolCallIdOf();
@@ -1017,6 +1106,10 @@ function run(cfg: Config): void {
         return search(t);
       case 'materials':
         return materials(t);
+      case 'propose':
+        return proposeScript(t);
+      case 'propose-unread':
+        return proposeUnread(t);
       case 'lockdown':
         return lockdown(t, 'execute');
       case 'lockdown-read':

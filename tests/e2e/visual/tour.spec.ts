@@ -4021,9 +4021,15 @@ test('T1b ⑨: a video\'s transcript — three rows marked beside the current on
     await emptyBasket(page);
 
     // 960 wide with the tutor folded: the bar is still there with three rows marked.
+    const sidebarWidth = () => page.locator('#sidebar').evaluate((el) => Math.round(el.getBoundingClientRect().width));
+    const sidebarBefore = await sidebarWidth();
     await (await mainWindow(app)).evaluate((w) => w.setContentSize(960, 900));
     await expect.poll(() => page.evaluate(() => innerWidth)).toBe(960);
     await expect(page.getByTestId('shell')).toHaveAttribute('data-inspector', 'hidden');
+    // The panel group keeps the sidebar's share of the old width for a frame or more (240 → 160 px, the rows wrapped taller) and the fold is
+    // already drawn then: a row focused in that frame is in view, so nothing scrolls to it, and is cut at the top once the sidebar is 240 again.
+    await expect.poll(sidebarWidth).toBe(sidebarBefore);
+    await nextFrame(page);
     await row(2).focus();
     await page.keyboard.press('Shift+ArrowDown');
     await page.keyboard.press('Shift+ArrowDown');

@@ -730,6 +730,31 @@ test('with the right slot folded the bar is still there: its press opens the slo
   }
 });
 
+test('a ⇧↓ that marks a row already in view writes no scroll: a scroll the list has not read back yet stays where it was put (CI 48931273607: the tour\'s 960 list put back 6 px)', async ({}, testInfo) => {
+  const { app, page } = await atRecording(testInfo, LECTURE);
+  try {
+    // The scroll is written and the key comes in the same task, so the list's scroll event for that write has not been dispatched yet
+    // (it comes with the next frame): as when the cursor's scroll after a focus and a ⇧↓ meet in one frame.
+    const at = await page.getByTestId('transcript').evaluate(async (el) => {
+      const frames = (n: number) => new Promise<void>((done) => { const step = () => (n-- <= 0 ? done() : requestAnimationFrame(step)); step(); });
+      await frames(2);
+      const to = el.scrollTop + 6;
+      el.scrollTop = to;
+      const wrote = el.scrollTop;
+      el.querySelector('[data-index="2"][role="option"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', shiftKey: true, bubbles: true, cancelable: true }));
+      await frames(6);
+      return { to, wrote, now: el.scrollTop };
+    });
+    expect(at.wrote, 'the list can scroll 6 px (the write took)').toBe(at.to);
+    await expect(marked(page)).toHaveCount(2);
+    await expect(row(page, 3)).toHaveAttribute('aria-selected', 'true');
+    expect(at.now, 'the list stays where it was put').toBe(at.to);
+    await noAgentLeft(app, page);
+  } finally {
+    await app.close();
+  }
+});
+
 test('a video with no subtitles: the bar is there, off, with its reason; with them it is on (the positive control is every test above)', async ({}, testInfo) => {
   const s = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'), { env: UNSET, colorScheme: null });
   const { app, page } = s;

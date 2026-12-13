@@ -732,3 +732,98 @@ const narrowGroup: SceneGroup = {
 };
 
 export const M9B_EVIDENCE_GROUPS: readonly SceneGroup[] = [narrowGroup];
+
+// ---- the tour only: the edit field's tooltips and its ten-line cap, and the card states that are new at the tutor's 320 -------------------------------
+
+const editGroup: SceneGroup = {
+  id: 'edit',
+  what: '① the edit field\'s tooltips (취소 esc, 노트로 저장 with its key), its ten-line cap, and at the tutor\'s 320 the cards while the answer comes, 고치기 on the check question and the dismissed line',
+  size: [1440, 900],
+  async run(ctx, shoot) {
+    const { app, page } = ctx;
+    await atTutor(ctx);
+    await tutorAt(ctx, 320);
+    const hold = await holdAnswerAtText(app, '노트 하나와');
+    await send(page, ASK_BOTH);
+    await expect.poll(() => hold.held()).toBe(true);
+    const first = answers(page).first();
+    await expect(first).toHaveAttribute('data-status', 'streaming');
+    const [note, check] = [cardOf(first, 0), cardOf(first, 1)];
+    const offTip = async () => {
+      await note.getByTestId('proposal-edit').focus();
+      await page.keyboard.press('Tab');
+      await expect(note.getByTestId('proposal-save')).toBeFocused();
+      await expect(page.getByRole('tooltip')).toHaveText(/^노트로 저장\s*답을 받는 중입니다$/);
+    };
+    await offTip();
+    await shoot({ name: 'card-streaming-w320', what: 'the two cards while the answer comes at the tutor\'s 320: the save off with its reason from the keyboard', focus: true, before: offTip, check: async () => {
+      expect(await panelWidth(page)).toBe(320);
+      for (const card of [note, check]) await expect(card.getByTestId('proposal-save')).toHaveAttribute('aria-disabled', 'true');
+      await expect(page.getByRole('tooltip')).toHaveText(/^노트로 저장\s*답을 받는 중입니다$/);
+    } });
+    await hold.release();
+    await expect(first).toHaveAttribute('data-status', 'complete');
+    await unfocus(page);
+
+    // 고치기 on the note at 380: the two tooltips that name their keys, then the field at its cap.
+    await tutorAt(ctx, 380);
+    await note.getByTestId('proposal-edit').click();
+    const field = note.getByTestId('proposal-field-text');
+    await expect(field).toBeFocused();
+    const saveTip = async () => {
+      await inView(note, 'end');
+      await hoverOn(page, note.getByTestId('proposal-save'));
+      await expect(page.getByRole('tooltip')).toHaveText(/^노트로 저장\s*(⌘↩|Ctrl\+\S+)$/);
+    };
+    await saveTip();
+    await shoot({ name: 'edit-tip-save', what: 'the save\'s tooltip while editing: 노트로 저장 and its key, 6 px under the button', focus: true, keepPointer: true, before: saveTip, check: async () => {
+      await expect(page.getByRole('tooltip')).toHaveText(/^노트로 저장\s*(⌘↩|Ctrl\+\S+)$/);
+    } });
+    const cancelTip = async () => {
+      await inView(note, 'end');
+      await hoverOn(page, note.getByTestId('proposal-cancel'));
+      await expect(page.getByRole('tooltip')).toHaveText(/^취소\s*esc$/i);
+    };
+    await cancelTip();
+    await shoot({ name: 'edit-tip-cancel', what: 'the cancel\'s tooltip while editing: 취소 and esc', focus: true, keepPointer: true, before: cancelTip, check: async () => {
+      await expect(page.getByRole('tooltip')).toHaveText(/^취소\s*esc$/i);
+    } });
+    await page.mouse.move(10, 10);
+    await field.fill(Array.from({ length: 14 }, (_, k) => `줄 ${k + 1}`).join('\n'));
+    await expect.poll(() => field.evaluate((el) => el.clientHeight)).toBe(212);
+    await inView(note, 'end');
+    await shoot({ name: 'edit-cap', what: 'a note of fourteen lines in its field: grown to ten lines (212 px) and scrolling', focus: true, before: () => inView(note, 'end'), check: async () => {
+      await expect(field).toHaveValue(/줄 14$/);
+      expect(await field.evaluate((el) => el.clientHeight)).toBe(212);
+      expect(await field.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+    } });
+    await field.focus();
+    await page.keyboard.press('Escape');
+    await expect(note).not.toHaveAttribute('data-editing', '');
+    await unfocus(page);
+
+    // At 320: 고치기 on the check question (two fields), and the note dismissed.
+    await tutorAt(ctx, 320);
+    await check.getByTestId('proposal-edit').click();
+    await shoot({ name: 'card-edit-check-w320', what: '고치기 on the check question at the tutor\'s 320: 문제 and 정답, 취소 and 문제로 저장 inside the panel', focus: true, before: () => inView(check, 'end'), check: async () => {
+      expect(await panelWidth(page)).toBe(320);
+      await expect(check).toHaveAttribute('data-editing', '');
+      const [box, panel] = [(await check.getByTestId('proposal-save').boundingBox())!, (await page.getByTestId('inspector-panel').boundingBox())!];
+      expect(box.x + box.width, 'inside the tutor\'s panel').toBeLessThanOrEqual(panel.x + panel.width + 1);
+    } });
+    await check.getByTestId('proposal-field-question').focus();
+    await page.keyboard.press('Escape');
+    await expect(check).not.toHaveAttribute('data-editing', '');
+    await note.getByTestId('proposal-dismiss').click();
+    await expect(lineOf(first, 0)).toHaveAttribute('data-line', 'dismissed');
+    await unfocus(page);
+    await shoot({ name: 'card-dismissed-w320', what: '버리기 at the tutor\'s 320: 제안을 버렸습니다 with 되살리기, the check question still a card', before: () => inView(check, 'end'), check: async () => {
+      expect(await panelWidth(page)).toBe(320);
+      await expect(lineOf(first, 0).getByTestId('proposal-restore')).toHaveText('되살리기');
+      await expect(check).toBeVisible();
+    } });
+  },
+};
+
+/** What the tour takes beside M9B_GROUPS: the narrow tutor's states (the evidence's, at the tour's window) and the edit field's tooltips and cap. */
+export const M9B_TOUR_GROUPS: readonly SceneGroup[] = [...M9B_GROUPS, narrowGroup, editGroup];

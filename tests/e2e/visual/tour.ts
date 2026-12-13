@@ -7,6 +7,12 @@ import { ROOT, importQueueState, launch, mainWindow, textExtraction, textIdle, t
 /** @2x captures for the design critic (same size as docs/design/renders, 2880×1800). Not committed. */
 export const TOUR_DIR = path.join(ROOT, 'test-results', 'tour');
 const TOUR_2X = process.env['LEARN_TOUR_2X'] === '1';
+/**
+ * A folder for the pictures a run takes as they are (1x, the baselines' own size, masks and styles as the comparison has them), whether or not a baseline
+ * exists. A picture with no baseline is failed without being taken (the guard below), so a scene not yet baselined (P-16) is looked at, and compared run to
+ * run, from here. Not committed; unset, nothing is written.
+ */
+const TOUR_ACTUAL = process.env['LEARN_TOUR_ACTUAL'];
 
 export type TourTheme = 'light' | 'dark';
 export const THEMES: readonly TourTheme[] = ['light', 'dark'];
@@ -117,6 +123,10 @@ export async function shoot(page: Page, name: string, opts: { mask?: Locator[]; 
   // a surface that floats above it).
   const sheet = opts.style === undefined ? null : await page.addStyleTag({ content: opts.style });
   try {
+    if (TOUR_ACTUAL) {
+      fs.mkdirSync(TOUR_ACTUAL, { recursive: true });
+      await page.screenshot({ path: path.join(TOUR_ACTUAL, `${name}.png`), animations: 'disabled', caret: 'hide', mask: opts.mask });
+    }
     // A picture with no baseline file fails here without writing one (Playwright's own 'missing' mode would write it): a baseline is made
     // on purpose, by a run that updates snapshots ('all' or 'changed': then the guard stands aside and toHaveScreenshot writes). Both outcomes are soft, so the rest of the scene's assertions still run and a failing
     // run names every picture that differs or has no baseline, with the state assertions between them held to account.

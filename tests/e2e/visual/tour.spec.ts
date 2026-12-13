@@ -17,6 +17,7 @@ import {
 import { expectNoSeriousA11y } from '../a11y';
 import { READER_100, askViaApi, attachPassage, consentAndChoose, holdAnswerAtText, holdAtTool, installFakeAgents, nextFakeScript, shaOf, turnEnded } from '../tutor-helpers';
 import { M9A_GROUPS, setTheme as setSceneTheme, strayFocus } from '../m9a-scenes';
+import { M9B_TOUR_GROUPS } from '../m9b-scenes';
 import { atMaterials, askInComposer, chipOf, clearComposer, composer, cursorTo, hoverTip, mchips, optionOf, options, picker, sessionWithLecture, typeInComposer } from '../tutor-scene';
 import { THEMES, TOUR_AUDIO_BYTES, TOUR_VIDEO_BYTES, bodyIndexDone, closeReaderTabs, fixedSizeCopy, importStarting, launchTour, readEndedImports, setTheme, shoot } from './tour';
 
@@ -4293,6 +4294,35 @@ for (const group of M9A_GROUPS) {
           // The annotation layers (SVG, the live canvas, the frame card's strokes) are not inside what is hidden.
           const style = shot.behindPalette === true ? `${BEHIND_PALETTE} ${M9A_OFF}` : M9A_OFF;
           await shoot(page, `m9a-${shot.name}-${theme}`, { style, ...(shot.behindPalette === true ? {} : { mask: [page.locator('[data-testid="item-row"] [data-col="createdAt"]'), ...panelMasks(page)] }), ...(shot.keepPointer === true ? { keepPointer: true } : {}) });
+        }
+        await setSceneTheme(s.page, 'light');
+      });
+    } finally {
+      await s.app.close();
+    }
+  });
+}
+
+// ---- M9b (spec 18 M9b ① – ⑤): the proposal cards, the consent sentence, the check questions in the notes and memos panes, the session menu; the scenes are tests/e2e/m9b-scenes.ts's (the Mac evidence's m9b-shots takes the same) ----------------
+// The M9a rules: the canvases, video and still frames hidden, the dates and the item panel's moving words masked (or hidden behind a menu), the clock fixed.
+// A scene's pictures are written once the owner allows M9b's baselines (P-16); until then a run with --update-snapshots=none fails them as missing.
+for (const group of M9B_TOUR_GROUPS) {
+  test(`M9b ${group.id}: ${group.what}`, async ({}, testInfo) => {
+    test.setTimeout(240_000);
+    const s = await launchTour(testInfo.outputPath('tour'));
+    try {
+      await group.run({ app: s.app, page: s.page }, async (shot) => {
+        for (const theme of THEMES) {
+          await setSceneTheme(s.page, theme);
+          await shot.before?.();
+          await shot.check();
+          if (shot.focus !== true) expect(await strayFocus(shot.page ?? s.page), 'no ring on a control nobody asked for').toEqual([]);
+          const page = shot.page ?? s.page;
+          if (shot.axe === true && theme === 'light') await expectNoSeriousA11y(page, `m9b ${shot.name}`);
+          if (shot.transient === true) continue;
+          await fixM9aClock(page);
+          const style = shot.behindPalette === true ? `${BEHIND_PALETTE} ${M9A_OFF}` : M9A_OFF;
+          await shoot(page, `m9b-${shot.name}-${theme}`, { style, ...(shot.behindPalette === true ? {} : { mask: [page.locator('[data-testid="item-row"] [data-col="createdAt"]'), ...panelMasks(page)] }), ...(shot.keepPointer === true ? { keepPointer: true } : {}) });
         }
         await setSceneTheme(s.page, 'light');
       });

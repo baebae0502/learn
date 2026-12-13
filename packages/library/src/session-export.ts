@@ -1,10 +1,12 @@
-import { citationCopyText, cueCountOf, regroundAsk, sourceCiteKey, type AgentId, type MaterialKey, type MessageView, type PassageView, type ProposalView, type RegroundWords, type SessionThread } from '@learn/domain';
+import { citationCopyText, cueCountOf, regroundAsk, savedThenDeleted, sourceCiteKey, type AgentId, type MaterialKey, type MessageView, type PassageView, type ProposalView, type RegroundWords, type SessionThread } from '@learn/domain';
 import { escapeInline, escapedLines, oneLine, quotedLines } from './notes-export';
 
 /** The file's own words (main's strings): the heads, the labels and the proposals' states. */
 export interface SessionExportWords {
   material: string; started: string; agent: string; question: string; answer: string; noSource: string; noAnswer: string;
   noteProposal: string; checkProposal: string; saved: string; dismissed: string; picture: string; problem: string; solution: string;
+  /** A saved note (or time memo) and a saved check question deleted since: the transcript's own lines (저장한 노트를 지웠습니다 · 저장한 확인 문제를 지웠습니다). */
+  removedNote: string; removedCheck: string;
   /** The passage kinds' words: 구간 · 문장. */
   text: string; cues: string;
   /** A reground turn with no place to name: the request's own name (원문 근거 요청 — the transcript's word). */
@@ -65,9 +67,15 @@ export function sessionMarkdown(thread: SessionThread, o: SessionExportOptions):
     return m.status === 'failed' ? [...lines, ...(lines.length > 0 ? [''] : []), `(${w.noAnswer})`] : lines;
   };
 
-  /** "> 노트 제안 · 42쪽 ¶3 — 저장함" and the note, or the question and its answer; a proposal still waiting has no state word. */
+  /**
+   * "> 노트 제안 · 42쪽 ¶3 — 저장함" and the note, or the question and its answer; a proposal still waiting has no state word. What was saved and
+   * deleted since says so in the transcript's words (savedThenDeleted — the card's line is the same).
+   */
+  const stateWord = (p: ProposalView): string | null =>
+    savedThenDeleted(p) ? (p.kind === 'note' ? w.removedNote : w.removedCheck) : p.state === 'accepted' ? w.saved : p.state === 'dismissed' ? w.dismissed : null;
   const proposalLines = (p: ProposalView): string[] => {
-    const state = p.state === 'accepted' ? ` — ${w.saved}` : p.state === 'dismissed' ? ` — ${w.dismissed}` : '';
+    const word = stateWord(p);
+    const state = word === null ? '' : ` — ${word}`;
     const head = `> ${p.kind === 'note' ? w.noteProposal : w.checkProposal} · ${multi ? `${p.key} ` : ''}${p.label}${state}`;
     if (p.kind === 'note') return [head, ...quotedLines(p.note?.text ?? '')];
     const labelled = (label: string, text: string): string[] => {

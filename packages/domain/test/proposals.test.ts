@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseProposalAt, proposalBodySchema, storedProposalPlace, tutorProposalInput } from '../src/proposals';
+import { savedThenDeleted } from '../src/tutor';
 
 describe('parseProposalAt', () => {
   it('reads exactly one cite token', () => {
@@ -56,5 +57,17 @@ describe('tutorProposalInput', () => {
     const r = tutorProposalInput.parse({ ...base, action: 'accept', edited: { question: ' 질문 ', answer: '답' } });
     expect(r.edited).toEqual({ question: '질문', answer: '답' });
     expect(ok({ ...base, action: 'restore' })).toBe(true);
+  });
+});
+
+describe('savedThenDeleted (the card\'s line and the session export agree)', () => {
+  it('is an accepted proposal whose result was deleted or swept; never one still there, waiting or dismissed', () => {
+    const live = { kind: 'annotation' as const, id: 'n', live: true };
+    expect(savedThenDeleted({ state: 'accepted', result: { ...live, live: false } })).toBe(true);
+    expect(savedThenDeleted({ state: 'accepted', result: { kind: 'card', id: 'c', live: false } })).toBe(true);
+    expect(savedThenDeleted({ state: 'accepted', result: null })).toBe(true);
+    expect(savedThenDeleted({ state: 'accepted', result: live })).toBe(false);
+    expect(savedThenDeleted({ state: 'pending', result: null })).toBe(false);
+    expect(savedThenDeleted({ state: 'dismissed', result: null })).toBe(false);
   });
 });

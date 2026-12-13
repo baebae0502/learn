@@ -105,6 +105,11 @@ export interface ProposalView {
   /** What accepting made and whether it is still there; null before, and once its row was swept (the state stays 'accepted'). */
   result: { kind: 'annotation' | 'card'; id: string; live: boolean } | null;
 }
+/**
+ * An accepted proposal whose note, time memo or check question was deleted since (deleted, or swept with the result columns cleared): the card's
+ * line under the answer and the session export both say "저장한 … 지웠습니다" for it (spec 13.5, 13.11), never "저장했습니다" or "저장함".
+ */
+export const savedThenDeleted = (p: Pick<ProposalView, 'state' | 'result'>): boolean => p.state === 'accepted' && (p.result === null || !p.result.live);
 export interface MessageView {
   id: string; seq: number; role: 'user' | 'tutor'; kind: 'question' | 'reground' | 'answer'; text: string; status: MessageStatus;
   stopReason: StopReason | null; errorCode: ErrorCode | null; agent: AgentId | null; createdAt: string;

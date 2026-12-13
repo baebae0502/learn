@@ -1,4 +1,4 @@
-import type { Cite, ProposalView, SessionMaterialState, SessionThread, SourceChip } from '@learn/domain';
+import { savedThenDeleted, type Cite, type ProposalView, type SessionMaterialState, type SessionThread, type SourceChip } from '@learn/domain';
 import { t } from '../strings';
 import type { PendingJump } from '../viewers/pdf/readerStore';
 
@@ -41,7 +41,8 @@ export type CardLine =
 export function cardLine(v: ProposalView): CardLine {
   if (v.state === 'pending') return { kind: 'card' };
   if (v.state === 'dismissed') return { kind: 'dismissed' };
-  if (v.result === null || !v.result.live) return { kind: 'removed', text: v.kind === 'note' ? words.removedNote : words.removedCheck };
+  // (A result of null is savedThenDeleted's too; said again for the narrowing below.)
+  if (savedThenDeleted(v) || v.result === null) return { kind: 'removed', text: v.kind === 'note' ? words.removedNote : words.removedCheck };
   if (v.result.kind === 'card') return { kind: 'accepted', text: words.acceptedCheck, label: v.label, jump: { kind: 'card', cardId: v.result.id } };
   return { kind: 'accepted', text: v.place.kind === 'time' ? words.acceptedMemo : words.acceptedNote, label: v.label, jump: { kind: 'annotation', annotationId: v.result.id } };
 }

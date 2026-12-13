@@ -307,7 +307,7 @@ describe('sessions:* (spec 12)', () => {
       expect(panel.calls[0]).toMatchObject({ parent: 'MAIN', options: { title: '세션 내보내기', defaultPath: path.join('/dl', '세포막 정리 요약.md'), filters: [{ extensions: ['md'] }] } });
       const thread = ctx!.conversations.thread(s.conversationId);
       const expected = sessionMarkdown(thread, {
-        words: { ...mainStrings.sessionExport.file, reground: tutorCopy.scope.reground },
+        words: { ...mainStrings.sessionExport.file, reground: tutorCopy.scope.reground, removedNote: tutorCopy.proposal.removedNote, removedCheck: tutorCopy.proposal.removedCheck },
         shown: (iso) => new Date(iso).toLocaleString('ko-KR', { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }),
         agentName: (id) => mainStrings.sessionExport.agentNames[id],
         clock: (ms, key) => formatClock(ms, lengths.get(key) ?? ms),

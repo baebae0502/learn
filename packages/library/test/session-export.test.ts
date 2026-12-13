@@ -12,6 +12,8 @@ const WORDS: SessionExportOptions['words'] = {
   material: '자료', started: '시작', agent: '에이전트', question: '질문', answer: '답', noSource: '출처 없음', noAnswer: '답을 받지 못했습니다',
   noteProposal: `노트${NB}제안`, checkProposal: `확인${NB}문제 제안`, saved: '저장함', dismissed: '버림', picture: `붙인${NB}화면`, problem: '문제', solution: '정답',
   text: '구간', cues: '문장', reground: '원문 근거 요청',
+  // The transcript's lines for a saved note or check question deleted since (main passes the renderer's own, strings/tutor.ts `proposal`).
+  removedNote: '저장한 노트를 지웠습니다', removedCheck: '저장한 확인 문제를 지웠습니다',
 };
 const LENGTHS = new Map<MaterialKey, number>([['B', 60_000]]);
 const OPTIONS: SessionExportOptions = {
@@ -97,7 +99,7 @@ describe('sessionMarkdown (spec 13.11)', () => {
       message('user', '둘을 비교해 주세요', { passages: [passage(0, 'cues', { key: 'B', revisionId: REV_B, label: '엉뚱', atMs: 12_000, startMs: 12_000, endMs: 20_000, quote: '[0:12] 하나\n[0:16] 둘' })] }),
       message('tutor', '문서는 [[p42]], 강의는 [[B:t0:12]]입니다.', {
         sources: [source({ pageIndex: 41 }), source({ key: 'B', atMs: 12_000, startMs: 12_000, revisionId: REV_B })],
-        proposals: [proposal(0, { key: 'B', label: '0:12', place: { kind: 'time', atMs: 12_000, startMs: 12_000 }, note: { text: '강의 메모' }, state: 'accepted' })],
+        proposals: [proposal(0, { key: 'B', label: '0:12', place: { kind: 'time', atMs: 12_000, startMs: 12_000 }, note: { text: '강의 메모' }, state: 'accepted', result: { kind: 'annotation', id: 'n-2', live: true } })],
       }),
     ]), OPTIONS);
     expect(md).toBe([
@@ -105,6 +107,29 @@ describe('sessionMarkdown (spec 13.11)', () => {
       '**질문**', '', '1 · 0:12–0:20 문장', '둘을 비교해 주세요', '',
       '**답**', '', '문서는 (A: 42쪽), 강의는 (B: 0:12)입니다.', '', 'A: 세포 생물학', 'B: 강의 04', '',
       `> 노트${NB}제안 · B 0:12 — 저장함`, '> 강의 메모', '',
+    ].join('\n'));
+  });
+
+  it('a saved note, time memo or check question deleted since says so as the transcript\'s line does, not 저장함: a result deleted (live false) or swept (none)', () => {
+    const md = sessionMarkdown(thread('지운 것', [material('A', '세포 생물학'), material('B', '강의 04', 'video')], [
+      message('user', '정리해 주세요'),
+      message('tutor', '답', {
+        proposals: [
+          proposal(0, { note: { text: '지운 노트' }, state: 'accepted', result: { kind: 'annotation', id: 'n-1', live: false } }),
+          proposal(1, { kind: 'check', check: { question: '문제?', answer: '정답' }, state: 'accepted', result: { kind: 'card', id: 'c-1', live: false } }),
+          proposal(2, { key: 'B', label: '0:12', place: { kind: 'time', atMs: 12_000, startMs: 12_000 }, note: { text: '지운 메모' }, state: 'accepted', result: null }),
+          proposal(3, { note: { text: '남은 노트' }, state: 'accepted', result: { kind: 'annotation', id: 'n-2', live: true } }),
+          proposal(4, { note: { text: '버린 노트' }, state: 'dismissed' }),
+        ],
+      }),
+    ]), OPTIONS);
+    expect(md).toContain([
+      `> 노트${NB}제안 · A 42쪽 — 저장한 노트를 지웠습니다`, '> 지운 노트', '',
+      `> 확인${NB}문제 제안 · A 42쪽 — 저장한 확인 문제를 지웠습니다`, '> 문제: 문제?', '> 정답: 정답', '',
+      // A time memo's line is the note's (P-23).
+      `> 노트${NB}제안 · B 0:12 — 저장한 노트를 지웠습니다`, '> 지운 메모', '',
+      `> 노트${NB}제안 · A 42쪽 — 저장함`, '> 남은 노트', '',
+      `> 노트${NB}제안 · A 42쪽 — 버림`, '> 버린 노트', '',
     ].join('\n'));
   });
 

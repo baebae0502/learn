@@ -88,8 +88,9 @@ export function registerSessionsIpc(handle: Handle, deps: IpcDeps): void {
       write: async (file, { thread, lengths }) => {
         const started = performance.now();
         const text = sessionMarkdown(thread, {
-          // A reground turn is written in the transcript's own words (its bubble's sentence, else 원문 근거 요청): the renderer's strings, read here, not copied.
-          words: { ...words.file, reground: tutorCopy.scope.reground },
+          // A reground turn, and a saved note or check question deleted since, are written in the transcript's own words (its bubble's sentence, else
+          // 원문 근거 요청; the card's line): the renderer's strings, read here, not copied.
+          words: { ...words.file, reground: tutorCopy.scope.reground, removedNote: tutorCopy.proposal.removedNote, removedCheck: tutorCopy.proposal.removedCheck },
           regroundWords: tutorCopy.unverified,
           shown: (iso) => shownTime(new Date(iso)),
           agentName: (id) => words.agentNames[id],

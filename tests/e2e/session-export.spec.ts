@@ -90,7 +90,7 @@ async function useTheme(page: Page, theme: 'light' | 'dark'): Promise<void> {
   await page.waitForTimeout(400); // the page's last repaint after the theme change; there is no state to wait on
 }
 
-test('a session goes to a Markdown file from its row\'s menu and from the palette: the panel\'s name and filter, the questions, the answers with "(1쪽 ¶1)", each proposal with what became of it; the toast beside the tutor shows the file', async ({}, testInfo) => {
+test('a session goes to a Markdown file from its row\'s menu and from the palette: the panel\'s name and filter, the questions, the answers with "(1쪽 ¶1)", each proposal with what became of it (a saved note deleted since, in the card line\'s words); the toast beside the tutor shows the file', async ({}, testInfo) => {
   test.setTimeout(240_000);
   const { app, page, errors } = await atSession(testInfo);
   try {
@@ -194,6 +194,22 @@ test('a session goes to a Markdown file from its row\'s menu and from the palett
       }
       await page.evaluate(() => window.learn.prefs.set({ theme: 'light' }));
     }
+
+    // The saved note deleted in the 필기 pane: the file says so in the card's line's words ("저장한 노트를 지웠습니다"), no longer 저장함.
+    await runMenuCommand(app, 'reader.showNotes');
+    const noteRow = page.locator('[data-testid="notes-row"][data-type="note"]');
+    await expect(noteRow).toHaveCount(1);
+    await noteRow.click();
+    await page.keyboard.press('Backspace');
+    await expect(noteRow).toHaveCount(0);
+    await expect(first.getByTestId('proposal-line').first()).toHaveAttribute('data-line', 'removed');
+    const deleted = testInfo.outputPath('내보낸', '지운 노트.md');
+    await stubSaveDialog(app, deleted);
+    await runPalette(page, app, '세션 내보내기', 'session.export');
+    await expect.poll(() => fs.existsSync(deleted)).toBe(true);
+    const after = fs.readFileSync(deleted, 'utf8');
+    expect(after).toMatch(new RegExp(`\\n> 노트${NB}제안 · 1쪽${NB}¶1 — 저장한 노트를 지웠습니다\\n> .+ — 핵심 정리\\n\\n> 확인${NB}문제 제안 · 1쪽 — 버림\\n`));
+    expect(after).not.toContain('저장함');
     expect(errors).toEqual([]);
   } finally {
     await app.close();

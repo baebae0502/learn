@@ -622,7 +622,7 @@ if (!app.requestSingleInstanceLock()) {
         context: () => openCtx, prefs, prefsChanged: () => broadcast('prefsChanged', { prefs: prefs.get() }),
         backend, detector, supervisor: supervisor as Supervisor<unknown>, scopes,
         isOnline: () => net.isOnline(), network: () => network, prioritize: (sha256) => text?.prioritize(sha256),
-        emitTurn, emitSessions: (e) => broadcast('sessions:changed', e),
+        emitTurn, emitSessions: (e) => broadcast('sessions:changed', e), emitAnnotations: (e) => broadcast('annotations:changed', e),
         userData, tutorHome: learnHome, home, fakeAvailable: policy.fakeAvailable, now: nowIso, timers,
       });
       tutor = service;

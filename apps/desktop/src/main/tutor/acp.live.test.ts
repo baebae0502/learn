@@ -254,7 +254,7 @@ describe.skipIf(!LIVE)('Claude Code over ACP, isolated (live: LEARN_AGENT_LIVE=1
         if (e.kind === 'text' && !textAt.has(e.messageId)) textAt.set(e.messageId, Date.now());
         events.push(e);
       },
-      emitSessions: () => {}, userData, tutorHome: tHome, home, fakeAvailable: false, now: nowIso, timers,
+      emitSessions: () => {}, emitAnnotations: () => {}, userData, tutorHome: tHome, home, fakeAvailable: false, now: nowIso, timers,
     });
 
     const report = await service.agents({ mode: 'cached' });

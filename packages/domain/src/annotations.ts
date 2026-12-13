@@ -212,5 +212,8 @@ export const annotationsExportUnsavedInput = z.object({ itemId: z.uuid(), payloa
 export interface AnnotationsList { annotations: AnnotationRecord[]; cards: CardRecord[] }
 export interface AnnotationsApplied { versions: Array<{ id: string; version: number }> }
 export interface AnnotationImage { mime: 'image/jpeg'; data: string; width: number; height: number }
-/** After a commit: another window reads again; `origin` is the window that wrote, which ignores it (P-5). */
-export interface AnnotationsChanged { itemId: string; reason: 'saved' | 'accepted'; ids?: string[]; origin?: number }
+/**
+ * After a commit: another window reads again; `origin` is the window that wrote, which ignores it (P-5). `accepted`: a tutor proposal saved (M9b
+ * 13.6); `unlinked`: a failed answer sent again took the rows' origin with it (M9b P-25) — the rows stay, and no longer say they came from the tutor.
+ */
+export interface AnnotationsChanged { itemId: string; reason: 'saved' | 'accepted' | 'unlinked'; ids?: string[]; origin?: number }

@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConversationsRepository, LibraryRepository, ReadingRepository, SubtitlesRepository, TextRepository, type AssetRow, type Db } from '@learn/db';
 import {
-  CONSENT_VERSION, LearnError, newId, nowIso, type AgentId, type AgentsReport, type AgentState, type AgentStatus, type ErrorCode, type ImageInput, type PdfSpanAnchor, type SessionsChanged,
+  CONSENT_VERSION, LearnError, newId, nowIso, type AgentId, type AgentsReport, type AgentState, type AgentStatus, type AnnotationsChanged, type ErrorCode, type ImageInput, type PdfSpanAnchor, type SessionsChanged,
   type TutorAskInput, type TutorTurnEvent,
 } from '@learn/domain';
 import { freshDb, seedItem } from '../../../../../packages/db/test/fixtures';
@@ -196,6 +196,7 @@ function rig(o: RigOptions = {}) {
   const order: string[] = [];
   const events: TutorTurnEvent[] = [];
   const sessions: SessionsChanged[] = [];
+  const annotations: AnnotationsChanged[] = [];
   const supCtl = fakeSupervisor();
   const scopes = createScopeRegistry();
   const be = fakeBackend(supCtl, scopes, order, o.images ?? true);
@@ -223,6 +224,10 @@ function rig(o: RigOptions = {}) {
       sessions.push(e);
       if (o.emitThrows) throw new Error('the window is gone');
     },
+    emitAnnotations: (e) => {
+      annotations.push(e);
+      if (o.emitThrows) throw new Error('the window is gone');
+    },
     userData, tutorHome: path.join(userData, 'Tutor'), home: path.join(dir, 'home'), fakeAvailable: o.fakeAvailable ?? true, now: () => NOW, timers: quietTimers,
   });
   const ask = (over: Partial<TutorAskInput> = {}): ReturnType<TutorService['ask']> =>
@@ -242,7 +247,7 @@ function rig(o: RigOptions = {}) {
     }, NOW);
     return t;
   };
-  return { service, seed, ctx, repo, prefs, prefsChanged, prioritize, detector, supCtl, be, events, sessions, order, ask, count, ended, answered, net, scopes, setCached: (r: AgentsReport | null) => { cached = r; }, userData };
+  return { service, seed, ctx, repo, prefs, prefsChanged, prioritize, detector, supCtl, be, events, sessions, annotations, order, ask, count, ended, answered, net, scopes, setCached: (r: AgentsReport | null) => { cached = r; }, userData };
 }
 
 /** A conversation's work folder and Claude's records of it, made as the agent would have written them. */
@@ -791,6 +796,31 @@ describe('the tutor service', () => {
         [tutorMessageId, 'complete', ANSWER],
       ]);
       expect(r.be.starts[0]).toMatchObject({ streaming: true });
+    });
+
+    it('a failed answer whose note was saved: the note stays with no origin, and the item\'s windows hear annotations:changed so their rows drop it (P-25); a resend with nothing saved says nothing', async () => {
+      const r = rig();
+      const t = r.repo.beginTurn({
+        conversationId: null, itemId: r.seed.itemId, revisionId: r.seed.revisionId, agent: 'claude', openedAt: { kind: 'page', pageIndex: 0 },
+        user: { kind: 'question', text: '어텐션이 뭐야?', sent: SENT, passages: [] }, now: NOW,
+      });
+      r.repo.addProposal({
+        messageId: t.tutorMessageId, kind: 'note', key: 'A', label: '1쪽', body: { text: '노트' }, place: { kind: 'page', pageIndex: 0, para: null, chunkId: null },
+        anchor: { kind: 'page', revisionId: r.seed.revisionId, pageIndex: 0 },
+      }, NOW);
+      r.repo.finishTurn(t.tutorMessageId, { status: 'failed', text: '부분', stopReason: null, errorCode: 'AGENT_EXITED', verified: [] }, NOW);
+      const note = r.repo.decideProposal({ messageId: t.tutorMessageId, ordinal: 0, action: 'accept' }, { color: 1, newId, now: NOW }).view.result!;
+      // Positive control: before the resend the note names the failed answer.
+      expect(db.prepare('SELECT origin_message_id FROM annotations WHERE id = ?').pluck().get(note.id)).toBe(t.tutorMessageId);
+      await r.service.resend({ messageId: t.tutorMessageId, itemId: r.seed.itemId, reader: READER });
+      expect(db.prepare('SELECT deleted_at, origin_message_id FROM annotations WHERE id = ?').get(note.id)).toEqual({ deleted_at: null, origin_message_id: null });
+      expect(r.annotations).toEqual([{ itemId: r.seed.itemId, reason: 'unlinked' }]);
+      await r.ended();
+      // The new answer failed again with nothing saved: its resend tells no window anything.
+      const r2 = rig();
+      const plain = r2.answered('부분', { status: 'failed' });
+      await r2.service.resend({ messageId: plain.tutorMessageId, itemId: r2.seed.itemId, reader: READER });
+      expect(r2.annotations).toEqual([]);
     });
 
     it('restarts the agent: a process that outlived the failed turn is closed first, and the resend runs in a new ACP session with the head (J47)', async () => {

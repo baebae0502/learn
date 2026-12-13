@@ -348,7 +348,7 @@ async function makeRig(o: RigOptions = {}) {
   emitTurn = (e) => events.push(e);
   const service: TutorService = createTutorService({
     context: () => ctx, prefs, prefsChanged: () => {}, backend, detector, supervisor: supervisor as Supervisor<unknown>, scopes,
-    isOnline: () => true, network: () => null, prioritize: () => {}, emitTurn: (e) => events.push(e), emitSessions: () => {},
+    isOnline: () => true, network: () => null, prioritize: () => {}, emitTurn: (e) => events.push(e), emitSessions: () => {}, emitAnnotations: () => {},
     userData, tutorHome, home, fakeAvailable: true, now: nowIso, timers,
   });
   service.view({ itemId: seed.itemId, conversationId: null });

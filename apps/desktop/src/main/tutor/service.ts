@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import {
   CONSENT_VERSION, LearnError, TUTOR_TIMEOUTS, checkStored, citeMarks, formatClock, isTimeSnapshot, regroundTargets, sourceCiteKey,
-  type AgentId, type CiteMaterials, type UnverifiedCite, type AgentsReport, type AgentStatus, type ErrorCode, type MaterialKey, type MaterialSnapshot, type SessionMaterial, type SessionThread, type SessionsChanged, type SourceChip,
+  type AgentId, type AnnotationsChanged, type CiteMaterials, type UnverifiedCite, type AgentsReport, type AgentStatus, type ErrorCode, type MaterialKey, type MaterialSnapshot, type SessionMaterial, type SessionThread, type SessionsChanged, type SourceChip,
   type TutorAgentsInput, type TutorAskAnswer, type TutorAskInput, type TutorPrefs, type TutorRetryInput, type TutorTurnEvent, type TutorWarmInput,
 } from '@learn/domain';
 import type { ConversationsRepository } from '@learn/db';
@@ -28,6 +28,8 @@ export interface TutorServiceDeps {
   isOnline(): boolean; network(): 'online' | 'offline' | null;
   prioritize(sha256: string): void;
   emitTurn(e: TutorTurnEvent): void; emitSessions(e: SessionsChanged): void;
+  /** annotations:changed to every window: a resend took the origin of these items' rows (P-25), which their stores read again. */
+  emitAnnotations(e: AnnotationsChanged): void;
   userData: string; tutorHome: string; home: string; fakeAvailable: boolean; now(): string; timers: TurnDeps['timers'];
 }
 
@@ -656,6 +658,8 @@ export function createTutorService(d: TutorServiceDeps): TutorService {
       }
       const { agent, ctx, c, key, rows, onScreen, question, stored } = r;
       const rt = ctx.conversations.retryTurn(i.messageId, agent, d.now());
+      // The notes and cards its proposals made stay with no origin (P-25): the windows that hold them read them again, so their rows drop "튜터 제안에서 저장한 노트".
+      for (const itemId of rt.unlinked) tell(() => d.emitAnnotations({ itemId, reason: 'unlinked' }));
       const durations = new Map(scopeMaterialsOf(factsDeps(), rows, { key: onScreen, snapshot: i.reader }).map((m) => [m.key, m.material.kind === 'time' ? m.material.durationMs : null] as const));
       // The same blocks, pictures and questions go again, from the stored rows: they are the ones the question was asked with.
       const conversation = conversationInput(c.id, agent, onScreen, i.reader);

@@ -787,6 +787,22 @@ describe('reading and events', () => {
     off();
   });
 
+  it('annotations:changed \'unlinked\' (a resend took the rows\' origin — P-25): the loaded item is read again and its tutor note no longer names the answer, at the same version', async () => {
+    const MESSAGE = '7d1e2f3a-4b5c-4d6e-8f70-81a2b3c4d5e6';
+    const note = { ...highlight({ version: 1 }), type: 'note', body: { text: '노트' }, originMessageId: MESSAGE } as AnnotationRecord;
+    const t = setup([note]);
+    await t.store.getState().load(ITEM);
+    expect(t.get().records.get(note.id)?.originMessageId).toBe(MESSAGE);
+    const handlers: Record<string, (p: unknown) => void> = {};
+    bindAnnotationEvents(t.store, ((name: string, cb: (p: unknown) => void) => { handlers[name] = cb; return () => undefined; }) as never);
+    // main's SET NULL moves no version: the row is the same but for its origin.
+    t.state.records = [{ ...note, originMessageId: null }];
+    handlers['annotations:changed']!({ itemId: ITEM, reason: 'unlinked' });
+    await flushMicro();
+    expect(t.state.lists).toBe(2);
+    expect(t.get().records.get(note.id)).toMatchObject({ version: 1, originMessageId: null });
+  });
+
   it('a read that comes while changes are unsaved waits until they are saved, so they are not wiped', async () => {
     const h = highlight({ version: 1 });
     const t = setup([h]);

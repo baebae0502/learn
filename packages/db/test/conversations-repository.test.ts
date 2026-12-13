@@ -85,6 +85,8 @@ describe('ConversationsRepository', () => {
     failed(repo, s, t.tutorMessageId);
     const r = repo.retryTurn(t.tutorMessageId, 'fake', NOW);
     expect(r).toMatchObject({ conversationId: t.conversationId, userMessageId: t.userMessageId });
+    // No note or card of its was saved: no item's rows lost their origin.
+    expect(r.unlinked).toEqual([]);
     expect(r.tutorMessageId).not.toBe(t.tutorMessageId);
     expect(repo.message(t.tutorMessageId)).toBeUndefined();
     expect(repo.message(r.tutorMessageId)).toMatchObject({ seq: 1, status: 'streaming', text: '' });
@@ -1337,7 +1339,7 @@ describe('ConversationsRepository: an answer\'s proposals in the thread and when
     expect([has(db, cited.anchorId!), has(db, own.anchorId!)]).toEqual([true, false]);
   });
 
-  it('a resend keeps the note and the card accepted from the failed answer, with no origin, sweeps its proposals and starts the new answer with none', () => {
+  it('a resend keeps the note and the card accepted from the failed answer, with no origin (naming their item for a read again), sweeps its proposals and starts the new answer with none', () => {
     const db = freshDb(); const v = seedItem(db, { type: 'video' }); const repo = new ConversationsRepository(db);
     const t = begin(repo, v, { openedAt: { kind: 'time', ms: 0 } });
     repo.addProposal(timeProposal(t.tutorMessageId, v, 1_000, 1_900), NOW);
@@ -1351,6 +1353,8 @@ describe('ConversationsRepository: an answer\'s proposals in the thread and when
     expect(db.prepare('SELECT origin_message_id FROM cards WHERE id = ?').pluck().get(card.id)).toBe(t.tutorMessageId);
     expect(has(db, waiting.anchorId!)).toBe(true);
     const r = repo.retryTurn(t.tutorMessageId, 'fake', NOW);
+    // The items whose rows lost their origin, once each (a note and a card of one item): main tells their windows to read them again (P-25).
+    expect(r.unlinked).toEqual([v.itemId]);
     expect(db.prepare('SELECT deleted_at, origin_message_id FROM annotations WHERE id = ?').get(note.id)).toEqual({ deleted_at: null, origin_message_id: null });
     expect(db.prepare('SELECT deleted_at, origin_message_id FROM cards WHERE id = ?').get(card.id)).toEqual({ deleted_at: null, origin_message_id: null });
     expect(new AnnotationsRepository(db).list(v.itemId)).toMatchObject({ annotations: [{ id: note.id, type: 'memo', originMessageId: null }], cards: [{ id: card.id, originMessageId: null }] });

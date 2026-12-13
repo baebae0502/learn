@@ -311,7 +311,11 @@ export class ConversationsRepository {
     heldRevisions.add(revision);
   }
 
-  retryTurn(failedTutorMessageId: string, agent: AgentId, now: string): { conversationId: string; userMessageId: string; tutorMessageId: string } {
+  /**
+   * A resend (P-25): the failed answer's row goes with its proposals; the notes and cards they made stay, their origin NULL (009's SET NULL).
+   * `unlinked`: the items whose rows lost their origin — main tells their windows to read them again, so no row keeps "튜터 제안에서 저장한 노트".
+   */
+  retryTurn(failedTutorMessageId: string, agent: AgentId, now: string): { conversationId: string; userMessageId: string; tutorMessageId: string; unlinked: string[] } {
     const id = parse(idSchema, failedTutorMessageId);
     const a = parse(agentIdSchema, agent);
     const at = parse(timeSchema, now);
@@ -330,13 +334,16 @@ export class ConversationsRepository {
       const spans = this.db.prepare(`SELECT s.anchor_id FROM message_sources s JOIN anchors a ON a.id = s.anchor_id
                                      WHERE s.message_id = ? AND s.role = 'cited' AND a.precision = 'span'`).pluck().all(id) as string[];
       const proposed = proposalSpanAnchorsOf(this.db, [id]);
+      // Read before the delete nulls them: deleted rows too (a stash's undo brings one back with what it held).
+      const unlinked = this.db.prepare(`SELECT item_id FROM annotations WHERE origin_message_id = ? UNION SELECT item_id FROM cards WHERE origin_message_id = ?`)
+        .pluck().all(id, id) as string[];
       this.db.prepare('DELETE FROM messages WHERE id = ?').run(id);
       sweepAnchors(this.db, [...spans, ...proposed]);
       const tutorMessageId = newId();
       this.db.prepare(`INSERT INTO messages (id, conversation_id, seq, role, kind, text, status, agent, created_at) VALUES (?, ?, ?, 'tutor', 'answer', '', 'streaming', ?, ?)`)
         .run(tutorMessageId, row.conversation_id, row.seq, a, at);
       this.db.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?').run(at, row.conversation_id);
-      return { conversationId: row.conversation_id, userMessageId: user, tutorMessageId };
+      return { conversationId: row.conversation_id, userMessageId: user, tutorMessageId, unlinked };
     })();
   }
 

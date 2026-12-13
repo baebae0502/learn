@@ -1,21 +1,22 @@
-// @demo — a 3–4 minute screen recording of M9a, the notes on the PDF and the video (spec 20.5, "데모"): the paper opened; H over a dragged selection
-// highlights it and the pop-over takes a note; the pen draws an arrow and the eraser takes its head; ⌘Z and ⇧⌘Z move through it; a rotation and a
-// zoom leave the drawing on its words; the 필기 칸 filtered by colour and pressed; the lecture's ⇧⌘M memo; a still-frame card drawn on with the
-// pen; the window made smaller with the card's arrow in place; a memo dot pressed; a real SIGKILL and a new launch, everything as it was; the
-// library's body search finding the note; the notes exported — with a chapter list (m9a-demo.chapters.raw.txt / .json; the trimmed video's own
-// list comes from finish-demo.sh), a caption per chapter on screen (합니다체), and the chapters embedded in the video afterwards
-// (scripts/finish-demo.sh on the server, scripts/record-demo-linux.sh on Linux). Elsewhere (Linux CI) the same script runs at 1/10 pace,
-// unrecorded. The app runs as a test build (LEARN_E2E) and reads PDF bodies as it does for a user (LEARN_TEXT_EXTRACTION=run); no agent is
-// involved. The M7a, M7b, M7c, T1a, T1b, M8a and M8b demos stay in git history (the T1b one: the tutor with several materials). Each
-// chapter's caption gets its reading time; this demo is measured on Linux at full pace (`demoSeconds` of the chapters JSON; the raw file is
-// always 300 s).
+// @demo — a one-minute screen recording of M9b, the tutor's proposal cards (spec 20.5, "데모 — M9b 1분"): the tutor beside the paper is asked for a
+// note and a check question; the two cards stand under the answer, the place chip marks the paragraph the answer read and the check question's
+// answer is folded; 노트로 저장 makes the note; its mark stands beside the paragraph's first line, the saved line's chip goes to it and the mark
+// opens it; 문제로 저장 makes the check question; the 필기 칸 shows it at the top of its page with its answer folded; the session goes to one
+// Markdown file from the palette — seven chapters, with a chapter list (m9b-demo.chapters.raw.txt / .json; the trimmed video's own list comes
+// from finish-demo.sh), a caption per chapter on screen (합니다체), and the chapters embedded in the video afterwards (scripts/finish-demo.sh on
+// the server, scripts/record-demo-linux.sh on Linux). Elsewhere (Linux CI) the same script runs at 1/10 pace, unrecorded. The app runs as a
+// test build (LEARN_E2E) and reads PDF bodies as it does for a user (LEARN_TEXT_EXTRACTION=run); the fake agent answers (spec 13.10's
+// `propose` script — Claude Code is not installed for the recording). The M7a, M7b, M7c, T1a, T1b, M8a, M8b and M9a demos stay in git history
+// (the M9a one: thirteen chapters of the notes on the PDF and the video, with a real SIGKILL). Each chapter's caption gets its reading time;
+// this demo is measured on Linux at full pace (`demoSeconds` of the chapters JSON; the raw macOS file is always 300 s and trimmed to the demo).
 //
 // Honest, readable, polished, safe (as the T1a demo's fix rounds left it):
 // - Every synthetic step is said: a drop from Finder is reproduced by the test tool (the captions say so, and a lasting tag is on screen
-//   while it is). The consent to the tutor and the fake agent's choice are given before the recording (the chapter that turns the panel says so).
+//   while it is); here the session export's save panel is answered by the test tool (its caption says so, and the tag is on while it runs).
+//   The consent to the tutor and the fake agent's choice are given before the recording (the first chapter's caption names the fake agent).
 //   The chapter line keeps the notes.
-// - Real-looking content (demo-media.ts) in a readable library folder; the lecture is the 60-second fixture under a readable name (its video and its recording), its
-//   subtitle file and the MP3 are the fixtures written for this repository. Every state stays up long enough to read: a key whose result is the point keeps
+// - Real-looking content (demo-media.ts) in a readable library folder; the two videos are the fixtures under readable names. Every state stays
+//   up long enough to read: a key whose result is the point keeps
 //   2.5 s on the result after its pill has gone (afterKey); a caption stays as long as it takes to read. The pointer glides to what it
 //   clicks, rests on it, and parks clear of the pill, the caption and the toasts.
 // - On macOS one pointer: the system cursor moves (posted CGEvents, on a 120 Hz schedule), and the overlay draws only
@@ -40,32 +41,28 @@ import { acceleratorLabel } from '../../packages/domain/src/accelerator';
 import { commandById, type CommandId } from '../../packages/domain/src/commands';
 import { motion } from '../../apps/desktop/src/renderer/src/design/tokens';
 import {
-  NativeInputNotPermitted, ROOT, bringAppToFront, hardKill, importFiles, launch, libraryTab, mainWindow, nativeKeyCode, nativeKeystroke, osascriptLimits, rowByTitle, runMenuCommand,
-  stubSaveDialog, stubShell, textExtraction, textIdle, videoReady, waitImportIdle,
+  NativeInputNotPermitted, ROOT, bringAppToFront, importFiles, launch, nativeKeyCode, nativeKeystroke, osascriptLimits, rowByTitle, runMenuCommand,
+  stubSaveDialog, stubShell, textExtraction, textIdle, tutorFakeScript, waitImportIdle,
   type KeyModifier, type LaunchOptions, type Session,
 } from '../e2e/helpers';
-import { annotationRows, annotationSaves, annotationSnapshot, waitSaved } from '../e2e/annotation-helpers';
+import { annotationRows, cardRows } from '../e2e/annotation-helpers';
+import { consentAndChoose } from '../e2e/tutor-helpers';
 import { IS_MAC, outFile, record, startRecording, startScreencast, startX11Recording, type Recording, type StoppableRecording } from './capture';
 import { savedDisplayModes, switchDisplayForDemo, type DisplaySwitch } from './display-mac';
 import { captionBottom, parkSpot as parkAt } from './demo-geometry';
-import { pressAndDrag } from './demo-drag';
 import { pressKey } from './demo-keys';
-import { OSASCRIPT_MS, glideCursor, hideDock, neutralDesktop, renamedElectron, warpTo } from './demo-mac';
+import { OSASCRIPT_MS, glideCursor, hideDock, neutralDesktop, renamedElectron } from './demo-mac';
 import { PDF_FOOTER, READ_TITLE, writeDemoMedia } from './demo-media';
 import { RecordingLost, exitedEarly, lossOf, recordingLoss, type RecordingEnd } from './demo-loss';
 import { mergeEnv } from './env';
-
-/** The lecture video, imported before the recording (with its Korean subtitle file): the 60-second fixture under a readable name. */
-const LECTURE_TITLE = '세포막과 물질 수송 강의';
-/** The fixtures it copies from (fixtures/generated, made by `pnpm fixtures`): the video and its Korean SRT. */
-const LECTURE_FILES = { video: 'lecture-60s.mp4', ko: 'lecture-60s.ko.srt' } as const;
 
 const PACE = IS_MAC || process.env['LEARN_DEMO_PACE'] === '1' ? 1 : 0.1;
 /**
  * The macOS recording's fixed length (screencapture -V): longer than any plausible demo (Linux at full pace 187 s with
  * the M5 chapters, 223 s with the T1b ones; macOS adds System Events, about 197 s, and 1.5 times that is kept), then trimmed on the server
  * to the demo plus 3 s (scripts/finish-demo.sh, from chapters.json `demoSeconds` and `offset`). A demo that still
- * outran it fails at the end, after its files are written.
+ * outran it fails at the end, after its files are written. M9b's one-minute demo keeps it: the length is the evidence budget's (DEMO_BUDGET_MS)
+ * and the attempts' (FULL_ATTEMPT_MS), and the trim takes the rest.
  */
 const RECORD_SECONDS = 300;
 /**
@@ -282,9 +279,8 @@ async function demoAttempt(plan: DemoPlan, history: readonly string[]): Promise<
   if (libraryDir.startsWith(work)) fs.rmSync(libraryDir, { recursive: true, force: true });
   const userData = fs.mkdtempSync(path.join(work, 'userdata-'));
   const materialDir = path.join(work, '자료');
-  const lectureDir = path.join(work, '강의');
   const backups = readableFolder(work, 'Learn 백업');
-  const exportDir = readableFolder(work, '내보낸 필기');
+  const exportDir = readableFolder(work, '내보낸 세션');
   const restores = readableFolder(work, '복원 위치');
   // Folders under `work` may be left by an interrupted run; the CI home's are never reused.
   for (const dir of [backups, restores, exportDir]) if (dir.startsWith(work)) fs.rmSync(dir, { recursive: true, force: true });
@@ -646,54 +642,59 @@ async function demoAttempt(plan: DemoPlan, history: readonly string[]): Promise<
     if (IS_MAC) await bringAppToFront(app);
     await drawFor(page);
     await park(page, 'main');
+    // ---- the notes' probes (the test build's hooks, as tests/e2e/m9a-scenes.ts reads them) ------------------------------------------------
+    interface AnnProbe {
+      __learnAnnotations: {
+        drawn(n: number): Array<{ id: string; mark?: [number, number] }>;
+        state(id: string): { loaded: boolean };
+      };
+    }
+    const annState = (id: string) => page.evaluate((i) => (window as unknown as AnnProbe).__learnAnnotations.state(i), id);
+    const stage = () => page.getByTestId('pdf-stage');
     // ---- the library, before anything is recorded ------------------------------------------------------------------------------
-    // The demo's study notes and its two other videos, put in through the import path as a user would (the file panel is skipped), and
-    // their bodies read; then the lecture video with its Korean subtitle file (paired by the import as a drop pairs them). The lecture's
-    // recording and its subtitle file wait in their own folder: the first chapter drops them. The consent to the tutor and the fake agent's
-    // choice are given here too (a user's first minute, shown by the T1a demo), and the fake runs its demo-paced scripts.
+    // The demo's study notes and its two videos, put in through the import path as a user would (the file panel is skipped), and their
+    // bodies read, so the paper's paragraphs are there for the tutor to read and cite. The fake agent's script is set first (the one agent
+    // of the run answers every question with `propose` — a note and a check question on the page on screen, spec 13.10), then the consent
+    // to the tutor and the fake agent's choice are given (a user's first minute, shown by the T1a demo), and the paper is opened with the
+    // tutor in the right panel: the recording starts on the paper and its empty tutor.
     const indexProgress = () => page.evaluate(() => window.learn.search.progress().then((r) => (r.ok ? r.data : null)));
     const pdfs = [media.read, ...media.drop].filter((f) => f.endsWith('.pdf'));
+    await tutorFakeScript(app, 'propose');
     await importFiles(s, [media.read, ...media.drop]);
     await waitImportIdle(page);
     await expect(page.getByTestId('import-done')).toHaveCount(0, { timeout: 15_000 });
     await textExtraction(app, 'now');
     await textIdle(app);
     await expect.poll(indexProgress).toEqual({ done: pdfs.length, total: pdfs.length });
-    fs.mkdirSync(lectureDir, { recursive: true });
-    const lecture = {
-      video: path.join(lectureDir, `${LECTURE_TITLE}.mp4`),
-      ko: path.join(lectureDir, `${LECTURE_TITLE}.ko.srt`),
-    };
-    for (const k of ['video', 'ko'] as const) fs.copyFileSync(path.join(ROOT, 'fixtures/generated', LECTURE_FILES[k]), lecture[k]);
-    await importFiles(s, [lecture.video, lecture.ko]);
-    await waitImportIdle(page);
-    await expect(page.getByTestId('import-done')).toHaveCount(0, { timeout: 15_000 });
-    await expect(rowByTitle(page, LECTURE_TITLE)).toBeVisible();
-    {
-      const id = (await rowByTitle(page, LECTURE_TITLE).getAttribute('data-item-id'))!;
-      const tracks = await page.evaluate((itemId) => window.learn.subtitles.list({ itemId }), id);
-      expect(tracks.ok && tracks.data.tracks.length, 'the lecture video came in with its subtitle file').toBe(1);
-    }
-    // The first-run translation prompt answered 사용 안 함, as the m9a scenes answer it: the 정보 panel of the PDF chapters is the item's, not the
-    // prompt's (Mac critique minor 6, run 48703731432: the prompt headed the panel from 5 s to 135 s).
+    // The first-run translation prompt answered 사용 안 함, as the m9a scenes answer it: the right panel is the tutor's, not the prompt's (Mac
+    // critique minor 6, run 48703731432: the prompt headed the 정보 panel from 5 s to 135 s of the M9a demo).
     await page.evaluate(async () => {
       const r = await window.learn.prefs.get();
       if (r.ok && r.data.translation.enabled === null) await window.learn.prefs.set({ translation: { ...r.data.translation, enabled: false } });
     });
+    await consentAndChoose(page, 'fake');
+    const paperId = (await rowByTitle(page, READ_TITLE).getAttribute('data-item-id'))!;
+    await rowByTitle(page, READ_TITLE).dblclick();
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-rendered', /^[1-9]/);
+    await expect(page.locator('.pdfViewer .page[data-page-number="1"] .textLayer span').first()).toBeVisible();
+    await page.waitForFunction(() => (window as unknown as Partial<AnnProbe>).__learnAnnotations?.drawn !== undefined);
+    await expect.poll(async () => (await annState(paperId)).loaded).toBe(true);
+    await runMenuCommand(app, 'view.inspectorTutor');
+    await expect(page.locator('[data-testid="tutor-empty"]:visible')).toBeVisible();
     await park(page, 'main');
     if (GRAB) {
-      const x11 = await startX11Recording(GRAB, 'm9a-demo', 'M9a demo (Linux, Pretendard, no native chrome)', RECORD_SECONDS + 120);
+      const x11 = await startX11Recording(GRAB, 'm9b-demo', 'M9b demo (Linux, Pretendard, no native chrome)', RECORD_SECONDS + 120);
       recordingStartMs = Date.now(); // ffmpeg has opened the screen and its file
       rec = x11;
       stopRec = () => x11.stop();
     } else if (plan.capture === 'screencast') {
       // The last resort: the main window's page through CDP (no native chrome, menus, sheets or Finder in it).
-      const cast = await startScreencast(page, 'm9a-demo', 'M9a demo: the main window page only (CDP screencast)');
+      const cast = await startScreencast(page, 'm9b-demo', 'M9b demo: the main window page only (CDP screencast)');
       recordingStartMs = Date.now();
       stopRec = () => cast.stop();
       notes.push('the recording is the main window page only (CDP screencast): screencapture was lost three times');
     } else {
-      rec = startRecording(RECORD_SECONDS, 'm9a-demo', 'M9a demo (3–4 min)');
+      rec = startRecording(RECORD_SECONDS, 'm9b-demo', 'M9b demo (about 1 min)');
       const recordingFrom = Date.now();
       if (rec.file) {
         // Not for a skipped one (Linux CI). An exit before the demo has ended is a lost recording, with or without a
@@ -712,44 +713,17 @@ async function demoAttempt(plan: DemoPlan, history: readonly string[]): Promise<
     started = Date.now();
 
     notes.push(
-      'the paper is the demo\'s own PDF (printed before the recording) and the lecture its 60-second video with the Korean subtitle file, both imported before the recording; no agent runs (the notes need none); the stretches of text are dragged and the strokes drawn and erased with Playwright\'s mouse (on macOS the system cursor is warped along each path, not posted: a posted event would end a drag); H, P, E, ⌘Z, ⇧⌘Z, ⌘R, ⌘L, ⌥⌘4 and ⇧⌘M are chords (the page\'s key first on Linux, the menu item when the key does not reach the menu; System Events on macOS); the window resize, the stubbed save panel and the menu item of the export are the test tool\'s and the captions say so; chapter 11 is a real SIGKILL of the app process and a new launch on the same folders',
+      'the paper is the demo\'s own PDF (printed before the recording), imported with the other notes and the two videos and its body read before the recording; the fake agent\'s script, the consent to the tutor and the fake agent\'s choice are given before it, and the recording starts on the paper with its tutor shown; the fake agent answers (Claude Code is not installed for the recording: the composer\'s agent button names the fake) with its propose script — a note and a check question on the page on screen, at the place it read; the question is typed, and the cards, the chips, the folds and the palette item are clicked by the pointer; ⌥⌘4 and ⌘K are chords (the page\'s key first on Linux, the menu item when the key does not reach the menu; System Events on macOS); the session export\'s save panel is answered by the test tool and its caption and tag say so; the app stays open throughout',
     );
-    const videoNow = () => page.evaluate(() => window.__learnVideo!.state());
     const typeDelay = Math.round(110 * PACE);
     const accel = (id: CommandId) => key(commandById(id).accelerator!);
-    /** The playhead is within `ms` of `at` (a seek lands on a frame). */
-    const atTime = (at: number, within = 400) => expect.poll(async () => Math.abs(((await videoNow())?.timeMs ?? -1e9) - at), { message: `the reader near ${at} ms`, timeout: 15_000 }).toBeLessThan(within);
-    /** The pointer rests on the right third of an element: its label stays clear of the drawn pointer, and its tooltip still comes. */
-    const hoverRightThird = async (target: Locator) => {
-      const box = (await target.boundingBox())!;
-      await glide(page, 'main', box.x + (box.width * 5) / 6, box.y + box.height / 2);
-    };
-    // ---- the notes' probes (the test build's hooks, as tests/e2e/m9a-scenes.ts reads them) ------------------------------------------------
-    interface Drawn { id: string; type: string; box: { left: number; top: number; right: number; bottom: number } }
-    interface AnnProbe {
-      __learnAnnotations: {
-        drawn(n: number): Drawn[];
-        state(id: string): { loaded: boolean; tool: string; selected: string | null; popover: string | null; save: { unsaved: number; state: string }; undo: number; redo: number };
-        getState(): { items: Record<string, { loaded: boolean; save: { unsaved: number } } | undefined> };
-      };
-    }
-    const drawnOnPage = () => page.evaluate(() => (window as unknown as AnnProbe).__learnAnnotations.drawn(0));
-    const annState = (id: string) => page.evaluate((i) => (window as unknown as AnnProbe).__learnAnnotations.state(i), id);
-    /** The store has read the item's annotations (the video reader has no `state` probe, only the store). */
-    const loadedOf = (id: string) => page.evaluate((i) => (window as unknown as AnnProbe).__learnAnnotations.getState().items[i]?.loaded ?? false, id);
-    const unsavedOf = (id: string) => page.evaluate((i) => (window as unknown as AnnProbe).__learnAnnotations.getState().items[i]?.save.unsaved ?? 0, id);
-    const countOf = async (type: string) => (await drawnOnPage()).filter((d) => d.type === type).length;
-    const livePageBox = () => page.locator('.pdfViewer .page[data-page-number="1"]').boundingBox();
-    /** The centre of a drawn mark in window coordinates. */
-    const centreOf = async (d: Drawn) => {
-      const b = (await livePageBox())!;
-      return { x: b.x + (d.box.left + d.box.right) / 2, y: b.y + (d.box.top + d.box.bottom) / 2 };
-    };
-    /** An edit made by `act`, then the save chip's "저장됨" (main committed a new save). */
-    const saved = async (act: () => Promise<void>) => {
-      const since = (await annotationSaves(app)).ok;
-      await act();
-      await waitSaved(page, app, since);
+    /** The paper tab's tutor (every reader tab keeps its own panel; only this one is open). */
+    const composer = page.locator('[data-testid="tutor-input"]:visible');
+    const answers = page.locator('[data-testid="tutor-answer"]:visible');
+    /** A control brought into its scroll box's view first (the tutor's column and the notes pane scroll), so the pointer glides to where it is. */
+    const inView = async (target: Locator) => {
+      await target.scrollIntoViewIfNeeded();
+      return target;
     };
     /**
      * A chord as a user presses it: ControlOrMeta+key goes to the page as a real key. Where the app's native menu owns the accelerator
@@ -769,473 +743,144 @@ async function demoAttempt(plan: DemoPlan, history: readonly string[]): Promise<
       }
       return press(k, modifiers, menu, there);
     };
-    /**
-     * Moves the pointer along an eased path from (x0, y0) to (x1, y1) while Playwright's button is down: one clock. For each step the
-     * system cursor is warped to the point (no event: a native mouse-moved event carries no button and would end the drag) and Playwright's
-     * mouse is moved to the same point, both awaited before the next step (T1a's, critique m7b-mac M3). Synthetic input (Linux): the drawn
-     * cursor follows Playwright's mouse, which is the one clock.
-     */
-    const dragAlong = async (x0: number, y0: number, x1: number, y1: number) => {
-      const o = cursor === 'synthetic' ? null : await originOf('main');
-      const steps = 24;
-      let failed = false;
-      for (let i = 1; i <= steps; i++) {
-        const x = x0 + (x1 - x0) * ease(i / steps);
-        const y = y0 + (y1 - y0) * ease(i / steps);
-        const warped = o
-          ? warpTo({ x: o.x + x, y: o.y + y }).then(
-              (r) => r.warped,
-              () => false,
-            )
-          : Promise.resolve(true);
-        const [ok] = await Promise.all([warped, page.mouse.move(x, y)]);
-        if (!ok) failed = true;
-        if (!o) await pause(30);
-      }
-      if (failed) notes.push('a held drag: the system cursor could not be warped at some step, the drawn cursor only');
-      mouseAt.set(page, { x: x1, y: y1 });
-    };
-    /** A drag from one point of the window to another: the pointer glides to the start, the button goes down there, is held along the path and let go (pressAndDrag). */
-    const dragBetween = async (from: { x: number; y: number }, to: { x: number; y: number }) => {
-      await glide(page, 'main', from.x, from.y);
-      await pause(350);
-      await pressAndDrag(page.mouse, from, async () => {
-        await dragAlong(from.x, from.y, to.x, to.y);
-        await pause(250);
-      });
-      await releasePointer(page, 'main');
-    };
-    /**
-     * The text of one reader page as the text layer draws it: the window's rectangle of `needle` (its first letters' left edge, its last
-     * letters' right edge), found in the page's text layer. `nth`: the n-th layer node holding it.
-     */
-    const textBox = (pageNo: number, needle: string, nth = 0) =>
-      page.evaluate(
-        ([n, text, k]) => {
-          const layer = document.querySelector(`.pdfViewer .page[data-page-number="${n}"] .textLayer`);
-          if (!layer) return null;
-          const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
-          let seen = 0;
-          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-            const at = (node.textContent ?? '').indexOf(text as string);
-            if (at < 0 || seen++ < (k as number)) continue;
-            const range = document.createRange();
-            range.setStart(node, at);
-            range.setEnd(node, at + (text as string).length);
-            const r = range.getBoundingClientRect();
-            return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
-          }
-          return null;
-        },
-        [pageNo, needle, nth] as const,
-      );
-    const paperId = (await rowByTitle(page, READ_TITLE).getAttribute('data-item-id'))!;
-    const lectureId = (await rowByTitle(page, LECTURE_TITLE).getAttribute('data-item-id'))!;
-    const stage = () => page.getByTestId('pdf-stage');
-    const toolNow = async () => (await annState(paperId)).tool;
-    /** Two strokes' worth of points for an arrow: the tail, the tip, and the two wings of the head (window coordinates). */
-    const arrowAt = (tip: { x: number; y: number }) => ({
-      shaft: [{ x: tip.x + 80, y: tip.y + 58 }, { x: tip.x + 40, y: tip.y + 29 }, tip],
-      head: [{ x: tip.x + 30, y: tip.y + 4 }, tip, { x: tip.x + 13, y: tip.y + 27 }],
-      /** Where the eraser goes: across the head's far wing only, 14 px clear of the shaft. */
-      wipe: [{ x: tip.x + 19, y: tip.y + 39 }, { x: tip.x + 13, y: tip.y + 27 }, { x: tip.x + 21, y: tip.y + 31 }],
-    });
-    /** One stroke with the real pointer: glide to its start, press, hold along the points, lift. */
-    const strokeThrough = async (pts: Array<{ x: number; y: number }>) => {
-      const [first, ...rest] = pts;
-      await glide(page, 'main', first!.x, first!.y);
-      await pause(350);
-      await pressAndDrag(page.mouse, first!, async () => {
-        let from = first!;
-        for (const p of rest) {
-          await dragAlong(from.x, from.y, p.x, p.y);
-          from = p;
-        }
-        await pause(250);
-      });
-      await releasePointer(page, 'main');
-    };
-    const HIGHLIGHT_NOTE = '시험 범위: 수용체와 신호 분자의 결합';
-    const MEMO_TEXT = '여기서 수송의 종류를 나눕니다';
-    const SEARCH_WORD = '시험 범위';
+    const QUESTION = '이 쪽을 노트와 확인 문제로 정리해 주세요.';
 
-    // 1. The paper opened from the library.
-    await chapter('라이브러리에서 논문을 열면 필기 도구가 도구 막대에 바로 나옵니다. 하이라이트, 밑줄, 노트, 펜, 지우개 다섯 가지입니다.', page, 7000);
-    await pause(2600); // the caption's reading time
-    {
-      const row = rowByTitle(page, READ_TITLE);
-      const box = (await row.boundingBox())!;
-      await glide(page, 'main', box.x + box.width / 2, box.y + box.height / 2);
-      await pause(300);
-      await row.dblclick();
-      await releasePointer(page, 'main');
-    }
-    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
-    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-rendered', /^[1-9]/);
-    await expect(page.locator('.pdfViewer .page[data-page-number="1"] .textLayer span').first()).toBeVisible();
-    await page.waitForFunction(() => (window as unknown as Partial<AnnProbe>).__learnAnnotations?.drawn !== undefined);
-    await expect.poll(async () => (await annState(paperId)).loaded).toBe(true);
-    await expect(page.getByTestId('annot-tools')).toBeVisible();
+    // 1. A note and a check question asked of the tutor beside the paper.
+    await chapter('논문 옆의 튜터에게 이 쪽을 노트와 확인 문제로 정리해 달라고 부탁합니다. 답하는 것은 데모용 가짜 에이전트입니다.', page, 6000);
+    await pause(1600); // the caption's reading time
+    await glideClick(page, 'main', composer);
+    await expect(composer).toBeFocused();
     await park(page, 'main');
-    await pause(3500);
+    await page.keyboard.type(QUESTION, { delay: typeDelay });
+    await expect(composer).toHaveValue(QUESTION);
+    await pause(500);
+    await page.keyboard.press('Enter');
+    await expect(answers).toHaveCount(1);
+    const answer = answers.first();
+    await expect(answer).toHaveAttribute('data-status', 'complete', { timeout: 30_000 });
+    const cardOf = (ordinal: number) => answer.locator(`[data-testid="proposal-card"][data-ordinal="${ordinal}"]`);
+    const lineOf = (ordinal: number) => answer.locator(`[data-testid="proposal-line"][data-ordinal="${ordinal}"]`);
+    await expect(answer.getByTestId('proposal-card')).toHaveCount(2);
+    await expect(cardOf(0)).toHaveAttribute('data-kind', 'note');
+    await expect(cardOf(1)).toHaveAttribute('data-kind', 'check');
+    await pause(1600);
 
-    // 2. H over a dragged selection highlights it; the mark's pop-over takes a note.
-    await chapter('글자를 끌어 고르고 H를 누르면 하이라이트가 됩니다. 하이라이트를 눌러 노트를 달면 곧바로 저장됩니다.', page, 7000);
-    await pause(2600);
-    /** Words of page 1 picked by a drag with the pointer, then H: one highlight more. */
-    const markWords = async (from: string, to: string) => {
-      const before = await countOf('highlight');
-      const a = await textBox(1, from);
-      const b = await textBox(1, to);
-      expect(a && b, `"${from}" and "${to}" are in page 1's text layer`).toBeTruthy();
-      await dragBetween({ x: a!.left + 0.5, y: (a!.top + a!.bottom) / 2 }, { x: b!.right - 0.5, y: (b!.top + b!.bottom) / 2 });
-      await pause(900);
-      await saved(async () => {
-        await page.keyboard.press('h');
-        await expect.poll(() => countOf('highlight')).toBe(before + 1);
-      });
-      await expect.poll(() => page.evaluate(() => window.getSelection()?.toString() ?? '')).toBe('');
-      await park(page, 'main');
-    };
-    await markWords('세포는 주변 환경', '세포막을 통과하지');
-    await pause(2200);
-    const first = (await drawnOnPage()).find((d) => d.type === 'highlight')!;
+    // 2. The cards under the answer: the place chip is the paragraph this answer read, and marks it there; the check question's answer is folded.
+    await chapter('답 아래에 노트 제안과 확인 문제 제안 카드가 섭니다. 자리 칩은 튜터가 이 답에서 읽은 문단이고, 확인 문제의 정답은 접혀 있습니다.', page, 6500);
+    await cardOf(1).scrollIntoViewIfNeeded();
+    await pause(1600);
     {
-      // On the first words of the mark: a mark over two lines has no ink at the centre of its box.
-      const w = (await textBox(1, '세포는 주변 환경'))!;
-      const at = { x: w.left + 12, y: (w.top + w.bottom) / 2 };
+      const place = cardOf(0).getByTestId('proposal-place');
+      await expect(place).toHaveText(/^1쪽\s¶\d+$/);
+      await glideClick(page, 'main', await inView(place));
+      await expect(page.getByTestId('cite-para').first(), 'the paragraph the note proposal is about, marked on the page').toBeVisible();
+      await park(page, 'main');
+      await pause(1600);
+      await glideClick(page, 'main', await inView(cardOf(1).getByTestId('proposal-answer-toggle')));
+      await expect(cardOf(1).getByTestId('proposal-answer-answer')).toHaveText(/^정답\s·\s.+/);
+      await park(page, 'main');
+    }
+    await pause(2000);
+
+    // 3. 노트로 저장: the note proposal becomes the paper's note, and its card the line that says so. The check question, not pressed, makes nothing.
+    await chapter('노트로 저장을 누르면 그 자리의 노트가 됩니다. 누르지 않은 제안은 아무것도 저장하지 않습니다.', page, 5500);
+    await pause(1600);
+    await glideClick(page, 'main', await inView(cardOf(0).getByTestId('proposal-save')));
+    await expect(lineOf(0)).toHaveAttribute('data-line', 'accepted');
+    await expect(lineOf(0)).toContainText('노트로 저장했습니다');
+    const madeNote = (await annotationRows(app, paperId)).find((r) => r.type === 'note' && r.deletedAt === null);
+    expect(madeNote, 'the saved note: a page note naming the answer it came from').toMatchObject({ originMessageId: expect.any(String), anchor: { kind: 'pdf', precision: 'page', pageIndex: 0 } });
+    const noteId = madeNote!.id;
+    expect(await cardRows(app, paperId), 'the check question card, not pressed, made no card').toEqual([]);
+    await park(page, 'main');
+    await pause(2000);
+
+    // 4. The note's mark beside its paragraph's first line: the line's chip goes to it, and the mark opens the note.
+    await chapter('저장한 노트는 그 문단 첫 줄 옆에 노트 표지로 섭니다. 받음 줄의 칩을 누르면 그 노트로 가고, 표지를 누르면 노트가 열립니다.', page, 6500);
+    await pause(1600);
+    const mark = page.locator(`.pdfViewer [data-annot-mark="${noteId}"]`);
+    await expect.poll(() => page.evaluate((id) => (window as unknown as AnnProbe).__learnAnnotations.drawn(0).find((d) => d.id === id)?.mark ?? null, noteId), { message: 'the note\'s mark on page 1' }).not.toBeNull();
+    await glideClick(page, 'main', await inView(lineOf(0).getByTestId('proposal-made')));
+    await expect(mark).toHaveClass(/is-flash/);
+    await park(page, 'main');
+    await pause(1600);
+    {
+      const box = (await mark.boundingBox())!;
+      const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
       await glide(page, 'main', at.x, at.y);
       await pause(300);
       await page.mouse.click(at.x, at.y);
       await expect(page.getByTestId('annot-pop')).toBeVisible();
+      await expect(page.getByTestId('annot-pop-note')).toHaveValue(/핵심 정리/);
       await releasePointer(page, 'main');
-      await glideClick(page, 'main', page.getByTestId('annot-pop-note'));
-      await saved(async () => {
-        await page.keyboard.type(HIGHLIGHT_NOTE, { delay: typeDelay });
-        await expect(page.getByTestId('annot-pop-note')).toHaveValue(HIGHLIGHT_NOTE);
-      });
-      await pause(2200);
-      await page.keyboard.press('Escape');
-      await expect(page.getByTestId('annot-pop')).toHaveCount(0);
-      await park(page, 'main');
     }
-    // A second highlight in blue, from the colour menu (with the first mark let go: the menu recolours a selected mark).
+    await park(page, 'main');
+    await pause(2000);
     await stage().focus();
     await page.keyboard.press('Escape');
-    await expect.poll(async () => (await annState(paperId)).selected).toBeNull();
-    await glideClick(page, 'main', page.getByTestId('annot-color'));
-    await expect(page.getByTestId('annot-color-list')).toBeVisible();
-    await glideClick(page, 'main', page.getByTestId('annot-color-list').getByRole('menuitemradio', { name: '파랑' }));
-    await expect(page.getByTestId('annot-color-list')).toHaveCount(0);
-    await markWords('신호 전달의 핵심은 증폭', '이끌어 낼 수 있다');
-    expect(await countOf('highlight')).toBe(2);
-    await pause(4000);
+    await expect(page.getByTestId('annot-pop')).toHaveCount(0);
 
-    // 3. The pen draws an arrow to the first highlight; the eraser takes the head of it.
-    await chapter('P를 누르고 펜으로 화살표를 그립니다. E를 누르고 지우개로 문지르면 지나간 획만 지워집니다.', page, 7000);
-    await pause(2600);
-    // The tip inside the highlight's first line, the tail down and to the right, inside the page.
-    const arrow = arrowAt({ x: (await livePageBox())!.x + first.box.right - 100, y: (await livePageBox())!.y + first.box.top + 14 });
-    await stage().focus();
-    await page.keyboard.press('p');
-    await expect.poll(toolNow).toBe('pen');
-    await saved(async () => {
-      await strokeThrough(arrow.shaft);
-      await expect.poll(() => countOf('ink')).toBe(1);
-    });
-    await pause(500);
-    await saved(async () => {
-      await strokeThrough(arrow.head);
-      await expect.poll(() => countOf('ink')).toBe(2);
-    });
-    await park(page, 'main');
-    await pause(2600);
-    await stage().focus();
-    await page.keyboard.press('e');
-    await expect.poll(toolNow).toBe('eraser');
-    await saved(async () => {
-      await strokeThrough(arrow.wipe);
-      await expect.poll(() => countOf('ink')).toBe(1);
-    });
-    await park(page, 'main');
-    await stage().focus();
-    await page.keyboard.press('e'); // the same key again puts the tool down
-    await expect.poll(toolNow).toBe('select');
-    await pause(3000);
-
-    // 4. ⌘Z brings the head back, ⇧⌘Z takes it away again, ⌘Z once more.
-    await chapter(`${accel('edit.undo')}로 지운 획을 되돌리고, ${accel('edit.redo')}로 다시 지웁니다. 마지막 변경부터 한 단계씩 움직입니다.`, page, 7000);
-    await pause(2600);
-    const inkIs = (n: number) => async () => (await countOf('ink')) === n;
-    await chord('z', ['command'], 'edit.undo', inkIs(2));
-    await expect.poll(() => countOf('ink')).toBe(2);
-    await pause(3200);
-    await chord('z', ['shift', 'command'], 'edit.redo', inkIs(1));
-    await expect.poll(() => countOf('ink')).toBe(1);
-    await pause(3200);
-    await chord('z', ['command'], 'edit.undo', inkIs(2));
-    await expect.poll(() => countOf('ink')).toBe(2);
-    await park(page, 'main');
-    await pause(3000);
-
-    // 5. Rotated and zoomed: the drawing stays on its words.
-    await chapter(`${accel('reader.rotateCw')}로 쪽을 돌리고 확대해도 하이라이트와 화살표는 그 글자 위에 그대로 있습니다.`, page, 7000);
-    await pause(2600);
-    /** The first highlight still covers the words it marked (its box meets the words' own rectangle, 8 px apart at most). */
-    const onItsWords = () =>
-      expect
-        .poll(async () => {
-          const d = (await drawnOnPage()).find((x) => x.id === first.id)!;
-          const b = (await livePageBox())!;
-          const t = await textBox(1, '세포는 주변 환경');
-          if (!t) return false;
-          const r = { left: b.x + d.box.left, right: b.x + d.box.right, top: b.y + d.box.top, bottom: b.y + d.box.bottom };
-          return r.left < t.right + 8 && r.right > t.left - 8 && r.top < t.bottom + 8 && r.bottom > t.top - 8;
-        }, { message: 'the highlight covers its words', timeout: 10_000 })
-        .toBe(true);
-    await onItsWords();
-    await stage().focus();
-    await chord('r', ['command'], 'reader.rotateCw', async () => (await page.getByTestId('pdf-viewer').getAttribute('data-rotation')) === '90');
-    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-rotation', '90');
-    await onItsWords();
-    await pause(3000);
+    // 5. 문제로 저장: the check question becomes the paper's, with its answer and its page.
+    await chapter('확인 문제 카드는 문제로 저장을 누르면 이 자료의 확인 문제가 됩니다. 문제와 정답, 그 쪽이 함께 남습니다.', page, 5500);
+    await pause(1600);
+    await glideClick(page, 'main', await inView(cardOf(1).getByTestId('proposal-save')));
+    await expect(lineOf(1)).toHaveAttribute('data-line', 'accepted');
+    await expect(lineOf(1)).toContainText('확인 문제로 저장했습니다');
     {
-      const field = page.getByTestId('pdf-zoom-field');
-      await glideClick(page, 'main', field);
-      await page.keyboard.press('ControlOrMeta+a');
-      await page.keyboard.type('150', { delay: typeDelay });
-      await page.keyboard.press('Enter');
-      await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-zoom', '1.5');
-      await park(page, 'main');
-      // The first highlight scrolled into the middle of the stage.
-      await page.evaluate(() => {
-        const mark = document.querySelector('.pdfViewer [data-annot-type="highlight"], .pdfViewer [data-annot-id]');
-        mark?.scrollIntoView({ block: 'center', inline: 'center' });
-      });
-      await onItsWords();
+      const cards = await cardRows(app, paperId);
+      expect(cards, 'one check question, on page 1').toHaveLength(1);
+      expect(cards[0]).toMatchObject({ originMessageId: madeNote!.originMessageId, deletedAt: null, anchor: { kind: 'pdf', pageIndex: 0 } });
     }
-    await pause(3000);
-    await stage().focus();
-    await chord('l', ['command'], 'reader.rotateCcw', async () => (await page.getByTestId('pdf-viewer').getAttribute('data-rotation')) === '0');
-    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-rotation', '0');
-    await runMenuCommand(app, 'reader.zoomAuto');
-    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-zoom', 'auto');
-    await onItsWords();
     await park(page, 'main');
-    await pause(2600);
+    await pause(2000);
 
-    // 6. The 필기 칸 lists every mark; a colour filters it; a row takes the reader to its mark.
-    await chapter(`${accel('reader.showNotes')}로 필기 칸을 열면 하이라이트와 노트, 펜 획이 쪽 순서로 모입니다. 색으로 거르고 줄을 누르면 그 자리로 갑니다.`, page, 7500);
-    await pause(2600);
+    // 6. The 필기 칸: the check question at the top of its page with its answer folded, beside the saved note's row; 정답 보기 opens it.
+    await chapter(`${accel('reader.showNotes')}로 필기 칸을 열면 확인 문제가 정답을 접은 채 그 쪽 맨 위에 섭니다. 정답 보기를 누르면 펼쳐집니다.`, page, 6500);
+    await pause(1600);
     await chord('4', ['option', 'command'], 'reader.showNotes', async () => (await page.getByTestId('notes-pane').count()) > 0);
     await expect(page.getByTestId('notes-pane')).toBeVisible();
-    // Three rows for four marks: the page's pen strokes of one colour are one row.
-    await expect(page.getByTestId('notes-row')).toHaveCount(3);
+    const checkRow = page.locator('[data-testid="notes-row"][data-type="check"]');
+    await expect(checkRow).toHaveCount(1);
+    await expect(checkRow.locator('.cr-tail')).toHaveText('확인 문제');
+    await expect(checkRow.getByTestId('card-fold-toggle')).toHaveText('정답 보기');
+    await expect(page.locator(`[data-testid="notes-row"][data-id="${noteId}"]`), 'the saved note\'s row').toBeVisible();
     await park(page, 'main');
-    await pause(3000);
-    const firstColor = (await annotationSnapshot(app, paperId)).find((r) => r.id === first.id)!.color;
-    const shownOf = async () => ({ shown: await page.getByTestId('notes-count').getAttribute('data-shown'), total: await page.getByTestId('notes-count').getAttribute('data-total') });
-    await glideClick(page, 'main', page.getByTestId(`notes-color-${firstColor}`));
-    await expect.poll(async () => (await shownOf()).shown).toBe('1');
-    expect((await shownOf()).total).toBe('4');
-    await expect(page.getByTestId('notes-row')).toHaveCount(1);
-    await park(page, 'main');
-    await pause(2600);
-    await glideClick(page, 'main', page.getByTestId(`notes-color-${firstColor}`));
-    await expect(page.getByTestId('notes-row')).toHaveCount(3);
-    {
-      const row = page.getByTestId('notes-row').filter({ hasText: '시험 범위' });
-      await expect(row).toHaveCount(1);
-      await glideClick(page, 'main', row);
-      await expect.poll(async () => (await annState(paperId)).selected).toBe(first.id);
-    }
-    await park(page, 'main');
-    await pause(3000);
-
-    // 7. The lecture: ⇧⌘M writes a memo at the playhead.
-    await chapter(`강의 영상에서는 ${accel('video.addMemo')}로 지금 시각에 메모를 답니다. 메모는 시간 메모 칸에 시각과 함께 쌓입니다.`, page, 7000);
-    await pause(2600);
-    await glideClick(page, 'main', libraryTab(page));
-    {
-      const row = rowByTitle(page, LECTURE_TITLE);
-      const box = (await row.boundingBox())!;
-      await glide(page, 'main', box.x + box.width / 2, box.y + box.height / 2);
-      await pause(300);
-      await row.dblclick();
-      await releasePointer(page, 'main');
-    }
-    await videoReady(page);
-    await page.waitForFunction(() => (window as unknown as Partial<AnnProbe>).__learnAnnotations !== undefined);
-    await expect.poll(async () => (await loadedOf(lectureId))).toBe(true);
-    await glideClick(page, 'main', page.getByTestId('reader-nav-memos'));
-    await expect(page.getByTestId('memo-list').or(page.getByTestId('memos-empty'))).toBeVisible();
-    await glideClick(page, 'main', page.getByTestId('video-scrubber'), { at: 0.2 });
-    await expect.poll(async () => (await videoNow())?.timeMs ?? 0, { message: 'the scrubber moved the playhead' }).toBeGreaterThan(8000);
-    const memoAt = (await videoNow())!.timeMs;
-    await park(page, 'main');
-    await pause(1200);
-    const liveRows = async (id: string) => (await annotationRows(app, id)).filter((r) => r.deletedAt === null);
-    await chord('m', ['shift', 'command'], 'video.addMemo', async () => (await page.getByTestId('memo-field').count()) > 0);
-    await expect(page.getByTestId('memo-field')).toBeFocused();
-    await page.keyboard.type(MEMO_TEXT, { delay: typeDelay });
-    await pause(700);
-    await page.keyboard.press('Enter');
-    await expect(page.getByTestId('memo-row')).toHaveCount(1);
-    await expect(page.getByTestId('memo-dot')).toHaveCount(1);
-    await expect.poll(async () => (await liveRows(lectureId)).filter((r) => r.type === 'memo').length).toBe(1);
-    await park(page, 'main');
-    await pause(3500);
-
-    // 8. A still frame: the camera button, a pen arrow on the frame, 완료 — a card.
-    await chapter('카메라 버튼은 지금의 정지 화면을 카드로 만듭니다. 화면 위에 펜으로 그리고 완료를 누르면 카드가 메모 칸에 생깁니다.', page, 7500);
-    await pause(2600);
-    await glideClick(page, 'main', page.getByTestId('video-scrubber'), { at: 0.5 });
-    await expect.poll(async () => (await videoNow())?.timeMs ?? 0).toBeGreaterThan(25_000);
-    await glideClick(page, 'main', page.getByTestId('video-frame-memo'));
-    await expect(page.getByTestId('frame-bar')).toBeVisible();
-    await expect(page.getByTestId('frame-surface')).toBeVisible();
+    await pause(1600);
+    await glideClick(page, 'main', await inView(checkRow.getByTestId('card-fold-toggle')));
+    await expect(checkRow.getByTestId('card-fold-answer')).toHaveText(/^정답\s·\s.+/);
     await park(page, 'main');
     await pause(2200);
-    {
-      const s0 = (await page.getByTestId('frame-surface').boundingBox())!;
-      const at = (x: number, y: number) => ({ x: s0.x + x * s0.width, y: s0.y + y * s0.height });
-      await strokeThrough([at(0.24, 0.74), at(0.36, 0.6), at(0.47, 0.46)]);
-      await pause(400);
-      await strokeThrough([at(0.41, 0.46), at(0.47, 0.46), at(0.45, 0.54)]);
-    }
-    await pause(1800);
-    await glideClick(page, 'main', page.getByTestId('frame-done'));
-    await expect(page.getByTestId('frame-bar')).toHaveCount(0);
-    await expect(page.locator('[data-testid="memo-row"][data-kind="frame"]')).toHaveCount(1);
-    await expect(page.getByTestId('memo-row')).toHaveCount(2);
-    await expect.poll(async () => (await liveRows(lectureId)).filter((r) => r.type === 'frame').length).toBe(1);
-    await park(page, 'main');
-    await pause(3500);
 
-    // 9. The window made smaller: the card's arrow stays on its subject.
-    await chapter('창 크기를 줄이고 카드를 눌러도 화살표는 화면 속 그 자리에 있습니다. (창 크기는 시험 도구가 바꿉니다)', page, 7000);
-    await pause(2600);
-    {
-      const win = await mainWindow(app);
-      const size0 = await win.evaluate((x) => x.getContentSize());
-      const width0 = await page.evaluate(() => innerWidth);
-      await scriptedTag('스크립트로 재현');
-      await win.evaluate((x) => x.setContentSize(960, 800));
-      await expect.poll(() => page.evaluate(() => innerWidth)).toBe(960);
-      await scriptedTag(null);
-      await pause(1500);
-      await glideClick(page, 'main', page.locator('[data-testid="memo-row"][data-kind="frame"]'), { at: 0.08 });
-      await expect(page.getByTestId('frame-overlay')).toBeVisible();
-      await park(page, 'main');
-      // The arrow's share of the shown frame is the one that was drawn: its stroke ends are where they were, as shares of the overlay.
-      const share = await page.evaluate(() => {
-        const svg = document.querySelector('[data-testid="frame-overlay"]')!;
-        const path = svg.querySelector('path, polyline')!;
-        const r = svg.getBoundingClientRect();
-        const b = path.getBoundingClientRect();
-        return { x: (b.left + b.width / 2 - r.left) / r.width, y: (b.top + b.height / 2 - r.top) / r.height };
-      });
-      expect(share.x, 'the arrow stays on its subject (a share of the frame)').toBeGreaterThan(0.2);
-      expect(share.x).toBeLessThan(0.6);
-      expect(share.y).toBeGreaterThan(0.3);
-      expect(share.y).toBeLessThan(0.8);
-      await pause(3500);
-      await scriptedTag('스크립트로 재현');
-      await win.evaluate((x, s) => x.setContentSize(s[0]!, s[1]!), size0);
-      await expect.poll(() => page.evaluate(() => innerWidth)).toBe(width0);
-      await scriptedTag(null);
-      await park(page, 'main');
-    }
-    await pause(2600);
-
-    // 10. A memo dot on the scrubber, pressed: the playhead goes to the memo's time.
-    await chapter('시간 막대의 메모 점을 누르면 그 메모의 시각으로 갑니다. 점 위에 올리면 메모 글이 나옵니다.', page, 7000);
-    await pause(2600);
-    await glideClick(page, 'main', page.getByTestId('video-scrubber'), { at: 0.85 });
-    await expect.poll(async () => (await videoNow())?.timeMs ?? 0).toBeGreaterThan(memoAt + 20_000);
-    await park(page, 'main');
-    await pause(1500);
-    {
-      const dot = page.getByTestId('memo-dot').first();
-      await hoverRightThird(dot);
-      await expect(page.getByTestId('memo-tip')).toBeVisible();
-      await pause(2800);
-      await glideClick(page, 'main', dot);
-      await atTime(memoAt, 1500);
-    }
-    await park(page, 'main');
-    await pause(3000);
-
-    // 11. A real SIGKILL and a new launch: everything is where it was.
-    await chapter('앱을 강제로 종료하고 다시 실행합니다. 저장됨이 보인 필기는 하나도 사라지지 않고, 열어 둔 탭도 그대로 돌아옵니다.', page, 7500);
-    await pause(2600);
-    await expect.poll(() => unsavedOf(paperId)).toBe(0);
-    await expect.poll(() => unsavedOf(lectureId)).toBe(0);
-    const before = { paper: await annotationSnapshot(app, paperId), lecture: await annotationSnapshot(app, lectureId) };
-    expect(before.paper.length, 'the paper has its highlights, its notes and its strokes').toBe(4);
-    expect(before.lecture.length, 'the lecture has its memo and its card').toBe(2);
-    await pause(1500);
-    await hardKill(app);
-    notes.push('chapter 11 kills the app with a real SIGKILL (process.kill) and launches it again with the same library and user-data folders');
-    await pause(2600); // the empty desktop: nothing is running
-    s = await launch(libraryDir, userData, launchOptions);
-    app = s.app;
-    page = s.page;
-    if (IS_MAC) await bringAppToFront(app);
-    await drawFor(page);
-    await park(page, 'main');
-    await videoReady(page);
-    await page.waitForFunction(() => (window as unknown as Partial<AnnProbe>).__learnAnnotations !== undefined);
-    await expect.poll(async () => (await loadedOf(lectureId))).toBe(true);
-    await expect(page.getByTestId('memo-row')).toHaveCount(2);
-    expect(await annotationSnapshot(app, lectureId), 'the same memo and card: ids, versions, bodies').toEqual(before.lecture);
-    expect(await annotationSnapshot(app, paperId), 'the same highlights, notes and strokes').toEqual(before.paper);
-    await caption({ target: page }, '다시 실행하면 같은 탭, 같은 메모와 카드, 같은 하이라이트와 펜 획이 그대로입니다.', 6500);
-    await pause(3000);
-    await glideClick(page, 'main', page.locator(`[data-testid="tab"][data-item-id="${paperId}"]`));
-    await page.waitForFunction(() => (window as unknown as Partial<AnnProbe>).__learnAnnotations?.drawn !== undefined);
-    await expect.poll(async () => (await annState(paperId)).loaded).toBe(true);
-    await expect.poll(async () => (await drawnOnPage()).length).toBe(4);
-    await park(page, 'main');
-    await pause(3500);
-
-    // 12. The library's body search finds the note's words.
-    await chapter('라이브러리의 본문 검색은 노트에 쓴 글도 찾습니다. 찾은 노트는 자료 정보에 쪽 번호와 함께 나옵니다.', page, 7000);
-    await pause(2600);
-    await glideClick(page, 'main', libraryTab(page));
-    await glideClick(page, 'main', page.getByTestId('search-scope'));
-    await glideClick(page, 'main', page.getByRole('menu', { name: '검색 범위' }).getByRole('menuitemradio', { name: '정보와 본문', exact: true }));
-    {
-      const field = page.getByTestId('search-field').locator('input');
-      await glideClick(page, 'main', field);
-      await page.keyboard.type(SEARCH_WORD, { delay: typeDelay });
-      await expect(field).toHaveValue(SEARCH_WORD);
-    }
-    await park(page, 'main');
-    await expect(rowByTitle(page, READ_TITLE)).toBeVisible({ timeout: 20_000 });
-    await pause(1500);
-    await glideClick(page, 'main', rowByTitle(page, READ_TITLE));
-    await expect(page.getByTestId('matches-section').locator('[data-testid="match-note-row"]').first()).toBeVisible({ timeout: 20_000 });
-    await park(page, 'main');
-    await pause(6000);
-
-    // 13. The notes exported.
-    await chapter('필기 내보내기는 이 자료의 하이라이트와 노트를 마크다운 파일 하나로 저장합니다. (저장 창의 답은 시험 도구가 미리 정해 둡니다)', page, 7500);
-    await pause(2600);
+    // 7. The session exported from the palette: one Markdown file with the question, the answer and its cites, and what became of each proposal.
+    await chapter(`${accel('app.palette')}의 세션 내보내기는 이 세션을 마크다운 파일 하나로 저장합니다. 질문과 답, 확인된 출처, 저장한 제안이 담깁니다. (저장 창의 답은 시험 도구가 미리 정해 둡니다)`, page, 8000);
+    await pause(2000);
     fs.mkdirSync(exportDir, { recursive: true });
-    const exported = path.join(exportDir, `${READ_TITLE} 필기.md`);
+    const exported = path.join(exportDir, `${READ_TITLE} 세션.md`);
     await stubSaveDialog(app, exported);
     await stubShell(app);
-    await page.getByTestId('search-field').locator('input').fill('');
-    await glideClick(page, 'main', rowByTitle(page, READ_TITLE));
-    await scriptedTag('스크립트로 재현');
-    await runMenuCommand(app, 'item.exportNotes');
-    await expect(page.getByTestId('export-notes-done')).toBeVisible({ timeout: 15_000 });
-    await scriptedTag(null);
+    {
+      const palette = await press('k', ['command'], 'app.palette', async () => (await page.getByTestId('palette').count()) > 0);
+      await expect(page.getByTestId('palette')).toBeVisible();
+      await afterKey(palette, 600);
+      await page.keyboard.type('세션 내보내기', { delay: typeDelay });
+      const item = page.locator('[data-testid="palette-item"][data-command-id="session.export"]');
+      await expect(item).toBeVisible();
+      await pause(900);
+      await scriptedTag('스크립트로 재현');
+      await glideClick(page, 'main', item);
+      await expect(page.getByTestId('palette')).toHaveCount(0);
+      await expect(page.getByTestId('export-session-done')).toBeVisible({ timeout: 15_000 });
+      await scriptedTag(null);
+    }
     await expect.poll(() => fs.existsSync(exported)).toBe(true);
-    expect(fs.readFileSync(exported, 'utf8'), 'the file carries the note written in chapter 2').toContain(HIGHLIGHT_NOTE);
+    {
+      const text = fs.readFileSync(exported, 'utf8');
+      expect(text, 'the file has the question').toContain(QUESTION);
+      expect(text, 'the answer\'s verified cite as a page').toMatch(/\(1쪽(?:\s¶\d+)?\)/);
+      expect(text.match(/ — 저장함\n/g) ?? [], 'both proposals, each saved').toHaveLength(2);
+    }
     await park(page, 'main');
-    await pause(5500);
+    await pause(3500);
 
     demoSeconds = Math.round((Date.now() - started) / 100) / 10;
     stopIfLost(); // an exit that came during the last pause
@@ -1266,7 +911,7 @@ async function demoAttempt(plan: DemoPlan, history: readonly string[]): Promise<
     fs.rmSync(userData, { recursive: true, force: true });
     fs.rmSync(libraryDir, { recursive: true, force: true });
     fs.rmSync(path.join(work, 'app'), { recursive: true, force: true }); // the macOS app copy (re-review minor 5)
-    for (const dir of [backups, restores, exportDir, materialDir, lectureDir]) fs.rmSync(dir, { recursive: true, force: true });
+    for (const dir of [backups, restores, exportDir, materialDir]) fs.rmSync(dir, { recursive: true, force: true });
     // macOS: the recording began when screencapture's first frame did, RECORD_SECONDS before it exited (T13-m9); Linux:
     // when ffmpeg had opened the screen. Negative: the recording started before the chapters' zero (the pre-roll).
     const offset =
@@ -1277,8 +922,8 @@ async function demoAttempt(plan: DemoPlan, history: readonly string[]): Promise<
           : 0;
     const inVideo = (c: { ms: number }) => Math.max(0, Math.floor(c.ms / 1000 - offset));
     const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
-    const txt = outFile('m9a-demo.chapters.raw.txt');
-    const json = outFile('m9a-demo.chapters.json');
+    const txt = outFile('m9b-demo.chapters.raw.txt');
+    const json = outFile('m9b-demo.chapters.json');
     fs.writeFileSync(txt.abs, chapters.map((c) => `${mmss(inVideo(c))} ${c.title}`).join('\n') + '\n');
     fs.writeFileSync(
       json.abs,
@@ -1296,8 +941,8 @@ async function demoAttempt(plan: DemoPlan, history: readonly string[]): Promise<
             'chapters[].ms': "milliseconds on the demo script's clock (zero = the first chapter's start)",
             offset: "seconds from that zero to the raw recording's first frame",
             demoSeconds: "seconds on the script's clock",
-            'm9a-demo.chapters.raw.txt': 'the raw recording (m9a-demo.mov / .mp4): ms / 1000 − offset; late on the trimmed file',
-            'm9a-demo.final.* and its .chapters.txt/.json': 'the trimmed video that viewers watch: scripts/finish-demo.sh writes them, with the cut head and the Mac file length applied',
+            'm9b-demo.chapters.raw.txt': 'the raw recording (m9b-demo.mov / .mp4): ms / 1000 − offset; late on the trimmed file',
+            'm9b-demo.final.* and its .chapters.txt/.json': 'the trimmed video that viewers watch: scripts/finish-demo.sh writes them, with the cut head and the Mac file length applied',
           },
           /** Seconds from the chapters' zero to the recording's first frame: a chapter is at `ms / 1000 − offset` in the raw video. */
           offset,
@@ -1321,8 +966,8 @@ async function demoAttempt(plan: DemoPlan, history: readonly string[]): Promise<
         2,
       )}\n`,
     );
-    record({ file: txt.rel, kind: 'data', description: 'M9a demo chapter list on the RAW recording timeline (the trimmed video has its own list from finish-demo.sh)' });
-    record({ file: json.rel, kind: 'data', description: 'M9a demo chapters, offset, input, cursor, screen, display switch, notes' });
+    record({ file: txt.rel, kind: 'data', description: 'M9b demo chapter list on the RAW recording timeline (the trimmed video has its own list from finish-demo.sh)' });
+    record({ file: json.rel, kind: 'data', description: 'M9b demo chapters, offset, input, cursor, screen, display switch, notes' });
     mergeEnv({ displayModes: savedDisplayModes(), displaySwitch: display.result });
   }
   if (loss) return { lost: loss };
@@ -1332,7 +977,7 @@ async function demoAttempt(plan: DemoPlan, history: readonly string[]): Promise<
   return { lost: null };
 }
 
-test('M9a demo recording with chapters', { tag: '@demo' }, async () => {
+test('M9b demo recording with chapters', { tag: '@demo' }, async () => {
   test.setTimeout(DEMO_BUDGET_MS + 60_000);
   const began = Date.now();
   const history: string[] = [];
@@ -1347,7 +992,7 @@ test('M9a demo recording with chapters', { tag: '@demo' }, async () => {
     }
   }
   // Every attempt lost its recording: the last attempt's chapters.json carries the history; the run reports it.
-  const json = outFile('m9a-demo.chapters.json').abs;
+  const json = outFile('m9b-demo.chapters.json').abs;
   try {
     const written = JSON.parse(fs.readFileSync(json, 'utf8')) as { notes: string[] };
     fs.writeFileSync(json, `${JSON.stringify({ ...written, notes: [...history, ...written.notes.filter((n) => !history.includes(n))] }, null, 2)}\n`);

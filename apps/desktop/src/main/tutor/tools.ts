@@ -19,10 +19,16 @@ const item = z.uuid().optional();
 /** The material a call names by its key: one capital letter, A when left out (spec 6.3). */
 const material = z.string().regex(/^[A-Z]$/).optional();
 /**
- * A text the agent writes, refused when it holds a control character: NUL breaks FTS5 and SQLite's length(), and a search's query and an accepted
- * proposal's text both reach an index. Tab, newline and return stay: they only separate words and lines.
+ * The characters an agent's text may not hold: C0 but tab, newline and return (they only separate words and lines), DEL and C1 (U+0080–U+009F) —
+ * NUL breaks FTS5 and SQLite's length(), and a search's query and an accepted proposal's text both reach an index —, and the bidi controls (ALM,
+ * LRM · RLM, the embeddings and overrides LRE … RLO, the isolates LRI … PDI), which would turn the card's, the saved note's and the exported
+ * file's text around.
  */
-const agentText = (max: number) => z.string().normalize('NFC').min(1).max(max).refine((q) => !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(q), { message: 'no control characters' });
+const REFUSED_IN_AGENT_TEXT = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f؜‎‏‪-‮⁦-⁩]/;
+/** Whether an agent's text holds a character it may not (above): the one check `search_materials` and `propose` share. */
+export const refusedInAgentText = (text: string): boolean => REFUSED_IN_AGENT_TEXT.test(text);
+/** A text the agent writes: NFC, 1 to `max` characters, refused when it holds a character it may not (refusedInAgentText). */
+const agentText = (max: number) => z.string().normalize('NFC').min(1).max(max).refine((q) => !refusedInAgentText(q), { message: 'no control characters' });
 
 /** The arguments as Learn reads them: the fields it uses, checked; any other field dropped, not refused. */
 export const TOOL_INPUTS = {

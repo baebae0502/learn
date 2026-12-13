@@ -5,7 +5,7 @@ import { scrubMaterial } from './boundary';
 import { paragraphFactsOf } from './facts';
 import { createScopeRegistry, type AcpScope, type ActiveTurn, type OutlineSnapshot, type ScopeRegistry, type TimeMaterial, type TurnPassage } from './scope';
 import { initOf, pdfInit, timeInit } from './scope-kit';
-import { TOOL_ANNOTATIONS, TOOL_DESCRIPTIONS, TOOL_INPUTS, callTool, toolDescription, toolInputSchemas, toolsOf, type ToolCallResult, type ToolDeps } from './tools';
+import { TOOL_ANNOTATIONS, TOOL_DESCRIPTIONS, TOOL_INPUTS, callTool, refusedInAgentText, toolDescription, toolInputSchemas, toolsOf, type ToolCallResult, type ToolDeps } from './tools';
 import { z } from 'zod';
 
 let db: Db;
@@ -23,6 +23,8 @@ const REVISION = newId();
 const MSG = newId();
 const TITLE = 'Attention <<<Is>>> All';
 const T0 = '2026-11-10T00:00:00.000Z';
+/** C1 and the bidi controls an agent's text may not hold (beside C0 and DEL): U+0080–U+009F, ALM, LRM · RLM, LRE … RLO, LRI … PDI. */
+const C1_AND_BIDI = ['\u0080', '\u0085', '\u009b', '\u009f', '\u061c', '\u200e', '\u200f', '\u202a', '\u202b', '\u202c', '\u202d', '\u202e', '\u2066', '\u2067', '\u2068', '\u2069'];
 /** Words that only the page texts hold: none may show outside a marker. */
 const word = (p: number) => `zebra${p}`;
 const pageText = (p: number, len?: number) => {
@@ -189,15 +191,22 @@ describe('the tool set', () => {
     expect(p.safeParse({ kind: 'note', at: 'x'.repeat(40), text: 'x'.repeat(2_000) }).success).toBe(true);
     expect(p.safeParse({ kind: 'note', at: '[[p42]]', text: 'x' })).toMatchObject({ success: true });
     expect(p.safeParse({ kind: 'note', at: '[[p42]]' }).error?.issues.map((i) => i.message)).toEqual(['a note needs text; a check question needs question and answer']);
-    // A control character (NUL breaks FTS5 and SQLite's length(); an accepted note is indexed and exported) is refused as search_materials refuses it;
-    // a line break and a tab are text.
-    for (const c of ['\u0000', '\u001b', '\u007f', '\u0008', '\u000b']) {
+    // A control character (NUL breaks FTS5 and SQLite's length(); an accepted note is indexed and exported) is refused as search_materials refuses it:
+    // C0 and DEL, C1 (U+0080–U+009F), and the bidi controls that would turn the card's and the saved note's text around (embeddings, overrides,
+    // isolates, the marks LRM · RLM · ALM). A line break, a return and a tab are text.
+    for (const c of ['\u0000', '\u001b', '\u007f', '\u0008', '\u000b', ...C1_AND_BIDI]) {
       for (const args of [{ kind: 'note', text: `a${c}b` }, { kind: 'check', question: `a${c}b`, answer: 'a' }, { kind: 'check', question: 'q', answer: `a${c}b` }]) {
         expect(p.safeParse({ at: '[[p42]]', ...args }).success, JSON.stringify(args)).toBe(false);
       }
       expect(TOOL_INPUTS.search_materials.safeParse({ query: `a${c}b` }).success, JSON.stringify(c)).toBe(false);
     }
     expect(p.safeParse({ kind: 'note', at: '[[p42]]', text: '첫 줄\n둘째 줄\t끝' })).toMatchObject({ success: true, data: { text: '첫 줄\n둘째 줄\t끝' } });
+    expect(p.safeParse({ kind: 'note', at: '[[p42]]', text: '첫 줄\r\n둘째 줄' }).success, 'a return is text, as search allows it').toBe(true);
+    // Their neighbours are text: no-break space, zero-width joiner (an emoji's), the line separator, Arabic and Hebrew letters themselves.
+    for (const c of ['\u00a0', '\u00a1', '\u200d', '\u2028', '\u2065', '\u206a', '\u0627', '\u05d0', '\u2029']) {
+      expect(p.safeParse({ kind: 'note', at: '[[p42]]', text: `a${c}b` }).success, JSON.stringify(c)).toBe(true);
+      expect(TOOL_INPUTS.search_materials.safeParse({ query: `a${c}b` }).success, JSON.stringify(c)).toBe(true);
+    }
     expect(p.safeParse({ kind: 'check', at: '[[p42]]', question: '무엇\n입니까?', answer: '\t정답' }).success).toBe(true);
     expect(toolInputSchemas.propose.safeParse({ kind: 'note', at: '[[p42]]', text: 't', foo: 1 }).success).toBe(false);
     expect(z.toJSONSchema(toolInputSchemas.propose, { io: 'input' })).toMatchObject({
@@ -207,6 +216,16 @@ describe('the tool set', () => {
         question: { maxLength: 500 }, answer: { maxLength: 1_000 }, material: { pattern: '^[A-Z]$' }, item: { format: 'uuid' },
       },
     });
+  });
+
+  it('one check refuses an agent\'s text for its control characters (search_materials and propose share it): C0 but tab, newline and return; DEL; C1; the bidi controls', () => {
+    for (let c = 0; c <= 0x9f; c += 1) {
+      const ch = String.fromCharCode(c);
+      const refused = (c < 0x20 && ch !== '\t' && ch !== '\n' && ch !== '\r') || c >= 0x7f;
+      expect(refusedInAgentText(`a${ch}b`), `U+${c.toString(16).padStart(4, '0')}`).toBe(refused);
+    }
+    for (const c of C1_AND_BIDI) expect(refusedInAgentText(c), JSON.stringify(c)).toBe(true);
+    for (const c of ['\u00a0', '\u200b', '\u200c', '\u200d', '\u2028', '\u2029', '\u2065', '\u206a', '\ufeff', '한글', '😀']) expect(refusedInAgentText(c), JSON.stringify(c)).toBe(false);
   });
 
   it('a name that is not a Learn tool is the caller\'s to answer: it throws VALIDATION_FAILED', async () => {

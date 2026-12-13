@@ -452,9 +452,9 @@ describe('what a search records', () => {
     }]);
   });
 
-  it('a control character in the query is a bad call (never an FTS error, never a lost record); tab, newline and return only separate words', async () => {
+  it('a control character in the query (C0, DEL, C1, a bidi control) is a bad call (never an FTS error, never a lost record); tab, newline and return only separate words', async () => {
     const d = rig({ [SHA.A]: { pages: ['membrane signal'] } });
-    for (const query of ['mem\u0000brane', '\u0000 ab', '\u0000', 'ab\u0000cd', 'mem\u0001brane', 'a\u001fb', 'x\u007fy', 'mem\u000bbrane']) {
+    for (const query of ['mem\u0000brane', '\u0000 ab', '\u0000', 'ab\u0000cd', 'mem\u0001brane', 'a\u001fb', 'x\u007fy', 'mem\u000bbrane', 'mem\u0085brane', 'mem\u202ebrane', 'mem\u2066brane', 'mem\u200fbrane']) {
       const s = oneDoc();
       const r = await call(s, { query }, d);
       expect(r, JSON.stringify(query)).toMatchObject({ isError: true, envelope: null, read: { tool: 'search_materials', outcome: 'failed', errorCode: 'BAD_ARGS', query: null } });

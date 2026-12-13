@@ -174,11 +174,13 @@ export function registerUiIpc(handle: Handle, deps: IpcDeps): void {
     const parent = mainWindowOf(event.sender);
     if (!parent) return false;
     const count = deps.getContext().conversations.purgeCount({ variant: input.variant, itemIds: itemIds ?? [] });
-    // `sessionItems` counts the items with sessions or annotations (R-D4), so it is set whenever either goes.
+    // `sessionItems` counts the items with sessions, annotations or check questions (R-D4), so it is set whenever any of them goes. The check
+    // questions are counted apart: "필기 N개" counts none (M9b P-12).
     const sessions = count.sessions > 0 ? { sessions: count.sessions } : {};
     const annotations = count.annotations > 0 ? { annotations: count.annotations } : {};
-    const sessionItems = count.sessions + count.annotations > 0 ? { sessionItems: count.items } : {};
-    const result = await deps.sheets.open(parent, { kind: 'purge', ...input, ...sessions, ...annotations, ...sessionItems });
+    const cards = count.cards > 0 ? { cards: count.cards } : {};
+    const sessionItems = count.sessions + count.annotations + count.cards > 0 ? { sessionItems: count.items } : {};
+    const result = await deps.sheets.open(parent, { kind: 'purge', ...input, ...sessions, ...annotations, ...cards, ...sessionItems });
     return result?.kind === 'purge' && result.confirmed;
   });
 

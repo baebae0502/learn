@@ -809,19 +809,23 @@ export class ConversationsRepository {
     })();
   }
 
-  /** What a purge takes besides the items: their live sessions, their live annotations and cards (P-17), and how many of the items hold either. */
-  purgeCount(input: { variant: PurgeVariant; itemIds: readonly string[] }): { sessions: number; annotations: number; items: number } {
+  /**
+   * What a purge takes besides the items: their live sessions, their live annotations, apart their live check questions (a check question is no
+   * 필기, so "필기 N개" counts none — M9b P-12; P-17 counted them together), and how many of the items hold any of them.
+   */
+  purgeCount(input: { variant: PurgeVariant; itemIds: readonly string[] }): { sessions: number; annotations: number; cards: number; items: number } {
     const i = parse(purgeCountSchema, input);
-    if (i.variant === 'collections') return { sessions: 0, annotations: 0, items: 0 };
+    if (i.variant === 'collections') return { sessions: 0, annotations: 0, cards: 0, items: 0 };
     const of = i.variant === 'empty' ? `SELECT id FROM items WHERE deleted_at IS NOT NULL` : `SELECT value FROM json_each(@ids)`;
     const args = i.variant === 'empty' ? {} : { ids: JSON.stringify(i.itemIds) };
     return this.db.prepare(`
       WITH target(id) AS (${of}),
       s AS (SELECT item_id FROM conversations WHERE deleted_at IS NULL AND item_id IN target),
-      n AS (SELECT item_id FROM annotations WHERE deleted_at IS NULL AND item_id IN target
-            UNION ALL SELECT item_id FROM cards WHERE deleted_at IS NULL AND item_id IN target)
-      SELECT (SELECT COUNT(*) FROM s) AS sessions, (SELECT COUNT(*) FROM n) AS annotations,
-             (SELECT COUNT(DISTINCT item_id) FROM (SELECT item_id FROM s UNION ALL SELECT item_id FROM n)) AS items`).get(args) as { sessions: number; annotations: number; items: number };
+      n AS (SELECT item_id FROM annotations WHERE deleted_at IS NULL AND item_id IN target),
+      c AS (SELECT item_id FROM cards WHERE deleted_at IS NULL AND item_id IN target)
+      SELECT (SELECT COUNT(*) FROM s) AS sessions, (SELECT COUNT(*) FROM n) AS annotations, (SELECT COUNT(*) FROM c) AS cards,
+             (SELECT COUNT(DISTINCT item_id) FROM (SELECT item_id FROM s UNION ALL SELECT item_id FROM n UNION ALL SELECT item_id FROM c)) AS items`)
+      .get(args) as { sessions: number; annotations: number; cards: number; items: number };
   }
 }
 

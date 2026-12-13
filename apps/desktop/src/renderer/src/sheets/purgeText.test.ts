@@ -54,4 +54,15 @@ describe('the purge sheet\'s words (P-25; dialogs.html?scene=purge, ?scene=empty
     expect(purgeText({ ...trash, annotations: 12, sessionItems: 3 }).body).toMatch(/ 휴지통에 있는 자료의 필기\u00a012개도 함께 지웁니다\.$/);
     expect(purgeText({ ...one, annotations: 0 }).body).toBe(base);
   });
+  it('says the check questions that go apart from the annotations, in the 필기 pane\'s words ("필기 N개" counts none — M9b P-12): two parts joined by 와, three by a comma, then 와', () => {
+    const base = '되돌릴 수 없습니다. 라이브러리 안의 사본도 지웁니다. 외부\u00a0연결\u00a0원본은 지우지 않습니다.';
+    const one = { kind: 'purge', variant: 'items', items: 1, collections: 0, name: '통계' } as const;
+    expect(purgeText({ ...one, cards: 2, sessionItems: 1 }).body).toBe(`${base} 이\u00a0자료의 확인\u00a0문제\u00a02개도 함께 지웁니다.`);
+    expect(purgeText({ ...one, annotations: 3, cards: 2, sessionItems: 1 }).body).toBe(`${base} 이\u00a0자료의 필기\u00a03개와 확인\u00a0문제\u00a02개도 함께 지웁니다.`);
+    expect(purgeText({ ...one, cards: 1, sessions: 2, sessionItems: 1 }).body).toBe(`${base} 이\u00a0자료의 확인\u00a0문제\u00a01개와 세션 2개도 함께 지웁니다.`);
+    expect(purgeText({ ...one, annotations: 3, cards: 2, sessions: 1, sessionItems: 1 }).body).toBe(`${base} 이\u00a0자료의 필기\u00a03개, 확인\u00a0문제\u00a02개와 세션 1개도 함께 지웁니다.`);
+    const trash = { kind: 'purge', variant: 'empty', items: 7, collections: 0 } as const;
+    expect(purgeText({ ...trash, annotations: 12, cards: 4, sessions: 6, sessionItems: 3 }).body).toMatch(/ 휴지통에 있는 자료의 필기\u00a012개, 확인\u00a0문제\u00a04개와 세션 6개도 함께 지웁니다\.$/);
+    expect(purgeText({ ...one, cards: 0 }).body).toBe(base);
+  });
 });

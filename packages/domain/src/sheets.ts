@@ -85,7 +85,8 @@ export type SheetPayload =
    * `name`: the one row's title or name when exactly one is chosen; the sheet's title names it. `sessions`: the tutor sessions that go
    * with the items, as main counted them, and `sessionItems` the items they belong to (T1a spec 6.2): the text says so when there are some. `annotations`: the live annotations and cards that go too (M9a; the sheet reads it from Task 15).
    */
-  | { kind: 'purge'; variant: PurgeVariant; items: number; collections: number; name?: string; sessions?: number; sessionItems?: number; annotations?: number }
+  /** `annotations`: the 필기 that go with the items; `cards`: their check questions, which are no 필기 (M9b P-12); `sessionItems`: the items holding any. */
+  | { kind: 'purge'; variant: PurgeVariant; items: number; collections: number; name?: string; sessions?: number; sessionItems?: number; annotations?: number; cards?: number }
   | LibraryCheckPayload
   | BackupDoneSheet
   | RestoreDoneSheet

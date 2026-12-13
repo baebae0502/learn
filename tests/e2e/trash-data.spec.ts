@@ -170,7 +170,7 @@ test('the purge sheet says how many annotations go with the items (one item, sev
 });
 
 // M9b (spec 14.3, 20.2): a purge with what proposals made and the places they name.
-test('M9b purge: the sheet counts the note and the check question accepted from proposals, with their session; after it no note, card or proposal of the PDF is left', async ({}, testInfo) => {
+test('M9b purge: the sheet counts the note and, apart, the check question accepted from proposals, with their session; after it no note, card or proposal of the PDF is left', async ({}, testInfo) => {
   test.setTimeout(180_000);
   const [lib, ud] = dirs(testInfo);
   const s = await launch(lib, ud);
@@ -191,8 +191,9 @@ test('M9b purge: the sheet counts the note and the check question accepted from 
     await specialRow(s.page, 'trash').click();
     await rowByTitle(s.page, doc!.title).click();
     const sheet = await expectWindow(s.app, 'sheet', () => runMenuCommand(s.app, 'item.trash'));
-    // The note and the card are its 필기 2개 (the page anchor the proposals share is every session's, never counted); the session goes too.
-    await expect(sheet.getByTestId('purge-text')).toHaveText('되돌릴 수 없습니다. 라이브러리 안의 사본도 지웁니다. 외부 연결 원본은 지우지 않습니다. 이 자료의 필기 2개와 세션 1개도 함께 지웁니다.');
+    // The note is its 필기 1개 and the card its 확인 문제 1개 — a check question is no 필기, as the 필기 pane counts (M9b P-12) — (the page anchor the
+    // proposals share is every session's, never counted); the session goes too.
+    await expect(sheet.getByTestId('purge-text')).toHaveText('되돌릴 수 없습니다. 라이브러리 안의 사본도 지웁니다. 외부 연결 원본은 지우지 않습니다. 이 자료의 필기 1개, 확인 문제 1개와 세션 1개도 함께 지웁니다.');
     await clickToCloseSheet(sheet, sheet.getByTestId('purge-confirm'));
     await expect.poll(async () => (await annotationRows(s.app, doc!.id)).length, { message: 'annotation rows' }).toBe(0);
     expect(await cardRows(s.app, doc!.id), 'cards').toEqual([]);

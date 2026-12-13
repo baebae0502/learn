@@ -19,13 +19,19 @@ export function purgeText(p: PurgePayload): { title: string; body: string; verb:
   }
 }
 
-/** The text, and after it what goes with the items when main counted some: their annotations and tutor sessions (M9a spec 17, T1a spec 6.2, 13). */
+/**
+ * The text, and after it what goes with the items when main counted some: their annotations, their check questions apart (no 필기 — M9b P-12; the
+ * 필기 pane's words) and tutor sessions (M9a spec 17, T1a spec 6.2, 13). Two parts are joined by 와, three by a comma and then 와.
+ */
 function withSessions(body: string, p: PurgePayload): string {
   const s = t.sheets.purge;
-  const annotations = p.annotations ?? 0;
-  const sessions = p.sessions ?? 0;
-  if (annotations + sessions === 0) return body;
-  const parts = annotations > 0 && sessions > 0 ? `${s.annotations(annotations)}${s.and} ${s.sessions(sessions)}` : annotations > 0 ? s.annotations(annotations) : s.sessions(sessions);
-  const sentence = p.variant === 'empty' ? s.goesWithTrash(parts) : p.items === 1 ? s.goesWithOne(parts) : s.goesWithMany(p.sessionItems ?? 0, parts);
+  const parts = [
+    ...((p.annotations ?? 0) > 0 ? [s.annotations(p.annotations!)] : []),
+    ...((p.cards ?? 0) > 0 ? [t.annotations.pane.checkCount(p.cards!)] : []),
+    ...((p.sessions ?? 0) > 0 ? [s.sessions(p.sessions!)] : []),
+  ];
+  if (parts.length === 0) return body;
+  const listed = parts.length === 1 ? parts[0]! : `${parts.slice(0, -1).join(', ')}${s.and} ${parts.at(-1)!}`;
+  const sentence = p.variant === 'empty' ? s.goesWithTrash(listed) : p.items === 1 ? s.goesWithOne(listed) : s.goesWithMany(p.sessionItems ?? 0, listed);
   return `${body} ${sentence}`;
 }

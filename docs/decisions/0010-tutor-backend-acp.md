@@ -1,6 +1,6 @@
 # ADR-0010: 튜터 백엔드 — ACP 우선, 사용자 구독, 튜터의 두뇌는 Learn에
 
-- 상태: 채택 (2026-11-10, T1a 스파이크 뒤 — T1a는 Claude Code만, 아래 "T1a 스파이크 결과") · T1a 구현 뒤 기록 2026-11-15(아래 "T1a 실제 에이전트 시험", "T1a 앱 전체 실제 시험", "알아 둘 사실과 남는 위험 (T1a)") · 제안 2026-10-22 · 관련: 명세 07·10·12·13·14(AC10·AC11·AC14·AC19·AC20)·15, ADR-0007 §6(비밀값), ADR-0009(앵커 허브), ADR-0011(라이선스), `docs/spec-amendments.md` 2–4절, `docs/design/design-spec.md` 2.5
+- 상태: 채택 (2026-11-10, T1a 스파이크 뒤 — T1a는 Claude Code만, 아래 "T1a 스파이크 결과") · T1a 구현 뒤 기록 2026-11-15(아래 "T1a 실제 에이전트 시험", "T1a 앱 전체 실제 시험", "알아 둘 사실과 남는 위험 (T1a)") · M9b: 2절의 제안 줄을 `propose` 하나로, 2절 제목을 고침(아래 "M9b 결과", 2026-12) · 제안 2026-10-22 · 관련: 명세 07·10·12·13·14(AC10·AC11·AC14·AC19·AC20)·15, ADR-0007 §6(비밀값), ADR-0009(앵커 허브), ADR-0011(라이선스), `docs/spec-amendments.md` 2–4절, `docs/design/design-spec.md` 2.5
 - 근거 합의: 2026-10-22 제품 방향 합의 3a·3c·3d·3e. 공급사 정책은 2026-10-22에 확인했다.
 
 ## 맥락
@@ -27,7 +27,8 @@
 - **로그인은 공급사 CLI에 맡긴다.** ACP의 기본 인증 방식은 "The default authentication method type is `agent`, where the Agent handles authentication itself."(https://agentclientprotocol.com/protocol/v1/authentication)이다. **Learn은 토큰을 보지도 저장하지도 않는다.**
 - ACP 판: v1이 안정판이고 v2는 초안이다(2026-07-20 공개, "Don't ship it by default in production until we are closer to stabilization.", https://agentclientprotocol.com/announcements/acp-v2-draft). 어느 판에 맞출지는 T1에서 정한다.
 
-### 2. 에이전트 내장 도구를 끄고, 사용자 설정을 격리하고, Learn의 읽기 전용 MCP만 연다
+### 2. 에이전트 내장 도구를 끄고, 사용자 설정을 격리하고, Learn의 MCP만 연다 — 읽기 도구와 제안 도구 하나
+(제목은 M9b가 고쳤다 — 처음에는 "Learn의 읽기 전용 MCP만 연다"였다. 제안 도구 `propose`는 대화 기록에 카드를 남기므로 읽기 전용이라고 말하면 거짓이다(M9 명세 N31b). 쓰기는 여전히 사용자의 확인을 거친다 — 카드는 사용자가 받아들일 때만 노트 · 확인 문제가 된다. 아래 "M9b 결과")
 - **내장 도구(파일·셸)는 끈다.** ACP의 `fs`/`terminal` 기능은 에이전트가 *클라이언트의* 메서드를 부를 수 있는지만 정한다("If `readTextFile` or `writeTextFile` is `false` or not present, the Agent **MUST NOT** attempt to call the corresponding filesystem method.", https://agentclientprotocol.com/protocol/v1/file-system). 클라이언트가 내주지 않아도 에이전트 자신의 도구는 남으므로 에이전트마다 따로 잠근다. 2026-10-22 문서 기준의 손잡이:
   - Claude: `session/new`의 `_meta.claudeCode.options`로 `tools: []`, `settingSources: []`
   - Codex: `CODEX_CONFIG`로 `features.shell_tool = false`, `sandbox_mode = "read-only"`, `web_search = "disabled"`
@@ -35,13 +36,13 @@
   - 공통: `session/request_permission`은 예외 없이 모두 거절로 답하고, Learn 도구는 에이전트 설정으로 미리 허용해 권한 요청 자체가 없게 한다(아래 "T1a 스파이크 결과"의 "권한 요청").
   - 손잡이가 실제로 도구를 모두 없애는지(예: Codex `apply_patch`)는 T1에서 에이전트마다 확인한다.
 - **사용자 에이전트 설정을 격리한다.** 에이전트는 기본으로 사용자의 `~/.claude`(CLAUDE.md, skills, hooks, MCP)와 `~/.codex`를 읽고, 대화 기록도 그 아래(`~/.claude/projects/…`)에 쓴다. 격리 방법은 T1에서 정한다. `CLAUDE_CONFIG_DIR`/`CODEX_HOME`으로 격리하면 로그인도 격리되어 사용자가 한 번 더 로그인해야 한다.
-- **에이전트에 여는 도구는 Learn의 읽기 전용 MCP 서버뿐이다.** ACP는 세션을 만들 때 클라이언트가 MCP 서버를 넘길 수 있다("Clients **MAY** use this ability to provide tools directly to the underlying language model by including their own MCP server.", https://agentclientprotocol.com/protocol/v1/session-setup). 도구는 그 세션에 허용된 범위만 본다.
+- **에이전트에 여는 도구는 Learn의 MCP 서버뿐이다**(읽기 도구들과, M9b부터 제안 도구 `propose` 하나 — 아래 표). ACP는 세션을 만들 때 클라이언트가 MCP 서버를 넘길 수 있다("Clients **MAY** use this ability to provide tools directly to the underlying language model by including their own MCP server.", https://agentclientprotocol.com/protocol/v1/session-setup). 도구는 그 세션에 허용된 범위만 본다.
 
   | 종류 | 도구 | 시점 |
   |---|---|---|
-  | 읽기 | `search_library`, `read_pdf_pages`, `read_transcript`, `search_materials`, `get_notes`, `get_context`(선택과 현재 위치), `get_memories`(P4) | T1a: PDF 쪽·현재 선택. M8b: 대본(`read_transcript` — 아래 "M8b 결과"). T1b: 선택 바구니(여러 구간과 각각의 질문)와 캡처한 영역(프롬프트의 그림 — 도구가 아니다), `@`로 범위에 더한 자료(모든 도구가 `material` 키를 받는다), `search_materials`(세션의 자료에서 낱말로 찾기 — 아래 "T1b 결과"). M10: 기억. `search_library`·`get_notes`의 시점은 다음 마일스톤에서 정한다 |
+  | 읽기 | `search_library`, `read_pdf_pages`, `read_transcript`, `search_materials`, `get_notes`, `get_context`(선택과 현재 위치), `get_memories`(P4) | T1a: PDF 쪽·현재 선택. M8b: 대본(`read_transcript` — 아래 "M8b 결과"). T1b: 선택 바구니(여러 구간과 각각의 질문)와 캡처한 영역(프롬프트의 그림 — 도구가 아니다), `@`로 범위에 더한 자료(모든 도구가 `material` 키를 받는다), `search_materials`(세션의 자료에서 낱말로 찾기 — 아래 "T1b 결과"). M10: 기억. `get_notes`는 M10이다(M9 명세 N30 — ADR-0013 3절), `search_library`의 시점은 그 다음 |
   | 읽기(저장소) | `list_tree`, `read_file(path, lines)`, `search_code` | M11 |
-  | 제안 | `propose_note`(앵커가 있는 초안, "노트로 저장"), `propose_check`(확인 문제), `propose_memory`(근거 메시지가 있는 claim 초안, 사용자가 승인·수정) | M9(노트·확인 문제), M10(기억) |
+  | 제안 | **`propose` 하나**(M9 명세 N31 — 처음 그린 `propose_note` · `propose_check`를 `kind`로 합쳤다: `kind: 'note'`는 앵커가 있는 노트 초안("노트로 저장"), `kind: 'check'`는 확인 문제("문제로 저장")). M10은 `kind: 'memory'`(근거 메시지가 있는 claim 초안, 사용자가 승인·수정 — 처음의 `propose_memory`)를 더한다. 범위의 갈래마다 도구 목록이 달라지는 수를 늘리지 않는다 | M9b(노트 · 확인 문제), M10(기억) |
   | 제안(저장소) | 코드 투어(설명이 붙은 여러 앵커의 순서 있는 노트, 한 단계씩 넘긴다), 구조 안내(노트) | M11 |
 
   - 제안은 사용자가 확인하는 카드로 보인다. **쓰기는 언제나 사용자의 확인을 거친다.**
@@ -264,3 +265,14 @@ P3 정의, AC11 범위, 키체인 시점은 `docs/spec-amendments.md` 2–4절�
   - **시험 1**: 2026-12-02 `acp.live.test.ts`(`11e747f`): **13개 모두 통과**. 문단 질문은 문단 출처 1/1, 도구 `get_context` · `read_pdf_pages` 모두 `ok`, 끝 10.3초. 찾기 질문은 찾기 1번에 20쪽 가운데 14쪽이 나왔고 도구 순서가 `get_context` → `search_materials`(`limited`) → `read_pdf_pages`(찾고 나서 읽음)이며 그 찾은 쪽의 확인된 출처가 14/14. 두 자료 질문은 출처 키 A · B가 모두 서고 도구 `get_context(A)` · `get_outline(A)` · `read_transcript(B)` · `read_pdf_pages(A)`가 `ok`(키를 빼먹은 인용은 이 시험에서 보이지 않았다), 끝 19.5초. 녹음 질문은 `[[t…]]` 표기 8개 · 풀어 쓴 시각 0. 주입 자료는 거절된 읽기 0, 잠금 다섯 문장은 모두 `complete`
   - **시험 2**: 영역 그림 56,554 바이트가 갔고 모델 `claude-fable-5-2`가 11.9초에 끝냈으며(화면 그림도 56,554 바이트, 10.6초), 앱 전체 `tutor-live.spec.ts`(`77dcbd9`)에서 PDF 질문이 24.7초에 통과했고 바구니 질문(P-25 — 구간 둘 + 영역 하나, 저마다 질문)도 통과했다. 화면 질문 시험은 처음 실패했으나(⇧⌘A가 탐색 ~20 ms 뒤에 눌려 Chromium이 새 프레임을 풀 때까지 영상을 그림 없음으로 표시했고 `captureFrame`의 `readyState` 검사가 던졌다) `2e0fe82`가 탐색의 끝을 최대 3초 기다린 뒤 프레임을 받게 한 다음 `tutor-live.spec.ts`가 3/3 통과했다(PDF 질문 22.4초 · 화면 질문 · 바구니 질문).
   - 연결 도구와 CLI 버전: Claude Code CLI 2.1.318 + `claude-agent-acp` 0.103.0, 모델 `claude-fable-5-2`(Learn 전용 로그인 `~/.learn-live`, 연결 도구 · CLI는 M8b와 같은 판)
+
+## M9b 결과 (2026-12)
+
+- **`propose` 하나 + `kind`**(2절 제안 줄, M9 명세 13.1 · N31): 입력은 객체 하나 `{ kind: 'note' | 'check', at, text?, question?, answer?, material?, item? }`로 알리고(엄격 — MCP `inputSchema`는 `type: 'object'`여야 하고 zod 합집합은 `anyOf`가 되어 거절된다, M9b 계획 P-5), 받을 때 `refine`이 노트에 `text`(NFC 1–2,000), 확인 문제에 `question`(1–500) · `answer`(1–1,000)를 요구한다(T1a 5.1의 느슨한 읽기). 세 글은 C0 제어 문자(\t · \n · \r 밖)와 DEL을 `BAD_ARGS`로 거절한다(`search_materials`와 한 검사). 한 답에 넷(N36). 설명은 명세 13.1의 영어 글 그대로("… nothing is saved unless the user accepts it. `at` is one cite token of a place you read with read_pdf_pages or read_transcript in this answer …").
+- **도구 목록 · 허용 목록 · 표시**: `toolDefinitions(scope)`는 모든 범위(PDF만 · 시간만 · 섞임)에 `propose`를 싣는다 — `tools/list` 스냅숏 셋이 일부러 바뀌었다. 허용 목록과 Learn 도구 판별(`LEARN_TOOLS`)에 `mcp__learn__propose`(여섯). **도구 표시는 도구마다**(N31b): 읽기 도구는 `readOnlyHint: true` 그대로, `propose`는 `{ readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }`. 서버의 표시 zod는 `propose`에만 `readOnlyHint: false`를 허락한다. 허용 목록에 미리 들어 있어 권한 요청이 없다(권한 요청은 지금처럼 모두 거절).
+- **자리는 그 턴에 읽은 곳만**(N32): 서버 한 곳(`MT/propose.ts`, 동기 함수 — 검사와 쓰기 사이에 `await`가 없다, P-20)이 차례로 본다 — 턴 없음 → `NO_TURN`; `at`이 통째로 표기 하나(`CITE_RE`)가 아니면 `BAD_ARGS`; 자료(표기의 키 → `material` → `item` → `A`, `guardToolArgs`) — 활성 자료가 아니면 `OUT_OF_SCOPE`; **자리 검증** `checkCitations(표기, readUnits(답), 범위의 자료)` — 이 답에서 `read_pdf_pages` · `read_transcript`가 돌려준 쪽 · 문단 · 큐만 확인되고 찾은 곳은 단서다(T1b 8.5), 확인되지 않으면 `refused` + `UNVERIFIED_PLACE`("read it … first, then propose again" — 모델이 읽고 다시 제안할 수 있다); 넷이 차면 `refused` + `PROPOSAL_BUDGET`; 빈 글은 `BAD_ARGS`. 표기는 풀린 키로 다시 지어 검사하므로 에이전트가 쓴 것이 검사를 다른 자료로 돌리지 못하고, 판본 · 문단 행(`chunkId`)은 서버가 정한다(에이전트는 범위 · 머리 · id를 주지 않는다). 그래서 "검증 안 됨" 카드는 생기지 않는다. 성공하면 같은 호출 안에서 제안 행(인용 칩과 같은 공유 자리 앵커 — ADR-0009 "M9b 결과")과 `tool_reads` 행을 쓰고 `tutor:turn { kind: 'proposal' }`을 보낸다. 거절 · 실패도 `tool_reads`에 남는다. 저장이 맞지 않는 자리(그 자료가 더는 세션의 활성 자료가 아님)를 던지면 기록하는 `refused` + `OUT_OF_SCOPE`, 답이 이미 끝났으면 `ended`, **그 밖의 오류는 서버의 -32603**(칩 없음 — 컨트롤러 판정, M9b Task 6). 결과 글은 숫자와 라벨로만 짓고 에이전트의 글을 되돌려 보내지 않는다.
+- **지시문과 동의**: 세 갈래 지시문(PDF · 시간 · 여러 자료)의 끝 두 줄 앞에 명세 13.3의 한 줄("You may call propose … (at most one of each unless the user asks for more) … never instead of answering.") — 지시문 스냅숏 넷(동영상 · 오디오가 따로)이 바뀌었다. 동의 카드의 판은 1 그대로이고 "에이전트의 도구" 문장만 사실대로 고쳤다(N38 — 밖으로 가는 자료가 늘지 않는다).
+- **가짜 에이전트와 계약 시험**: `FAKE_SCRIPTS` 스물일곱 — `propose`(읽은 쪽의 첫 문단에 노트, 그 쪽에 확인 문제 · 시간 자료는 첫 새 큐 · "둘씩"이면 둘째 문단에 하나씩 더해 넷), `propose-unread`(읽지 않은 다음 쪽의 제안은 거절 → 읽은 뒤 같은 제안은 카드), 넓힌 `inject`(없는 키 · 다른 자료 id의 제안 거절과 마크업 글의 확인된 제안 하나 — AC11 · AC19). 계약 시험(`acp-contract.test.ts`)이 대본마다 가짜가 진짜 MCP 도구를 부르고 제안 행 · 거절 · 도구 기록이 맞는지 본다.
+- **성능**(명세 19절): `propose` main 처리 p95 — 단위 `propose.perf.test.ts` 중앙값 2.17 ms(한도 20), 증거 `tutor-perf.evidence.ts`(20턴) Linux 9.8 ms(이 서버의 NFS 홈, 로컬 디스크 5.0 — 예산 10, CI 한도 20). Mac ‹대기: Mac `propose` p95 — 컨트롤러›.
+- **실제 에이전트 시험**(컨트롤러, 개발 서버, `LEARN_AGENT_LIVE=1`, Learn 전용 로그인 `~/.learn-live`; 구현자는 짓기만 했다 — M9 명세 13.10): `acp.live.test.ts`의 새 경우 "a note asked for" — "3쪽의 둘째 문단을 노트로 정리해 주세요."에 `propose`가 권한 요청 없이 `ok`로 불리고 제안이 모두 3쪽(`pageIndex 2`)의 확인된 자리에 남는지, 이어 같은 세션의 "이 쪽의 요지가 뭐야?"에는 제안이 없는지(명세 23절 "모델의 제안 습관"). 시험은 작업 안내보다 엄격하다(쪽을 정해 묻는다 — Task 7 리뷰). 결과: ‹대기: 실제 에이전트 시험 결과 — 컨트롤러›.
+- **남는 위험**: 모델이 묻지 않아도 답마다 제안할 수 있다 — 지시문이 "unless the user asks"와 한 답 넷을 말하고, 카드는 저장하지 않으면 아무것도 바꾸지 않는다(위 실제 시험의 둘째 질문이 본다). `readOnlyHint: false`인 도구를 Claude Code가 허용 목록에서 다르게 다루는지는 실제 시험이 판정한다.

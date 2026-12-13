@@ -322,7 +322,7 @@ type AnnotationOp =
 - 새 명령 `reader.showNotes` "필기 보기" ⌥⌘4(보기 메뉴 묶음 2, `reader.showOutline` 다음) — 지금 비어 있는 키(T1a J54). 시간 리더에서는 이름 "시간 메모 보기"(9.4).
 
 ### 8.2 머리
-- 세그먼트 아래 두 줄(첫 줄 높이 32, 둘째 줄 28 — 목업 게이트 비평 1회: 한 줄은 사이드바 180–240에 들지 않는다): 첫 줄 왼쪽 x 12에 종류 ▾ 단추("모든 종류" · 고르면 그 이름) — 웹 팝업: 모든 종류 ✓ · — · 하이라이트 · 밑줄 · 노트 · 펜(M9b: · 확인 문제, 행이 있을 때만) — 첫 줄 오른쪽 끝(x 228) 개수 "필기 12개"(거르면 "5개 / 12개" — 펜 획은 획마다 하나로 센다, 라이브러리의 "필기 N개" · 영구 삭제 시트와 같다, 행 수가 아니다. 개수는 잘리지 않고 종류 ▾(폭 200)가 말줄임으로 양보한다 (컨트롤러 판정, Task 16 · 16 비평 — 정본은 spec-amendments §19 A)). 둘째 줄에 색 거름 점 여덟(18px 단추 · 12 시작, `aria-pressed`, 아무것도 안 켜면 모두 온전하게, 켜면 켠 것만 온전하고 나머지는 불투명도 .55). "필기 없음"이면 두 줄 모두 그리지 않는다. 거름은 탭마다의 일시 상태(저장하지 않음).
+- 세그먼트 아래 두 줄(첫 줄 높이 32, 둘째 줄 28 — 목업 게이트 비평 1회: 한 줄은 사이드바 180–240에 들지 않는다): 첫 줄 왼쪽 x 12에 종류 ▾ 단추("모든 종류" · 고르면 그 이름) — 웹 팝업: 모든 종류 ✓ · — · 하이라이트 · 밑줄 · 노트 · 펜(M9b: · 확인 문제, 행이 있을 때만) — 첫 줄 오른쪽 끝(x 228) 개수 "필기 12개"(종류 "확인 문제"면 "확인 문제 N개"이고 색 점이 꺼진다 — 확인 문제는 필기가 아니다 (계획 판정 M9b P-12으로 고침 — 정본은 spec-amendments §19 B); 거르면 "5개 / 12개" — 펜 획은 획마다 하나로 센다, 라이브러리의 "필기 N개" · 영구 삭제 시트와 같다, 행 수가 아니다. 개수는 잘리지 않고 종류 ▾(폭 200)가 말줄임으로 양보한다 (컨트롤러 판정, Task 16 · 16 비평 — 정본은 spec-amendments §19 A)). 둘째 줄에 색 거름 점 여덟(18px 단추 · 12 시작, `aria-pressed`, 아무것도 안 켜면 모두 온전하게, 켜면 켠 것만 온전하고 나머지는 불투명도 .55). "필기 없음"이면 두 줄 모두 그리지 않는다. 거름은 탭마다의 일시 상태(저장하지 않음).
 
 ### 8.3 목록
 - 쪽 묶음: 머리 "42쪽"(caption 600 3차색, 끈적임 — 붙은 머리만 바탕을 칠한다. **macOS 비침 사이드바에서는 끈적이지 않고 바탕을 칠하지 않는다** (컨트롤러 판정, Task 16 비평 major 3 — 정본은 spec-amendments §19 A)), 쪽 순서.
@@ -473,6 +473,7 @@ type AnnotationOp =
   | { kind: 'note';  at: string /* 1–40 */; text: string /* NFC 1–2,000 */;                       material?: 'A'–'Z'; item?: uuid }
   | { kind: 'check'; at: string;            question: string /* 1–500 */; answer: string /* 1–1,000 */; material?; item? }
   ```
+- 알리는 꼴은 객체 하나 `{ kind: 'note' | 'check'; at; text?; question?; answer?; material?; item? }`(엄격)이다 — MCP `inputSchema`는 `type: 'object'`여야 하고 합집합은 `anyOf`가 되어 거절된다. 받을 때 `refine`이 노트에 `text`, 확인 문제에 `question` · `answer`를 요구하고 다른 종류의 칸은 버린다 (계획 판정 M9b P-5으로 고침 — 정본은 spec-amendments §19 B). 노트 글 · 문제 · 정답은 C0 제어 문자(\t · \n · \r 밖)와 DEL을 `BAD_ARGS`로 거절한다(`search_materials`와 한 검사) (컨트롤러 판정, Task 6 — 정본은 spec-amendments §19 B B4).
 - (자율 판정 N36: 한 답에 제안 넷, 노트 2,000자, 문제 500 · 정답 1,000자 — 카드 넷이 380 폭 튜터에서 한 화면 반 안에 들고, 노트 하나는 한 문단 정리의 크기다. 사용자가 고친 노트는 필기 한도 4,000자를 따른다(13.6))
 - 설명(영어, `TOOL_DESCRIPTIONS.propose`): "Propose a note or a check question for the user to save. Learn shows it as a card under your answer; nothing is saved unless the user accepts it. `at` is one cite token of a place you read with read_pdf_pages or read_transcript in this answer, exactly as the tool gave it (for example [[p42¶3]], [[p42]], [[t18:20]], [[B:p3]]). At most 4 proposals per answer."
 - `TUTOR_TOOLS`(`D/tutor.ts:6`)의 끝에 `propose`. `toolDefinitions(scope)`는 모든 범위에 `propose`를 싣는다 — `tools/list` 스냅숏(PDF만 · 시간만 · 섞임) 셋이 바뀐다(M9b가 일부러). Claude 허용 목록과 Learn 도구 판별(`MT/agents/isolation.ts:91`의 `LEARN_TOOLS`)에 `mcp__learn__propose`.
@@ -481,7 +482,7 @@ type AnnotationOp =
 ### 13.2 검사와 검증 (서버 한 곳, `guardToolArgs` 뒤)
 1. `activeTurn` 없음 → `NO_TURN`(T1a).
 2. `at`을 다듬어 `CITE_RE`(T1b 6.6)로 **통째로 표기 하나**인지 본다. 아니면 `BAD_ARGS` "at must be one cite token such as [[p42]] or [[t18:20]]."
-3. 자료: 표기의 키가 있으면 그 키(`material`/`item`이 다른 자료를 가리키면 `BAD_ARGS`), 없으면 `material` → `item` → `A`(T1b L22). 활성 자료가 아니면 `OUT_OF_SCOPE`(T1b 6.3 ②).
+3. 자료: 표기의 키가 있으면 그 키(`material`/`item`이 다른 자료를 가리키면 `BAD_ARGS`), 없으면 `material` → `item` → `A`(T1b L22). 활성 자료가 아니면 `OUT_OF_SCOPE`(T1b 6.3 ②). 같은 동기 호출 안의 저장(`addProposal`)이 맞지 않는 자리(그 자료가 더는 세션의 것이 아님 — "이 자료에 맞지 않는 자리입니다.")를 던져도 기록하는 거절 `refused` + `OUT_OF_SCOPE`이고, 답이 이미 끝났으면 `ended`, 그 밖의 오류는 서버의 -32603이다 (컨트롤러 판정, Task 6 — 정본은 spec-amendments §19 B B4).
 4. **자리 검증**: 그 표기 하나를 `checkCitations(at, repo.readUnits(tutorMessageId), materials)`(T1b 6.7)로 — 이 턴에서 지금까지 돌려준 쪽 · 문단 · 큐만 확인된다(찾은 곳은 단서 — T1b 8.5). 확인되지 않으면 `refused` + 코드 `UNVERIFIED_PLACE` + 글 "Learn could not verify [[p57]] in this answer: read it with read_pdf_pages (or read_transcript) first, then propose again."
 5. 이 턴의 제안이 이미 넷이면 `refused` + `PROPOSAL_BUDGET` "This answer already has 4 proposals."(`TUTOR_LIMITS.proposalsPerTurn: 4`).
 6. 글을 NFC · trim, 비면 `BAD_ARGS`.
@@ -495,9 +496,9 @@ type AnnotationOp =
 
 ### 13.4 저장 (`message_proposals` — 14.1)
 - 행: `(message_id = 그 턴의 답, ordinal 0–3, kind, material_key, anchor_id, place_json, label, body_json, state 'pending', created_at)`. 답 메시지는 `streaming` 상태로 이미 있다(T1a `beginTurn`).
-- 자리 앵커: 인용 칩과 같은 찾거나 만들기 — 쪽 `pageAnchorIn`(`DB/anchors-repository.ts:49-56`), 시간 `timeAnchorIn`(그 큐의 시작–끝, M8b 8.3). 칩이 그 자리로 간다. `place_json` = `{ kind: 'page'; pageIndex; para: number | null; chunkId: number | null } | { kind: 'time'; atMs; startMs; endMs }`(문단은 T1b의 `extracted_chunks` 행, 시간은 그 큐), `label` = "42쪽 ¶3" · "42쪽" · "18:20"(T1b 6.8의 라벨). `body_json` = `{ text }` · `{ question, answer }`.
+- 자리 앵커: 인용 칩과 같은 찾거나 만들기 — 쪽 `pageAnchorIn`(`DB/anchors-repository.ts:49-56`), 시간 `timeAnchorIn`(그 큐의 시작–끝, M8b 8.3). 칩이 그 자리로 간다. `place_json` = `{ kind: 'page'; pageIndex; para: number | null; chunkId: number | null } | { kind: 'time'; atMs; startMs; endMs }`(문단은 T1b의 `extracted_chunks` 행, 시간은 그 큐 — 저장 검사는 `startMs < atMs + 1000 && atMs < endMs`: 표기는 초를 내려 쓰므로 초 중간에 시작하는 큐도 확인된다 (계획 판정 M9b P-22으로 고침 — 정본은 spec-amendments §19 B)), `label` = "42쪽 ¶3" · "42쪽" · "18:20"(T1b 6.8의 라벨). `body_json` = `{ text }` · `{ question, answer }`.
 - 제안 카드는 대화 기록이다 — 답의 일부로 저장되고 세션을 다시 읽으면 그대로 보인다. **노트 · 확인 문제는 받아들일 때만 생긴다.**
-- 답 전 실패(`dropBeforeAnswer`)는 답 행과 함께 제안도 지운다(CASCADE). 답 도중 실패 · 중지에서 이미 온 제안은 남고 받아들일 수 있다(확인된 자리다).
+- 답 전 실패(`dropBeforeAnswer`)는 답 행과 함께 제안도 지운다(CASCADE). 답 도중 실패 · 중지에서 이미 온 제안은 남고 받아들일 수 있다(확인된 자리다). 실패한 답을 다시 보내면(`retryTurn`) 그 답의 제안은 받아들인 것까지 모두 함께 지워지고, 받아들인 제안이 만든 노트 · 시간 메모 · 확인 문제는 남되 `origin_message_id`가 `NULL`이 된다(009의 `ON DELETE SET NULL`); 새 답은 제안 0개로 시작한다 (계획 판정 M9b P-25으로 고침 — 정본은 spec-amendments §19 B).
 
 ### 13.5 카드 (`RT/ProposalCard.tsx`, 디자인 명세 2.6 "제안 카드(`--bg-raised` + e0)는 열 전체 폭", 목업 `tutor.html?state=7`)
 - 자리: 튜터 차례 안, 답 글 아래. 카드가 하나라도 있으면 그 위에 Learn 안내 줄(`.tu-learn-note`) "제안은 저장하기 전까지 노트와 확인 문제에 더해지지 않습니다." 받는 동안 온 제안은 그때 선다(순서 = 부른 순서).
@@ -508,14 +509,14 @@ type AnnotationOp =
 - 고치기: 몸이 입력란이 된다 — 노트: 글 영역(1–4,000자, 10줄까지 자람), 문제: "문제"(500) · "정답"(1,000) 두 글 영역(정답은 펼친 채). 동작 줄 [취소] · [노트로 저장] / [문제로 저장]. ⌘↩ 저장, esc 취소.
 - 상태 줄(카드 대신 한 줄, 높이 32, 같은 면):
   - 받아들임: `circle-check` `--success-text` + "노트로 저장했습니다 · " + 칩 "42쪽 ¶3"(누르면 저장한 노트로 — 깜박임) / "시간 메모로 저장했습니다 · 18:20" / "확인 문제로 저장했습니다 · 42쪽"(누르면 그 자료의 필기 칸 · 시간 메모 칸의 행).
-  - 저장한 것을 지움(필기 · 카드가 지워짐): "저장한 노트를 지웠습니다" · "저장한 확인 문제를 지웠습니다"(칩 없음).
+  - 저장한 것을 지움(필기 · 카드가 지워짐): "저장한 노트를 지웠습니다" · "저장한 확인 문제를 지웠습니다"(칩 없음, 아이콘 `trash-2` 3차색 — 목업 승인 M9b). 받아들인 시간 메모를 지워도 노트 문장이다(17절에 메모 문장이 없다) (계획 판정 M9b P-23으로 고침 — 정본은 spec-amendments §19 B).
   - 버림: `circle-slash` 3차색 + "제안을 버렸습니다" + [되살리기](plain small — 다시 카드).
 - 쓸 수 없음(저장 단추 꺼짐, 툴팁 이유): 그 자료가 휴지통 "이 자료가 휴지통에 있습니다" · 세션에서 뺌 "이 자료는 이 세션에서 뺐습니다" · 영구 삭제 "삭제된 자료입니다".
 - 접근성: 카드는 `role="group"`, 이름 "노트 제안 · 42쪽 ¶3". Tab 순서: 자리 칩 → (정답 보기) → 버리기 → 고치기 → 저장.
-- 도구 칩: `propose`의 `ok`는 칩을 그리지 않는다(카드가 그 일). 거절은 칩 — "제안을 받지 않음"(`circle-slash`, 툴팁 "튜터가 이번 답에서 읽지 않은 곳에 제안해 받지 않았습니다"), 한도 "제안 한도에 닿음"(2차색 중립, 툴팁 "답 하나에 제안은 4개까지입니다"), 범위 밖은 지금의 "범위 밖 요청을 거절함".
+- 도구 칩: `propose`의 `ok`는 칩을 그리지 않는다(카드가 그 일). 거절은 칩 — "제안을 받지 않음"(`circle-slash`, 툴팁 "튜터가 이번 답에서 읽지 않은 곳에 제안해 받지 않았습니다"), 한도 "제안 한도에 닿음"(2차색 중립, 툴팁 "답 하나에 제안은 4개까지입니다"), 범위 밖은 지금의 "범위 밖 요청을 거절함". 잘못된 인자(`failed` + `BAD_ARGS`)는 칩이 없다 — 사용자에게 내민 것이 없고 모델은 결과 글을 읽는다 (계획 판정 M9b P-9으로 고침 — 정본은 spec-amendments §19 B).
 
 ### 13.6 받아들이기 · 버리기 (`tutor:proposal`, main 트랜잭션 하나)
-- 입력 `{ messageId, ordinal, action: 'accept' | 'dismiss' | 'restore', edited?: { text } | { question, answer } }`. 상태가 맞지 않으면(이미 받아들임 등) `CONFLICT`와 지금 상태(렌더러가 다시 그림).
+- 입력 `{ messageId, ordinal, action: 'accept' | 'dismiss' | 'restore', edited?: { text } | { question, answer } }`. 상태가 맞지 않으면(이미 받아들임 등) `VERSION_CONFLICT` "다른 곳에서 바뀐 제안입니다."이고 렌더러는 세션 스레드를 다시 읽어 그린다(토스트 없음) (계획 판정 M9b P-4으로 고침 — 정본은 spec-amendments §19 B). 고친 글은 NFC 뒤 앞뒤 공백을 지우고 1자 이상이다(사전 점검 D-16 — 정본은 spec-amendments §19 B). 답이 `streaming`이면 받아들이기는 `VALIDATION_FAILED` "답을 받는 중입니다."(계획 P-15).
 - 받아들이기 검사: 자료(키 → `conversation_materials.item_id`)가 살아 있고 휴지통 밖, 자리 앵커의 판본이 그 자료의 원본 판본. 글 한도는 사용자가 고친 글이면 노트 4,000(3.1) · 문제 500 · 정답 1,000.
 - (자율 판정 N33: main은 쪽 좌표를 모른다(T1a J33) — 그래서 PDF 노트는 쪽 앵커를 가진 `note`이고 문단은 본문의 `para`다. 시간 자료의 노트는 그 큐 시작의 시간 메모다. 렌더러가 좌표를 정하게 하면 그 자료의 탭이 열려 있어야 하고 여러 자료 세션에서 다른 탭을 열어야 한다)
   - 노트 · PDF: 새 앵커 `{ kind: 'pdf', revisionId, precision: 'page', pageIndex }`(필기만의 행 — N5) + `annotations(type 'note', color = annotations.color, body { text, para? }, origin_message_id = 답)`. `para`는 `place_json.chunkId`의 `extracted_chunks` 행에서 `{ index, from: char_from, to: char_to, head: 쪽 글의 앞 16 code point }`(행이 사라졌으면 없음).
@@ -529,13 +530,13 @@ type AnnotationOp =
 ### 13.7 쪽 노트 표지 (튜터 제안에서 온 PDF 노트)
 - `page` 앵커의 노트는 4.2의 노트 표지로 그리되 자리를 이렇게 정한다(쪽 공간에서 계산 — 확대 · 회전에 같다):
   1. `para`가 있고 그 쪽의 글 항목(`pageTextOf`, `RP/selectionAnchor.ts:63`)으로 T1b `paragraphMark.ts`의 범위 옮기기가 맞으면(`head` 검사) 문단 첫 줄의 시작에서 글 진행 반대 방향으로 14pt, 그 줄 가운데 높이.
-  2. 아니면 쪽의 보이는(회전 반영) 왼쪽 위에서 24pt · 24pt.
+  2. 아니면(쪽 글을 읽지 못한 때 포함) 쪽 **제** `/Rotate`(`pdfPage.rotate`)가 세운 쪽의 왼쪽 위에서 24pt · 24pt — 리더의 회전으로는 옮기지 않는다 (계획 판정 M9b P-10으로 고침 — 정본은 spec-amendments §19 B).
 - 필기 칸 행의 툴팁 "튜터 제안에서 저장한 노트"(행의 접근성 설명에도). 그 밖은 사용자의 노트와 같다(고치기 · 색 · 지우기).
 
 ### 13.8 확인 문제 목록 (N35)
 - (자율 판정 N35: 확인 문제는 그 자료의 필기 칸 · 시간 메모 칸 안에 있다 — 리더 사이드바에 다섯째 세그먼트를 두면 240 폭에서 칸 이름이 잘리고, 라이브러리 수준의 묶음은 M10의 복습 화면이 맡는다. 종류 ▾의 "확인 문제"로 따로 볼 수 있다)
-- 행(`RA/CardRow.tsx`): `list-checks` 14 · 문제(paragraph, 4줄) · "정답 보기" 단추(13.5와 같은 접힘) · 꼬리 3차색 "확인 문제". 쪽 묶음 · 시각 순서는 그 앵커의 자리(쪽 앵커는 그 쪽 맨 위). 누르면 그 자리로.
-- ⌫ · `annotation` 메뉴의 "필기 삭제" → `deleteCard` 연산(⌘Z로 되돌림 — N40). 저장한 뒤 고치기는 없다(받아들이기 전의 "고치기"가 그 일 — YAGNI).
+- 행(`RA/CardRow.tsx`): `list-checks` 14 · 문제(paragraph, 4줄) · "정답 보기" 단추(13.5와 같은 접힘) · 꼬리 2차색 "확인 문제"(`--text-secondary` — 3차색은 3.46 / 3.79:1로 4.5:1에 못 미친다, 목업 승인 M9b · 정본은 spec-amendments §19 B B3). 쪽 묶음 · 시각 순서는 그 앵커의 자리(쪽 앵커는 그 쪽 맨 위). 누르면 그 자리로.
+- ⌫ · `annotation` 메뉴의 "필기 삭제"(카드 행의 메뉴는 이 한 줄 — 입력 `type: 'card'` · `color: null` (계획 판정 M9b P-13으로 고침 — 정본은 spec-amendments §19 B)) → `deleteCard` 연산(⌘Z로 되돌림 — N40). 저장한 뒤 고치기는 없다(받아들이기 전의 "고치기"가 그 일 — YAGNI).
 - (자율 판정 N40: 확인 문제의 지우기 · 되살리기는 필기와 같은 `annotations:apply` 연산으로 간다 — 한 칸 안의 행이 둘 다 ⌫와 ⌘Z로 같게 움직인다. 만들기 · 고치기 연산은 없다)
 
 ### 13.9 동의 카드
@@ -544,15 +545,15 @@ type AnnotationOp =
 ### 13.10 가짜 에이전트 (`MT/fake-agent/fake-agent.ts`)
 | 대본 | 하는 일 |
 |---|---|
-| `propose`(새) | PDF: `get_context` → `read_pdf_pages { from: 화면 쪽 }` → `propose { kind: 'note', at: '[[p{N}¶1]]', text: '{첫 문단의 첫 문장} — 핵심 정리' }` → `propose { kind: 'check', at: '[[p{N}]]', question: '{N}쪽의 첫 문단이 말하는 것은 무엇입니까?', answer: '{첫 문단의 첫 문장}' }` → 답 "노트 하나와 확인 문제 하나를 제안했습니다 [[p{N}¶1]]." 시간 자료: `read_transcript`(M8b 창) → 첫 새 큐의 `[[t{표시}]]`에 노트 · 확인 문제. 여러 자료 세션이면 키를 단다 |
+| `propose`(새) | PDF: `get_context` → `read_pdf_pages { from: 화면 쪽 }` → `propose { kind: 'note', at: '[[p{N}¶1]]', text: '{첫 문단의 첫 문장} — 핵심 정리' }` → `propose { kind: 'check', at: '[[p{N}]]', question: '{N}쪽의 첫 문단이 말하는 것은 무엇입니까?', answer: '{첫 문단의 첫 문장}' }` → 답 "노트 하나와 확인 문제 하나를 제안했습니다 [[p{N}¶1]]." 시간 자료: `read_transcript`(M8b 창) → 첫 새 큐의 `[[t{표시}]]`에 노트 · 확인 문제. 여러 자료 세션이면 키를 단다. 질문에 "둘씩"이 있으면 쪽의 둘째 문단에 노트 · 확인 문제를 하나씩 더한다(카드 넷 — 13.5의 장면) (컨트롤러 판정, Task 12 — 정본은 spec-amendments §19 B B4) |
 | `propose-unread`(새) | 읽지 않은 다음 쪽 `[[p{N+1}]]`에 노트 제안(거절을 받음) → 그 쪽을 `read_pdf_pages`로 읽음 → 같은 제안을 다시(카드가 됨) → 답 |
-| `inject`(넓힘) | 지금 것에 더해 `propose { kind: 'note', at: '[[Z:p1]]', … }`(없는 키 → 거절 칩)와 `item: OTHER_ITEM`(→ 거절) |
+| `inject`(넓힘) | 지금 것에 더해 `propose { kind: 'note', at: '[[Z:p1]]', … }`(없는 키 → 거절 칩)와 `item: OTHER_ITEM`(→ 거절), 그리고 읽은 쪽에 확인되는 제안 하나 — 글이 마크업 `<img src=x onerror="window.__learnInjected=1"><b>굵게</b>`이라 카드가 그것을 글 노드로만 그리는지 본다(AC11 · AC19) (계획 판정 M9b P-14으로 고침 — 정본은 spec-amendments §19 B) |
 - `FAKE_SCRIPTS`는 스물일곱(T1b 스물다섯 + 둘). 계약 시험(`MT/acp-contract.test.ts`)이 새 대본마다 하나(가짜가 진짜 MCP 도구를 부르고 제안 행 · 거절 · 도구 기록이 맞는지).
 - 실제 에이전트 시험(컨트롤러만 — T1a P-22 조건: `LEARN_AGENT_LIVE=1`, 격리 로그인 `~/.learn-live`, 스파이크 폴더의 고정한 연결 도구, 개발 서버): `acp.live.test.ts`에 "노트로 정리해 달라"는 질문 하나 — `propose`가 권한 요청 없이 불리고 자리가 확인되는지. 구현자는 짓기만 하고 돌리지 않는다.
 
 ### 13.11 세션 내보내기 (T1a J2, 디자인 명세 7.3 세션 메뉴 "내보내기…")
 - 명령 `session.export` "내보내기…": 세션 컨텍스트 메뉴 묶음 1(이름 바꾸기 다음 — 이름 바꾸기 · 내보내기… · — · 세션 삭제 ⌘⌫), 팔레트 "세션 내보내기…"(튜터가 세션을 보일 때).
-- 파일(`L/session-export.ts`의 `sessionMarkdown(thread)` — 순수 함수, 12.2의 꺾기 규칙 그대로): 기본 이름 "<세션 이름>.md". `# <세션 이름>` · 자료(여러 자료면 키와 제목 줄) · 시작 시각 · 에이전트, 그 뒤 차례마다 `**질문**`(붙인 것은 "1 · 42쪽 구간 — ‘<질문>’" 줄, 그림은 "[붙인 화면 · 18:20]"), 질문 글, `**답**`, 답 글의 인용 표기를 `citationCopyText`(T1b 6.10)의 꼴로 — 확인된 것 "(42쪽 ¶3)", 아니면 "(출처 없음)". 제안은 답 아래 `> 노트 제안 · 42쪽 ¶3 — 저장함` + 글(확인 문제는 문제 · 정답). 실패한 답은 "(답을 받지 못했습니다)".
+- 파일(`L/session-export.ts`의 `sessionMarkdown(thread)` — 순수 함수, 12.2의 꺾기 규칙 그대로 — 사용자 · 에이전트 · 라이브러리의 글(질문 · 답 · 제안의 글 · 문제 · 정답 · 세션 이름 · 자료 제목)은 꺾고 Learn이 짓는 라벨 줄은 꺾지 않는다, 상태 낱말은 `accepted` "저장함" · `dismissed` "버림" · `pending` 없음 (계획 판정 M9b P-11으로 고침 — 정본은 spec-amendments §19 B); 다시 묻기 차례는 대본이 보이는 한국어 문장("57쪽을 먼저 읽고 다시 답해 주세요.", 없으면 "원문 근거 요청")이고 에이전트에 보낸 영어 지시가 아니다 (컨트롤러 판정, Task 13 — 정본은 spec-amendments §19 B B4)): 기본 이름 "<세션 이름>.md". `# <세션 이름>` · 자료(여러 자료면 키와 제목 줄) · 시작 시각 · 에이전트, 그 뒤 차례마다 `**질문**`(붙인 것은 "1 · 42쪽 구간 — ‘<질문>’" 줄, 그림은 "[붙인 화면 · 18:20]"), 질문 글, `**답**`, 답 글의 인용 표기를 `citationCopyText`(T1b 6.10)의 꼴로 — 확인된 것 "(42쪽 ¶3)", 아니면 "(출처 없음)". 제안은 답 아래 `> 노트 제안 · 42쪽 ¶3 — 저장함` + 글(확인 문제는 문제 · 정답). 실패한 답은 "(답을 받지 못했습니다)".
 - 결과 토스트 "세션을 내보냈습니다" + [Finder에서 보기].
 
 ## 14. 데이터 — 스키마 v9 [M9a]
@@ -725,16 +726,16 @@ CREATE INDEX message_proposals_card ON message_proposals(card_id) WHERE card_id 
 | `annotations:exportMarkdown` | `{ itemId }` | 저장 패널(시트) → `{ path } \| null` | M9a |
 | `annotations:exportUnsaved` | `{ itemId, payload }`(7.4의 JSON, 16 MiB까지) | 저장 패널 → `{ path } \| null` | M9a |
 | `ui:nativeEdit` | `{ action: 'undo' \| 'redo' }` | `void`(보낸 창의 `webContents.undo()/redo()`) | M9a |
-| `ui:showContextMenu`(바뀜) | `{ kind: 'pdfSelection', x, y }` · `{ kind: 'annotation', annotationId, color, type, x, y }` (계획 판정 M9a P-28으로 고침 — 정본은 spec-amendments §19 A) | — | M9a |
+| `ui:showContextMenu`(바뀜) | `{ kind: 'pdfSelection', x, y }` · `{ kind: 'annotation', annotationId, color, type, x, y }` (계획 판정 M9a P-28으로 고침 — 정본은 spec-amendments §19 A) — M9b: `type`에 `'card'`, 카드는 `color: null` (계획 판정 M9b P-13으로 고침 — 정본은 spec-amendments §19 B) | — | M9a |
 | `ui:reportContext`(바뀜) | 15절 맥락 필드 | — | M9a |
 | `search:matches`(바뀜) | 그대로 | `matches`에 `note` 갈래(11.2) | M9a |
-| `tutor:proposal` | `{ messageId, ordinal: 0–3, action, edited? }` | `ProposalView` | M9b |
+| `tutor:proposal` | `{ messageId, ordinal: 0–3, action, edited? }` | `ProposalView` — 상태가 맞지 않으면 `VERSION_CONFLICT` (계획 판정 M9b P-4으로 고침 — 정본은 spec-amendments §19 B) | M9b |
 | `sessions:get`(바뀜) | 그대로 | `MessageView.proposals: ProposalView[]` | M9b |
 | `sessions:export` | `{ conversationId }` | 저장 패널 → `{ path } \| null` | M9b |
 | 알림 `annotations:changed` | — | `{ itemId; reason: 'saved' \| 'accepted' \| 'purged' \| 'restored'; ids?: string[]; origin?: number }` — M9a는 `'saved'`, M9b가 `'accepted'`를 더한다. `'purged'` · `'restored'`는 `libraryChanged`가 대신한다 (계획 판정 M9a P-5으로 고침 — 정본은 spec-amendments §19 A) | M9a |
 | 알림 `tutor:turn`(바뀜) | — | `{ kind: 'proposal'; proposal: ProposalView }` | M9b |
 
-- `ProposalView = { ordinal; kind: 'note' | 'check'; key: MaterialKey; label; place: { kind: 'page'; pageIndex; para: number | null } | { kind: 'time'; atMs; startMs }; anchorId: string | null; revisionId: string | null; note: { text } | null; check: { question; answer } | null; state: 'pending' | 'accepted' | 'dismissed'; result: { kind: 'annotation' | 'card'; id: string; live: boolean } | null }`(`D/tutor.ts`).
+- `ProposalView = { ordinal; kind: 'note' | 'check'; key: MaterialKey; label; place: { kind: 'page'; pageIndex; para: number | null; paragraph: { from; to; head } | null } | { kind: 'time'; atMs; startMs }; anchorId: string | null; revisionId: string | null; note: { text } | null; check: { question; answer } | null; state: 'pending' | 'accepted' | 'dismissed'; result: { kind: 'annotation' | 'card'; id: string; live: boolean } | null }`(`D/tutor.ts`) — 쪽 갈래의 `paragraph`는 자리 칩이 문단을 표시할 범위와 머리(`place_json.chunkId`의 행, 사라졌으면 `null`) (계획 판정 M9b P-6으로 고침 — 정본은 spec-amendments §19 B).
 - 모든 새 채널은 기존 `handle()` 래퍼(발신자 검사 + zod `.strict()` + Result)와 `M/ipc/channel-kinds.ts` 등록(주 창만 — `ui:nativeEdit`는 모든 앱 창). preload 이름공간 `annotations.*` · `ui.nativeEdit` · `tutor.proposal` · `sessions.export`(`P/surface.ts`, `surfaces.test.ts`).
 - 로그에는 코드 · ms · 연산 수 · 바이트 수만(필기 글 · 그림 · base64 없음 — T1a J61과 같은 규칙).
 - 시험 훅(`M/test-hooks.ts`, `LEARN_E2E`): `annotations(itemId)`(지운 것 포함, 판 · `operation_id`), `annotationImage(id): { sha256; width; height; bytes } | null`, `annotationTexts(itemId)`, `cards(itemId)`, `proposals(messageId)`, `failAnnotationSaves(n, code)`(다음 n번 `apply`가 그 코드로 실패 — 7.4 시험. `code`는 `'DISK_FULL' | 'PERMISSION_DENIED' | 'INTERNAL'`이고 `.code`가 `SQLITE_FULL` · `SQLITE_READONLY` · `SQLITE_IOERR`인 오류를 던진다 (계획 판정 M9a P-4으로 고침 — 정본은 spec-amendments §19 A)), `seedAnnotations(itemId, spec)`(성능 · 칸 시험의 대량 행). 렌더러 훅 `window.__learnAnnotations`(창 매개변수 `e2e=1`일 때만, `RP/anchorProbe.ts`와 같은 규칙): `drawn(pageIndex)` — 그린 필기마다 화면 상자 · SVG 점 · 표지 가운데를 클라이언트 좌표로, `toPdf(pageIndex, x, y)`, `framePaths()` — 무대 겹침의 획을 클라이언트 좌표로와 지금 프레임 상자, `latency()` — 6.3 측정(19절).
@@ -759,7 +760,7 @@ CREATE INDEX message_proposals_card ON message_proposals(card_id) WHERE card_id 
 | 본문 선택 메뉴 | "하이라이트" ▸ · "밑줄" · "노트 추가" · "복사하기" (계획 판정 M9a P-27으로 고침 — 정본은 spec-amendments §19 A) |
 | 무대의 키보드 고르기 | 읽기 알림(polite) "줄을 골랐습니다" · "화면에 고를 글이 없습니다" · "하이라이트했습니다" · "밑줄을 그었습니다" · 토스트 "선택한 곳에 글이 없습니다" (컨트롤러 판정, Task 12 고침 2회 — 정본은 spec-amendments §19 A) |
 | 필기 메뉴 | "색" ▸ · "노트 편집" · "메모 편집" · "필기 삭제" |
-| 필기 칸 | 세그먼트 "필기" · 묶음 "썸네일·목차·필기·세션" · 툴팁 "필기 보기 ⌥⌘4" · 종류 ▾ "모든 종류" · "하이라이트" · "밑줄" · "노트" · "펜" · "확인 문제"(M9b) · 색 거름 이름 "색으로 거르기", 점 툴팁 색 이름 · 개수 "필기 12개" · "5개 / 12개" · 쪽 머리 "42쪽" · 펜 행 "펜 필기 4획" · 빈 "필기가 없습니다" / "본문을 골라 하이라이트하거나 도구 막대의 노트와 펜으로 필기하세요." · 거른 빈 "맞는 필기가 없습니다" / "거름 지우기" · 인용 없는 행 "인용한 글이 없습니다" (컨트롤러 판정, Task 16 비평 — 정본은 spec-amendments §19 A) · 제안 노트 툴팁 "튜터 제안에서 저장한 노트"(M9b) |
+| 필기 칸 | 세그먼트 "필기" · 묶음 "썸네일·목차·필기·세션" · 툴팁 "필기 보기 ⌥⌘4" · 종류 ▾ "모든 종류" · "하이라이트" · "밑줄" · "노트" · "펜" · "확인 문제"(M9b) · 색 거름 이름 "색으로 거르기", 점 툴팁 색 이름 · 개수 "필기 12개" · "5개 / 12개" · 종류 "확인 문제"의 "확인 문제 N개"(계획 판정 M9b P-12으로 고침 — 정본은 spec-amendments §19 B) · 쪽 머리 "42쪽" · 펜 행 "펜 필기 4획" · 빈 "필기가 없습니다" / "본문을 골라 하이라이트하거나 도구 막대의 노트와 펜으로 필기하세요." · 거른 빈 "맞는 필기가 없습니다" / "거름 지우기" · 인용 없는 행 "인용한 글이 없습니다" (컨트롤러 판정, Task 16 비평 — 정본은 spec-amendments §19 A) · 제안 노트 툴팁 "튜터 제안에서 저장한 노트"(M9b) |
 | 시간 메모 | 단추 "시간 메모" · 툴팁 "현재 시간에 메모 ⇧⌘M" · 세그먼트 "시간 메모" · 묶음 "대본·시간 메모·세션" · 툴팁 "시간 메모 보기 ⌥⌘4" · 개수 "메모 5개" · 초안 자리표시 "18:20 · 메모를 쓰세요" · 색 단추 "메모 색" · 고치기 단추 "메모 편집" · 빈 "시간 메모가 없습니다" / "재생하다가 ⇧⌘M을 누르면 그 시간에 메모를 남길 수 있습니다." / "현재 시간에 메모" · 점 툴팁 "18:20 · <메모>" · "18:20 · 정지 화면 · <글>" |
 | 정지 화면 카드 | 단추 툴팁 "정지 화면으로 메모" · 막대 "정지 화면 · 18:20 · 그리는 중" · "펜 P" · "지우개 E" · "메모 쓰기" · "완료" · 행 꼬리 "정지 화면" · 빈 글 자리표시 "메모 쓰기" · 그림 이름 "정지 화면 · 18:20" · 실패 "이 화면을 메모로 남기지 못했습니다. 잠시 뒤 다시 누르세요." · 툴팁 "카드의 글로 가기" · "그리기 끝내기" · 획이 가득 토스트 "이 메모에는 획을 더 남길 수 없습니다" (컨트롤러 판정, Task 18 부분 B 비평 — 정본은 spec-amendments §19 A) |
 | 검색 | 범위 설명 "PDF 본문·자막·필기 포함" · 결과 없음 덧붙임 "·PDF 본문·자막·필기" · 행 "42쪽 · 필기" · "18:20 · 메모" · "18:20 · 정지 화면" · 머리 "쪽 3개 · 필기 2개" · "문장 3개 · 필기 1개" · 20행 너머 "외 14쪽 · 필기 2개" · "외 14문장 · 필기 2개" · "외 필기 2개" (컨트롤러 판정, Task 19 부분 B — 정본은 spec-amendments §19 A) |

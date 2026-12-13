@@ -1,6 +1,6 @@
 # ADR-0013: 자료를 에이전트에 제시하는 규칙 — 고른 구간은 보내고, 자료는 읽어 가게
 
-- 상태: 채택(쪽 · 시간 계열 1–6절 — T1a 2026-11-15 · M8b 2026-11-30 · T1b 2026-12) · 제안 2026-10-27 · 계열마다 그 마일스톤에서 확장 · 관련: ADR-0009(앵커 허브, 포맷 계열), ADR-0010(튜터 백엔드 ACP, 읽기 MCP 도구), ADR-0012(번역), ADR-0008(문단 · 찾기), 명세 10·12절, [T1b 명세](../superpowers/specs/2026-11-26-t1b-tutor-design.md) 0 · 3–8절, AC10·AC11·AC19, `docs/research/llm-for-zotero.md`
+- 상태: 채택(쪽 · 시간 계열 1–6절 — T1a 2026-11-15 · M8b 2026-11-30 · T1b 2026-12) · M9b: 3절 노트 줄의 `get_notes`를 M10으로(M9 명세 N30), 2절 봉투의 `propose` 갈래(2026-12) · 제안 2026-10-27 · 계열마다 그 마일스톤에서 확장 · 관련: ADR-0009(앵커 허브, 포맷 계열), ADR-0010(튜터 백엔드 ACP, 읽기 MCP 도구), ADR-0012(번역), ADR-0008(문단 · 찾기), 명세 10·12절, [T1b 명세](../superpowers/specs/2026-11-26-t1b-tutor-design.md) 0 · 3–8절, AC10·AC11·AC19, `docs/research/llm-for-zotero.md`
 - 근거: 소유자 결정 2026-10-27(T1에 선택 바구니·그림 캡처·`@` 자료 더하기를 넣는다, "일단 이렇게 진행하자")
 
 ## 맥락
@@ -25,6 +25,7 @@
 - `returned` / `total` / `limited`와 다음 위치(이어 읽기) — 모델이 세지 않게 숫자로
 - `provenance`: revision, 파일 해시, 파서 이름·판
 - **T1b가 더한 것**(T1b 명세 6.4 · 7.5 · 8.3): 봉투의 `item`이 `key`(자료 키 `A`–`Z`)를 싣는다. 쪽 읽기의 `pages[]`가 `paragraphs`(그 쪽의 문단 수, 표지가 없으면 `null`)를 싣고, 새 도구 `search_materials`의 봉투는 `item` 없이 `hits`(자료 키 · 앵커 · 라벨 · 읽은 뒤에 쓸 표기 · 문단 · 조각)를 싣는다. 도구마다 한 갈래라는 규칙은 그대로다(`search_materials → hits`). `provenance.parser`는 `pdf-text-1` · `pdf-text-2` · `subtitle-1` 가운데 하나이고 찾기는 `search-1`이다.
+- **M9b가 더한 것**(M9 명세 13.2): 제안 도구 `propose`는 읽기가 아니라 에이전트가 Learn에 내미는 쪽이라 봉투의 갈래는 `{ tool: 'propose', proposal: { n, kind, label } }` 하나다(`TutorEnvelope`의 "도구마다 한 갈래" refine에 `propose → proposal`). 결과 글은 숫자와 Learn의 라벨로만 짓고("Proposed a note on page 42 ¶3 (card 1 of this answer). The user decides whether to save it.") 에이전트가 쓴 글을 되돌려 보내지 않는다. 제안의 자리는 이 봉투들이 이 답에서 돌려준 곳뿐이다(ADR-0010 "M9b 결과").
 
 인용 칩, "보낸 범위" 줄, AC10 검증은 모두 이 봉투 하나에서 나온다. 포맷마다 따로 만들지 않는다.
 
@@ -37,7 +38,7 @@
 | 시간 — 영상·오디오 | 자막·전사 구간 | 대본 | 그 시각의 정지 화면(요청할 때) | M8b 채택 |
 | 재배치 — EPUB·웹·Markdown | 제목 경로 + 문단 | 읽기 모드 → Markdown | 본문 그림(요청할 때) | M12 |
 | 코드 | 파일 + 줄 | 원문 | — | M11 |
-| 노트(Learn) | 노트 | Markdown, 앵커는 자리표시 `{{anchor:…}}` | — | M9 |
+| 노트(Learn) | 노트 | Markdown, 앵커는 자리표시 `{{anchor:…}}` | — | M10(`get_notes` — M9 명세 N30: 필기는 M9가 짓지만 에이전트가 노트를 읽어 가는 도구는 기억 · 복습과 함께 M10이 정한다. M9b의 튜터는 노트를 읽지 않고 제안만 한다) |
 
 - 모든 결과에 한 호출의 상한을 두고, 넘으면 `limited`와 다음 위치를 준다. MCP에는 진행 채널이 없으니 오래 도는 도구를 두지 않는다.
 - **T1a 쪽 계열의 상한**(T1a 명세 5.2, J26): 한 번에 5쪽 · 24,000자(넘는 쪽은 다음 호출로, `limited: true`와 `next`), 쪽 하나 12,000자(넘으면 자르고 `truncated: true`), 턴마다 새로 돌려준 쪽 40쪽(넘으면 거절과 "Page budget for this question is used up (40 pages). Answer with what you have read."), 목차 300항목(렌더러 스냅숏의 상한, 제목 300자). 도구가 본문을 기다리는 것은 10초가 전부다(J29). 같은 ACP 세션에서 이미 돌려준 쪽은 `duplicate: true`로 글 없이 돌려주고, 그것도 그 턴에 도구가 돌려준 쪽으로 센다(J27, ADR-0010 "T1a 스파이크 결과").

@@ -1,6 +1,6 @@
 # ADR-0009: 앵커 허브와 연결 — 모든 소비자는 `anchor_id`를 가리킨다
 
-- 상태: 채택 (2026-11-04) · 제안 2026-10-22, M7a 스파이크로 검증 · M9a: 6절 M9 줄 채택(스키마 v9), 4절 소비자 둘, 아래 "M9a 결과"(2026-12) · 관련: ADR-0002(앵커 좌표, 그대로 유효), ADR-0010(튜터 백엔드), 명세 05·06·08·10, `docs/design/design-spec.md` 1.1, `docs/spec-amendments.md` 1절, `packages/domain/src/anchors.ts`, `packages/db/src/migrations/001-initial.ts`
+- 상태: 채택 (2026-11-04) · 제안 2026-10-22, M7a 스파이크로 검증 · M9a: 6절 M9 줄 채택(스키마 v9), 4절 소비자 둘, 아래 "M9a 결과"(2026-12) · M9b: 아래 "M9b 결과"(2026-12 — 제안의 공유 자리 앵커, 받아들인 것의 제 앵커, 세션과 함께 쓸리는 제안 앵커) · 관련: ADR-0002(앵커 좌표, 그대로 유효), ADR-0010(튜터 백엔드), 명세 05·06·08·10, `docs/design/design-spec.md` 1.1, `docs/spec-amendments.md` 1절, `packages/domain/src/anchors.ts`, `packages/db/src/migrations/001-initial.ts`
 - 근거 합의: 2026-10-22 제품 방향 합의 2a·2b·2c, 1c(포맷 계열), 1c 추가(GitHub 저장소)
 
 ## 맥락
@@ -76,7 +76,7 @@ kind별 타입 유니언이 정본이고, 좌표는 ADR-0002 그대로다. 그 �
   |---|---|
   | `conversation_context` | `(conversation_id, anchor_id, role)`. `role`은 `opened_from`(세션을 연 위치)이다. 붙인 맥락(`attached`)은 이 표에 두지 않는다 — 붙인 것은 질문마다의 것이라 `message_sources(role = 'attached')`가 맡는다(T1a · T1b) |
   | `conversation_materials`(T1b, 스키마 v8) | `(conversation_id, key, item_id, title_snapshot, added_at, removed_at)`. 세션의 자료와 그 자료 키(`A`–`Z`). **자료는 앵커가 아니라 자료 id로 범위에 든다**(앵커는 자료 안의 위치이고, 범위는 자료 전체다). 키는 세션 안에서 영구이고 `A`는 집이며, 빼도 행과 키가 남아(`removed_at`) 옛 답의 `[[B:…]]`가 그 자료를 계속 가리킨다. `title_snapshot`은 자료가 영구 삭제된 뒤에도 칩과 자료 줄이 이름을 말하게 하는 제목 사본이다(`item_id`는 `SET NULL`). 이 표가 ADR이 처음 그린 `conversation_context(role = 'attached')`를 대신한다 |
-  | `annotations.origin_message_id` | 튜터 제안(`propose_note`, "노트로 저장")으로 만든 노트의 출처 메시지 |
+  | `annotations.origin_message_id` · `cards.origin_message_id` | 튜터 제안(`propose`, "노트로 저장" · "문제로 저장" — M9b)으로 만든 노트 · 시간 메모 · 확인 문제의 출처 메시지(`SET NULL` — 답이 지워지면 출처만 잃는다, 아래 "M9b 결과") |
   | `conversations.parent_id` | 부모 세션 |
 
 - **이름**: 튜터 세션은 `conversations`다(화면 이름 "세션"). 명세 08절의 원시 관측(`sessions / events`, "append-only 원시 관측")은 `study_events`라는 이름이 된다. 명세의 `sessions`(관측 묶음) 테이블을 따로 둘지는 M10에서 정한다.
@@ -221,4 +221,17 @@ M9a는 필기 · 시간 메모 · 정지 화면 카드를 만든다 — 사용�
 | 시간 메모 · 카드는 `annotations`의 종류 | 따로 표를 두지 않는다(N3): 저장 · 되돌리기 · 판 · 검색 색인 · 영구 삭제 · 백업 수가 한 길이고 4절 "모든 소비자는 `anchor_id`"를 그대로 따른다. 위 "M8a 결과"의 "`frame` · `rect` 선택 필드"는 `frame`만 쓴다 — 카드의 획이 카드 안의 프레임 좌표라 `rect`를 쓰는 곳이 없다 |
 | 자료별 | `annotations.item_id`(`CASCADE`)로 자료의 필기를 바로 읽는다 — 앵커 → 판본 → 자산을 거치면 같은 파일의 두 자료가 필기를 나누게 된다. 영구 삭제의 순서와 앵커 쓸기는 [ADR-0006](0006-trash.md) 9절. `ANCHOR_IN_USE`는 `cards` · `message_proposals`도 본다(M9a 계획 P-9) |
 | 필기 글 · 그림 | 글은 `annotation_texts`(+ FTS — ADR-0008 11절), 카드의 그림은 `annotation_images`(앵커가 아니라 필기의 것 — M8b의 "그림은 메시지의 것"과 같은 까닭) |
-| M9b | `annotations.origin_message_id` · `cards` · `message_proposals`는 M9a의 009가 만들었고 M9b가 쓴다. 제안의 자리 앵커는 인용 칩과 같은 찾거나 만들기(공유)이고, 받아들이면 그 자리에 새 필기 앵커를 만든다(명세 13.4 · 13.6 — M9b가 이 표에 적는다) |
+| M9b | `annotations.origin_message_id` · `cards` · `message_proposals`는 M9a의 009가 만들었고 M9b가 쓴다. 제안의 자리 앵커는 인용 칩과 같은 찾거나 만들기(공유)이고, 받아들이면 그 자리에 새 필기 앵커를 만든다(명세 13.4 · 13.6 — 아래 "M9b 결과") |
+
+## M9b 결과 (2026-12)
+
+M9b는 튜터 제안 카드를 짓는다 — 에이전트가 앵커를 가진 무언가를 내미는 첫 길이다(받아들이기 전에는 대화 기록일 뿐이다). 표는 M9a의 009가 이미 만들었고(M9 명세 N2 — 마이그레이션 없음) 앵커 종류도 새로 없다(`ANCHOR_SCHEMA_VERSION` 2). 이 ADR의 규칙(새 데이터 객체는 모두 앵커로 주소를 가질 수 있다)을 이렇게 지킨다.
+
+| 항목 | 결정 |
+|---|---|
+| 제안의 자리 = 공유 앵커 | `message_proposals.anchor_id`는 인용 칩과 같은 찾거나 만들기다 — 쪽 `pageAnchorIn`, 시간 `timeAnchorIn`(그 큐의 시작–끝, M8b). 자리는 그 턴에 Learn이 확인한 곳뿐이고(M9 명세 N32 — ADR-0010 "M9b 결과"), 확인된 인용 → 자리 · 라벨의 사상은 `placeOfVerified` 하나(`MT/places.ts`), 문단의 범위 · 머리는 `paragraphOfChunk` 하나(`DB/chunk-paragraph.ts`)를 인용 칩과 카드가 함께 쓴다 — 같은 문단을 가리킨다(M9b 사전 점검 D-6). 행에는 `place_json`(쪽 · 문단 · `chunkId`, 또는 시각 · 큐의 시작 · 끝 — 저장 검사 `startMs < atMs + 1000 && atMs < endMs`, M9b P-22)과 `label`("42쪽 ¶3" · "42쪽" · "18:20")이 남는다. 저장은 자리와 앵커가 같은 쪽 · 같은 큐인지, 키가 세션의 것인지, 판본이 그 자료의 원본인지를 다시 본다(`addProposal` — 맞지 않으면 "이 자료에 맞지 않는 자리입니다.") |
+| 받아들인 것은 제 앵커 | 받아들이기는 트랜잭션 하나에서 그 자리에 **필기만의 새 앵커**를 만든다(N5 — `insertAnchor`): PDF 노트는 쪽 앵커 + 본문 `para`(N33 — [ADR-0002](0002-anchor-coordinates.md) "튜터 제안 노트 (M9b)"), 시간 자료의 노트는 큐 시작의 시간 메모, 확인 문제는 같은 꼴의 앵커와 `cards` 행. 제안 행은 `state 'accepted'`와 `annotation_id` 또는 `card_id`를 갖고, 노트 · 카드의 `origin_message_id`가 그 답이다. 그래서 노트를 지우면 그 앵커가 함께 가고 다른 세션의 인용 칩과 제안의 자리 앵커는 남는다. 필기 행 쓰기는 렌더러 길과 받아들이기가 `writeAnnotationRow` 하나를 함께 쓰고(쪽 앵커의 노트는 받아들이기 길에서만 생긴다), `writeCardRow`는 받아들이기만 쓴다(렌더러에는 카드를 만드는 연산이 없다 — N40) |
+| 세션과 함께 쓸리는 제안 앵커 | (M9b 계획 P-8, M9a Task 5 리뷰의 이월) `attachedAnchorsOf`가 세션의 제안 앵커 가운데 `span` · `region`(시간 앵커는 `span`)을 모으고, `dropBeforeAnswer` · `retryTurn`이 지우는 답의 제안 앵커도 쓴다(`proposalSpanAnchorsOf`). 쪽 앵커는 모든 세션이 함께 쓰므로 세션과 함께 쓸지 않는다 — `message_sources`와 같은 규칙(위 "T1b 결과"의 P-9). 다른 데서 쓰는 앵커는 지금처럼 `ANCHOR_IN_USE`(M9a P-9가 이미 `cards` · `message_proposals`를 본다)가 남긴다. 자료의 영구 삭제도 `removeItems` → `attachedAnchorsOf`로 같은 쓸기를 지난다. 시험: 단위 `anchor-sweep.test.ts`(시간 제안의 앵커를 둘 다 이름 대고, "(m9b carry)" — 쓸려 간 필기의 앵커를 가리키는 제안), E2E `trash-data.spec.ts` "M9b purge: a recording's pending time proposal …"(그 앵커가 영구 삭제와 함께 가고, 같은 파일의 다른 자료는 제 메모를 지킨다 — 같은 파일을 둘 들여 `removeUnusedAssets`가 앵커를 대신 가져가지 못하게) |
+| 다시 보낸 답 | (M9b P-25) 실패한 답을 다시 보내면 그 답의 제안 행은 받아들인 것까지 `CASCADE`로 가고, 받아들인 제안이 만든 노트 · 시간 메모 · 확인 문제는 사용자의 것이라 남되 `origin_message_id`가 `NULL`이 된다(009의 두 외래 키가 이미 `ON DELETE SET NULL`). 새 답은 제안 0개로 시작한다 — 출처를 잘못 붙이지 않는다 |
+| 영구 삭제 · 백업 | 자료의 영구 삭제는 그 자료의 노트 · 카드 · 제안을 남기지 않는다(`trash-data.spec.ts` "M9b purge: the sheet counts …" — 시트의 "필기 2개와 세션 1개"). 백업 수 `annotations` · `cards` · `messageProposals`가 진짜 카드 · 제안으로 맞고(`backup.spec.ts` "M9b: accepted proposals in a backup" — `{ annotations: 1, cards: 1, messageProposals: 2 }`), 복원한 라이브러리의 세션이 받음 줄 둘을 그대로 보인다(AC15) |
+| 역링크 | 제안 → 답 → 세션, 노트 · 카드 → `origin_message_id` → 답은 쿼리로 얻는다(5절). 필기 칸의 "튜터 제안에서 저장한 노트"는 `origin_message_id`가 있는 노트에만 선다 |

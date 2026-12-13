@@ -562,11 +562,21 @@ const memosGroup: SceneGroup = {
     await expect(lineOf(answer, 0)).toHaveAttribute('data-line', 'accepted');
     await expect(page.getByTestId('memos-count')).toHaveText('메모 3개');
     await unfocus(page);
-    await shoot({ name: 'memos-from-tutor', what: 'the tutor\'s note saved as a time memo: its row in the pane by its time, and 시간 메모로 저장했습니다 · 0:xx', axe: true, check: async () => {
+    // Its row says where it came from, as the 필기 pane's tutor note does (mockup ④ `from-tutor`, §19 B3): the tooltip after the pointer's rest.
+    const memoTip = page.getByTestId('memos-row-tip');
+    const restOnMemo = async () => {
+      await hoverOn(page, page.locator('[data-testid="memo-row"][data-kind="memo"][aria-description]'));
+      await expect(memoTip).toHaveText('튜터 제안에서 저장한 노트');
+    };
+    await restOnMemo();
+    await shoot({ name: 'memos-from-tutor', what: 'the tutor\'s note saved as a time memo: its row in the pane by its time with its tooltip "튜터 제안에서 저장한 노트" 6 px under it, and 시간 메모로 저장했습니다 · 0:xx', axe: true, keepPointer: true, before: restOnMemo, check: async () => {
       await expect(page.getByTestId('memo-row')).toHaveCount(4);
+      await expect(memoTip).toHaveText('튜터 제안에서 저장한 노트');
+      await expect(memoTip).toHaveAttribute('role', 'tooltip');
       await expect(lineOf(answer, 0).locator('.pl-text')).toHaveText('시간 메모로 저장했습니다 ·');
       await expect(lineOf(answer, 0).getByTestId('proposal-made')).toHaveText(clock);
     } });
+    await page.mouse.move(700, 450);
   },
 };
 

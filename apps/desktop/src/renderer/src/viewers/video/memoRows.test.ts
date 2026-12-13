@@ -67,6 +67,16 @@ describe('check questions in the 시간 메모 pane (spec 13.8)', () => {
   });
 });
 
+describe('memoLines: where a memo came from (§19 B3 — the 필기 pane\'s tooltip and description, reused)', () => {
+  it('a memo or a card saved from a tutor proposal carries its answer\'s id; the reader\'s own, a check question and the draft carry none', () => {
+    const tutor = { ...memo(1_000, 'from the tutor'), originMessageId: 'msg-1' } as AnnotationRecord;
+    const own = memo(2_000, 'mine');
+    const frame = { ...memo(3_000, 'drawn', undefined, 1, 'frame'), originMessageId: 'msg-2' } as AnnotationRecord;
+    const lines = memoLines([tutor, own, frame], { atMs: 9_000 });
+    expect(lines.map((l) => (l.kind === 'memo' || l.kind === 'frame' ? l.originMessageId : l.kind))).toEqual(['msg-1', null, 'msg-2', 'draft']);
+  });
+});
+
 describe('pressPlan: what a press on a row does to the video and the selection (spec 10.3, 10.2.4)', () => {
   it('a memo seeks and leaves the playing; a card pauses then seeks', () => {
     expect(pressPlan('memo', 'a', null)).toEqual({ select: true, pause: false, seek: true });

@@ -1,9 +1,10 @@
 import { compareReading, formatClock, type AnnotationColor, type AnnotationRecord, type CardRecord, type FrameStroke } from '@learn/domain';
 
+/** `originMessageId`: the tutor's answer whose proposal the memo was saved from (M9b 13.7), else null — its row says so (§19 B3). */
 export type MemoLine =
-  | { kind: 'memo'; id: string; atMs: number; clock: string; color: AnnotationColor; text: string }
+  | { kind: 'memo'; id: string; atMs: number; clock: string; color: AnnotationColor; text: string; originMessageId: string | null }
   /** A card: its strokes and the decoded size of its frame, which the thumbnail is laid out from (spec 10.5). */
-  | { kind: 'frame'; id: string; atMs: number; clock: string; color: AnnotationColor; text: string; strokes: readonly FrameStroke[]; size: { width: number; height: number } }
+  | { kind: 'frame'; id: string; atMs: number; clock: string; color: AnnotationColor; text: string; originMessageId: string | null; strokes: readonly FrameStroke[]; size: { width: number; height: number } }
   /** A check question at its time (spec 13.8): the row reads its question and answer from the store's card. */
   | { kind: 'card'; id: string; atMs: number; clock: string }
   | { kind: 'draft'; atMs: number; clock: string };
@@ -26,7 +27,7 @@ export function timedRecords(records: readonly AnnotationRecord[]): Array<Extrac
  */
 export function memoLines(records: readonly AnnotationRecord[], draft: { atMs: number } | null, durationMs = 0, cards: readonly CardRecord[] = []): MemoLine[] {
   const placed = timedRecords(records).map((r) => {
-    const line = { id: r.id, atMs: atOf(r), clock: memoClock(atOf(r), durationMs), color: r.color, text: r.body.text };
+    const line = { id: r.id, atMs: atOf(r), clock: memoClock(atOf(r), durationMs), color: r.color, text: r.body.text, originMessageId: r.originMessageId };
     if (r.type !== 'frame') return { line: { kind: 'memo', ...line } as MemoLine, made: r.createdAt };
     const frame = r.anchor.kind === 'video' ? r.anchor.frame : undefined;
     return { line: { kind: 'frame', ...line, strokes: r.body.strokes, size: { width: frame?.width ?? 16, height: frame?.height ?? 9 } } as MemoLine, made: r.createdAt };

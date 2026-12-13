@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { MessageSquarePlus, Pencil } from 'lucide-react';
+import { mergeProps, useFocusRing, useHover } from 'react-aria';
 import { Button as AriaButton, MenuTrigger, Popover } from 'react-aria-components';
 import { ANNOTATION_LIMITS, TAG_COLORS, acceleratorLabel, commandById, commandMention, type AnnotationColor, type CardRecord } from '@learn/domain';
 import { api, unwrap } from '../../api';
@@ -17,6 +18,7 @@ import { isComposingKey } from '../../ui/ime';
 import { isContextMenuKey, isKeyMenuEcho, menuPointFor } from '../../ui/contextMenuKey';
 import { MenuList } from '../../ui/MenuButton';
 import { PaneEmpty } from '../../ui/PaneEmpty';
+import { RowTip, useRowTip } from '../../ui/RowTip';
 import { Tooltip } from '../../ui/Tooltip';
 import { showToast } from '../../ui/toasts';
 import { colorEntries } from '../pdf/annotationToolDefs';
@@ -47,7 +49,8 @@ function focusSoon(find: () => HTMLElement | null): void {
  * row goes to its time and leaves the playing as it is; the words are changed in place (↩ ends, ⇧↩ breaks a line, esc goes back); the dot is the memo's colour; ⌫ deletes;
  * the menu key and a right click open the annotation menu. The list is a list with one roving Tab stop (a listbox's keys; a row holds two buttons, which an option may not).
  * The recording's check questions (spec 13.8) stand among the memos by their time, their answers folded (the fold's button, or Space on the row); a press
- * stands the video still at the question's time, and "메모 N개" leaves them out.
+ * stands the video still at the question's time, and "메모 N개" leaves them out. A memo saved from a tutor proposal says so, as the 필기 pane's row does
+ * (§19 B3): its description, and the app's tooltip under its row ("튜터 제안에서 저장한 노트").
  */
 export function MemosPane() {
   const scope = useReaderScope();
@@ -68,6 +71,8 @@ export function MemosPane() {
   const cardById = useMemo(() => new Map(cards.map((c) => [c.id, c] as const)), [cards]);
   // The check questions whose answers are open; a fold — its button, or Space on the row — is said by the reader's polite region (as in the 필기 pane).
   const { openCards, foldCard } = useCardFolds(scope, cardById);
+  // A memo saved from a tutor proposal has that as its tooltip, under its row (the 필기 pane's RowTip), by its id.
+  const { tip, rest, hide: hideTip } = useRowTip<string>((a, b) => a === b);
   const keyOf = (l: MemoLine): string => (l.kind === 'draft' ? draft!.id : l.id);
   const [cursor, setCursor] = useState<string | null>(null);
   const drawingId = useAnnotate((s) => s.frameDrawing);
@@ -86,6 +91,7 @@ export function MemosPane() {
     if (drawingId !== null) rowEl(drawingId)?.scrollIntoView({ block: 'nearest' });
   }, [drawingId, lines.length]);
   const press = (id: string, atMs: number, kind: 'memo' | 'frame' | 'card' = 'memo') => {
+    hideTip();
     setCursor(id);
     if (kind === 'card') {
       const card = cardById.get(id);
@@ -118,6 +124,7 @@ export function MemosPane() {
   };
   const menuOpenedAt = useRef<number | null>(null);
   const openMenu = async (row: Extract<MemoLine, { id: string }>, at: { x: number; y: number }) => {
+    hideTip();
     if (scope.annotate.getState().frameDrawing !== row.id) scope.annotate.getState().patch({ selected: row.id });
     setCursor(row.id);
     // A check question has no colour: its menu is 필기 삭제 alone.
@@ -245,13 +252,23 @@ export function MemosPane() {
               selected={selected === id}
               color={line.kind === 'draft' ? (draft?.color ?? 1) : line.color}
               itemId={itemId}
+              origin={line.kind !== 'draft' && line.originMessageId !== null ? t.annotations.pane.fromTutor : null}
               onColor={(c) => setRowColor(id, line, c)}
+              onRest={(el, delayMs) => rest(id, el, delayMs)}
+              onEdit={hideTip}
             />
           );
         })}
       </div>
+      {tip !== null && tipFor(tip.of) && <RowTip row={tip.el} text={t.annotations.pane.fromTutor} place="below" testId="memos-row-tip" />}
     </div>
   );
+
+  /** Whether the row the tooltip rests on still says where it came from (a row being written says nothing: its field has the focus). */
+  function tipFor(id: string): boolean {
+    const line = rows.find((r) => r.id === id);
+    return line !== undefined && line.kind !== 'card' && line.originMessageId !== null && editing !== id;
+  }
 
   function setRowColor(id: string, line: Exclude<MemoLine, { kind: 'card' }>, color: AnnotationColor): void {
     if (line.kind === 'draft' || draft?.id === id) patchMemos(store, { draft: draft && { ...draft, color } });
@@ -280,26 +297,51 @@ interface RowProps {
   selected: boolean;
   color: AnnotationColor;
   itemId: string;
+  /** Where the memo came from when it is not the reader's own (a tutor proposal's): the row's description and tooltip. */
+  origin: string | null;
   onColor(c: AnnotationColor): void;
+  /** The pointer or the keyboard's cursor came to rest on the row (`el`), or left it (null): the tooltip's rest (useRowTip). */
+  onRest(el: HTMLElement | null, delayMs?: number): void;
+  /** 메모 편집 pressed: the tooltip goes. */
+  onEdit(): void;
 }
 
-function MemoRow({ line, id, field, stop, flash, selected, color: rowColor, itemId, onColor }: RowProps) {
+/**
+ * A memo's row; `origin` says where it came from when it is not the reader's own (a tutor proposal's note): the row's description, and its tooltip
+ * under the row (the 필기 pane's — §19 B3) after the 600 ms rest of a hover, at once when the keyboard's cursor lands on it. A row being written has none.
+ */
+function MemoRow({ line, id, field, stop, flash, selected, color: rowColor, itemId, origin, onColor, onRest, onEdit }: RowProps) {
   const scope = useReaderScope();
   const text = line.kind === 'draft' ? '' : line.text;
   const drawn = useAnnotate((st) => st.frameDrawing === id);
+  const own = useRef<HTMLDivElement>(null);
+  const tipped = origin !== null && !field;
+  const { focusProps, isFocusVisible } = useFocusRing();
+  const { hoverProps } = useHover({ isDisabled: !tipped, onHoverStart: () => onRest(own.current), onHoverEnd: () => onRest(null) });
+  const tipOnFocus = isFocusVisible && tipped;
+  useEffect(() => {
+    if (!tipOnFocus) return;
+    onRest(own.current, 0);
+    return () => onRest(null);
+    // The row's rest starts when the cursor lands on it; a new callback for the same row restarts nothing.
+  }, [tipOnFocus]);
   // The card being drawn on is not selected by a press on its row (its dot, its pencil, its words): a selection would add a step to esc, which is tool, then drawing.
   const select = () => {
     if (scope.annotate.getState().frameDrawing !== id) scope.annotate.getState().patch({ selected: id });
   };
   const edit = () => {
+    onEdit();
     select();
     patchMemos(scope.video, { editing: id });
     focusSoon(() => document.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(id)}"] textarea`));
   };
   return (
     <div
+      {...mergeProps(focusProps, hoverProps)}
+      ref={own}
       role="listitem"
       aria-current={selected ? 'true' : undefined}
+      aria-description={origin ?? undefined}
       tabIndex={stop && !field ? 0 : -1}
       className={cx('memo-row', line.kind === 'frame' && 'frame-row', drawn && 'is-drawn', field && 'is-field', line.kind === 'draft' && 'is-draft', selected && 'is-selected', flash && 'is-flash')}
       data-testid={line.kind === 'draft' ? 'memo-draft' : 'memo-row'}

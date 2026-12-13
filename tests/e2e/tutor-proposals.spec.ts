@@ -743,7 +743,7 @@ test.describe('card', () => {
     }
   });
 
-  test('a recording\'s note is saved as a time memo: "시간 메모로 저장했습니다 · 0:xx" and its row in the 시간 메모 pane', async ({}, testInfo) => {
+  test('a recording\'s note is saved as a time memo: "시간 메모로 저장했습니다 · 0:xx" and its row in the 시간 메모 pane, which says it came from a tutor proposal (description and tooltip)', async ({}, testInfo) => {
     test.setTimeout(180_000);
     const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'), { ...UNSET, ...(SHOTS11 === undefined ? {} : { colorScheme: null }) });
     const errors: string[] = [];
@@ -771,8 +771,44 @@ test.describe('card', () => {
       const memoId = (await proposalRows(app, answerId!))[0]!.annotationId!;
       expect((await annotationRows(app, rec.id)).find((r) => r.id === memoId)).toMatchObject({ type: 'memo', deletedAt: null });
       await runMenuCommand(app, 'reader.showNotes');
-      await expect(page.locator(`[data-testid="memo-row"][data-row-id="${memoId}"]`)).toBeVisible();
+      const memoRow = page.locator(`[data-testid="memo-row"][data-row-id="${memoId}"]`);
+      await expect(memoRow).toBeVisible();
       await cardShot(page, 'accepted-memo', line);
+
+      // The memo says where it came from, as the 필기 pane's tutor note does (§19 B3): its description, and the app's tooltip "튜터 제안에서 저장한
+      // 노트" 6 px under its row after a hover's rest and at once on the keyboard's cursor. A memo of the reader's own (the control) has neither.
+      const ownId = randomUUID();
+      const own = await applyOps(page, rec.id, [{ op: 'create', annotation: { id: ownId, type: 'memo', color: 2, anchor: { kind: 'video', revisionId: rec.revisionId, startMs: 59_000, endMs: 59_000 }, body: { text: '내 메모' } } } as AnnotationOp]);
+      expect(own.ok).toBe(true);
+      await page.evaluate((id) => (window as unknown as MarkWin).__learnAnnotations.getState().reload(id), rec.id);
+      const ownRow = page.locator(`[data-testid="memo-row"][data-row-id="${ownId}"]`);
+      await expect(ownRow).toBeVisible();
+      await expect(memoRow).toHaveAccessibleDescription(TUTOR_NOTE);
+      await expect(ownRow).toHaveAccessibleDescription('');
+      const tip = page.getByTestId('memos-row-tip');
+      const centre = await page.evaluate(() => [Math.round(innerWidth / 2), Math.round(innerHeight / 2)] as const);
+      await page.mouse.move(centre[0], centre[1]);
+      await ownRow.hover();
+      await page.waitForTimeout(900); // past the 600 ms rest: nothing comes for the reader's own memo
+      await expect(tip, 'the reader\'s own memo: no tooltip').toHaveCount(0);
+      await memoRow.hover();
+      await expect(tip).toHaveText(TUTOR_NOTE);
+      await expect(tip).toHaveAttribute('role', 'tooltip');
+      const [rowBox, tipBox] = await Promise.all([memoRow.boundingBox(), tip.boundingBox()]);
+      expect(Math.abs(tipBox!.y - (rowBox!.y + rowBox!.height + 6)), `6 px under the row (${tipBox!.y} vs ${rowBox!.y + rowBox!.height})`).toBeLessThanOrEqual(1);
+      expect(Math.abs(tipBox!.x + tipBox!.width / 2 - (rowBox!.x + rowBox!.width / 2))).toBeLessThanOrEqual(1);
+      await page.mouse.move(centre[0], centre[1]);
+      await expect(tip).toHaveCount(0);
+      // The keyboard: a press on the reader's own row puts the cursor there (no tooltip); ↑ to the tutor's memo shows it at once, ↓ back takes it away.
+      await ownRow.locator('.mr-time .num').click();
+      await expect(ownRow).toBeFocused();
+      await expect(tip).toHaveCount(0);
+      await page.keyboard.press('ArrowUp');
+      await expect(memoRow).toBeFocused();
+      await expect(tip).toHaveText(TUTOR_NOTE);
+      await page.keyboard.press('ArrowDown');
+      await expect(ownRow).toBeFocused();
+      await expect(tip).toHaveCount(0);
       expect(errors).toEqual([]);
     } finally {
       await app.close();

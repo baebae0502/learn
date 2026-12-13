@@ -782,11 +782,11 @@ const editGroup: SceneGroup = {
     const cancelTip = async () => {
       await inView(note, 'end');
       await hoverOn(page, note.getByTestId('proposal-cancel'));
-      await expect(page.getByRole('tooltip')).toHaveText(/^취소\s*esc$/i);
+      await expect(page.getByRole('tooltip')).toHaveText(/^취소\s*Esc$/);
     };
     await cancelTip();
     await shoot({ name: 'edit-tip-cancel', what: 'the cancel\'s tooltip while editing: 취소 and esc', focus: true, keepPointer: true, before: cancelTip, check: async () => {
-      await expect(page.getByRole('tooltip')).toHaveText(/^취소\s*esc$/i);
+      await expect(page.getByRole('tooltip')).toHaveText(/^취소\s*Esc$/);
     } });
     await page.mouse.move(10, 10);
     await field.fill(Array.from({ length: 14 }, (_, k) => `줄 ${k + 1}`).join('\n'));

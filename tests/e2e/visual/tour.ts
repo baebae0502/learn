@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
-import { shouldGuardMissing } from './snapshot-guard';
+import { checkActualDir, shouldGuardMissing } from './snapshot-guard';
 import { ROOT, importQueueState, launch, mainWindow, textExtraction, textIdle, type Session, inMainTurn } from '../helpers';
 
 /** @2x captures for the design critic (same size as docs/design/renders, 2880×1800). Not committed. */
@@ -13,6 +13,7 @@ const TOUR_2X = process.env['LEARN_TOUR_2X'] === '1';
  * run, from here. Not committed; unset, nothing is written.
  */
 const TOUR_ACTUAL = process.env['LEARN_TOUR_ACTUAL'];
+checkActualDir(TOUR_ACTUAL, path.join(ROOT, 'tests', 'e2e', 'visual', 'tour.spec.ts-snapshots'));
 
 export type TourTheme = 'light' | 'dark';
 export const THEMES: readonly TourTheme[] = ['light', 'dark'];

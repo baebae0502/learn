@@ -23,6 +23,9 @@
  * The tutor (T1a spec 15 "보내기 → 첫 답 글 그리기"; perfMarkLatest, one each):
  * - `learn:tutor:send`: the composer's send passed its checks (useSend.ts);
  * - `learn:tutor:first-text-paint`: the frame that paints the first text of the answer that came in has begun (Bubble.tsx).
+ * The still-frame card (M9a spec 19 "정지 화면으로 메모 → 그리기 모드 준비", split in two for a slow Mac; perfMarkLatest, one):
+ * - `learn:frame:captured`: the frame under the playhead came back from the video element (frameCard.ts) — before it, the capture; after it, the card
+ *   written and the drawing surface drawn.
  */
 export type PerfMark =
   | 'drop'
@@ -45,6 +48,7 @@ export type PerfMark =
   | 'transcript:painted'
   | 'tutor:send'
   | 'tutor:first-text-paint'
+  | 'frame:captured'
   | `toast:${string}`;
 
 /** Timed calls (performance.measure): one quick search over the library, and building its index (spec 9). */

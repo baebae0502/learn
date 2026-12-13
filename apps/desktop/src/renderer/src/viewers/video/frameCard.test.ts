@@ -63,6 +63,22 @@ describe('makeFrameCard: the frame under the playhead kept as a card (spec 10.2)
     expect(rec.anchor.frame).toEqual({ atMs: 18_234, width: 2560, height: 1080 });
     expect(rec.color).toBe(6);
   });
+  it('marks the moment the frame came back (learn:frame:captured), after the capture and before the card is written; a failed capture marks nothing', async () => {
+    performance.clearMarks('learn:frame:captured');
+    const marked: string[] = [];
+    const t = setup({ capture: () => Promise.reject(new Error('tainted')) });
+    await makeFrameCard(t.deps);
+    expect(performance.getEntriesByName('learn:frame:captured')).toHaveLength(0);
+    const ok = setup();
+    ok.act.mockImplementation(() => void marked.push(`act after ${performance.getEntriesByName('learn:frame:captured').length} mark`));
+    ok.captureFrame.mockImplementation(() => (marked.push(`capture after ${performance.getEntriesByName('learn:frame:captured').length} mark`), Promise.resolve(CAPTURED)));
+    await makeFrameCard(ok.deps);
+    expect(marked).toEqual(['capture after 0 mark', 'act after 1 mark']);
+    // The newest only: a second card leaves one mark.
+    ok.annotate.getState().patch({ frameDrawing: null });
+    await makeFrameCard(ok.deps);
+    expect(performance.getEntriesByName('learn:frame:captured')).toHaveLength(1);
+  });
   it('lets go of the capture\'s address (the card reads its picture from the library)', async () => {
     const t = setup();
     await makeFrameCard(t.deps);

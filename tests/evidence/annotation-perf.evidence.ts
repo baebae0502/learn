@@ -7,7 +7,8 @@
 //      annotations:apply for that stroke and for 50 strokes erased in one batch (`__learnLastMs`).
 //   2. a page of 200 strokes: its layers built again (rotation), the frames of ⌘+, ⌘Z → the screen.
 //   3. 5,000 annotations (1,000 strokes of 200 points among them): annotations:list in main and in the renderer, the 필기 칸 opened and scrolled.
-//   4. a video (lecture-60s.mp4): ⇧⌘M → the draft focused, 정지 화면으로 메모 → the drawing mode ready (1280 × 720), a memo pressed → `seeked`.
+//   4. a video (lecture-60s.mp4): ⇧⌘M → the draft focused, 정지 화면으로 메모 → the drawing mode ready (1280 × 720) — also split at the app's
+//      learn:frame:captured mark into the capture and the draw (reported) —, a memo pressed → `seeked`.
 //
 // Every start is an event's own timeStamp in the page or main's clock at a menu item's click (runMenuAccelerator, epoch based); every end is the first
 // animation frame whose callback finds the page in the state the action leads to.
@@ -574,11 +575,17 @@ test('annotation budgets @4: ⇧⌘M → the draft focused, 정지 화면으로 
     const focusSpread = spread(focus);
     save({ addMemoFocus: { ...focusSpread, runs: focus.map(tenth) } });
 
-    // 정지 화면으로 메모 → the surface and its bar stand with the frame captured; done with the button.
+    // 정지 화면으로 메모 → the surface and its bar stand with the frame captured; done with the button. Each run is also split at the app's own
+    // mark, learn:frame:captured (the frame back from the video element): the capture is the press to the mark, the draw the mark to the frame
+    // with the surface and its bar (the card written, the pane opened, the surface drawn). Both read the same clock as the whole, so a Mac run
+    // that is slow says which half (reported, no budget of their own).
     const ready: number[] = [];
+    const capture: number[] = [];
+    const draw: number[] = [];
     for (let i = 0; i < 20; i++) {
       await seekTo(8_000 + i * 900);
       await page.evaluate(() => {
+        performance.clearMarks('learn:frame:captured');
         (window as unknown as { __ready: number }).__ready = 0;
         const look = () => {
           if (document.querySelector('[data-testid="frame-surface"]') && document.querySelector('[data-testid="frame-bar"]')) (window as unknown as { __ready: number }).__ready = performance.timeOrigin + performance.now();
@@ -588,12 +595,37 @@ test('annotation budgets @4: ⇧⌘M → the draft focused, 정지 화면으로 
       });
       const at = await runMenuAccelerator(app, 'video.frameMemo');
       await expect.poll(() => page.evaluate(() => (window as unknown as { __ready: number }).__ready), { timeout: 10_000 }).toBeGreaterThan(0);
-      ready.push((await page.evaluate(() => (window as unknown as { __ready: number }).__ready)) - at);
+      const { readyAt, capturedAt } = await page.evaluate(() => {
+        const mark = performance.getEntriesByName('learn:frame:captured', 'mark').at(-1);
+        return { readyAt: (window as unknown as { __ready: number }).__ready, capturedAt: mark === undefined ? null : performance.timeOrigin + mark.startTime };
+      });
+      expect(capturedAt, `run ${i + 1}: the app marked the frame captured (learn:frame:captured)`).not.toBeNull();
+      const [total, toMark, fromMark] = [readyAt - at, capturedAt! - at, readyAt - capturedAt!];
+      // The mark falls inside the run, after the press and before the frame that shows the surface: each half is more than nothing, and the two
+      // halves make the whole (one clock, the same two ends; 0.5 ms for the arithmetic of epoch milliseconds).
+      expect(toMark, `run ${i + 1}: the capture (press → mark) is more than nothing`).toBeGreaterThan(0);
+      expect(fromMark, `run ${i + 1}: the draw (mark → the surface's frame) is more than nothing`).toBeGreaterThan(0);
+      expect(toMark + fromMark, `run ${i + 1}: capture ${toMark} + draw ${fromMark} is the whole ${total}`).toBeLessThanOrEqual(total + 0.5);
+      ready.push(total);
+      capture.push(toMark);
+      draw.push(fromMark);
       await page.getByTestId('frame-done').click();
       await expect(page.getByTestId('frame-bar')).toHaveCount(0);
     }
     const readySpread = spread(ready);
-    save({ frameReady: { ...readySpread, runs: ready.map(tenth), video: '1280 × 720' } });
+    const captureSpread = spread(capture);
+    const drawSpread = spread(draw);
+    save({
+      frameReady: {
+        ...readySpread, runs: ready.map(tenth), video: '1280 × 720',
+        captureP95: captureSpread.p95, drawP95: drawSpread.p95, capture: { ...captureSpread, runs: capture.map(tenth) }, draw: { ...drawSpread, runs: draw.map(tenth) },
+        split: 'capture: the press (main\'s clock at the menu item) → learn:frame:captured; draw: that mark → the first frame with the surface and its bar. Reported, no budget; p95s do not add',
+      },
+    });
+    // Each half is at most its run's whole, so its p95 is at most the whole's (order statistics keep the order).
+    expect(captureSpread.p95, 'the capture p95 is at most the whole\'s').toBeLessThanOrEqual(readySpread.p95);
+    expect(drawSpread.p95, 'the draw p95 is at most the whole\'s').toBeLessThanOrEqual(readySpread.p95);
+    console.log('[measure] annotations frameReady split', JSON.stringify({ p95: readySpread.p95, captureP95: captureSpread.p95, drawP95: drawSpread.p95 }));
 
     // A memo's row pressed → the video's `seeked`; the error is the playhead's distance from the memo's time (AC05, ≤ 500 ms).
     const seeks: number[] = [];

@@ -12,11 +12,11 @@
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import { FIXTURES, backFromReader, importPaths, launch, mainWindow, openItem, readerTab, runMenuCommand, seedBodyText, seedCues, seedSessions, textExtraction, textIdle, tutorFakeLog, tutorFakeScript, tutorProcesses, videoReady, videoState } from '../e2e/helpers';
+import { FIXTURES, backFromReader, importPaths, launch, mainWindow, openItem, readerTab, runMenuCommand, seedBodyText, seedCues, seedSessions, setPdfZoom, textExtraction, textIdle, tutorFakeLog, tutorFakeScript, tutorProcesses, videoReady, videoState } from '../e2e/helpers';
 import { askViaApi, consentAndChoose, timeReader, turnEnded } from '../e2e/tutor-helpers';
 import { askInComposer, clearComposer, cursorTo, optionOf, typeInComposer } from '../e2e/tutor-scene';
 import { checkCitations, type CueSpan } from '../../packages/domain/src/citations';
-import { T1B_TUTOR_BUDGET_MS, TUTOR_TIME_BUDGET_MS, limitFailures, t1bTutorLimits, tutorTimeLimits, type Limit } from './budget';
+import { M9B_BUDGET_MS, T1B_TUTOR_BUDGET_MS, TUTOR_TIME_BUDGET_MS, limitFailures, m9bLimits, t1bTutorLimits, tutorTimeLimits, type Limit } from './budget';
 import { writeJson } from './capture';
 import { summarizeLongFrames, type LongFrame } from './long-frames';
 import { spread, tenth } from './p1-perf-math';
@@ -50,7 +50,7 @@ const LECTURE_SRT = path.join(FIXTURES, 'lecture-60s.ko.srt');
 const LONG_OUTLINE = path.join(FIXTURES, 'long-outline.pdf');
 const PARAGRAPHS = path.join(FIXTURES, 'paragraphs.pdf');
 
-type LastMs = Partial<Record<'tutorAsk' | 'tutorInitialize' | 'tutorReadPages' | 'tutorReadTranscript' | 'tutorSearch' | 'tutorCheck', number>>;
+type LastMs = Partial<Record<'tutorAsk' | 'tutorInitialize' | 'tutorReadPages' | 'tutorReadTranscript' | 'tutorSearch' | 'tutorCheck' | 'tutorPropose', number>>;
 const lastMs = (app: ElectronApplication): Promise<LastMs> => app.evaluate(() => ({ ...((globalThis as { __learnLastMs?: LastMs }).__learnLastMs ?? {}) }));
 const forget = (app: ElectronApplication, step: keyof LastMs) => app.evaluate((_e, k) => void delete (globalThis as unknown as { __learnLastMs: LastMs }).__learnLastMs[k], step);
 /** The newest time of `step` once it has one again (forget it first). */
@@ -916,6 +916,118 @@ test('the 세션 pane opened on 200 sessions of several materials', { tag: ['@pe
     }, 'T1b spec 16: the 세션 pane opened on 200 sessions, each of three materials');
     console.log('[measure] tutor-perf t1b sessions', JSON.stringify(values));
     if (process.platform === 'linux' && process.env['CI']) expect(limitFailures(t1bTutorLimits(values))).toEqual([]);
+  } finally {
+    await app.close();
+  }
+});
+
+// ---- M9b spec 19: propose in main, and a note card's 노트로 저장 → its mark and its row ------------------------------------------------------------------
+
+/** The store side of the page's E2E hook that the M9b line uses: the item loaded, its save, and a delete through the reader's own store. */
+interface M9bAnnWin {
+  __learnAnnotations: {
+    state(itemId: string): { loaded: boolean; save: { state: string } };
+    getState(): { act(itemId: string, ops: unknown[], o: { when: 'now'; undo: boolean }): void };
+  };
+}
+
+/**
+ * 노트로 저장 pressed on `save` (its pointerdown's timeStamp) to the first frame in which one note that was on neither side before has its mark in the PDF
+ * and its row in the 필기 칸; the time and that note's id.
+ */
+async function pressToMarkAndRow(page: Page, save: ReturnType<Page['locator']>): Promise<{ ms: number; id: string }> {
+  await page.evaluate(() => {
+    const marks = () => new Set([...document.querySelectorAll<HTMLElement>('.pdfViewer [data-annot-id]')].map((el) => el.dataset['annotId']!));
+    const rows = () => new Set([...document.querySelectorAll<HTMLElement>('[data-testid="notes-row"][data-id]')].map((el) => el.dataset['id']!));
+    const [markedBefore, rowsBefore] = [marks(), rows()];
+    const w = window as unknown as { __accepted: Promise<{ ms: number; id: string }> };
+    w.__accepted = new Promise((resolve) => {
+      let pressedAt = 0;
+      addEventListener('pointerdown', (ev) => void (pressedAt = ev.timeStamp), { capture: true, once: true });
+      const look = () => {
+        const shown = pressedAt === 0 ? undefined : [...marks()].find((id) => !markedBefore.has(id) && !rowsBefore.has(id) && rows().has(id));
+        if (shown !== undefined) resolve({ ms: performance.now() - pressedAt, id: shown });
+        else requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+  });
+  await save.click();
+  return page.evaluate(() => (window as unknown as { __accepted: Promise<{ ms: number; id: string }> }).__accepted);
+}
+
+test('the M9b lines: propose in main over 20 turns of the fake agent\'s propose script, and 노트로 저장 on 20 note cards → the note\'s mark on its page and its row in the 필기 칸', { tag: ['@perf', '@m9b'] }, async ({}, testInfo) => {
+  test.setTimeout(900_000);
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'), { env: { LEARN_E2E_SETTINGS: '' } });
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  try {
+    // Before any panel starts an agent ahead: the one agent of the test runs this script for every question.
+    await tutorFakeScript(app, 'propose');
+    await (await mainWindow(app)).evaluate((w) => w.setContentSize(1440, 900));
+    // paper-100.pdf, its paragraphs read: each turn asks on another page, so each note's place is that page's first paragraph (a page read once in a
+    // session comes back without its paragraphs the second time) and each mark is a paragraph's, 14 pt before its first line.
+    const [paper] = await importPaths(page, [PAPER]);
+    const itemId = paper!.id;
+    await textExtraction(app, 'now');
+    await textIdle(app);
+    await openItem(page, 'paper-100');
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', '100');
+    await page.waitForFunction(() => (window as unknown as Partial<M9bAnnWin>).__learnAnnotations?.state !== undefined);
+    await expect.poll(() => page.evaluate((id) => (window as unknown as M9bAnnWin).__learnAnnotations.state(id).loaded, itemId)).toBe(true);
+    await setPdfZoom(page, 1);
+    await consentAndChoose(page, 'fake');
+    await expect(page.getByTestId('tutor-empty')).toBeVisible();
+    // The 필기 칸 beside the page: the accepted note's row stands there.
+    await runMenuCommand(app, 'reader.showNotes');
+    await expect(page.getByTestId('notes-pane')).toBeVisible();
+
+    const answers = page.getByTestId('tutor-answer');
+    const propose: number[] = [];
+    const accept: number[] = [];
+    for (let i = 0; i < T1B_RUNS + 1; i++) {
+      // The page on screen is the one the fake reads (get_context's reader page): a page not read before in this session.
+      await goToPage(page, 2 + i);
+      await forget(app, 'tutorPropose');
+      const before = await answers.count();
+      await composer(page).click();
+      await page.keyboard.insertText(`${2 + i}쪽에서 남길 만한 것을 노트와 확인 문제로 정리해 주세요.`);
+      await page.keyboard.press('Enter');
+      const answer = answers.nth(before);
+      await expect(answer).toHaveAttribute('data-status', 'complete', { timeout: 60_000 });
+      const ms = await newest(app, 'tutorPropose');
+      const note = answer.locator('[data-testid="proposal-card"][data-ordinal="0"]');
+      await expect(answer.getByTestId('proposal-card'), `turn ${i + 1}: a note and a check question, both taken`).toHaveCount(2);
+      // Taken at a paragraph of the page it read, so its mark is a paragraph's (the verified place, not the page's corner).
+      await expect(note.getByTestId('proposal-place')).toHaveText(new RegExp(`^${2 + i}쪽\\s¶\\d+$`));
+      // 노트로 저장 → the mark on the page on screen and the row in the 필기 칸.
+      const { ms: acceptMs, id } = await pressToMarkAndRow(page, note.getByTestId('proposal-save'));
+      await expect(answer.locator('[data-testid="proposal-line"][data-ordinal="0"]')).toHaveAttribute('data-line', 'accepted');
+      await expect(page.locator(`.pdfViewer .page[data-page-number="${2 + i}"] [data-annot-id="${id}"]`), `turn ${i + 1}: the mark stands on page ${2 + i}`).toHaveCount(1);
+      // The first turn is the warm-up: the statements and the code paths are cold in it.
+      if (i > 0) {
+        propose.push(ms);
+        accept.push(acceptMs);
+      }
+      // The note deleted through the reader's store, so the 필기 칸 holds no row when the next one is accepted (its list is virtualised: a row far down
+      // its page groups is not drawn); the delete saved before the next turn.
+      await page.evaluate(([item, note]) => (window as unknown as M9bAnnWin).__learnAnnotations.getState().act(item!, [{ kind: 'delete', id: note }], { when: 'now', undo: false }), [itemId, id] as const);
+      await expect(page.locator(`[data-testid="notes-row"][data-id="${id}"]`)).toHaveCount(0);
+      await expect(page.locator(`.pdfViewer [data-annot-id="${id}"]`)).toHaveCount(0);
+      await expect.poll(() => page.evaluate((item) => (window as unknown as M9bAnnWin).__learnAnnotations.state(item).save.state, itemId)).toBe('saved');
+    }
+    const values = { proposeMainP95: p95Of(propose), acceptToMarkP95: p95Of(accept) };
+    writeJson('tutor-perf-m9b.json', {
+      budgetMs: M9B_BUDGET_MS, values, linuxCiFactor: 2,
+      proposeMainMs: { ...spread(propose), runs: propose.map(tenth), how: 'main\'s own step time of the turn\'s last propose call (__learnLastMs.tutorPropose: the checks, the place verified against the turn\'s reads, the row written), one turn of the fake agent\'s propose script each' },
+      acceptToMarkMs: { ...spread(accept), runs: accept.map(tenth), how: '노트로 저장 pressed (pointerdown) → the first frame with the new note\'s mark in the PDF and its row in the 필기 칸; paper-100.pdf, a paragraph note on the page on screen' },
+      runs: T1B_RUNS, warmUp: 1, platform: `${process.platform}-${process.arch}`, ci: process.env['CI'] ?? null,
+    }, 'M9b spec 19: propose in main (20 turns) and a note card\'s 노트로 저장 → its mark on its page and its row in the 필기 칸 (20 cards)');
+    const limits = m9bLimits(values);
+    const overBudget = limits.filter((l) => l.value > l.budget).map((l) => `${l.what}: ${l.value} ms over its budget ${l.budget} ms`);
+    console.log('[measure] tutor-perf m9b', JSON.stringify(values), overBudget.length ? `over budget: ${overBudget.join('; ')}` : 'within budget');
+    expect(errors).toEqual([]);
+    if (process.platform === 'linux' && process.env['CI']) expect(limitFailures(limits)).toEqual([]);
   } finally {
     await app.close();
   }

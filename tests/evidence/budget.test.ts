@@ -1,6 +1,6 @@
 // V/budget.test.ts
 import { describe, expect, it } from 'vitest';
-import { M9A_BUDGET_MS, limitFailures, m9aLimits, wholeFrames, t1bExtractLimits, t1bPaletteLimits, t1bTutorLimits, tutorTimeLimits, videoLimits, videoTutorLimits } from './budget';
+import { M9A_BUDGET_MS, M9B_BUDGET_MS, limitFailures, m9aLimits, m9bLimits, wholeFrames, t1bExtractLimits, t1bPaletteLimits, t1bTutorLimits, tutorTimeLimits, videoLimits, videoTutorLimits } from './budget';
 
 describe('the Linux CI limit is twice the budget', () => {
   it('passes at the limit and fails above it, naming the measurement, its value and both numbers', () => {
@@ -112,5 +112,29 @@ describe('the M9a lines (spec 19)', () => {
   it('judges only the lines a test measured', () => {
     expect(m9aLimits({ listMain: 130 }).map((l) => [l.budget, l.value])).toEqual([[120, 130]]);
     expect(m9aLimits({})).toEqual([]);
+  });
+});
+
+describe('the M9b lines (spec 19)', () => {
+  it('names the two lines with the spec\'s budgets: propose in main 10 ms, the accept to its mark and row 150 ms', () => {
+    expect(M9B_BUDGET_MS).toEqual({ proposeMainP95: 10, acceptToMarkP95: 150 });
+    expect(m9bLimits({ proposeMainP95: 3, acceptToMarkP95: 40 }).map((l) => [l.budget, l.value])).toEqual([[10, 3], [150, 40]]);
+  });
+  it('makes a line only of a value given', () => {
+    expect(m9bLimits({ acceptToMarkP95: 90 }).map((l) => [l.budget, l.value])).toEqual([[150, 90]]);
+    expect(m9bLimits({ proposeMainP95: 4 }).map((l) => [l.budget, l.value])).toEqual([[10, 4]]);
+    expect(m9bLimits({})).toEqual([]);
+  });
+  it('passes at twice the budget and fails above it, naming the line, its value and both numbers', () => {
+    expect(limitFailures(m9bLimits({ proposeMainP95: 20, acceptToMarkP95: 300 }))).toEqual([]);
+    expect(limitFailures(m9bLimits({ proposeMainP95: 20.1, acceptToMarkP95: 300 }))).toEqual([
+      'propose in main p95 (checks and the place verified against the turn\'s reads, the row written; the fake agent\'s propose script, 20 turns): 20.1 ms against the Linux CI limit 20 ms (budget 10 ms)',
+    ]);
+    expect(limitFailures(m9bLimits({ proposeMainP95: 9, acceptToMarkP95: 301 })).map((f) => f.split(':')[0])).toEqual([
+      '노트로 저장 pressed → the note\'s mark on its page and its row in the 필기 칸 drawn p95 (20 note cards, paragraphs.pdf)',
+    ]);
+  });
+  it('is judged in ms, not in frames: the accept is a page time, not a frame gap', () => {
+    expect(m9bLimits({ acceptToMarkP95: 160 })[0]).not.toHaveProperty('frames');
   });
 });

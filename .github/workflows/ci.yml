@@ -35,7 +35,11 @@ jobs:
     # 111.7, + 25 % = 139.6, so 140.
     # Task 21H, measured on Linux under taskset -c 0-3: the E2E took 5,359 s (89.3 min: 1,088 tests, 1,052 passed, 36 skipped), the evidence config 3,054 s (50.9 min: 153 tests): the CI E2E
     # 50.3 × 89.3 / 84 = 53.5, the evidence 27.3 × 50.9 / 35.9 = 38.7, setup and unit tests 20.2: 112.4, + 25 % = 140.5, so 141.
-    timeout-minutes: 141
+    # M9b (Task 15, measured on Linux): the evidence config took 57.7 min (3,461 s: 162 tests), so its CI step is 27.3 × 57.7 / 35.9 = 43.9. The E2E, now 1,203
+    # tests with the tour (as CI runs them), took 1.9 h in Task 14's full run (1,164 passed, 37 skipped, the 2 failed the consent baselines awaiting the owner;
+    # four cores, a second suite on four others): 50.3 × 114 / 84 = 68.3 (by the count alone, 53.5 × 1,124 / 1,088 = 55.3; the larger is kept). Setup and the
+    # unit tests: `pnpm test`, both passes, took 2.7 min as at M9a (6,053 and 52 tests), so 20.2 stays. Together 132.4, + 25 % = 165.5, so 166.
+    timeout-minutes: 166
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

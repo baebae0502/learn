@@ -208,3 +208,24 @@ export function m9aLimits(values: Readonly<Partial<Record<keyof typeof M9A_BUDGE
 
 /** The lines that are a p95 of frame gaps: judged in whole frames (see Limit.frames). */
 const M9A_FRAME_LINES: ReadonlySet<keyof typeof M9A_BUDGET_MS> = new Set(['extractFrameP95', 'zoomFrameP95', 'paneScrollFrameP95']);
+
+/**
+ * M9b spec 19, tutor-perf.evidence.ts (the fourth test, tutor-perf-m9b.json); ms, p95 of 20 runs. `propose` in main is main's own step time
+ * (`__learnLastMs.tutorPropose`: the checks, the place verified against what the turn read, the row written), one each turn of the fake agent's
+ * `propose` script; the accept is a page time: 노트로 저장 pressed on a note card → the first frame in which the note's mark stands on its page and its row
+ * in the 필기 칸. The Mac's values are reported and judged on the reference machine; Linux CI fails beyond twice each.
+ */
+export const M9B_BUDGET_MS = { proposeMainP95: 10, acceptToMarkP95: 150 } as const;
+
+const M9B_WHAT: Record<keyof typeof M9B_BUDGET_MS, string> = {
+  proposeMainP95: 'propose in main p95 (checks and the place verified against the turn\'s reads, the row written; the fake agent\'s propose script, 20 turns)',
+  acceptToMarkP95: '노트로 저장 pressed → the note\'s mark on its page and its row in the 필기 칸 drawn p95 (20 note cards, paragraphs.pdf)',
+};
+
+/** The lines the values name (a test may measure one of them). */
+export function m9bLimits(values: Readonly<Partial<Record<keyof typeof M9B_BUDGET_MS, number>>>): Limit[] {
+  return (Object.keys(M9B_BUDGET_MS) as Array<keyof typeof M9B_BUDGET_MS>).flatMap((k) => {
+    const value = values[k];
+    return value === undefined ? [] : [{ what: M9B_WHAT[k], value, budget: M9B_BUDGET_MS[k] }];
+  });
+}

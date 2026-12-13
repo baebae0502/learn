@@ -3,6 +3,7 @@ import type { StoreApi } from 'zustand/vanilla';
 import type { AnnotateTabStore } from '../../annotations/annotateTab';
 import type { AnnotationsState } from '../../annotations/annotationStore';
 import { t } from '../../strings';
+import { perfMarkLatest } from '../../ui/perfMarks';
 import type { VideoStore } from './videoStore';
 
 /** How long the one line over the stage stays when the frame could not be kept (spec 10.2). */
@@ -67,6 +68,7 @@ export async function makeFrameCard(deps: FrameCardDeps): Promise<string | null>
     let frame: Awaited<ReturnType<typeof handle.captureFrame>>;
     try {
       frame = await handle.captureFrame();
+      perfMarkLatest('frame:captured');
     } catch (e) {
       console.warn(`[video] frame card not made: ${(e as Error | undefined)?.name ?? 'Error'}`);
       say(deps, t.annotations.frame.failed);

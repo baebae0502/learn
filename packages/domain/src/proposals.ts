@@ -18,10 +18,15 @@ export const storedProposalPlace = z.union([pagePlace, timePlace]) as unknown as
 
 export type ProposalBody = { text: string } | { question: string; answer: string };
 const body = (max: number) => z.string().normalize('NFC').trim().min(1).max(max);
+const checkBody = z.object({ question: body(TUTOR_LIMITS.proposalQuestionChars), answer: body(TUTOR_LIMITS.proposalAnswerChars) }).strict();
+/** What the user saves after 고치기: a note up to the annotation limit (not the proposal's), a check question by the proposal's own limits. */
+const editedNote = z.object({ text: body(ANNOTATION_LIMITS.textChars) }).strict();
 export const proposalBodySchema: { note: z.ZodType<{ text: string }>; check: z.ZodType<{ question: string; answer: string }> } = {
   note: z.object({ text: body(TUTOR_LIMITS.proposalNoteChars) }).strict(),
-  check: z.object({ question: body(TUTOR_LIMITS.proposalQuestionChars), answer: body(TUTOR_LIMITS.proposalAnswerChars) }).strict(),
+  check: checkBody,
 };
+/** The edited body by kind (D-16: NFC, trimmed, at least one character) — the IPC input's `edited` and the repository's read of it are this one shape. */
+export const proposalEditedSchema: { note: z.ZodType<{ text: string }>; check: z.ZodType<{ question: string; answer: string }> } = { note: editedNote, check: checkBody };
 
 /** Spec 13.2 ②: `at` trimmed is exactly one cite token (1–40 characters) — its cite (key A when left out) and whether a key was written; null otherwise. */
 export function parseProposalAt(at: string): { cite: Cite; keyed: boolean } | null {
@@ -37,9 +42,6 @@ export const tutorProposalInput = z.object({
   messageId: z.uuid(),
   ordinal: z.number().int().min(0).max(TUTOR_LIMITS.proposalsPerTurn - 1),
   action: z.enum(['accept', 'dismiss', 'restore']),
-  edited: z.union([
-    z.object({ text: body(ANNOTATION_LIMITS.textChars) }).strict(),
-    z.object({ question: body(TUTOR_LIMITS.proposalQuestionChars), answer: body(TUTOR_LIMITS.proposalAnswerChars) }).strict(),
-  ]).optional(),
+  edited: z.union([editedNote, checkBody]).optional(),
 }).strict().refine((i) => i.edited === undefined || i.action === 'accept', { message: 'edited goes with accept only', path: ['edited'] });
 export type TutorProposalInput = z.input<typeof tutorProposalInput>;

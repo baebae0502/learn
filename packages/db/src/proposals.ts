@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import {
-  ANNOTATION_LIMITS, LearnError, TUTOR_LIMITS, materialKeySchema, proposalBodySchema, storedProposalPlace,
+  LearnError, TUTOR_LIMITS, materialKeySchema, proposalBodySchema, proposalEditedSchema, storedProposalPlace,
   type AnnotationColor, type MaterialKey, type ProposalBody, type ProposalKind, type ProposalPlace, type ProposalState, type ProposalView, type SourceAnchor,
   type StoredProposalPlace, type TimeMedia,
 } from '@learn/domain';
@@ -8,7 +8,7 @@ import { pageAnchorIn, timeAnchorIn } from './anchors-repository';
 import { checkAnnotationRoom, writeAnnotationRow, writeCardRow } from './annotations-repository';
 import { paragraphOfChunk } from './chunk-paragraph';
 import type { Db } from './connection';
-import { OWN_REVISION } from './conversations-repository';
+import { OWN_REVISION, idSchema, parse, refuse, timeSchema } from './session-input';
 
 export interface AddProposalInput {
   messageId: string; kind: ProposalKind; key: MaterialKey; label: string; body: ProposalBody; place: StoredProposalPlace;
@@ -21,7 +21,6 @@ export interface DecideDeps { color: AnnotationColor; newId(): string; now: stri
 export interface Decided { view: ProposalView; changed: { itemId: string; ids: string[] } | null }
 
 // The words of the renderer's disabled reasons, so a refusal and a greyed button say the same.
-const BAD = '세션 요청이 올바르지 않습니다.';
 const GONE = '제안을 찾을 수 없습니다.';
 const STREAMING = '답을 받는 중입니다.';
 const STALE = '다른 곳에서 바뀐 제안입니다.';
@@ -30,8 +29,6 @@ const PURGED = '삭제된 자료입니다.';
 const TRASHED = '이 자료가 휴지통에 있습니다.';
 const MISFIT = '이 자료에 맞지 않는 자리입니다.';
 
-const idSchema = z.string().min(1).max(64);
-const timeSchema = z.string().min(1).max(64);
 const ms = z.number().int().min(0);
 const addSchema = z.object({
   messageId: idSchema, kind: z.enum(['note', 'check']), key: materialKeySchema, label: z.string().min(1).max(32), body: z.unknown(), place: storedProposalPlace,
@@ -45,19 +42,10 @@ const addSchema = z.object({
 const decideSchema = z.object({
   messageId: idSchema, ordinal: z.number().int().min(0).max(TUTOR_LIMITS.proposalsPerTurn - 1), action: z.enum(['accept', 'dismiss', 'restore']), edited: z.unknown().optional(),
 }).strict().refine((i) => i.edited === undefined || i.action === 'accept', { message: 'edited goes with accept only' });
-/** What the user may save after editing: a note up to the annotation limit, a question and an answer up to the proposal's own; each of its kind only. */
-const editedSchema: { [K in ProposalKind]: z.ZodType<ProposalBody> } = {
-  note: z.object({ text: z.string().normalize('NFC').trim().min(1).max(ANNOTATION_LIMITS.textChars) }).strict(),
-  check: proposalBodySchema.check,
-};
+/** What the user may save after editing (the domain's one shape): a note up to the annotation limit, a question and an answer up to the proposal's own; each of its kind only. */
+const editedSchema = proposalEditedSchema as { [K in ProposalKind]: z.ZodType<ProposalBody> };
 const bodySchema = proposalBodySchema as { [K in ProposalKind]: z.ZodType<ProposalBody> };
 
-function parse<T>(schema: z.ZodType<T>, value: unknown): T {
-  const r = schema.safeParse(value);
-  if (!r.success) throw new LearnError('VALIDATION_FAILED', BAD);
-  return r.data;
-}
-const refuse = (message: string): never => { throw new LearnError('VALIDATION_FAILED', message); };
 
 interface ProposalRow {
   message_id: string; ordinal: number; kind: ProposalKind; material_key: MaterialKey; anchor_id: string | null; revision_id: string | null; place_json: string; label: string;

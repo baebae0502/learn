@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { parseProposalAt, proposalBodySchema, storedProposalPlace, tutorProposalInput } from '../src/proposals';
+import { ANNOTATION_LIMITS } from '../src/annotations';
+import { parseProposalAt, proposalBodySchema, proposalEditedSchema, storedProposalPlace, tutorProposalInput } from '../src/proposals';
 import { savedThenDeleted } from '../src/tutor';
 
 describe('parseProposalAt', () => {
@@ -69,5 +70,20 @@ describe('savedThenDeleted (the card\'s line and the session export agree)', () 
     expect(savedThenDeleted({ state: 'accepted', result: live })).toBe(false);
     expect(savedThenDeleted({ state: 'pending', result: null })).toBe(false);
     expect(savedThenDeleted({ state: 'dismissed', result: null })).toBe(false);
+  });
+});
+
+describe('proposalEditedSchema (one shape: the IPC input and the repository read the same)', () => {
+  it('a note edited up to the annotation limit, trimmed and NFC; a check question by the proposal\'s own limits; each of its kind only', () => {
+    expect(proposalEditedSchema.note.parse({ text: ' e\u0301 ' })).toEqual({ text: '\u00e9' });
+    expect(proposalEditedSchema.note.safeParse({ text: 'a'.repeat(ANNOTATION_LIMITS.textChars) }).success).toBe(true);
+    expect(proposalEditedSchema.note.safeParse({ text: 'a'.repeat(ANNOTATION_LIMITS.textChars + 1) }).success).toBe(false);
+    expect(proposalEditedSchema.note.safeParse({ text: '  ' }).success).toBe(false);
+    expect(proposalEditedSchema.note.safeParse({ question: 'q', answer: 'a' }).success).toBe(false);
+    expect(proposalEditedSchema.check).toBe(proposalBodySchema.check);
+    // The IPC input's edited union is these two.
+    for (const edited of [{ text: 'a'.repeat(ANNOTATION_LIMITS.textChars) }, { question: 'q', answer: 'a' }]) {
+      expect(tutorProposalInput.safeParse({ messageId: '5f2b8c1e-5d4a-4b6f-8a9e-1c2d3e4f5a6b', ordinal: 0, action: 'accept', edited }).success, JSON.stringify(edited).slice(0, 40)).toBe(true);
+    }
   });
 });

@@ -17,6 +17,10 @@ vi.mock('electron', () => ({
 
 const { createHandle } = await import('./register');
 const { registerTutorIpc } = await import('./tutor');
+const { onBroadcast } = await import('../events');
+/** What main's own observers hear (events.ts onBroadcast) — the same broadcast the windows get. */
+const heard: Array<{ name: string; payload: unknown }> = [];
+onBroadcast((e) => void heard.push(e));
 
 const ITEM = '3f2b8c1e-5d4a-4b6f-8a9e-1c2d3e4f5a6b';
 const CONV = '4f2b8c1e-5d4a-4b6f-8a9e-1c2d3e4f5a6b';
@@ -171,7 +175,8 @@ describe('tutor:proposal (spec 13.6)', () => {
     vi.spyOn(console, 'log').mockImplementation((line: string) => { logged.push(line); });
   });
 
-  it('an accept reaches storage with the drawing colour, an id and the time, answers the view and tells every window once', async () => {
+  it('an accept reaches storage with the drawing colour, an id and the time, answers the view and tells every window once — through broadcast(), so main\'s own observers hear it too', async () => {
+    heard.length = 0;
     decideProposal.mockReturnValue({ view: VIEW, changed: { itemId: ITEM, ids: [CONV] } });
     settings.get.mockReturnValue(3);
     expect(await call('tutor:proposal', input)).toEqual({ ok: true, data: VIEW });
@@ -182,6 +187,7 @@ describe('tutor:proposal (spec 13.6)', () => {
     expect(d.now).toMatch(/^\d{4}-\d\d-\d\dT/);
     expect(settings.get).toHaveBeenCalledWith('annotations.color');
     expect(sent).toEqual([41, 42].map((w) => ({ win: w, channel: 'evt:annotations-changed', payload: { itemId: ITEM, reason: 'accepted', ids: [CONV] } })));
+    expect(heard).toEqual([{ name: 'annotations:changed', payload: { itemId: ITEM, reason: 'accepted', ids: [CONV] } }]);
     expect(logged.filter((l) => l.startsWith('[tutor] proposal accept ok'))).toHaveLength(1);
   });
 

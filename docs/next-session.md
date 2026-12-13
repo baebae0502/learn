@@ -842,7 +842,7 @@ GitHub 러너로는 확인할 수 없다. Scaleway Mac mini나 사용자 Mac에�
 8. **Task 10 리뷰 minor**: 필기 칸의 접힘 조각(`span role="button"`)은 일부러 키 처리기와 Tab 자리가 없다(행이 Space로 여닫는다) — lint가 지적할 수 있으니 그 옆에 적어 둔다. `CardRow`는 작업 안내의 꼴(`onPress`)과 달리 칸이 처리를 맡긴다(`MemoCardRow`를 더함 — 받아들임).
 9. **Task 8 리뷰 minor**: API 묶음이 긴 시험 하나라 앞의 실패가 뒤를 가린다; "리더 탭이 열림" 확인은 활성 탭 판만 본다(뒤의 `records.has`가 간접으로 덮는다); `proposalRows`의 결과 형이 두 번 적혔다(`ReturnType<LearnTestHooks['proposals']>`가 짧다); 커밋 뒤 `sendEvent`가 던지면 쓰기가 됐는데도 "failed"로 기록된다(가능성은 낮다).
 10. **Task 7 리뷰 minor**: 넓힌 `inject`의 시간 갈래에서 다른 자료 id 제안은 읽은 첫 큐가 아니라 `[[…t0:00]]`이다(자리 검사 전에 거절되어 동작은 같다); `propose-unread`는 녹음에서 시간 답으로 물러난다(작업 안내 밖, 해가 없다); 실제 에이전트 시험은 작업 안내보다 엄격하다(3쪽 둘째 문단 — 컨트롤러가 돌릴 때 맞는지 본다).
-11. **Task 5 리뷰 minor**: `DB/proposals.ts`와 `conversations-repository.ts`가 서로를 가져온다(함수 안에서만 써서 안전 — `OWN_REVISION`을 잎 모듈로 빼면 고리가 없어진다); 쓸기 이월 시험의 (a)는 제 양성 대조가 없다(`dropBeforeAnswer` 시험이 덮는다); 한 답이 찼을 때 맞지 않는 자리는 `PROPOSAL_BUDGET`이 아니라 던진다(받아들임).
+11. **Task 5 리뷰 minor**: `DB/proposals.ts`와 `conversations-repository.ts`가 서로를 가져온다 — (고침, 최종 리뷰 M7: `OWN_REVISION`과 두 저장소의 입력 검사 `parse` · `refuse` · `idSchema` · `timeSchema`를 잎 모듈 `DB/session-input.ts`로 뺐다 — 고리가 없다); 쓸기 이월 시험의 (a)는 제 양성 대조가 없다(`dropBeforeAnswer` 시험이 덮는다); 한 답이 찼을 때 맞지 않는 자리는 `PROPOSAL_BUDGET`이 아니라 던진다(받아들임).
 12. **Task 4 리뷰 minor**: `proposals.test.ts`의 "41자" 줄은 길이 검사가 아니라 `CITE_RE`의 자릿수 한도로 거절된다(40자 한도는 닿지 않는다 — 줄을 빼거나 주석을 단다); 고친 글의 NFC 길은 단언하지 않는다(`proposalBodySchema`가 같은 도우미를 시험한다).
 13. **Task 3 리뷰 minor**: 다시 시작의 대기 타이머는 `dispose`에서 지우지 않는다(`disposed` 깃발이 막는다); 정적 지킴의 정규식은 `globalThis['__learnTest']` · 줄 끝의 점 · 구조 분해를 놓친다(지금은 없다)와 훑은 파일이 하나 이상인지 보지 않는다; 스케줄러 시험 1이 `tick()` 수에 조금 기댄다.
 14. **Task 2 리뷰 minor**: 비운 줄 걸음은 칩을 두되 `savedAt`을 두지 않는다(`setAside`와 같다).

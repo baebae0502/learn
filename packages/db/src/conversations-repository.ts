@@ -11,10 +11,11 @@ import { attachedAnchorsOf, proposalSpanAnchorsOf, sweepAnchors } from './anchor
 import { paragraphOfChunk } from './chunk-paragraph';
 import type { Db } from './connection';
 import { addProposal, decideProposal, proposalsOf, type AddProposalInput, type AddProposalResult, type DecideDeps, type DecideInput, type Decided } from './proposals';
+import { OWN_REVISION, idSchema, parse, refuse, timeSchema } from './session-input';
+
+export { OWN_REVISION };
 
 const ANSWER_COLUMN_MAX = 200_000;
-/** The revision is one of this item's own: a source or an anchor never reaches across materials. */
-export const OWN_REVISION = `SELECT EXISTS (SELECT 1 FROM item_assets ia JOIN source_revisions r ON r.asset_id = ia.asset_id WHERE ia.item_id = ? AND ia.role = 'original' AND r.id = ?)`;
 /** The revision of an item's original file: one asset has one revision, so two items share it exactly when they share the file. */
 const ORIGINAL_REVISION = `SELECT r.id FROM item_assets ia JOIN source_revisions r ON r.asset_id = ia.asset_id WHERE ia.item_id = ? AND ia.role = 'original' ORDER BY r.rowid DESC LIMIT 1`;
 const LABEL = z.string().min(1).max(32);
@@ -154,19 +155,10 @@ export type StoredPassage =
   | (Omit<Extract<PassageRecord, { kind: 'frame' }>, 'image'> & { ordinal: number; anchorId: string | null; image: StoredImage });
 
 const titleSchema = z.string().normalize('NFC').trim().min(1).max(TUTOR_LIMITS.sessionTitle).nullable();
-const idSchema = z.string().min(1).max(64);
-const timeSchema = z.string().min(1).max(64);
 const purgeCountSchema = z.object({
   variant: z.enum(['items', 'collections', 'mixed', 'empty']),
   itemIds: z.array(z.string()).max(1_000_000),
 }).strict();
-
-function parse<T>(schema: z.ZodType<T>, value: unknown): T {
-  const r = schema.safeParse(value);
-  if (!r.success) throw new LearnError('VALIDATION_FAILED', '세션 요청이 올바르지 않습니다.');
-  return r.data;
-}
-const refuse = (message = '세션 요청이 올바르지 않습니다.'): never => { throw new LearnError('VALIDATION_FAILED', message); };
 
 interface SummaryRow {
   id: string; item_id: string; title: string | null; agent: AgentId; created_at: string; updated_at: string; first_text: string | null; first_question: string | null; agents: number;

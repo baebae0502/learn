@@ -66,13 +66,24 @@ describe('a card\'s decision (tutor:proposal)', () => {
     expect(cached()).toBe(before);
     expect(showToast).not.toHaveBeenCalled();
   });
-  it('any other refusal: one error toast titled with main\'s words, and the thread as it was', async () => {
-    calls.answer = fail('VALIDATION_FAILED', '이 자료가 휴지통에 있습니다.');
-    const before = cached();
+  it('any other refusal: one error toast titled with main\'s words, the thread as it was until it is read again — the card then shows main\'s state (a trashed or removed material\'s save off with its reason)', async () => {
+    for (const [code, message] of [['VALIDATION_FAILED', '이 자료가 휴지통에 있습니다.'], ['NOT_FOUND', '제안을 찾을 수 없습니다.']] as const) {
+      queryClient.clear();
+      queryClient.setQueryData(keys.sessionThread(C), thread());
+      vi.mocked(showToast).mockClear();
+      calls.answer = fail(code, message);
+      const before = cached();
+      expect(await decide(C, input)).toBe('failed');
+      expect(showToast).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(showToast).mock.calls[0]![0]).toMatchObject({ kind: 'error', title: message });
+      expect(cached()).toBe(before);
+      expect(queryClient.getQueryState(keys.sessionThread(C))?.isInvalidated, code).toBe(true);
+    }
+  });
+  it('a call that threw (the bridge, not main\'s refusal): the toast, and the thread read again too', async () => {
+    calls.answer = Promise.reject(new Error('연결이 끊겼습니다.'));
     expect(await decide(C, input)).toBe('failed');
-    expect(showToast).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(showToast).mock.calls[0]![0]).toMatchObject({ kind: 'error', title: '이 자료가 휴지통에 있습니다.' });
-    expect(cached()).toBe(before);
-    expect(queryClient.getQueryState(keys.sessionThread(C))?.isInvalidated).toBe(false);
+    expect(vi.mocked(showToast).mock.calls[0]![0]).toMatchObject({ kind: 'error', title: '연결이 끊겼습니다.' });
+    expect(queryClient.getQueryState(keys.sessionThread(C))?.isInvalidated).toBe(true);
   });
 });

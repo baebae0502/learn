@@ -76,7 +76,8 @@ export const foldDescription = (answer: string, open: boolean): string => (open 
 
 /**
  * The same question in the 시간 메모 pane (mockup ④ `check`): its clock, `list-checks` in the colour dot's place, the question, the fold and the tail. A
- * list item like the memo rows, whose fold is a button of its own (a Tab stop on the cursor row only); the pane takes its press, ⌫ and menu.
+ * list item like the memo rows, whose fold is a button of its own (a Tab stop on the cursor row only); the pane takes its press, ⌫ and menu. Space on
+ * the row folds it too (the pane's key, as in the 필기 pane): the row names the key and, as its description, the fold's action and, open, the answer.
  */
 export function MemoCardRow({ card, atMs, clock, stop, selected, flashing, open, onOpenChange }: {
   card: CardRecord;
@@ -98,6 +99,8 @@ export function MemoCardRow({ card, atMs, clock, stop, selected, flashing, open,
       data-row-id={card.id}
       data-at={atMs}
       data-kind="card"
+      aria-keyshortcuts="Space"
+      aria-description={foldDescription(card.answer, open)}
     >
       <span className="mr-time">
         <span className="num">{clock}</span>

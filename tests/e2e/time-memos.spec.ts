@@ -666,7 +666,7 @@ test('the pane with several memos has no serious a11y findings, a roving cursor 
   }
 });
 
-test('a check question at a time (spec 13.8): accepted from the tutor, its row stands among the memos by its time, its answer folded; "메모 N개" leaves it out; a press stands the video still at its time within 500 ms; ⌫ deletes it and ⌘Z brings it back; a jump to it shows its row', async ({}, testInfo) => {
+test('a check question at a time (spec 13.8): accepted from the tutor, its row stands among the memos by its time, its answer folded (Space on the row too, said aloud); "메모 N개" leaves it out; a press stands the video still at its time within 500 ms; ⌫ deletes it and ⌘Z brings it back; a jump to it shows its row', async ({}, testInfo) => {
   test.setTimeout(120_000);
   const { app, page, itemId } = await open(testInfo, { memos: 2 });
   const errors: string[] = [];
@@ -703,6 +703,30 @@ test('a check question at a time (spec 13.8): accepted from the tutor, its row s
     await expect(row.getByTestId('card-fold-answer')).toHaveText(`정답 · ${card!.answer}`);
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    // Space on the row folds it too, and says so (as the 필기 pane's row does): Space is the row's key, its description the fold's action and, open,
+    // the answer; the reader's polite live region says each change.
+    const said = page.getByTestId('video-said');
+    await expect(said).toHaveAttribute('aria-live', 'polite');
+    expect((await videoState(page))!.paused).toBe(true);
+    await expect(row).toHaveAttribute('aria-keyshortcuts', 'Space');
+    await expect(row).toHaveAccessibleDescription('정답 보기');
+    await row.focus();
+    await page.keyboard.press('Space');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(row).toHaveAccessibleDescription(`정답 가리기, 정답 · ${card!.answer}`);
+    await expect(said).toContainText(`정답 · ${card!.answer}`);
+    await page.keyboard.press('Space');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(row).toHaveAccessibleDescription('정답 보기');
+    await expect(said).toContainText('정답 보기');
+    // The row keeps its Space (it names it): the video's play/pause, Space elsewhere, did not run.
+    expect((await videoState(page))!.paused, 'Space on the question\'s row plays nothing').toBe(true);
+    // The control: a memo's row names no Space, so there Space is the video's play/pause.
+    await rows(page).nth(0).focus();
+    await page.keyboard.press('Space');
+    await expect.poll(async () => (await videoState(page))!.paused, { message: 'Space on a memo row plays' }).toBe(false);
+    await page.keyboard.press('Space');
+    await expect.poll(async () => (await videoState(page))!.paused).toBe(true);
     if (CHECK_SHOTS !== undefined) {
       fs.mkdirSync(CHECK_SHOTS, { recursive: true });
       await page.mouse.move(700, 300);

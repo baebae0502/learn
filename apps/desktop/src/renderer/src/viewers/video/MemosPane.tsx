@@ -4,6 +4,7 @@ import { Button as AriaButton, MenuTrigger, Popover } from 'react-aria-component
 import { ANNOTATION_LIMITS, TAG_COLORS, acceleratorLabel, commandById, commandMention, type AnnotationColor, type CardRecord } from '@learn/domain';
 import { api, unwrap } from '../../api';
 import { annotationsStore, useItemAnnotations } from '../../annotations/annotationStore';
+import { useCardFolds } from '../../annotations/cardFolds';
 import { MemoCardRow, pressCardRow } from '../../annotations/CardRow';
 import { deleteCard } from '../../annotations/selectedActions';
 import { useCommands } from '../../commands/CommandProvider';
@@ -65,15 +66,8 @@ export function MemosPane() {
   const total = useMemo(() => timedRecords(list).length, [list]);
   const lines = useMemo(() => memoLines(list, draft, durationMs, cards), [list, draft, durationMs, cards]);
   const cardById = useMemo(() => new Map(cards.map((c) => [c.id, c] as const)), [cards]);
-  // The check questions whose answers are open, by id.
-  const [openCards, setOpenCards] = useState<ReadonlySet<string>>(() => new Set());
-  const foldCard = (id: string, open: boolean) =>
-    setOpenCards((now) => {
-      const next = new Set(now);
-      if (open) next.add(id);
-      else next.delete(id);
-      return next;
-    });
+  // The check questions whose answers are open; a fold — its button, or Space on the row — is said by the reader's polite region (as in the 필기 pane).
+  const { openCards, foldCard } = useCardFolds(scope, cardById);
   const keyOf = (l: MemoLine): string => (l.kind === 'draft' ? draft!.id : l.id);
   const [cursor, setCursor] = useState<string | null>(null);
   const drawingId = useAnnotate((s) => s.frameDrawing);

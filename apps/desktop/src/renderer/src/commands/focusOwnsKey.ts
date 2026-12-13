@@ -40,12 +40,16 @@ function inArrowGroup(target: Focused): boolean {
   return false;
 }
 
+/** Whether the element names `code` (Space or Enter, unmodified) among its own keys in aria-keyshortcuts. */
+const namesKey = (target: Focused, code: string): boolean => (target.getAttribute('aria-keyshortcuts') ?? '').split(/\s+/).includes(code);
+
 export function focusOwnsKey(target: EventTarget | null, code: string): boolean {
   if (!isElement(target)) return false;
   if (DELETE_KEYS.has(code)) return ownsDelete(target);
   const role = target.getAttribute('role') ?? '';
   const tag = target.tagName.toLowerCase();
-  if (PRESS_KEYS.has(code)) return tag === 'button' || (tag === 'a' && target.hasAttribute('href')) || PRESS_ROLES.has(role);
+  // A focus that names the key as its own (aria-keyshortcuts — the 시간 메모 pane's check question folds with Space) keeps it too.
+  if (PRESS_KEYS.has(code)) return tag === 'button' || (tag === 'a' && target.hasAttribute('href')) || PRESS_ROLES.has(role) || namesKey(target, code);
   if (MOVE_KEYS.has(code)) {
     if (role === 'option') return LIST_KEYS.has(code);
     // A button of a tool group that moves along its buttons with the arrows (the PDF toolbar's tools, the drawing bar's pen, eraser and colour).

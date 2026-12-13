@@ -61,6 +61,14 @@ describe('focusOwnsKey (the focused control keeps its own keys, M8a spec 6.3)', 
     }
     expect(owns(el('div', { role: 'slider' }), 'Space')).toBe(false);
   });
+  it('an element that names Space or Enter as its own key (aria-keyshortcuts) owns it: the 시간 메모 pane\'s check question folds with Space, not the video\'s play', () => {
+    expect(owns(el('div', { role: 'listitem', 'aria-keyshortcuts': 'Space' }), 'Space')).toBe(true);
+    expect(owns(el('div', { role: 'listitem', 'aria-keyshortcuts': 'Enter Space' }), 'Enter')).toBe(true);
+    // The other keys it does not name stay the commands', and so does a row that names none (a memo's: Space plays).
+    expect(owns(el('div', { role: 'listitem', 'aria-keyshortcuts': 'Space' }), 'Enter')).toBe(false);
+    expect(owns(el('div', { role: 'listitem', 'aria-keyshortcuts': 'Shift+Space' }), 'Space')).toBe(false);
+    expect(owns(el('div', { role: 'listitem' }), 'Space')).toBe(false);
+  });
   it('a slider owns the arrows, Home, End and the page keys (a range input too)', () => {
     for (const code of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']) {
       expect(owns(el('div', { role: 'slider' }), code), code).toBe(true);

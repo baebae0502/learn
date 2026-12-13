@@ -32,6 +32,7 @@ import { RegionTool } from './RegionTool';
 import { keepsPendingJump, useReader, type PendingJump } from './readerStore';
 import { canGoBack, canGoForward } from './history';
 import { useAnnotate, useReaderScope, useReaderShown } from '../readerScope';
+import { ReaderSaid } from '../ReaderSaid';
 import { pageStepAction, SCREEN_STEP, stageKeyAction } from './stageKeys';
 import { spreadStep } from './spread';
 import { usePdfDocument } from './usePdfDocument';
@@ -91,15 +92,6 @@ export function PdfReader({ item }: { item: LibraryItem }) {
   const toolbarRef = useRef<HTMLDivElement>(null);
   const trashed = useReader((s) => s.noPages.host === 'trashed');
   const annotTool = useAnnotate((s) => s.tool);
-  /** What the stage's polite live region says now (the keyboard's pick, a mark made); an alternating tail lets the same words be said twice. */
-  const [said, setSaid] = useState('');
-  useEffect(() => {
-    let flip = false;
-    scope.say.current = (text) => setSaid(text + ((flip = !flip) ? '' : '\u00a0'));
-    return () => {
-      scope.say.current = null;
-    };
-  }, [scope]);
   /** The stage's keyboard selection (R-D21), made once per viewer: it keeps the end that ⇧ and an arrow move. (A hook: above the early returns.) */
   const picked = useRef<{ viewer: unknown; selection: StageSelection } | null>(null);
   const fold = useToolbarFold(toolbarRef, shown && !locked && !broken);
@@ -504,7 +496,8 @@ export function PdfReader({ item }: { item: LibraryItem }) {
         <InspectorToggle pending={!ready} />
       </div>
       {/* A named, focusable scroll area (keyboard scrolling) is a region: aria-label on a plain div names nothing. */}
-      <div className="visually-hidden" role="status" aria-live="polite" data-testid="pdf-said">{said}</div>
+      {/* The stage's polite live region (the keyboard's pick, a mark made, a check question's fold): scope.say. */}
+      <ReaderSaid testId="pdf-said" />
       <div ref={stageRef} className="pdf-stage" role="region" tabIndex={0} aria-label={t.reader.pdfStage} aria-description={t.reader.pdfStageKeys} data-testid="pdf-stage" data-annotation-keys="" data-annot-tool={annotTool} onKeyDown={onStageKey} onMouseDown={onStageMouseDown} onMouseUp={onStageMouseUp}>
         {findOpen && ready && <FindBar onClose={closeFind} />}
         {ready && <SelectionPopup stageRef={stageRef} />}

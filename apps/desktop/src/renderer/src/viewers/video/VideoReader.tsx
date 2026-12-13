@@ -5,6 +5,7 @@ import { Spinner } from '../../ui/Spinner';
 import { ratio, restoreVideoSeconds, videoLocator } from '../positionSaver';
 import { CodecNotice } from '../ReaderNotices';
 import { useAnnotate, useReaderScope, useReaderShown } from '../readerScope';
+import { ReaderSaid } from '../ReaderSaid';
 import { keepsPendingJump, useReader } from '../pdf/readerStore';
 import { usePosition } from '../usePosition';
 import { useVideoStage } from '../../shell/videoStage';
@@ -426,6 +427,8 @@ export function VideoReader({ item }: { item: LibraryItem }) {
   return (
     <div ref={readerRef} className="reader video-reader" data-idle={idle ? '' : undefined}>
       {!final && <VideoToolbar disabled={status !== 'ready'} itemId={item.id} />}
+      {/* The reader's polite live region (scope.say): a check question's fold in the 시간 메모 pane is said, as in the 필기 pane. */}
+      <ReaderSaid testId="video-said" />
       {audio ? (
         <>
           <audio ref={setRef} data-testid="audio" crossOrigin="anonymous" {...mediaProps} />

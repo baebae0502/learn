@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MessageView, ProposalView, SessionThread } from '@learn/domain';
-import { actionsOff, cardLine, cardName, draftOf, editedOf, patchProposal, proposalCite, proposalSource } from './proposalState';
+import { actionsOff, cardLine, cardName, draftOf, editedOf, lineSaid, patchProposal, proposalCite, proposalSource } from './proposalState';
 
 const NB = ' ';
 const A1 = '0b5c8f7e-9d3a-4e21-b6f0-2c4d8a1e7f30';
@@ -55,6 +55,17 @@ describe('the line that stands for a decided card', () => {
     expect(cardLine(view({ state: 'accepted', result: null }))).toEqual({ kind: 'removed', text: '저장한 노트를 지웠습니다' });
     expect(cardLine(pageCheck({ state: 'accepted', result: { kind: 'card', id: C1, live: false } }))).toEqual({ kind: 'removed', text: `저장한 확인${NB}문제를 지웠습니다` });
     expect(cardLine(timeCheck({ state: 'accepted', result: null }))).toEqual({ kind: 'removed', text: `저장한 확인${NB}문제를 지웠습니다` });
+  });
+});
+
+describe('what a decided card\'s line says aloud (the tutor\'s polite region)', () => {
+  it('a save: its words and the place its chip shows; a dismissal: 제안을 버렸습니다; a deletion since: its line; a card: nothing', () => {
+    expect(lineSaid(cardLine(view({ state: 'accepted', result: { kind: 'annotation', id: A1, live: true } })))).toBe(`노트로 저장했습니다 · 42쪽${NB}¶3`);
+    expect(lineSaid(cardLine(timeNote({ state: 'accepted', result: { kind: 'annotation', id: A1, live: true } })))).toBe(`시간${NB}메모로 저장했습니다 · 18:20`);
+    expect(lineSaid(cardLine(pageCheck({ state: 'accepted', result: { kind: 'card', id: C1, live: true } })))).toBe(`확인${NB}문제로 저장했습니다 · 42쪽`);
+    expect(lineSaid(cardLine(view({ state: 'dismissed' })))).toBe('제안을 버렸습니다');
+    expect(lineSaid(cardLine(view({ state: 'accepted', result: null })))).toBe('저장한 노트를 지웠습니다');
+    expect(lineSaid(cardLine(view()))).toBeNull();
   });
 });
 

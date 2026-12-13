@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent } from 'react';
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent } from 'react';
 import { ChevronDown, CircleCheck, CircleSlash, Info, ListChecks, StickyNote, Trash2 } from 'lucide-react';
 import { Button as AriaButton } from 'react-aria-components';
 import { ANNOTATION_LIMITS, TUTOR_LIMITS, type MessageView, type ProposalView, type TutorProposalInput } from '@learn/domain';
@@ -14,7 +14,8 @@ import { CitationChip, type CiteState } from './CitationChip';
 import { pageSourceState, timeSourceState } from './citeState';
 import { leftTip } from './failureCopy';
 import { decide } from './proposalActions';
-import { actionsOff, cardLine, cardName, draftOf, editedOf, proposalCite, proposalSource, type ProposalDraft } from './proposalState';
+import { actionsOff, cardLine, cardName, draftOf, editedOf, lineSaid, proposalCite, proposalSource, type ProposalDraft } from './proposalState';
+import { TutorSay } from './tutorSay';
 import type { LiveTurn } from './useSessionThread';
 
 const { proposal: words } = t.tutor;
@@ -134,7 +135,9 @@ function EditField({ value, max, onChange, testId, name, labelledBy }: { value: 
  * comes all three are off with that reason; a material in the trash, taken out of the session or deleted puts the save alone off, with its own
  * (actionsOff). After a press the card is busy until main answers and a second press does nothing (the buttons keep the focus: no pending state,
  * whose announcement would outlive the button it names once the card is a line). A decision made from inside the card hands the focus to the
- * first control of what stands in its place (the line's chip, 되살리기; the card's chip again after 되살리기).
+ * first control of what stands in its place (the line's chip, 되살리기; the card's chip again after 되살리기). A save or a dismissal made from it is
+ * said once its line stands, through the tutor's polite region (TutorSay — the line itself is plain markup: a region made live in the same change as
+ * its words is not read, and a long session would hold one per decided card); a decision made elsewhere and read again is not said.
  * 고치기: the body becomes its fields — a note's text, or 문제 and 정답 (the answer open) — with 취소 and the save; ⌘↩ saves what they hold and esc
  * goes back to the card, from anywhere in it (neither during a composition, and neither reaches the panel's own esc); a blank field puts the
  * save off. The focus goes into the first field, and back to 고치기 on 취소.
@@ -150,19 +153,30 @@ function Proposal({ view: v, messageId, streaming, target, conversationId }: { v
   // The guard itself is a ref: two presses in one tick come before the state's render, and the second would send a second call.
   const pending = useRef(false);
   const handOff = useRef(false);
+  const say = useContext(TutorSay);
+  // A save or a dismissal from this card, to be said once its line stands (main's view patches the thread before decide() returns).
+  const announce = useRef(false);
   const run = async (action: TutorProposalInput['action'], edited?: ProposalDraft) => {
     if (pending.current) return;
     pending.current = true;
     handOff.current = root.current?.contains(document.activeElement) ?? false;
+    announce.current = action !== 'restore';
     setBusy(true);
     try {
       const r = await decide(conversationId, { messageId, ordinal: v.ordinal, action, ...(edited === undefined ? {} : { edited }) });
       if (r === 'failed') handOff.current = false;
+      if (r !== 'ok') announce.current = false;
     } finally {
       pending.current = false;
       setBusy(false);
     }
   };
+  useEffect(() => {
+    const said = lineSaid(line);
+    if (!announce.current || said === null) return;
+    announce.current = false;
+    say(said);
+  }, [line.kind]);
   useLayoutEffect(() => {
     if (!handOff.current) return;
     handOff.current = false;
@@ -200,7 +214,7 @@ function Proposal({ view: v, messageId, streaming, target, conversationId }: { v
 
   if (line.kind !== 'card') {
     return (
-      <div ref={root} className="proposal-card is-line" role="status" aria-busy={busy || undefined} data-testid="proposal-line" data-line={line.kind} data-kind={v.kind} data-ordinal={v.ordinal}>
+      <div ref={root} className="proposal-card is-line" aria-busy={busy || undefined} data-testid="proposal-line" data-line={line.kind} data-kind={v.kind} data-ordinal={v.ordinal}>
         {line.kind === 'accepted' && (
           <>
             <Icon icon={CircleCheck} size="sm" className="c-success" />

@@ -20,6 +20,7 @@ import { HOLD_FOLLOW } from './SentScope';
 import { SessionHead, StickyName } from './SessionHead';
 import { ringedChip, useTutorTab, type TurnNotice } from './tutorStore';
 import { TurnFailure, TutorNotice } from './TurnFailure';
+import { TutorSay } from './tutorSay';
 import { useSessionThread } from './useSessionThread';
 
 const { conversation: words } = t.tutor;
@@ -340,6 +341,9 @@ export function Conversation({ conversationId, visible }: { conversationId: stri
   };
 
   const [said, setSaid] = useState('');
+  // What a part of the column says through the same region (TutorSay — a decided card's line); an alternating tail lets the same words be said twice.
+  const flip = useRef(false);
+  const say = useCallback((text: string) => setSaid(text + ((flip.current = !flip.current) ? '' : '\u00a0')), []);
   useLearnEvent('tutor:turn', (e) => {
     if (e.conversationId !== conversationId) return;
     if (e.kind === 'done') setSaid(e.status === 'stopped' ? words.stopped : words.received);
@@ -358,51 +362,53 @@ export function Conversation({ conversationId, visible }: { conversationId: stri
   const at = notice === null ? null : noticeIndex(messages, notice);
   const before = notice === null ? null : <BeforeNotice notice={notice} />;
   return (
-    <div className="tutor-convo" data-testid="tutor-conversation" data-conversation-id={conversationId} data-drawn="" data-streaming={streaming ? '' : undefined}>
-      <CurrentCiteWatch />
-      <StickyName title={session.title} shown={stuck} ref={stickyRef} />
-      <div ref={logRef} className="tutor-log" role="log" aria-label={words.label} aria-live="off" tabIndex={0} onScroll={onScroll} data-testid="tutor-log">
-        <div ref={contentRef} className="tutor-log-content">
-          <SessionHead ref={headRef} session={session} />
-          {at === -1 && before}
-          {messages.map((m, k) => (
-            <Fragment key={m.id}>
-              {m.role === 'user' ? (
-                <UserBubble
-                  message={m}
-                  answer={answerTo(messages, k)}
-                  itemTitle={item.title}
-                  agent={session.agent}
-                  target={target}
-                  shown={m.kind === 'reground' ? regroundWords(messages[k - 1], target) : undefined}
-                />
-              ) : (
-                <TutorBubble
-                  message={m}
-                  live={live?.tutorMessageId === m.id ? live : null}
-                  mixed={session.mixedAgents}
-                  target={target}
-                  agent={session.agent}
-                  conversationId={conversationId}
-                  last={k === messages.length - 1}
-                  refused={refused?.messageId === m.id ? refused.code : null}
-                />
-              )}
-              {k === at && before}
-            </Fragment>
-          ))}
+    <TutorSay.Provider value={say}>
+      <div className="tutor-convo" data-testid="tutor-conversation" data-conversation-id={conversationId} data-drawn="" data-streaming={streaming ? '' : undefined}>
+        <CurrentCiteWatch />
+        <StickyName title={session.title} shown={stuck} ref={stickyRef} />
+        <div ref={logRef} className="tutor-log" role="log" aria-label={words.label} aria-live="off" tabIndex={0} onScroll={onScroll} data-testid="tutor-log">
+          <div ref={contentRef} className="tutor-log-content">
+            <SessionHead ref={headRef} session={session} />
+            {at === -1 && before}
+            {messages.map((m, k) => (
+              <Fragment key={m.id}>
+                {m.role === 'user' ? (
+                  <UserBubble
+                    message={m}
+                    answer={answerTo(messages, k)}
+                    itemTitle={item.title}
+                    agent={session.agent}
+                    target={target}
+                    shown={m.kind === 'reground' ? regroundWords(messages[k - 1], target) : undefined}
+                  />
+                ) : (
+                  <TutorBubble
+                    message={m}
+                    live={live?.tutorMessageId === m.id ? live : null}
+                    mixed={session.mixedAgents}
+                    target={target}
+                    agent={session.agent}
+                    conversationId={conversationId}
+                    last={k === messages.length - 1}
+                    refused={refused?.messageId === m.id ? refused.code : null}
+                  />
+                )}
+                {k === at && before}
+              </Fragment>
+            ))}
+          </div>
         </div>
+        {latest && (
+          <div className="tutor-latest-row">
+            <Button size="small" icon={ArrowDown} onPress={toLatest} testId="tutor-latest">
+              {words.latest}
+            </Button>
+          </div>
+        )}
+        <span className="visually-hidden" role="status" data-testid="tutor-said">
+          {said}
+        </span>
       </div>
-      {latest && (
-        <div className="tutor-latest-row">
-          <Button size="small" icon={ArrowDown} onPress={toLatest} testId="tutor-latest">
-            {words.latest}
-          </Button>
-        </div>
-      )}
-      <span className="visually-hidden" role="status" data-testid="tutor-said">
-        {said}
-      </span>
-    </div>
+    </TutorSay.Provider>
   );
 }

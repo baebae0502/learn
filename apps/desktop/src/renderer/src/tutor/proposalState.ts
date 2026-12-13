@@ -47,6 +47,10 @@ export function cardLine(v: ProposalView): CardLine {
   return { kind: 'accepted', text: v.place.kind === 'time' ? words.acceptedMemo : words.acceptedNote, label: v.label, jump: { kind: 'annotation', annotationId: v.result.id } };
 }
 
+/** What a decided card's line says aloud (the tutor's polite region): its words with the place the chip shows; a card says nothing. */
+export const lineSaid = (line: CardLine): string | null =>
+  line.kind === 'card' ? null : line.kind === 'accepted' ? `${line.text}${line.label}` : line.kind === 'dismissed' ? words.dismissed : line.text;
+
 /** The proposals with `view` in its ordinal's place: the one of that ordinal replaced, or `view` put in order. The others keep their identity. */
 export function withProposal(list: readonly ProposalView[], view: ProposalView): ProposalView[] {
   const others = list.filter((p) => p.ordinal !== view.ordinal);

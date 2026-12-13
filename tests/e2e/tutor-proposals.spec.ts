@@ -641,6 +641,12 @@ test.describe('card', () => {
       await expect(lines.nth(0)).toHaveAttribute('data-line', 'accepted');
       await expect(lines.nth(0).locator('.pl-text')).toHaveText('노트로 저장했습니다 ·');
       await expect(lines.nth(0).getByTestId('proposal-made')).toHaveText('1쪽 ¶1');
+      // The line is said through the tutor's polite live region, which stood before its words changed; the line itself is plain markup (no live
+      // region of its own, one per decided card).
+      const said = page.getByTestId('tutor-said');
+      await expect(said).toHaveAttribute('role', 'status');
+      await expect(said).toHaveText('노트로 저장했습니다 · 1쪽 ¶1');
+      expect(await lines.nth(0).getAttribute('role')).toBeNull();
       const rows = await proposalRows(app, firstId!);
       expect(rows.map((r) => r.state)).toEqual(['accepted', 'pending']);
       const noteId = rows[0]!.annotationId!;
@@ -671,6 +677,7 @@ test.describe('card', () => {
       await expect(lines.nth(1).locator('.pl-text')).toHaveText('확인 문제로 저장했습니다 ·');
       await expect(lines.nth(1).getByTestId('proposal-made')).toHaveText('1쪽');
       await expect(lines.nth(1).getByTestId('proposal-made')).toBeFocused();
+      await expect(said).toHaveText('확인 문제로 저장했습니다 · 1쪽');
       const cardId = (await proposalRows(app, firstId!))[1]!.cardId!;
       expect((await cardRows(app, itemId)).map((c) => c.id)).toEqual([cardId]);
       const cardRow = page.locator(`[data-testid="notes-row"][data-id="${cardId}"]`);
@@ -693,6 +700,7 @@ test.describe('card', () => {
       expect((await ipcCalls(app))['tutor:proposal'], 'one tutor:proposal for the two presses').toBe(decisionsBefore + 1);
       await expect(dismissed).toHaveAttribute('data-line', 'dismissed');
       await expect(dismissed.locator('.pl-text')).toHaveText('제안을 버렸습니다');
+      await expect(said).toHaveText('제안을 버렸습니다');
       await expect(dismissed.getByTestId('proposal-restore')).toHaveText('되살리기');
       await cardShot(page, 'dismissed', dismissed);
       await dismissed.getByTestId('proposal-restore').click();

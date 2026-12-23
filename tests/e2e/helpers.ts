@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page, type TestInfo } from '@playwright/test';
@@ -87,6 +87,9 @@ export interface LaunchOptions {
   colorScheme?: null | 'light' | 'dark';
 }
 
+/** What a failure message on a launch's page needs of the launch: its app, when it was started and where main's log is kept. */
+const launchOf = new WeakMap<Page, { app: ElectronApplication; startedAt: number; logFile: string | null }>();
+
 /** How long a session's close may take before the app process is killed. */
 const CLOSE_GRACE_MS = 10_000;
 
@@ -133,6 +136,7 @@ export async function launch(libraryDir: string | null, userDataDir: string | nu
   // A spec of the tutor itself, or of the default, passes LEARN_E2E_SETTINGS: '' (nothing is seeded; the default is 튜터).
   env['LEARN_E2E_SETTINGS'] = JSON.stringify({ 'reader.inspectorMode': 'info' });
   Object.assign(env, opts.env);
+  const startedAt = Date.now();
   const app = await electron.launch({
     args: opts.executablePath ? [...(opts.args ?? [])] : [...(opts.args ?? []), path.join(ROOT, 'apps/desktop')],
     env,
@@ -170,6 +174,7 @@ export async function launch(libraryDir: string | null, userDataDir: string | nu
   };
   try {
     const page = await app.firstWindow();
+    launchOf.set(page, { app, startedAt, logFile });
     // setMaximumSize clamps every later setContentSize, setSize and setBounds too (checked on Linux).
     if (macWindow()) {
       await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((x) => x.webContents.getURL().includes('window=main')))).toBe(true);
@@ -1328,13 +1333,43 @@ export async function videoReady(page: Page): Promise<VideoProbe> {
   return (await videoState(page))!;
 }
 
+/** How long a failed open is still watched, for its message only: past the 15 s after the app's start at which the slow Mac opens went on. */
+const MEDIA_WATCH_MS = 20_000;
+
+/** `run`'s answer, or what is said instead of one after `ms`. */
+const bounded = (run: Promise<string>, ms: number): Promise<string> => {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<string>((resolve) => {
+    timer = setTimeout(() => resolve(`no answer in ${ms / 1000} s`), ms);
+  });
+  return Promise.race([run.catch((err: unknown) => String(err)), late]).finally(() => clearTimeout(timer));
+};
+
+/** The app's GPU process as the system lists it (pid, state, age, CPU time); on macOS a 1 s sample of its threads goes beside main's log. */
+async function gpuProcess(app: ElectronApplication, logFile: string | null): Promise<string> {
+  const pid = await app.evaluate(({ app: a }) => a.getAppMetrics().find((m) => m.type === 'GPU')?.pid ?? null);
+  if (pid === null) return 'none';
+  const listed = new Promise<string>((resolve) => {
+    execFile('ps', ['-o', 'pid=,stat=,etime=,time=', '-p', String(pid)], { timeout: 5_000 }, (_err, out) => resolve(out.trim().replace(/\s+/g, ' ') || `${pid}, not listed`));
+  });
+  if (process.platform === 'darwin' && logFile !== null) {
+    execFile('/usr/bin/sample', [String(pid), '1', '-mayDie', '-file', `${logFile.replace(/\.log$/, '')}.gpu-sample.txt`], { timeout: 15_000 }, () => {});
+  }
+  return listed;
+}
+
 /**
- * Where the shown tab's media element stands, for a failure message: its ready and network states (2 with nothing buffered: no bytes came; 1
- * or bytes buffered with readyState 0: the media pipeline), its error and what it has buffered, then whether main answers a 2-byte range of the
- * same asset and an IPC round trip now, with their times. (Chromium gives a media element's requests no resource timing.)
+ * Where the shown tab's media element stands, for the message of a test that has failed already. Its states: readyState 0 with networkState 2
+ * is a reply that stalls, with networkState 1 a pipeline that waits for something else. An empty `buffered` tells nothing at readyState 0:
+ * Chromium reports no ranges before the metadata, whatever bytes came. Then whether main answers a 2-byte range of the asset and an IPC round
+ * trip, the GPU process, and whether this element, a new video and a new audio on the same asset get their metadata within MEDIA_WATCH_MS:
+ * a slow open, one stuck element or a stuck pipeline. Chromium's demuxer waits, without a limit, for the GPU process to say what it decodes.
  */
 async function mediaDiagnosis(page: Page): Promise<string> {
-  return page.evaluate(async () => {
+  const launched = launchOf.get(page);
+  const age = launched ? `${((Date.now() - launched.startedAt) / 1000).toFixed(1)} s after the app's start` : 'the app not started by launch()';
+  const gpu = launched ? bounded(gpuProcess(launched.app, launched.logFile), 10_000) : Promise.resolve('not known');
+  const media = page.evaluate(async (watchMs) => {
     const el = document.querySelector<HTMLMediaElement>('[data-testid="tab-panel"][data-active="true"] :is([data-testid="video"], [data-testid="audio"])');
     if (!el) return 'the media element: none in the shown tab';
     const src = el.currentSrc || el.src;
@@ -1349,13 +1384,36 @@ async function mediaDiagnosis(page: Page): Promise<string> {
         return `${String(err)} after ${Math.round(performance.now() - t0)} ms`;
       }
     };
-    const range = await timed(async () => {
+    const metadata = (m: HTMLMediaElement): Promise<string> => {
+      const t0 = performance.now();
+      return new Promise((resolve) => {
+        const say = (what: string) => resolve(`${what} after ${Math.round(performance.now() - t0)} ms (readyState ${m.readyState}, networkState ${m.networkState})`);
+        if (m.readyState > 0) return say('metadata there');
+        m.addEventListener('loadedmetadata', () => say('metadata'), { once: true });
+        m.addEventListener('error', () => say(`error ${m.error?.code ?? '?'}`), { once: true });
+        setTimeout(() => say('no metadata'), watchMs);
+      });
+    };
+    // Its own URL (main ignores the query), so that it is a load of its own and not the shown element's cached one.
+    const fresh = async (tag: 'video' | 'audio'): Promise<string> => {
+      const m = document.createElement(tag);
+      m.preload = 'metadata';
+      m.src = `${src}?fresh=${tag}`;
+      const what = await metadata(m);
+      m.removeAttribute('src');
+      m.load();
+      return what;
+    };
+    const range = timed(async () => {
       const r = await fetch(src, { headers: { Range: 'bytes=0-1' } });
       return `${r.status} ${r.headers.get('content-range') ?? ''} ${(await r.arrayBuffer()).byteLength} bytes`;
     });
-    const ipc = await timed(async () => ((await window.learn.ui.windowState()).ok ? 'ok' : 'refused'));
-    return `the media element: ${JSON.stringify(element)}; a 2-byte range of its asset now: ${range}; an IPC round trip now: ${ipc}`;
-  });
+    const ipc = timed(async () => ((await window.learn.ui.windowState()).ok ? 'ok' : 'refused'));
+    const [same, video, audio] = await Promise.all([metadata(el), fresh('video'), fresh('audio')]);
+    return `the media element: ${JSON.stringify(element)}; a 2-byte range of its asset now: ${await range}; an IPC round trip now: ${await ipc}; from now on, the same element: ${same}; a new video: ${video}; a new audio: ${audio}`;
+  }, MEDIA_WATCH_MS);
+  const said = await bounded(media, MEDIA_WATCH_MS + 10_000);
+  return `${age}; the GPU process (pid, state, age, CPU time): ${await gpu}; ${said}`;
 }
 
 /** The tab strip's first tab: the library (a window with no reader tab has no strip, so none). */

@@ -9,6 +9,8 @@ export const ERROR_CODES = [
   // The tutor (T1a): what stopped a question before or during its answer.
   'TUTOR_CONSENT_REQUIRED', 'OFFLINE', 'AGENT_NOT_READY', 'AGENT_LOGIN', 'AGENT_START_FAILED', 'AGENT_BUSY', 'AGENT_TIMEOUT', 'AGENT_EXITED', 'AGENT_PROTOCOL',
   'AGENT_LOCKDOWN',
+  // Annotations (M9): a stale version and a per-item limit, told apart from a bad request so the renderer can reload or stop.
+  'VERSION_CONFLICT', 'LIMIT_REACHED',
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 

@@ -1,5 +1,6 @@
 export * from './availability';
 export * from './backup';
+export * from './atomic-write';
 export * from './fsync';
 export * from './hash';
 export * from './importer';
@@ -12,5 +13,7 @@ export * from './purge';
 export * from './edited-copies';
 export * from './check';
 export * from './image-size';
+export * from './notes-export';
+export * from './notes-export-write';
 export { readSubtitle, type SubtitleResult } from './subtitles';
 export { attachSubtitleFiles, type AttachDeps } from './subtitles/attach';

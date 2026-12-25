@@ -12,7 +12,7 @@ const answer = (trashed: string[], kept: string[]): KeepOneResult => ({ kept, tr
 /** `afterRead` runs when the list has been read again; it may swap the model the way a refetch does. */
 function harness(start: LibraryScope, over: Partial<DuplicateActionDeps> = {}, afterRead?: (set: (m: OrganizeModel) => void) => void) {
   const log: string[] = [];
-  const toasts: Array<{ title: string; undo: () => Promise<void> }> = [];
+  const toasts: Array<{ title: string; undo: () => Promise<void>; body?: string | undefined }> = [];
   let scope = start;
   let current = model;
   const deps: DuplicateActionDeps = {
@@ -24,6 +24,7 @@ function harness(start: LibraryScope, over: Partial<DuplicateActionDeps> = {}, a
       log.push('keepAll');
       return answer(['p2', 'p3', 'q2'], ['p1', 'q1']);
     }),
+    flushItems: vi.fn(async () => {}),
     undo: vi.fn(async () => {
       log.push('undo');
       return 3;
@@ -38,16 +39,34 @@ function harness(start: LibraryScope, over: Partial<DuplicateActionDeps> = {}, a
       log.push('list read');
       afterRead?.((m) => (current = m));
     },
-    undoToast: (title, undo) => {
-      toasts.push({ title, undo });
+    undoToast: (title, undo, body) => {
+      toasts.push({ title, undo, body });
       return `toast-${toasts.length}`;
     },
     trackUndo: vi.fn(() => vi.fn()),
     failed: vi.fn(),
+    spared: vi.fn(),
     ...over,
   };
   return { deps, actions: createDuplicateActions(deps), log, toasts };
 }
+
+describe('the clean-up sends the annotations of the open items first (M9a spec 7.2, R-X16)', () => {
+  it('keepOne and keepAll wait for the flush of every item the window has read, then clean up', async () => {
+    const h = harness({ kind: 'duplicates' }, {}, (set) => set(without(['p2', 'p3'])));
+    await h.actions.keepOne(['p2']);
+    expect(h.deps.flushItems).toHaveBeenCalledWith(null);
+    expect(vi.mocked(h.deps.flushItems).mock.invocationCallOrder[0]!).toBeLessThan(vi.mocked(h.deps.keepOne).mock.invocationCallOrder[0]!);
+    const all = harness({ kind: 'all' });
+    await all.actions.keepAll();
+    expect(vi.mocked(all.deps.flushItems).mock.invocationCallOrder[0]!).toBeLessThan(vi.mocked(all.deps.keepAll).mock.invocationCallOrder[0]!);
+  });
+  it('a flush that fails does not stop the clean-up', async () => {
+    const h = harness({ kind: 'all' }, { flushItems: vi.fn(async () => Promise.reject(new Error('x'))) });
+    await h.actions.keepOne(['p2']);
+    expect(h.log).toContain('keepOne p2');
+  });
+});
 
 describe('하나만 남기고 휴지통으로 (M6 spec 5)', () => {
   it('cleans the groups of the rows handed over; the view stays while a group is left; 실행 취소 hands main its token', async () => {
@@ -123,5 +142,30 @@ describe('중복 N묶음 모두 정리', () => {
     const h = harness({ kind: 'collection', id: 'c1' });
     await h.actions.keepAll();
     expect(h.log).toEqual(['keepAll']);
+  });
+});
+
+describe('copies left because they hold notes are named (M9a final review M5, critique 3)', () => {
+  it('one toast says what moved and what was left, with one 실행 취소, once the list is read; alone, the info toast when nothing moved', async () => {
+    const spared = vi.fn();
+    const h = harness({ kind: 'all' }, { spared, keepOne: vi.fn(async () => ({ ...answer(['p3'], ['p1']), spared: ['p2'] })) });
+    await h.actions.keepOne(['p1']);
+    expect(spared).not.toHaveBeenCalled();
+    expect(h.toasts.map((x) => [x.title, x.body])).toEqual([['중복 항목 1개를 휴지통으로 옮겼습니다', '필기가 있는 중복 항목 1개는 그대로 두었습니다.']]);
+    const none = harness({ kind: 'all' }, { spared, keepOne: vi.fn(async () => ({ ...answer([], ['p1']), spared: ['p2', 'p3'] })) });
+    await none.actions.keepOne(['p1']);
+    expect(spared).toHaveBeenCalledTimes(1);
+    expect(spared).toHaveBeenLastCalledWith(2);
+    expect(none.toasts).toEqual([]);
+    const plain = harness({ kind: 'all' }, { spared: vi.fn() });
+    await plain.actions.keepOne(['p1']);
+    expect(plain.deps.spared).not.toHaveBeenCalled();
+    expect(plain.toasts.map((x) => x.body)).toEqual([undefined]);
+  });
+  it('in 중복 항목 the toast comes after the list is read, not before', async () => {
+    const h = harness({ kind: 'duplicates' }, { keepOne: vi.fn(async () => ({ ...answer(['p3'], ['p1']), spared: ['p2'] })) }, (set) => set(without(['p3'])));
+    await h.actions.keepOne(['p1']);
+    expect(h.log.indexOf('list read')).toBeGreaterThanOrEqual(0);
+    expect(h.toasts).toHaveLength(1);
   });
 });

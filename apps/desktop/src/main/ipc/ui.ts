@@ -2,7 +2,7 @@ import { BrowserWindow, dialog, type MessageBoxOptions, type WebContents } from 
 import { readOrganizeSnapshot } from '@learn/db';
 import {
   COMMANDS, Channels, LearnError, SESSION_TARGET, SUBMENUS, TRASH_TARGET, commandContextInput, confirmInput, confirmPurgeInput, emptyInput, itemTarget, showColumnMenuInput, showContextMenuInput, stageInput,
-  themeShownInput, toLearnError,
+  themeShownInput, toLearnError, uiNativeEditInput,
   type CommandTargetInfo,
 } from '@learn/domain';
 import { refreshItemAvailability } from '../item-availability';
@@ -21,6 +21,15 @@ export function registerUiIpc(handle: Handle, deps: IpcDeps): void {
     if (!window) return null;
     // A kind no registry command lists has no menu: answered before anything is read.
     if (!kindHasMenu(input.kind, COMMANDS, SUBMENUS)) return null;
+    // The selection menu and the annotation menu are judged on what they ask about, not on the last reported context, which the renderer's
+    // own click (it selects the mark and asks at once) is ahead of (R-X24; the session row's precedent). Nothing is read from the library.
+    if (input.kind === 'pdfSelection' || input.kind === 'annotation') {
+      const base = { ...deps.uiContext.current(), view: 'viewer' as const, pdfOpen: true, pdfAnnotatable: true };
+      const asked = input.kind === 'pdfSelection' ? { ...base, pdfSelection: true } : { ...base, annotationSelected: true };
+      const entries = contextMenuEntries(input.kind, COMMANDS, asked, [], process.platform, input.kind === 'annotation' ? { color: input.color, type: input.type } : {});
+      if (entries.length === 0) return null;
+      return popupCommandMenu(entries, { window, x: input.x, y: input.y });
+    }
     const ctx = deps.getContext();
     // The context the menu is judged in: a session row's menu is that of the row with the focus (⌘⌫ is 세션 삭제 there).
     let menuContext = deps.uiContext.current();
@@ -125,6 +134,13 @@ export function registerUiIpc(handle: Handle, deps: IpcDeps): void {
     stage.request(action);
   });
 
+  // ⌘Z and ⇧⌘Z while a text field has the focus (spec 7.6): the field's own undo, not the note's. Main window only (D5): main undoes a
+  // focused settings window or sheet itself, so neither calls this.
+  handle(Channels.ui.nativeEdit, uiNativeEditInput, ({ action }, event) => {
+    if (action === 'undo') event.sender.undo();
+    else event.sender.redo();
+  });
+
   // Sheets hang over the main window only: a sheet (or the settings window) cannot open one over itself.
   const mainWindowOf = (sender: WebContents): BrowserWindow | null => {
     if (!deps.isMainWindow(sender)) throw new LearnError('PERMISSION_DENIED', mainStrings.callerRefused);
@@ -158,8 +174,11 @@ export function registerUiIpc(handle: Handle, deps: IpcDeps): void {
     const parent = mainWindowOf(event.sender);
     if (!parent) return false;
     const count = deps.getContext().conversations.purgeCount({ variant: input.variant, itemIds: itemIds ?? [] });
-    const sessions = count.sessions > 0 ? { sessions: count.sessions, sessionItems: count.items } : {};
-    const result = await deps.sheets.open(parent, { kind: 'purge', ...input, ...sessions });
+    // `sessionItems` counts the items with sessions or annotations (R-D4), so it is set whenever either goes.
+    const sessions = count.sessions > 0 ? { sessions: count.sessions } : {};
+    const annotations = count.annotations > 0 ? { annotations: count.annotations } : {};
+    const sessionItems = count.sessions + count.annotations > 0 ? { sessionItems: count.items } : {};
+    const result = await deps.sheets.open(parent, { kind: 'purge', ...input, ...sessions, ...annotations, ...sessionItems });
     return result?.kind === 'purge' && result.confirmed;
   });
 

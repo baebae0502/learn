@@ -2,7 +2,8 @@ import type { Db } from './connection';
 
 /** A span or region anchor a passage made is kept while a message, a session's context or an annotation still points at it. */
 export const ANCHOR_IN_USE = `SELECT EXISTS (SELECT 1 FROM message_sources WHERE anchor_id = @id) OR EXISTS (SELECT 1 FROM conversation_context WHERE anchor_id = @id)
-                       OR EXISTS (SELECT 1 FROM annotations WHERE anchor_id = @id)`;
+                       OR EXISTS (SELECT 1 FROM annotations WHERE anchor_id = @id) OR EXISTS (SELECT 1 FROM cards WHERE anchor_id = @id)
+                       OR EXISTS (SELECT 1 FROM message_proposals WHERE anchor_id = @id)`;
 
 /** Deletes the anchors among `ids` that nothing points at; inside the caller's transaction. */
 export function sweepAnchors(db: Db, ids: readonly string[]): void {

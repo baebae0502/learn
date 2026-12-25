@@ -16,6 +16,7 @@ export const EventChannels = {
   'tutor:turn': 'evt:tutor-turn',
   'sessions:changed': 'evt:sessions-changed',
   'subtitles:changed': 'evt:subtitles-changed',
+  'annotations:changed': 'evt:annotations-changed',
 } as const;
 
 export type EventChannel = (typeof EventChannels)[keyof typeof EventChannels];

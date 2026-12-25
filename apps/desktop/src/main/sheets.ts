@@ -10,7 +10,7 @@ import { registerWindowKind } from './window-kinds';
 export { SHEET_MARGIN, SHEET_TOP, sheetMaxHeight };
 
 /** The ⌘/ sheet is 780 wide so every pair line of design-spec 7.4 (registry names) fits one line: with Ctrl keycaps (Linux, Windows) a label has 74 px at 560, and with the Mac's symbols 560 still wraps five of the ten; 760 left 3 px on the longest Linux row, 780 leaves 13. */
-export const SHEET_WIDTH: Readonly<Record<SheetPayload['kind'], number>> = { duplicate: 440, shortcuts: 780, purge: 440, libraryCheck: 560, backupDone: 440, restoreDone: 560 };
+export const SHEET_WIDTH: Readonly<Record<SheetPayload['kind'], number>> = { duplicate: 440, shortcuts: 780, purge: 440, libraryCheck: 560, backupDone: 440, restoreDone: 560, unsavedAnnotations: 440 };
 /** Room the library check keeps below its parent's height (P-26: at most the parent's height − 120, the list scrolls). */
 export const CHECK_SHEET_ROOM = 120;
 /** Sheets whose content changes while they are open (sheet:act): the window follows its content up to the cap; the backup and restore result sheets grow by their reveal error line. */

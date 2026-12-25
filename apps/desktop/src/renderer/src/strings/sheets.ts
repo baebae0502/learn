@@ -16,18 +16,24 @@ export const sheets = {
   colorKeys: { label: '색 태그 붙이기/떼기', spoken: (first: string, last: string) => `${first}부터 ${last}` },
   /** The lines of design-spec 7.4 that name two keys ("A / B"): one row each; `tabNumbersTo` is spoken between ⌘1 and ⌘8. */
   pairs: {
+    /** The line of the annotation tools and esc (R-X19), under 필기 on a PDF's sheet. */
+    tools: '도구 / 선택 도구',
     import: '파일 가져오기… / 외부 파일 연결…',
     panes: '다음 / 이전 패널로 이동',
     text: '글자 크게 / 작게',
     zoom: '확대 / 축소',
+    /** The reader's one line for ⌘+ / ⌘− / ⌘0 (R-X19). */
+    zoomAll: '확대 / 축소 / 실제 크기',
     tabClose: '탭 닫기 / 닫은 탭 다시 열기',
     tabStep: '다음 / 이전 탭',
     tabNumbers: '라이브러리 · 2–8번째 탭 / 마지막 탭',
     find: '다음 / 이전 찾기',
     rotate: '시계 / 반시계 방향으로 회전',
-    nav: '썸네일 / 목차 보기',
+    nav: '썸네일 / 목차 / 필기 보기',
     /** A video's or an audio's sidebar has the transcript and the sessions (⌥⌘3 / ⌥⌘5). */
-    timeNav: '대본 / 세션 보기',
+    timeNav: '대본 / 시간\u00a0메모 / 세션 보기',
+    /** J / L and ← / → on one line: ten seconds, then five (design-spec 7.4). */
+    skip: '10초 / 5초 뒤로 / 앞으로',
     skip10: '10초 뒤로 / 앞으로',
     skip5: '5초 뒤로 / 앞으로',
     frame: '한 프레임 뒤로 / 앞으로',
@@ -36,6 +42,8 @@ export const sheets = {
     speed: '재생 속도 느리게 / 빠르게',
     history: '뒤로 / 앞으로',
     inspectorModes: '정보 / 튜터 보기',
+    /** ⌘Z / ⇧⌘Z (design-spec 7.4): the menu's own names. */
+    undoRedo: '실행 취소 / 실행 복귀',
   },
   tabNumbersTo: '부터 ',
   /** The keys the ⌘K palette and every sheet understand (design-spec 7.4); sheets/shortcuts.ts spells them per platform. */
@@ -59,9 +67,16 @@ export const sheets = {
      * The tutor sessions that go with the items (T1a spec 6.2, 13), after the text: one item's, several items' (`items`: those with
      * sessions), the trash's.
      */
-    sessionsOne: (n: number) => `이\u00a0자료의 세션 ${n}개도 함께 지웁니다.`,
-    sessionsMany: (items: number, n: number) => `자료 ${items}개의 세션 ${n}개도 함께 지웁니다.`,
-    sessionsTrash: (n: number) => `휴지통에 있는 자료의 세션 ${n}개도 함께 지웁니다.`,
+    /**
+     * What goes with the items besides them (M9a spec 17): annotations and tutor sessions, a side with none left out. `who` is the
+     * owner: this item, "자료 K개" (those that have some), or the trash's.
+     */
+    goesWithOne: (parts: string) => `이\u00a0자료의 ${parts}도 함께 지웁니다.`,
+    goesWithMany: (items: number, parts: string) => `자료 ${items}개의 ${parts}도 함께 지웁니다.`,
+    goesWithTrash: (parts: string) => `휴지통에 있는 자료의 ${parts}도 함께 지웁니다.`,
+    annotations: (n: number) => `필기\u00a0${n}개`,
+    sessions: (n: number) => `세션 ${n}개`,
+    and: '와',
     purge: '영구 삭제',
     empty: '휴지통 비우기',
     cancel: '취소',

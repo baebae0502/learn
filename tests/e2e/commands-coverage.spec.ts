@@ -148,6 +148,14 @@ const M8B_COMMANDS: readonly CommandId[] = ['tutor.attach'];
 const T1B_COMMANDS: readonly CommandId[] = ['tutor.attachRegion', 'tutor.addMaterial'];
 
 /**
+ * M9a's commands. ⌘Z and ⇧⌘Z (spec 7.6, P-7) are 편집 menu items, enabled in both views and while blocked: the loops above run each from the menu bar
+ * (a text field's undo, the item's annotations, and nothing to undo, are annotation-save.spec's and the field specs' cases). The six tool commands (spec 5.4,
+ * Task 11) are the palette's and a PDF tab's keys, run in the PDF block below (the tool is read from the context main has been told). 필기 보기 (⌥⌘4, Task 16) is a PDF tab's 보기 item (and a time reader's, Task 17: 시간 메모 보기): the reader pass below runs it from the menu bar and the ledger reads it as a reader.* id.
+ * 현재 시간에 메모 (⇧⌘M, Task 17) and 정지 화면으로 메모 (Task 18, no key) are the video commands with a menu item (편집 묶음 3): the video block runs them from the menu bar (the audio test below runs the first and finds the second off), and the pen and the eraser are run again in the drawing mode. The six rows of the selection menu and the annotation menu (spec 5.5, 15) run in the PDF block through the stubbed native popup: each is picked, and its mark is made, recoloured, opened or deleted.
+ */
+const M9A_COMMANDS: readonly CommandId[] = ['edit.undo', 'edit.redo', 'annotate.highlight', 'annotate.underline', 'annotate.note', 'annotate.pen', 'annotate.eraser', 'annotate.select', 'annotate.highlightSelection', 'annotate.underlineSelection', 'annotate.noteSelection', 'annotation.setColor', 'annotation.edit', 'annotation.delete', 'reader.showNotes', 'video.addMemo', 'video.frameMemo', 'item.exportNotes'];
+
+/**
  * Enabled in the library with one row selected, but running them here would trash the one sample the rest of the loop
  * (and the reader pass) needs: ⌘⌫ is 휴지통으로 이동. Their test is the COVERED_ELSEWHERE entry of the same id.
  */
@@ -280,6 +288,8 @@ test('every registry command runs without a page error (library and reader menus
     // sample.pdf has no outline: the sidebar says so.
     'reader.showOutline': () => expect(page.getByTestId('reader-sidebar-empty')).toContainText('이 PDF에는 목차가 없습니다'),
     // No question asked yet in this pass: the 세션 pane says where sessions come from.
+    // The sample has no annotations: the pane says where they come from.
+    'reader.showNotes': () => expect(page.getByTestId('notes-empty')).toContainText('필기가 없습니다'),
     'reader.showSessions': () => expect(page.getByTestId('reader-sessions-empty')).toContainText('세션이 없습니다'),
     // 보기 › 정렬 기준 ▸ 연도: the column row keeps the direction, so the table is sorted by 연도, newest first as it was.
     'library.sortBy': () => expect(page.locator('[data-testid="column-header"][data-col="year"]')).toHaveAttribute('aria-sort', 'descending'),
@@ -314,6 +324,10 @@ test('every registry command runs without a page error (library and reader menus
     // The 파일 menu's item commands, on the selected sample.
     'item.showInFolder': () => expect.poll(lastShell).toEqual(['reveal', namedCopy('sample.pdf')]),
     'item.openExternally': () => expect.poll(lastShell).toEqual(['open', namedCopy('sample.pdf')]),
+    // A sample with no notes: no panel opens, and the notice says so (spec 12.1). The reader's pass runs it on the shown tab.
+    'item.exportNotes': async () => {
+      await expect(page.getByTestId('export-notes-none').last()).toBeVisible();
+    },
     'item.exportCopy': async () => {
       await expect.poll(() => saveDialogCalls(app)).toBe(1);
       await expect(page.getByTestId('export-done').last()).toBeVisible();
@@ -359,8 +373,8 @@ test('every registry command runs without a page error (library and reader menus
       const readerOwn = ids.filter((id) => id.startsWith('reader.'));
       if (view === 'library') expect(readerOwn).toEqual([]);
       else expect(readerOwn.sort()).toEqual(COMMANDS.filter((c) => c.id.startsWith('reader.') && !M7C_COMMANDS.includes(c.id)).map((c) => c.id).sort()); // a PDF's: the picture's backgrounds are off
-      if (view === 'library') expect(libraryOnly.sort()).toEqual(['collection.addItems', 'item.exportCopy', 'item.openExternally', 'item.openInBackground', 'item.showInFolder', 'item.trash', 'library.find', 'library.sortBy', 'view.toggleInspector']);
-      else expect(libraryOnly.sort()).toEqual(['library.find', 'view.toggleInspector']); // ⌥⌘I is the reader's too while a PDF is open
+      if (view === 'library') expect(libraryOnly.sort()).toEqual(['collection.addItems', 'item.exportCopy', 'item.exportNotes', 'item.openExternally', 'item.openInBackground', 'item.showInFolder', 'item.trash', 'library.find', 'library.sortBy', 'view.toggleInspector']);
+      else expect(libraryOnly.sort()).toEqual(['item.exportNotes', 'library.find', 'view.toggleInspector']); // ⌥⌘I is the reader's too while a PDF is open; 필기 내보내기… takes the shown tab
       for (const id of ids) {
         if (DESTRUCTIVE.has(id) || M7B_COMMANDS.includes(id)) continue; // the tab commands have a block of their own below
         if (id === 'collection.addItems') await expect.poll(() => menuItemEnabled(app, `collection.addItems?collectionId=${filing}`)).toBe(true); // the menu bar is rebuilt after the collection exists
@@ -783,6 +797,114 @@ test('every registry command runs without a page error (library and reader menus
       await expect(page.getByTestId('pdf-viewer')).toHaveCount(0);
     }
 
+    // The annotation tools (M9a Task 11): palette rows of a PDF that takes marks. Each sets the shown tab's tool (the context main was told says which), the same
+    // one again goes back to select, and esc (also a key) leaves a tool; none is a row where no PDF is shown.
+    {
+      const tool = () => app.evaluate(() => (globalThis as { __learnMenuContext?: { annotationTool?: string } }).__learnMenuContext?.annotationTool ?? 'select');
+      await runMenuCommand(app, 'app.palette');
+      await page.getByTestId('palette-input').fill('하이라이트');
+      await expect(page.locator('[data-testid="palette-item"][data-command-id="annotate.highlight"]'), 'no PDF, no tool').toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await openItem(page, 'sample');
+      await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
+      await expect.poll(() => app.evaluate(() => (globalThis as { __learnMenuContext?: { pdfAnnotatable?: boolean } }).__learnMenuContext?.pdfAnnotatable ?? false)).toBe(true);
+      const tools = [['하이라이트', 'annotate.highlight', 'highlight'], ['밑줄', 'annotate.underline', 'underline'], ['노트', 'annotate.note', 'note'], ['펜', 'annotate.pen', 'pen'], ['지우개', 'annotate.eraser', 'eraser']] as const;
+      for (const [label, id, name] of tools) {
+        await runPalette(page, app, label, id);
+        await expect.poll(tool, id).toBe(name);
+        ran.add(id);
+      }
+      await runPalette(page, app, '지우개', 'annotate.eraser'); // the tool on, pressed again
+      await expect.poll(tool).toBe('select');
+      // esc is a command while a tool is on: the palette's own row, and the key.
+      await runPalette(page, app, '펜', 'annotate.pen');
+      await expect.poll(tool).toBe('pen');
+      await runPalette(page, app, '선택 도구', 'annotate.select');
+      await expect.poll(tool).toBe('select');
+      ran.add('annotate.select');
+      await runPalette(page, app, '펜', 'annotate.pen');
+      await expect.poll(tool).toBe('pen');
+      await page.keyboard.press('Escape');
+      await expect.poll(tool, 'esc leaves the tool').toBe('select');
+      await page.keyboard.press('KeyH');
+      await expect.poll(tool, 'H is the highlighter').toBe('highlight');
+      await page.keyboard.press('Escape');
+      await expect.poll(tool).toBe('select');
+      // With the select tool and nothing selected esc is not a command: the palette does not list it.
+      await runMenuCommand(app, 'app.palette');
+      await page.getByTestId('palette-input').fill('선택 도구');
+      await expect(page.locator('[data-testid="palette-item"][data-command-id="annotate.select"]'), 'nothing to leave').toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await runMenuCommand(app, 'tab.close');
+      await expect(page.getByTestId('pdf-viewer')).toHaveCount(0);
+    }
+
+    // The rows of the selection menu and the annotation menu (M9a spec 5.5, 15): native popup rows, so each is run through the stubbed popup — the row is picked by
+    // its label from the menu main built (its command ids are the registry's), and what it does is read from the page's own drawing.
+    {
+      await openItem(page, 'sample');
+      await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-pages', /^[1-9]/);
+      await page.waitForFunction(() => (window as unknown as { __learnAnnotations?: { drawn?: unknown } }).__learnAnnotations?.drawn !== undefined);
+      type Ann = { __learnAnnotations: { drawn(n: number): Array<{ id: string; type: string; box: { left: number; top: number; right: number; bottom: number } }>; state(id: string): { popover: string | null; selected: string | null } } };
+      const drawnNow = () => page.evaluate(() => (window as unknown as Ann).__learnAnnotations.drawn(0));
+      const itemId = await page.evaluate(async () => {
+        const r = await window.learn.library.list();
+        return r.ok ? r.data.find((i) => i.title === 'sample')!.id : '';
+      });
+      const select = async (from: number, to: number) => {
+        await page.evaluate(async ([f, t]) => {
+          (document.activeElement as HTMLElement | null)?.blur();
+          const text = await window.__learnPdf!.pageText(0);
+          const words = [...text.matchAll(/\S+/g)];
+          await window.__learnPdf!.selectText(0, words[f!]!.index!, words[t!]!.index! + words[t!]![0].length);
+        }, [from, to] as const);
+        return page.evaluate(() => {
+          const r = window.getSelection()!.getRangeAt(0).getClientRects()[0]!;
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        });
+      };
+      const rightClick = async (at: { x: number; y: number }, pick: string | string[]) => {
+        await stubContextMenu(app, pick);
+        await page.mouse.click(at.x, at.y, { button: 'right' });
+      };
+      await expect.poll(() => app.evaluate(() => (globalThis as { __learnMenuContext?: { pdfAnnotatable?: boolean } }).__learnMenuContext?.pdfAnnotatable ?? false)).toBe(true);
+      // 하이라이트 ▸ 초록 and 밑줄: the selection becomes a mark.
+      await rightClick(await select(0, 1), ['하이라이트', '초록']);
+      await expect.poll(async () => (await drawnNow()).map((d) => d.type)).toEqual(['highlight']);
+      ran.add('annotate.highlightSelection');
+      await rightClick(await select(3, 4), '밑줄');
+      await expect.poll(async () => (await drawnNow()).map((d) => d.type).sort()).toEqual(['highlight', 'underline']);
+      ran.add('annotate.underlineSelection');
+      // 노트 추가: the words are highlighted and their note field opens.
+      await rightClick(await select(6, 7), '노트 추가');
+      await expect.poll(async () => (await drawnNow()).length).toBe(3);
+      await expect(page.getByRole('dialog').first()).toBeVisible();
+      ran.add('annotate.noteSelection');
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      // The annotation menu of the first mark: 색 ▸ 파랑 recolours it, 노트 편집 opens its pop-over, 필기 삭제 deletes it.
+      const first = (await drawnNow()).find((d) => d.type === 'highlight')!;
+      const box = (await page.locator('.pdfViewer .page[data-page-number="1"]').boundingBox())!;
+      const centre = { x: box.x + (first.box.left + first.box.right) / 2, y: box.y + (first.box.top + first.box.bottom) / 2 };
+      await rightClick(centre, ['색', '파랑']);
+      await expect.poll(() => page.evaluate(([iid, id]) => (window as unknown as { __learnAnnotations: { getState(): { items: Record<string, { records: Map<string, { color: number }> } | undefined> } } }).__learnAnnotations.getState().items[iid!]?.records.get(id!)?.color ?? 0, [itemId, first.id] as const), 'the mark took blue').toBe(4);
+      ran.add('annotation.setColor');
+      await rightClick(centre, '노트 편집');
+      await expect(page.getByRole('dialog').first()).toBeVisible();
+      ran.add('annotation.edit');
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      const before = (await drawnNow()).length;
+      await rightClick(centre, '필기 삭제');
+      await expect.poll(async () => (await drawnNow()).length).toBe(before - 1);
+      ran.add('annotation.delete');
+      // The last pop-up (each stub keeps its own record) is the annotation menu: the rows of the commands of this block.
+      const [menu] = await recordedPopups(app);
+      expect(menu!.filter((r) => r.type !== 'separator').map((r) => r.label.replace(/\u00a0/g, ' ')), 'the annotation menu\'s rows').toEqual(['색', '노트 편집', '필기 삭제']);
+      await runMenuCommand(app, 'tab.close');
+      await expect(page.getByTestId('pdf-viewer')).toHaveCount(0);
+    }
+
     // 새 세션 (T1a, the palette's and the tutor head's): off on a new empty session; once a question made a session (askViaApi, the
     // composer's call), the palette runs it and the tutor shows a new empty session.
     {
@@ -959,7 +1081,8 @@ test('every registry command runs without a page error (library and reader menus
       await openItem(page, 'lecture-60s');
       await expect.poll(async () => (await videoState(page))?.status).toBe('ready');
       const state = async () => (await videoState(page))!;
-      expect((await enabledMenuCommands(app)).filter((id) => id.startsWith('video.')), 'no video command is in the menu bar').toEqual([]);
+      // Only the two memos (현재 시간에 메모, ⇧⌘M, a ⌘ chord; 정지 화면으로 메모, no key) have a menu item: a bare letter is never an accelerator.
+      expect((await enabledMenuCommands(app)).filter((id) => id.startsWith('video.')), 'no video command but the memos are in the menu bar').toEqual(['video.addMemo', 'video.frameMemo']);
       const run = async (query: string, id: CommandId) => {
         await runPalette(page, app, query, id);
         await expect(page.getByTestId('palette')).toHaveCount(0);
@@ -969,6 +1092,33 @@ test('every registry command runs without a page error (library and reader menus
       await expect.poll(async () => (await state()).paused).toBe(false);
       await run('일시정지', 'video.playPause'); // named by what it does now
       await expect.poll(async () => (await state()).paused).toBe(true);
+      // 현재 시간에 메모 runs from the menu bar: a draft stands in the memo pane, and esc takes the blank one away.
+      await runMenuCommand(app, 'video.addMemo');
+      ran.add('video.addMemo');
+      await expect(page.getByTestId('memo-draft')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('memo-draft')).toHaveCount(0);
+      // 정지 화면으로 메모 runs from the menu bar: the card is made and drawn on, so the command is off while it is (the context reports the drawing); esc takes the
+      // selection, then the pen, then the drawing away, one a press, and the command is on again.
+      await runMenuCommand(app, 'video.frameMemo');
+      ran.add('video.frameMemo');
+      await expect.poll(() => menuItemEnabled(app, 'video.frameMemo')).toBe(false);
+      // The drawing mode takes the pen and the eraser (annotate.pen and annotate.eraser are on for a PDF that takes marks or a frame being drawn): the palette's rows, read from
+      // the frame bar's own buttons.
+      {
+        const pressed = (id: string) => page.getByTestId(id).getAttribute('aria-pressed');
+        await expect.poll(() => pressed('frame-pen'), 'the drawing mode begins with the pen').toBe('true');
+        await runPalette(page, app, '지우개', 'annotate.eraser');
+        await expect.poll(() => pressed('frame-eraser')).toBe('true');
+        await expect.poll(() => pressed('frame-pen')).toBe('false');
+        await runPalette(page, app, '펜', 'annotate.pen');
+        await expect.poll(() => pressed('frame-pen')).toBe('true');
+      }
+      for (let i = 0; i < 3; i++) await page.keyboard.press('Escape');
+      await expect.poll(() => menuItemEnabled(app, 'video.frameMemo')).toBe(true);
+      // The memo pane is the sidebar's list now: the transcript's (the cases below) comes back with 목차 보기, 대본 보기 in a time reader.
+      await runMenuCommand(app, 'reader.showOutline');
+      await expect(page.getByTestId('reader-nav-transcript')).toBeChecked();
       await run('10초 앞으로', 'video.forward10');
       await expect.poll(async () => (await state()).timeMs).toBeGreaterThanOrEqual(10_000);
       await run('10초 뒤로', 'video.back10');
@@ -1076,7 +1226,7 @@ test('every registry command runs without a page error (library and reader menus
     expect(M8A_COMMANDS.filter((id) => !all.includes(id)), 'M8a commands gone from the registry').toEqual([]);
     expect(M8A_COMMANDS.filter((id) => !ran.has(id)), 'M8a commands this test did not run itself').toEqual([]);
     expect(Object.keys(COVERED_ELSEWHERE).filter((id) => M8A_COMMANDS.includes(id as CommandId)), 'M8a commands left to another test').toEqual([]);
-    expect(all.filter((id) => id.startsWith('video.')).sort(), 'the video commands in the registry').toEqual([...M8A_COMMANDS].sort());
+    expect(all.filter((id) => id.startsWith('video.')).sort(), 'the video commands in the registry').toEqual([...M8A_COMMANDS, ...M9A_COMMANDS.filter((id) => id.startsWith('video.'))].sort());
     // The T1a commands (the right panel's modes): each ran in the reader pass above, none is left to another test, and every one is in the registry.
     expect(T1A_COMMANDS.filter((id) => !all.includes(id)), 'T1a commands gone from the registry').toEqual([]);
     expect(T1A_COMMANDS.filter((id) => !ran.has(id)), 'T1a commands this test did not run itself').toEqual([]);
@@ -1088,6 +1238,11 @@ test('every registry command runs without a page error (library and reader menus
     expect(T1B_COMMANDS.filter((id) => !all.includes(id)), 'T1b commands gone from the registry').toEqual([]);
     expect(T1B_COMMANDS.filter((id) => !ran.has(id)), 'T1b commands this test did not run itself').toEqual([]);
     expect(Object.keys(COVERED_ELSEWHERE).filter((id) => T1B_COMMANDS.includes(id as CommandId)), 'T1b commands left to another test').toEqual([]);
+    expect(M9A_COMMANDS.filter((id) => !all.includes(id)), 'M9a commands gone from the registry').toEqual([]);
+    expect(M9A_COMMANDS.filter((id) => !ran.has(id)), 'M9a commands this test did not run itself').toEqual([]);
+    expect(Object.keys(COVERED_ELSEWHERE).filter((id) => M9A_COMMANDS.includes(id as CommandId)), 'M9a commands left to another test').toEqual([]);
+    // The 편집 and annotation commands in the registry are exactly M9a's (the reader, video and item ones are counted with their own prefixes).
+    expect(all.filter((id) => id.startsWith('edit.') || id.startsWith('annotate.') || id.startsWith('annotation.')).sort(), 'the 편집 and annotation commands in the registry').toEqual(M9A_COMMANDS.filter((id) => !id.startsWith('reader.') && !id.startsWith('video.') && !id.startsWith('item.')).sort());
     expect(all.filter((id) => id.startsWith('tutor.attach')).sort(), 'the attach commands in the registry').toEqual([...M8B_COMMANDS, ...T1B_COMMANDS.filter((id) => id.startsWith('tutor.attach'))].sort());
     expect(sessionWay, 'item.trash ran its session way (세션 삭제) from a session row\'s menu').toBe(true);
     // The M7a commands: each ran here or is named in COVERED_ELSEWHERE with the test that runs it. The reader's and the translation's commands
@@ -1095,7 +1250,7 @@ test('every registry command runs without a page error (library and reader menus
     expect(M7A_COMMANDS.filter((id) => !all.includes(id)), 'M7a commands gone from the registry').toEqual([]);
     const readerOrTranslation = all.filter((id) => id.startsWith('reader.') || id.startsWith('translation.')).sort();
     expect(readerOrTranslation, 'the reader and translation commands in the registry').toEqual(
-      [...M7A_COMMANDS, ...M7B_COMMANDS.filter((id) => id.startsWith('reader.')), ...M7C_COMMANDS, ...T1A_COMMANDS.filter((id) => id.startsWith('reader.'))].sort(),
+      [...M7A_COMMANDS, ...M7B_COMMANDS.filter((id) => id.startsWith('reader.')), ...M7C_COMMANDS, ...T1A_COMMANDS.filter((id) => id.startsWith('reader.')), ...M9A_COMMANDS.filter((id) => id.startsWith('reader.'))].sort(),
     );
     expect(all.filter((id) => (id.startsWith('tab.') || id === 'item.openInBackground' || id.startsWith('nav.history'))).sort(), 'the tab and history commands in the registry').toEqual([...M7B_COMMANDS.filter((id) => !id.startsWith('reader.'))].sort());
     expect(M7A_COMMANDS.filter((id) => !ran.has(id) && !(id in COVERED_ELSEWHERE)), 'M7a commands neither run here nor covered elsewhere').toEqual([]);
@@ -1145,6 +1300,12 @@ test('the commands an audio reader does not have: no frame step and no full scre
     const onAudio = await listed();
     for (const id of SHARED) expect(onAudio, `audio: ${id}`).toContain(id);
     for (const id of NEEDS_A_PICTURE) expect(onAudio, `audio: ${id}`).not.toContain(id);
+    // 현재 시간에 메모 runs on an audio tab (the same memo list, no picture) and 정지 화면으로 메모 is off there: no picture to keep.
+    await runMenuCommand(app, 'video.addMemo');
+    await expect(page.getByTestId('memo-draft')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('memo-draft')).toHaveCount(0);
+    expect(await menuItemEnabled(app, 'video.frameMemo'), 'an audio has no still frame to keep').toBe(false);
   } finally {
     await app.close();
   }

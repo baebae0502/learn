@@ -26,6 +26,14 @@
     flex: none;
     white-space: nowrap;
   }
+  /* Words after the shortcut may be a list (필기 ▾'s five tools at 14 and 15 pt are wider than the 280): they stay on one line while they fit and, when they do not,
+     wrap inside the box on two balanced lines. */
+  .tooltip-hint {
+    flex: 0 1 auto;
+    min-width: 0;
+    white-space: normal;
+    text-wrap: balance;
+  }
   /* A label alone may be a sentence (a status chip's explanation, spec 13): it wraps inside the 280 instead of running past the box. */
   .tooltip-label:only-child {
     flex: 0 1 auto;
@@ -34,6 +42,10 @@
   /* Reason of an icon button disabled with one, in the shortcut's place (ui/Tooltip.tsx). */
   .tooltip-reason {
     min-width: 0;
+    color: var(--text-secondary);
+  }
+  /* Words after the shortcut (critique: not tertiary on informational text). */
+  .tooltip-hint {
     color: var(--text-secondary);
   }
   .tooltip-shortcut {
@@ -53,6 +65,10 @@
     max-width: var(--tip-max, 300px);
     padding: var(--space-4) var(--space-8);
     text-wrap: balance;
+  }
+  /* A tooltip whose hint wrapped is the wrapping kind: padding 4 · 8, as .is-wrap and .has-note (design-spec 6). */
+  .tooltip[data-wrapped] {
+    padding: var(--space-4) var(--space-8);
   }
   .tooltip-note {
     color: var(--text-secondary);

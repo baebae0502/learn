@@ -76,10 +76,11 @@ export function closeTab(s: TabsState, id: string): TabsState {
   return { ...next, closed: [id, ...next.closed].slice(0, CLOSED_MAX) };
 }
 
-export function closeOtherTabs(s: TabsState, id: string): TabsState {
+/** `leaving`: tabs already on their way out (waiting for their annotations to be sent): they close by their own close, so this leaves them be. */
+export function closeOtherTabs(s: TabsState, id: string, leaving: readonly string[] = []): TabsState {
   if (!s.tabs.includes(id)) return s;
   let next = s;
-  for (const other of s.tabs) if (other !== id) next = closeTab(next, other);
+  for (const other of s.tabs) if (other !== id && !leaving.includes(other)) next = closeTab(next, other);
   return selectTab(next, id);
 }
 

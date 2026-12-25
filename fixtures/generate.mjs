@@ -26,6 +26,25 @@ async function makePdf(file, label) {
   fs.writeFileSync(file, await doc.save());
 }
 
+// ---- rotate90.pdf: a page with its own /Rotate 90 whose text reads upright once turned (a scan, a landscape export) ----------
+
+async function makeRotated(file) {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  doc.setTitle('Learn fixture: rotate90');
+  const page = doc.addPage([595, 842]);
+  page.setRotation(degrees(90));
+  const lines = [
+    'Cells sense their surroundings through receptors on the membrane and pass it on.',
+    'A bound ligand changes the shape of the receptor, and that change is the first step.',
+    'Each step hands the message on to the next, often with a gain, until the nucleus.',
+    'Small molecules such as calcium spread through the cell much faster than a protein.',
+  ];
+  // The page is shown turned a quarter clockwise: text that reads left to right on screen runs up the page (rotate 90) and its lines go along +x.
+  lines.forEach((line, i) => page.drawText(line, { x: 120 + i * 28, y: 80, size: 13, font, rotate: degrees(90) }));
+  fs.writeFileSync(file, await doc.save());
+}
+
 // ---- paper-100.pdf: a two-column paper for the reader (text layer, links, outline, long scroll) -------------------
 
 const PAPER_PAGES = 100;
@@ -164,6 +183,38 @@ async function makePaper(file) {
   link(131, 'mailto:learn@example.org', { A: { Type: 'Action', S: 'URI', URI: PDFString.of('mailto:learn@example.org') } });
   link(118, 'See figure 2 on page 40.', { Dest: [pages[39].ref, PDFName.of('XYZ'), 56, 600, null] });
   writeOutline(doc, outlineNodes());
+  fs.writeFileSync(file, await doc.save());
+}
+
+// ---- big-1000.pdf: the 1,000-page book of the M9a performance line (AC17: a real extraction runs while the pen draws) ---------------------
+// A4, one column, Helvetica 10/13, about 3,000 characters a page (the paper's sentences, so a word is found on every page), no links or outline.
+const BIG_PAGES = 1000;
+const BIG_CHARS = 3000;
+async function makeBig(file) {
+  // No "now" in the file: the same bytes each build.
+  const doc = await PDFDocument.create({ updateMetadata: false });
+  doc.setCreationDate(new Date(0));
+  doc.setModificationDate(new Date(0));
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  doc.setTitle('Learn fixture: book of 1,000 pages');
+  for (let n = 1; n <= BIG_PAGES; n++) {
+    const page = doc.addPage([595, 842]);
+    page.drawText(`Attention book - page ${n}`, { x: 56, y: 806, size: 14, font: bold });
+    let chars = 0;
+    let k = n;
+    let y = 770;
+    while (chars < BIG_CHARS && y > 70) {
+      for (const line of wrap(`${FILLER[k % FILLER.length]} ${FILLER[(k + 1) % FILLER.length]}`, font, 10, 483)) {
+        if (chars >= BIG_CHARS || y <= 70) break;
+        page.drawText(line, { x: 56, y, size: 10, font });
+        chars += line.length;
+        y -= 13;
+      }
+      k += 2;
+    }
+    page.drawText(`${n}. Footnote of page ${n}.`, { x: 56, y: 40, size: 8, font });
+  }
   fs.writeFileSync(file, await doc.save());
 }
 
@@ -519,12 +570,14 @@ const has = (name) => {
 if (need('sample.pdf')) await makePdf(path.join(out, 'sample.pdf'), 'Sample PDF');
 if (need('한글 경로 (테스트) #1.pdf')) await makePdf(path.join(out, '한글 경로 (테스트) #1.pdf'), 'Korean path PDF');
 if (need('paper-100.pdf')) await makePaper(path.join(out, 'paper-100.pdf'));
+if (need('big-1000.pdf')) await makeBig(path.join(out, 'big-1000.pdf'));
 if (need('long-outline.pdf')) await makeLongOutline(path.join(out, 'long-outline.pdf'));
 if (need('korean.pdf')) await makeKorean(path.join(out, 'korean.pdf'));
 if (need('korean-cmap.pdf')) await makeKoreanCmap(path.join(out, 'korean-cmap.pdf'));
 if (need('no-text.pdf')) await makeNoText(path.join(out, 'no-text.pdf'));
 if (need('search-30.pdf')) await makeSearch30(path.join(out, 'search-30.pdf'));
 if (need('injection.pdf')) await makeInjection(path.join(out, 'injection.pdf'));
+if (need('rotate90.pdf')) await makeRotated(path.join(out, 'rotate90.pdf'));
 if (need('paragraphs.pdf')) await makeParagraphs(path.join(out, 'paragraphs.pdf'));
 if (need('figure.pdf')) await makeFigure(path.join(out, 'figure.pdf'));
 if (need('columns.pdf')) await makeColumns(path.join(out, 'columns.pdf'));
@@ -566,6 +619,28 @@ if (need('sample-h264-aac.mp4')) {
     '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '10',
     '-c:v', 'libx264', '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-g', '60', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart',
     path.join(out, 'sample-h264-aac.mp4'),
+  ]);
+}
+// Frame cards (M9a spec 10, AC04): a picture wider and one taller than the reader's stage, so the frame box is letterboxed and pillarboxed. The wide one is
+// cut by `frameSize` to 1280 x 540 inside the image limit; the portrait one (720 x 1280) is already inside it.
+const stillVideo = (file, size, seconds) => {
+  if (!need(file)) return;
+  ffmpeg([
+    '-f', 'lavfi', '-i', `testsrc2=size=${size}:rate=30`, '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', String(seconds),
+    '-c:v', 'libx264', '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-g', '60', '-b:v', '600k', '-c:a', 'aac', '-b:a', '64k', '-movflags', '+faststart',
+    path.join(out, file),
+  ]);
+};
+stillVideo('wide-21x9.mp4', '2560x1080', 10);
+stillVideo('portrait-9x16.mp4', '720x1280', 5);
+// A slide-like picture (a light page, a dark title band, a few blocks): where a stroke's edge, a thumbnail's hairline and its width can be judged, unlike on the test pattern.
+if (need('slide-16x9.mp4')) {
+  const box = (x, y, w, h, color) => `drawbox=x=${x}:y=${y}:w=${w}:h=${h}:color=${color}:t=fill`;
+  ffmpeg([
+    '-f', 'lavfi', '-i', 'color=c=0xF4F5F0:size=1280x720:rate=30', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '8',
+    '-vf', [box(0, 0, 1280, 130, '0x1D6F6B'), box(96, 200, 700, 40, '0x222222'), box(96, 280, 560, 24, '0x888888'), box(96, 330, 620, 24, '0x888888'), box(96, 380, 480, 24, '0x888888'), box(840, 220, 340, 260, '0xE8DCC4'), box(96, 560, 1088, 80, '0xFFFFFF')].join(','),
+    '-c:v', 'libx264', '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-g', '60', '-b:v', '600k', '-c:a', 'aac', '-b:a', '64k', '-movflags', '+faststart',
+    path.join(out, 'slide-16x9.mp4'),
   ]);
 }
 // A large photo for the image reader's open time (4032 × 3024, a phone camera's size): one frame of the test pattern.

@@ -35,7 +35,7 @@ describe('the line between groups', () => {
   });
   it('the marks of a view: the kept rows from the model, the lines from the rows shown', () => {
     const kept = new Set(['p1', 'q1']);
-    const marks = duplicateMarks(rows('p2', 'p1', 'q1'), { duplicateKept: kept, duplicateGroupOf: groupOf });
+    const marks = duplicateMarks(rows('p2', 'p1', 'q1'), { duplicateKept: kept, duplicateSpared: new Set<string>(), duplicateGroupOf: groupOf });
     expect(marks.kept).toBe(kept);
     expect([...marks.starts]).toEqual(['q1']);
   });

@@ -18,6 +18,33 @@ const el = (tagName: string, attrs: Record<string, string> = {}, parent: FakeEl 
 });
 const owns = (target: FakeEl | null, code: string) => focusOwnsKey(target as unknown as EventTarget | null, code);
 
+describe('⌫ and Delete: the annotation command\'s on the reader\'s stage and in the note fields, the focus\'s everywhere else (M9a spec 6.6)', () => {
+  it('a tab of the strip and a tag chip keep their own ⌫ and Delete', () => {
+    for (const code of ['Backspace', 'Delete']) {
+      expect(owns(el('div', { role: 'tab' }), code), code).toBe(true);
+      expect(owns(el('button', { 'data-testid': 'tag-chip' }), code), code).toBe(true);
+      expect(owns(el('div', { tabindex: '0' }, el('div', {})), code), code).toBe(true);
+    }
+  });
+  it('the stage, a note field and anything inside them leave the keys to the command', () => {
+    const stage = el('div', { 'data-annotation-keys': '', tabindex: '0' }, el('body'));
+    const field = el('div', { 'data-annotation-keys': '' });
+    for (const code of ['Backspace', 'Delete']) {
+      expect(owns(stage, code), code).toBe(false);
+      expect(owns(el('div', { class: 'textLayer' }, stage), code), code).toBe(false);
+      expect(owns(el('button', {}, field), code), code).toBe(false);
+    }
+  });
+  it('the body of the document owns neither', () => {
+    expect(owns(el('body'), 'Backspace')).toBe(false);
+    expect(owns(el('html'), 'Delete')).toBe(false);
+  });
+  it('the other keys are not touched by it', () => {
+    expect(owns(el('div', { 'data-annotation-keys': '' }), 'Space')).toBe(false);
+    expect(owns(el('div', { role: 'tab' }), 'Space')).toBe(true);
+  });
+});
+
 describe('focusOwnsKey (the focused control keeps its own keys, M8a spec 6.3)', () => {
   it('a button owns Space and Enter; the stage (a tabindex div) owns nothing', () => {
     expect(owns(el('button'), 'Space')).toBe(true);
@@ -40,6 +67,15 @@ describe('focusOwnsKey (the focused control keeps its own keys, M8a spec 6.3)', 
       expect(owns(el('input', { type: 'range' }), code), code).toBe(true);
     }
     expect(owns(el('input', { type: 'text' }), 'ArrowLeft')).toBe(false);
+  });
+  it('a button inside a tool group that moves with the arrows owns them (the PDF toolbar\'s tools, the drawing bar\'s pen); a button elsewhere does not', () => {
+    const group = el('div', { role: 'toolbar', 'data-arrow-group': '' });
+    const inner = el('span', {}, group);
+    for (const code of ['ArrowLeft', 'ArrowRight', 'Home', 'End']) {
+      expect(owns(el('button', {}, group), code), code).toBe(true);
+      expect(owns(el('button', {}, inner), code), code).toBe(true);
+      expect(owns(el('button', {}, el('div', { role: 'toolbar' })), code), `${code} in a toolbar with no arrows of its own`).toBe(false);
+    }
   });
   it('a tab, a radio, a menu item, a tree item, a row, a cell and a spin button own the arrows', () => {
     for (const role of ['tab', 'radio', 'menuitem', 'menuitemradio', 'menuitemcheckbox', 'treeitem', 'row', 'gridcell', 'spinbutton']) {
@@ -64,6 +100,27 @@ describe('focusOwnsKey (the focused control keeps its own keys, M8a spec 6.3)', 
     expect(focusOwnsKey({} as EventTarget, 'Space')).toBe(false);
     expect(owns(el('button'), 'KeyK')).toBe(false);
     expect(owns(el('button'), 'Comma')).toBe(false);
+  });
+});
+
+describe('focusOwnsKey: a tree row keeps its letters for typeahead (the P of "Part 3" is not the pen)', () => {
+  it('a row, a tree item and a grid cell own the letter keys; a plain stage and a button do not', () => {
+    for (const role of ['row', 'treeitem', 'gridcell']) {
+      expect(owns(el('div', { role }), 'KeyP'), role).toBe(true);
+      expect(owns(el('div', { role }), 'KeyH'), role).toBe(true);
+    }
+    expect(owns(el('div', { role: 'option' }), 'KeyP'), 'a listbox option').toBe(true);
+    expect(owns(el('div', { role: 'row' }), 'Digit3')).toBe(false);
+    expect(owns(el('div', { tabindex: '0' }), 'KeyP')).toBe(false);
+    expect(owns(el('button'), 'KeyP')).toBe(false);
+  });
+  it('anything inside a listbox or a tree keeps its letters too (a row\'s own child, the list itself)', () => {
+    const list = el('div', { role: 'listbox' });
+    expect(owns(el('div', { tabindex: '0' }, list), 'KeyN')).toBe(true);
+    expect(owns(list, 'KeyN')).toBe(true);
+    const tree = el('div', { role: 'treegrid' });
+    expect(owns(el('span', {}, el('div', { role: 'row' }, tree)), 'KeyE')).toBe(true);
+    expect(owns(el('div', { tabindex: '0' }, el('div', { role: 'region' })), 'KeyN')).toBe(false);
   });
 });
 

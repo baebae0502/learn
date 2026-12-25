@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type RefObject } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { Check, ChevronDown, ChevronRight, type LucideIcon } from 'lucide-react';
 import { Button as AriaButton, Header, Menu, MenuItem, MenuSection, MenuTrigger, Popover, Separator, SubmenuTrigger, Text } from 'react-aria-components';
 import { acceleratorLabel } from '@learn/domain';
@@ -13,6 +13,12 @@ export interface MenuButtonItem<K extends string> {
   id: K;
   label: string;
   accelerator?: string;
+  /** The shortcut as text where an accelerator cannot say it ("H", "esc"): drawn like one, at the row's end. */
+  keys?: string;
+  /** A colour dot before the label (a CSS colour value, a token): the tag colours of the annotation menus. */
+  swatch?: string;
+  /** A line preview at the row's end, this many px thick (the pen sizes). */
+  stroke?: number;
   testId?: string;
   isDisabled?: boolean;
   /**
@@ -89,6 +95,7 @@ function Item<K extends string>({ item, platform }: { item: MenuButtonItem<K>; p
       <span className="check" aria-hidden="true">
         {(item.checked || item.marked) && <Icon icon={Check} size="sm" />}
       </span>
+      {item.swatch !== undefined && <span className="swatch" aria-hidden="true" style={{ '--swatch': item.swatch } as CSSProperties} />}
       {item.description === undefined ? (
         <span className="mi-label">{item.label}</span>
       ) : (
@@ -102,7 +109,8 @@ function Item<K extends string>({ item, platform }: { item: MenuButtonItem<K>; p
           </Text>
         </span>
       )}
-      {item.accelerator && <span className="shortcut">{acceleratorLabel(item.accelerator, platform)}</span>}
+      {item.accelerator ? <span className="shortcut">{acceleratorLabel(item.accelerator, platform)}</span> : item.keys !== undefined && <span className="shortcut">{item.keys}</span>}
+      {item.stroke !== undefined && <span className="stroke-preview" aria-hidden="true" style={{ '--stroke': `${item.stroke}px` } as CSSProperties} />}
     </MenuItem>
   );
 }
@@ -191,6 +199,8 @@ export function MenuButton<K extends string>(props: {
   triggerClassName?: string;
   /** False: no ▾ after the label (the button names its value and the menu changes it). */
   chevron?: boolean;
+  /** The label may end in an ellipsis when the button is squeezed (its chevron stays); `full` then names it whole in the app's tooltip (not a native title). */
+  ellipsis?: { full: string };
   /** The button's accessible name when the visible label alone does not say what it changes: it must contain the label ("재생 속도 1.25×"). */
   ariaLabel?: string;
   /** A tooltip for the button (name and keys, above it), for a button whose label is only its value. */
@@ -202,10 +212,23 @@ export function MenuButton<K extends string>(props: {
   const reason = useDisabledReason(props.isDisabled, props.disabledReason);
   // Controlled, so a soft-disabled trigger (focusable, aria-disabled) can never open the menu.
   const [isOpen, setOpen] = useState(false);
+  // The full name is a tooltip only while the label is cut (macOS's own expansion tooltip is the same): read from the label as it is drawn, and again when it resizes.
+  const clip = useRef<HTMLSpanElement>(null);
+  const [clipped, setClipped] = useState(false);
+  const hasClip = props.ellipsis !== undefined;
+  useEffect(() => {
+    const el = clip.current;
+    if (!el) return;
+    const read = () => setClipped(el.scrollWidth > el.clientWidth);
+    read();
+    const watch = new ResizeObserver(read);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [hasClip, props.label]);
   const trigger = (
     <AriaButton className={cx('btn', `btn-${props.variant ?? 'secondary'}`, props.size === 'small' && 'btn-small', props.icon && 'has-icon', props.chevron !== false && 'has-menu', props.triggerClassName)} {...reason.controlProps} aria-label={props.ariaLabel} data-testid={props.testId}>
       {props.icon && <Icon icon={props.icon} size={props.size === 'small' ? 'sm' : 'md'} />}
-      {props.label}
+      {props.ellipsis ? <span ref={clip} className="btn-label-clip">{props.label}</span> : props.label}
       {props.chevron !== false && <Icon icon={ChevronDown} size="xs" />}
     </AriaButton>
   );
@@ -217,11 +240,15 @@ export function MenuButton<K extends string>(props: {
             <Tooltip label={props.tooltip.label} keys={props.tooltip.keys} placement="top">
               {trigger}
             </Tooltip>
+          ) : props.ellipsis ? (
+            <Tooltip label={props.ellipsis.full} isDisabled={!clipped}>{trigger}</Tooltip>
           ) : (
             trigger
           )
         ) : (
-          <Tooltip label={props.disabledReason} isDisabled={!reason.soft}>
+          // Soft-disabled: why. Otherwise, while the label is cut (a narrow toolbar draws 보기 ▾ as its icon), the full name.
+          // While the label is cut it is a bare icon, so the reason follows its name (design-spec 6: 이름 · 이유).
+          <Tooltip label={reason.soft && !(props.ellipsis && clipped) ? props.disabledReason : (props.ellipsis?.full ?? props.label)} reason={reason.soft && props.ellipsis && clipped ? props.disabledReason : undefined} isDisabled={!reason.soft && !(props.ellipsis && clipped)}>
             <SoftDisabled>{trigger}</SoftDisabled>
           </Tooltip>
         )}

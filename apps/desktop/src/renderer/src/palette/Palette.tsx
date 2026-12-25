@@ -2,9 +2,9 @@ import { useId, useLayoutEffect, useMemo, useState, type KeyboardEvent, type Rea
 import { flushSync } from 'react-dom';
 import { Folder, ListFilter, Search } from 'lucide-react';
 import { Dialog, Modal, ModalOverlay } from 'react-aria-components';
-import { COMMANDS, commandById, commandMention, inPalette, paletteLabel, paletteListed, type CommandId, type CommandSpec, type LibraryItem, type SessionHit } from '@learn/domain';
+import { COMMANDS, SHOWN_ITEM_COMMANDS, commandById, commandMention, inPalette, paletteLabel, paletteListed, type CommandId, type CommandSpec, type LibraryItem, type SessionHit } from '@learn/domain';
 import { useCommands } from '../commands/CommandProvider';
-import type { CommandTarget } from '../commands/registry';
+import { shownItemTarget, type CommandTarget } from '../commands/registry';
 import { COMMAND_ICONS } from '../commands/icons';
 import { useItems } from '../data/queries';
 import { search, searchIndexFor } from '../library/search';
@@ -139,12 +139,14 @@ function PaletteDialog({ recent, remember }: { recent: readonly CommandId[]; rem
   const collectionTarget = useMemo(() => (scope.kind === 'collection' && model?.node(scope.id) ? { collectionIds: [scope.id] } : {}), [scope, model]);
   // The trash view's rows (P-10): what 복원 and 영구 삭제… act on there.
   const trashTarget = useMemo(() => (env.view === 'library' && env.scope === 'trash' ? env.trashSelection() : {}), [env]);
+  // A reader has no selection: the item commands of SHOWN_ITEM_COMMANDS act on its shown tab's item.
+  const shownTarget = useMemo(() => (env.view === 'viewer' ? shownItemTarget(env) : itemTarget), [env, itemTarget]);
   const targetFor = (c: CommandSpec): CommandTarget =>
-    c.contexts.includes('trash') && env.scope === 'trash' ? trashTarget : c.contexts.includes('item') ? itemTarget : c.contexts.includes('collection') ? collectionTarget : {};
+    c.contexts.includes('trash') && env.scope === 'trash' ? trashTarget : c.contexts.includes('item') ? (SHOWN_ITEM_COMMANDS.has(c.id) ? shownTarget : itemTarget) : c.contexts.includes('collection') ? collectionTarget : {};
   const needsTarget = (c: CommandSpec) => c.contexts.includes('item') || c.contexts.includes('collection') || c.contexts.includes('trash');
   const targeted = useMemo(
     () => new Set(COMMANDS.filter((c) => needsTarget(c) && inPalette(c) && isEnabled(c.id, targetFor(c))).map((c) => c.id)),
-    [isEnabled, itemTarget, collectionTarget, trashTarget], // targetFor reads exactly these three
+    [isEnabled, itemTarget, shownTarget, collectionTarget, trashTarget], // targetFor reads exactly these four
   );
   const targetOf = (id: CommandId) => targetFor(commandById(id));
   // Only what can run now (no fake commands), exactly as the registry says, re-read on every render: the list follows

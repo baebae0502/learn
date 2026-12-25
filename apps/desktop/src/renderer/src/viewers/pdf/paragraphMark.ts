@@ -1,5 +1,6 @@
 import { buildPageText, cleanPageTextMap } from '@learn/domain';
 import { rangeOf, textRects, type PageModel, type PageView } from './selectionAnchor';
+import { placeLayer } from './pageLayers';
 
 /** One text item as the page's text is built from it. */
 export interface ItemRun { str: string; hasEOL: boolean }
@@ -123,9 +124,7 @@ export function drawParagraph(view: PageView, model: PageModel, range: { start: 
     host.append(bar);
   }
   if (blocks.length === 0) return () => undefined;
-  const drawn = view.div.querySelector(':scope > .canvasWrapper');
-  if (drawn) drawn.after(host);
-  else view.div.prepend(host);
+  placeLayer(view.div, host, 'cite-para-layer');
   let gone: ReturnType<typeof setTimeout> | null = null;
   const stand = setTimeout(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return host.remove();

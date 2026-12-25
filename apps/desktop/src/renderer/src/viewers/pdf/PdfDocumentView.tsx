@@ -2,23 +2,39 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { createPortal } from 'react-dom';
 import { FileX } from 'lucide-react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import type { Quad, ScrollModeName, SpreadModeName } from '@learn/domain';
+import { ANNOTATION_LIMITS, type AnnotationRecord, type Quad, type ShowContextMenuInput, type ScrollModeName, type SpreadModeName } from '@learn/domain';
 import { t } from '../../strings';
 import { Icon } from '../../ui/Icon';
 import { pdfViewerModule, pdfjs } from '../pdfjs';
-import { readWindowParams } from '../../ui/platform';
+import { currentPlatform, readWindowParams } from '../../ui/platform';
+import { isContextPress } from '../../translation/secondaryPress';
 import { watchDevicePixelRatio } from './displayChange';
 import { CITE_FLASH_MS, INITIAL_PDF, useReader, type ParagraphMark, type PdfPlace, type PdfViewHandle, type ZoomValue } from './readerStore';
 import { drawAttached, type MarkViewport } from './attachedMark';
 import { drawRegionRing, drawRegions } from './regionMark';
 import { drawParagraph, mapParagraph, paragraphScroll } from './paragraphMark';
+import { drawPageAnnotations } from './annotationLayer';
+import { annotationBounds, edgeTop, stageDelta } from './annotationFocus';
+import { attachPen, type PenDeps } from './penInput';
+import { createEraserSession, deletesOf, type EraserSession } from './eraser';
+import { drawColorNow, inkSizeNow } from '../../annotations/drawSettings';
+import { annotationsStore } from '../../annotations/annotationStore';
+import { releaseSelection } from '../../annotations/annotateSelection';
+import { hitAnnotation } from '../../annotations/hitTest';
+import { closePopover, openPopover } from '../../annotations/annotateTab';
+import { startNote } from '../../annotations/startNote';
 import { layerModel, pageTextOf, rangeOf, textRects, type PageView } from './selectionAnchor';
+import { wordUnder } from './contextWord';
 import { dropOutline } from './outlineCache';
 import { goBack, goForward, recordJump } from './history';
 import { linkHistory } from './historyAdapter';
 import { usePageColor } from './usePageColor';
 import { usePinchZoom } from './usePinchZoom';
 import { useReaderScope, useReaderShown } from '../readerScope';
+import { useCommands } from '../../commands/CommandProvider';
+import { runPicked } from '../../commands/registry';
+import { api, unwrap } from '../../api';
+import { showToast } from '../../ui/toasts';
 import { basketKeyOf, basketStore, regionsOnPage, spansOnPage } from '../../tutor/basketStore';
 import { fitScale, tallestHeight, widestPage, type FitLayout, type FitMode } from './fit';
 import { roomAfterJump } from './placement';
@@ -52,8 +68,17 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
   const [rendered, setRendered] = useState(0);
   const scope = useReaderScope();
   const pdf = useReader((s) => s.pdf);
+  // The command environment the native menus' picks run in (the selection menu and the annotation menu, spec 5.5).
+  const { env } = useCommands();
+  const envRef = useRef(env);
+  envRef.current = env;
   const { resolved: pageColor } = usePageColor();
   usePinchZoom(scrollRef);
+  /** The page colour the annotations are drawn for, read by the viewer's callbacks; a change draws the pages' annotations again. */
+  const pageColorRef = useRef(pageColor);
+  pageColorRef.current = pageColor;
+  const redrawAnnotations = useRef<(() => void) | null>(null);
+  useEffect(() => redrawAnnotations.current?.(), [pageColor]);
   /** The saved place is applied (PdfReader): until then a change of the stage's size is the stage settling, not a reason to fit again. */
   const restoredRef = useRef(restored);
   restoredRef.current = restored;
@@ -449,6 +474,8 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
             div.classList.add('cite-page');
             flashed = { div, timer: setTimeout(unflash, CITE_FLASH_MS) };
           },
+          flashAnnotation: (ids) => flashAnnotation(ids),
+          goToAnnotation: (id, group) => goToAnnotation(id, group),
           flashRegion: (pageIndex, quad: Quad) => {
             unring();
             const view = viewer.getPageView(pageIndex) as { div?: HTMLElement; viewport?: MarkViewport } | undefined;
@@ -604,14 +631,387 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
         const basketKey = () => basketKeyOf(scope.tutor.getState().conversationId, scope.id);
         const spansHere = (pageIndex: number) => spansOnPage(basketStore.getState().baskets[basketKey()] ?? [], scope.id, revisionId, pageIndex);
         const regionsOf = (pageIndex: number) => regionsOnPage(basketStore.getState().baskets[basketKey()] ?? [], scope.id, revisionId, pageIndex);
-        /** The page's marks, one for each span of the basket on it, drawn for its viewport now, or taken off a page none is on. */
+        type AnnotatedView = { div?: HTMLElement; viewport?: MarkViewport & { clone(o: { scale: number }): MarkViewport; convertToPdfPoint(x: number, y: number): number[] }; renderingState?: number; pdfPage?: { rotate: number } };
+        /** The annotations the store holds for this item that stand on page `pageIndex`, in the order they were made. */
+        const recordsOn = (it: { records: ReadonlyMap<string, AnnotationRecord>; byPage: ReadonlyMap<number, string[]> } | undefined, pageIndex: number): AnnotationRecord[] =>
+          (it?.byPage.get(pageIndex) ?? []).flatMap((id) => {
+            const r = it?.records.get(id);
+            return r ? [r] : [];
+          });
+        /** The annotation ringed for a moment (an undo's), and the timer that takes its ring off. */
+        let flashIds: ReadonlySet<string> = new Set();
+        let flashTimer: ReturnType<typeof setTimeout> | null = null;
+        const NONE: ReadonlySet<string> = new Set();
+        /** The stroke the layer leaves out because the pen's live canvas is drawing it (spec 6.3), and the ones the eraser has passed over, which it draws faded and dashed until the lift (spec 6.4, mockup ② `going`). */
+        let eraserGoing: ReadonlySet<string> = NONE;
+        let penHidden: string | null = null;
+        const groupSet = (g: readonly string[] | null): ReadonlySet<string> | undefined => (g === null ? undefined : new Set(g));
+        const hiddenNow = (): ReadonlySet<string> => (penHidden === null ? NONE : new Set([penHidden]));
+        /** The page's annotations in its three layers, for the page at scale 1 in its present rotation (spec 4.1). */
+        const drawAnnotations = (pageIndex: number, view: AnnotatedView) => {
+          if (!view.div || !view.viewport) return;
+          const records = recordsOn(annotationsStore.getState().items[scope.id], pageIndex);
+          // A point note not yet saved (N14) is drawn from the tab, after the saved ones.
+          const draft = scope.annotate.getState().draft;
+          if (draft?.anchor.kind === 'pdf' && draft.anchor.pageIndex === pageIndex && !records.some((r) => r.id === draft.id)) records.push(draft);
+          drawPageAnnotations(view.div, records, view.viewport.clone({ scale: 1 }), {
+            pageColor: pageColorRef.current,
+            selected: scope.annotate.getState().selected,
+            group: groupSet(scope.annotate.getState().group),
+            flash: flashIds,
+            hidden: hiddenNow(),
+            going: eraserGoing,
+            scale: view.viewport.scale,
+            pageRotate: view.pdfPage?.rotate ?? 0,
+          });
+        };
+        /** The page's marks, one for each span of the basket on it, drawn for its viewport now, or taken off a page none is on; and its annotations. */
         const markPage = (pageIndex: number) => {
-          const view = viewer.getPageView(pageIndex) as { div?: HTMLElement; viewport?: MarkViewport } | undefined;
+          const view = viewer.getPageView(pageIndex) as AnnotatedView | undefined;
           if (!view?.div || !view.viewport) return;
           drawAttached(view.div, null, view.viewport);
           for (const sel of spansHere(pageIndex)) drawAttached(view.div, sel.anchor, view.viewport, sel.margin);
           drawRegions(view.div, regionsOf(pageIndex), view.viewport);
+          drawAnnotations(pageIndex, view);
         };
+        /** A page already drawn (a page not drawn yet gets its annotations with pagerender). */
+        const redrawAnnotationsOn = (pageIndex: number) => {
+          const view = viewer.getPageView(pageIndex) as AnnotatedView | undefined;
+          if (view?.div && view.viewport && view.renderingState !== 0) drawAnnotations(pageIndex, view);
+        };
+        const redrawAllAnnotations = () => {
+          for (let i = 0; i < viewer.pagesCount; i++) redrawAnnotationsOn(i);
+        };
+        redrawAnnotations.current = redrawAllAnnotations;
+        // A page's layers are built again only when its own annotations changed (each one compared by identity: an edit makes a new record).
+        const stopAnnotations = annotationsStore.subscribe((now, before) => {
+          const [a, b] = [now.items[scope.id], before.items[scope.id]];
+          if (a === b || (a?.records === b?.records && a?.byPage === b?.byPage)) return;
+          const pages = new Set([...(a?.byPage.keys() ?? []), ...(b?.byPage.keys() ?? [])]);
+          for (const page of pages) {
+            const [x, y] = [recordsOn(a, page), recordsOn(b, page)];
+            if (x.length !== y.length || x.some((r, i) => r !== y[i])) redrawAnnotationsOn(page);
+          }
+        });
+        // The ring of the selected annotation follows the tab's selection.
+        const stopSelection = scope.annotate.subscribe((now, before) => {
+          if (now.draft !== before.draft) {
+            for (const d of [now.draft, before.draft]) if (d?.anchor.kind === 'pdf') redrawAnnotationsOn(d.anchor.pageIndex);
+          }
+          if (now.selected === before.selected && now.group === before.group) return;
+          const it = annotationsStore.getState().items[scope.id];
+          for (const id of [now.selected, before.selected, ...(now.group ?? []), ...(before.group ?? [])]) {
+            const page = id === null ? undefined : (it?.records.get(id) ?? (now.draft?.id === id ? now.draft : before.draft?.id === id ? before.draft : undefined));
+            if (page?.anchor.kind === 'pdf') redrawAnnotationsOn(page.anchor.pageIndex);
+          }
+        });
+        /** The pages that have an annotation of `ids` on them (drawn again when a ring goes on or off them). */
+        const pagesOf = (ids: Iterable<string>): Set<number> => {
+          const pages = new Set<number>();
+          for (const id of ids) {
+            const rec = annotationsStore.getState().items[scope.id]?.records.get(id);
+            if (rec?.anchor.kind === 'pdf') pages.add((rec.anchor as { pageIndex: number }).pageIndex);
+          }
+          return pages;
+        };
+        const unflashAnnotation = () => {
+          if (flashTimer !== null) clearTimeout(flashTimer);
+          flashTimer = null;
+          const was = flashIds;
+          flashIds = NONE;
+          for (const page of pagesOf(was)) redrawAnnotationsOn(page);
+        };
+        const flashAnnotation = (ids: string | readonly string[]) => {
+          unflashAnnotation();
+          const list = typeof ids === 'string' ? [ids] : ids;
+          const pages = pagesOf(list);
+          if (pages.size === 0) return;
+          flashIds = new Set(list);
+          for (const page of pages) redrawAnnotationsOn(page);
+          flashTimer = setTimeout(unflashAnnotation, CITE_FLASH_MS);
+        };
+        /**
+         * The notes pane's press (spec 8.3): a jump to the annotation's page, then the stage scrolled so the annotation's top edge is a third of the way down,
+         * its ring flashing and it selected with no pop-over. The layout is read again a frame later: a page that was far off may have changed the room above it.
+         * That second scroll is left, as a paragraph's late mark is (markTurn), by a move of ours made before its frame: back 28 ms after a press came first
+         * and the frame then scrolled the reader back to the annotation's page (CI 48694231272, notes-pane.spec.ts:310).
+         */
+        const goToAnnotation = (id: string, group?: readonly string[]) => {
+          const rec = annotationsStore.getState().items[scope.id]?.records.get(id);
+          const at = rec ? annotationBounds(rec) : null;
+          if (!at) return;
+          handle.jumpToPage(at.pageIndex + 1);
+          const turn = markTurn;
+          const scrollTo = () => {
+            const view = viewer.getPageView(at.pageIndex) as AnnotatedView | undefined;
+            const div = view?.div;
+            const viewport = view?.viewport;
+            if (!div || !viewport) return;
+            const box = div.getBoundingClientRect();
+            if (box.height === 0 || viewport.height === 0) return;
+            const stage = container.getBoundingClientRect();
+            const top = edgeTop(at, viewport, box);
+            container.scrollTop += stageDelta(top, stage);
+            // The pages side by side: a mark out of the stage sideways comes to its middle (a page anchor has no side to bring).
+            if (!('page' in at)) {
+              const xs = [at.x0, at.x1].flatMap((x) => [at.y0, at.y1].map((y) => viewport.convertToViewportPoint(x, y)[0]!));
+              const left = box.left + (Math.min(...xs) * box.width) / viewport.width;
+              const right = box.left + (Math.max(...xs) * box.width) / viewport.width;
+              if (left < stage.left || right > stage.right) container.scrollLeft += (left + right) / 2 - (stage.left + stage.right) / 2;
+            }
+            scrolled = { top: container.scrollTop, left: container.scrollLeft };
+          };
+          scrollTo();
+          requestAnimationFrame(() => {
+            if (!cancelled && turn === markTurn) scrollTo();
+          });
+          scope.annotate.getState().patch({ selected: id, group: group !== undefined && group.length > 1 ? group : null, popover: null, popoverFocus: false });
+          flashAnnotation(group ?? id);
+        };
+        // A press with the select tool on an annotation selects it (spec 4.3): the page's own pointerup, left button, little travel, no text selected;
+        // a link takes its press first. The text layer is above the annotations, so they never get the event themselves.
+        let pressed: { x: number; y: number } | null = null;
+        const onPressDown = (e: PointerEvent) => {
+          pressed = e.button === 0 ? { x: e.clientX, y: e.clientY } : null;
+        };
+        /**
+         * The annotation under a point of a page (spec 4.3): the first the hit test finds — a mark, a stroke, an underline, a highlight —, null when
+         * there is none there, undefined when the point is not for the marks (no page, a link). The press and the right-click both ask.
+         */
+        /** The page a press fell on, with the point in that page's PDF points: measured in the page's own box, which is a few pixels off the viewport's size where the page is rounded. */
+        const pagePoint = (target: Element | null, clientX: number, clientY: number) => {
+          const pageDiv = target?.closest<HTMLElement>('.page[data-page-number]');
+          if (!pageDiv) return null;
+          const pageIndex = Number(pageDiv.dataset['pageNumber']) - 1;
+          const view = viewer.getPageView(pageIndex) as AnnotatedView | undefined;
+          const box = pageDiv.getBoundingClientRect();
+          if (!view?.viewport || box.width === 0 || box.height === 0) return null;
+          const [x, y] = view.viewport.convertToPdfPoint(((clientX - box.left) * view.viewport.width) / box.width, ((clientY - box.top) * view.viewport.height) / box.height) as [number, number];
+          return { pageDiv, pageIndex, view: view as AnnotatedView & { viewport: NonNullable<AnnotatedView['viewport']> }, x, y };
+        };
+        const annotationAt = (target: Element | null, clientX: number, clientY: number): string | null | undefined => {
+          if (target?.closest('a, .annotationLayer section')) return undefined;
+          const at = pagePoint(target, clientX, clientY);
+          const it = annotationsStore.getState().items[scope.id];
+          if (!at || !it) return undefined;
+          const { pageDiv, pageIndex, view, x, y } = at;
+          const onMark = (id: string): boolean => {
+            for (const el of pageDiv.querySelectorAll(`[data-annot-mark="${CSS.escape(id)}"]`)) {
+              const r = el.getBoundingClientRect();
+              if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) return true;
+            }
+            return false;
+          };
+          return hitAnnotation(recordsOn(it, pageIndex), { x, y }, 6 / view.viewport.scale, onMark);
+        };
+        const onPressUp = (e: PointerEvent) => {
+          const down = pressed;
+          pressed = null;
+          if (!down || e.button !== 0 || Math.hypot(e.clientX - down.x, e.clientY - down.y) >= 4) return;
+          const tool = scope.annotate.getState().tool;
+          if ((tool !== 'select' && tool !== 'note') || scope.reader.getState().regionMode) return;
+          if (!window.getSelection()?.isCollapsed) return;
+          const hit = annotationAt(e.target as Element | null, e.clientX, e.clientY);
+          if (hit === undefined) return;
+          const found = hit === null ? undefined : annotationsStore.getState().items[scope.id]?.records.get(hit);
+          if (tool === 'note') {
+            // A note's own mark is opened to be edited; anywhere else a press starts a new note (the tool stays for the next one).
+            if (found?.type === 'note') openPopover(scope.annotate, found.id);
+            else {
+              const at = pagePoint(e.target as Element | null, e.clientX, e.clientY);
+              if (at) startNote(scope, { revisionId, pageIndex: at.pageIndex, x: at.x, y: at.y });
+            }
+            return;
+          }
+          // The select tool: a mark under the press is chosen and its pop-over opens; a press on nothing lets go of both (spec 4.3, 6.5).
+          if (hit !== null) openPopover(scope.annotate, hit);
+          else if (scope.annotate.getState().selected !== null) scope.annotate.getState().patch({ selected: null });
+          if (hit === null) closePopover(scope.annotate);
+        };
+        // The native menus (spec 5.5). The press is judged against the selection as it stood when it went down (recorded on pointerdown).
+        //  - A press inside that selection, or none recorded (the menu key): the selection menu.
+        //  - Else a mark under the pointer, under any tool (the right button never draws): a selection elsewhere is let go and the annotation menu opens.
+        //  - Else, on the Mac, a word under the pointer: the stage takes it, as the Mac does, and the selection menu is for it. Chromium selects the
+        //    Mac's word only in this event's default action, after this listener (contextWord.ts), so the stage takes it here and prevents that default.
+        //  - Else nothing: the page's own menu.
+        let ctxPress: { inside: boolean } | null = null;
+        const liveRange = (): Range | null => {
+          const live = window.getSelection();
+          const r = live && live.rangeCount > 0 && !live.isCollapsed ? live.getRangeAt(0) : null;
+          return r !== null && (r.startContainer instanceof Element ? r.startContainer : r.startContainer.parentElement)?.closest('.pdfViewer .textLayer') ? r : null;
+        };
+        const onContextPress = (e: PointerEvent) => {
+          if (!isContextPress(e, currentPlatform())) return;
+          const before = liveRange();
+          const inside = before !== null && [...before.getClientRects()].some((r) => e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom);
+          ctxPress = { inside };
+        };
+        const onContextMenu = (e: MouseEvent) => {
+          const press = ctxPress;
+          ctxPress = null;
+          if (scope.reader.getState().regionMode) return;
+          const target = e.target as Element | null;
+          if (!target?.closest('.page[data-page-number]') || target.closest('a')) return;
+          const asked = (input: ShowContextMenuInput) =>
+            unwrap(api().ui.showContextMenu(input)).then(
+              (picked) => {
+                if (picked) runPicked(picked, envRef.current, {});
+              },
+              (err: unknown) => showToast({ kind: 'error', title: t.toast.actionFailed, body: (err as Error).message, testId: 'action-error' }),
+            );
+          const now = liveRange();
+          if (now !== null && (press === null || press.inside)) {
+            e.preventDefault();
+            void asked({ kind: 'pdfSelection', x: e.clientX, y: e.clientY });
+            return;
+          }
+          const hit = annotationAt(target, e.clientX, e.clientY);
+          const rec = hit == null ? undefined : annotationsStore.getState().items[scope.id]?.records.get(hit);
+          if (rec) {
+            e.preventDefault();
+            if (now !== null) releaseSelection(scope); // the press chose the mark, not the selection elsewhere
+            if (scope.annotate.getState().selected !== rec.id) scope.annotate.getState().patch({ selected: rec.id });
+            void asked({ kind: 'annotation', annotationId: rec.id, color: rec.color, type: rec.type, x: e.clientX, y: e.clientY });
+            return;
+          }
+          const word = press !== null && currentPlatform() === 'darwin' ? wordUnder(e.clientX, e.clientY) : null;
+          if (word !== null) {
+            e.preventDefault();
+            const live = window.getSelection()!;
+            live.removeAllRanges();
+            live.addRange(word);
+            void asked({ kind: 'pdfSelection', x: e.clientX, y: e.clientY });
+          }
+        };
+        // The pen and the eraser (spec 6.3, 6.4). Both start on the primary button only, with the tool in force, outside region mode and outside the trash.
+        const drawsWith = (e: PointerEvent, tool: 'pen' | 'eraser'): boolean =>
+          scope.annotate.getState().tool === tool && !scope.reader.getState().regionMode && scope.reader.getState().noPages.host !== 'trashed' && !isContextPress(e, currentPlatform())
+          && annotationsStore.getState().items[scope.id]?.loaded === true;
+        /** Another set of hidden strokes: the pages of those that were and are hidden are drawn again. */
+        const rehide = (ids: Iterable<string>) => {
+          const it = annotationsStore.getState().items[scope.id];
+          const pages = new Set<number>();
+          for (const id of ids) {
+            const a = (it?.records.get(id) ?? it?.stash.get(id))?.anchor;
+            if (a?.kind === 'pdf') pages.add((a as { pageIndex: number }).pageIndex);
+          }
+          for (const page of pages) redrawAnnotationsOn(page);
+        };
+        const inkColor = (color: number): string => {
+          const probe = document.createElement('span');
+          probe.style.color = `var(--annot-${color}-ink-${pageColorRef.current})`;
+          viewerEl.append(probe);
+          const css = getComputedStyle(probe).color;
+          probe.remove();
+          return css;
+        };
+        const stopPens: Array<() => void> = [];
+        eventBus.on('pagesinit', () => {
+          for (let i = 0; i < viewer.pagesCount; i++) {
+            const view = viewer.getPageView(i) as AnnotatedView | undefined;
+            if (!view?.div) continue;
+            const pageIndex = i;
+            stopPens.push(
+              attachPen(view.div, {
+                itemId: scope.id,
+                revisionId,
+                pageIndex,
+                viewport: () => (viewer.getPageView(pageIndex) as unknown as { viewport: { clone(o: { scale: number }): ReturnType<PenDeps['viewport']> } }).viewport.clone({ scale: 1 }),
+                settings: () => ({ color: drawColorNow(), size: inkSizeNow() }),
+                active: (e) => drawsWith(e, 'pen'),
+                hide: (id) => {
+                  const before = penHidden;
+                  penHidden = id;
+                  if (before !== id) redrawAnnotationsOn(pageIndex);
+                },
+                full: (points) => {
+                  const it = annotationsStore.getState().items[scope.id];
+                  if (!it) return null;
+                  if (it.records.size >= ANNOTATION_LIMITS.perItem) return 'items';
+                  let sum = points;
+                  for (const r of it.records.values()) if (r.type === 'ink') sum += r.body.points.length / 2;
+                  return sum > ANNOTATION_LIMITS.inkPointsPerItem ? 'pen' : null;
+                },
+                refuse: (why) => showToast(why === 'pen' ? { kind: 'info', title: t.toast.annotationPenLimit, testId: 'annotation-pen-limit' } : { kind: 'info', title: t.toast.annotationsLimit, testId: 'annotation-notice-limit' }),
+                color: inkColor,
+              }),
+            );
+          }
+        });
+        const host: HTMLElement = viewerEl;
+        let erasing: { pointerId: number; session: EraserSession; over: boolean } | null = null;
+        /** esc, or a tool put down, in the middle of a drag: what the eraser has passed over comes back, and the lift deletes nothing. */
+        const cancelErase = () => {
+          if (!erasing || erasing.over) return;
+          erasing.over = true;
+          erasing.session.cancel();
+        };
+        const onEraseKey = (e: KeyboardEvent) => {
+          if (e.key === 'Escape') cancelErase();
+        };
+        window.addEventListener('keydown', onEraseKey, true);
+        const stopEraseTool = scope.annotate.subscribe((now) => {
+          if (now.tool !== 'eraser') cancelErase();
+        });
+        const eraserDeps = {
+          records: (pageIndex: number) => recordsOn(annotationsStore.getState().items[scope.id], pageIndex),
+          tolPt: (pageIndex: number) => 6 / ((viewer.getPageView(pageIndex) as AnnotatedView | undefined)?.viewport?.scale ?? 1),
+          hide: (ids: ReadonlySet<string>) => {
+            const before = eraserGoing;
+            eraserGoing = ids.size === 0 ? NONE : ids;
+            rehide([...before, ...ids]);
+          },
+          erase: (ids: string[]) => {
+            annotationsStore.getState().act(scope.id, deletesOf(ids), { when: 'now', undo: true });
+            const tab = scope.annotate.getState();
+            if (tab.selected !== null && ids.includes(tab.selected)) tab.patch({ selected: null, popover: null, popoverFocus: false });
+          },
+        };
+        const onEraseDown = (e: PointerEvent) => {
+          if (erasing || !drawsWith(e, 'eraser')) return;
+          const at = pagePoint(e.target as Element | null, e.clientX, e.clientY);
+          if (!at) return;
+          const session = createEraserSession(eraserDeps);
+          erasing = { pointerId: e.pointerId, session, over: false };
+          try {
+            host.setPointerCapture(e.pointerId);
+          } catch {
+            // A pointer that is gone cannot be captured; the press alone erases.
+          }
+          host.addEventListener('pointermove', onEraseMove);
+          host.addEventListener('pointerup', onEraseUp);
+          host.addEventListener('pointercancel', onEraseUp);
+          session.point(at.pageIndex, at.x, at.y);
+        };
+        function onEraseMove(e: PointerEvent) {
+          if (!erasing || erasing.over || e.pointerId !== erasing.pointerId) return;
+          const events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [];
+          for (const ev of events.length > 0 ? events : [e]) {
+            const at = pagePoint(document.elementFromPoint(ev.clientX, ev.clientY), ev.clientX, ev.clientY);
+            if (at) erasing.session.point(at.pageIndex, at.x, at.y);
+          }
+        }
+        function onEraseUp(e: PointerEvent) {
+          if (!erasing || e.pointerId !== erasing.pointerId) return;
+          const { session, over } = erasing;
+          erasing = null;
+          host.removeEventListener('pointermove', onEraseMove);
+          host.removeEventListener('pointerup', onEraseUp);
+          host.removeEventListener('pointercancel', onEraseUp);
+          try {
+            host.releasePointerCapture(e.pointerId);
+          } catch {
+            // Already released.
+          }
+          if (over) return;
+          if (e.type === 'pointercancel') session.cancel();
+          else session.end();
+        }
+        viewerEl.addEventListener('pointerdown', onEraseDown);
+        viewerEl.addEventListener('pointerdown', onPressDown);
+        viewerEl.addEventListener('pointerup', onPressUp);
+        viewerEl.addEventListener('pointerdown', onContextPress);
+        viewerEl.addEventListener('contextmenu', onContextMenu);
         // A span of another revision cannot go with a question about this one.
         const inBasket = basketStore.getState().baskets[basketKey()] ?? [];
         for (const p of inBasket) {
@@ -649,10 +1049,14 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
         // E2E only: the spike's selection and anchor hooks (the window's address carries e2e=1 only in an unpackaged test run).
         // Loaded on demand, so the product's bundle does not hold them.
         let removeProbe: ((() => void) & { claim(): void }) | null = null;
+        let removeAnnotationProbe: ((() => void) & { claim(): void }) | null = null;
         if (readWindowParams(window.location.search).e2e) {
           void import('./drawFaults').then(({ default: installFaults }) => (cancelled ? undefined : installFaults(doc)));
           void import('./anchorProbe').then(({ default: installProbe }) => {
             if (!cancelled) removeProbe = installProbe({ doc, viewer, revisionId });
+          });
+          void import('./annotationProbe').then(({ default: installAnnotationProbe }) => {
+            if (!cancelled) removeAnnotationProbe = installAnnotationProbe({ viewer });
           });
         }
         // A fit mode (auto, page width, whole page) follows the stage when it changes size (the item panel, the window, full screen);
@@ -700,6 +1104,7 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
           container.scrollTop = scrolled.top;
           container.scrollLeft = scrolled.left;
           removeProbe?.claim();
+          removeAnnotationProbe?.claim();
           const mode = fitWhenShown;
           fitWhenShown = null;
           if (mode) fitTo(mode);
@@ -718,11 +1123,28 @@ export function PdfDocumentView({ doc, revisionId, restored, onFailed, onScrolle
           onShown.current = null;
           unflash();
           unring();
+          unflashAnnotation();
+          stopAnnotations();
+          stopSelection();
+          for (const stop of stopPens) stop();
+          cancelErase();
+          window.removeEventListener('keydown', onEraseKey, true);
+          stopEraseTool();
+          viewerEl.removeEventListener('pointerdown', onEraseDown);
+          viewerEl.removeEventListener('pointermove', onEraseMove);
+          viewerEl.removeEventListener('pointerup', onEraseUp);
+          viewerEl.removeEventListener('pointercancel', onEraseUp);
+          viewerEl.removeEventListener('pointerdown', onPressDown);
+          viewerEl.removeEventListener('pointerup', onPressUp);
+          viewerEl.removeEventListener('pointerdown', onContextPress);
+          viewerEl.removeEventListener('contextmenu', onContextMenu);
+          redrawAnnotations.current = null;
           container.removeEventListener('scroll', onScroll);
           // Before the viewer lets go of the document: a fit scheduled for the next frame would draw pages of a document that is going away.
           stageObserver.disconnect();
           cancelAnimationFrame(fitFrame);
           removeProbe?.();
+          removeAnnotationProbe?.();
           stopWatchingDisplay();
           // A render the queue still has scheduled would draw a page whose document is going away ("pdfPage is not loaded").
           viewer.renderingQueue!.renderView = () => false;

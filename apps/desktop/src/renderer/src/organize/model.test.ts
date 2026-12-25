@@ -131,4 +131,12 @@ describe('duplicate groups (M6 spec 5)', () => {
     expect(model.duplicateGroups).toEqual([['i1', 'i5']]);
     expect([...model.duplicateKept]).toEqual(['i1']);
   });
+  it('a copy with notes is the one that stays, and a second one with notes is spared (M9a final review M5)', () => {
+    const m = buildOrganizeModel(
+      { collections: [], tags: [], members: {}, tagged: {}, duplicates: [['i2', 'i1', 'i3']], duplicateNotes: ['i2', 'i3'], trashCount: 0 },
+      ['i1', 'i2', 'i3'].map((id) => item(id)),
+    );
+    expect([...m.duplicateKept]).toEqual(['i2']);
+    expect([...m.duplicateSpared]).toEqual(['i3']);
+  });
 });

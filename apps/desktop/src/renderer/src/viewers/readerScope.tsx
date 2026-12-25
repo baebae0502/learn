@@ -5,8 +5,10 @@ import { createReaderStore, type ImageState, type ReaderStore } from './pdf/read
 import { createVideoStore, type VideoProbe, type VideoStore } from './video/videoStore';
 import { readWindowParams } from '../ui/platform';
 import { createSelectionStore, type SelectionStore } from '../translation/useSelectionText';
+import { createSecondaryPress, type SecondaryPress } from '../translation/secondaryPress';
 import { createTranslationStore, type TranslationStore } from '../translation/store';
 import { basketKeyOf, basketStore } from '../tutor/basketStore';
+import { createAnnotateTab, type AnnotateTabStore } from '../annotations/annotateTab';
 import { createTutorTabStore, forgetTutorTab, type TutorTabStore } from '../tutor/tutorStore';
 
 /**
@@ -23,6 +25,14 @@ export interface ReaderScope {
   readonly translation: StoreApi<TranslationStore>;
   /** The tutor panel's own state for this tab (the session it shows, its live answer, the chooser asked for). */
   readonly tutor: StoreApi<TutorTabStore>;
+  /** This tab's annotating: the tool, the selection, the popover, the card drawn on (never saved). */
+  readonly annotate: AnnotateTabStore;
+  /** The range a keyboard pick on the PDF stage holds (↩ and the ⇧ arrows), until a second ↩ or esc: not a pointer's selection, so no 300 ms read makes a mark of it. */
+  readonly pick: { current: Range | null };
+  /** The context press (a right-click, on the Mac ctrl+click) that is live, so the word the system selects under it is not read for the basket or made a mark. */
+  readonly contextPress: SecondaryPress;
+  /** Says a short sentence politely to a screen reader (the PDF stage's live region), set while that reader is mounted. */
+  readonly say: { current: ((text: string) => void) | null };
   readonly pageField: { current: HTMLInputElement | null };
   /** The picture point at the image stage's centre (0–1), kept by the image reader as it moves; not state, so a scroll re-renders nothing. */
   readonly imageCentre: { current: { cx: number; cy: number } | null };
@@ -32,7 +42,7 @@ export interface ReaderScope {
 
 export function createReaderScope(id: string): ReaderScope {
   return {
-    id, reader: createReaderStore(), find: createFindStore(), video: createVideoStore(), selection: createSelectionStore(), translation: createTranslationStore(), tutor: createTutorTabStore(id), pageField: { current: null }, imageCentre: { current: null }, videoProbe: { current: null },
+    id, reader: createReaderStore(), find: createFindStore(), video: createVideoStore(), selection: createSelectionStore(), translation: createTranslationStore(), tutor: createTutorTabStore(id), annotate: createAnnotateTab(), pick: { current: null }, contextPress: createSecondaryPress(), say: { current: null }, pageField: { current: null }, imageCentre: { current: null }, videoProbe: { current: null },
   };
 }
 
@@ -142,6 +152,7 @@ export const useFind = scopedHook((s) => s.find);
 export const useVideoScoped = scopedHook((s) => s.video);
 export const useSelection = scopedHook((s) => s.selection);
 export const useTranslation = scopedHook((s) => s.translation);
+export const useAnnotate = scopedHook((s) => s.annotate);
 
 /** What a function outside the reader needs: the page field of the active reader. */
 export const activePageField = (): HTMLInputElement | null => currentScope().pageField.current;

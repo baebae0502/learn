@@ -19,6 +19,10 @@
       inset 0 0 0 calc(1px + var(--focus-ring-width)) var(--image-focus-dark),
       inset 0 0 0 calc(2px + var(--focus-ring-width)) var(--video-stage);
   }
+  /* After a command shortcut (K, J, L …) the stage's ring is quiet until the next navigation key (stageFocus.ts, Mac critique M2). */
+  :root[data-stage-ring-quiet] .video-stage:focus-visible::after {
+    box-shadow: none;
+  }
   /* The reader toolbar's one menu is as wide as the others' (design-spec 7.3). */
   .subtitles-menu .menu {
     min-width: 232px; /* local: the reader menus' width (design-spec 7.3 mockup) */
@@ -499,5 +503,443 @@
      45968030204); the translucent one keeps its ratio on any surface, as the tag selector's does (design-spec 3.1). */
   :root[data-vibrancy='1'] .transcript-foot {
     border-top-color: var(--separator-on-surface);
+  }
+
+  /* 시간 메모 칸 (spec 9.4, mockup .memos-count / .memo-row): a 28 px count line in the transcript's search field's place, then the rows by time. */
+  .memos-pane {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .memos-count {
+    flex: none;
+    height: 28px; /* local: spec 9.4 */
+    padding: 0 var(--space-12);
+    display: flex;
+    align-items: center;
+    font: var(--type-footnote);
+    font-variant-numeric: tabular-nums;
+    color: var(--text-secondary); /* secondary, not the mockup's tertiary: 12 px text keeps 4.5:1 */
+  }
+  .memo-list {
+    container-type: inline-size; /* the rows answer to the list's width, not the window's */
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+    padding: 0 var(--space-8) var(--space-8);
+    display: flex;
+    flex-direction: column;
+    gap: 1px; /* local: the mockup's row gap */
+    outline: none;
+  }
+  .memo-row {
+    position: relative;
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    column-gap: var(--space-8);
+    padding: var(--space-6) var(--space-8);
+    border-radius: var(--radius-md);
+    min-width: 0;
+    align-items: start;
+    outline: none;
+    cursor: default;
+  }
+  .memo-row .mr-time {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    height: 1lh; /* the paragraph's line, so the clock and the dot stay on the first line at any text size */
+    font: var(--type-paragraph);
+  }
+  .memo-row .mr-time > .num {
+    font: var(--type-footnote);
+    font-variant-numeric: tabular-nums;
+    color: var(--text-secondary);
+  }
+  /* The longest clock form of the list ("00:00") keeps its width, right-aligned, so the dot and the words stand still. */
+  .memo-row .mr-time > .num {
+    min-width: 5ch; /* local: the longest clock form of the list, in the clock's own size (a fixed width crowded the dot at 15 pt) */
+    text-align: right;
+  }
+  .memo-row .mr-dot {
+    flex: none;
+    position: relative;
+    width: 20px; /* local: a hit area around the 12 px dot; the margin keeps the columns where the mockup has them */
+    height: 20px; /* local: the hit area */
+    margin: -4px; /* local: the hit area's overhang */
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    cursor: default;
+  }
+  .memo-row .mr-dot::before {
+    content: '';
+    position: absolute;
+    inset: 4px; /* local: the drawn dot is 12 px in the 20 px box */
+    border-radius: 50%;
+    background: var(--c);
+    box-shadow: inset 0 0 0 0.5px oklch(0% 0 0 / 0.25); /* local: the dot's hairline */
+  }
+  .memo-row .mr-dot:focus-visible {
+    outline: var(--focus-ring-width) solid var(--focus);
+    outline-offset: -1px; /* local: the ring stays off the clock beside it */
+  }
+  .memo-row .mr-text {
+    min-width: 0;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 6;
+    overflow: hidden;
+    overflow-wrap: break-word;
+    white-space: pre-wrap;
+    font: var(--type-paragraph);
+    color: var(--text-primary);
+    /* The user's own words: no text-wrap: pretty (design-spec 4). */
+  }
+  /* Only the first line makes room for the edit button: a float that holds its place at rest and on hover, so nothing reflows. */
+  .memo-row .mr-text::before {
+    content: '';
+    float: right;
+    width: 22px; /* local: the edit button's room */
+    height: 1lh;
+  }
+  /* After the base rules it overrides (same weight, so the order decides). */
+  /* Under a sidebar of about 200 px the clock and the dot stand on their own line and the words have the row's whole width (the edit button keeps the clock line's end). */
+  @container (max-width: 199px) { /* local: the list's own width at a sidebar of about 200 px */
+    .memo-row {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .memo-row .mr-text::before {
+      content: none;
+    }
+  }
+  .memo-row .mr-edit {
+    position: absolute;
+    right: var(--space-4);
+    top: var(--space-2);
+    opacity: 0;
+  }
+  .memo-row .mr-edit .icon-btn {
+    background: none;
+  }
+  .memo-row:hover .mr-edit,
+  .memo-row.is-selected .mr-edit,
+  .memo-row:focus-within .mr-edit {
+    opacity: 1;
+  }
+  .memo-row:hover {
+    background: var(--fill-hover);
+  }
+  .memo-row.is-selected {
+    background: var(--fill-selected);
+  }
+  /* The ring is the row's own focus: not while the field, the dot or a popup inside it has the focus. */
+  .memo-row:focus {
+    box-shadow: inset 0 0 0 2px var(--focus); /* local: the focus ring, inside the row */
+  }
+  /* Before .is-flash, which has the same weight: an undone or redone card that is also the one drawn on shows the flash's fill. */
+  .memo-row.is-drawn {
+    background: var(--fill-selected); /* the card being drawn on is not the selection (the bar's colour must not recolour it), but its row is the one in hand */
+  }
+  .memo-row.is-flash {
+    box-shadow: inset 0 0 0 1.5px var(--accent-ring); /* local: the row flashes with an undone or redone memo (spec 7.5) */
+    background: color-mix(in oklch, var(--accent-ring) 12%, transparent); /* local: the 필기 칸's flash fill */
+  }
+  .memo-row.is-field {
+    background: var(--fill-hover);
+  }
+  .memo-row .mr-edit-box {
+    min-width: 0;
+    width: 100%;
+    min-height: 40px; /* local: the mockup's field */
+    box-sizing: border-box;
+    padding: var(--space-6) var(--space-8);
+    border: 0;
+    border-radius: var(--radius-md);
+    resize: none;
+    field-sizing: content;
+    background: var(--bg-field);
+    box-shadow: inset 0 0 0 1.5px var(--focus); /* local: the mockup's focus edge */
+    color: var(--text-primary);
+    font: var(--type-paragraph);
+    overflow-wrap: anywhere;
+    outline: none;
+  }
+  .memo-row .mr-edit-box::placeholder {
+    color: var(--text-tertiary);
+  }
+  .memo-color-menu .menu {
+    min-width: 200px; /* local: the plain menu width, as the 필기 칸's kind menu (the toolbar menus' 232 is theirs) */
+  }
+  .memos-pane .pane-empty .btn {
+    margin-top: var(--space-8);
+  }
+  /* The scrubber's memo dots (spec 9.5): 8 px on the track's middle, a ring in the bar's colour and a hairline; the knob (z-index 2) lies over them. */
+  .scrubber .memo-marks {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .scrubber .memo-mark {
+    position: absolute;
+    top: 50%;
+    width: 8px; /* local: spec 9.5 */
+    height: 8px; /* local: spec 9.5 */
+    margin: -4px 0 0 -4px; /* local: centres the dot */
+    border-radius: 50%;
+    background: var(--c);
+    box-shadow: 0 0 0 1.5px var(--bg-window), inset 0 0 0 0.5px oklch(0% 0 0 / 0.35); /* local: the ring and the hairline */
+  }
+  /* The hit area is 16 px around the 8 px dot (4 px each side); the knob (z-index 2) lies over it, so where they meet the knob wins. */
+  .scrubber .memo-mark::before {
+    content: '';
+    position: absolute;
+    inset: -4px; /* local: 8 px dot + 4 px each side = 16 px */
+  }
+  .scrubber .memo-mark.is-hover {
+    width: 10px; /* local: the dot under the pointer */
+    height: 10px; /* local: the dot under the pointer */
+    margin: -5px 0 0 -5px; /* local: centres the dot */
+  }
+  .scrubber .memo-mark.is-frame {
+    border-radius: 2px; /* local: a card's dot is a rounded square */
+  }
+  .scrubber .memo-tip {
+    position: absolute;
+    z-index: 5;
+    bottom: 18px; /* local: just above the 16 px hit area */
+    translate: -50% 0;
+    max-width: 320px; /* local: forty characters of the caption at its widest */
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding: 2px var(--space-8); /* local: the caption's pad, as the hover time's */
+    border-radius: var(--radius-sm);
+    background: var(--bg-raised);
+    box-shadow: var(--shadow-e1);
+    font: var(--type-caption);
+    white-space: nowrap;
+    pointer-events: none;
+  }
+
+  /* ── A card's row (spec 10.5, mockup .frame-row): the clock and the dot, then in the words' column the tail, the thumbnail and the words. ───────── */
+  .memo-row .fr-body {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    align-items: flex-start;
+  }
+  .memo-row .mr-tail {
+    display: flex;
+    align-items: center;
+    height: 1lh; /* the first line, with the clock and the dot */
+    font: var(--type-paragraph);
+  }
+  .memo-row .mr-tail > span {
+    font: var(--type-footnote);
+    color: var(--text-secondary);
+  }
+  .memo-row .fr-body .mr-text {
+    align-self: stretch;
+  }
+  .memo-row .fr-body .mr-text::before {
+    content: none;
+  }
+  .memo-row .mr-text.is-placeholder {
+    color: var(--text-tertiary);
+  }
+  /* The hint on a selected card row is an instruction, not a field's placeholder, on the selected fill (2.5:1 in tertiary): the tail beside it is secondary for the same reason (T18B). */
+  /* Over the macOS vibrancy material the selected fill is lighter in dark (the runner's material under the fill): secondary text there is
+     3.5:1 (Mac all 48703731432), so a selected row's secondary texts, and those of the card being drawn on (the same fill), take the
+     sidebar's --sidebar-count-selected, 4.5:1 on that fill
+     (tokens.ts colorsVibrancySidebar), as a selected nav row's count does. Elsewhere, and in light, it is the secondary text. */
+  .memo-row.is-selected .mr-time > .num,
+  .memo-row.is-selected .mr-tail > span,
+  .memo-row.is-drawn .mr-time > .num,
+  .memo-row.is-drawn .mr-tail > span {
+    color: var(--sidebar-count-selected, var(--text-secondary));
+  }
+  /* The hint on the selected card has its own value over the material: 4.5:1 there, and in dark under the memo's words (the count's primary
+     made it as bright as them: Mac critique re-check, finding 9). */
+  .memo-row.is-selected .mr-text.is-placeholder {
+    color: var(--sidebar-hint-selected, var(--text-secondary));
+  }
+  .memo-row .fr-body .mr-edit-box {
+    align-self: stretch;
+    width: auto;
+  }
+  .frame-thumb {
+    position: relative;
+    flex: none;
+    width: 112px; /* local: spec 10.5, 16:9 */
+    height: 63px; /* local: spec 10.5, 16:9 */
+    border-radius: var(--radius-sm);
+    background: var(--video-stage);
+    overflow: hidden;
+  }
+  /* The hairline is drawn over the picture: under it, a light slide has no edge on the light pane. */
+  .frame-thumb::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 0.5px oklch(0% 0 0 / 0.25); /* local: the picture's hairline on a light page */
+    pointer-events: none;
+  }
+  .frame-thumb > img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+  .frame-thumb > .frame-strokes {
+    position: absolute;
+    overflow: hidden;
+  }
+  .frame-thumb .frame-strokes path {
+    fill: none;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke; /* the viewBox is 0–1: a width of the box's height share is drawn in px */
+  }
+  .frame-thumb.is-fail {
+    display: grid;
+    place-items: center;
+    color: var(--text-tertiary);
+  }
+
+  /* ── Drawing on a still frame (spec 10.3, mockup .frame-bar / .frame-box) ───────────────────────────────────────────────────────────────────── */
+  /* The bar's 40 px is a band of the stage: the picture takes what is left, so the bar never covers the frame. */
+  .video-stage.is-drawing {
+    padding-top: 40px; /* local: spec 10.3, the bar's height */
+    cursor: crosshair;
+  }
+  .frame-bar {
+    position: absolute;
+    z-index: 8;
+    inset: 0 0 auto 0;
+    height: 40px; /* local: spec 10.3 */
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: var(--space-8);
+    padding: 0 var(--space-12);
+    background: var(--video-chrome-gap);
+    color: var(--video-chrome-text);
+    box-shadow: 0 1px 0 var(--video-chrome-hover);
+    cursor: default;
+    /* A fixed dark surface in both themes, as the stage's controls are. */
+    --text-primary: var(--video-chrome-text);
+    --text-secondary: var(--video-chrome-text2);
+    --fill-hover: var(--video-chrome-hover);
+    --fill-pressed: var(--video-chrome-pressed);
+    --focus: var(--image-focus-dark);
+  }
+  .frame-bar .fb-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font: var(--type-body);
+    font-variant-numeric: tabular-nums;
+  }
+  .frame-bar .fb-mid,
+  .frame-bar .fb-right {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+  }
+  .frame-bar .fb-right {
+    justify-content: flex-end;
+    gap: var(--space-8);
+  }
+  .frame-bar .icon-btn {
+    color: var(--video-chrome-text2);
+  }
+  .frame-bar .icon-btn[data-on] {
+    background: var(--video-chrome-pressed);
+    color: var(--video-chrome-text);
+  }
+  .frame-bar .btn-secondary {
+    background: var(--video-chrome-pressed);
+    color: var(--video-chrome-text);
+    box-shadow: none;
+  }
+  .frame-bar .fb-sep {
+    width: 1px; /* local: the hairline between the tools and the colour */
+    height: 16px; /* local: the hairline */
+    margin: 0 var(--space-4);
+    background: var(--video-chrome-border);
+  }
+  /* The surface and the overlay are the frame box itself: a press outside it (the bars of a letterbox) reaches nothing. */
+  .frame-surface,
+  .frame-overlay {
+    position: absolute;
+    z-index: 4;
+  }
+  .frame-surface {
+    box-shadow: 0 0 0 1px oklch(100% 0 0 / 0.28); /* local: the mockup's frame edge — where the pen works, outside the picture so a dark scene keeps its own edge */
+    touch-action: none;
+    user-select: none;
+    cursor: crosshair;
+  }
+  .video-stage[data-annot-tool='eraser'] .frame-surface {
+    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Ccircle cx='8' cy='8' r='6' fill='white' fill-opacity='.18' stroke='white' stroke-width='4'/%3E%3Ccircle cx='8' cy='8' r='6' fill='none' stroke='black' stroke-width='1.5'/%3E%3C/svg%3E") 8 8, crosshair; /* local: spec 5.4 — the eraser's 12 px ring, white under black */
+  }
+  .video-stage[data-annot-tool='select'] .frame-surface {
+    cursor: default;
+  }
+  .frame-surface > canvas.learn-frame-live {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    filter: drop-shadow(0 0 1px oklch(0% 0 0 / 0.5)); /* local: spec 3.2 — the stroke's 1 px shadow on a picture */
+  }
+  .frame-overlay {
+    pointer-events: none;
+    overflow: hidden; /* a stroke clamped to the edge keeps to the picture, as the live canvas does */
+  }
+  /* The stage's keyboard ring is drawn over the bar while drawing, so it is one closed ring and not a U under it. */
+  .video-stage.is-drawing:focus-visible::after {
+    z-index: 9;
+  }
+  .frame-overlay path {
+    fill: none;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    filter: drop-shadow(0 0 1px oklch(0% 0 0 / 0.5)); /* local: spec 3.2 — on the video a stroke takes the -ink-dark value and a 1 px shadow */
+  }
+  .frame-overlay path.is-going {
+    opacity: 0.35; /* local: the mockup's .going */
+  }
+  .frame-note {
+    position: absolute;
+    z-index: 9;
+    inset-inline: 0;
+    margin-inline: auto;
+    width: fit-content;
+    max-width: calc(100% - 2 * var(--space-16));
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    height: 32px; /* local: the mockup's pill */
+    box-sizing: border-box;
+    padding: 0 var(--space-12);
+    border-radius: var(--radius-lg);
+    background: oklch(14% 0.003 250 / 0.92); /* local: the mockup's .frame-fail, lighter than the stage's black so the pill never melts into the band */
+    color: var(--video-chrome-text);
+    box-shadow: var(--shadow-e1);
+    font: var(--type-body);
+    pointer-events: none;
+  }
+  .frame-note .icon {
+    flex: none;
+    color: oklch(76% 0.13 25); /* local: the danger text of the dark theme, the pill is dark in both */
   }
 }

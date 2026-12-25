@@ -1,5 +1,7 @@
 import { useEffect, type RefObject } from 'react';
 import { createStore, type StoreApi } from 'zustand/vanilla';
+import { currentPlatform } from '../ui/platform';
+import { annotateSelection } from '../annotations/annotateSelection';
 import { currentScope, useReaderScope, type ReaderScope } from '../viewers/readerScope';
 import type { TranslationView } from './store';
 
@@ -79,6 +81,8 @@ export function useSelectionText(stageRef: RefObject<HTMLElement | null>, active
     let timer: ReturnType<typeof setTimeout> | undefined;
     let pointerDown = false;
     let upTimer: ReturnType<typeof setTimeout> | undefined;
+    /** A highlight or underline is being made of the selection: it is not read again meanwhile (a keyboard selection's second dwell). */
+    let marking = false;
     const read = () => {
       // A field has the focus (the palette, the panel's original): the selection is in it, and what was selected stays.
       if (typing(document.activeElement)) return;
@@ -94,25 +98,45 @@ export function useSelectionText(stageRef: RefObject<HTMLElement | null>, active
         clearSelection(scope);
         return;
       }
+      // Under the highlight and the underline tool a selection belongs to the tool (R-X25): its release, or the 300 ms of a keyboard's, makes the
+      // annotation and lets the selection go, so neither the tutor's basket nor this pop-up ever sees it.
+      const tool = scope.annotate.getState().tool;
+      if (tool === 'highlight' || tool === 'underline') {
+        // A keyboard pick held on the stage is the user's to extend: a second ↩ makes the mark, esc lets go; the timer never does.
+        const held = scope.pick.current;
+        if (marking || (held !== null && held.compareBoundaryPoints(Range.START_TO_START, range) === 0 && held.compareBoundaryPoints(Range.END_TO_END, range) === 0)) return;
+        marking = true;
+        void annotateSelection(scope, tool, { range: range.cloneRange() }).finally(() => (marking = false));
+        return;
+      }
       scope.selection.setState({ range: range.cloneRange() });
       if (text === scope.selection.getState().lastText) return;
       scope.selection.setState({ lastText: text, text, open: true });
       scope.translation.getState().select(text);
     };
+    // A context press (a right-click; on the Mac also ctrl+click) is live until its release: the word the system selects under it is not one the user made to read or mark.
+    const press = scope.contextPress;
     const onSelectionChange = () => {
       clearTimeout(timer);
-      if (pointerDown) return;
+      if (pointerDown || press.isLive()) return;
       timer = setTimeout(read, KEYBOARD_SETTLE_MS);
     };
     const onPointerDown = (e: PointerEvent) => {
       if (e.target instanceof Element && e.target.closest('.sel-popup')) return;
+      // Only the primary button selects for reading or marking; any other closes the pop-up and its release does not read (critique 7).
+      if (press.down(e, currentPlatform())) {
+        pointerDown = false;
+        clearTimeout(timer);
+        dismissPopup(scope);
+        return;
+      }
       pointerDown = stage.contains(e.target as Node);
       if (pointerDown) scope.selection.setState({ lastText: '' }); // the press ends the selection that was there: the same words picked again are a new selection
       // A click outside the pop-up closes it; a selection made by this press opens it again when the pointer is let go.
       dismissPopup(scope);
     };
-    const onPointerUp = () => {
-      if (!pointerDown) return;
+    const onPointerUp = (e: PointerEvent) => {
+      if (press.up() || !pointerDown) return;
       pointerDown = false;
       clearTimeout(timer);
       upTimer = setTimeout(read, 0);

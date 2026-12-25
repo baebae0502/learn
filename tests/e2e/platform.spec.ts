@@ -32,9 +32,9 @@ const topMenu = (menu: readonly MenuNode[], label: string): MenuNode[] => {
 };
 /** Submenu entries as [role, label]; a separator is ['-', '']. */
 const entries = (items: readonly MenuNode[]) => items.map((n) => [n.type === 'separator' ? '-' : roleOf(n), n.label]);
-/** 보기 up to its full-screen item: the palette, the sidebar and right panel toggles (the empty library reports no panel, so the neutral name) and the reader's two panel modes, the reader sidebar's three lists, the text size group (with ⌘+'s hidden ⌘= twin), the reader's groups. */
+/** 보기 up to its full-screen item: the palette, the sidebar and right panel toggles (the empty library reports no panel, so the neutral name) and the reader's two panel modes, the reader sidebar's four lists, the text size group (with ⌘+'s hidden ⌘= twin), the reader's groups. */
 const VIEW_START = [
-  [null, '명령 팔레트…'], ['-', ''], [null, '사이드바 가리기'], [null, '오른쪽 패널 보기/가리기'], [null, '정보 보기'], [null, '튜터 보기'], [null, '정렬 기준'], [null, '썸네일 보기'], [null, '목차 보기'], [null, '세션 보기'], ['-', ''],
+  [null, '명령 팔레트…'], ['-', ''], [null, '사이드바 가리기'], [null, '오른쪽 패널 보기/가리기'], [null, '정보 보기'], [null, '튜터 보기'], [null, '정렬 기준'], [null, '썸네일 보기'], [null, '목차 보기'], [null, '필기 보기'], [null, '세션 보기'], ['-', ''],
   [null, '글자 크게'], [null, '글자 크게'], [null, '글자 작게'], [null, '기본 글자 크기'], ['-', ''],
   // The reader's: how the page fits, the rotation, then 쪽 색 ▸, 스크롤 ▸, 펼침 ▸ and 배경 ▸ (their rows are the groups', without marks).
   [null, '자동 맞춤'], [null, '너비에 맞춤'], [null, '한 쪽 전체 보기'], ['-', ''], [null, '시계 방향으로 회전'], [null, '반시계 방향으로 회전'], [null, '쪽 색'], [null, '스크롤'], [null, '펼침'], [null, '배경'], ['-', ''],
@@ -140,7 +140,7 @@ test('menu: Korean top-level menus built from the registry, no reload or develop
     // 설정… ends 파일 off macOS (S-2); on macOS it follows Learn에 관하여 in the app menu.
     expect(entries(topMenu(menu, '파일'))).toEqual([
       [null, '파일 가져오기…'], [null, '외부 파일 연결…'], [null, '새\u00a0컬렉션'], ['-', ''],
-      [null, '새\u00a0탭에서 열기'], [null, IS_MAC ? 'Finder에서 보기' : '폴더에서 보기'], [null, '사본 내보내기…'], [null, '기본 앱으로 열기'], [null, '컬렉션에 추가'], [null, '이 컬렉션에서 빼기'], ['-', ''],
+      [null, '새\u00a0탭에서 열기'], [null, IS_MAC ? 'Finder에서 보기' : '폴더에서 보기'], [null, '사본 내보내기…'], [null, '필기\u00a0내보내기…'], [null, '기본 앱으로 열기'], [null, '컬렉션에 추가'], [null, '이 컬렉션에서 빼기'], ['-', ''],
       [null, '라이브러리 점검…'], [null, '백업 만들기…'], [null, '백업에서 복원…'], ['-', ''],
       [null, '휴지통 비우기…'], [null, '휴지통으로 이동'], ['-', ''],
       ...(IS_MAC ? [] : [[null, '설정…'], ['-', '']]), [null, '탭 닫기'], [null, '닫은 탭 다시 열기'], ['close', IS_MAC ? '윈도우 닫기' : '창 닫기'],
@@ -268,7 +268,7 @@ test('item context menu: right-click a row, pick 열기 → the viewer opens; �
     // Exactly one native popup (the row's preventDefault keeps the edit context menu away), with the registry items.
     const popups = await recordedPopups(app);
     expect(popups).toHaveLength(1);
-    expect(popups[0]!.filter((i) => i.type !== 'separator').map((i) => i.label)).toEqual(['열기', '새\u00a0탭에서 열기', process.platform === 'darwin' ? 'Finder에서 보기' : '폴더에서 보기', '사본 내보내기…', '컬렉션에 추가', '휴지통으로 이동']);
+    expect(popups[0]!.filter((i) => i.type !== 'separator').map((i) => i.label)).toEqual(['열기', '새\u00a0탭에서 열기', process.platform === 'darwin' ? 'Finder에서 보기' : '폴더에서 보기', '사본 내보내기…', '필기\u00a0내보내기…', '컬렉션에 추가', '휴지통으로 이동']);
   } finally {
     await app.close();
   }
@@ -318,13 +318,14 @@ test('menu: the reported context carries the library count and no selection yet;
   }
 });
 
-// No text input exists in M2, so the native edit roles can only be checked in the menu JSON.
+// The native edit roles can be checked in the menu JSON; ⌘Z and ⇧⌘Z are registry commands since M9a.
 test('menu: 편집 carries the native edit roles with Korean labels', async ({}, testInfo) => {
   const { app } = await session(testInfo);
   try {
     expect(entries(topMenu(await menuSnapshot(app), '편집'))).toEqual([
-      ['undo', '실행 취소'],
-      ['redo', '실행 복귀'],
+      // ⌘Z and ⇧⌘Z are the registry's (M9a, P-7): no role, the page undoes a field's text or the item's annotations.
+      [null, '실행 취소'],
+      [null, '실행 복귀'],
       ['-', ''],
       ['cut', '오려두기'],
       ['copy', '복사하기'],
@@ -339,6 +340,10 @@ test('menu: 편집 carries the native edit roles with Korean labels', async ({},
       // No attach target in a library window: the neutral 붙이기 (spec 12, tutor.attach) and the region's.
       [null, '붙이기'],
       [null, '영역\u00a0붙이기'],
+      // 현재 시간에 메모 (M9a spec 9.1) is the group after it; 정지 화면으로 메모 follows it. Their rules need a time reader, and the menu draws both disabled here.
+      ['-', ''],
+      [null, '현재 시간에 메모'],
+      [null, '정지\u00a0화면으로 메모'],
     ]);
   } finally {
     await app.close();

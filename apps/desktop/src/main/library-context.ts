@@ -1,5 +1,5 @@
 import {
-  AnchorsRepository, CollectionsRepository, ConversationsRepository, LibraryRepository, ReadingRepository, SettingsRepository, SubtitlesRepository, TagsRepository, TextRepository, TranslationCacheRepository, migrate, openDatabase, type Db,
+  AnchorsRepository, AnnotationsRepository, CollectionsRepository, ConversationsRepository, LibraryRepository, ReadingRepository, SettingsRepository, SubtitlesRepository, TagsRepository, TextRepository, TranslationCacheRepository, migrate, openDatabase, type Db,
 } from '@learn/db';
 import type { LibraryCheck } from '@learn/domain';
 import { Importer, ensureLayout, libraryLayout, type LibraryLayout } from '@learn/library';
@@ -13,6 +13,8 @@ export interface LibraryContext {
   settings: SettingsRepository;
   reading: ReadingRepository;
   anchors: AnchorsRepository;
+  /** Annotations and cards: the per-item batches, and the startup sweep of the deleted ones. */
+  annotations: AnnotationsRepository;
   /** The tutor's sessions, messages, sources and tool reads. */
   conversations: ConversationsRepository;
   translations: TranslationCacheRepository;
@@ -42,6 +44,7 @@ export async function openLibraryContext(root: string): Promise<LibraryContext> 
       settings: new SettingsRepository(db),
       reading: new ReadingRepository(db),
       anchors: new AnchorsRepository(db),
+      annotations: new AnnotationsRepository(db),
       conversations: new ConversationsRepository(db),
       translations: new TranslationCacheRepository(db),
       subtitles: new SubtitlesRepository(db),

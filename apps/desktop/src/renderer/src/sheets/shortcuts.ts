@@ -1,4 +1,4 @@
-import { COMMANDS, NO_LIBRARY_VIEW, acceleratorKeys, acceleratorLabel, commandLabel, isCommandAvailable, keySpecKeys, tagSlot, type CommandContextState, type CommandId } from '@learn/domain';
+import { COMMANDS, NO_LIBRARY_VIEW, acceleratorKeys, acceleratorLabel, commandById, commandLabel, isCommandAvailable, keySpecKeys, tagSlot, type CommandContextState, type CommandId } from '@learn/domain';
 import { t } from '../strings';
 
 export interface ShortcutRow {
@@ -12,6 +12,8 @@ export interface ShortcutRow {
   system?: true;
   /** A pair line of the design-spec 7.4 table ("A / B"): the second chord, drawn after a slash; `keys` is the first. */
   pairKeys?: string[];
+  /** The chords after the second of a line that names three ("⌘+ / ⌘− / ⌘0"), each drawn after a slash. */
+  moreKeys?: string[][];
 }
 export interface ShortcutGroup {
   title: string;
@@ -80,6 +82,8 @@ interface PairSpec {
   /** The commands whose keys are the two chords. */
   a: CommandId;
   b: CommandId;
+  /** A third chord on the same line (⌥⌘2 / ⌥⌘3 / ⌥⌘4, R-X19): its keys come after the second's, as the reader's zoom line does. */
+  c?: CommandId;
 }
 const spec = (id: CommandId) => COMMANDS.find((c) => c.id === id)!;
 const accelOf = (id: CommandId): string => spec(id).accelerator!;
@@ -90,6 +94,7 @@ function chordOf(id: CommandId, platform: string): { keys: string[]; spoken: str
   return { keys, spoken: c.accelerator ? acceleratorLabel(c.accelerator, platform) : keys.join(platform === 'darwin' ? '' : '+') };
 }
 const pair = (anchor: CommandId, other: CommandId, label: PairSpec['label']): PairSpec => ({ anchor, takes: [anchor, other], label, a: anchor, b: other });
+const triple = (anchor: CommandId, other: CommandId, third: CommandId, label: PairSpec['label']): PairSpec => ({ anchor, takes: [anchor, other, third], label, a: anchor, b: other, c: third });
 const TAB_NUMBER_IDS = COMMANDS.filter((c) => c.menu?.hidden).map((c) => c.id);
 const PAIRS: readonly PairSpec[] = [
   pair('file.importManaged', 'file.importLinked', () => t.sheets.pairs.import),
@@ -99,21 +104,31 @@ const PAIRS: readonly PairSpec[] = [
   pair('tab.next', 'tab.previous', () => t.sheets.pairs.tabStep),
   pair('reader.findNext', 'reader.findPrevious', () => t.sheets.pairs.find),
   pair('reader.rotateCw', 'reader.rotateCcw', () => t.sheets.pairs.rotate),
-  pair('reader.showThumbnails', 'reader.showOutline', () => t.sheets.pairs.nav),
+  triple('reader.showThumbnails', 'reader.showOutline', 'reader.showNotes', () => t.sheets.pairs.nav),
   pair('video.back10', 'video.forward10', () => t.sheets.pairs.skip10),
   pair('video.back5', 'video.forward5', () => t.sheets.pairs.skip5),
   pair('video.frameBack', 'video.frameForward', () => t.sheets.pairs.frame),
   pair('video.toggleFullScreen', 'video.exitFullScreen', () => t.sheets.pairs.stage),
   pair('video.slower', 'video.faster', () => t.sheets.pairs.speed),
   pair('nav.historyBack', 'nav.historyForward', () => t.sheets.pairs.history),
+  pair('edit.undo', 'edit.redo', () => t.sheets.pairs.undoRedo),
   // ⌃⌘1 / ⌃⌘2 is one line of the design-spec 7.4 table: the two modes of the reader's right panel.
   pair('view.inspectorInfo', 'view.inspectorTutor', () => t.sheets.pairs.inspectorModes),
   // ⌘1 is the library tab, ⌘2…⌘8 the numbered ones, ⌘9 the last: "⌘1…⌘8 / ⌘9" (the chords below are spelled by tabNumbersRow).
   { anchor: 'tab.goTo2', takes: ['nav.back', ...TAB_NUMBER_IDS] as unknown as PairSpec['takes'], label: () => t.sheets.pairs.tabNumbers, a: 'nav.back', b: 'tab.last' },
 ];
-/** A time reader's sheet: 대본 ⌥⌘3 and 세션 ⌥⌘5 share a line, where a PDF's has the thumbnails and the outline on one and the sessions on its own. */
-const TIME_NAV = pair('reader.showOutline', 'reader.showSessions', () => t.sheets.pairs.timeNav);
+/** A time reader's sheet: 대본 ⌥⌘3, 시간 메모 ⌥⌘4 and 세션 ⌥⌘5 share a line, drawn as the range 3–5, where a PDF's has the thumbnails and the outline on one and the sessions on its own. */
+const TIME_NAV = triple('reader.showOutline', 'reader.showNotes', 'reader.showSessions', () => t.sheets.pairs.timeNav);
 const PAIR_BY_ANCHOR = new Map(PAIRS.map((p) => [p.anchor, p]));
+/**
+ * A time reader's skips are one line, "J / L / ← / →" (design-spec 7.4: "10초 뒤/앞, 5초 뒤/앞", R-X19): the row ⇧⌘M adds to the sheet is paid for here.
+ * The line stands for the four commands, so none is a row of its own on a time reader's sheet.
+ */
+const SKIPS: readonly CommandId[] = ['video.back10', 'video.forward10', 'video.back5', 'video.forward5'];
+function skipRow(platform: string): ShortcutRow {
+  const [a, b, c, d] = SKIPS.map((id) => chordOf(id, platform));
+  return { label: t.sheets.pairs.skip, keys: a!.keys, pairKeys: b!.keys, moreKeys: [c!.keys, d!.keys], spoken: [a, b, c, d].map((x) => x!.spoken).join(' / ') };
+}
 /** Every command a pair row stands for (its anchor included): none of them is also a row of its own. */
 const PAIR_TAKEN = new Set<CommandId>(PAIRS.flatMap((p) => p.takes));
 
@@ -125,7 +140,30 @@ function pairRow(p: PairSpec, platform: string, view?: 'library' | 'viewer'): Sh
   const last = acceleratorKeys(accelOf('tab.goTo8'), platform).at(-1)!;
   const keys = range ? [...first.keys.slice(0, -1), `${first.keys.at(-1)!}–${last}`] : first.keys;
   const spokenA = range ? `${first.spoken}${t.sheets.tabNumbersTo}${acceleratorLabel(accelOf('tab.goTo8'), platform)}` : first.spoken;
-  return { label: p.label(view), keys, pairKeys: second.keys, spoken: `${spokenA} / ${second.spoken}` };
+  const third = p.c === undefined ? null : chordOf(p.c, platform);
+  const spoken = `${spokenA} / ${second.spoken}${third ? ` / ${third.spoken}` : ''}`;
+  // Three chords of one modifier set (⌥⌘2 / ⌥⌘3 / ⌥⌘4) are drawn as one range, "⌥⌘ 2–4", as ⌘1–8 is: three caps sets would not fit a column on Linux ("Ctrl Alt 2 / Ctrl Alt 3 / …"). Spoken still names each.
+  if (third) return { label: p.label(view), keys: [...first.keys.slice(0, -1), `${first.keys.at(-1)!}–${third.keys.at(-1)!}`], spoken };
+  return { label: p.label(view), keys, pairKeys: second.keys, spoken };
+}
+
+/**
+ * The annotation tools are one line of 리더, on a PDF's sheet alone (R-X19): "H U N P E, esc", design-spec 7.4's own line. Six rows would add 174 px
+ * to a sheet that has two to spare, and a group of their own 58; the line stands for the six commands, so none is a row of its own, and ⌘+ / ⌘− / ⌘0
+ * are one line in the reader (below) to pay for it. The keys are read from the registry.
+ */
+const TOOL_KEYS: readonly CommandId[] = ['annotate.highlight', 'annotate.underline', 'annotate.note', 'annotate.pen', 'annotate.eraser'];
+const TOOL_ESC: CommandId = 'annotate.select';
+const TOOL_IDS: ReadonlySet<CommandId> = new Set<CommandId>([...TOOL_KEYS, TOOL_ESC]);
+function toolsRow(platform: string): ShortcutRow {
+  const keys = TOOL_KEYS.flatMap((id) => keySpecKeys(spec(id).key!, platform));
+  const esc = keySpecKeys(spec(TOOL_ESC).key!, platform);
+  return { label: t.sheets.pairs.tools, keys, pairKeys: esc, spoken: `${keys.join(' ')}, ${esc.join(' ')}` };
+}
+/** The reader's zoom: ⌘+ / ⌘− / ⌘0 on one line (design-spec 7.4), where the library's sheet keeps its two. */
+function zoomRow(platform: string): ShortcutRow {
+  const [bigger, smaller, reset] = (['view.textBigger', 'view.textSmaller', 'view.textReset'] as const).map((id) => chordOf(id, platform));
+  return { label: t.sheets.pairs.zoomAll, keys: bigger!.keys, pairKeys: smaller!.keys, moreKeys: [reset!.keys], spoken: `${bigger!.spoken} / ${smaller!.spoken} / ${reset!.spoken}` };
 }
 
 /** What a video reader reports while a video plays or waits: the commands the reader's list keeps for it are the ones this says yes to. */
@@ -165,8 +203,13 @@ export function shortcutGroups(platform: string, shown?: 'library' | 'viewer' | 
     rows: COMMANDS.filter((c) => groupOf(c, view) === ctx && (ctx !== 'video' || timed) && (timed || !VIDEO_TUTOR_KEYS.has(c.id)) && (shown === 'viewer' || !PDF_TUTOR_KEYS.has(c.id)) && !(ctx === 'viewer' && timed && unusableInVideo(c)) && !(shown === 'audio' && (ctx === 'viewer' || ctx === 'video') && unusableInAudio(c)))
       .sort((a, b) => sheetRank(a.id) - sheetRank(b.id)) // stable: the rest keep the registry order
       .flatMap((c): ShortcutRow[] => {
+        if (timed && c.id === SKIPS[0]) return [skipRow(platform)];
+        if (timed && SKIPS.includes(c.id)) return [];
         if (timed && c.id === TIME_NAV.anchor) return [pairRow(TIME_NAV, platform, view)];
         if (timed && TIME_NAV.takes.includes(c.id)) return [];
+        if (TOOL_IDS.has(c.id)) return [];
+        if (shown === 'viewer' && c.id === 'view.textBigger') return [zoomRow(platform)];
+        if (shown === 'viewer' && (c.id === 'view.textSmaller' || c.id === 'view.textReset')) return [];
         const stands = PAIR_BY_ANCHOR.get(c.id);
         if (stands) return [pairRow(stands, platform, view)];
         if (PAIR_TAKEN.has(c.id) || (c.accelerator === undefined && c.key === undefined) || tagSlot(c.id) !== null || c.menu?.hidden) return [];
@@ -184,6 +227,8 @@ export function shortcutGroups(platform: string, shown?: 'library' | 'viewer' | 
     .map((g, i) => (ORDER[i] === 'app' ? { ...g, rows: [...g.rows, ...SYSTEM_APP_ROWS(platform)] } : g))
     // The eight colour keys are one line, last in 정리 (spec 4.2).
     .map((g, i) => (ORDER[i] === 'organize' ? { ...g, rows: [...g.rows, colorKeysRow(platform)] } : g))
+    // The tools line closes the PDF's 리더 group (R-X19).
+    .map((g, i) => (ORDER[i] === 'viewer' && shown === 'viewer' ? { ...g, rows: [...g.rows, toolsRow(platform)] } : g))
     .filter((g) => g.rows.length > 0);
   // A time reader's sheet has no 리더 group (design-spec 7.4): the panel modes and the sidebar's lists stand in 앱 after ⌃⌘S, where 7.4 has
   // them, and ⌘F ends its own group after the playback keys (R-D13: video 772, audio 743 within the 774 room).
@@ -193,8 +238,13 @@ export function shortcutGroups(platform: string, shown?: 'library' | 'viewer' | 
   if (timed && reader >= 0 && playback >= 0 && app >= 0) {
     const panelLines = new Set<string>([t.sheets.pairs.inspectorModes, t.sheets.pairs.timeNav]);
     const moved = groups[reader]!.rows.filter((r) => panelLines.has(r.label));
-    groups[playback] = { ...groups[playback]!, rows: [...groups[playback]!.rows, ...groups[reader]!.rows.filter((r) => !panelLines.has(r.label))] };
-    groups[app] = { ...groups[app]!, rows: [...groups[app]!.rows.slice(0, SHEET_ORDER.length), ...moved, ...groups[app]!.rows.slice(SHEET_ORDER.length)] };
+    // ⌘Z / ⇧⌘Z stands with the playback keys on a time reader's sheet (R-X19): in 앱 the video's would be 801, over the 774 room.
+    const undoRow = groups[app]!.rows.filter((r) => r.label === t.sheets.pairs.undoRedo);
+    // ⇧⌘M follows ⇧⌘A (R-X19).
+    const memoLabel = commandById('video.addMemo').label;
+    const memoRow = groups[playback]!.rows.filter((r) => r.label === memoLabel);
+    groups[playback] = { ...groups[playback]!, rows: [...groups[playback]!.rows.filter((r) => r.label !== memoLabel), ...groups[reader]!.rows.filter((r) => !panelLines.has(r.label)), ...memoRow, ...undoRow] };
+    groups[app] = { ...groups[app]!, rows: [...groups[app]!.rows.filter((r) => r.label !== t.sheets.pairs.undoRedo).slice(0, SHEET_ORDER.length), ...moved, ...groups[app]!.rows.filter((r) => r.label !== t.sheets.pairs.undoRedo).slice(SHEET_ORDER.length)] };
     groups.splice(reader, 1);
   }
   // A PDF's sheet gains 영역 붙이기 and keeps within the 774 room (R-D34b): the panel modes line (정보 / 튜터) stands in 앱 after ⌃⌘S, as the time readers' does.

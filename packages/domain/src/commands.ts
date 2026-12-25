@@ -22,6 +22,20 @@ export type CommandId =
   | 'file.restore'
   | 'file.checkLibrary'
   | 'file.cancelImport'
+  | 'annotate.highlight'
+  | 'annotate.underline'
+  | 'annotate.note'
+  | 'annotate.pen'
+  | 'annotate.eraser'
+  | 'annotate.select'
+  | 'annotate.highlightSelection'
+  | 'annotate.underlineSelection'
+  | 'annotation.setColor'
+  | 'annotation.delete'
+  | 'annotate.noteSelection'
+  | 'annotation.edit'
+  | 'edit.undo'
+  | 'edit.redo'
   | 'library.find'
   | 'library.findEverywhere'
   | 'nav.back'
@@ -49,6 +63,7 @@ export type CommandId =
   | 'item.openExternally'
   | 'item.editInfo'
   | 'item.exportCopy'
+  | 'item.exportNotes'
   | 'item.trash'
   | 'item.restore'
   | 'collection.addItems'
@@ -106,6 +121,7 @@ export type CommandId =
   | 'reader.findSelection'
   | 'reader.showThumbnails'
   | 'reader.showOutline'
+  | 'reader.showNotes'
   | 'reader.showSessions'
   | 'session.rename'
   | 'reader.pageColorAuto'
@@ -134,7 +150,9 @@ export type CommandId =
   | 'video.toggleFullScreen'
   | 'video.exitFullScreen'
   | 'video.toggleCaptions'
-  | 'video.addSubtitles';
+  | 'video.addSubtitles'
+  | 'video.addMemo'
+  | 'video.frameMemo';
 
 /** The colour of a PDF page (settings 'reader.pageColor'): 자동 follows the app theme. */
 export const PAGE_COLORS = ['auto', 'original', 'sepia', 'dark'] as const;
@@ -143,11 +161,14 @@ export type PageColor = (typeof PAGE_COLORS)[number];
 export const IMAGE_BACKGROUNDS = ['light', 'dark', 'checker'] as const;
 export type ImageBackground = (typeof IMAGE_BACKGROUNDS)[number];
 /** What the reader's sidebar lists (settings 'reader.nav'): the pages, the outline, or this item's tutor sessions. */
-export const READER_NAVS = ['thumbnails', 'outline', 'sessions'] as const;
+export const READER_NAVS = ['thumbnails', 'outline', 'notes', 'sessions'] as const;
 export type ReaderNav = (typeof READER_NAVS)[number];
-/** What a video's or an audio's sidebar lists (settings 'video.nav'): the transcript or this item's tutor sessions. */
-export const VIDEO_NAVS = ['transcript', 'sessions'] as const;
+/** What a video's or an audio's sidebar lists (settings 'video.nav'): the transcript, the time memos or this item's tutor sessions. */
+export const VIDEO_NAVS = ['transcript', 'memos', 'sessions'] as const;
 export type VideoNav = (typeof VIDEO_NAVS)[number];
+/** The tools of a PDF's annotation bar (M9): select, the three marks, the pen and its eraser. */
+export const ANNOTATION_TOOLS = ['select', 'highlight', 'underline', 'note', 'pen', 'eraser'] as const;
+export type AnnotationTool = (typeof ANNOTATION_TOOLS)[number];
 
 /**
  * `app`: anywhere in the main window; `library` / `viewer`: the current view; `item` / `collection` / `tag` / `trash`: needs a
@@ -155,14 +176,15 @@ export type VideoNav = (typeof VIDEO_NAVS)[number];
  * view's rows (P-10): a command that lists it takes trash rows in the trash view, and its other kind elsewhere (⌘⌫). `session`:
  * a tutor session row of the sidebar — taken first, in any view, when one has the focus or is handed in (its context menu).
  * `video`: the video reader's own commands — in the viewer view, then the command's rule says whether a playable video is shown.
+ * `annotate`: the annotation commands (M9) — in the viewer view, then the command's rule says whether the shown material takes marks.
  */
-export type CommandContext = 'app' | 'library' | 'viewer' | 'item' | 'collection' | 'tag' | 'trash' | 'session' | 'video';
+export type CommandContext = 'app' | 'library' | 'viewer' | 'item' | 'collection' | 'tag' | 'trash' | 'session' | 'video' | 'annotate';
 /** What a video command's name follows (stateLabels.video): the reported state that flips it. */
 export type VideoLabelField = 'videoPlaying' | 'videoMuted' | 'videoStage' | 'videoCaptionsOn';
 /** `app` is the macOS application menu (Linux/Windows put those items at the end of 파일); `help` is 도움말. */
 export type MenuName = 'app' | 'file' | 'edit' | 'view' | 'go' | 'window' | 'help';
-export const CONTEXT_MENU_KINDS = ['item', 'collection', 'tag', 'column', 'trash', 'tab', 'session'] as const;
-/** Native context menus (ADR-0005 §4): items, collections, tags, table column headers, the trash's rows, a reader tab and a tutor session row. */
+export const CONTEXT_MENU_KINDS = ['item', 'collection', 'tag', 'column', 'trash', 'tab', 'session', 'pdfSelection', 'annotation'] as const;
+/** Native context menus (ADR-0005 §4): items, collections, tags, table column headers, the trash's rows, a reader tab, a tutor session row, a selection of a PDF's text and an annotation. */
 export type ContextMenuKind = (typeof CONTEXT_MENU_KINDS)[number];
 
 /**
@@ -172,7 +194,7 @@ export type ContextMenuKind = (typeof CONTEXT_MENU_KINDS)[number];
 export interface CommandArgs {
   /** collection.addItems: the collection to file the selection into. */
   collectionId?: string;
-  /** tag.setColor: the colour slot 1–8 (colour N = slot N = key N). */
+  /** tag.setColor and annotation.setColor / annotate.highlightSelection: the colour slot 1–8 (colour N = slot N = key N). */
   position?: number;
   /** library.sortBy: the column and/or the direction. */
   column?: LibrarySortColumn;
@@ -330,6 +352,10 @@ export const COMMANDS: readonly CommandSpec[] = [
     id: 'file.restore', label: '백업에서 복원…', menu: { menu: 'file', group: 3, order: 3 }, contexts: ['app'],
     keywords: ['복원', '백업', '되돌리기', '불러오기', 'restore'],
   },
+  // ⌘Z / ⇧⌘Z (spec 7.6, P-7): main-owned, as the menu's own roles were — a text field undoes its text, anything else undoes the shown
+  // item's annotations. The names are the menu's (P-26); not in the palette (⌘Z there is the field's).
+  { id: 'edit.undo', label: '실행 취소', accelerator: 'CmdOrCtrl+Z', menu: { menu: 'edit', group: 0, order: 1 }, contexts: ['app'], palette: false },
+  { id: 'edit.redo', label: '실행 복귀', accelerator: 'Shift+CmdOrCtrl+Z', menu: { menu: 'edit', group: 0, order: 2 }, contexts: ['app'], palette: false },
   // ⌘F (design-spec 7.4 라이브러리, 7.1: instead of type-ahead): the toolbar's quick search field takes the focus with
   // its text selected. 편집 › after the system's items; the empty library has no field, so nothing to find there.
   {
@@ -358,6 +384,17 @@ export const COMMANDS: readonly CommandSpec[] = [
     keywords: ['화면', '지금 화면', '문장', '지금 문장', '대본', '붙이기', '캡처', '프레임', '튜터', '질문', 'frame', 'screenshot', 'attach', 'tutor', 'sentence'],
   },
   // 영역 붙이기 (T1b spec 4.1, 12): a switch for the region mode of the PDF tab shown — ✓ in the menu while it is on. ⌥⌘A is the neighbour of ⇧⌘A.
+  // 시간 메모 (M9a spec 9.1): a memo on the playhead's time, in 편집 after 붙이기. A ⌘ chord, so the menu owns it and it reaches a text field. Off on the stage and while a card is drawn.
+  {
+    id: 'video.addMemo', label: '현재 시간에 메모', accelerator: 'Shift+CmdOrCtrl+M', menu: { menu: 'edit', group: 3, order: 1 }, contexts: ['video'],
+    keywords: ['시간 메모', '메모', '노트', '필기', '현재 시간', '영상', '동영상', '오디오', 'memo', 'note', 'time'],
+  },
+  // 정지 화면으로 메모 (M9a spec 10.1, N26): the frame under the playhead is kept as a card and drawn on. No key (⌥⌘M is macOS's own; the keyboard's way is the palette). A video's
+  // alone: an audio has no picture. Off on the stage and while a card is drawn.
+  {
+    id: 'video.frameMemo', label: '정지\u00a0화면으로 메모', menu: { menu: 'edit', group: 3, order: 2 }, contexts: ['video'],
+    keywords: ['정지 화면', '화면', '프레임', '캡처', '그리기', '펜', '메모', '필기', '동영상', 'frame', 'draw', 'still', 'screenshot', 'memo'],
+  },
   {
     id: 'tutor.attachRegion', label: '영역\u00a0붙이기', accelerator: 'Alt+CmdOrCtrl+A', menu: { menu: 'edit', group: 2, order: 2 }, contexts: ['viewer'],
     checked: (c) => c.regionMode === true,
@@ -452,6 +489,17 @@ export const COMMANDS: readonly CommandSpec[] = [
     contextMenu: { kinds: ['item'], group: 2, order: 2 },
     palette: true,
     keywords: ['내보내기', '사본', '저장', '복사', 'export', 'save'],
+  },
+  // 필기 내보내기… (spec 12.1): an item's notes as Markdown with a folder of still frames. The menu bar judges it on the count alone (it cannot know
+  // the kind: an image or a file with no notes is answered by a toast); a reader's target is its shown tab (shownItemCommand).
+  {
+    id: 'item.exportNotes',
+    label: '필기\u00a0내보내기…',
+    menu: { menu: 'file', group: 2, order: 2.5 },
+    contexts: ['item'],
+    contextMenu: { kinds: ['item'], group: 2, order: 2.5 },
+    palette: true,
+    keywords: ['필기', '노트', '메모', '하이라이트', '마크다운', '내보내기', 'markdown', 'export', 'notes'],
   },
   // 컬렉션에 추가 ▸ (spec 9.2, 9.3): one command, one row per collection (a value submenu, so no palette line of its own);
   // the menu bar, the item menu and the item panel's button file the selection, and 새 컬렉션 is the first row.
@@ -629,7 +677,13 @@ export const COMMANDS: readonly CommandSpec[] = [
     stateLabels: { reader: { time: '대본 보기' } },
     keywords: ['목차', '차례', '장', '절', '사이드바', 'outline', 'contents', 'table of contents'],
   },
-  // This item's tutor sessions (T1a spec 8.9): the sidebar's third segment. ⌥⌘4 is left for the notes (M9), so the order sits after 목차 보기.
+  // The PDF's annotations by page (M9a spec 8): the sidebar's third segment, between 목차 and the sessions, on ⌥⌘4 (T1a left the key free). A time reader's
+  // sidebar has its 시간 메모 list on the same key (spec 9.2), so the command is named by the reader (stateLabels.reader.time).
+  {
+    id: 'reader.showNotes', label: '필기 보기', stateLabels: { reader: { time: '시간\u00a0메모 보기' } }, accelerator: 'Alt+CmdOrCtrl+4', menu: { menu: 'view', group: 2, order: 5.05 }, contexts: ['viewer'],
+    keywords: ['필기', '하이라이트', '밑줄', '노트', '펜', '메모', '사이드바', 'notes', 'annotations', 'highlights'],
+  },
+  // This item's tutor sessions (T1a spec 8.9): the sidebar's last segment, after the notes.
   {
     id: 'reader.showSessions', label: '세션 보기', accelerator: 'Alt+CmdOrCtrl+5', menu: { menu: 'view', group: 2, order: 5.1 }, contexts: ['viewer'],
     keywords: ['세션', '튜터', '대화', '기록', '사이드바', 'sessions', 'tutor', 'history'],
@@ -737,6 +791,22 @@ export const COMMANDS: readonly CommandSpec[] = [
     keywords: ['전체 화면', '전체화면', '무대', '영상', '동영상', 'fullscreen', 'full screen'],
   },
   { id: 'video.exitFullScreen', label: '전체 화면 끝내기', key: { code: 'Escape', yields: true }, contexts: ['video'], palette: false },
+  // The annotation tools (M9a spec 5.4): a single key of the PDF reader, in no menu (a letter is no menu accelerator) and in the palette. esc is the stage's
+  // too (video.exitFullScreen above): the keymap tries every command of a key and runs the first one available.
+  { id: 'annotate.highlight', label: '하이라이트', key: { code: 'KeyH', yields: true, noRepeat: true }, contexts: ['annotate'], keywords: ['필기', '형광펜', '강조', 'highlight'] },
+  { id: 'annotate.underline', label: '밑줄', key: { code: 'KeyU', yields: true, noRepeat: true }, contexts: ['annotate'], keywords: ['필기', '줄', 'underline'] },
+  { id: 'annotate.note', label: '노트', key: { code: 'KeyN', yields: true, noRepeat: true }, contexts: ['annotate'], keywords: ['필기', '메모', '노트', 'note'] },
+  { id: 'annotate.pen', label: '펜', key: { code: 'KeyP', yields: true, noRepeat: true }, contexts: ['annotate'], keywords: ['필기', '그리기', '손글씨', 'pen', 'draw'] },
+  { id: 'annotate.eraser', label: '지우개', key: { code: 'KeyE', yields: true, noRepeat: true }, contexts: ['annotate'], keywords: ['필기', '지우기', 'eraser'] },
+  { id: 'annotate.select', label: '선택 도구', key: { code: 'Escape', yields: true, noRepeat: true }, contexts: ['annotate'], keywords: ['필기', '선택', '도구', 'select', 'esc'] },
+  // The selection menu and the annotation menu (M9a spec 5.5, 15): rows of native menus only, so no palette. The colour row's value is `args.position`.
+  { id: 'annotate.highlightSelection', label: '하이라이트', submenu: 'annotationColors', palette: false, contexts: ['annotate'], contextMenu: { kinds: ['pdfSelection'], group: 1, order: 1 } },
+  { id: 'annotate.underlineSelection', label: '밑줄', palette: false, contexts: ['annotate'], contextMenu: { kinds: ['pdfSelection'], group: 1, order: 2 } },
+  { id: 'annotate.noteSelection', label: '노트 추가', palette: false, contexts: ['annotate'], contextMenu: { kinds: ['pdfSelection'], group: 1, order: 3 } },
+  { id: 'annotation.edit', label: '노트 편집', palette: false, contexts: ['annotate'], contextMenu: { kinds: ['annotation'], group: 1, order: 2 } },
+  { id: 'annotation.setColor', label: '색', submenu: 'annotationColors', palette: false, contexts: ['annotate'], contextMenu: { kinds: ['annotation'], group: 1, order: 1 } },
+  // ⌫ and Delete give way to the focus that owns them (a tab, a tag chip: focusOwnsKey). In the palette it is the selected mark's delete.
+  { id: 'annotation.delete', label: '필기 삭제', key: { code: 'Backspace', yields: true }, alsoKey: { code: 'Delete', yields: true }, contexts: ['annotate'], contextMenu: { kinds: ['annotation'], group: 2, order: 1 }, keywords: ['필기', '지우기', '삭제', 'delete'] },
   // F6 / ⇧F6 (design-spec 8.3): the renderer keymap moves the focus between panes, also out of a text field. No menu
   // item and not in the palette; the ⌘/ sheet lists them under 앱.
   { id: 'view.nextPane', label: '다음 패널로 이동', key: { code: 'F6', inText: true }, contexts: ['app'], palette: false, duringWork: true },
@@ -814,7 +884,7 @@ export function commandMention(c: CommandSpec, platform: string, state: LabelSta
 }
 
 /** Commands main runs itself: always available, even before (or without) a renderer. */
-export const MAIN_OWNED_COMMANDS: ReadonlySet<CommandId> = new Set<CommandId>(['app.settings']);
+export const MAIN_OWNED_COMMANDS: ReadonlySet<CommandId> = new Set<CommandId>(['app.settings', 'edit.undo', 'edit.redo']);
 
 /** What availability depends on. The main window's renderer owns it and reports it (ui:reportContext). */
 export interface CommandContextState {
@@ -894,6 +964,16 @@ export interface CommandContextState {
   videoCaptionsOn?: boolean;
   /** How the open PDF scrolls: 펼침 is off while it is 'horizontal'. Absent with no PDF open. */
   pdfScroll?: ScrollModeName;
+  /** A PDF with its pages is shown and its item is not in the trash: the annotation commands need it. Absent otherwise. */
+  pdfAnnotatable?: boolean;
+  /** A PDF with its pages or a recording that plays is shown and its item is outside the trash: 필기 내보내기… takes the shown tab then. Absent otherwise. */
+  notesShown?: boolean;
+  /** The shown tab's annotation tool (the PDF's bar); absent while it is the select tool. */
+  annotationTool?: AnnotationTool;
+  /** An annotation is selected in the shown tab. Absent otherwise. */
+  annotationSelected?: boolean;
+  /** A still-frame card is being drawn on in the shown tab. Absent otherwise. */
+  frameDrawing?: boolean;
   /** The open PDF has a place to go back to / forward to (⌘[ ⌘]): absent otherwise. */
   historyBack?: boolean;
   historyForward?: boolean;
@@ -1073,7 +1153,25 @@ const pdfOrImage = (c: CommandContextState): boolean => c.pdfOpen === true || c.
 const spreadAllowed: Rule = (c) => c.pdfOpen === true && c.pdfScroll !== 'horizontal';
 /** Tab number `n` (1 is the library) exists: reader tabs are numbered from 2. */
 const hasTab = (n: number): Rule => (c) => (c.tabCount ?? 0) >= n - 1;
+/** A PDF whose pages are drawn and whose item is outside the trash takes marks. */
+const pdfAnnotatable: Rule = (c) => c.pdfAnnotatable === true;
+/** A still-frame card being drawn on takes the pen and the eraser too. */
+const frameDrawing: Rule = (c) => c.frameDrawing === true;
 const RULES: Partial<Record<CommandId, Rule>> = {
+  'annotate.highlight': pdfAnnotatable,
+  'annotate.underline': pdfAnnotatable,
+  'annotate.note': pdfAnnotatable,
+  'annotate.pen': (c, t) => pdfAnnotatable(c, t) || frameDrawing(c, t),
+  'annotate.eraser': (c, t) => pdfAnnotatable(c, t) || frameDrawing(c, t),
+  // esc: a card being drawn on, or a PDF with a tool on or a mark selected. Otherwise esc is the reader's own (the pop-up, the find bar).
+  // Region mode's guide bar promises its own esc, so it leaves first and the tool goes on the next press.
+  'annotate.highlightSelection': (c, t) => pdfAnnotatable(c, t) && c.pdfSelection === true,
+  'annotate.underlineSelection': (c, t) => pdfAnnotatable(c, t) && c.pdfSelection === true,
+  'annotate.noteSelection': (c, t) => pdfAnnotatable(c, t) && c.pdfSelection === true,
+  'annotation.edit': (c, t) => pdfAnnotatable(c, t) && c.annotationSelected === true,
+  'annotation.setColor': (c, t) => pdfAnnotatable(c, t) && c.annotationSelected === true,
+  'annotation.delete': (c, t) => pdfAnnotatable(c, t) && c.annotationSelected === true,
+  'annotate.select': (c, t) => frameDrawing(c, t) || (pdfAnnotatable(c, t) && c.regionMode !== true && ((c.annotationTool ?? 'select') !== 'select' || c.annotationSelected === true)),
   // A video's ⌘F goes to its transcript search, which exists once the video has a subtitle track; the stage hides the sidebar it is in.
   'library.find': (c) => (c.view === 'viewer' ? c.pdfOpen === true || (c.videoOpen === true && c.videoCaptions === true && c.videoStage !== true) : c.libraryCount > 0),
   'reader.findNext': pdfOpen,
@@ -1084,6 +1182,7 @@ const RULES: Partial<Record<CommandId, Rule>> = {
   // chooses in either is off there (⌃⌘S, ⌥⌘I, ⌃⌘1, ⌃⌘2, ⌥⌘3, ⌥⌘5, and the palette's 에이전트 고르기… · 새 세션 · 세션 이름 바꾸기).
   'view.toggleSidebar': (c) => c.videoStage !== true,
   'reader.showOutline': (c) => tutorMaterial(c) && c.videoStage !== true,
+  'reader.showNotes': (c) => (c.pdfOpen === true || c.videoOpen === true) && c.videoStage !== true,
   'reader.showSessions': (c) => tutorMaterial(c) && c.videoStage !== true,
   // A session row's (its menu, a focused row), or the session the tutor shows once it has a question (the palette). In the reader it
   // shows the 세션 pane first, which the stage hides; the library's section has no stage.
@@ -1133,6 +1232,9 @@ const RULES: Partial<Record<CommandId, Rule>> = {
   'item.showInFolder': (_ctx, t) => t.items.length === 1 && t.items[0]!.availability === 'available' && t.items[0]!.trashed !== true,
   'item.openExternally': (_ctx, t) => t.items.length === 1 && t.items[0]!.availability === 'available',
   'item.exportCopy': (_ctx, t) => t.items.length === 1 && t.items[0]!.availability === 'available',
+  // The library's selection, or a reader's shown tab (SHOWN_ITEM_COMMANDS) that has notes to take. One item outside the trash: its notes and pictures are in
+  // the database, so a file that went missing still exports (spec 12.1).
+  'item.exportNotes': (c, t) => t.items.length === 1 && t.items[0]!.trashed !== true && (c.view === 'library' || c.notesShown === true),
   // The reader's panel carries the pencil too (its target is the open item); the palette gives the reader no target.
   'item.editInfo': (c, t) => t.items.length === 1 && (c.view === 'library' || tutorMaterial(c)),
   // Filing needs the selection only (any file state: the file is not touched); the library view, as the menu bar judges it.
@@ -1214,6 +1316,8 @@ const RULES: Partial<Record<CommandId, Rule>> = {
   'video.exitFullScreen': videoStage,
   'video.toggleCaptions': videoCaptions,
   'video.addSubtitles': videoOpen,
+  'video.addMemo': (c) => c.videoOpen === true && c.videoStage !== true && c.frameDrawing !== true,
+  'video.frameMemo': (c) => c.videoOpen === true && c.audioOpen !== true && c.videoStage !== true && c.frameDrawing !== true,
 };
 
 /**
@@ -1245,7 +1349,7 @@ export function commandAvailable(spec: CommandSpec, ctx: CommandContextState, ta
   if ((spec.duringWork && surface !== undefined) ? surface.modal : ctx.blocked) return false;
   const t = targetsByKind(targets);
   const needed = neededTargets(spec, ctx, t);
-  const inContext = needed ? needed.length > 0 : spec.contexts.includes('app') || spec.contexts.includes(ctx.view) || (spec.contexts.includes('video') && ctx.view === 'viewer');
+  const inContext = needed ? needed.length > 0 : spec.contexts.includes('app') || spec.contexts.includes(ctx.view) || ((spec.contexts.includes('video') || spec.contexts.includes('annotate')) && ctx.view === 'viewer');
   return inContext && (RULES[spec.id]?.(ctx, t) ?? true);
 }
 
@@ -1254,6 +1358,14 @@ export function isCommandAvailable(id: CommandId, ctx: CommandContextState, targ
   const spec = COMMANDS.find((c) => c.id === id);
   return spec !== undefined && commandAvailable(spec, ctx, targets, surface);
 }
+
+/**
+ * Item commands that act on the shown tab's item in a reader, where the table has no selection (spec 12.1): the menu bar judges them on
+ * one available item, the renderer hands the shown tab's item over as the target (menuTarget, the palette). The other item commands stay
+ * off in a reader (spec 6).
+ */
+const SHOWN_TARGETS: readonly CommandTargetInfo[] = Object.freeze([AVAILABLE]);
+export const SHOWN_ITEM_COMMANDS: ReadonlySet<CommandId> = new Set<CommandId>(['item.exportNotes']);
 
 /**
  * Menu-bar commands available in `ctx`: the placed ones, and the members of a group that is placed (they carry no
@@ -1272,5 +1384,6 @@ export function availableMenuCommands(ctx: CommandContextState, commands: readon
     targets = sessions;
   }
   const grouped = new Set<CommandId>(submenus.flatMap((s) => (s.menu ? s.commands : [])));
-  return commands.filter((c) => (c.menu !== undefined || grouped.has(c.id)) && commandAvailable(c, ctx, targets)).map((c) => c.id);
+  const shown = ctx.view === 'viewer' ? SHOWN_TARGETS : targets;
+  return commands.filter((c) => (c.menu !== undefined || grouped.has(c.id)) && commandAvailable(c, ctx, SHOWN_ITEM_COMMANDS.has(c.id) ? shown : targets)).map((c) => c.id);
 }

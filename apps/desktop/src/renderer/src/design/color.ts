@@ -98,3 +98,17 @@ export function contrast(fg: Rgba, bg: Rgba): number {
   const l2 = relativeLuminance(base);
   return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
 }
+
+/** Gamma-encoded sRGB to OKLCH (hue in degrees, 0 for a grey): the inverse of `oklchToRgba` inside the gamut. */
+export function toOklch(c: Pick<Rgba, 'r' | 'g' | 'b'>): { l: number; c: number; h: number } {
+  const [r, g, b] = [decode(c.r), decode(c.g), decode(c.b)];
+  const l_ = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m_ = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s_ = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  const l = 0.2104542553 * l_ + 0.793617785 * m_ - 0.0040720468 * s_;
+  const a = 1.9779984951 * l_ - 2.428592205 * m_ + 0.4505937099 * s_;
+  const bb = 0.0259040371 * l_ + 0.7827717662 * m_ - 0.808675766 * s_;
+  const chroma = Math.hypot(a, bb);
+  const hue = chroma < 1e-4 ? 0 : ((Math.atan2(bb, a) * 180) / Math.PI + 360) % 360;
+  return { l, c: chroma, h: hue };
+}

@@ -3,21 +3,26 @@
 // 100 ms of search.matches, the same 100 ms for search.matches on one 1,000-page book of that library, on one video's cues and on one
 // video whose second track came last,
 // the table's scroll while twenty papers are being indexed (p95 of the frame gap at 16.7 ms), the index's throughput and the
-// DB size. search-perf.json; Linux CI fails beyond twice each budget, every other run reports.
+// DB size; M9a adds 20,000 note texts (twenty PDFs, a thousand notes each) that every body query runs over, and search.matches on an item of a
+// thousand notes at 100 ms. search-perf.json; Linux CI fails beyond twice each budget, every other run reports.
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { distinctPdfs, importPaths, launch, seedBodyText, seedCues, textAsV1, textExtraction, textIdle, textState, textStats } from '../e2e/helpers';
+import { seedAnnotations } from '../e2e/annotation-helpers';
 import { shaOf } from '../e2e/tutor-helpers';
 import { writeJson } from './capture';
 import { T1B_EXTRACT_BUDGET, limitFailures, t1bExtractLimits, type Limit } from './budget';
 import { median, percentile } from './percentile';
 
-const BUDGET = { body: 300, pages: 100, bookPages: 100, cueMatches: 100, cueMatchesLate: 100, scrollP95: 16.7 } as const;
+const BUDGET = { body: 300, pages: 100, bookPages: 100, cueMatches: 100, cueMatchesLate: 100, noteMatches: 100, scrollP95: 16.7 } as const;
+/** M9a spec 19: 20,000 note texts (twenty PDFs of the library, a thousand notes each: "seed note N") are in the index, so every body query below runs over them too. */
+const NOTE_ITEMS = 20;
+const NOTES_EACH = 1000;
 /** The videos whose second track is written after every video's first: its cues' ids lie past the whole library's. */
 const LATE_TRACKS = 20;
 // Two-letter, three-letter, absent (index and scan), Korean and English, and two words on one page.
-const QUERIES = ['형광', '세포', 'zq', '현미경', 'transduction', '단백질 신호', 'xylophone'] as const;
+const QUERIES = ['형광', '세포', 'zq', '현미경', 'transduction', '단백질 신호', 'xylophone', 'seed note'] as const;
 const REPEATS = 20;
 // On (nearly) every page of the thousand papers, and on the book's last page only.
 const BOOK_WORD = 'transduction';
@@ -39,6 +44,11 @@ test('body search over 1,000 PDFs, and the table while twenty papers index', { t
     const cueSeed = await seedCues(s.app, { videos: 200, cuesEach: 1000, lateTracks: LATE_TRACKS });
     const seedCuesMs = Date.now() - t1;
     expect(cueSeed.itemIds).toHaveLength(200);
+    // The notes: twenty PDFs with a thousand each, spread over the PDF's twelve pages (the annotation texts the body search and search.matches read).
+    const t2 = Date.now();
+    const noted = seeded.itemIds.slice(0, NOTE_ITEMS);
+    for (const itemId of noted) await seedAnnotations(s.app, itemId, { notes: NOTES_EACH, pages: 12 });
+    const seedNotesMs = Date.now() - t2;
 
     // search.body: the round trip as the page sees it. The first of each query runs on a cold statement and is kept apart.
     const body = await s.page.evaluate(
@@ -69,6 +79,7 @@ test('body search over 1,000 PDFs, and the table while twenty papers index', { t
     // The queries the budget is measured with answer too, so a fast answer is not a fast empty one.
     for (const q of ['현미경', 'transduction', '단백질 신호']) expect(body.hits[q], `the seeded library has hits for ${q}`).toBeGreaterThan(0);
     expect(body.hits['xylophone'], 'and none for xylophone').toBe(0);
+    expect(body.hits['seed note'], 'the twenty items with notes answer "seed note"').toBe(NOTE_ITEMS);
 
     // search.matches: a random item (LCG, seed 7) for each query.
     const pages = await s.page.evaluate(
@@ -127,6 +138,31 @@ test('body search over 1,000 PDFs, and the table while twenty papers index', { t
     // The same on the videos with a late second track: a bound over both tracks' ids would read the library's index between them.
     const cueLateRuns = await sampleCues(cueSeed.itemIds.slice(0, LATE_TRACKS), 13);
     expect(cueLateRuns.withCues, 'some of the sampled videos with a late track have matching cues').toBeGreaterThan(0);
+
+    // search.matches on an item of a thousand notes: its note rows and the pages together, a random one of the twenty for each of 40 runs.
+    const noteRuns = await s.page.evaluate(
+      async ({ ids, runs }) => {
+        let x = 17;
+        const next = () => {
+          x = (Math.imul(1103515245, x) + 12345) & 0x7fffffff;
+          return x >>> 8;
+        };
+        const values: number[] = [];
+        let rows = 0;
+        for (let i = 0; i < runs; i++) {
+          const itemId = ids[next() % ids.length]!;
+          const t = performance.now();
+          const r = await window.learn.search.matches({ itemId, query: 'seed note' });
+          const ms = performance.now() - t;
+          if (!r.ok) throw new Error(`search.matches on notes: ${r.code}`);
+          rows += r.data.matches.length;
+          values.push(ms);
+        }
+        return { values, rows };
+      },
+      { ids: noted, runs: 40 },
+    );
+    expect(noteRuns.rows, 'the items with notes answer with rows').toBeGreaterThan(0);
 
     const dbBytes = ['library.sqlite', 'library.sqlite-wal'].reduce((n, f) => {
       const file = path.join(library, f);
@@ -192,7 +228,7 @@ test('body search over 1,000 PDFs, and the table while twenty papers index', { t
 
     const scrollFrames = scroll.deltas.map(tenth);
     const p95 = (xs: number[]) => tenth(percentile(xs, 95));
-    const values = { body: p95(body.values), pages: p95(pages.values), bookPages: p95(bookPages.values), cueMatches: p95(cueRuns.values), cueMatchesLate: p95(cueLateRuns.values), scrollP95: p95(scrollFrames) };
+    const values = { body: p95(body.values), pages: p95(pages.values), bookPages: p95(bookPages.values), cueMatches: p95(cueRuns.values), cueMatchesLate: p95(cueLateRuns.values), noteMatches: p95(noteRuns.values), scrollP95: p95(scrollFrames) };
     const batchMs = after.batchMs.slice(before.batchMs.length);
     const throughput = {
       pagesPerSecond: tenth(((after.pagesWritten - before.pagesWritten) / (after.activeMs - before.activeMs)) * 1000),
@@ -205,6 +241,8 @@ test('body search over 1,000 PDFs, and the table while twenty papers index', { t
       pagesMs: { median: tenth(median(pages.values)), max: tenth(Math.max(...pages.values)), samples: pages.values.length },
       cueMatchesMs: { videos: 200, cuesEach: 1000, median: tenth(median(cueRuns.values)), max: tenth(Math.max(...cueRuns.values)), samples: cueRuns.values.length },
       cueMatchesLateMs: { videos: LATE_TRACKS, tracks: 2, median: tenth(median(cueLateRuns.values)), max: tenth(Math.max(...cueLateRuns.values)), samples: cueLateRuns.values.length },
+      noteMatchesMs: { items: NOTE_ITEMS, notesEach: NOTES_EACH, median: tenth(median(noteRuns.values)), max: tenth(Math.max(...noteRuns.values)), samples: noteRuns.values.length, rows: noteRuns.rows },
+      seedNotesMs,
       bookPagesMs: { pages: 1000, word: BOOK_WORD, median: tenth(median(bookPages.values)), max: tenth(Math.max(...bookPages.values)), samples: bookPages.values.length },
       firstQueryMs: Object.fromEntries(QUERIES.map((q, i) => [q, tenth(body.first[i]!)])),
       hits: body.hits,
@@ -230,6 +268,7 @@ test('body search over 1,000 PDFs, and the table while twenty papers index', { t
         { what: 'search.matches p95 on a 1,000-page book, a word on its last page only', value: values.bookPages, budget: BUDGET.bookPages },
         { what: 'search.matches p95 on one video of 1,000 cues', value: values.cueMatches, budget: BUDGET.cueMatches },
         { what: 'search.matches p95 on one video whose second track came last', value: values.cueMatchesLate, budget: BUDGET.cueMatchesLate },
+        { what: 'search.matches p95 on one item of a thousand notes (20,000 note texts in the library)', value: values.noteMatches, budget: BUDGET.noteMatches },
         { what: 'scroll frame gap p95', value: values.scrollP95, budget: BUDGET.scrollP95 },
       ];
       expect(limitFailures(limits)).toEqual([]);

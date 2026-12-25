@@ -35,7 +35,7 @@ const context: CommandContextState = { view: 'library', blocked: false, textSize
 const opened: SheetPayload[] = [];
 let answer: SheetResult | null = { kind: 'purge', confirmed: true };
 const counted: Array<{ variant: PurgeVariant; itemIds: readonly string[] }> = [];
-let sessionCount = { sessions: 0, items: 0 };
+let sessionCount = { sessions: 0, annotations: 0, items: 0 };
 const conversations = {
   conversation: (id: string) =>
     id === SESSION ? { id, itemId: ITEM, deleted: false, itemTrashed: false }
@@ -75,7 +75,7 @@ beforeEach(() => {
   popup.mockClear();
   opened.length = 0;
   counted.length = 0;
-  sessionCount = { sessions: 0, items: 0 };
+  sessionCount = { sessions: 0, annotations: 0, items: 0 };
   answer = { kind: 'purge', confirmed: true };
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
@@ -124,7 +124,7 @@ describe('ui.confirmPurge (P-25): the app sheet over the main window, and its an
     expect(await invoke('ui:confirmPurge', MAIN, { variant: 'collections', items: 0, collections: 1 })).toEqual({ ok: true, data: false });
   });
   it('says how many tutor sessions go with the items, as main counts them; the item ids stay in main (T1a spec 6.2)', async () => {
-    sessionCount = { sessions: 4, items: 2 };
+    sessionCount = { sessions: 4, annotations: 0, items: 2 };
     expect(await invoke('ui:confirmPurge', MAIN, { variant: 'items', items: 3, collections: 0, itemIds: [ITEM, GONE] })).toEqual({ ok: true, data: true });
     expect(counted).toEqual([{ variant: 'items', itemIds: [ITEM, GONE] }]);
     expect(opened).toEqual([{ kind: 'purge', variant: 'items', items: 3, collections: 0, sessions: 4, sessionItems: 2 }]);
@@ -132,10 +132,18 @@ describe('ui.confirmPurge (P-25): the app sheet over the main window, and its an
     await invoke('ui:confirmPurge', MAIN, { variant: 'empty', items: 7, collections: 2 });
     expect(counted.at(-1)).toEqual({ variant: 'empty', itemIds: [] });
     expect(opened.at(-1)).toEqual({ kind: 'purge', variant: 'empty', items: 7, collections: 2, sessions: 4, sessionItems: 2 });
-    sessionCount = { sessions: 0, items: 0 };
+    sessionCount = { sessions: 0, annotations: 0, items: 0 };
     await invoke('ui:confirmPurge', MAIN, { variant: 'mixed', items: 1, collections: 1, itemIds: [ITEM], name: '통계' });
     expect(opened.at(-1)).toEqual({ kind: 'purge', variant: 'mixed', items: 1, collections: 1, name: '통계' });
     expect(opened.every((p) => !('itemIds' in p))).toBe(true);
+  });
+  it('says how many annotations go too, and the items holding sessions or annotations, whether or not there are sessions (R-D4)', async () => {
+    sessionCount = { sessions: 0, annotations: 5, items: 2 };
+    await invoke('ui:confirmPurge', MAIN, { variant: 'items', items: 3, collections: 0, itemIds: [ITEM] });
+    expect(opened.at(-1)).toEqual({ kind: 'purge', variant: 'items', items: 3, collections: 0, annotations: 5, sessionItems: 2 });
+    sessionCount = { sessions: 4, annotations: 5, items: 3 };
+    await invoke('ui:confirmPurge', MAIN, { variant: 'items', items: 3, collections: 0, itemIds: [ITEM] });
+    expect(opened.at(-1)).toEqual({ kind: 'purge', variant: 'items', items: 3, collections: 0, sessions: 4, annotations: 5, sessionItems: 3 });
   });
   it('is the main window\'s only, and takes only its own input', async () => {
     expect(await invoke('ui:confirmPurge', SETTINGS, { variant: 'items', items: 1, collections: 0 })).toMatchObject({ ok: false, code: 'PERMISSION_DENIED' });

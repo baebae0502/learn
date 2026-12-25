@@ -18,6 +18,7 @@ function setup(over: Partial<TrashDeps> = {}) {
     purge: vi.fn(async (rows: { itemIds: string[]; collectionIds: string[] }) => ({ itemIds: rows.itemIds, collectionIds: rows.collectionIds })),
     readTrash: vi.fn(async () => view(2, 1)),
     confirmPurge: vi.fn(async () => true),
+    flushItems: vi.fn(async () => {}),
     titleOf: vi.fn((id: string) => (id === 'a' ? '분자생물학 6장' : undefined)),
     dropFromList: vi.fn(),
     toast: vi.fn(),
@@ -29,6 +30,29 @@ function setup(over: Partial<TrashDeps> = {}) {
   };
   return { deps, actions: createTrashActions(deps) };
 }
+
+describe('휴지통으로 이동: the items\' annotations are sent first (M9a spec 7.2, R-X16)', () => {
+  it('waits for the flush of exactly these items before library.trash, once for the whole selection', async () => {
+    const order: string[] = [];
+    const { deps, actions } = setup({
+      flushItems: vi.fn(async () => { await Promise.resolve(); order.push('flushed'); }),
+      trash: vi.fn(async (ids: string[]) => { order.push('trash'); return ids.length; }),
+    });
+    await actions.trashItems(['a', 'b', 'a']);
+    expect(deps.flushItems).toHaveBeenCalledExactlyOnceWith(['a', 'b']);
+    expect(order).toEqual(['flushed', 'trash']);
+  });
+  it('a flush that fails does not keep the item out of the trash (the chip says what could not be saved)', async () => {
+    const { deps, actions } = setup({ flushItems: vi.fn(async () => Promise.reject(new Error('x'))) });
+    await actions.trashItems(['a']);
+    expect(deps.trash).toHaveBeenCalledExactlyOnceWith(['a']);
+  });
+  it('an empty selection flushes nothing', async () => {
+    const { deps, actions } = setup();
+    await actions.trashItems([]);
+    expect(deps.flushItems).not.toHaveBeenCalled();
+  });
+});
 
 describe('휴지통으로 이동 (spec 4.1)', () => {
   it('moves at once, says how many with 실행 취소 (one is named), and the undo brings back exactly those', async () => {

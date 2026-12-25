@@ -35,3 +35,10 @@ describe('edit context menu', () => {
       .toEqual(['copy:복사하기:on']);
   });
 });
+
+describe('the edit menu names its keys as the selection menu does (critique 6)', () => {
+  it('copy carries ⌘C / Ctrl+C as a shown key that is not registered', () => {
+    const copy = editContextMenuTemplate({ isEditable: false, selectionText: 'x', editFlags: { canCopy: true } as never })![0]!;
+    expect(copy).toMatchObject({ role: 'copy', accelerator: 'CmdOrCtrl+C', registerAccelerator: false });
+  });
+});

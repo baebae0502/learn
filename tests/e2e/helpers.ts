@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page, type TestInfo } from '@playwright/test';
@@ -87,14 +87,24 @@ export interface LaunchOptions {
   colorScheme?: null | 'light' | 'dark';
 }
 
+/** What a failure message on a launch's page needs of the launch: its app, when it was started and where main's log is kept. */
+const launchOf = new WeakMap<Page, { app: ElectronApplication; startedAt: number; logFile: string | null }>();
+
 /** How long a session's close may take before the app process is killed. */
 const CLOSE_GRACE_MS = 10_000;
 
 /**
- * LEARN_E2E_MAC_WINDOW=1 (off by default): the main window as the macOS runner has it — a 1024 × 768 display fits it to content
- * 1024 × 656 (docs/mac-verification.md) — at launch and on every later resize, so a Linux run (xvfb at 1024x768x24) meets the Mac's widths.
+ * LEARN_E2E_MAC_WINDOW=1 (off by default; `pnpm e2e:macwin`): the main window as the macOS runner has it, so a Linux run meets the Mac's sizes
+ * before a Mac run does (Mac midpoint 48174279360: 22 failures, all reproduced this way). The runner's 1024 × 768 display has a work area of
+ * 1024 × 684 and the window's title bar is hidden: it opens at content 1024 × 684, and macOS fits every later height to the 684 while it keeps
+ * the width it is asked for (NSWindow constrainFrameRect:toScreen:, see windowReach). The launch does the same here with the screen's work
+ * area: the content no larger than it, and a maximum of its height only. Run it under xvfb `-screen 0 1024x684x24`, the runner's own work
+ * area, which also gives the page the runner's `screen.avail*` (pdf.js caps a page's canvas by the screen's area, which changes how it rounds
+ * the page's box). The m9a-shots groups that switch the Mac's display to 1600 × 1200 (work area 1600 × 1175) run under
+ * `-screen 0 1600x1175x24`.
  */
-const MAC_WINDOW = { width: 1024, height: 656 } as const;
+/** The maximum width while only the height is capped: Electron reads a 0 in either side of setMaximumSize as no maximum at all. */
+const MAC_UNCAPPED_WIDTH = 10_000;
 const macWindow = () => process.env['LEARN_E2E_MAC_WINDOW'] === '1';
 
 /**
@@ -126,6 +136,7 @@ export async function launch(libraryDir: string | null, userDataDir: string | nu
   // A spec of the tutor itself, or of the default, passes LEARN_E2E_SETTINGS: '' (nothing is seeded; the default is 튜터).
   env['LEARN_E2E_SETTINGS'] = JSON.stringify({ 'reader.inspectorMode': 'info' });
   Object.assign(env, opts.env);
+  const startedAt = Date.now();
   const app = await electron.launch({
     args: opts.executablePath ? [...(opts.args ?? [])] : [...(opts.args ?? []), path.join(ROOT, 'apps/desktop')],
     env,
@@ -163,15 +174,17 @@ export async function launch(libraryDir: string | null, userDataDir: string | nu
   };
   try {
     const page = await app.firstWindow();
+    launchOf.set(page, { app, startedAt, logFile });
     // setMaximumSize clamps every later setContentSize, setSize and setBounds too (checked on Linux).
     if (macWindow()) {
       await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((x) => x.webContents.getURL().includes('window=main')))).toBe(true);
+      const area = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea);
       await (await mainWindow(app)).evaluate((w, max) => {
         const [cw, ch] = w.getContentSize();
         const [ww, wh] = w.getSize();
-        w.setMaximumSize(max.width + (ww! - cw!), max.height + (wh! - ch!));
+        w.setMaximumSize(max.uncapped, max.height + (wh! - ch!));
         w.setContentSize(Math.min(cw!, max.width), Math.min(ch!, max.height));
-      }, MAC_WINDOW);
+      }, { width: area.width, height: area.height, uncapped: MAC_UNCAPPED_WIDTH });
     }
     shownTestIds(page);
     await expect(page.getByTestId('app-ready')).toBeAttached();
@@ -307,7 +320,7 @@ export async function displayRoom(app: ElectronApplication): Promise<{ width: nu
 
 /**
  * The largest content size the main window takes when a test asks for more. Its maximum size less the frame bounds both sides
- * (LEARN_E2E_MAC_WINDOW=1 sets one: content 1024 × 656). The display's room (displayRoom) bounds the height only: macOS fits a
+ * (LEARN_E2E_MAC_WINDOW=1 sets a height of 684 and leaves the width open). The display's room (displayRoom) bounds the height only: macOS fits a
  * window's height to the work area as it is sized and leaves its width (NSWindow constrainFrameRect:toScreen:), so on the macOS
  * runner the main window's content is 684 high at most yet 1440 wide when asked. Neither set: no limit (MAX_SAFE_INTEGER).
  */
@@ -320,6 +333,22 @@ export async function windowReach(app: ElectronApplication): Promise<{ width: nu
     return { width: reach(mw!, ow! - cw!), height: reach(mh!, oh! - ch!) };
   });
   return { width: max.width, height: Math.min(max.height, (await displayRoom(app)).height) };
+}
+
+/**
+ * Widens the main window, its height kept, until the shown reader is at least `min` wide: for a test that presses a part of the PDF bar a
+ * narrower reader folds away (reader.css: the zoom menu's caret under 520, 보기's word under 500, the page chevrons under 460). The macOS
+ * runner's default reader is 464 (a 1024 window, the sidebar and the 정보 panel); macOS keeps a width it is asked for, as Xvfb does.
+ */
+export async function readerRoom(app: ElectronApplication, page: Page, min: number): Promise<void> {
+  const width = () => page.evaluate(() => Math.max(0, ...[...document.querySelectorAll('.reader')].map((r) => r.getBoundingClientRect().width)));
+  const have = await width();
+  if (have >= min) return;
+  await (await mainWindow(app)).evaluate((w, more) => {
+    const [cw, ch] = w.getContentSize();
+    w.setContentSize(cw! + more, ch!);
+  }, Math.ceil(min - have));
+  await expect.poll(width, { message: `a reader of ${min} at least` }).toBeGreaterThanOrEqual(min);
 }
 
 /**
@@ -1294,8 +1323,97 @@ export const videoState = (page: Page, itemId?: string): Promise<VideoProbe | nu
 
 /** Waits for the shown video's first frame (the controls are on) and gives its state. */
 export async function videoReady(page: Page): Promise<VideoProbe> {
-  await expect.poll(async () => (await videoState(page))?.status).toBe('ready');
+  try {
+    await expect.poll(async () => (await videoState(page))?.status).toBe('ready');
+  } catch (e) {
+    // A video that never leaves 'opening' says where it stopped (Mac all 48703731432: once, 15 s, nothing in main.log).
+    if (e instanceof Error) e.message += `\n${await mediaDiagnosis(page).catch((err: unknown) => `the media element could not be read: ${String(err)}`)}`;
+    throw e;
+  }
   return (await videoState(page))!;
+}
+
+/** How long a failed open is still watched, for its message only: past the 15 s after the app's start at which the slow Mac opens went on. */
+const MEDIA_WATCH_MS = 20_000;
+
+/** `run`'s answer, or what is said instead of one after `ms`. */
+const bounded = (run: Promise<string>, ms: number): Promise<string> => {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<string>((resolve) => {
+    timer = setTimeout(() => resolve(`no answer in ${ms / 1000} s`), ms);
+  });
+  return Promise.race([run.catch((err: unknown) => String(err)), late]).finally(() => clearTimeout(timer));
+};
+
+/** The app's GPU process as the system lists it (pid, state, age, CPU time); on macOS a 1 s sample of its threads goes beside main's log. */
+async function gpuProcess(app: ElectronApplication, logFile: string | null): Promise<string> {
+  const pid = await app.evaluate(({ app: a }) => a.getAppMetrics().find((m) => m.type === 'GPU')?.pid ?? null);
+  if (pid === null) return 'none';
+  const listed = new Promise<string>((resolve) => {
+    execFile('ps', ['-o', 'pid=,stat=,etime=,time=', '-p', String(pid)], { timeout: 5_000 }, (_err, out) => resolve(out.trim().replace(/\s+/g, ' ') || `${pid}, not listed`));
+  });
+  if (process.platform === 'darwin' && logFile !== null) {
+    execFile('/usr/bin/sample', [String(pid), '1', '-mayDie', '-file', `${logFile.replace(/\.log$/, '')}.gpu-sample.txt`], { timeout: 15_000 }, () => {});
+  }
+  return listed;
+}
+
+/**
+ * Where the shown tab's media element stands, for the message of a test that has failed already. Its states: readyState 0 with networkState 2
+ * is a reply that stalls, with networkState 1 a pipeline that waits for something else. An empty `buffered` tells nothing at readyState 0:
+ * Chromium reports no ranges before the metadata, whatever bytes came. Then whether main answers a 2-byte range of the asset and an IPC round
+ * trip, the GPU process, and whether this element, a new video and a new audio on the same asset get their metadata within MEDIA_WATCH_MS:
+ * a slow open, one stuck element or a stuck pipeline. Chromium's demuxer waits, without a limit, for the GPU process to say what it decodes.
+ */
+async function mediaDiagnosis(page: Page): Promise<string> {
+  const launched = launchOf.get(page);
+  const age = launched ? `${((Date.now() - launched.startedAt) / 1000).toFixed(1)} s after the app's start` : 'the app not started by launch()';
+  const gpu = launched ? bounded(gpuProcess(launched.app, launched.logFile), 10_000) : Promise.resolve('not known');
+  const media = page.evaluate(async (watchMs) => {
+    const el = document.querySelector<HTMLMediaElement>('[data-testid="tab-panel"][data-active="true"] :is([data-testid="video"], [data-testid="audio"])');
+    if (!el) return 'the media element: none in the shown tab';
+    const src = el.currentSrc || el.src;
+    const buffered: string[] = [];
+    for (let i = 0; i < el.buffered.length; i++) buffered.push(`${el.buffered.start(i).toFixed(2)}–${el.buffered.end(i).toFixed(2)}`);
+    const element = { readyState: el.readyState, networkState: el.networkState, error: el.error?.code ?? null, preload: el.preload, paused: el.paused, src: src.replace(/[^/]+$/, '…'), buffered, now: Math.round(performance.now()) };
+    const timed = async <T,>(run: () => Promise<T>): Promise<string> => {
+      const t0 = performance.now();
+      try {
+        return `${String(await Promise.race([run(), new Promise((_, no) => setTimeout(() => no(new Error('no answer in 5 s')), 5_000))]))} in ${Math.round(performance.now() - t0)} ms`;
+      } catch (err) {
+        return `${String(err)} after ${Math.round(performance.now() - t0)} ms`;
+      }
+    };
+    const metadata = (m: HTMLMediaElement): Promise<string> => {
+      const t0 = performance.now();
+      return new Promise((resolve) => {
+        const say = (what: string) => resolve(`${what} after ${Math.round(performance.now() - t0)} ms (readyState ${m.readyState}, networkState ${m.networkState})`);
+        if (m.readyState > 0) return say('metadata there');
+        m.addEventListener('loadedmetadata', () => say('metadata'), { once: true });
+        m.addEventListener('error', () => say(`error ${m.error?.code ?? '?'}`), { once: true });
+        setTimeout(() => say('no metadata'), watchMs);
+      });
+    };
+    // Its own URL (main ignores the query), so that it is a load of its own and not the shown element's cached one.
+    const fresh = async (tag: 'video' | 'audio'): Promise<string> => {
+      const m = document.createElement(tag);
+      m.preload = 'metadata';
+      m.src = `${src}?fresh=${tag}`;
+      const what = await metadata(m);
+      m.removeAttribute('src');
+      m.load();
+      return what;
+    };
+    const range = timed(async () => {
+      const r = await fetch(src, { headers: { Range: 'bytes=0-1' } });
+      return `${r.status} ${r.headers.get('content-range') ?? ''} ${(await r.arrayBuffer()).byteLength} bytes`;
+    });
+    const ipc = timed(async () => ((await window.learn.ui.windowState()).ok ? 'ok' : 'refused'));
+    const [same, video, audio] = await Promise.all([metadata(el), fresh('video'), fresh('audio')]);
+    return `the media element: ${JSON.stringify(element)}; a 2-byte range of its asset now: ${await range}; an IPC round trip now: ${await ipc}; from now on, the same element: ${same}; a new video: ${video}; a new audio: ${audio}`;
+  }, MEDIA_WATCH_MS);
+  const said = await bounded(media, MEDIA_WATCH_MS + 10_000);
+  return `${age}; the GPU process (pid, state, age, CPU time): ${await gpu}; ${said}`;
 }
 
 /** The tab strip's first tab: the library (a window with no reader tab has no strip, so none). */
@@ -1312,6 +1430,8 @@ export interface PopupItem {
   /** A checkbox item's mark (the column header menu); false for the others. */
   checked: boolean;
   type: string;
+  /** The key a row shows at its right edge (a hint, never registered), as the menu item holds it. */
+  accelerator?: string | null;
   /** The rows of a submenu (컬렉션에 추가 ▸, 색 태그 ▸), as recorded. */
   submenu?: PopupItem[];
 }
@@ -1324,14 +1444,14 @@ export interface PopupItem {
  */
 export async function stubContextMenu(app: ElectronApplication, pick: string | readonly string[] | null): Promise<void> {
   await app.evaluate(({ Menu }, pick) => {
-    interface LiveItem { id?: string; label: string; enabled: boolean; visible: boolean; checked: boolean; type: string; submenu?: { items: LiveItem[] }; click(): void }
-    interface Recorded { id: string | null; label: string; enabled: boolean; checked: boolean; type: string; submenu?: Recorded[] }
+    interface LiveItem { id?: string; label: string; enabled: boolean; visible: boolean; checked: boolean; type: string; accelerator?: string | null; submenu?: { items: LiveItem[] }; click(): void }
+    interface Recorded { id: string | null; label: string; enabled: boolean; checked: boolean; type: string; accelerator?: string | null; submenu?: Recorded[] }
     const g = globalThis as { __learnPopups?: Recorded[][]; __learnPopupAt?: Array<{ x: number; y: number }>; __learnPopupTimes?: number[] };
     g.__learnPopups = [];
     g.__learnPopupAt = [];
     g.__learnPopupTimes = [];
     const record = (items: LiveItem[]): Recorded[] =>
-      items.map((i) => ({ id: i.id ?? null, label: i.label, enabled: i.enabled, checked: i.checked, type: i.type, ...(i.submenu ? { submenu: record(i.submenu.items) } : {}) }));
+      items.map((i) => ({ id: i.id ?? null, label: i.label, enabled: i.enabled, checked: i.checked, type: i.type, ...(i.accelerator ? { accelerator: String(i.accelerator) } : {}), ...(i.submenu ? { submenu: record(i.submenu.items) } : {}) }));
     Menu.prototype.popup = function popup(this: { items: LiveItem[] }, options?: { x?: number; y?: number; callback?: () => void }) {
       // Epoch ms with the fraction: a page's `performance.timeOrigin + event.timeStamp` is on the same clock to about a millisecond.
       g.__learnPopupTimes!.push(performance.timeOrigin + performance.now());
@@ -1481,7 +1601,7 @@ export async function nativeKeystroke(app: ElectronApplication, key: string, mod
 }
 
 /** macOS virtual key codes for the keys `nativeKeystroke` cannot type. */
-export const KEY_CODE = { return: 36, escape: 53, delete: 51, down: 125 } as const;
+export const KEY_CODE = { return: 36, escape: 53, delete: 51, down: 125, z: 6 } as const;
 
 /**
  * darwin only: a real OS-level press of a non-printable key (System Events `key code`, e.g. KEY_CODE.return), with the
@@ -1999,8 +2119,24 @@ type WithTextSchedulerHooks = {
 export const seedBodyText = (app: ElectronApplication, input: SeedBodyTextInput) => app.evaluate((_e, arg) => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.seedBodyText(arg), input);
 /** Video items with one subtitle track of `cuesEach` cues each (the first `lateTracks` a second one, written last), without files; announces one import. */
 export const seedCues = (app: ElectronApplication, input: { videos: number; cuesEach: number; lateTracks?: number; everyMs?: number }) => app.evaluate((_e, arg) => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.seedCues(arg), input);
+type TextSchedulerHooks = WithTextSchedulerHooks['__learnTest'];
+/**
+ * A body-text hook that reads or writes the library, run from main's event loop. app.evaluate reaches main through the inspector, and Node
+ * runs an inspector message at the next interrupt check of whatever JavaScript main is running: between the statements of one of its
+ * transactions (the hook's own then joins it), or inside better-sqlite3's row callback while a statement runs, where the connection is
+ * busy and the hook's first statement is refused ("This database connection is busy executing a query"). CI 48798218441: textAsV1 inside
+ * AnnotationsRepository.apply's read while the pen's strokes were saved; locally textExtraction('now') started the scheduler's loop there,
+ * whose first read was refused (loop-error INTERNAL/TypeError, the loop stopped with a job queued, textIdle ran out). After a setImmediate
+ * turn nothing of main's own is on its stack.
+ */
+function fromMainLoop<K extends keyof TextSchedulerHooks>(app: ElectronApplication, name: K, ...args: Parameters<TextSchedulerHooks[K]>): Promise<Awaited<ReturnType<TextSchedulerHooks[K]>>> {
+  return app.evaluate(async (_e, [hook, input]) => {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    return (globalThis as unknown as { __learnTest: Record<string, (...a: unknown[]) => unknown> }).__learnTest[hook]!(...input);
+  }, [name, args] as const) as Promise<Awaited<ReturnType<TextSchedulerHooks[K]>>>;
+}
 /** Under E2E the body-text scheduler starts paused: 'now' runs it without the five-second delay (the startup check is still waited for). */
-export const textExtraction = (app: ElectronApplication, mode: 'pause' | 'resume' | 'now') => app.evaluate((_e, arg) => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.textExtraction(arg), mode);
+export const textExtraction = (app: ElectronApplication, mode: 'pause' | 'resume' | 'now') => fromMainLoop(app, 'textExtraction', mode);
 /** textIdle's longest wait unless a test says otherwise: search-perf reads 2,000 pages, 28 s on a Mac runner. */
 export const TEXT_IDLE_MS = 240_000;
 /** How long the state a timed-out textIdle reports may take: main that does not answer is the finding then. */
@@ -2021,7 +2157,7 @@ function textIdleTimeout(): number {
  */
 export async function textIdle(app: ElectronApplication, opts: { timeout?: number } = {}): Promise<void> {
   const timeout = opts.timeout ?? textIdleTimeout();
-  const idle = app.evaluate(() => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.textIdle()).then(() => true);
+  const idle = fromMainLoop(app, 'textIdle').then(() => true);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<false>((resolve) => {
     timer = setTimeout(() => resolve(false), timeout);
@@ -2060,8 +2196,7 @@ export const paragraphs = (app: ElectronApplication, sha256: string, pageIndex: 
 export const extractedDoc = (app: ElectronApplication, sha256: string) =>
   whenFree(() => app.evaluate((_e, arg) => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.extractedDoc(arg), sha256));
 /** A library as v1 left it: the file's text stays, its paragraphs and facts go, and a v2 job waits for the next textExtraction('now'). */
-export const textAsV1 = (app: ElectronApplication, sha256: string) =>
-  app.evaluate((_e, arg) => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.textAsV1(arg), sha256);
+export const textAsV1 = (app: ElectronApplication, sha256: string) => fromMainLoop(app, 'textAsV1', sha256);
 export const textHold = (app: ElectronApplication, afterPages: number | null) => app.evaluate((_e, arg) => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.textHold({ afterPages: arg }), afterPages);
 export const textHeld = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.textHeld());
 export const textStats = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as WithTextSchedulerHooks).__learnTest.textStats());

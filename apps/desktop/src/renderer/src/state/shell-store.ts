@@ -16,7 +16,7 @@ export interface ShellState {
   selectLastTab(): void;
   selectRelativeTab(delta: 1 | -1): void;
   closeTab(id: string): void;
-  closeOtherTabs(id: string): void;
+  closeOtherTabs(id: string, leaving?: readonly string[]): void;
   reopenClosedTab(isOpenable: (id: string) => boolean): void;
   moveTab(id: string, toIndex: number): void;
   removeTab(id: string): void;
@@ -68,7 +68,7 @@ export const useShell = create<ShellState>()((set) => {
     selectLastTab: () => change(T.selectLastTab),
     selectRelativeTab: (d) => change((t) => T.selectRelativeTab(t, d)),
     closeTab: (id) => change((t) => T.closeTab(t, id)),
-    closeOtherTabs: (id) => change((t) => T.closeOtherTabs(t, id)),
+    closeOtherTabs: (id, leaving) => change((t) => T.closeOtherTabs(t, id, leaving)),
     reopenClosedTab: (ok) => change((t) => T.reopenClosedTab(t, ok)),
     moveTab: (id, i) => change((t) => T.moveTab(t, id, i)),
     removeTab: (id) => change((t) => T.removeTab(t, id)),

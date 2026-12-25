@@ -32,6 +32,8 @@ export interface OrganizeModel {
   duplicateGroupOf(itemId: string): number | undefined;
   /** Per group, the item that stays when it is cleaned up: the earliest import (keptOf). */
   duplicateKept: ReadonlySet<string>;
+  /** Per group, the copies with notes that a clean-up leaves in place besides the one that stays (db keepOneOf's `spared`). */
+  duplicateSpared: ReadonlySet<string>;
   tags: readonly OrganizeTag[];
   tagByPosition(position: number): OrganizeTag | undefined;
   /** Trashed items and collection rows (the snapshot's): the trash view shows while it is above 0. */
@@ -99,6 +101,8 @@ export function buildOrganizeModel(snapshot: OrganizeSnapshot, items: readonly L
   const duplicateGroups: string[][] = [];
   const groupOf = new Map<string, number>();
   const duplicateKept = new Set<string>();
+  const duplicateSpared = new Set<string>();
+  const withNotes = new Set(snapshot.duplicateNotes ?? []);
   if (snapshot.duplicates.length > 0) {
     // When each item came in, for the ones in a group only (one pass over the list).
     const grouped = new Set(snapshot.duplicates.flat());
@@ -112,8 +116,10 @@ export function buildOrganizeModel(snapshot: OrganizeSnapshot, items: readonly L
         groupOf.set(id, duplicateGroups.length);
       }
       duplicateGroups.push(here);
-      const kept = keptOf(here.map((id) => ({ id, createdAt: createdAt.get(id)! })));
+      // The group comes in main's order — a copy with notes first, then the earliest import — so the first copy with notes is the one that stays.
+      const kept = here.find((id) => withNotes.has(id)) ?? keptOf(here.map((id) => ({ id, createdAt: createdAt.get(id)! })));
       if (kept !== undefined) duplicateKept.add(kept);
+      for (const id of here) if (id !== kept && withNotes.has(id)) duplicateSpared.add(id);
     }
   }
   const unfiled = new Set<string>();
@@ -147,6 +153,7 @@ export function buildOrganizeModel(snapshot: OrganizeSnapshot, items: readonly L
     duplicateGroups,
     duplicateGroupOf: (itemId) => groupOf.get(itemId),
     duplicateKept,
+    duplicateSpared,
     tags: snapshot.tags,
     tagByPosition: (position) => byPosition.get(position),
     trashCount: snapshot.trashCount,

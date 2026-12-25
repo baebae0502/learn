@@ -128,6 +128,17 @@ test('the cursor is on a row whenever the list has rows: on open and after every
     await page.keyboard.press(UNDO);
     await expect(input).toHaveValue('');
     await expectCursor('file.importManaged');
+    // ⌘Z as the menu command (the accelerator's path) undoes the field too, and the palette stays open (R-X18): paste again, then undo through the menu.
+    await page.keyboard.press(PASTE);
+    await expect(input).toHaveValue('단축');
+    await runMenuCommand(app, 'edit.undo');
+    await expect(input).toHaveValue('');
+    await expect(page.getByTestId('palette')).toBeVisible();
+    await expect(input).toBeFocused();
+    await runMenuCommand(app, 'edit.redo');
+    await expect(input).toHaveValue('단축');
+    await page.keyboard.press(UNDO);
+    await expect(input).toHaveValue('');
     await page.keyboard.insertText('연결');
     await expectCursor('file.importLinked');
     await stubOpenDialog(app, []);

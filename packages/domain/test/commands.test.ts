@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { acceleratorKeys, acceleratorLabel, keySpecKeys } from '../src/accelerator';
 import {
-  ACCELERATOR_SYNTAX, COMMANDS, IMAGE_BACKGROUNDS, COMMAND_IDS, CONTEXT_MENU_KINDS, MAIN_OWNED_COMMANDS, NO_LIBRARY_VIEW, SUBMENUS, availableMenuCommands, commandById, commandLabel, commandMention, inPalette, isCommandAvailable, paletteLabel,
-  READER_NAVS, SESSION_TARGET, TRASH_TARGET, sameCommandContext, selectionTargets, submenuProblems, type CommandContextState, type CommandId, type CommandSpec, type CommandTargetInfo, type ItemTargetInfo,
+  ACCELERATOR_SYNTAX, SHOWN_ITEM_COMMANDS, COMMANDS, commandAvailable, IMAGE_BACKGROUNDS, COMMAND_IDS, CONTEXT_MENU_KINDS, MAIN_OWNED_COMMANDS, NO_LIBRARY_VIEW, SUBMENUS, availableMenuCommands, commandById, commandLabel, commandMention, inPalette, isCommandAvailable, paletteLabel,
+  READER_NAVS, VIDEO_NAVS, SESSION_TARGET, TRASH_TARGET, sameCommandContext, selectionTargets, submenuProblems, type CommandContextState, type CommandId, type CommandSpec, type CommandTargetInfo, type ItemTargetInfo,
 } from '../src/commands';
+import { commandContextInput } from '../src/ipc';
 import { Channels } from '../src/ipc-channels';
 import { EventChannels } from '../src/event-channels';
 import { TAG_COLORS } from '../src/tag-colors';
@@ -59,7 +60,8 @@ describe('command registry', () => {
       for (const platform of ['linux', 'win32']) expect(acceleratorKeys(c.accelerator, platform), c.id).not.toContain('Super');
     }
     const keys = COMMANDS.flatMap((c) => [c.key, c.alsoKey].flatMap((k) => (k ? [`${k.shift ? 'Shift+' : ''}${k.code}`] : [])));
-    expect(new Set(keys).size).toBe(keys.length);
+    // One key is shared on purpose: esc is the video stage's and the annotation tools' (the keymap runs the first one available, P-6).
+    expect(keys.filter((k, i) => keys.indexOf(k) !== i)).toEqual(['Escape']);
     // ⌘[ / ⌘] belong to PDF history (M7b, design-spec 7.4): these two commands hold them, and nothing else does.
     const holders = (label: string) => COMMANDS.filter((c) => c.accelerator && acceleratorLabel(c.accelerator, 'darwin') === label).map((c) => c.id);
     expect(holders('⌘[')).toEqual(['nav.historyBack']);
@@ -159,12 +161,13 @@ describe('command registry', () => {
   });
   it('defines the registry commands with the design-spec labels and keys', () => {
     expect(COMMANDS.map((c) => c.id).sort()).toEqual([
-      'app.palette', 'app.settings', 'app.shortcuts', 'collection.addItems', 'collection.delete', 'collection.importInto', 'collection.new', 'collection.newChild', 'collection.removeItems', 'collection.rename', 'duplicates.keepOne', 'duplicates.keepOneAll', 'file.backup', 'file.cancelImport', 'file.checkLibrary', 'file.importLinked', 'file.importManaged',
-      'file.restore', 'item.editInfo', 'item.exportCopy', 'item.open', 'item.openExternally', 'item.openInBackground', 'item.relink', 'item.restore', 'item.showInFolder', 'item.trash', 'library.find', 'library.findEverywhere', 'library.sortBy', 'nav.back', 'nav.historyBack', 'nav.historyForward',
-      'reader.findNext', 'reader.findPrevious', 'reader.findSelection', 'reader.goToPage', 'reader.imageBackgroundChecker', 'reader.imageBackgroundDark', 'reader.imageBackgroundLight', 'reader.pageColorAuto', 'reader.pageColorDark', 'reader.pageColorOriginal', 'reader.pageColorSepia', 'reader.rotateCcw', 'reader.rotateCw', 'reader.scrollHorizontal', 'reader.scrollPage', 'reader.scrollVertical', 'reader.showOutline', 'reader.showSessions', 'reader.showThumbnails', 'reader.spreadEven', 'reader.spreadNone', 'reader.spreadOdd', 'reader.zoomAuto', 'reader.zoomPageFit', 'reader.zoomPageWidth',
+      'annotate.eraser', 'annotate.highlight', 'annotate.highlightSelection', 'annotate.note', 'annotate.noteSelection', 'annotate.pen', 'annotate.select', 'annotate.underline', 'annotate.underlineSelection', 'annotation.delete', 'annotation.edit', 'annotation.setColor',
+      'app.palette', 'app.settings', 'app.shortcuts', 'collection.addItems', 'collection.delete', 'collection.importInto', 'collection.new', 'collection.newChild', 'collection.removeItems', 'collection.rename', 'duplicates.keepOne', 'duplicates.keepOneAll', 'edit.redo', 'edit.undo', 'file.backup', 'file.cancelImport', 'file.checkLibrary', 'file.importLinked', 'file.importManaged',
+      'file.restore', 'item.editInfo', 'item.exportCopy', 'item.exportNotes', 'item.open', 'item.openExternally', 'item.openInBackground', 'item.relink', 'item.restore', 'item.showInFolder', 'item.trash', 'library.find', 'library.findEverywhere', 'library.sortBy', 'nav.back', 'nav.historyBack', 'nav.historyForward',
+      'reader.findNext', 'reader.findPrevious', 'reader.findSelection', 'reader.goToPage', 'reader.imageBackgroundChecker', 'reader.imageBackgroundDark', 'reader.imageBackgroundLight', 'reader.pageColorAuto', 'reader.pageColorDark', 'reader.pageColorOriginal', 'reader.pageColorSepia', 'reader.rotateCcw', 'reader.rotateCw', 'reader.scrollHorizontal', 'reader.scrollPage', 'reader.scrollVertical', 'reader.showNotes', 'reader.showOutline', 'reader.showSessions', 'reader.showThumbnails', 'reader.spreadEven', 'reader.spreadNone', 'reader.spreadOdd', 'reader.zoomAuto', 'reader.zoomPageFit', 'reader.zoomPageWidth',
       'session.rename', 'tab.close', 'tab.closeOthers', 'tab.goTo2', 'tab.goTo3', 'tab.goTo4', 'tab.goTo5', 'tab.goTo6', 'tab.goTo7', 'tab.goTo8', 'tab.last', 'tab.moveLeft', 'tab.moveRight', 'tab.next', 'tab.previous', 'tab.reopenClosed', 'tab.revealInLibrary',
       'tag.clearColor', 'tag.color1', 'tag.color2', 'tag.color3', 'tag.color4', 'tag.color5', 'tag.color6', 'tag.color7', 'tag.color8', 'tag.delete', 'tag.rename', 'tag.setColor', 'tags.clearFilter', 'translation.translateSelection', 'trash.empty', 'tutor.addMaterial', 'tutor.attach', 'tutor.attachRegion', 'tutor.chooseAgent', 'tutor.newSession', 'tutor.stop',
-      'video.addSubtitles', 'video.back10', 'video.back5', 'video.exitFullScreen', 'video.faster', 'video.forward10', 'video.forward5', 'video.frameBack', 'video.frameForward', 'video.playPause', 'video.slower', 'video.toggleCaptions', 'video.toggleFullScreen', 'video.toggleMute',
+      'video.addMemo', 'video.addSubtitles', 'video.back10', 'video.back5', 'video.exitFullScreen', 'video.faster', 'video.forward10', 'video.forward5', 'video.frameBack', 'video.frameForward', 'video.frameMemo', 'video.playPause', 'video.slower', 'video.toggleCaptions', 'video.toggleFullScreen', 'video.toggleMute',
       'view.inspectorInfo', 'view.inspectorTutor', 'view.nextPane', 'view.previousPane', 'view.textBigger', 'view.textReset', 'view.textSmaller', 'view.toggleInspector', 'view.toggleSidebar',
     ]);
     expect(commandById('file.importManaged')).toMatchObject({ label: '파일 가져오기…', accelerator: 'CmdOrCtrl+O' });
@@ -308,16 +311,58 @@ describe('availability (one predicate for the menu bar, palette, toolbar and con
     expect(availableMenuCommands({ ...one, selectionCount: 2, selectionAvailable: 2 })).not.toContain('item.exportCopy');
     expect(availableMenuCommands({ ...one, blocked: true })).not.toContain('item.exportCopy');
   });
+  it('필기 내보내기… follows 사본 내보내기… in 파일 and the item menu; one item, its file there, not in the trash; a reader judges the shown tab (spec 12.1)', () => {
+    expect(commandById('item.exportNotes')).toEqual({
+      id: 'item.exportNotes',
+      label: '필기\u00a0내보내기…',
+      menu: { menu: 'file', group: 2, order: 2.5 },
+      contexts: ['item'],
+      contextMenu: { kinds: ['item'], group: 2, order: 2.5 },
+      palette: true,
+      keywords: expect.any(Array),
+    });
+    expect(inPalette(commandById('item.exportNotes'))).toBe(true);
+    expect(isCommandAvailable('item.exportNotes', LIB, [managedOk])).toBe(true);
+    expect(isCommandAvailable('item.exportNotes', LIB, [managedOk, managedOk])).toBe(false);
+    expect(isCommandAvailable('item.exportNotes', LIB)).toBe(false);
+    // A reader: the shown tab's item, when a PDF with its pages or a recording that plays is shown and its item is outside the trash (notesShown says so).
+    const shown = [{ kind: 'item', storageMode: 'managed', availability: 'available' }] as const;
+    const reader = { ...VIEWER, notesShown: true };
+    expect(isCommandAvailable('item.exportNotes', reader, shown)).toBe(true);
+    expect(isCommandAvailable('item.exportNotes', { ...VIEWER, pdfOpen: true, pdfAnnotatable: true }, shown)).toBe(false); // the context says it, not a side effect of another field
+    expect(isCommandAvailable('item.exportNotes', { ...VIEWER, videoOpen: true }, shown)).toBe(false);
+    expect(isCommandAvailable('item.exportNotes', { ...VIEWER, imageOpen: true }, shown)).toBe(false);
+    expect(isCommandAvailable('item.exportNotes', VIEWER, shown)).toBe(false);
+    // The trash: a shown recording or PDF whose item is in it, whichever way the target says so.
+    expect(isCommandAvailable('item.exportNotes', reader, [{ ...shown[0], trashed: true }])).toBe(false);
+    expect(isCommandAvailable('item.exportNotes', { ...LIB }, [{ ...shown[0], trashed: true }])).toBe(false);
+    // A missing file still has its notes in the database (spec 12.1): the library judges the trash only.
+    expect(isCommandAvailable('item.exportNotes', LIB, [linkedMissing])).toBe(true);
+    expect(isCommandAvailable('item.exportNotes', LIB, [{ kind: 'item', storageMode: 'managed', availability: 'missing' }])).toBe(true);
+    // The menu bar knows no target in a reader: it judges the shown tab as one item, for this command only.
+    expect(availableMenuCommands(reader)).toContain('item.exportNotes');
+    expect(availableMenuCommands({ ...VIEWER, pdfOpen: true, pdfAnnotatable: true })).not.toContain('item.exportNotes');
+    expect(availableMenuCommands(VIEWER)).not.toContain('item.exportNotes');
+    expect(availableMenuCommands({ ...reader, blocked: true })).not.toContain('item.exportNotes');
+    for (const id of ['item.exportCopy', 'item.showInFolder', 'item.openExternally'] as const) expect(availableMenuCommands(reader)).not.toContain(id);
+    expect([...SHOWN_ITEM_COMMANDS]).toEqual(['item.exportNotes']);
+    // The library: one selected item, its file there.
+    const one: CommandContextState = { ...LIB, libraryCount: 3, selectionCount: 1, selectionAvailable: 1 };
+    expect(availableMenuCommands(one)).toContain('item.exportNotes');
+    expect(availableMenuCommands({ ...one, selectionAvailable: 0, selectionRelinkable: 1 })).toContain('item.exportNotes'); // a file that went missing
+    expect(availableMenuCommands({ ...one, selectionCount: 2, selectionAvailable: 2 })).not.toContain('item.exportNotes');
+    expect(availableMenuCommands(LIB)).not.toContain('item.exportNotes');
+  });
   it('lists the menu-bar commands of a view (the item commands only with a selection)', () => {
-    expect(availableMenuCommands(LIB)).toEqual(['file.importManaged', 'file.importLinked', 'collection.new', 'file.checkLibrary', 'file.restore', 'tab.close', 'view.toggleSidebar', 'app.shortcuts', 'app.settings', 'view.textBigger', 'view.textSmaller', 'app.palette']);
-    expect(availableMenuCommands(VIEWER)).toEqual(['file.checkLibrary', 'file.restore', 'nav.back', 'tab.close', 'view.toggleSidebar', 'app.shortcuts', 'app.settings', 'app.palette']);
+    expect(availableMenuCommands(LIB)).toEqual(['file.importManaged', 'file.importLinked', 'collection.new', 'file.checkLibrary', 'file.restore', 'edit.undo', 'edit.redo', 'tab.close', 'view.toggleSidebar', 'app.shortcuts', 'app.settings', 'view.textBigger', 'view.textSmaller', 'app.palette']);
+    expect(availableMenuCommands(VIEWER)).toEqual(['file.checkLibrary', 'file.restore', 'edit.undo', 'edit.redo', 'nav.back', 'tab.close', 'view.toggleSidebar', 'app.shortcuts', 'app.settings', 'app.palette']);
     // Blocked: only the main-owned 설정… and ⌘W (a tab or the window closes whatever holds the window).
-    expect(availableMenuCommands({ ...LIB, blocked: true })).toEqual(['tab.close', 'app.settings']);
+    expect(availableMenuCommands({ ...LIB, blocked: true })).toEqual(['edit.undo', 'edit.redo', 'tab.close', 'app.settings']);
   });
   it("the 파일 menu's item commands follow the reported selection: exactly one item, and its file is there", () => {
     const one: CommandContextState = { ...LIB, libraryCount: 3, selectionCount: 1, selectionAvailable: 1 };
     expect(availableMenuCommands(one)).toEqual([
-      'file.importManaged', 'file.importLinked', 'collection.new', 'file.checkLibrary', 'file.backup', 'file.restore', 'library.find', 'item.openInBackground', 'tab.close', 'item.showInFolder', 'item.openExternally', 'item.exportCopy', 'collection.addItems', 'item.trash', 'tag.color1', 'tag.color2', 'tag.color3', 'tag.color4', 'tag.color5', 'tag.color6', 'tag.color7', 'tag.color8', 'view.toggleSidebar', 'view.toggleInspector', 'library.sortBy', 'app.shortcuts', 'app.settings', 'view.textBigger', 'view.textSmaller', 'app.palette',
+      'file.importManaged', 'file.importLinked', 'collection.new', 'file.checkLibrary', 'file.backup', 'file.restore', 'edit.undo', 'edit.redo', 'library.find', 'item.openInBackground', 'tab.close', 'item.showInFolder', 'item.openExternally', 'item.exportCopy', 'item.exportNotes', 'collection.addItems', 'item.trash', 'tag.color1', 'tag.color2', 'tag.color3', 'tag.color4', 'tag.color5', 'tag.color6', 'tag.color7', 'tag.color8', 'view.toggleSidebar', 'view.toggleInspector', 'library.sortBy', 'app.shortcuts', 'app.settings', 'view.textBigger', 'view.textSmaller', 'app.palette',
     ]);
     const refused: CommandContextState[] = [
       LIB, // nothing selected
@@ -558,11 +603,11 @@ describe('collection.addItems and collection.removeItems (M5 spec 9.2, 9.3)', ()
   it('both follow 기본 앱으로 열기 in 파일, and sit in their own group of the item menu after 사본 내보내기… (7.3 order: 추가 · 빼기)', () => {
     const file = COMMANDS.filter((c) => c.menu?.menu === 'file').sort((a, b) => a.menu!.group - b.menu!.group || a.menu!.order - b.menu!.order).map((c) => c.id);
     expect(file.slice(-2)).toEqual(['tab.close', 'tab.reopenClosed']); // the last group, above 창 닫기
-    expect(file.slice(-12, -7)).toEqual(['item.showInFolder', 'item.exportCopy', 'item.openExternally', 'collection.addItems', 'collection.removeItems']);
+    expect(file.slice(-13, -7)).toEqual(['item.showInFolder', 'item.exportCopy', 'item.exportNotes', 'item.openExternally', 'collection.addItems', 'collection.removeItems']);
     expect(file.slice(-7, -4)).toEqual(['file.checkLibrary', 'file.backup', 'file.restore']); // 파일's third group, before the trash's
     const item = COMMANDS.filter((c) => c.contextMenu?.kinds.includes('item')).sort((a, b) => a.contextMenu!.group - b.contextMenu!.group || a.contextMenu!.order - b.contextMenu!.order);
     expect(item.map((c) => [c.id, c.contextMenu!.group])).toEqual([
-      ['item.relink', 0], ['item.open', 1], ['item.openInBackground', 1], ['item.showInFolder', 2], ['item.exportCopy', 2], ['collection.addItems', 3], ['collection.removeItems', 3], ['duplicates.keepOne', 4], ['item.trash', 4],
+      ['item.relink', 0], ['item.open', 1], ['item.openInBackground', 1], ['item.showInFolder', 2], ['item.exportCopy', 2], ['item.exportNotes', 2], ['collection.addItems', 3], ['collection.removeItems', 3], ['duplicates.keepOne', 4], ['item.trash', 4],
     ]);
     expect(commandById('collection.removeItems').contextMenu?.onlyWhenAvailable).toBe(true); // absent outside a collection, not greyed
     expect(commandById('collection.addItems').contextMenu?.onlyWhenAvailable).toBeUndefined();
@@ -648,7 +693,7 @@ describe('the reader commands (P-9, P-14)', () => {
   });
   it('every reader.* command needs pdfOpen in the viewer, and exists nowhere else', () => {
     expect(READER.map((c) => c.id).sort()).toEqual([
-      'reader.findNext', 'reader.findPrevious', 'reader.findSelection', 'reader.goToPage', 'reader.pageColorAuto', 'reader.pageColorDark', 'reader.pageColorOriginal', 'reader.pageColorSepia', 'reader.rotateCcw', 'reader.rotateCw', 'reader.scrollHorizontal', 'reader.scrollPage', 'reader.scrollVertical', 'reader.showOutline', 'reader.showSessions', 'reader.showThumbnails', 'reader.spreadEven', 'reader.spreadNone', 'reader.spreadOdd', 'reader.zoomAuto', 'reader.zoomPageFit', 'reader.zoomPageWidth',
+      'reader.findNext', 'reader.findPrevious', 'reader.findSelection', 'reader.goToPage', 'reader.pageColorAuto', 'reader.pageColorDark', 'reader.pageColorOriginal', 'reader.pageColorSepia', 'reader.rotateCcw', 'reader.rotateCw', 'reader.scrollHorizontal', 'reader.scrollPage', 'reader.scrollVertical', 'reader.showNotes', 'reader.showOutline', 'reader.showSessions', 'reader.showThumbnails', 'reader.spreadEven', 'reader.spreadNone', 'reader.spreadOdd', 'reader.zoomAuto', 'reader.zoomPageFit', 'reader.zoomPageWidth',
     ]);
     for (const c of READER) {
       expect(c.contexts, c.id).toEqual(['viewer']);
@@ -895,7 +940,7 @@ describe('tab commands (M7b spec 3.4, 9)', () => {
 describe('the session list (T1a spec 8.9, 11)', () => {
   const PDF: CommandContextState = { ...VIEWER, pdfOpen: true };
   it('the reader\'s sidebar lists thumbnails, the outline or sessions; ⌥⌘5 is 세션 보기, after 목차 보기 in 보기, with a PDF open', () => {
-    expect(READER_NAVS).toEqual(['thumbnails', 'outline', 'sessions']);
+    expect(READER_NAVS).toEqual(['thumbnails', 'outline', 'notes', 'sessions']);
     const c = commandById('reader.showSessions');
     expect(c).toMatchObject({ label: '세션 보기', accelerator: 'Alt+CmdOrCtrl+5', menu: { menu: 'view', group: 2, order: 5.1 }, contexts: ['viewer'] });
     expect(acceleratorLabel(c.accelerator!, 'darwin')).toBe('⌥⌘5');
@@ -905,14 +950,68 @@ describe('the session list (T1a spec 8.9, 11)', () => {
     expect(isCommandAvailable('reader.showSessions', VIEWER)).toBe(false);
     expect(isCommandAvailable('reader.showSessions', { ...LIB, libraryCount: 3 })).toBe(false);
     const menu = availableMenuCommands(PDF);
-    expect(menu.indexOf('reader.showSessions')).toBe(menu.indexOf('reader.showOutline') + 1);
+    expect(menu.indexOf('reader.showSessions')).toBe(menu.indexOf('reader.showOutline') + 2);
   });
-  it('⌥⌘5 is one command\'s; ⌥⌘1 and ⌥⌘4 are no command\'s (필기 comes in M9)', () => {
+  it('⌥⌘4 is 필기 보기, between 목차 보기 and 세션 보기 in 보기, with a PDF open and no other reader (M9a spec 8.1)', () => {
+    const c = commandById('reader.showNotes');
+    expect(c).toMatchObject({ label: '필기 보기', accelerator: 'Alt+CmdOrCtrl+4', menu: { menu: 'view', group: 2, order: 5.05 }, contexts: ['viewer'] });
+    expect(acceleratorLabel(c.accelerator!, 'darwin')).toBe('⌥⌘4');
+    expect(inPalette(c)).toBe(true);
+    expect(c.keywords).toEqual(expect.arrayContaining(['필기', '하이라이트']));
+    expect(isCommandAvailable('reader.showNotes', PDF)).toBe(true);
+    expect(isCommandAvailable('reader.showNotes', VIEWER)).toBe(false);
+    expect(isCommandAvailable('reader.showNotes', { ...LIB, libraryCount: 3 })).toBe(false);
+    expect(isCommandAvailable('reader.showNotes', { ...PDF, blocked: true })).toBe(false);
+    const menu = availableMenuCommands(PDF);
+    expect(menu.indexOf('reader.showNotes')).toBe(menu.indexOf('reader.showOutline') + 1);
+  });
+  it('a time reader takes ⌥⌘4 as 시간 메모 보기 (M9a spec 9.2), off the stage; the segment order is 대본, 시간 메모, 세션', () => {
+    const open = { ...VIEWER, videoOpen: true };
+    expect(isCommandAvailable('reader.showNotes', open)).toBe(true);
+    expect(isCommandAvailable('reader.showNotes', { ...open, videoStage: true })).toBe(false);
+    expect(isCommandAvailable('reader.showNotes', { ...open, audioOpen: true })).toBe(true);
+    expect(commandLabel(commandById('reader.showNotes'), 'linux', { videoOpen: true })).toBe('시간\u00a0메모 보기');
+    expect(commandLabel(commandById('reader.showNotes'), 'linux', {})).toBe('필기 보기');
+    expect(VIDEO_NAVS).toEqual(['transcript', 'memos', 'sessions']);
+  });
+  it('⇧⌘M is 현재 시간에 메모, in 편집 group 3 after 붙이기, for a time reader off the stage and not while a card is drawn (M9a spec 9.1)', () => {
+    const c = commandById('video.addMemo');
+    expect(c).toMatchObject({ label: '현재 시간에 메모', accelerator: 'Shift+CmdOrCtrl+M', menu: { menu: 'edit', group: 3, order: 1 }, contexts: ['video'] });
+    expect(acceleratorLabel(c.accelerator!, 'darwin')).toBe('⇧⌘M');
+    const open = { ...VIEWER, videoOpen: true };
+    expect(isCommandAvailable('video.addMemo', open)).toBe(true);
+    expect(isCommandAvailable('video.addMemo', { ...open, audioOpen: true })).toBe(true);
+    expect(isCommandAvailable('video.addMemo', { ...open, videoStage: true })).toBe(false);
+    expect(isCommandAvailable('video.addMemo', { ...open, frameDrawing: true })).toBe(false);
+    expect(isCommandAvailable('video.addMemo', { ...open, blocked: true })).toBe(false);
+    expect(isCommandAvailable('video.addMemo', VIEWER)).toBe(false);
+    expect(isCommandAvailable('video.addMemo', { ...VIEWER, pdfOpen: true })).toBe(false);
+    for (const platform of ['darwin', 'linux', 'win32']) {
+      expect(COMMANDS.filter((x) => x.accelerator && acceleratorLabel(x.accelerator, platform) === acceleratorLabel('Shift+CmdOrCtrl+M', platform)).map((x) => x.id), platform).toEqual(['video.addMemo']);
+    }
+  });
+  it('정지 화면으로 메모 is in 편집 group 3 right after 현재 시간에 메모, with no key, for a video off the stage and not while a card is drawn (M9a spec 10.1, N26)', () => {
+    const c = commandById('video.frameMemo');
+    expect(c).toMatchObject({ label: '정지\u00a0화면으로 메모', menu: { menu: 'edit', group: 3, order: 2 }, contexts: ['video'] });
+    expect(c.accelerator).toBeUndefined();
+    expect(c.key).toBeUndefined();
+    const open = { ...VIEWER, videoOpen: true };
+    expect(isCommandAvailable('video.frameMemo', open)).toBe(true);
+    // An audio has no picture to keep (N26).
+    expect(isCommandAvailable('video.frameMemo', { ...open, audioOpen: true })).toBe(false);
+    expect(isCommandAvailable('video.frameMemo', { ...open, videoStage: true })).toBe(false);
+    expect(isCommandAvailable('video.frameMemo', { ...open, frameDrawing: true })).toBe(false);
+    expect(isCommandAvailable('video.frameMemo', { ...open, blocked: true })).toBe(false);
+    expect(isCommandAvailable('video.frameMemo', VIEWER)).toBe(false);
+    expect(isCommandAvailable('video.frameMemo', { ...VIEWER, pdfOpen: true })).toBe(false);
+    expect(isCommandAvailable('video.frameMemo', { ...VIEWER, pdfOpen: true, pdfAnnotatable: true, frameDrawing: true })).toBe(false);
+  });
+  it('⌥⌘5 is one command\'s, and ⌥⌘4 another\'s; ⌥⌘1 is no command\'s', () => {
     for (const platform of ['darwin', 'linux', 'win32']) {
       const holders = (a: string) => COMMANDS.filter((c) => c.accelerator && acceleratorLabel(c.accelerator, platform) === acceleratorLabel(a, platform)).map((c) => c.id);
       expect(holders('Alt+CmdOrCtrl+5'), platform).toEqual(['reader.showSessions']);
       expect(holders('Alt+CmdOrCtrl+1'), platform).toEqual([]);
-      expect(holders('Alt+CmdOrCtrl+4'), platform).toEqual([]);
+      expect(holders('Alt+CmdOrCtrl+4'), platform).toEqual(['reader.showNotes']);
     }
   });
   it('a session row has its own context menu: 이름 바꾸기, then 세션 삭제 — the one ⌘⌫ command, item.trash', () => {
@@ -1215,8 +1314,8 @@ describe('the tutor beside a time reader (M8b spec 6.1, 12)', () => {
     expect(isCommandAvailable('tutor.attach', { ...ready, blocked: true })).toBe(false);
     expect(isCommandAvailable('tutor.attach', { ...LIB, videoOpen: true, tutorConsented: true, attachTarget: 'frame' })).toBe(false);
     expect(COMMANDS.filter((c) => c.accelerator === 'Shift+CmdOrCtrl+A').map((c) => c.id)).toEqual(['tutor.attach']);
-    // After ⌘F's group in the edit menu, never in the same group.
-    expect(availableMenuCommands(ready).filter((id) => commandById(id).menu?.menu === 'edit').slice(-1)).toEqual(['tutor.attach']);
+    // After ⌘F's group in the edit menu, never in the same group; 현재 시간에 메모 is the group after it (M9a).
+    expect(availableMenuCommands(ready).filter((id) => commandById(id).menu?.menu === 'edit').slice(-3)).toEqual(['tutor.attach', 'video.addMemo', 'video.frameMemo']);
   });
   it('the thumbnails stay the PDF’s alone', () => {
     expect(isCommandAvailable('reader.showThumbnails', VIDEO)).toBe(false);
@@ -1260,5 +1359,118 @@ describe('the tutor beside a time reader (M8b spec 6.1, 12)', () => {
     expect(isCommandAvailable('session.rename', { ...VIDEO, videoStage: true, sessionFocused: true }, [SESSION_TARGET])).toBe(false);
     expect(isCommandAvailable('session.rename', { ...VIDEO, sessionFocused: true }, [SESSION_TARGET])).toBe(true);
     expect(isCommandAvailable('session.rename', { ...LIB, libraryCount: 3, sessionFocused: true, videoStage: true }, [SESSION_TARGET])).toBe(true);
+  });
+});
+
+describe('⌘Z and ⇧⌘Z (M9a, P-7)', () => {
+  it('are main-owned registry commands in 편집 group 0, named as the menu names them, and not in the palette', () => {
+    expect(commandById('edit.undo')).toMatchObject({ label: '실행 취소', accelerator: 'CmdOrCtrl+Z', menu: { menu: 'edit', group: 0, order: 1 }, contexts: ['app'], palette: false });
+    expect(commandById('edit.redo')).toMatchObject({ label: '실행 복귀', accelerator: 'Shift+CmdOrCtrl+Z', menu: { menu: 'edit', group: 0, order: 2 }, contexts: ['app'], palette: false });
+    expect(MAIN_OWNED_COMMANDS.has('edit.undo') && MAIN_OWNED_COMMANDS.has('edit.redo')).toBe(true);
+  });
+  it('are on in both views and while blocked', () => {
+    for (const id of ['edit.undo', 'edit.redo'] as const) {
+      for (const ctx of [LIB, VIEWER, { ...LIB, blocked: true }, { ...VIEWER, blocked: true }]) expect(isCommandAvailable(id, ctx), id).toBe(true);
+    }
+  });
+  it("an 'annotate' command is judged in the reader only (its rule says more)", () => {
+    const probe: CommandSpec = { id: 'app.shortcuts', label: 'x', contexts: ['annotate'] };
+    expect(commandAvailable(probe, LIB)).toBe(false);
+    expect(commandAvailable(probe, VIEWER)).toBe(true);
+    expect(commandAvailable(probe, { ...VIEWER, blocked: true })).toBe(false);
+  });
+  it('the four annotation context fields are reported strictly and take part in sameCommandContext', () => {
+    const ctx = { ...VIEWER, pdfOpen: true, pdfAnnotatable: true, annotationTool: 'pen' as const, annotationSelected: true, frameDrawing: true };
+    expect(commandContextInput.parse(ctx)).toEqual(ctx);
+    expect(commandContextInput.safeParse({ ...VIEWER, annotationTool: 'laser' }).success).toBe(false);
+    expect(commandContextInput.safeParse({ ...VIEWER, editableFocus: true }).success).toBe(false);
+    expect(sameCommandContext(ctx, { ...ctx, annotationTool: 'eraser' })).toBe(false);
+    expect(sameCommandContext(ctx, { ...ctx })).toBe(true);
+  });
+});
+
+describe('the annotation tool commands (M9a Task 11)', () => {
+  const PDF = { ...VIEWER, pdfOpen: true, pdfAnnotatable: true };
+  const FRAME = { ...VIEWER, frameDrawing: true };
+  it('are six palette commands of the annotate context, keyed H U N P E and esc (esc yields to a menu)', () => {
+    const keys = { 'annotate.highlight': 'KeyH', 'annotate.underline': 'KeyU', 'annotate.note': 'KeyN', 'annotate.pen': 'KeyP', 'annotate.eraser': 'KeyE' } as const;
+    for (const [id, code] of Object.entries(keys)) expect(commandById(id as CommandId), id).toMatchObject({ contexts: ['annotate'], key: { code, noRepeat: true } });
+    expect(commandById('annotate.select')).toMatchObject({ label: '선택 도구', key: { code: 'Escape', yields: true, noRepeat: true }, contexts: ['annotate'] });
+    expect(COMMANDS.filter((c) => c.id.startsWith('annotate.') && !c.id.endsWith('Selection')).map((c) => [c.id, c.label, c.palette !== false, c.accelerator, c.menu])).toEqual([
+      ['annotate.highlight', '하이라이트', true, undefined, undefined], ['annotate.underline', '밑줄', true, undefined, undefined], ['annotate.note', '노트', true, undefined, undefined],
+      ['annotate.pen', '펜', true, undefined, undefined], ['annotate.eraser', '지우개', true, undefined, undefined], ['annotate.select', '선택 도구', true, undefined, undefined],
+    ]);
+  });
+  it('highlight, underline and note need a PDF that takes marks; pen and eraser also a still frame being drawn on', () => {
+    for (const id of ['annotate.highlight', 'annotate.underline', 'annotate.note'] as const) {
+      expect(isCommandAvailable(id, PDF), id).toBe(true);
+      expect(isCommandAvailable(id, { ...PDF, pdfAnnotatable: false }), id).toBe(false);
+      expect(isCommandAvailable(id, VIEWER), id).toBe(false);
+      expect(isCommandAvailable(id, FRAME), id).toBe(false);
+      expect(isCommandAvailable(id, { ...LIB, pdfAnnotatable: true }), id).toBe(false);
+      expect(isCommandAvailable(id, { ...PDF, blocked: true }), id).toBe(false);
+    }
+    for (const id of ['annotate.pen', 'annotate.eraser'] as const) {
+      expect(isCommandAvailable(id, PDF), id).toBe(true);
+      expect(isCommandAvailable(id, FRAME), id).toBe(true);
+      expect(isCommandAvailable(id, VIEWER), id).toBe(false);
+    }
+  });
+  it('esc is a command while a tool is on, a mark is selected or a card is drawn on, and otherwise left to the reader', () => {
+    expect(isCommandAvailable('annotate.select', PDF)).toBe(false); // the select tool, nothing selected: the stage's own esc
+    expect(isCommandAvailable('annotate.select', { ...PDF, annotationTool: 'pen' })).toBe(true);
+    expect(isCommandAvailable('annotate.select', { ...PDF, annotationSelected: true })).toBe(true);
+    expect(isCommandAvailable('annotate.select', FRAME)).toBe(true);
+    expect(isCommandAvailable('annotate.select', { ...PDF, pdfAnnotatable: false, annotationTool: 'pen' })).toBe(false);
+    expect(isCommandAvailable('annotate.select', { ...LIB, frameDrawing: true })).toBe(false);
+  });
+  it('region mode keeps its own esc: it leaves first, then the tool (X22)', () => {
+    expect(isCommandAvailable('annotate.select', { ...PDF, annotationTool: 'pen', regionMode: true })).toBe(false);
+    expect(isCommandAvailable('annotate.select', { ...PDF, annotationSelected: true, regionMode: true })).toBe(false);
+    expect(isCommandAvailable('annotate.select', { ...PDF, annotationTool: 'pen' })).toBe(true);
+  });
+  it('esc is two commands: the stage of a video and the tools share it, and a video reader has no tool to leave', () => {
+    expect(COMMANDS.filter((c) => c.key?.code === 'Escape').map((c) => c.id)).toEqual(['video.exitFullScreen', 'annotate.select']);
+    expect(isCommandAvailable('annotate.select', { ...VIEWER, videoOpen: true, videoStage: true })).toBe(false);
+    expect(isCommandAvailable('video.exitFullScreen', { ...PDF, annotationTool: 'pen' })).toBe(false);
+  });
+});
+
+describe('the selection menu and the annotation menu (M9a spec 5.5, 15)', () => {
+  const PDFX: CommandContextState = { ...VIEWER, pdfOpen: true, pdfAnnotatable: true };
+  it('the kinds, the rows and their places', () => {
+    expect(CONTEXT_MENU_KINDS).toEqual(expect.arrayContaining(['pdfSelection', 'annotation']));
+    expect(commandById('annotate.highlightSelection')).toMatchObject({ label: '하이라이트', submenu: 'annotationColors', palette: false, contexts: ['annotate'], contextMenu: { kinds: ['pdfSelection'], group: 1, order: 1 } });
+    expect(commandById('annotate.underlineSelection')).toMatchObject({ label: '밑줄', contextMenu: { kinds: ['pdfSelection'], group: 1, order: 2 } });
+    expect(commandById('annotation.setColor')).toMatchObject({ label: '색', submenu: 'annotationColors', contextMenu: { kinds: ['annotation'], group: 1, order: 1 } });
+    expect(commandById('annotation.delete')).toMatchObject({ label: '필기 삭제', key: { code: 'Backspace', yields: true }, alsoKey: { code: 'Delete', yields: true }, contextMenu: { kinds: ['annotation'], group: 2, order: 1 } });
+    expect(submenuProblems(COMMANDS, SUBMENUS)).toEqual([]);
+  });
+  it('the selection rows need a selected text of an annotatable PDF, the annotation rows a selected mark; ⌫ has no other key with it', () => {
+    for (const id of ['annotate.highlightSelection', 'annotate.underlineSelection'] as const) {
+      expect(isCommandAvailable(id, { ...PDFX, pdfSelection: true }), id).toBe(true);
+      expect(isCommandAvailable(id, PDFX), id).toBe(false);
+    }
+    for (const id of ['annotation.setColor', 'annotation.delete'] as const) {
+      expect(isCommandAvailable(id, { ...PDFX, annotationSelected: true }), id).toBe(true);
+      expect(isCommandAvailable(id, PDFX), id).toBe(false);
+    }
+    expect(COMMANDS.filter((c) => c.key?.code === 'Backspace' || c.alsoKey?.code === 'Delete').map((c) => c.id)).toEqual(['annotation.delete']);
+  });
+});
+
+describe('the pop-over commands (M9a Task 13)', () => {
+  const PDFX: CommandContextState = { ...VIEWER, pdfOpen: true, pdfAnnotatable: true };
+  it('노트 추가 closes the selection menu\'s first group, 노트 편집 stands second in the annotation menu', () => {
+    expect(commandById('annotate.noteSelection')).toMatchObject({ label: '노트 추가', palette: false, contexts: ['annotate'], contextMenu: { kinds: ['pdfSelection'], group: 1, order: 3 } });
+    expect(commandById('annotation.edit')).toMatchObject({ label: '노트 편집', palette: false, contexts: ['annotate'], contextMenu: { kinds: ['annotation'], group: 1, order: 2 } });
+    expect(commandById('annotate.noteSelection').key).toBeUndefined();
+    expect(commandById('annotation.edit').key).toBeUndefined();
+  });
+  it('노트 추가 needs selected text, 노트 편집 a selected mark, both in an annotatable PDF', () => {
+    expect(isCommandAvailable('annotate.noteSelection', { ...PDFX, pdfSelection: true })).toBe(true);
+    expect(isCommandAvailable('annotate.noteSelection', PDFX)).toBe(false);
+    expect(isCommandAvailable('annotation.edit', { ...PDFX, annotationSelected: true })).toBe(true);
+    expect(isCommandAvailable('annotation.edit', PDFX)).toBe(false);
   });
 });

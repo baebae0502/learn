@@ -8,6 +8,8 @@ export const reader = {
   /** After the page field: the field holds the current page. */
   pageOf: (total: number) => `/ ${total}`,
   pageField: '쪽\u00a0번호',
+  /** The page field's description while the "/ N" beside it is cut (a reader under 570). */
+  pageTotal: (total: number) => `전체 ${total}쪽`,
   /** Disabled-button tooltips (M-2). */
   firstPage: '첫 쪽입니다',
   lastPage: '마지막 쪽입니다',
@@ -29,6 +31,8 @@ export const reader = {
   scrollMode: '스크롤',
   spreadMode: '펼침',
   pdfStage: 'PDF 쪽',
+  /** The stage's accessible description: the keys that pick text there (R-D21). */
+  pdfStageKeys: '가운데 줄 고르기 ↩, 고른 글 넓히기 ⇧ 화살표, 하이라이트나 밑줄 도구에서는 다시 ↩ 긋기, 고르기 풀기 esc',
   lockedTitle: '암호로 보호된 PDF입니다',
   lockedBody: '암호를 입력하면 엽니다. 암호는 저장하지 않으므로 다음에 열 때 다시 묻습니다.',
   password: '암호',
@@ -68,7 +72,7 @@ export const reader = {
   findNext: '다음 찾기',
   findClose: '찾기 닫기',
   /** The sidebar while a PDF is read (spec 4.7). */
-  navLabel: '썸네일·목차·세션',
+  navLabel: '썸네일·목차·필기·세션',
   thumbnails: '썸네일',
   outline: '목차',
   thumbnailList: '쪽 썸네일',

@@ -62,7 +62,7 @@ const isHaeyo = (text: string): boolean => HAEYO.test(text.replace(YO_NOUNS, '')
 
 // Same rules as the mockups' copyLint (docs/design/mockups/assets/mockup.js).
 const DETERMINER = /(?:^|[\s(‘“])(이|그|저|새|다른|각|모든|어느) (?=[가-힣])/;
-const COMPOUNDS = ['쪽 번호', '디스크 공간', '필기와 태그', '지운 것', '새 위치', 'G 단백질', '새 컬렉션', '어느 쪽', '원본 파일', '자막 파일', '현재 위치', '본문 일치', '읽은 대본', '동영상 화면', '지금 화면', '붙인 화면', '전체 질문', '질문 달기', '문장 붙이기', '영역 붙이기', '연결 도구', '자료 더하기', '이 세션'];
+const COMPOUNDS = ['쪽 번호', '디스크 공간', '필기와 태그', '지운 것', '새 위치', 'G 단백질', '새 컬렉션', '어느 쪽', '원본 파일', '자막 파일', '현재 위치', '본문 일치', '읽은 대본', '동영상 화면', '지금 화면', '붙인 화면', '전체 질문', '질문 달기', '문장 붙이기', '영역 붙이기', '연결 도구', '자료 더하기', '이 세션', '필기 색', '필기 도구', '필기 칸', '시간 메모', '정지 화면', '확인 문제', '임시 내보내기', '필기 내보내기', '펜 필기'];
 const INTERNAL = /SHA-256|해시|staging|관리형|경로만 기록/;
 /** The technical values design-spec 9 allows, in the item panel's file section only; nothing else may say them. */
 const TECHNICAL_COPY = new Set(['t.inspector.fileSha', 't.inspector.copySha']);
@@ -71,6 +71,9 @@ const show = (s: { at: string; text: string }) => `${s.at}: ${s.text}`;
 describe('UI copy (design-spec 4, 9)', () => {
   it('binds determiner + noun and the listed compounds with U+00A0', () => {
     expect(copy.filter((s) => DETERMINER.test(s.text) || COMPOUNDS.some((c) => s.text.includes(c))).map(show)).toEqual([]);
+  });
+  it('binds kind + count ("필기 12개", spec 17) with U+00A0', () => {
+    expect(copy.filter((s) => /필기 [0-9]+개/.test(s.text)).map(show)).toEqual([]);
   });
   it('keeps "찾을 수" of the item panel\'s note on one line, as "가져올 수" is kept elsewhere', () => {
     expect(t.inspector.noInfo).toContain('찾을\u00a0수');

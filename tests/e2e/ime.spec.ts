@@ -233,3 +233,60 @@ test('the @ picker: the letters being composed are the query; ↓, ↩ and esc d
     await app.close();
   }
 });
+
+test('the annotation pop-over\'s note field: ↩ and esc during a composition neither add a line nor close it; ⌘↩ during one does not close it; the syllable is saved once it is committed, and esc then closes it', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'), { env: { LEARN_E2E_SETTINGS: '' } });
+  try {
+    const [doc] = await importPaths(page, [path.join(FIXTURES, 'paragraphs.pdf')]);
+    await openItem(page, 'paragraphs');
+    await expect(page.getByTestId('pdf-viewer')).toHaveAttribute('data-rendered', /^[1-9]/);
+    const records = () => page.evaluate((id) => [...((window as unknown as { __learnAnnotations: { getState(): { items: Record<string, { records: Map<string, { body: { text?: string } }> } | undefined> } } }).__learnAnnotations.getState().items[id]?.records.values() ?? [])].map((r) => r.body.text), doc!.id);
+    // A point note: the note tool, a press on the page.
+    await page.getByTestId('pdf-stage').focus();
+    await page.keyboard.press('n');
+    const box = (await page.locator('.pdfViewer .page[data-page-number="1"]').boundingBox())!;
+    await page.mouse.click(box.x + box.width - 34, box.y + 120);
+    const pop = page.getByTestId('annot-pop');
+    const field = page.getByTestId('annot-pop-note');
+    await expect(field).toBeFocused();
+    const cdp = await page.context().newCDPSession(page);
+    // Which key ended the composition, if one did (macOS ends it on a ⌘ key: the next Mac run says so in the annotation below).
+    await field.evaluate((el) => {
+      const w = window as unknown as { __endedAfter?: string | null; __lastKey?: string };
+      w.__endedAfter = null;
+      el.addEventListener('keydown', (e) => { const k = e as KeyboardEvent; w.__lastKey = `${k.metaKey ? '⌘' : k.ctrlKey ? '⌃' : ''}${k.key}`; }, true);
+      el.addEventListener('compositionend', () => { w.__endedAfter ??= w.__lastKey ?? '(no key)'; });
+    });
+    const endedAfter = () => page.evaluate(() => (window as unknown as { __endedAfter?: string | null }).__endedAfter ?? null);
+    await cdp.send('Input.imeSetComposition', { text: '증', selectionStart: 1, selectionEnd: 1 });
+    // ↩ that confirms a syllable is the IME's: no line break and the pop-over stays; esc (keyCode 229) does not close it either.
+    for (const key of ['Enter', 'Escape'] as const) {
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code: key, windowsVirtualKeyCode: 229, nativeVirtualKeyCode: 229 });
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key, windowsVirtualKeyCode: 229, nativeVirtualKeyCode: 229 });
+    }
+    await settled(page);
+    await expect(pop).toBeVisible();
+    expect(await field.inputValue()).not.toContain('\n');
+    expect(await records(), 'a syllable still being composed is not saved').toEqual([]);
+    expect(await endedAfter(), 'the composition is still on').toBeNull();
+    // ⌘↩ / ctrl+↩ from the IME does not close it, and a syllable still composing is not saved by it. A ⌘ key ends a composition on macOS (Mac
+    // midpoint 48174279360: the syllable was then saved, as committed text is), so what is saved after it is asked off macOS only.
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 229, nativeVirtualKeyCode: 229, modifiers: process.platform === 'darwin' ? 4 : 2 });
+    await settled(page);
+    await expect(pop).toBeVisible();
+    expect(await field.inputValue()).not.toContain('\n');
+    if (process.platform !== 'darwin') expect(await records(), 'ctrl+↩ does not save a syllable still being composed').toEqual([]);
+    testInfo.annotations.push({ type: 'composition', description: `ended after: ${(await endedAfter()) ?? 'nothing (still composing)'}` });
+    // Committed: saved once, as written (the field's text replaced, whether the syllable is still composing or was committed by the ⌘ key).
+    await field.evaluate((el: HTMLTextAreaElement) => el.select());
+    await cdp.send('Input.insertText', { text: '증폭' });
+    await expect(field).toHaveValue('증폭');
+    await expect.poll(records).toEqual(['증폭']);
+    // The same esc, with no composition, closes it (the control), and the text stays.
+    await page.keyboard.press('Escape');
+    await expect(pop).toHaveCount(0);
+    expect(await records()).toEqual(['증폭']);
+  } finally {
+    await app.close();
+  }
+});

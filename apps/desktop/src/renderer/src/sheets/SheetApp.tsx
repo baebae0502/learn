@@ -6,6 +6,7 @@ import { BackupDoneSheet } from './BackupDoneSheet';
 import { RestoreDoneSheet } from './RestoreDoneSheet';
 import { LibraryCheckSheet } from './LibraryCheckSheet';
 import { PurgeSheet } from './PurgeSheet';
+import { UnsavedAnnotationsSheet } from './UnsavedAnnotationsSheet';
 import { ShortcutsSheet } from './ShortcutsSheet';
 
 export const resolveSheet = (result: SheetResult): void => void api().sheet.resolve(result);
@@ -20,5 +21,6 @@ export function SheetApp() {
   if (p.kind === 'libraryCheck') return <LibraryCheckSheet payload={p} />;
   if (p.kind === 'backupDone') return <BackupDoneSheet payload={p} />;
   if (p.kind === 'restoreDone') return <RestoreDoneSheet payload={p} />;
+  if (p.kind === 'unsavedAnnotations') return <UnsavedAnnotationsSheet payload={p} />;
   return <ShortcutsSheet view={p.kind === 'shortcuts' ? p.view : undefined} />;
 }

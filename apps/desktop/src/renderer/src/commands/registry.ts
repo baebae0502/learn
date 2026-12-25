@@ -1,10 +1,13 @@
-import { COMMANDS, isCommandAvailable, type CommandArgs, type CommandContextState, type CommandId, type CommandTargetInfo, type PickedCommand } from '@learn/domain/commands';
-import type { ImageBackground, PageColor, ScrollModeName, SpreadModeName, StorageMode } from '@learn/domain';
+import { COMMANDS, SHOWN_ITEM_COMMANDS, isCommandAvailable, type CommandArgs, type CommandContextState, type CommandId, type CommandTargetInfo, type PickedCommand } from '@learn/domain/commands';
+import type { AnnotationTool, ImageBackground, PageColor, ScrollModeName, SpreadModeName, StorageMode } from '@learn/domain';
+import { api } from '../api';
+import { escapeStep, pressTool, type AnnotateTabStore } from '../annotations/annotateTab';
+import { isEditing } from './isEditing';
 import type { TextSize, TextSizeUpdate } from '../settings/textSize';
 import type { PendingJump, ReaderNav, ZoomValue } from '../viewers/pdf/readerStore';
 
 /** What a video command does to the shown video (the video reader's handle runs it). */
-export type VideoAction = 'playPause' | 'back10' | 'forward10' | 'back5' | 'forward5' | 'frameBack' | 'frameForward' | 'slower' | 'faster' | 'toggleMute' | 'toggleFullScreen' | 'exitFullScreen' | 'toggleCaptions' | 'addSubtitles';
+export type VideoAction = 'playPause' | 'back10' | 'forward10' | 'back5' | 'forward5' | 'frameBack' | 'frameForward' | 'slower' | 'faster' | 'toggleMute' | 'toggleFullScreen' | 'exitFullScreen' | 'toggleCaptions' | 'addSubtitles' | 'addMemo' | 'frameMemo';
 
 /** What the main window can do now: its command context plus the handlers. Rebuilt every render; later tasks add handlers. */
 export interface CommandEnv extends CommandContextState {
@@ -105,6 +108,10 @@ export interface CommandEnv extends CommandContextState {
   openExternally(itemId: string): void;
   /** 사본 내보내기…: main's save panel, then the copy; the toast that says it is saved can reveal it. */
   exportCopy(itemId: string): void;
+  /** 필기 내보내기…: the item's stored notes as Markdown (its unsent notes go first); the toast that says it is saved can reveal it. */
+  exportNotes(itemId: string): void;
+  /** The shown reader tab's item (null in the library, or with no item): what an item command of SHOWN_ITEM_COMMANDS acts on in a reader. */
+  shownItem(): string | null;
   /** 정보 편집: the item panel shows (if folded) and its 정보 section becomes the form. */
   editInfo(itemId: string): void;
   /** 컬렉션에 추가 ▸: the items into the collection a menu row names, or (addSelection) into a new one named in the tree. */
@@ -125,6 +132,29 @@ export interface CommandEnv extends CommandContextState {
   purge(rows: TrashRows): void;
   /** 휴지통 비우기… (spec 4.5): the sheet, then the delete. */
   emptyTrash(): void;
+  /**
+   * ⌘Z and ⇧⌘Z away from a text field (spec 7.6, P-7): the shown reader tab's item undoes or redoes its newest annotation step and the reader goes to
+   * where it was (the page or the time). Nothing when no step is left.
+   */
+  annotationUndo(action: 'undo' | 'redo'): void;
+  /** The shown reader tab's annotating (its tool, selection, popover, card drawn on), or null with no reader shown: H U N P E and esc act on it. */
+  annotateStore(): AnnotateTabStore | null;
+  /** Text of the shown PDF is selected in its page (the live selection, not the 300 ms read): H and U then mark it instead of changing the tool (spec 5.4, N13). */
+  hasTextSelection(): boolean;
+  /** Highlights or underlines the live selection, in the colour in force or the one a menu row names: one annotation a page, one undo step (spec 6.1). */
+  annotateSelection(type: 'highlight' | 'underline', color?: number): void;
+  /** N over selected text and the selection menu's 노트 추가: a highlight in the colour in force, its pop-over open with the focus in the note field (N13). */
+  noteSelection(): void;
+  /** 노트 편집: the pop-over of the selected annotation opens, the focus in its note field. */
+  editAnnotation(): void;
+  /** 색 ▸ of the annotation menu: the selected annotation takes this colour, in one undo step; the colour of the next one stays. */
+  setAnnotationColor(color: number): void;
+  /** ⌫ and the menu's 필기 삭제: the selected annotation is deleted, in one undo step, with no sheet and no toast (spec 6.6). */
+  deleteAnnotation(): void;
+  /** esc with a keyboard pick held on the stage (↩ and the ⇧ arrows): the pick is let go, and nothing else happens in that press. False when none is held. */
+  cancelKeyboardPick(): boolean;
+  /** esc on a card being drawn on, once nothing else was left to let go of: the drawing ends. */
+  endFrameDrawing?(): void;
   /** ⌘, (Task 10; main-owned: main opens the window, also from the palette). */
   openSettings(): void;
   /** ⌘+ / ⌘− / ⌘0 (Task 10): the UI text size pref, as a step from the newest size (settings/textSize.ts). */
@@ -229,8 +259,62 @@ const sessionOf = (env: CommandEnv, target: CommandTarget, orCurrent: boolean): 
 /** A colour key: the tag at the slot goes on the items handed over (the table selection), or off them when all have it. */
 const colorAt = (slot: number): Handler => (env, t) => env.toggleTagPosition(slot, t.itemIds ?? []);
 
+/**
+ * ⌘Z / ⇧⌘Z (P-7): a text field undoes its own text, through main (`ui:nativeEdit` acts on the page's webContents); anything else undoes the
+ * shown item's annotations. A window that is held, blocked by work or under a modal surface leaves the annotations alone (main-owned commands
+ * are available there, for the field).
+ */
+const editHandler = (action: 'undo' | 'redo'): Handler => (env) => {
+  if (isEditing(document.activeElement)) {
+    void api().ui.nativeEdit({ action });
+    return;
+  }
+  if (env.blocked || env.modal || env.held) return;
+  env.annotationUndo(action);
+};
+
+/** H U N P E (spec 5.4): the tool of the shown tab. Selected text takes H, U and N to itself (Tasks 12 and 13 fill that branch before this one). */
+const toolHandler = (tool: AnnotationTool): Handler => (env) => {
+  const tab = env.annotateStore();
+  if (tab) pressTool(tab, tool);
+};
+
+/** H and U (N13): over a selection of text they draw on it once, in the colour in force, and the tool stays; with none they are the tool's key. */
+const markHandler = (tool: 'highlight' | 'underline'): Handler => (env) => {
+  if (env.hasTextSelection()) env.annotateSelection(tool);
+  else toolHandler(tool)(env, {});
+};
+
+/** N (spec 5.4, N13): over selected text a highlight with its note field open; with none, the note tool. */
+const noteHandler: Handler = (env) => {
+  if (env.hasTextSelection()) env.noteSelection();
+  else toolHandler('note')(env, {});
+};
+
 /** Renderer side of the registry: exactly one handler per command id (menus can only show handled commands). */
 export const COMMAND_HANDLERS: Record<CommandId, Handler> = {
+  'edit.undo': editHandler('undo'),
+  'edit.redo': editHandler('redo'),
+  'annotate.highlight': markHandler('highlight'),
+  'annotate.underline': markHandler('underline'),
+  'annotate.note': noteHandler,
+  'annotate.noteSelection': (env) => env.noteSelection(),
+  'annotation.edit': (env) => env.editAnnotation(),
+  'annotate.pen': toolHandler('pen'),
+  'annotate.eraser': toolHandler('eraser'),
+  // esc: the popover closes, else the selected mark lets go, else the select tool, else the card's drawing ends: one of them per press.
+  // The selection menu's rows: the colour of 하이라이트 ▸ comes as the row's value; 밑줄 has none and takes the colour in force.
+  'annotate.highlightSelection': (env, t) => env.annotateSelection('highlight', t.args?.position),
+  'annotate.underlineSelection': (env) => env.annotateSelection('underline'),
+  'annotation.setColor': (env, t) => {
+    if (t.args?.position !== undefined) env.setAnnotationColor(t.args.position);
+  },
+  'annotation.delete': (env) => env.deleteAnnotation(),
+  'annotate.select': (env) => {
+    if (env.cancelKeyboardPick()) return;
+    const tab = env.annotateStore();
+    if (tab && escapeStep(tab) === 'frame') env.endFrameDrawing?.();
+  },
   'file.importManaged': (env) => env.importFiles('managed'),
   'file.importLinked': (env) => env.importFiles('linked'),
   'file.checkLibrary': (env) => env.checkLibrary(),
@@ -245,6 +329,7 @@ export const COMMAND_HANDLERS: Record<CommandId, Handler> = {
   'translation.translateSelection': (env) => env.translateSelection(),
   'reader.showThumbnails': (env) => env.showReaderNav('thumbnails'),
   'reader.showOutline': (env) => env.showReaderNav('outline'),
+  'reader.showNotes': (env) => env.showReaderNav('notes'),
   'reader.showSessions': (env) => env.showReaderNav('sessions'),
   'session.rename': (env, t) => {
     const id = sessionOf(env, t, true);
@@ -274,6 +359,7 @@ export const COMMAND_HANDLERS: Record<CommandId, Handler> = {
   'item.showInFolder': (env, t) => env.showInFolder(itemOf(t)),
   'item.openExternally': (env, t) => env.openExternally(itemOf(t)),
   'item.exportCopy': (env, t) => env.exportCopy(itemOf(t)),
+  'item.exportNotes': (env, t) => env.exportNotes(itemOf(t)),
   'item.editInfo': (env, t) => env.editInfo(itemOf(t)),
   'collection.addItems': (env, target) => env.addToCollection(target.itemIds ?? [], target.args ?? {}),
   'collection.removeItems': (env, target) => env.removeFromCollection(target.itemIds ?? []),
@@ -362,6 +448,8 @@ export const COMMAND_HANDLERS: Record<CommandId, Handler> = {
   'video.exitFullScreen': (env) => env.video('exitFullScreen'),
   'video.toggleCaptions': (env) => env.video('toggleCaptions'),
   'video.addSubtitles': (env) => env.video('addSubtitles'),
+  'video.addMemo': (env) => env.video('addMemo'),
+  'video.frameMemo': (env) => env.video('frameMemo'),
   'trash.empty': (env) => env.emptyTrash(),
   'view.nextPane': (env) => env.focusPane(1),
   'view.previousPane': (env) => env.focusPane(-1),
@@ -397,6 +485,10 @@ export function contextOf(env: CommandEnv): CommandContextState {
     ...(env.videoOpen && env.attachTarget ? { attachTarget: env.attachTarget } : {}),
     ...(env.pdfOpen && env.regionMode ? { regionMode: true } : {}),
     ...(env.pdfOpen && env.pdfScroll ? { pdfScroll: env.pdfScroll } : {}),
+    ...(env.pdfOpen && env.pdfAnnotatable ? { pdfAnnotatable: true, ...(env.annotationTool && env.annotationTool !== 'select' ? { annotationTool: env.annotationTool } : {}), ...(env.annotationSelected ? { annotationSelected: true } : {}) } : {}),
+    // A card being drawn on belongs to a video that has its picture (never an audio, never a PDF): the keys P, E and esc read it there.
+    ...(env.videoOpen && env.audioOpen !== true && env.frameDrawing ? { frameDrawing: true } : {}),
+    ...(env.notesShown ? { notesShown: true } : {}),
     ...(env.historyBack ? { historyBack: true } : {}),
     ...(env.historyForward ? { historyForward: true } : {}),
     ...(env.pdfSelection ? { pdfSelection: true } : {}),
@@ -423,12 +515,19 @@ export function contextOf(env: CommandEnv): CommandContextState {
  * command the table's selection, which only the library view shows (spec 6: off in the reader, as main's availableMenuCommands
  * judges it).
  */
+/** The shown tab's item as a target (the commands of SHOWN_ITEM_COMMANDS in a reader): none while there is no item. */
+export function shownItemTarget(env: CommandEnv): CommandTarget {
+  const id = env.shownItem();
+  return { itemIds: id === null ? [] : [id] };
+}
+
 export function menuTarget(id: CommandId, env: CommandEnv): CommandTarget {
   const contexts = COMMANDS.find((c) => c.id === id)?.contexts ?? [];
   const focused = contexts.includes('session') && env.sessionFocused ? env.focusedSession() : null;
   if (focused !== null) return { conversationIds: [focused] };
   if (contexts.includes('trash') && env.scope === 'trash' && env.view === 'library') return env.trashSelection();
   if (!contexts.includes('item')) return {};
+  if (SHOWN_ITEM_COMMANDS.has(id) && env.view === 'viewer') return shownItemTarget(env);
   return { itemIds: env.view === 'library' ? env.selection() : [] };
 }
 

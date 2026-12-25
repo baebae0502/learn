@@ -260,7 +260,7 @@ test('the ⌘/ sheet from an audio names its group 오디오 and has no frame or
     // The panel and sidebar lines stand in 앱, after 사이드바 보기/가리기 (cut B′), and not in 오디오.
     const side = audio.appRows.findIndex((r) => r.includes('사이드바'));
     expect(side).toBeGreaterThanOrEqual(0);
-    expect(audio.appRows.slice(side + 1, side + 3)).toEqual(['정보 / 튜터 보기', '대본 / 세션 보기']);
+    expect(audio.appRows.slice(side + 1, side + 3)).toEqual(['정보 / 튜터 보기', '대본 / 시간\u00a0메모 / 세션 보기']);
     expect(audio.rows.filter((r) => /튜터|세션/.test(r))).toEqual([]);
   } finally {
     await app.close();

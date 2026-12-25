@@ -1,6 +1,6 @@
 # ADR-0003: 저장 구조
 
-- 상태: 채택 (2026-10-20), 스키마 v2 반영 (2026-10-21, M2), 점검·백업·복원·영구 삭제 반영 (2026-11-02, M6) · 관련: spec 08·09·12, ADR-0007 · 스키마 v6 반영 (2026-11, M8a) · 스키마 v8 반영 (2026-12, T1b)
+- 상태: 채택 (2026-10-20), 스키마 v2 반영 (2026-10-21, M2), 점검·백업·복원·영구 삭제 반영 (2026-11-02, M6) · 관련: spec 08·09·12, ADR-0007 · 스키마 v6 반영 (2026-11, M8a) · 스키마 v8 반영 (2026-12, T1b) · 스키마 v9 반영 (2026-12, M9a)
 
 ## 결정
 - 라이브러리 = 한 폴더: `library.sqlite`, `assets/<sha256 앞 2자>/<sha256>`, `staging/`, `derived/`, `exports/`. 기본 위치 macOS `~/Library/Application Support/Learn/Library`, Linux `~/.config/Learn/Library`(앱 이름 `Learn`), `LEARN_LIBRARY_DIR`로 바꿀 수 있다.
@@ -96,6 +96,17 @@ SQLite는 CHECK를 고칠 수 없어 `items`와 `anchors`를 다시 만든다. `
 - 백업은 `VACUUM INTO`라 새 표가 코드 없이 들어가고, 매니페스트 `counts`에 선택 필드 `conversationMaterials` · `paragraphs`가 더해졌다(복원의 `countsMatch`는 있는 필드만 본다 — 옛 백업과 맞는다). v7 백업을 복원하면 008이 돈다. 점검(M6)은 새 줄이 없다 — 문단은 쪽 글의 외래 키에, 세션 자료는 대화 · 자료의 외래 키에 묶여 고아 행이 생길 수 없다.
 
 검증: `migrate.test.ts` "migration v8 (tutor-materials)" — v7 실데이터 모양의 라이브러리에서 모든 행과 rowid가 같고 `foreign_key_check`가 비며 대화마다 `A` 행이 하나 생기고 `.pre-v8.bak`이 v7인 것, 새 CHECK · 고유 색인, 실패하는 008이 v7을 남기는 것. 시간은 `migrate.perf.test.ts`(`pnpm test`의 둘째 실행)가 대화 1만 · 출처 4만 · 도구 기록 4만을 2초 안(단위 상한)으로 지키고, 이 서버(`taskset -c 0-3`)에서 세 번 재어 491 · 492 · 524 ms다(007은 169 ms) — [`next-session.md`](../next-session.md) "T1b 결과". 이전 마이그레이션의 시험은 `version <= 7`로 고정했다.
+
+## 스키마 v9 (M9a, `packages/db/src/migrations/009-annotations.ts`, 이름 `annotations`)
+`annotations`만 **다시 만들고**(새 표 → 옮기기 → 옛 표 지우기 → 이름 바꾸기 — 005의 순서 규칙) 나머지는 새 표다. 이 표를 가리키는 표가 없으므로 **외래 키를 켠 채** 돈다(`foreignKeysOff` 없음 — 004 · 005 · 007과 다르다). 새 표 셋(`annotation_texts` · `annotation_images` · `message_proposals`)은 이름 바꾸기 뒤에 만들어 새 `annotations`를 가리킨다. 대기 중인 마이그레이션이 하나면 `.pre-v9.bak`도 하나다(M9 명세 14.1).
+- **`annotations`를 다시 만든 이유**(명세 N4): 종류 CHECK(`'stroke','highlight','note'`)를 여섯(`highlight` · `underline` · `note` · `ink` · `memo` · `frame`)으로 넓혀야 하고, 자료별 열 `item_id`(`items`에 `CASCADE` — ADR-0006 9절), 색 칸 정수 `color`(1–8), 튜터 제안의 출처 `origin_message_id`(`messages`에 `SET NULL` — ADR-0009 6절)가 필요하며, `operation_id`의 `UNIQUE`는 한 호출이 여러 행을 쓰는 저장(명세 7.3 — 같은 `operationId`를 다시 보내면 아무것도 쓰지 않는다)과 맞지 않아 뺐다. `anchor_id`는 `anchors`에 `RESTRICT`, `body_json`은 `json_valid` · 262,144자, `version ≥ 1`, `deleted_at`(지우기 = 표시, 다음 시작에 영구히 — ADR-0006 9절). 색인: `anchor_id`, `(item_id, type) WHERE deleted_at IS NULL`, `deleted_at`, `origin_message_id`.
+- **옮기기**: v8의 `annotations`에는 행이 없었지만(쓰는 코드가 없었다) 009는 옮길 수 있는 행을 모두 옮긴다 — rowid를 지키고, 앵커의 판본 → 그 자산을 원본으로 쓰는 가장 먼저 가져온 자료가 `item_id`, `stroke` → `ink`, 색 `GLOB '[1-8]'`가 아니면 1, 잘못되었거나 너무 긴 JSON은 `'{}'`, 자료를 찾지 못한 행(고아)은 버린다.
+- **필기 글 `annotation_texts(id INTEGER PRIMARY KEY, annotation_id UNIQUE, text 1–4,000)` + 외부 내용 FTS5 `annotation_texts_fts`**(trigram `remove_diacritics 2`, `page_texts` · `cue_texts`와 같은 세 트리거): 글을 정수 키 표에 따로 두는 이유(명세 N27b) — `annotations`는 글 기본 키 표라 그 rowid를 FTS의 열쇠로 쓸 수 없다. SQLite의 `VACUUM`(백업의 `VACUUM INTO` 포함)은 명시한 `INTEGER PRIMARY KEY`가 없는 표의 rowid를 바꿀 수 있다. 저장소가 만들기 · 고치기에서 글 행을 쓰고(빈 글이면 행을 지움) 필기와 함께 `CASCADE`로 지워진다(ADR-0008 11절).
+- **정지 화면 그림 `annotation_images(annotation_id PK, mime 'image/jpeg', width · height 1–1280, bytes 1 B–1 MiB, sha256)`**: 그림을 파일이 아니라 DB 행에 두는 이유(명세 N24)는 M8b `message_images`의 K33 그대로다 — 백업은 `VACUUM INTO` 하나이고, 영구 삭제는 `CASCADE`이며, 지울 파일이 없다. `message_images`에 넣지 않는다(메시지가 아니고 그 표의 기본 키가 메시지의 것이다). 그림은 `annotations:apply`의 `frame` 만들기에서만 들어오고 main이 먼저 `checkImage`(SOI · EOI · 첫 SOF의 크기)로 본다(M9a 계획 P-12).
+- **M9b의 두 표도 009에 든다**(명세 N2 — "스키마 하나가 그 마일스톤 몫을 다"): `cards`(확인 문제 — 자료별 `item_id CASCADE`, 제 앵커 `RESTRICT`, 문제 1–500 · 정답 1–1,000자)와 `message_proposals(message_id, ordinal 0–3)`(튜터 제안 — 답과 함께 `CASCADE`, 받아들인 결과 `annotation_id` · `card_id`는 `SET NULL`, 상태 짝 CHECK 넷). M9b까지 비어 있고, M9a의 영구 삭제 · 시작 쓸기 · 백업 개수가 이미 그 둘을 센다(계획 P-9). M9b에는 마이그레이션이 없다.
+- 백업은 `VACUUM INTO`라 새 표가 코드 없이 들어가고, 매니페스트 `counts`에 선택 필드 `annotations`(지우지 않은 필기, 휴지통 자료 포함) · `annotationImages` · `cards` · `messageProposals`가 더해졌다(복원의 `countsMatch`는 있는 필드만 본다 — 옛 백업과 맞는다). v8 백업을 복원하면 009가 돈다. 점검 줄의 필기 수는 살아 있는 자료의 지우지 않은 필기라 백업 수와 다르다(`LibraryRepository.liveAnnotations()`, 계획 P-16). 점검이 찾을 새 줄은 없다 — 필기 · 글 · 그림은 자료의 외래 키에 묶여 고아가 생길 수 없다.
+
+검증: `migrate.test.ts` "migration v9 (annotations)" 아홉 시험 — 합성 v8 행 셋(옮겨짐 · `stroke` → `ink` · 고아 버림)으로 올리기, `annotations` · 글 · 그림 · 카드 · 제안의 CHECK(각각 양성 대조 뒤), FTS 트리거, `CASCADE` · `SET NULL` · `RESTRICT`, 실패하는 009가 v8을 남김. 몸 262,144 / 262,145자의 경계를 정확히 잰다. 시간은 `migrate.perf.test.ts`가 자료 1만 · 앵커 1만 · 필기 1만의 v8 DB를 2초 안(단위 상한)으로 지키고, 이 서버에서 **98 ms**다(같은 실행의 008은 557 ms — M9a Task 2). 이전 마이그레이션의 시험은 `version <= 8`로 고정했다(v1 꼴로 `annotations`에 쓰던 시험 여섯은 v9 꼴로 바꿨다 — 사전 점검 R-D2 · R-D3).
 
 ## 마이그레이션 번호 (M8b 계획의 사전 점검, 2026-11-27)
 병합 순서 M8a → M8b → T1b → M9대로 번호를 정해 두었다: M8a `006`(`subtitles`), M8b `007`(`audio-time`), T1b `008`(`tutor-materials`, T1b 명세 10.1), M9 `009`(`annotations`, M9 명세 14.1). 이름이 저마다 다르고 스냅숏도 `.pre-v7.bak` · `.pre-v8.bak` · `.pre-v9.bak`로 따로다. 한 마이그레이션의 시험은 `version <=` 그 번호로 고정해 다음 번호가 들어와도 그대로 돈다(M8b 계획 P-10 · T1b 계획 P-5).

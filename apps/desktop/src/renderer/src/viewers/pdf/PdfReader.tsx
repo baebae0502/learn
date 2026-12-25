@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Search } from 'lucide-react';
 import type { LibraryItem } from '@learn/domain';
+import { annotationsStore, useItemAnnotations } from '../../annotations/annotationStore';
+import { annotationBounds } from './annotationFocus';
 import { useCommands } from '../../commands/CommandProvider';
 import { usePrefs } from '../../data/queries';
 import { isEditing } from '../../commands/keymap';
@@ -26,15 +28,25 @@ import { PdfDocumentView } from './PdfDocumentView';
 import { RegionTool } from './RegionTool';
 import { keepsPendingJump, useReader, type PendingJump } from './readerStore';
 import { canGoBack, canGoForward } from './history';
-import { useReaderScope, useReaderShown } from '../readerScope';
+import { useAnnotate, useReaderScope, useReaderShown } from '../readerScope';
 import { pageStepAction, SCREEN_STEP, stageKeyAction } from './stageKeys';
 import { spreadStep } from './spread';
 import { usePdfDocument } from './usePdfDocument';
 import { SepiaFilter } from './SepiaFilter';
+import { SaveChip } from '../../annotations/SaveChip';
+import { AnnotationTools } from './AnnotationTools';
+import { AnnotationPopover } from '../../annotations/AnnotationPopover';
+import { openPopover } from '../../annotations/annotateTab';
+import { startNote } from '../../annotations/startNote';
+import { visibleCentre } from '../../annotations/notePoint';
+import { annotateSelection, liveTextSelection } from '../../annotations/annotateSelection';
+import { createStageSelection, type FocusMove, type StageSelection } from './stageSelection';
+import { useToolbarFold } from './useToolbarFold';
 import { ViewMenu } from './ViewMenu';
 import { ZoomField } from './ZoomField';
 import { clampZoom } from './zoom';
 import { currentCiteOfJump } from '../../tutor/tutorStore';
+import { useKeyboardOpenFocus } from '../stageFocus';
 
 type PageJump = Extract<PendingJump, { kind: 'page' }>;
 
@@ -54,6 +66,7 @@ export function PdfReader({ item }: { item: LibraryItem }) {
   /** The document opened but the viewer could not show it. */
   const [viewFailed, setViewFailed] = useState(false);
   const stageRef = useRef<HTMLDivElement>(null);
+  useKeyboardOpenFocus(stageRef, shown);
   /** The view's scroller, as the view reports it: the scroll bar watch follows a view that mounts again. */
   const [scroll, setScroll] = useState<HTMLElement | null>(null);
   const ready = pdf?.ready === true && handle !== null;
@@ -61,10 +74,36 @@ export function PdfReader({ item }: { item: LibraryItem }) {
   const history = useReader((s) => s.history);
   // A time jump is a video's: this reader takes only the page ones.
   const pendingJump = useReader((s) => (s.pendingJump?.kind === 'page' ? s.pendingJump : null));
+  // A note row of 본문 일치: the annotation to go to; its record once the item's annotations are read (undefined before, null when it is gone).
+  const noteJump = useReader((s) => (s.pendingJump?.kind === 'annotation' ? s.pendingJump : null));
+  const noteRecord = useItemAnnotations(item.id, (s) => (noteJump === null || !s?.loaded ? undefined : (s.records.get(noteJump.annotationId) ?? null)));
   const { run } = useCommands();
   const locked = open.status === 'password';
   const broken = open.status === 'failed' || viewFailed;
   const noPages = locked ? 'locked' : broken ? 'none' : null;
+  // The annotation tools: usable once the pages are drawn and the item is outside the trash (the same rule as the keys' context); the bar folds the group when it is narrow.
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const trashed = useReader((s) => s.noPages.host === 'trashed');
+  const annotTool = useAnnotate((s) => s.tool);
+  /** What the stage's polite live region says now (the keyboard's pick, a mark made); an alternating tail lets the same words be said twice. */
+  const [said, setSaid] = useState('');
+  useEffect(() => {
+    let flip = false;
+    scope.say.current = (text) => setSaid(text + ((flip = !flip) ? '' : '\u00a0'));
+    return () => {
+      scope.say.current = null;
+    };
+  }, [scope]);
+  /** The stage's keyboard selection (R-D21), made once per viewer: it keeps the end that ⇧ and an arrow move. (A hook: above the early returns.) */
+  const picked = useRef<{ viewer: unknown; selection: StageSelection } | null>(null);
+  const fold = useToolbarFold(toolbarRef, shown && !locked && !broken);
+  // The tab's annotations are read once it is open (spec 7.1); the page's layers draw from the store as it fills.
+  // A read that fails is no reason to hold the reader: a note jump waiting for the records is dropped then (the reader restores its saved page).
+  const [noteLoadFailed, setNoteLoadFailed] = useState(false);
+  useEffect(() => {
+    setNoteLoadFailed(false);
+    annotationsStore.getState().load(item.id).catch(() => setNoteLoadFailed(true));
+  }, [item.id]);
   // The sidebar has no pages to list while the password is asked for or the document cannot be shown.
   useEffect(() => {
     scope.reader.getState().setNoPages('reader', noPages);
@@ -174,8 +213,8 @@ export function PdfReader({ item }: { item: LibraryItem }) {
 
   // A document that cannot be shown drops the page a 본문 일치 row left, also one left while this notice is up.
   useEffect(() => {
-    if (pendingJump && !keepsPendingJump(open.status, viewFailed)) scope.reader.getState().setPendingJump(null);
-  }, [pendingJump, open.status, viewFailed]);
+    if ((pendingJump || noteJump) && !keepsPendingJump(open.status, viewFailed)) scope.reader.getState().setPendingJump(null);
+  }, [pendingJump, noteJump, open.status, viewFailed]);
 
   /**
    * A 본문 일치 row's page is shown: the find bar opens on its query and searches, and pdf.js starts at the current page, so its
@@ -203,21 +242,37 @@ export function PdfReader({ item }: { item: LibraryItem }) {
   // scroll", CI 42447621731), and the saved place would count as applied.
   useEffect(() => {
     if (!shown || !ready || !pdf?.sized || !stageSettled || !pos.loaded || restored || !handle) return;
+    // A note row opened this reader: its page is read from the annotation, so the restore waits for the records (a gone one is no jump).
+    if (noteJump && noteRecord === undefined && !noteLoadFailed) return;
     const saved = pos.saved?.locator.kind === 'pdf' ? pos.saved.locator : undefined;
     // A 본문 일치 row opened this reader: it is placed at that page (in the saved zoom, rotation and modes), never first at the saved place.
     const pending = scope.reader.getState().pendingJump;
     const jump = pending?.kind === 'page' ? pending : null;
-    const index = jump ? restorePageIndex({ kind: 'pdf', pageIndex: jump.pageIndex }, pdf.pagesCount) : restorePageIndex(pos.saved?.locator, pdf.pagesCount);
+    const notePage = noteRecord ? (annotationBounds(noteRecord)?.pageIndex ?? null) : null;
+    const index = jump ? restorePageIndex({ kind: 'pdf', pageIndex: jump.pageIndex }, pdf.pagesCount) : notePage !== null ? restorePageIndex({ kind: 'pdf', pageIndex: notePage }, pdf.pagesCount) : restorePageIndex(pos.saved?.locator, pdf.pagesCount);
     place.current = null;
     // restore() ends in viewer.update(), which dispatches updateviewarea at once (pdf.js 6.4.299), so `place` is the real place here.
     // Were it not (no visible page), the saver would start from a page-only locator and the first report would write one full row.
-    handle.restore(saved, index, jump ? 'page' : 'saved');
+    handle.restore(saved, index, jump || notePage !== null ? 'page' : 'saved');
     const start = place.current as LatestPosition | null;
     pos.markRestored(start?.locator ?? { kind: 'pdf', pageIndex: index });
     restoredRef.current = true;
     setRestored(true);
     if (jump) showMatch(jump);
-  }, [shown, ready, stageSettled, pos.loaded, pos.saved, pos.markRestored, restored, pdf, handle]);
+  }, [shown, ready, stageSettled, pos.loaded, pos.saved, pos.markRestored, restored, pdf, handle, noteJump, noteRecord, noteLoadFailed]);
+
+  // The records could not be read: the jump has nothing to go to.
+  useEffect(() => {
+    if (noteJump && noteLoadFailed && noteRecord === undefined) scope.reader.getState().setPendingJump(null);
+  }, [noteJump, noteLoadFailed, noteRecord]);
+
+  // A note row of 본문 일치 for a reader that is placed: the notes pane's press on that annotation (its page, its top edge a third down the stage, its
+  // flash, selected). Only while shown and settled, as the restore. An annotation that is gone (deleted since the search) drops the jump.
+  useEffect(() => {
+    if (!noteJump || noteRecord === undefined || !shown || !restored || !stageSettled || !handle) return;
+    scope.reader.getState().setPendingJump(null);
+    if (noteRecord !== null) handle.goToAnnotation(noteJump.annotationId);
+  }, [noteJump, noteRecord, shown, restored, stageSettled, handle]);
 
   // A row of 본문 일치 for a reader already placed: a jump (recorded for back, as the page field's), then the find bar. Only while
   // shown and settled, as the restore: pdf.js cannot scroll a hidden stage.
@@ -231,7 +286,83 @@ export function PdfReader({ item }: { item: LibraryItem }) {
   if (open.status === 'failed' || viewFailed) return <PdfErrorNotice item={item} />;
   if (open.status === 'password') return <PasswordPrompt item={item} wrong={open.wrong} checking={open.checking} onSubmit={open.submit} />;
 
+  const stageSelection = (): StageSelection | null => {
+    const doc = handle?.document() ?? null;
+    const viewer = handle?.viewer() ?? null;
+    const scroller = stageRef.current?.querySelector<HTMLElement>('.pdf-scroll') ?? null;
+    if (!doc || !viewer || !scroller) return null;
+    if (picked.current?.viewer !== viewer) picked.current = { viewer, selection: createStageSelection({ doc, viewer, scroller, onHold: (range) => (scope.pick.current = range) }) };
+    return picked.current.selection;
+  };
+  /**
+   * ↩ picks the line nearest the centre of the stage, ⇧→ ⇧← move the end of the pick by a word, ⇧↓ ⇧↑ by a line, esc lets go of it (R-D21). Only where the text
+   * is the tool's: the select, the highlight and the underline tool (the note tool's ↩ is its own, the pen and the eraser take no text), and only with the focus on
+   * the page itself, not on a link or a control inside the stage. Returns whether the key was taken.
+   */
+  const keyboardSelection = (e: KeyboardEvent<HTMLDivElement>): boolean => {
+    if (isComposingKey(e.nativeEvent) || e.altKey || e.ctrlKey || e.metaKey || isEditing(e.target as Element)) return false;
+    const tool = scope.annotate.getState().tool;
+    if (tool !== 'select' && tool !== 'highlight' && tool !== 'underline' && tool !== 'note') return false;
+    if ((e.target as Element).closest('a, button, input, textarea, select, [contenteditable], [role="button"], [role="slider"]')) return false;
+    // The note tool's ↩ is a note at the middle of what the stage shows of the page at its middle (spec 5.4); it takes no text and no selected mark's pop-over, so a row of notes goes on.
+    if (tool === 'note') {
+      if (e.key !== 'Enter' || e.shiftKey) return false;
+      e.preventDefault();
+      if (!e.repeat) noteAtCentre();
+      return true;
+    }
+    if (e.key === 'Escape') {
+      if (!liveTextSelection()) return false;
+      e.preventDefault();
+      stageSelection()?.clear() ?? window.getSelection()?.removeAllRanges();
+      return true;
+    }
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      if (e.repeat) return true;
+      const pick = stageSelection();
+      const held = pick?.heldRange() ?? null;
+      // A mark is selected and no pick is held: ↩ opens that mark's pop-over, with the focus in its note field (spec 6, carry-over of Task 12), and picks no line.
+      const chosen = scope.annotate.getState().selected;
+      const mark = chosen === null || held !== null ? undefined : annotationsStore.getState().items[item.id]?.records.get(chosen);
+      if (mark) {
+        openPopover(scope.annotate, mark.id, { focusNote: mark.type !== 'ink' });
+        return true;
+      }
+      if (held === null) {
+        scope.contextPress.end(); // a context press whose release the native menu swallowed: this pick is the user's own
+        void pick?.selectLine().then((ok) => scope.say.current?.(ok ? t.annotations.said.picked : t.annotations.said.noTextInView));
+      }
+      // A second ↩ on a pick that is still held: under the highlight and the underline tool it makes the mark (and lets the pick go); with no tool on, the pick stays.
+      else if (tool !== 'select') void annotateSelection(scope, tool, { range: held.cloneRange() }).then((made) => (made === 'made' ? pick?.clear() : undefined));
+      return true;
+    }
+    const move: FocusMove | null = !e.shiftKey ? null : e.key === 'ArrowRight' ? 'wordForward' : e.key === 'ArrowLeft' ? 'wordBack' : e.key === 'ArrowDown' ? 'lineDown' : e.key === 'ArrowUp' ? 'lineUp' : null;
+    if (move === null) return false;
+    e.preventDefault();
+    void stageSelection()?.extend(move);
+    return true;
+  };
+  /** ↩ with the note tool: a note at the middle of the visible part of the page at the stage's middle (T1b L11's rule), its pop-over open for writing. */
+  const noteAtCentre = () => {
+    const viewer = handle?.viewer() as { _getVisiblePages(): { views: Array<{ id: number; view: { div: HTMLElement; viewport?: { width: number; height: number; convertToPdfPoint(x: number, y: number): number[] } } }> } } | null | undefined;
+    const scroller = stageRef.current?.querySelector<HTMLElement>('.pdf-scroll');
+    if (!viewer || !scroller) return;
+    const views = viewer._getVisiblePages().views;
+    const boxes = views.map((v) => {
+      const r = v.view.div.getBoundingClientRect();
+      return { pageIndex: v.id - 1, box: { left: r.left, top: r.top, width: r.width, height: r.height } };
+    });
+    const at = visibleCentre(boxes, scroller.getBoundingClientRect());
+    const view = at === null ? undefined : views.find((v) => v.id - 1 === at.pageIndex)?.view;
+    const box = at === null ? undefined : boxes.find((b) => b.pageIndex === at.pageIndex)?.box;
+    if (at === null || !view?.viewport || !box || box.width === 0 || box.height === 0) return;
+    const [x, y] = view.viewport.convertToPdfPoint((at.x * view.viewport.width) / box.width, (at.y * view.viewport.height) / box.height) as [number, number];
+    startNote(scope, { revisionId: item.revisionId, pageIndex: at.pageIndex, x, y });
+  };
   const onStageKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    // The pop-over is a child of the stage: its keys are its own (the colour dots' arrows, ↩ in its field), not the page's.
+    if ((e.target as Element).closest('.annot-pop')) return;
     // esc closes the pop-up first; the find bar keeps its own esc for the next press.
     if (e.key === 'Escape' && popupShown && !isComposingKey(e.nativeEvent)) {
       e.preventDefault();
@@ -244,6 +375,7 @@ export function PdfReader({ item }: { item: LibraryItem }) {
       return;
     }
     if (!handle) return;
+    if (keyboardSelection(e)) return;
     const action = stageKeyAction(e.nativeEvent, isEditing(e.target as Element), pdf?.scroll);
     if (!action) return;
     e.preventDefault();
@@ -282,7 +414,7 @@ export function PdfReader({ item }: { item: LibraryItem }) {
     <div className="reader">
       <SepiaFilter />
       <TranslationStatus />
-      <div className="reader-toolbar" role="toolbar" aria-label={t.reader.pdfTools} data-testid="reader-toolbar">
+      <div ref={toolbarRef} className="reader-toolbar" role="toolbar" aria-label={t.reader.pdfTools} data-testid="reader-toolbar">
         {/* Back and forward join the page group at its start: the places a link, the outline, a thumbnail or the page field left. */}
         <div className="history-nav">
           <IconButton
@@ -312,25 +444,30 @@ export function PdfReader({ item }: { item: LibraryItem }) {
           </span>
         </span>
         {/* Pages run top to bottom: up/down chevrons, never the toolbar's back chevron. */}
-        <IconButton
-          icon={ChevronUp}
-          label={t.reader.prevPage}
-          testId="pdf-prev"
-          isDisabled={!hasPrevious}
-          disabledReason={page === null ? t.reader.opening : t.reader.firstPage}
-          onPress={() => handle?.previous()}
-        />
-        <IconButton
-          icon={ChevronDown}
-          label={t.reader.nextPage}
-          testId="pdf-next"
-          isDisabled={!hasNext}
-          disabledReason={page === null ? t.reader.opening : t.reader.lastPage}
-          onPress={() => handle?.next()}
-        />
+        <span className="page-turns">
+          <IconButton
+            icon={ChevronUp}
+            label={t.reader.prevPage}
+            testId="pdf-prev"
+            isDisabled={!hasPrevious}
+            disabledReason={page === null ? t.reader.opening : t.reader.firstPage}
+            onPress={() => handle?.previous()}
+          />
+          <IconButton
+            icon={ChevronDown}
+            label={t.reader.nextPage}
+            testId="pdf-next"
+            isDisabled={!hasNext}
+            disabledReason={page === null ? t.reader.opening : t.reader.lastPage}
+            onPress={() => handle?.next()}
+          />
+        </span>
         <span className="spacer" />
         <ZoomField onEscape={() => stageRef.current?.focus()} />
         <span className="spacer" />
+        <AnnotationTools itemId={item.id} usable={ready && !trashed} reason={ready ? undefined : t.reader.opening} folded={fold === 1} />
+        <SaveChip itemId={item.id} narrow={fold === 1} />
+        {fold === 0 && <span className="toolbar-sep" role="separator" aria-orientation="vertical" data-annot-sep="" />}
         <IconButton
           icon={Search}
           label={commandLabel(commandById('library.find'), currentPlatform(), { view: 'viewer' })}
@@ -346,9 +483,11 @@ export function PdfReader({ item }: { item: LibraryItem }) {
         <InspectorToggle pending={!ready} />
       </div>
       {/* A named, focusable scroll area (keyboard scrolling) is a region: aria-label on a plain div names nothing. */}
-      <div ref={stageRef} className="pdf-stage" role="region" tabIndex={0} aria-label={t.reader.pdfStage} data-testid="pdf-stage" onKeyDown={onStageKey} onMouseDown={onStageMouseDown} onMouseUp={onStageMouseUp}>
+      <div className="visually-hidden" role="status" aria-live="polite" data-testid="pdf-said">{said}</div>
+      <div ref={stageRef} className="pdf-stage" role="region" tabIndex={0} aria-label={t.reader.pdfStage} aria-description={t.reader.pdfStageKeys} data-testid="pdf-stage" data-annotation-keys="" data-annot-tool={annotTool} onKeyDown={onStageKey} onMouseDown={onStageMouseDown} onMouseUp={onStageMouseUp}>
         {findOpen && ready && <FindBar onClose={closeFind} />}
         {ready && <SelectionPopup stageRef={stageRef} />}
+        {ready && <AnnotationPopover stageRef={stageRef} itemId={item.id} />}
         {ready && <RegionTool revisionId={item.revisionId} stage={stageRef.current} />}
         {open.status === 'ready' && <PdfDocumentView doc={open.doc} revisionId={item.revisionId} restored={restored} onFailed={() => setViewFailed(true)} onScroller={setScroll} />}
       </div>
@@ -362,6 +501,7 @@ export function PdfReader({ item }: { item: LibraryItem }) {
  */
 function PageField({ page, total, onGo, onEscape }: { page: number | null; total: number; onGo(n: number): void; onEscape(): void }) {
   const scope = useReaderScope();
+  const totalId = useId();
   const [draft, setDraft] = useState<string | null>(null);
   const shown = draft ?? (page === null ? '' : String(page));
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -379,6 +519,7 @@ function PageField({ page, total, onGo, onEscape }: { page: number | null; total
     }
   };
   return (
+    <>
     <input
       ref={scope.pageField}
       className="page-field num"
@@ -386,6 +527,7 @@ function PageField({ page, total, onGo, onEscape }: { page: number | null; total
       autoComplete="off"
       spellCheck={false}
       aria-label={t.reader.pageField}
+      aria-describedby={totalId}
       placeholder="…"
       disabled={page === null}
       value={shown}
@@ -395,5 +537,8 @@ function PageField({ page, total, onGo, onEscape }: { page: number | null; total
       onBlur={() => setDraft(null)}
       onKeyDown={onKeyDown}
     />
+    {/* The document's length stays in the field's description when the visible "/ N" is cut (never display: none, which leaves the tree). */}
+    <span id={totalId} className="visually-hidden">{total > 0 ? t.reader.pageTotal(total) : ''}</span>
+    </>
   );
 }

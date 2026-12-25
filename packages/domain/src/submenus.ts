@@ -6,12 +6,13 @@ import { COLOR_SLOTS } from './tag-colors';
 // colour slots come from tag-colors.ts: so either file can load first (submenus-module.test.ts).
 
 /** Where a value submenu's rows come from: main builds them from the library (collections, colours) or the reported context (columns). */
-export type SubmenuSource = 'collections' | 'tagColors' | 'sortColumns';
+export type SubmenuSource = 'collections' | 'tagColors' | 'sortColumns' | 'annotationColors';
 /** Which menus each source can fill: `submenuProblems` checks a command's placement against it. */
 export const SUBMENU_SOURCES: Readonly<Record<SubmenuSource, { menuBar: boolean; contextKinds: readonly ContextMenuKind[] }>> = {
   collections: { menuBar: true, contextKinds: ['item', 'collection'] },
   tagColors: { menuBar: false, contextKinds: ['tag'] },
   sortColumns: { menuBar: true, contextKinds: [] },
+  annotationColors: { menuBar: false, contextKinds: ['pdfSelection', 'annotation'] },
 };
 
 /**

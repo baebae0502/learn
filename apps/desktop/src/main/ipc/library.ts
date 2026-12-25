@@ -66,6 +66,19 @@ function batchOf(paths: string[], input: { mode: StorageMode; allowDuplicate: bo
   return { paths, mode: input.mode, collectionId: input.collectionId ?? null, owner, ...(input.allowDuplicate ? { allowDuplicate: true } : {}) };
 }
 
+/**
+ * The file an export saved last in this run (사본 내보내기, 필기 내보내기): its folder is where the next save panel opens, and
+ * revealExport shows it. One for the whole app, so the two exports share the folder and the toast's link shows the latest.
+ */
+let lastExport: string | null = null;
+export function rememberExport(file: string): void {
+  lastExport = file;
+}
+/** The folder the last export went to, or null before the first of the run (the panel then opens in the downloads folder). */
+export function lastExportFolder(): string | null {
+  return lastExport === null ? null : path.dirname(lastExport);
+}
+
 export function registerLibraryIpc(handle: Handle, deps: IpcDeps): void {
   const words = mainStrings.openPanels;
   // Into main's import queue (spec 3.7): answered at once with the run's total once these files are in (0: nothing was
@@ -175,9 +188,6 @@ export function registerLibraryIpc(handle: Handle, deps: IpcDeps): void {
     if (failure) throw new LearnError('INTERNAL', mainStrings.itemFile.noApp);
   });
 
-  /** The copy 사본 내보내기 saved last in this run: its folder is where the next panel opens, and revealExport shows it. */
-  let lastExport: string | null = null;
-
   // 사본 내보내기… (spec §7): the save panel as a sheet on the asking window, then the copy through a temporary name in the
   // chosen folder (exportFile). The panel asks before replacing a file (showOverwriteConfirmation on Linux; macOS and
   // Windows always ask). The default name is the one 기본 앱으로 열기 gives its copy.
@@ -186,7 +196,7 @@ export function registerLibraryIpc(handle: Handle, deps: IpcDeps): void {
     const ext = openExtension(asset.mime, asset.originalName);
     const options: SaveDialogOptions = {
       title: commandMention(commandById('item.exportCopy'), process.platform),
-      defaultPath: path.join(lastExport ? path.dirname(lastExport) : app.getPath('downloads'), openableName(asset, item.title) ?? safeBaseName(asset.originalName)),
+      defaultPath: path.join(lastExportFolder() ?? app.getPath('downloads'), openableName(asset, item.title) ?? safeBaseName(asset.originalName)),
       properties: ['createDirectory', 'showOverwriteConfirmation'],
       ...(ext ? { filters: [{ name: mainStrings.exportCopy.filterName[item.type], extensions: [ext] }] } : {}),
     };
@@ -203,7 +213,7 @@ export function registerLibraryIpc(handle: Handle, deps: IpcDeps): void {
     } catch (e) {
       throw exportError(e);
     }
-    lastExport = res.filePath;
+    rememberExport(res.filePath);
     return { saved: true };
   });
 

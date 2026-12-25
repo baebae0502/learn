@@ -11,14 +11,14 @@ export function editContextMenuTemplate(p: Params): MenuItemConstructorOptions[]
   const copy = mainStrings.menu.edit;
   if (p.isEditable) {
     return [
-      { role: 'cut', label: copy.cut, enabled: p.editFlags.canCut },
-      { role: 'copy', label: copy.copy, enabled: p.editFlags.canCopy },
-      { role: 'paste', label: copy.paste, enabled: p.editFlags.canPaste },
+      { role: 'cut', label: copy.cut, enabled: p.editFlags.canCut, accelerator: 'CmdOrCtrl+X', registerAccelerator: false },
+      { role: 'copy', label: copy.copy, enabled: p.editFlags.canCopy, accelerator: 'CmdOrCtrl+C', registerAccelerator: false },
+      { role: 'paste', label: copy.paste, enabled: p.editFlags.canPaste, accelerator: 'CmdOrCtrl+V', registerAccelerator: false },
       { type: 'separator' },
-      { role: 'selectAll', label: copy.selectAll, enabled: p.editFlags.canSelectAll },
+      { role: 'selectAll', label: copy.selectAll, enabled: p.editFlags.canSelectAll, accelerator: 'CmdOrCtrl+A', registerAccelerator: false },
     ];
   }
-  if (p.selectionText) return [{ role: 'copy', label: copy.copy, enabled: p.editFlags.canCopy }];
+  if (p.selectionText) return [{ role: 'copy', label: copy.copy, enabled: p.editFlags.canCopy, accelerator: 'CmdOrCtrl+C', registerAccelerator: false }];
   return null;
 }
 

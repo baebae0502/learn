@@ -4,6 +4,8 @@ import type { OrganizeModel } from './model';
 /** What the table draws in 중복 항목 (M6 spec 5): the rows that stay (남김), and the rows that start a group after another (the line above). */
 export interface DuplicateMarks {
   kept: ReadonlySet<string>;
+  /** Copies with notes that stay in place whatever the clean-up does: their row says so. */
+  spared: ReadonlySet<string>;
   starts: ReadonlySet<string>;
 }
 
@@ -53,7 +55,8 @@ export function groupStarts(rows: readonly { id: string }[], groupOf: (id: strin
   return out;
 }
 
-export const duplicateMarks = (rows: readonly { id: string }[], model: Pick<OrganizeModel, 'duplicateKept' | 'duplicateGroupOf'>): DuplicateMarks => ({
+export const duplicateMarks = (rows: readonly { id: string }[], model: Pick<OrganizeModel, 'duplicateKept' | 'duplicateSpared' | 'duplicateGroupOf'>): DuplicateMarks => ({
   kept: model.duplicateKept,
+  spared: model.duplicateSpared,
   starts: groupStarts(rows, model.duplicateGroupOf),
 });

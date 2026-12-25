@@ -77,7 +77,7 @@ for (const { kind, file } of KINDS) {
     try {
       await openTime(page, app, file);
       const nav = page.getByTestId('reader-nav');
-      const segment = nav.getByRole('radiogroup', { name: '대본·세션' });
+      const segment = nav.getByRole('radiogroup', { name: '대본·시간\u00a0메모·세션' });
       await expect(segment).toBeVisible();
       await expect(page.getByTestId('reader-nav-transcript')).toBeChecked();
       await expect(page.locator('[data-testid="reader-nav-transcript"]').locator('xpath=..')).toHaveAttribute('title', /^대본 보기 /);

@@ -1,6 +1,6 @@
 import { useDeferredValue, useEffect, useSyncExternalStore } from 'react';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
-import type { BodyMatches, SearchScope } from '@learn/domain';
+import type { BodyMatch, BodyMatches, SearchScope } from '@learn/domain';
 import { ApiError, api, unwrap } from '../api';
 import { keys } from '../data/queries';
 import { queryClient } from '../data/query-client';
@@ -139,22 +139,24 @@ export function useQuickBodySearch(): BodySearch {
   return useBodyAnswer(useBodyTarget());
 }
 
-/** What search:matches answers for one item, as the item panel draws it: a PDF's page rows or a video's time rows (twenty at most), and how many match. */
+/** A note, comment, memo or frame text that holds the words, as a row of 본문 일치. */
+export type NoteRow = Extract<BodyMatch, { kind: 'note' }>;
+/** One row of 본문 일치: a page of a PDF, a sentence of a video, or a note (spec 11.3). */
+export type BodyRow = Extract<BodyMatch, { kind: 'page' | 'time' }> | NoteRow;
+
+/**
+ * What search:matches answers for one item, as the item panel draws it: the rows in the answer's order (twenty at most), the pages or
+ * sentences that match (`total`, notes not among them) and the notes that match (`noteTotal`).
+ */
 export interface BodyPages {
-  pages: Array<{ pageIndex: number; snippet: string }>;
-  times: Array<{ startMs: number; snippet: string; track: string | null }>;
+  rows: BodyRow[];
   total: number;
+  noteTotal: number;
 }
 
-/** The answer's rows by kind: an item has only one kind, so one of the two lists is empty. */
-export function splitMatches({ matches, total }: BodyMatches): BodyPages {
-  const pages: BodyPages['pages'] = [];
-  const times: BodyPages['times'] = [];
-  for (const m of matches) {
-    if (m.kind === 'page') pages.push({ pageIndex: m.pageIndex, snippet: m.snippet });
-    else times.push({ startMs: m.startMs, snippet: m.snippet, track: m.track });
-  }
-  return { pages, times, total };
+/** The answer as rows, with the pages' or sentences' total apart from the notes' (the head says each, spec 11.3). */
+export function splitMatches({ matches, total, noteTotal }: BodyMatches): BodyPages {
+  return { rows: matches, total: total - noteTotal, noteTotal };
 }
 
 /** search:matches for one item and query: the app's IPC, or a stub in a test. */

@@ -152,21 +152,24 @@ function groupItems(s: SubmenuSpec, opts: AppMenuOptions): Item[] {
   return entry ? entriesToTemplate([entry], picker(opts), barOptions(opts)) : [];
 }
 
-/** Registry commands and groups for one menu, merged by group then order (separator between groups) and built. */
-function registryItems(name: MenuName, opts: AppMenuOptions): Item[] {
+/**
+ * Registry commands and groups for one menu, merged by group then order (separator between groups) and built. `groups` keeps
+ * only the placements whose group it accepts (編集 puts the system's items between group 0 and the rest).
+ */
+function registryItems(name: MenuName, opts: AppMenuOptions, groups?: (group: number) => boolean): Item[] {
   interface Placed {
     at: { group: number; order: number };
     build(): Item[];
   }
   const commands = opts.commands.flatMap((c): Placed[] => {
     const at = placement(c.menu, opts.platform);
-    return at?.menu === name ? [{ at, build: () => commandItems(c, opts) }] : [];
+    return at?.menu === name && (groups?.(at.group) ?? true) ? [{ at, build: () => commandItems(c, opts) }] : [];
   });
-  const groups = (opts.submenus ?? SUBMENUS).flatMap((s): Placed[] => {
+  const submenus = (opts.submenus ?? SUBMENUS).flatMap((s): Placed[] => {
     const at = placement(s.menu, opts.platform);
-    return at?.menu === name ? [{ at, build: () => groupItems(s, opts) }] : [];
+    return at?.menu === name && (groups?.(at.group) ?? true) ? [{ at, build: () => groupItems(s, opts) }] : [];
   });
-  const built = [...commands, ...groups]
+  const built = [...commands, ...submenus]
     .sort((a, b) => a.at.group - b.at.group || a.at.order - b.at.order)
     .map((p) => ({ at: p.at, items: p.build() }))
     .filter((p) => p.items.length > 0);
@@ -189,7 +192,7 @@ const join = (...groups: Item[][]): Item[] => groups.filter((g) => g.length > 0)
  */
 export function buildAppMenu(opts: AppMenuOptions): Item[] {
   const mac = opts.platform === 'darwin';
-  const reg = (name: MenuName) => registryItems(name, opts);
+  const reg = (name: MenuName, groups?: (group: number) => boolean) => registryItems(name, opts, groups);
   const appMenu: Item = {
     id: 'menu.app',
     label: copy.top.app,
@@ -209,9 +212,10 @@ export function buildAppMenu(opts: AppMenuOptions): Item[] {
     id: 'menu.edit',
     label: copy.top.edit,
     submenu: join(
-      [{ role: 'undo', label: copy.edit.undo }, { role: 'redo', label: copy.edit.redo }],
+      // ⌘Z and ⇧⌘Z are registry commands (group 0, M9a): the page undoes a field's text or the shown item's annotations (P-7).
+      reg('edit', (g) => g === 0),
       [{ role: 'cut', label: copy.edit.cut }, { role: 'copy', label: copy.edit.copy }, { role: 'paste', label: copy.edit.paste }, { role: 'selectAll', label: copy.edit.selectAll }],
-      reg('edit'),
+      reg('edit', (g) => g > 0),
     ),
   };
   const view: Item = {

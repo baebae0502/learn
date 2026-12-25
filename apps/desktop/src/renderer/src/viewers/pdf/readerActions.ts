@@ -13,7 +13,7 @@ import { useVideo } from '../video/videoStore';
 import { videoNavNow } from '../video/useVideoNav';
 
 /** A folded sidebar opens (the same fold ⌃⌘S undoes); the focus it held is carried across. */
-function unfoldSidebar(): void {
+export function unfoldSidebar(): void {
   const { sidebar, setSidebar } = useShell.getState();
   if (!sidebarHidden(sidebar, innerWidth)) return;
   keepFocusAcross(false);
@@ -85,8 +85,8 @@ export const readerActions: Pick<CommandEnv, 'zoom' | 'setZoom' | 'rotate' | 'se
     if (query !== '') dispatchFind(bus, query, '');
   },
   showReaderNav: (kind) => {
-    // A video's or an audio's sidebar has its own two lists: 목차 is its transcript.
-    if (useVideo.getState().handle) saveSetting('video.nav', kind === 'sessions' ? 'sessions' : 'transcript');
+    // A video's or an audio's sidebar has its own three lists: 목차 is its transcript, 필기 its time memos.
+    if (useVideo.getState().handle) saveSetting('video.nav', kind === 'sessions' ? 'sessions' : kind === 'notes' ? 'memos' : 'transcript');
     else saveSetting('reader.nav', kind);
     // The list is for looking at: a folded sidebar opens.
     unfoldSidebar();

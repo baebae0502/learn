@@ -5,7 +5,7 @@ import {
 } from '@learn/domain';
 import type { Db } from './connection';
 import { nextDeletionStamp } from './deletion-stamp';
-import { keepOneOf, undoKeepOne } from './duplicates';
+import { HAS_NOTES, keepOneOf, undoKeepOne } from './duplicates';
 import { CollectionsRepository } from './collections-repository';
 import { TagsRepository } from './tags-repository';
 import { TextRepository } from './text-repository';
@@ -62,6 +62,14 @@ export interface LibraryCounts {
   /** The sessions' material rows that are still in their session (not taken out), in sessions that are not deleted. */
   conversationMaterials: number;
   subtitleTracks: number;
+  /** The annotations that are not deleted — those of items in the trash too, which a restore brings back (M9a 14.4). */
+  annotations: number;
+  /** The pictures of those annotations (still frames). */
+  annotationImages: number;
+  /** The cards that are not deleted. */
+  cards: number;
+  /** The proposals of sessions that are not deleted. */
+  messageProposals: number;
 }
 
 /** An item whose original file is a given asset (a restore names the items its problems touch, spec 9.3). */
@@ -337,6 +345,12 @@ export class LibraryRepository {
     return row && toItem(row);
   }
 
+  /** An item in the trash or not, or undefined once it is gone for good: what can still be written about (임시 내보내기 of its unsaved notes). */
+  findItem(id: string): LibraryItem | undefined {
+    const row = this.db.prepare(`${ITEM_FROM} WHERE i.id = ?`).get(id) as ItemDbRow | undefined;
+    return row && toItem(row);
+  }
+
   /** Detail pane data for an item, also one in the trash (its panel is read-only: Task 6, Q-6b). */
   getItemDetail(id: string): ItemDetail {
     const row = this.db.prepare(`${ITEM_FROM} WHERE i.id = ?`).get(id) as ItemDbRow | undefined;
@@ -456,7 +470,10 @@ export class LibraryRepository {
     return row !== undefined;
   }
 
-  /** Non-trashed items whose original files have identical content (same sha256, any storage mode), 2+ per group. */
+  /**
+   * Non-trashed items whose original files have identical content (same sha256, any storage mode), 2+ per group; the one the clean-up
+   * keeps first (keepOneOf: a copy with notes, then the earliest import), so the view's 남김 mark is on it.
+   */
   duplicateGroups(): DuplicateGroup[] {
     const rows = this.db
       .prepare(`WITH live AS (
@@ -466,7 +483,7 @@ export class LibraryRepository {
                 SELECT live.sha256, live.id FROM live
                 JOIN items i ON i.id = live.id
                 WHERE live.sha256 IN (SELECT sha256 FROM live GROUP BY sha256 HAVING COUNT(DISTINCT id) >= 2)
-                ORDER BY live.sha256, i.created_at, i.rowid`)
+                ORDER BY live.sha256, ${HAS_NOTES} DESC, i.created_at, i.id`)
       .all() as { sha256: string; id: string }[];
     const groups: DuplicateGroup[] = [];
     for (const r of rows) {
@@ -516,6 +533,16 @@ export class LibraryRepository {
       conversationMaterials: n(`SELECT COUNT(*) AS n FROM conversation_materials cm JOIN conversations c ON c.id = cm.conversation_id
                                 WHERE c.deleted_at IS NULL AND cm.removed_at IS NULL`),
       subtitleTracks: n('SELECT COUNT(*) AS n FROM subtitle_tracks'),
+      annotations: n('SELECT COUNT(*) AS n FROM annotations WHERE deleted_at IS NULL'),
+      annotationImages: n('SELECT COUNT(*) AS n FROM annotation_images ai JOIN annotations a ON a.id = ai.annotation_id WHERE a.deleted_at IS NULL'),
+      cards: n('SELECT COUNT(*) AS n FROM cards WHERE deleted_at IS NULL'),
+      messageProposals: n(`SELECT COUNT(*) AS n FROM message_proposals p JOIN messages m ON m.id = p.message_id
+                           JOIN conversations c ON c.id = m.conversation_id WHERE c.deleted_at IS NULL`),
     };
+  }
+
+  /** The annotations a reader sees: not deleted, on an item that is not in the trash (the check's number, P-16). */
+  liveAnnotations(): number {
+    return this.db.prepare('SELECT COUNT(*) FROM annotations a JOIN items i ON i.id = a.item_id WHERE a.deleted_at IS NULL AND i.deleted_at IS NULL').pluck().get() as number;
   }
 }

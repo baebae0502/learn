@@ -6,8 +6,8 @@ import { expect, test, type Page } from '@playwright/test';
 import type { LibraryItem } from '../../packages/domain/src/library';
 import { expectNoSeriousA11y } from './a11y';
 import {
-  FIXTURES, addToCollection, assignTag, createCollection, createTag, distinctPdfs, importPaths, launch, organizeSnapshot, recordedPopups, runMenuCommand,
-  runPalette, specialRow, stubContextMenu,
+  FIXTURES, addToCollection, assignTag, createCollection, createTag, distinctPdfs, importPaths, ipcCalls, launch, organizeSnapshot, quietLibraryCalls, recordedPopups,
+  runMenuCommand, runPalette, specialRow, stubContextMenu,
 } from './helpers';
 
 const PDF = path.join(FIXTURES, 'sample.pdf');
@@ -29,6 +29,23 @@ const earliest = (items: readonly LibraryItem[]): string =>
   [...items].sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : 1))[0]!.id;
 /** The table's default sort: 추가일, newest first. */
 const newestFirst = (items: readonly LibraryItem[]): string[] => [...items].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)).map((i) => i.id);
+
+/**
+ * A note saved on the item through the window's annotation store, as a reader saves it: the store's save is what tells 중복 항목 that a copy holds notes
+ * (a note changes no row, so main sends no library notice).
+ */
+async function noteThroughStore(page: Page, item: LibraryItem, text: string): Promise<void> {
+  await page.evaluate(async ({ itemId, revisionId, text }) => {
+    type Store = { getState(): { load(id: string): Promise<void>; act(id: string, ops: unknown[], o: { when: 'now'; undo: boolean }): void } };
+    const store = (window as unknown as { __learnAnnotations: Store }).__learnAnnotations;
+    await store.getState().load(itemId);
+    const now = new Date().toISOString();
+    const anchor = { kind: 'pdf', revisionId, precision: 'region', pageIndex: 0, quads: [[60, 700, 60, 700, 60, 700, 60, 700]], coordinateSpace: 'pdf-user-space' };
+    const record = { id: crypto.randomUUID(), itemId, type: 'note', color: 1, anchorId: '', version: 0, createdAt: now, updatedAt: now, originMessageId: null, image: null, anchor, body: { text } };
+    store.getState().act(itemId, [{ kind: 'create', record }], { when: 'now', undo: true });
+  }, { itemId: item.id, revisionId: item.revisionId, text });
+}
+const organizeReads = async (app: Parameters<typeof ipcCalls>[0]) => (await ipcCalls(app))['library:organize'] ?? 0;
 
 /** Two duplicate groups the default sort interleaves (imported p, q, p, q, p): sample.pdf three times, another PDF twice. */
 async function twoGroups(page: Page, dir: string): Promise<{ p: LibraryItem[]; q: LibraryItem[] }> {
@@ -145,5 +162,55 @@ test('중복 N묶음 모두 정리 from the view button and the palette: every g
     await expect(specialRow(page, 'duplicates')).toHaveAttribute('aria-selected', 'true');
   } finally {
     await app.close();
+  }
+});
+
+test('a clean-up with copies that hold notes: the copy with notes stays, a second one is marked 필기 있음 and left in place, and one toast says what moved and what was left with one 실행 취소 (M9a final review M5, critique 3, 5)', async ({}, testInfo) => {
+  const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
+  try {
+    const { p, q } = await twoGroups(page, testInfo.outputPath('in'));
+    const byAge = [...p].sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
+    const [oldest, annotatedFirst, annotatedSecond] = byAge as [LibraryItem, LibraryItem, LibraryItem];
+    await specialRow(page, 'duplicates').click();
+    await expect(row(page, oldest.id).getByTestId('kept-mark')).toBeVisible();
+    await expect(page.getByTestId('spared-mark')).toHaveCount(0);
+    // Notes saved on two copies, as a reader saves them, while 중복 항목 is shown: the window that saved reads the snapshot again.
+    const readsBefore = await organizeReads(app);
+    await noteThroughStore(page, annotatedFirst, '첫 사본의 노트');
+    await noteThroughStore(page, annotatedSecond, '둘째 사본의 노트');
+    // The copy with notes that stays says 남김; the second one says why its group stays.
+    await expect(row(page, annotatedFirst.id).getByTestId('kept-mark')).toBeVisible();
+    expect(await organizeReads(app), 'a note saved on a copy reads the snapshot again').toBeGreaterThan(readsBefore);
+    // Entering the view reads nothing from main (M5 spec 12; organize-perf's view switches, CI 48694231272): the marks stand from the cache.
+    await specialRow(page, 'all').click();
+    const readsAway = (await quietLibraryCalls(app))['library:organize'] ?? 0;
+    await specialRow(page, 'duplicates').click();
+    await expect(row(page, annotatedSecond.id).getByTestId('spared-mark')).toBeVisible();
+    expect((await quietLibraryCalls(app))['library:organize'] ?? 0, 'entering 중복 항목 reads no snapshot').toBe(readsAway);
+    await expect(row(page, annotatedSecond.id).getByTestId('spared-mark')).toHaveText('필기 있음');
+    await expect(row(page, annotatedSecond.id).getByTestId('spared-mark')).toHaveAttribute('title', '필기가 있어 정리해도 휴지통으로 옮기지 않습니다. 필요 없으면 직접 휴지통으로 옮기세요.');
+    await expect(row(page, oldest.id).getByTestId('spared-mark')).toHaveCount(0);
+    await page.getByTestId('keep-all-duplicates').click();
+    // One toast: the result with what was left as its body, one 실행 취소; the spared sentence is not a toast of its own.
+    const toast = page.getByTestId('undo-toast');
+    await expect(toast).toHaveCount(1);
+    await expect(toast).toContainText('중복 항목 2개를 휴지통으로 옮겼습니다');
+    await expect(toast).toContainText('필기가 있는 중복 항목 1개는 그대로 두었습니다.');
+    await expect(page.getByTestId('undo-action')).toHaveCount(1);
+    await expect(page.getByTestId('duplicates-spared')).toHaveCount(0);
+    const live = await liveIds(page);
+    expect(live).toContain(annotatedFirst.id);
+    expect(live).toContain(annotatedSecond.id);
+    expect(live).not.toContain(oldest.id);
+    expect(q.map((i) => i.id).filter((id) => live.includes(id))).toHaveLength(1);
+    // Nothing left to move: the info toast alone, with no 실행 취소.
+    await page.getByTestId('undo-toast').getByRole('button', { name: '닫기' }).click().catch(() => undefined);
+    await specialRow(page, 'duplicates').click();
+    await stubContextMenu(app, '하나만 남기고 휴지통으로');
+    await row(page, annotatedFirst.id).click({ button: 'right' });
+    await expect(page.getByTestId('duplicates-spared')).toContainText('필기가 있는 중복 항목 1개는 그대로 두었습니다.');
+    await expect(page.getByTestId('undo-action')).toHaveCount(0);
+  } finally {
+    await app.close().catch(() => {});
   }
 });

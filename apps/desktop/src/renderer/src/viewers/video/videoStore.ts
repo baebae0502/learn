@@ -1,5 +1,5 @@
 import { createStore, type StoreApi } from 'zustand/vanilla';
-import type { PlaybackRate, SubtitleTrack } from '@learn/domain';
+import type { AnnotationColor, PlaybackRate, SubtitleTrack } from '@learn/domain';
 import type { CapturedFrame } from './captureFrame';
 import type { CueHit } from './transcriptSearch';
 
@@ -9,8 +9,12 @@ export type VideoStatus = 'opening' | 'ready' | 'unplayable' | 'failed';
 /** What the commands and the controls do to the shown video, whoever presses. */
 export interface VideoHandle {
   togglePlay(): void;
+  /** Stops the playing (a paused video stays as it is): a still frame's card is made on a picture that does not move. */
+  pause(): void;
   seekBy(ms: number): void;
   seekTo(ms: number): void;
+  /** The element's own time now, in ms (the store's `timeMs` follows it a frame or an event behind): what a memo stands on. */
+  nowMs(): number;
   frame(dir: -1 | 1): void;
   setRate(rate: PlaybackRate): void;
   nudgeRate(dir: -1 | 1): void;
@@ -51,6 +55,18 @@ export interface TranscriptState {
   listFocused: boolean;
 }
 
+/**
+ * The 시간 메모 pane's state (spec 9.3), kept with the video so a tab that leaves the pane and comes back finds it as it was. `draft` is a memo that exists
+ * in memory only until its text is not blank (N14; the colour is the one in force when it was opened); `editing` is the memo whose text is being changed.
+ */
+export interface MemosState {
+  draft: { id: string; atMs: number; color: AnnotationColor } | null;
+  editing: string | null;
+  /** The memo an undo or a redo just went to: its row rings for 1.5 s (spec 7.5). */
+  flash: string | null;
+}
+export const INITIAL_MEMOS: MemosState = { draft: null, editing: null, flash: null };
+
 export const INITIAL_TRANSCRIPT: TranscriptState = { follow: true, query: '', hits: [], hit: -1, arrived: false, cursor: -1, wrapped: false, marked: null, listFocused: false };
 
 export interface VideoStore {
@@ -73,8 +89,13 @@ export interface VideoStore {
   /** The cues on at the playhead as the run they span, written beside `cueText` while the lines are drawn (spec 3.4 ③); null when none is on. */
   activeCueRange: { from: number; to: number } | null;
   transcript: TranscriptState;
+  memos: MemosState;
+  /** The item's current revision: what a time memo is anchored to (set when the reader mounts). */
+  revisionId: string | null;
   /** ⌘F asked for the transcript search field's focus: the pane takes it and clears it, so a pane that is drawn only after the request (from 세션) answers too. */
   transcriptFocus: boolean;
+  /** A line over the stage for three seconds (spec 10.2: a frame that could not be kept as a card), or null; the reader draws it and the card's logic clears it. */
+  frameNote: string | null;
   handle: VideoHandle | null;
   patch(p: Partial<Omit<VideoStore, 'patch' | 'setHandle'>>): void;
   setHandle(h: VideoHandle | null): void;
@@ -97,7 +118,10 @@ export function createVideoStore(): StoreApi<VideoStore> {
     cueText: null,
     activeCueRange: null,
     transcript: INITIAL_TRANSCRIPT,
+    memos: INITIAL_MEMOS,
+    revisionId: null,
     transcriptFocus: false,
+    frameNote: null,
     handle: null,
     patch: (p) => set(p),
     setHandle: (handle) => set({ handle }),
@@ -107,6 +131,11 @@ export function createVideoStore(): StoreApi<VideoStore> {
 /** Changes some of the transcript's fields. */
 export function patchTranscript(store: StoreApi<VideoStore>, p: Partial<TranscriptState>): void {
   store.getState().patch({ transcript: { ...store.getState().transcript, ...p } });
+}
+
+/** Changes some of the memo pane's fields. */
+export function patchMemos(store: StoreApi<VideoStore>, p: Partial<MemosState>): void {
+  store.getState().patch({ memos: { ...store.getState().memos, ...p } });
 }
 
 /** The shown reader's video state (the scope's, like useReader). */

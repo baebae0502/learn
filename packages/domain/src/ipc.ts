@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import { COMMAND_IDS, type CommandContextState, type PickedCommand } from './commands';
+import type {
+  AnnotationImage, AnnotationsApplied, AnnotationsList, annotationsApplyInput, annotationsExportMarkdownInput, annotationsExportUnsavedInput, annotationsImageInput, annotationsListInput,
+} from './annotations';
+import { ANNOTATION_TOOLS, COMMAND_IDS, type CommandContextState, type PickedCommand } from './commands';
+import { ANNOTATION_TYPES, annotationColorSchema } from './annotations';
 import type { BackupInfo } from './backup';
 import type { BodyMatches } from './body-search';
 import type { LearnEventMap, WindowState } from './events';
@@ -195,6 +199,15 @@ export const commandContextInput = z
     videoCaptionsOn: z.boolean().optional(),
     /** How the open PDF scrolls: the spread commands are off while horizontal; absent otherwise. */
     pdfScroll: z.enum(SCROLL_MODES).optional(),
+    /** A PDF with its pages is shown and its item is outside the trash (M9): the annotation commands need it; absent otherwise. */
+    pdfAnnotatable: z.boolean().optional(),
+    /** The shown tab's annotation tool; absent while it is the select tool. */
+    annotationTool: z.enum(ANNOTATION_TOOLS).optional(),
+    /** An annotation is selected in the shown tab; absent otherwise. */
+    annotationSelected: z.boolean().optional(),
+    /** A still-frame card is being drawn on in the shown video (never an audio or a PDF); absent otherwise. */
+    frameDrawing: z.boolean().optional(),
+    notesShown: z.boolean().optional(),
     /** The open PDF can go back / forward in its history (⌘[ ⌘]); absent otherwise. */
     historyBack: z.boolean().optional(),
     historyForward: z.boolean().optional(),
@@ -225,6 +238,7 @@ export const sheetResultInput = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('libraryCheck') }),
   z.object({ kind: z.literal('backupDone') }),
   z.object({ kind: z.literal('restoreDone'), switch: z.boolean() }),
+  z.object({ kind: z.literal('unsavedAnnotations'), choice: z.enum(['quit', 'cancel', 'export']) }),
 ]);
 /** A native question with the renderer's words (collection delete, tag merge and delete): spec 3.4. */
 export const confirmInput = z.object({ message: z.string().min(1).max(300), detail: z.string().max(600).optional(), confirm: z.string().min(1).max(40), caution: z.boolean().optional() }).strict();
@@ -272,6 +286,10 @@ export const showContextMenuInput = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('tab'), itemId: z.uuid(), active: z.boolean().optional(), ...point }),
   // A tutor session row (T1a spec 11): its conversation; main answers null for one that is gone or deleted.
   z.object({ kind: z.literal('session'), conversationId: z.uuid(), ...point }),
+  // Text of a PDF is selected (M9a spec 5.5): the menu is judged on this, not on the last reported context (R-X24).
+  z.object({ kind: z.literal('pdfSelection'), ...point }),
+  // An annotation (spec 5.5): its colour and type are the renderer's store's (a mark just made may not be saved yet, P-28).
+  z.object({ kind: z.literal('annotation'), annotationId: z.uuid(), color: annotationColorSchema, type: z.enum(ANNOTATION_TYPES), ...point }),
 ]);
 /** The table header's native menu: which columns show now, which a view forces on (drawn checked and fixed), and where the pointer is. */
 export const showColumnMenuInput = z
@@ -306,6 +324,9 @@ export type SettingGetInput = z.input<typeof settingGetInput>;
 export type SettingSetInput = z.input<typeof settingSetInput>;
 export type PrefsSetInput = z.input<typeof prefsSetInput>;
 export type ThemeShownInput = z.input<typeof themeShownInput>;
+/** ui.nativeEdit: the focused text field's own undo or redo (the menu's ⌘Z and ⇧⌘Z while a field has the focus). */
+export const uiNativeEditInput = z.object({ action: z.enum(['undo', 'redo']) }).strict();
+export type UiNativeEditInput = z.input<typeof uiNativeEditInput>;
 export type StageInput = z.input<typeof stageInput>;
 export type SubtitlesItemInput = z.input<typeof subtitlesItemInput>;
 export type SubtitlesTrackInput = z.input<typeof subtitlesTrackInput>;
@@ -495,6 +516,8 @@ export interface LearnApi {
      * last request winning, and reports the stage in windowState.stage — the page follows that, never this answer.
      */
     stage(input: StageInput): Promise<Result<void>>;
+    /** The undo or redo of the text field the focus is in, done by the page's own webContents (the main window only). */
+    nativeEdit(input: UiNativeEditInput): Promise<Result<void>>;
   };
   /** A video's subtitle tracks (spec 11): the main window only; a change is announced as subtitles:changed. */
   subtitles: {
@@ -546,6 +569,18 @@ export interface LearnApi {
     removeMaterial(input: SessionsRemoveMaterialInput): Promise<Result<void>>;
     /** Sessions whose name or first question holds the words, newest first (spec 12). */
     search(input: SessionsSearchInput): Promise<Result<SessionHit[]>>;
+  };
+  /** A reader's notes (spec 3, 7): the main window only; a save is announced to the other windows as annotations:changed. */
+  annotations: {
+    list(input: z.input<typeof annotationsListInput>): Promise<Result<AnnotationsList>>;
+    /** One batch in one transaction; the same operationId twice writes once; VERSION_CONFLICT rolls it all back. */
+    apply(input: z.input<typeof annotationsApplyInput>): Promise<Result<AnnotationsApplied>>;
+    /** A card's still frame as base64; NOT_FOUND when the annotation has none. */
+    image(input: z.input<typeof annotationsImageInput>): Promise<Result<AnnotationImage>>;
+    /** The save panel, then the unsaved notes written atomically; null when the panel was cancelled. */
+    exportUnsaved(input: z.input<typeof annotationsExportUnsavedInput>): Promise<Result<{ path: string } | null>>;
+    /** 필기 내보내기…: the save panel, then the item's stored notes as Markdown with a folder of card pictures; null when the panel was cancelled, NOT_FOUND (before any panel) when the item has no note or card. */
+    exportMarkdown(input: z.input<typeof annotationsExportMarkdownInput>): Promise<Result<{ path: string } | null>>;
   };
   /** Only callable from an open sheet window. */
   sheet: {

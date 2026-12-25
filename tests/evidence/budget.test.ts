@@ -1,6 +1,6 @@
 // V/budget.test.ts
 import { describe, expect, it } from 'vitest';
-import { limitFailures, t1bExtractLimits, t1bPaletteLimits, t1bTutorLimits, tutorTimeLimits, videoLimits, videoTutorLimits } from './budget';
+import { M9A_BUDGET_MS, limitFailures, m9aLimits, wholeFrames, t1bExtractLimits, t1bPaletteLimits, t1bTutorLimits, tutorTimeLimits, videoLimits, videoTutorLimits } from './budget';
 
 describe('the Linux CI limit is twice the budget', () => {
   it('passes at the limit and fails above it, naming the measurement, its value and both numbers', () => {
@@ -83,5 +83,34 @@ describe('the T1b lines (spec 16)', () => {
       'palette input → session group drawn p95 (10,000 sessions)',
       '@ picker input → list drawn p95 (10,000 items)',
     ]);
+  });
+});
+
+describe('the M9a lines (spec 19)', () => {
+  const all = Object.fromEntries(Object.entries(M9A_BUDGET_MS).map(([k, v]) => [k, v])) as Record<keyof typeof M9A_BUDGET_MS, number>;
+  it('names the fifteen lines with the spec\'s budgets', () => {
+    expect(m9aLimits(all).map((l) => l.budget)).toEqual([50, 16.7, 100, 150, 20, 20, 120, 100, 16, 16.7, 100, 16.7, 50, 100, 200]);
+  });
+  it('passes at twice the budget and fails above it, naming the line', () => {
+    expect(limitFailures(m9aLimits(Object.fromEntries(Object.entries(all).map(([k, v]) => [k, v * 2])) as typeof all))).toEqual([]);
+    expect(limitFailures(m9aLimits({ ...all, penReactionP95: 100.1, extractLongestFrame: 201 })).map((f) => f.split(':')[0])).toEqual([
+      'AC17 pen input → drawn on screen p95 (60 Hz pointer, 20 strokes × 300 points, paper-100.pdf, 1440 × 900)',
+      'AC17 longest frame of the same pen input while big-1000.pdf is extracted',
+    ]);
+  });
+  it('judges the frame-gap lines in whole frames: two frames pass, three fail, and the ms value stays in the line', () => {
+    expect(wholeFrames(33.3)).toBe(2);
+    expect(wholeFrames(33.4)).toBe(2);
+    expect(wholeFrames(50)).toBe(3);
+    expect(limitFailures(m9aLimits({ zoomFrameP95: 33.3, extractFrameP95: 33.4, paneScrollFrameP95: 16.7 }))).toEqual([]);
+    expect(limitFailures(m9aLimits({ zoomFrameP95: 50 }))).toEqual(['frame gap p95 during a ⌘+ zoom on a page with 200 strokes, less the same zoom on a page with none (the pdf.js draw is the page\'s, not the strokes\'): 50 ms is 3 frames against the Linux CI limit of 2 frames (budget 16.7 ms)']);
+    expect(limitFailures(m9aLimits({ zoomFrameP95: 41.6 }))).toEqual([]); // 2.5 frames round to 2
+    expect(limitFailures(m9aLimits({ zoomFrameP95: 42 }))).toHaveLength(1); // 2.52 round to 3
+    expect(limitFailures(m9aLimits({ extractLongestFrame: 200 }))).toEqual([]); // the longest frame stays in ms
+    expect(limitFailures(m9aLimits({ extractLongestFrame: 201 }))).toHaveLength(1);
+  });
+  it('judges only the lines a test measured', () => {
+    expect(m9aLimits({ listMain: 130 }).map((l) => [l.budget, l.value])).toEqual([[120, 130]]);
+    expect(m9aLimits({})).toEqual([]);
   });
 });

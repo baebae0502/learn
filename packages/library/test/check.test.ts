@@ -48,11 +48,29 @@ describe('checkLibrary (M6 spec 7, P-16)', () => {
     await imported(importer, writePdf(tempDir('src'), 'a.pdf', 'a'));
     const first = await checkLibrary(layout, repo);
     expect(first).toMatchObject({
-      items: 1, staging: { count: 0, bytes: 0 }, unreferenced: { keys: [], bytes: 0 }, missingManaged: { itemIds: [] }, missingLinked: { itemIds: [] },
+      items: 1, annotations: 0, staging: { count: 0, bytes: 0 }, unreferenced: { keys: [], bytes: 0 }, missingManaged: { itemIds: [] }, missingLinked: { itemIds: [] },
       corrupt: { count: 0, bytes: 0, files: [] }, orphanEdits: { count: 0, bytes: 0, copies: [] }, actionable: false,
     });
     expect(first.fingerprint).toMatch(/^[0-9a-f]{64}$/);
     expect((await checkLibrary(layout, repo)).fingerprint).toBe(first.fingerprint);
+  });
+
+  it('counts the annotations of live items, not deleted ones nor a trashed item\'s, and they never change the fingerprint or make the sheet open', async () => {
+    const { layout, db, repo, importer } = setup();
+    const a = await imported(importer, writePdf(tempDir('src'), 'a.pdf', 'a'));
+    const b = await imported(importer, writePdf(tempDir('src'), 'b.pdf', 'b'));
+    const before = await checkLibrary(layout, repo);
+    const note = (itemId: string, n: string, deleted: string | null) => {
+      const revisionId = db.prepare('SELECT r.id FROM source_revisions r JOIN item_assets ia ON ia.asset_id = r.asset_id WHERE ia.item_id = ?').pluck().get(itemId) as string;
+      db.prepare(`INSERT INTO anchors (id, revision_id, kind, locator_json, schema_version) VALUES (?, ?, 'pdf', '{}', 1)`).run(`a-${n}`, revisionId);
+      db.prepare(`INSERT INTO annotations (id, item_id, anchor_id, type, color, body_json, operation_id, created_at, updated_at, deleted_at) VALUES (?, ?, ?, 'note', 1, '{}', ?, 't', 't', ?)`).run(`n-${n}`, itemId, `a-${n}`, `o-${n}`, deleted);
+    };
+    note(a.id, '1', null); note(a.id, '2', null); note(a.id, '3', 't'); note(b.id, '4', null);
+    repo.trash([b.id]);
+    const after = await checkLibrary(layout, repo);
+    expect(after.annotations).toBe(2);
+    expect(after.fingerprint).toBe(before.fingerprint);
+    expect(after.actionable).toBe(false);
   });
 
   it('counts a stopped import\'s .part files and their size — never .DS_Store, a dot file, a folder or another name — and corrupt copies apart; deletes nothing', async () => {

@@ -151,6 +151,23 @@ describe('ui.stage (spec 6.6: the page asks, main changes the full screen and th
   });
 });
 
+describe('ui.nativeEdit (the page\'s own undo and redo for the text field the focus is in)', () => {
+  it('calls undo or redo on the sender\'s webContents, and nowhere else', async () => {
+    const edits: string[] = [];
+    Object.assign(MAIN, { undo: () => void edits.push('undo'), redo: () => void edits.push('redo') });
+    expect(await invoke('ui:nativeEdit', MAIN, { action: 'undo' })).toEqual({ ok: true, data: undefined });
+    expect(await invoke('ui:nativeEdit', MAIN, { action: 'redo' })).toEqual({ ok: true, data: undefined });
+    expect(edits).toEqual(['undo', 'redo']);
+  });
+  it('the settings window and a sheet are PERMISSION_DENIED; anything but undo / redo is refused', async () => {
+    const edits: string[] = [];
+    for (const w of [MAIN, SETTINGS, SHEET]) Object.assign(w, { undo: () => void edits.push('undo'), redo: () => void edits.push('redo') });
+    for (const from of [SETTINGS, SHEET]) expect(await invoke('ui:nativeEdit', from, { action: 'undo' })).toMatchObject({ ok: false, code: 'PERMISSION_DENIED' });
+    for (const bad of [undefined, {}, { action: 'cut' }, { action: 'undo', all: true }]) expect(await invoke('ui:nativeEdit', MAIN, bad)).toMatchObject({ ok: false, code: 'VALIDATION_FAILED' });
+    expect(edits).toEqual([]);
+  });
+});
+
 describe('ui.themeShown (T13R4-m1: the native theme follows the pages)', () => {
   it('takes the shade a main or settings page shows; a sheet is PERMISSION_DENIED; anything but light / dark is refused', async () => {
     themeShown.mockClear();

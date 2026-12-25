@@ -7,18 +7,21 @@ import { tooltipsBlocked, useTooltipsBlocked } from './tooltipGate';
 /**
  * Tooltip content (design-spec 6 툴팁): the name, then one secondary slot — the shortcut in tertiary colour, or, for an
  * icon button disabled with a reason, the reason in secondary colour (the shortcut cannot run then). Also drawn by the
- * state board. `note`: a second line under the name, in secondary colour (the attached passage cut to its first page).
+ * state board. `hint`: a line of words after the shortcut in secondary colour ("— 다시 누르면 선택 도구로"). `note`: a second line under the name, in secondary colour (the attached passage cut to its first page).
  */
-export function TooltipText({ label, accelerator, keys, reason, note }: { label: string; accelerator?: string | undefined; keys?: string | undefined; reason?: string | undefined; note?: string | undefined }) {
+export function TooltipText({ label, accelerator, keys, reason, note, hint, hintWidth, balance }: { balance?: boolean | undefined; label: string; accelerator?: string | undefined; keys?: string | undefined; reason?: string | undefined; note?: string | undefined; hint?: string | undefined; hintWidth?: number | null | undefined }) {
   return (
     <>
-      <span className="tooltip-label">{label}</span>
+      <span className={balance ? 'tooltip-label ui-balance' : 'tooltip-label'}>{label}</span>
       {note !== undefined ? (
         <span className="tooltip-note">{note}</span>
       ) : reason !== undefined ? (
         <span className="tooltip-reason">{reason}</span>
       ) : (
-        (keys ?? accelerator) && <span className="tooltip-shortcut">{keys ?? acceleratorLabel(accelerator!, currentPlatform())}</span>
+        <>
+          {(keys ?? accelerator) && <span className="tooltip-shortcut">{keys ?? acceleratorLabel(accelerator!, currentPlatform())}</span>}
+          {hint !== undefined && <span className="tooltip-hint" {...(hintWidth != null ? { style: { width: hintWidth } } : {})}>{hint}</span>}
+        </>
       )}
     </>
   );
@@ -44,6 +47,24 @@ export function hugWidth(boxWidth: number, lines: readonly number[], padding: nu
   return need < boxWidth - 1 ? need : null;
 }
 
+/**
+ * The full extent of each row of text, from the rects of its text nodes: rects whose middle falls within a row's height are one row (a label and
+ * its reason side by side), and the row is as wide as the union from its leftmost edge to its rightmost.
+ */
+export function rowExtents(rects: readonly { top: number; left: number; right: number; width: number; height: number }[]): number[] {
+  const rows: { top: number; bottom: number; left: number; right: number }[] = [];
+  for (const r of [...rects].filter((x) => x.width > 0 && x.height > 0).sort((a, b) => a.top - b.top)) {
+    const mid = r.top + r.height / 2;
+    const row = rows.find((x) => mid >= x.top && mid <= x.bottom);
+    if (row) {
+      row.left = Math.min(row.left, r.left);
+      row.right = Math.max(row.right, r.right);
+      row.bottom = Math.max(row.bottom, r.top + r.height);
+    } else rows.push({ top: r.top, bottom: r.top + r.height, left: r.left, right: r.right });
+  }
+  return rows.map((x) => x.right - x.left);
+}
+
 export function wrapGeometry(anchor: { left: number; width: number }, panel: { left: number; right: number } | null, measured?: number): { width: number; crossOffset: number } {
   if (panel === null) return { width: measured ?? WRAP_MAX, crossOffset: 0 };
   const width = Math.min(measured ?? WRAP_MAX, WRAP_MAX, panel.right - panel.left - 2 * WRAP_GUTTER);
@@ -63,11 +84,13 @@ export function Tooltip({
   keys,
   reason,
   note,
+  hint,
   placement = 'bottom',
   anchorRef,
   isDisabled,
   forceOpen,
   wrap = false,
+  balance = false,
   children,
 }: {
   label: string;
@@ -78,6 +101,8 @@ export function Tooltip({
   reason?: string | undefined;
   /** A second line under the name (the tooltip then stacks). */
   note?: string | undefined;
+  /** Words after the shortcut ("— 다시 누르면 선택 도구로"), in secondary colour. */
+  hint?: string | undefined;
   /**
    * Above the target, for one at the window's bottom whose tooltip would cover what follows it (the composer's chip); `top end` ends it
    * at the anchor's right edge (a control at the end of a chip anchored on the chip).
@@ -94,14 +119,17 @@ export function Tooltip({
    * inside its 16 px gutters. Needs `anchorRef` (the chip) to know where it stands.
    */
   wrap?: boolean;
+  /** A sentence label that wraps in the 280: balanced lines, so no word stands alone on the second (a status chip's explanation). */
+  balance?: boolean;
   children: ReactElement;
 }) {
   const [open, setOpen] = useState(false);
   const blocked = useTooltipsBlocked();
-  const shown = (open || forceOpen === true) && !blocked;
+  // A trigger that is disabled shows nothing: RAC drops its blur and hover-end then, so a tooltip open at that moment would stay for good.
+  const shown = (open || forceOpen === true) && !blocked && isDisabled !== true;
   useEffect(() => {
-    if (blocked) setOpen(false);
-  }, [blocked]);
+    if (blocked || isDisabled) setOpen(false);
+  }, [blocked, isDisabled]);
   const onOpenChange = (next: boolean) => {
     if (next && tooltipsBlocked()) return;
     setOpen(next);
@@ -111,6 +139,29 @@ export function Tooltip({
   const box = useRef<HTMLDivElement>(null);
   const [shift, setShift] = useState(0);
   const [hug, setHug] = useState<number | null>(null);
+  // Words after the shortcut that wrapped (필기 ▾'s list at 14 and 15 pt): balanced lines leave room beside the text, so the words are given the width of
+  // their widest line and the box shrinks to hug them; a tooltip with such a hint is the wrapping kind (padding 4 · 8).
+  const [hintWidth, setHintWidth] = useState<number | null>(null);
+  useEffect(() => {
+    if (!shown) {
+      setHintWidth(null);
+      return;
+    }
+    let frame = 0;
+    let tries = 0;
+    const measure = () => {
+      const words = box.current?.querySelector('.tooltip-hint');
+      if (!words) return;
+      const range = document.createRange();
+      range.selectNodeContents(words);
+      const rows = new Map<number, number>();
+      for (const r of range.getClientRects()) if (r.width > 0 && r.height > 0) rows.set(Math.round(r.top), Math.max(rows.get(Math.round(r.top)) ?? 0, r.width));
+      if (rows.size >= 2) setHintWidth(Math.ceil(Math.max(...rows.values())) + 1);
+      else if (tries++ < 8) frame = requestAnimationFrame(measure);
+    };
+    frame = requestAnimationFrame(measure);
+    return () => cancelAnimationFrame(frame);
+  }, [shown]);
   // Once it stands (its position settles over a few frames), the lines of a tooltip that wrapped are measured and the box shrinks to the widest.
   useEffect(() => {
     if (!shown) {
@@ -121,16 +172,23 @@ export function Tooltip({
     let tries = 0;
     const measure = () => {
       const el = box.current;
-      const rows = new Map<number, number>();
+      let rows: number[] = [];
+      if (el?.querySelector('.tooltip-hint')) return; // its words are measured on their own (above)
       if (el) {
-        const range = document.createRange();
-        range.selectNodeContents(el);
-        // One width per line of text: an element's rectangle and its text's stand on the same row, so the widest of a row is its line.
-        for (const r of range.getClientRects()) if (r.width > 0 && r.height > 0) rows.set(Math.round(r.top), Math.max(rows.get(Math.round(r.top)) ?? 0, r.width));
+        // One width per line of text, from the text nodes alone: an element's own box (a label that wraps fills the whole box) is not the width of its text.
+        // A row is the union of all its text rects (a label and its reason side by side), not its widest single node.
+        const rects: DOMRect[] = [];
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          rects.push(...range.getClientRects());
+        }
+        rows = rowExtents(rects);
       }
-      if (el && rows.size >= 2) {
+      if (el && rows.length >= 2) {
         const cs = getComputedStyle(el);
-        const next = hugWidth(el.getBoundingClientRect().width, [...rows.values()], parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight));
+        const next = hugWidth(el.getBoundingClientRect().width, rows, parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight));
         if (next !== null) setHug(next);
       } else if (tries++ < 8) frame = requestAnimationFrame(measure);
     };
@@ -175,10 +233,11 @@ export function Tooltip({
           placement={placement}
           offset={6}
           ref={box}
+          {...(hintWidth !== null ? { 'data-wrapped': '' } : {})}
           {...(geometry ? { crossOffset: geometry.crossOffset, containerPadding: 0, style: { '--tip-max': `${geometry.width}px` } as CSSProperties } : { ...(shift !== 0 ? { crossOffset: shift } : {}), ...(hug !== null ? { style: { width: hug } } : {}) })}
           {...(anchorRef ? { triggerRef: anchorRef } : {})}
         >
-          <TooltipText label={label} accelerator={accelerator} keys={keys} reason={reason} note={note} />
+          <TooltipText label={label} accelerator={accelerator} keys={keys} reason={reason} note={note} hint={hint} hintWidth={hintWidth} balance={balance} />
         </AriaTooltip>
       )}
     </TooltipTrigger>

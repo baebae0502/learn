@@ -178,10 +178,11 @@ export function showJobToast(job: ProgressJob): string {
  * A result toast that can be taken back (spec 3.4, 8.2): one verb, 실행 취소, which runs `undo` and closes the toast. A
  * refused undo is an error toast with the cause main gave (cause + next step), so the user is never left thinking it worked.
  */
-export function showUndoToast(title: string, undo: () => Promise<void>, opts: { testId?: string } = {}): string {
+export function showUndoToast(title: string, undo: () => Promise<void>, opts: { testId?: string; body?: string } = {}): string {
   return showToast({
     kind: 'success',
     title,
+    ...(opts.body !== undefined ? { body: opts.body } : {}),
     testId: opts.testId ?? 'undo-toast',
     action: {
       label: t.toast.undo,

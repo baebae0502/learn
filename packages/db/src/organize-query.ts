@@ -2,6 +2,7 @@ import type { OrganizeCollection, OrganizeSnapshot, OrganizeTag } from '@learn/d
 import type { Db } from './connection';
 import { LibraryRepository } from './library-repository';
 import { TAG_ORDER, isTagColor } from './tags-repository';
+import { HAS_NOTES } from './duplicates';
 import { trashCount } from './trash';
 
 interface CollectionRow { id: string; name: string; parent_id: string | null; created_at: string }
@@ -74,6 +75,10 @@ export function readOrganizeSnapshot(db: Db): OrganizeSnapshot {
     );
 
     const duplicates = new LibraryRepository(db).duplicateGroups().map((g) => g.itemIds);
-    return { collections, tags, members, tagged, duplicates, trashCount: trashCount(db) };
+    // The copies of the groups alone are looked up (a few hundred in a library of 10,000): a pass over every live item cost each read of the
+    // snapshot 6-8 ms on the 10,000-item fixture, and the snapshot is read again on every library change.
+    const holdsNotes = db.prepare(`SELECT 1 FROM items i WHERE i.id = ? AND ${HAS_NOTES}`).pluck();
+    const duplicateNotes = duplicates.flat().filter((id) => holdsNotes.get(id) !== undefined);
+    return { collections, tags, members, tagged, duplicates, ...(duplicateNotes.length > 0 ? { duplicateNotes } : {}), trashCount: trashCount(db) };
   })();
 }

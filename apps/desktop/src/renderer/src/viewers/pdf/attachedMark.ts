@@ -1,4 +1,5 @@
 import { quadToRect, type ClientRect, type PdfSpanAnchor, type Quad } from '@learn/domain';
+import { placeLayer } from './pageLayers';
 
 /**
  * The page mark of the passage attached to a question (spec 8.4; approved mockup .attached and .attach-bar): a light wash over the
@@ -228,7 +229,5 @@ export function drawAttached(pageDiv: HTMLElement, anchor: PdfSpanAnchor | null,
   layer.dataset['testid'] = 'pdf-attached';
   for (const s of wash) layer.append(box('attached', s));
   for (const s of bars) layer.append(box('attach-bar', s));
-  const drawn = pageDiv.querySelector(':scope > .canvasWrapper');
-  if (drawn) drawn.after(layer);
-  else pageDiv.prepend(layer);
+  placeLayer(pageDiv, layer, 'attached-layer');
 }

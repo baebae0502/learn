@@ -142,10 +142,12 @@ export interface KeepOneUndo {
 }
 
 export interface KeepOneResult {
-  /** One per group it cleaned: the item imported first (`createdAt`, then id). */
+  /** One per group it cleaned: a copy with notes if there is one, else the item imported first (`createdAt`, then id). */
   kept: string[];
   trashed: string[];
   undo: KeepOneUndo;
+  /** Copies left in place because they hold notes of their own (a second annotated copy is never trashed); absent when none was. */
+  spared?: string[];
 }
 
 export type ImportOutcome =
@@ -214,6 +216,8 @@ export interface LibraryCheck {
   checkedAt: string;
   /** Live items: the 자료 기록 row's count. */
   items: number;
+  /** The annotations a reader sees: not deleted, on a live item (M9a P-16). Shown in the 자료 기록 row; never a reason to open the sheet. */
+  annotations: number;
   /** Stopped imports' staging copies (`staging/*.part`); dot files, folders and corrupt copies are not counted. */
   staging: { count: number; bytes: number };
   /** Files under assets/ that no asset row holds, as `assets/<xx>/<name>` keys in order. */

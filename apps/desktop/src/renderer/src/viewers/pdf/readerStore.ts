@@ -44,6 +44,14 @@ export interface PdfViewHandle {
    * a third down the stage. 'unmapped' where the stored range does not map onto the layer (the caller outlines the page).
    */
   markParagraph(pageIndex: number, paragraph: { from: number; to: number; head: string }): Promise<ParagraphMark>;
+  /** An annotation of this document ringed for CITE_FLASH_MS (`--accent-ring`): the place an undo or a jump from the notes pane took the reader to (spec 7.5). */
+  flashAnnotation(ids: string | readonly string[]): void;
+  /**
+   * A press in the notes pane (spec 8.3): the annotation's page by a jump (the place left is recorded for back), the annotation's top edge a third of the way
+   * down the stage, its ring flashing for CITE_FLASH_MS, and it selected without its pop-over. `group`: a pen row's strokes, which flash and are selected together
+   * (`id` is the topmost). Nothing happens for an id the store does not hold or one that is not on a page.
+   */
+  goToAnnotation(id: string, group?: readonly string[]): void;
   /** A pressed region picture (spec 3.11): its rectangle on its page outlined for CITE_FLASH_MS (.cite-region), the page going nowhere else. */
   flashRegion(pageIndex: number, quad: Quad): void;
   historyBack(): void;
@@ -91,7 +99,11 @@ export type PendingJump =
   | { kind: 'page'; pageIndex: number; query: string; paragraph?: { from: number; to: number; head: string }; ring?: { key: string; revisionId: string | null } }
   // `from`: a tutor answer's time chip — only the seek (the playback state stays, the transcript follows, its search is not touched), and
   // only into the revision the answer cited; a reader of another revision drops it.
-  | { kind: 'time'; startMs: number; query: string; track: string | null; from?: { revisionId: string | null } };
+  | { kind: 'time'; startMs: number; query: string; track: string | null; from?: { revisionId: string | null } }
+  // A note row of 본문 일치 (spec 11.3): the reader goes to that annotation once its records are read — a PDF to its page (the notes pane's press: the
+  // annotation's top edge, its flash, selected), a video or audio to its time, paused, with its row in the memos list chosen. No find bar, no transcript
+  // search: the words are a note's, not a page's text. An annotation that is gone drops the jump.
+  | { kind: 'annotation'; annotationId: string };
 
 /**
  * Whether a reader keeps the page a 본문 일치 row left it: not once its document cannot be opened or shown, so a later open of

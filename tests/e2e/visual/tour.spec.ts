@@ -16,6 +16,7 @@ import {
 } from '../helpers';
 import { expectNoSeriousA11y } from '../a11y';
 import { READER_100, askViaApi, attachPassage, consentAndChoose, holdAnswerAtText, holdAtTool, installFakeAgents, nextFakeScript, shaOf, turnEnded } from '../tutor-helpers';
+import { M9A_GROUPS, setTheme as setSceneTheme, strayFocus } from '../m9a-scenes';
 import { atMaterials, askInComposer, chipOf, clearComposer, composer, cursorTo, hoverTip, mchips, optionOf, options, picker, sessionWithLecture, typeInComposer } from '../tutor-scene';
 import { THEMES, TOUR_AUDIO_BYTES, TOUR_VIDEO_BYTES, bodyIndexDone, closeReaderTabs, fixedSizeCopy, importStarting, launchTour, readEndedImports, setTheme, shoot } from './tour';
 
@@ -3034,6 +3035,9 @@ test('M8a video reader: no subtitles, a sentence while it plays, 자막 ▾ and 
       await shoot(page, `m8a-video-menu-none-${theme}`, { style, mask: panelMasks(page) });
       await page.keyboard.press('Escape');
       await expect(page.getByRole('menu')).toHaveCount(0);
+      // esc gives the keyboard focus back to 자막 ▾, whose tooltip then opens over the next theme's picture: let it go first.
+      await page.evaluate(() => void (document.activeElement as HTMLElement | null)?.blur());
+      await expect(page.getByRole('tooltip')).toHaveCount(0);
     }
     const attached = await page.evaluate((input) => window.learn.subtitles.attach(input), { itemId: item!.id, paths: [LECTURE_KO, LECTURE_EN] });
     expect(attached.ok).toBe(true);
@@ -4017,13 +4021,28 @@ test('T1b ⑨: a video\'s transcript — three rows marked beside the current on
     await emptyBasket(page);
 
     // 960 wide with the tutor folded: the bar is still there with three rows marked.
+    const sidebarWidth = () => page.locator('#sidebar').evaluate((el) => Math.round(el.getBoundingClientRect().width));
+    const sidebarBefore = await sidebarWidth();
     await (await mainWindow(app)).evaluate((w) => w.setContentSize(960, 900));
     await expect.poll(() => page.evaluate(() => innerWidth)).toBe(960);
     await expect(page.getByTestId('shell')).toHaveAttribute('data-inspector', 'hidden');
+    // The panel group keeps the sidebar's share of the old width for a frame or more (240 → 160 px, the rows wrapped taller) and the fold is
+    // already drawn then: a row focused in that frame is in view, so nothing scrolls to it, and is cut at the top once the sidebar is 240 again.
+    await expect.poll(sidebarWidth).toBe(sidebarBefore);
+    await nextFrame(page);
     await row(2).focus();
     await page.keyboard.press('Shift+ArrowDown');
     await page.keyboard.press('Shift+ArrowDown');
     await expect(marked).toHaveCount(3);
+    // The list follows the focused row after the resize and the two ⇧↓: let its scroll come to rest (two reads two frames apart agree),
+    // or the picture catches it mid-way (CI 48730768579: the rows a few pixels off).
+    await expect
+      .poll(() => page.getByTestId('transcript').evaluate(async (el) => {
+        const before = el.scrollTop;
+        await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+        return el.scrollTop === before;
+      }))
+      .toBe(true);
     await t1bBoth(page, 'cues-960-folded-marked', { keepPointer: true });
     await expectNoSeriousA11y(page, 'tour: the bar at 960 with the tutor folded and three rows marked');
   } finally {
@@ -4243,3 +4262,48 @@ test('T1b ⑩ ⑪: the full composer at the tutor\'s 380, 344 and 320 and 960 fo
     await t.app.close();
   }
 });
+
+/** What the M9a pictures hide: the PDF and thumbnail canvases, the video, the still-frame pictures (the cards' thumbnails). The annotation layers lie beside these, not inside. */
+const M9A_OFF = `${CANVASES_OFF} ${VIDEO_OFF} .frame-thumb img, .passage-chip img.thumb, .bubble-passage img { visibility: hidden !important; }`;
+/** The clock's words in the M9a pictures (a tooltip's save time, a session's start, the item panel's last reading) at one fixed time, as `fixClock` does. */
+async function fixM9aClock(page: Page): Promise<void> {
+  // Only the text nodes that hold a time are rewritten: a tooltip's label and key spans keep their markup.
+  await page.locator('[role="tooltip"], [data-testid="tutor-session-head"] .m, [data-testid="reading-line"]').evaluateAll((els) => {
+    const time = /(오전|오후)(\s)\d{1,2}:\d{2}/;
+    for (const e of els) {
+      const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n !== null; n = walk.nextNode()) {
+        if (time.test(n.nodeValue ?? '')) n.nodeValue = (n.nodeValue ?? '').replace(time, '오전$29:31');
+      }
+    }
+  });
+}
+
+// ---- M9a (spec 18 ① – ⑨): the annotation screens, light and dark; the scenes are tests/e2e/m9a-scenes.ts's (the Mac evidence's m9a-shots takes the same) ----------------
+for (const group of M9A_GROUPS) {
+  test(`M9a ${group.id}: ${group.what}`, async ({}, testInfo) => {
+    test.setTimeout(240_000);
+    const s = await launchTour(testInfo.outputPath('tour'));
+    try {
+      await group.run({ app: s.app, page: s.page }, async (shot) => {
+        for (const theme of THEMES) {
+          await setSceneTheme(s.page, theme);
+          await shot.before?.();
+          await shot.check();
+          if (shot.focus !== true) expect(await strayFocus(shot.page ?? s.page), 'no ring on a control nobody asked for').toEqual([]);
+          const page = shot.page ?? s.page;
+          if (shot.axe === true && theme === 'light') await expectNoSeriousA11y(page, `m9a ${shot.name}`);
+          if (shot.transient === true) continue; // a flash is not a baseline
+          await fixM9aClock(page);
+          // The tour's own rules, as every other scene: no system-font PDF text, no encoded video frame, the dates and the item panel's moving words masked (or hidden behind a menu).
+          // The annotation layers (SVG, the live canvas, the frame card's strokes) are not inside what is hidden.
+          const style = shot.behindPalette === true ? `${BEHIND_PALETTE} ${M9A_OFF}` : M9A_OFF;
+          await shoot(page, `m9a-${shot.name}-${theme}`, { style, ...(shot.behindPalette === true ? {} : { mask: [page.locator('[data-testid="item-row"] [data-col="createdAt"]'), ...panelMasks(page)] }), ...(shot.keepPointer === true ? { keepPointer: true } : {}) });
+        }
+        await setSceneTheme(s.page, 'light');
+      });
+    } finally {
+      await s.app.close();
+    }
+  });
+}

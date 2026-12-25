@@ -3,7 +3,7 @@ import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { PDFDocument } from 'pdf-lib';
 import { expectNoSeriousA11y } from './a11y';
-import { FIXTURES, backFromReader, closeReaderTab, dragAlong, darkestPixel, importPaths, isCloseNoise, launch, libraryTab, menuItemEnabled, menuSnapshot, openExternalCalls, openItem, pdfCanvas, pixelAt, readerTab, shotPixels, readClipboard, resolveColor, runMenuCommand, setPdfZoom, settled, showItemPanel, stubOpenExternal, trashItems, type MenuNode } from './helpers';
+import { FIXTURES, backFromReader, closeReaderTab, dragAlong, darkestPixel, importPaths, isCloseNoise, launch, libraryTab, mainWindow, menuItemEnabled, menuSnapshot, openExternalCalls, openItem, pdfCanvas, pixelAt, readerRoom, readerTab, shotPixels, readClipboard, resolveColor, runMenuCommand, setPdfZoom, settled, showItemPanel, stubOpenExternal, trashItems, type MenuNode } from './helpers';
 
 const PAPER = path.join(FIXTURES, 'paper-100.pdf');
 const PARAGRAPHS = path.join(FIXTURES, 'paragraphs.pdf');
@@ -272,6 +272,8 @@ test('the zoom field takes a percent; the zoom menu fits the page to the stage',
   const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
   try {
     await openPaper(page);
+    // The zoom menu's caret stands in a reader of 520 or more (reader.css; the Mac's default reader, 464, folds it away).
+    await readerRoom(app, page, 520);
     await zoomField(page).fill('150');
     await zoomField(page).press('Enter');
     await expect(viewer(page)).toHaveAttribute('data-scale', '1.5');
@@ -303,6 +305,8 @@ test('the fit modes keep the mockup\'s margins: 24 of --bg-sunken round the page
   const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
   try {
     await openPaper(page);
+    // The zoom menu's caret stands in a reader of 520 or more (reader.css; the Mac's default reader, 464, folds it away).
+    await readerRoom(app, page, 520);
     const scroll = page.getByTestId('pdf-scroll');
     const sunken = await resolveColor(page, 'var(--bg-sunken)');
     // The saved place is applied once the stage has stopped changing size (the item panel opens with the pages): the margins are read after it.
@@ -1175,27 +1179,37 @@ test('the toolbar groups as the mockup has them: "/ 100" takes its own width wit
   const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
   try {
     await openPaper(page);
-    // A reader narrower than 480 (a 1024 screen with the panel open) gives up the count; the page chevrons then follow the field.
-    if ((await page.locator('.reader').first().boundingBox())!.width < 480) {
-      await expect(page.getByTestId('pdf-page-count')).toBeHidden();
-      const field = await rectOf(page, 'pdf-page-field');
-      const prev = await rectOf(page, 'pdf-prev');
-      expect(prev.left - field.right).toBeCloseTo(4, 0);
-    } else {
-      const count = await page.getByTestId('pdf-page-count').evaluate((el) => {
-        const range = document.createRange();
-        range.selectNodeContents(el);
-        return { box: el.getBoundingClientRect().width, text: range.getBoundingClientRect().width, nums: getComputedStyle(el).fontVariantNumeric };
-      });
-      expect(Math.abs(count.box - count.text)).toBeLessThanOrEqual(1);
-      expect(count.nums).toContain('tabular-nums');
-      const c = await rectOf(page, 'pdf-page-count');
-      const prev = await rectOf(page, 'pdf-prev');
-      expect(prev.left - c.right).toBeCloseTo(4, 0);
-    }
+    // Both layouts on every platform: the reader is sized here (the sidebar 240 and the 정보 panel 320 beside it).
+    const readerAt = async (width: number) => {
+      await (await mainWindow(app)).evaluate((w, x) => w.setContentSize(x, w.getContentSize()[1]!), 240 + 320 + width);
+      await expect.poll(async () => Math.round((await page.locator('.reader').first().boundingBox())!.width)).toBe(width);
+    };
+    // The Mac's default reader (a 1024 window with the panel open, 464) gives up the count, and the page chevrons then follow the field
+    // (Mac midpoint 48174279360: the M9a rungs had taken the chevrons too).
+    await readerAt(464);
+    await expect(page.getByTestId('pdf-page-count')).toBeHidden();
+    await expect(page.getByTestId('pdf-prev')).toBeVisible();
+    const field = await rectOf(page, 'pdf-page-field');
+    const prev464 = await rectOf(page, 'pdf-prev');
+    expect(prev464.left - field.right).toBeCloseTo(4, 0);
+    // A reader with room for the count: "/ 100" takes its own width and the chevrons stand 4 after it.
+    await readerAt(640);
+    await expect(page.getByTestId('pdf-page-count')).toBeVisible();
+    const count = await page.getByTestId('pdf-page-count').evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return { box: el.getBoundingClientRect().width, text: range.getBoundingClientRect().width, nums: getComputedStyle(el).fontVariantNumeric };
+    });
+    expect(Math.abs(count.box - count.text)).toBeLessThanOrEqual(1);
+    expect(count.nums).toContain('tabular-nums');
+    const c = await rectOf(page, 'pdf-page-count');
+    const prev = await rectOf(page, 'pdf-prev');
+    expect(prev.left - c.right).toBeCloseTo(4, 0);
     // The mockup's .toolbar-sep: 1 × 16 in --separator, 8 from the 보기 menu and 8 from the toggle.
-    const sep = page.locator('.reader-toolbar [role="separator"]');
-    await expect(sep).toHaveCount(1);
+    // M9a: the annotation tool group adds a second separator ahead of it while the bar is whole; folded into 필기 ▾ there is the one.
+    const whole = (await page.locator('.reader-toolbar [data-annot-sep]').count()) === 1;
+    await expect(page.locator('.reader-toolbar [role="separator"]')).toHaveCount(whole ? 2 : 1);
+    const sep = page.locator('.reader-toolbar [role="separator"]').last();
     const s = await sep.evaluate((el) => {
       const r = el.getBoundingClientRect();
       const probe = document.createElement('div');
@@ -1336,6 +1350,8 @@ test('a menu button keeps the pressed fill while its menu is open, whatever the 
   const { app, page } = await launch(testInfo.outputPath('library'), testInfo.outputPath('userdata'));
   try {
     await openPaper(page);
+    // The zoom menu's caret stands in a reader of 520 or more (reader.css; the Mac's default reader, 464, folds it away).
+    await readerRoom(app, page, 520);
     /** Whether the element's fill is --fill-pressed, compared with a probe painted the same way. */
     const pressedFill = (testId: string) =>
       page.getByTestId(testId).evaluate((el) => {

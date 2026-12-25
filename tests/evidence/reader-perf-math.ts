@@ -22,3 +22,22 @@ const WHAT: Record<keyof typeof READER_BUDGET_MS, string> = {
 export function readerLimits(values: Readonly<Record<keyof typeof READER_BUDGET_MS, number>>): Limit[] {
   return (Object.keys(READER_BUDGET_MS) as Array<keyof typeof READER_BUDGET_MS>).map((k) => ({ what: WHAT[k], value: values[k], budget: READER_BUDGET_MS[k] }));
 }
+
+/**
+ * The frame gaps that lie inside the given windows (page clock, ms): a gap between two frames counts when both frames are inside one window, whatever its size,
+ * so a freeze during an input is kept and the pauses between inputs (and page changes) are left out by where they are, not by how long they are (M9a, Task 21D, review I3).
+ */
+export function gapsWithin(times: readonly number[], windows: ReadonlyArray<readonly [number, number]>): number[] {
+  const gaps: number[] = [];
+  for (let i = 1; i < times.length; i++) {
+    const a = times[i - 1]!;
+    const b = times[i]!;
+    if (windows.some(([from, to]) => a >= from && b <= to)) gaps.push(b - a);
+  }
+  return gaps;
+}
+
+/** The longest of the long animation frames (duration, ms) that began inside a window; 0 when none did. */
+export function longestFrameWithin(frames: ReadonlyArray<{ startTime: number; duration: number }>, windows: ReadonlyArray<readonly [number, number]>): number {
+  return frames.filter((f) => windows.some(([from, to]) => f.startTime >= from && f.startTime <= to)).reduce((m, f) => Math.max(m, f.duration), 0);
+}

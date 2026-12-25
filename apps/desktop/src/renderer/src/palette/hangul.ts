@@ -36,7 +36,8 @@ export function splitFinal(ch: string): [string, string] | null {
   return initial ? [String.fromCodePoint(c - t), initial] : null;
 }
 
-const chars = (s: string) => [...s.normalize('NFC').toLocaleLowerCase('ko-KR')];
+// A no-break space (the labels bind compounds with it, UI copy rules) is read as the space the user types; one character for one, so places stay.
+const chars = (s: string) => [...s.normalize('NFC').toLocaleLowerCase('ko-KR').replaceAll('\u00a0', ' ')];
 export const WORD_START = /[\s(‘“/·-]/;
 
 function find(query: readonly string[], text: readonly string[]): { start: number; literal: boolean } | null {

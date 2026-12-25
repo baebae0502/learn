@@ -431,6 +431,8 @@ function Part3() {
         <div className="g-row">
           <Button testId="g3-tip-before">앞</Button>
           <IconButton testId="g3-tip" icon={Bookmark} label="책갈피" accelerator="CmdOrCtrl+B" />
+          {/* A name and a reason long enough to wrap: its first row is the name beside the reason's first line (the hug measures a row's full extent). */}
+          <IconButton testId="g3-tip-long" icon={Bookmark} label="책갈피 추가" isDisabled disabledReason="열린 자료가 없어서 책갈피를 추가할 수 없습니다. 자료를 먼저 열어 주세요 그리고 다시 시도하세요." onPress={noop} />
         </div>
       </section>
       <section>

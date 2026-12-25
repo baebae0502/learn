@@ -32,6 +32,8 @@ export interface OrganizeSnapshot {
   tagged: Record<string, string[]>;
   /** Groups of non-trashed items whose original files share one sha256, two or more per group. */
   duplicates: string[][];
+  /** The items of those groups that hold notes or cards (M9a final review M5): the one that stays is the first of them, and a second is spared. */
+  duplicateNotes?: string[];
   /** The rows the trash view shows (spec 4.3): the trashed items and the trashed collections that are rows of their own. */
   trashCount: number;
 }
@@ -72,6 +74,7 @@ export interface OrganizeWire {
   members: Record<string, Uint32Array>;
   tagged: Record<string, Uint32Array>;
   duplicates: string[][];
+  duplicateNotes?: string[];
   trashCount: number;
 }
 
@@ -97,7 +100,7 @@ export function packOrganize(s: OrganizeSnapshot): OrganizeWire {
   };
   const members = pack(s.members);
   const tagged = pack(s.tagged);
-  return { collections: s.collections, tags: s.tags, itemIds, members, tagged, duplicates: s.duplicates, trashCount: s.trashCount };
+  return { collections: s.collections, tags: s.tags, itemIds, members, tagged, duplicates: s.duplicates, ...(s.duplicateNotes ? { duplicateNotes: s.duplicateNotes } : {}), trashCount: s.trashCount };
 }
 
 export function unpackOrganize(w: OrganizeWire): OrganizeSnapshot {
@@ -106,7 +109,7 @@ export function unpackOrganize(w: OrganizeWire): OrganizeSnapshot {
     for (const [key, nums] of Object.entries(lists)) out[key] = Array.from(nums, (n) => w.itemIds[n]!);
     return out;
   };
-  return { collections: w.collections, tags: w.tags, members: unpack(w.members), tagged: unpack(w.tagged), duplicates: w.duplicates, trashCount: w.trashCount };
+  return { collections: w.collections, tags: w.tags, members: unpack(w.members), tagged: unpack(w.tagged), duplicates: w.duplicates, ...(w.duplicateNotes ? { duplicateNotes: w.duplicateNotes } : {}), trashCount: w.trashCount };
 }
 
 /** What the wire form weighs when serialized: the JSON of everything but the arrays (their keys stay) plus the arrays' bytes. */

@@ -30,15 +30,19 @@ function imageSize(b: Buffer): { width: number; height: number } | null {
   return null;
 }
 
-/** Spec 9.3 without decoding: base64, at most 1 MiB, SOI and EOI, and the first SOF0/SOF2's size equal to width × height. */
-export function checkImage(image: ImageInput): CheckedImage | null {
-  const { data } = image;
-  if (data.length % 4 !== 0 || !BASE64.test(data)) return null;
-  const bytes = Buffer.from(data, 'base64') as Buffer<ArrayBuffer>;
+/** The checks of a JPEG's bytes (spec 9.3), without decoding: size, SOI and EOI, and the first SOF0/SOF2's size equal to width × height. */
+export function checkImageBytes(bytes: Buffer<ArrayBuffer>, width: number, height: number): CheckedImage | null {
   if (bytes.length < 1 || bytes.length > IMAGE_LIMITS.maxBytes) return null;
   if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) return null;
   if (bytes[bytes.length - 2] !== 0xff || bytes[bytes.length - 1] !== 0xd9) return null;
   const size = imageSize(bytes);
-  if (size === null || size.width !== image.width || size.height !== image.height) return null;
+  if (size === null || size.width !== width || size.height !== height) return null;
   return { bytes, sha256: createHash('sha256').update(bytes).digest('hex') };
+}
+
+/** Spec 9.3 without decoding: base64, at most 1 MiB, SOI and EOI, and the first SOF0/SOF2's size equal to width × height. */
+export function checkImage(image: ImageInput): CheckedImage | null {
+  const { data } = image;
+  if (data.length % 4 !== 0 || !BASE64.test(data)) return null;
+  return checkImageBytes(Buffer.from(data, 'base64') as Buffer<ArrayBuffer>, image.width, image.height);
 }

@@ -7,7 +7,7 @@ import type { CheckAction, ImportReport, LibraryCheck, LibraryCheckPayload, Shee
 import type { PurgedAsset } from '@learn/db';
 import { attachSubtitleFiles, managedRelativePath, removePurgedFiles, resolveAssetPath } from '@learn/library';
 import type { ImportBatch } from './jobs/import-queue';
-import { AUTO_POLL_MS, LAST_SHOWN, autoShowDue, checkPayload, clearToShow, createCheckSheets, importAndWait, runCheck, startLibraryCheck, type AutoGate, type CheckSheetsDeps } from './library-check';
+import { AUTO_POLL_MS, LAST_SHOWN, SWEEP_ROUNDS_PER_LAUNCH, autoShowDue, checkPayload, clearToShow, createCheckSheets, importAndWait, runCheck, startLibraryCheck, type AutoGate, type CheckSheetsDeps } from './library-check';
 import { openLibraryContext, type LibraryContext } from './library-context';
 
 const dirs: string[] = [];
@@ -118,7 +118,7 @@ const rowOf = (p: LibraryCheckPayload, kind: string) => p.rows.find((r) => r.kin
 
 describe('the automatic sheet\'s rules (spec 7.1)', () => {
   const check = (over: Partial<LibraryCheck>): LibraryCheck => ({
-    checkedAt: '2026-10-31T00:00:00.000Z', items: 1, staging: { count: 0, bytes: 0 }, unreferenced: { keys: [], bytes: 0 }, missingManaged: { itemIds: [], copies: [] },
+    checkedAt: '2026-10-31T00:00:00.000Z', items: 1, annotations: 0, staging: { count: 0, bytes: 0 }, unreferenced: { keys: [], bytes: 0 }, missingManaged: { itemIds: [], copies: [] },
     missingLinked: { itemIds: [] }, corrupt: { count: 0, bytes: 0, files: [] }, orphanEdits: { count: 0, bytes: 0, copies: [] }, fingerprint: 'f'.repeat(64), actionable: false, ...over,
   });
   it('is due for something to act on whose list was not the last one shown', () => {
@@ -310,6 +310,79 @@ describe('the sweep of unlinked subtitle copies at startup (P-8)', () => {
     expect(check).toBe(fake.check);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('INTERNAL'));
     expect(warn.mock.calls.flat().join(' ')).not.toContain('secret');
+  });
+});
+
+describe('the deleted annotations at startup (M9a Task 5)', () => {
+  const BEFORE = '2026-12-02T09:00:00.000Z';
+  it('sweeps in rounds until none is left, with the loop let in between, after the pre-await blocks; never without a startup or the line', async () => {
+    const ctx = await library();
+    const calls: string[] = [];
+    const rounds = [3, 2, 0];
+    const sweepDeleted = vi.fn((before: string) => { calls.push(`sweep ${before}`); return rounds.shift() ?? 0; });
+    const repair = vi.fn(() => { calls.push('repair'); return { interrupted: 0, purged: [] as string[] }; });
+    const linked = vi.spyOn(ctx.repo, 'assetsByMode').mockImplementation(() => { calls.push('linked'); return []; });
+    const fake = { ...ctx, annotations: { sweepDeleted } as never, conversations: { repairAtStartup: repair } as never } as typeof ctx;
+    await runCheck(fake, () => {}, { startup: true, tutor: { runStartedAt: BEFORE, purged: () => {} }, annotationsBefore: BEFORE });
+    expect(calls.slice(0, 5)).toEqual(['repair', `sweep ${BEFORE}`, `sweep ${BEFORE}`, `sweep ${BEFORE}`, 'linked']);
+    sweepDeleted.mockClear();
+    await runCheck(fake, () => {}, { annotationsBefore: BEFORE });
+    await runCheck(fake, () => {}, { startup: true });
+    expect(sweepDeleted).not.toHaveBeenCalled();
+    linked.mockRestore();
+  });
+
+  it('stops after SWEEP_ROUNDS_PER_LAUNCH rounds when the backlog is bigger, says so in the log, and leaves the rest for the next launch', async () => {
+    const ctx = await library();
+    const sweepDeleted = vi.fn(() => 10_000);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const fake = { ...ctx, annotations: { sweepDeleted } as never } as typeof ctx;
+    await runCheck(fake, () => {}, { startup: true, annotationsBefore: BEFORE });
+    expect(SWEEP_ROUNDS_PER_LAUNCH).toBe(50);
+    expect(sweepDeleted).toHaveBeenCalledTimes(SWEEP_ROUNDS_PER_LAUNCH);
+    expect(warn).toHaveBeenCalledWith('[check] the deleted annotations are swept in part: 50 rounds, the rest at the next start');
+    // A backlog that ends exactly on the last round is not "in part".
+    warn.mockClear();
+    sweepDeleted.mockClear();
+    let left = SWEEP_ROUNDS_PER_LAUNCH - 1;
+    sweepDeleted.mockImplementation(() => (left-- > 0 ? 10_000 : 0));
+    await runCheck(fake, () => {}, { startup: true, annotationsBefore: BEFORE });
+    expect(sweepDeleted).toHaveBeenCalledTimes(SWEEP_ROUNDS_PER_LAUNCH);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('removes the deleted rows of the open library for real, twice over without harm, and records only the code when the sweep throws', async () => {
+    const ctx = await library();
+    const dir = temp('src');
+    const item = await add(ctx, pdf(dir, 'n.pdf', 'n'));
+    const revisionId = ctx.db.prepare('SELECT r.id FROM source_revisions r JOIN item_assets ia ON ia.asset_id = r.asset_id WHERE ia.item_id = ?').pluck().get(item.id) as string;
+    const T = '2026-12-01T00:00:00.000Z';
+    for (const [deleted, n] of [[T, 1], [null, 2], ['2026-12-03T00:00:00.000Z', 3]] as const) {
+      const a = `anchor-${n}`;
+      ctx.db.prepare(`INSERT INTO anchors (id, revision_id, kind, locator_json, schema_version) VALUES (?, ?, 'pdf', '{}', 1)`).run(a, revisionId);
+      ctx.db.prepare(`INSERT INTO annotations (id, item_id, anchor_id, type, color, body_json, operation_id, created_at, updated_at, deleted_at) VALUES (?, ?, ?, 'note', 1, '{}', ?, ?, ?, ?)`).run(`n${n}`, item.id, a, `op${n}`, T, T, deleted);
+    }
+    await runCheck(ctx, () => {}, { startup: true, annotationsBefore: BEFORE });
+    await runCheck(ctx, () => {}, { startup: true, annotationsBefore: BEFORE });
+    expect(ctx.db.prepare('SELECT id FROM annotations ORDER BY id').pluck().all()).toEqual(['n2', 'n3']);
+    expect(ctx.db.prepare(`SELECT COUNT(*) FROM anchors WHERE id = 'anchor-1'`).pluck().get()).toBe(0);
+    expect(ctx.check!.annotations).toBe(1); // n3 is deleted, after the line: only n2 is live
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const fake = { ...ctx, annotations: { sweepDeleted: () => { throw new Error('secret note text'); } } as never } as typeof ctx;
+    const check = await runCheck(fake, () => {}, { startup: true, annotationsBefore: BEFORE });
+    expect(check).toBe(fake.check);
+    expect(warn).toHaveBeenCalledWith('[check] the deleted annotations were not swept: INTERNAL');
+    expect(warn.mock.calls.flat().join(' ')).not.toContain('secret');
+  });
+
+  it('the sheet carries the count of the annotations on live items', async () => {
+    const ctx = await library();
+    const item = await add(ctx, pdf(temp('src'), 'm.pdf', 'm'));
+    const revisionId = ctx.db.prepare('SELECT r.id FROM source_revisions r JOIN item_assets ia ON ia.asset_id = r.asset_id WHERE ia.item_id = ?').pluck().get(item.id) as string;
+    ctx.db.prepare(`INSERT INTO anchors (id, revision_id, kind, locator_json, schema_version) VALUES ('a1', ?, 'pdf', '{}', 1)`).run(revisionId);
+    ctx.db.prepare(`INSERT INTO annotations (id, item_id, anchor_id, type, color, body_json, operation_id, created_at, updated_at) VALUES ('x1', ?, 'a1', 'note', 1, '{}', 'o', 't', 't')`).run(item.id);
+    const p = await shown(sheets(ctx));
+    expect(p).toMatchObject({ items: 1, annotations: 1 });
   });
 });
 

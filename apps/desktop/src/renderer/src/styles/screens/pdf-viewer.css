@@ -23,6 +23,14 @@
     pointer-events: none;
     box-shadow: inset 0 0 0 var(--focus-ring-width) var(--focus);
   }
+  /* After a command shortcut the stage's ring, and a page's text layer's, is quiet until the next navigation key (stageFocus.ts,
+     Mac critique M2): Chromium calls any plain key keyboard input, so a tool key or a command's focus would otherwise ring the reader. */
+  :root[data-stage-ring-quiet] .pdf-stage:focus-visible::after {
+    box-shadow: none;
+  }
+  :root[data-stage-ring-quiet] .pdf-stage .textLayer:focus-visible {
+    outline: none;
+  }
   .pdf-scroll {
     position: absolute;
     inset: 0;
@@ -77,14 +85,17 @@
   .pdfViewer {
     --page-attach-wash: var(--page-original-attach-wash);
     --page-attach-bar: var(--page-original-attach-bar);
+    --page-ring: var(--page-original-ring);
   }
   .pdfViewer[data-page-color='sepia'] {
     --page-attach-wash: var(--page-sepia-attach-wash);
     --page-attach-bar: var(--page-sepia-attach-bar);
+    --page-ring: var(--page-sepia-ring);
   }
   .pdfViewer[data-page-color='dark'] {
     --page-attach-wash: var(--page-dark-attach-wash);
     --page-attach-bar: var(--page-dark-attach-bar);
+    --page-ring: var(--page-dark-ring);
   }
   .pdfViewer .attached-layer {
     position: absolute;
@@ -247,7 +258,7 @@
     margin: -1px; /* local: pdf.js grows the highlight by a pixel around its text */
     padding: 1px; /* local: pdf.js grows the highlight by a pixel around its text */
     border-radius: var(--radius-xs);
-    background-color: var(--find-match);
+    background-color: color-mix(in oklch, var(--find-match) 70%, transparent); /* local: alpha about .2, so a word under a match (over a highlight too) keeps 4.5:1 on white, sepia and dark pages (measured on the picture) */
   }
   .textLayer .highlight.appended {
     position: initial;
@@ -261,9 +272,17 @@
   .textLayer .highlight.middle {
     border-radius: 0;
   }
+  /* The current match: a fill of alpha .3 (the others' is .2) and the one ring below (box-shadow, near the end of this file): it stands out, and the word under it keeps 4.5:1 on every page colour. */
   .textLayer .highlight.selected {
-    background-color: var(--find-match-current);
+    background-color: var(--find-match-current-on-dark-page); /* local: the token's name is from the dark page, where this fill began; its alpha .3 is T10's, and it is used on every page colour now */
     scroll-margin-top: 50px; /* local: pdf.js keeps the current match clear of the stage's edge */
+  }
+  /* The light glyphs of the dark page lie under a screened wash: there a fill of .3 left the word at 3.8:1, so both fills are thinner (.12 and .18) and the ring marks the current match. */
+  .pdfViewer[data-page-color='dark'] .textLayer .highlight {
+    background-color: color-mix(in oklch, var(--find-match) 40%, transparent);
+  }
+  .pdfViewer[data-page-color='dark'] .textLayer .highlight.selected {
+    background-color: color-mix(in oklch, var(--find-match-current-on-dark-page) 60%, transparent);
   }
   .textLayer ::selection {
     background: color-mix(in srgb, var(--focus) 28%, transparent); /* local: a tint over the page image */
@@ -373,8 +392,12 @@
     text-align: center;
   }
   /* The reader toolbar's two menus are one width (an image's 보기 ▾ shares the rule): the mockup's 232, whatever the shortcut glyphs take. */
-  :is(.zoom-menu, .view-menu) .menu {
+  :is(.zoom-menu, .view-menu, .annot-menu) .menu {
     min-width: 232px; /* local: the reader menus' width (design-spec 7.3 mockup) */
+  }
+  /* The fold measures the bar's parts at their own widths, so a field never gives way to a narrow bar: the bar folds its tools instead (spec 5.3). */
+  .reader-toolbar :is(.page-field, .zoom-input) {
+    flex: none;
   }
   .reader-toolbar .zoom-input:focus-visible {
     outline: var(--focus-ring-width) solid var(--focus);
@@ -387,6 +410,12 @@
   }
   /* The count takes its text's width (the mockup's "/ 17") but at least the width of "/ 000" (tabular figures), so a document of
      another page count does not move the chevrons or the zoom field; only four digits widen it. */
+  /* The two page chevrons, a pair 4 apart as the bar's gap has them; they go together under the fold's last rung (reader.css). */
+  .reader-toolbar .page-turns {
+    display: flex;
+    flex: none;
+    gap: var(--space-4);
+  }
   .reader-toolbar .page-count-slot {
     display: inline-grid;
     flex: none;
@@ -476,5 +505,8 @@
   }
   .textLayer .highlight.selected {
     box-shadow: 0 0 0 1.5px var(--accent); /* local: the mockup's ring on the current match */
+  }
+  .pdfViewer[data-page-color='dark'] .textLayer .highlight.selected {
+    box-shadow: 0 0 0 1.5px var(--page-ring); /* local: the page's own ring, 6:1 on the dark page (the accent is about 3:1 there) */
   }
 }

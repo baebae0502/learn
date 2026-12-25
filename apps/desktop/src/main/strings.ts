@@ -77,6 +77,20 @@ export const mainStrings = {
     failed: '사본을 쓰지 못했습니다. 잠시 뒤에 다시 내보내거나 다른\u00a0폴더를 고르세요.',
     gone: '내보낸 사본을 찾을 수 없습니다. 옮기거나 지웠다면 다시 내보내세요.',
   },
+  /** 필기 내보내기… (ipc/annotations.ts exportMarkdown): the save panel, the names beside the file, and the one thing that is not a failure. */
+  notesExport: {
+    title: '필기\u00a0내보내기',
+    filterName: 'Markdown',
+    /** After the title in the default file name ("<제목> 필기.md") and in the picture folder's ("<제목> 필기 그림"): plain spaces, a file name. */
+    nameTail: '필기',
+    folderTail: '필기 그림',
+    /** NOT_FOUND before any panel; the renderer shows it as a notice, not a failure (it knows these words: strings.test). */
+    none: '내보낼 필기가 없습니다',
+    /** A write that failed for no cause the person can act on: the generic line of the notes' own. */
+    failed: '필기를 쓰지 못했습니다. 잠시 뒤에 다시 내보내거나 다른\u00a0폴더를 고르세요.',
+  },
+  /** 임시 내보내기 (ipc/annotations.ts exportUnsaved): the save panel's title and filter, and the file's default name before its date. */
+  unsavedExport: { title: '저장하지 못한 필기\u00a0내보내기', filterName: 'JSON', nameTail: '저장하지 못한 필기' },
   /** The table header's native column menu (menu/column-menu.ts); the column names come from the catalogue. */
   columnMenu: { reset: '열 구성 되돌리기' },
   /** A request that fails its schema (ipc/register.ts), or a sheet's answer of the wrong kind (sheets.ts). */
@@ -108,6 +122,8 @@ export const mainStrings = {
     devTools: '개발자 도구',
     window: { minimize: '최소화', zoom: '확대/축소', front: '모두 앞으로 가져오기' },
     aboutOther: 'Learn 정보',
+    /** The annotation menu's row for a time memo or a still-frame card (the registry's 노트 편집 is for a note). */
+    editMemo: '메모 편집',
     /** 보기 › 정렬 기준 ▸ (menu/submenus.ts): the two directions; the columns are named by the catalogue. */
     sort: { asc: '오름차순', desc: '내림차순' },
     /** The first row of 컬렉션에 추가 ▸: a collection made for the selection (no dialog, spec 3.4). */

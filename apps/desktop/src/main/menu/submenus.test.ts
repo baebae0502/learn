@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { COMMANDS, NO_LIBRARY_VIEW, SUBMENUS, TAG_COLORS, columnsMask, type CommandContextState, type CommandId, type CommandSpec } from '@learn/domain';
 import { isSubmenu, type CommandEntry, type MenuEntries } from './entries';
-import { colorTagGroup, collectionRows, groupEntry, menuNeedsOrganize, menuText, plainGroup, sortColumnRows, tagColorRows, valueRows, type SubmenuInput } from './submenus';
+import { annotationColorRows, colorTagGroup, collectionRows, groupEntry, menuNeedsOrganize, menuText, plainGroup, sortColumnRows, tagColorRows, valueRows, type SubmenuInput } from './submenus';
 import { ADD_TO_COLLECTION, COLOR_GROUP, ALL_COMMANDS, ALL_SUBMENUS, LIBRARY, SET_TAG_COLOR, organize } from './testing';
 
 const CTX: CommandContextState = { view: 'library', blocked: false, textSize: 13, libraryCount: 9, selectionCount: 0, selectionAvailable: 0, selectionRelinkable: 0, ...NO_LIBRARY_VIEW };
@@ -220,5 +220,21 @@ describe('which menus read the library', () => {
     expect(menuNeedsOrganize(ALL_COMMANDS, ALL_SUBMENUS, 'collection')).toBe(false);
     expect(menuNeedsOrganize(ALL_COMMANDS, [], 'menu')).toBe(true); // 컬렉션에 추가 ▸ is in 파일
     expect(menuNeedsOrganize(COMMANDS.filter((c) => c.submenu !== 'collections'), [], 'menu')).toBe(false); // the colours are the tag menu's only
+  });
+});
+
+describe('色 rows of the selection and annotation menus (annotationColors)', () => {
+  it('eight rows, a dot and the colour\'s name, the slot as the value; with an annotation\'s colour that row is the radio that is on', () => {
+    expect(lines(annotationColorRows('annotation.setColor', undefined, true))).toEqual(['노랑', '빨강', '초록', '파랑', '보라', '자홍', '주황', '회색']);
+    const on = annotationColorRows('annotation.setColor', 7, true);
+    expect(lines(on).filter((l) => typeof l === 'string' && l.endsWith('○'))).toEqual(['주황 ○']);
+    expect(rows(on).map((r) => r.args)).toEqual([1, 2, 3, 4, 5, 6, 7, 8].map((position) => ({ position })));
+    expect(rows(on).map((r) => r.dot)).toEqual(TAG_COLORS.map((c) => c.hex));
+  });
+  it('is the source of 색 ▸ and 하이라이트 ▸, greyed with the command, and needs nothing read from the library', () => {
+    const set = COMMANDS.find((c) => c.id === 'annotation.setColor')!;
+    expect(valueRows(set, input({ organize: null, color: 2 }), false).every((r) => r !== 'separator' && 'enabled' in r && r.enabled === false)).toBe(true);
+    expect(menuNeedsOrganize(COMMANDS, SUBMENUS, 'annotation')).toBe(false);
+    expect(menuNeedsOrganize(COMMANDS, SUBMENUS, 'pdfSelection')).toBe(false);
   });
 });

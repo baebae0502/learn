@@ -1754,6 +1754,9 @@ test('the agent button\'s state words are measured against the foot: for every s
         // The Mac's system font sets other widths, so the check binds where it was measured.
         if (process.platform === 'linux' && size === 13 && (id === 'adapter' || id === 'missing')) expect(edge.shownAt, `${id} at 13 is never whole`).toBeGreaterThan(0);
         await page.evaluate(() => document.getElementById('fit-probe')?.remove());
+        // The composer wide again: words that stepped aside come back (the foot's spacer, which grows into their room, is no item of the
+        // measure; the Mac-window mode found them kept out for good).
+        if (edge.shownAt > 0) await expect.poll(async () => (await state.boundingBox())!.width > 1, { message: `${id} at ${size}: the words come back in the wide composer` }).toBe(true);
       }
       await page.evaluate(() => window.learn.prefs.set({ fontSize: 13 }));
     }
@@ -1973,7 +1976,24 @@ async function smallTargets(page: Page, opts: { inline?: boolean } = {}): Promis
       for (let a: Element | null = el; a !== null; a = a.parentElement) if (getComputedStyle(a).clipPath !== 'none') return true;
       return false;
     };
-    const shown = (el: Element) => el.getClientRects().length > 0 && el.closest('[inert], .visually-hidden') === null && !clipped(el);
+    // The part of a target its scrolling ancestors let be seen: a control scrolled out of its list is neither pressed nor near anything there
+    // (a 684-high window scrolled the first answer's 답 복사 under the panel's head; Mac-window mode).
+    const seen = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      let box = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+      for (let a = el.parentElement; a !== null; a = a.parentElement) {
+        const cs = getComputedStyle(a);
+        if (cs.overflowX === 'visible' && cs.overflowY === 'visible') continue;
+        const c = a.getBoundingClientRect();
+        box = { left: Math.max(box.left, c.left), top: Math.max(box.top, c.top), right: Math.min(box.right, c.right), bottom: Math.min(box.bottom, c.bottom) };
+      }
+      return box;
+    };
+    const inView = (el: Element) => {
+      const v = seen(el);
+      return v.right - v.left > 0.5 && v.bottom - v.top > 0.5;
+    };
+    const shown = (el: Element) => el.getClientRects().length > 0 && el.closest('[inert], .visually-hidden') === null && !clipped(el) && inView(el);
     const inLine = (el: Element) => el.matches('.cite') && el.closest('[data-testid="tutor-answer-text"], .bubble-passage') !== null;
     const targets = [...new Set(roots.flatMap((r) => [...r.querySelectorAll<HTMLElement>(SEL)]))].filter(shown).filter((el) => inline || !inLine(el));
     const groupOf = (el: Element) => (el.matches(MEMBER) ? el.closest('[role="menu"], [role="listbox"], [role="grid"], [role="tree"], [role="treegrid"]') : null) ?? el.closest('.segmented');
@@ -1998,11 +2018,11 @@ async function smallTargets(page: Page, opts: { inline?: boolean } = {}): Promis
         out.push(`${name(el)} ${size}`);
         continue;
       }
-      const own = group(el).getBoundingClientRect();
+      const own = seen(group(el));
       for (const o of targets) {
         const g = group(o);
         if (g === group(el) || g.contains(el) || el.contains(g)) continue;
-        const b = g.getBoundingClientRect();
+        const b = seen(g);
         const dx = Math.max(0, b.left - own.right, own.left - b.right);
         const dy = Math.max(0, b.top - own.bottom, own.top - b.bottom);
         if (dx < 3.5 && dy < 3.5) out.push(`${name(el)} ${size} within 4 px of ${name(o)}`);
@@ -2612,13 +2632,14 @@ test('the reader\'s 세션 pane (⌥⌘5): the item\'s sessions by day, the tab\
     await expect.poll(async () => (await tutorProcesses(app)).count).toBe(0);
     await tutorProcesses(app, { resetMax: true });
 
-    // ⌥⌘5, the 보기 menu's 세션 보기 after 목차 보기: the third segment and this item's two sessions, under 오늘, newest first.
+    // ⌥⌘5, the 보기 menu's 세션 보기 after 목차 보기: the fourth segment and this item's two sessions, under 오늘, newest first.
     const view = (await menuSnapshot(app)).find((m) => m.id === 'menu.view')!.submenu!.filter((n) => n.id !== null).map((n) => n.id);
-    expect(view.indexOf('reader.showSessions')).toBe(view.indexOf('reader.showOutline') + 1);
+    expect(view.indexOf('reader.showNotes')).toBe(view.indexOf('reader.showOutline') + 1); // ⌥⌘4 sits between them (M9a)
+    expect(view.indexOf('reader.showSessions')).toBe(view.indexOf('reader.showOutline') + 2);
     expect((await menuSnapshot(app)).flatMap((m) => m.submenu ?? []).find((n) => n.id === 'reader.showSessions')).toMatchObject({ label: '세션 보기', accelerator: 'Alt+CmdOrCtrl+5' });
     await runMenuAccelerator(app, 'reader.showSessions');
     await expect(page.getByTestId('reader-nav-sessions')).toHaveAttribute('data-selected', 'true');
-    await expect(page.getByTestId('reader-nav').locator('.seg')).toHaveText(['썸네일', '목차', '세션']);
+    await expect(page.getByTestId('reader-nav').locator('.seg')).toHaveText(['썸네일', '목차', '필기', '세션']);
     await expect(page.getByTestId('reader-sessions').getByTestId('session-group')).toHaveCount(1);
     await expect(page.getByTestId('reader-sessions').getByTestId('session-group')).toHaveAttribute('data-label', '오늘');
     await expect(readerRows(page)).toHaveText([Q_B, Q_A]);
@@ -3015,7 +3036,7 @@ test('the library sidebar with the tutor\'s sessions scrolls as one region — �
     await expect(section.getByTestId('session-row')).toHaveCount(15);
     const scroller = page.locator('[data-pane="sidebar"]');
     const tags = page.getByTestId('tag-selector');
-    // At the heights the window can have: the macOS runner's display stops the main window at 684 (LEARN_E2E_MAC_WINDOW=1 at 656),
+    // At the heights the window can have: the macOS runner's display stops the main window at 684 (LEARN_E2E_MAC_WINDOW=1 too),
     // under both.
     const tallest = (await windowReach(app)).height;
     for (const height of new Set([900, 700].map((h) => Math.min(h, tallest)))) {

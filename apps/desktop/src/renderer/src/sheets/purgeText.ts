@@ -19,11 +19,13 @@ export function purgeText(p: PurgePayload): { title: string; body: string; verb:
   }
 }
 
-/** The text, and after it the tutor sessions that go with the items when main counted some (T1a spec 6.2, 13). */
+/** The text, and after it what goes with the items when main counted some: their annotations and tutor sessions (M9a spec 17, T1a spec 6.2, 13). */
 function withSessions(body: string, p: PurgePayload): string {
-  const n = p.sessions ?? 0;
-  if (n === 0) return body;
   const s = t.sheets.purge;
-  const sentence = p.variant === 'empty' ? s.sessionsTrash(n) : p.items === 1 ? s.sessionsOne(n) : s.sessionsMany(p.sessionItems ?? 0, n);
+  const annotations = p.annotations ?? 0;
+  const sessions = p.sessions ?? 0;
+  if (annotations + sessions === 0) return body;
+  const parts = annotations > 0 && sessions > 0 ? `${s.annotations(annotations)}${s.and} ${s.sessions(sessions)}` : annotations > 0 ? s.annotations(annotations) : s.sessions(sessions);
+  const sentence = p.variant === 'empty' ? s.goesWithTrash(parts) : p.items === 1 ? s.goesWithOne(parts) : s.goesWithMany(p.sessionItems ?? 0, parts);
   return `${body} ${sentence}`;
 }

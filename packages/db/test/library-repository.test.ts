@@ -6,6 +6,11 @@ import {
 } from '../src/index';
 import { expectLearnError, seedItem } from './fixtures';
 
+/** Items in the order duplicate groups use for a tie (no notes here): the earliest import, then the id — as main's keep-one does. */
+const keepOrder = (db: Db, ids: string[]): string[] =>
+  db.prepare(`SELECT id FROM items WHERE id IN (${ids.map(() => '?').join(',')}) ORDER BY created_at, id`).pluck().all(...ids) as string[];
+
+
 let db: Db;
 let repo: LibraryRepository;
 beforeEach(() => {
@@ -358,6 +363,16 @@ describe('LibraryRepository: organize fields, metadata, trash, duplicates', () =
     expect(repo.listItems().map((i) => i.id).sort()).toEqual([a, c].sort());
   });
 
+  it('findItem reads an item in the trash as well as a live one, and nothing once it is gone', () => {
+    const { itemId } = seedItem(db, { title: '휴지통의 자료' });
+    repo.trash([itemId]);
+    expect(repo.getItem(itemId)).toBeUndefined();
+    expect(repo.findItem(itemId)).toMatchObject({ id: itemId, title: '휴지통의 자료' });
+    repo.restore([itemId]);
+    expect(repo.findItem(itemId)).toEqual(repo.getItem(itemId));
+    expect(repo.findItem(newId())).toBeUndefined();
+  });
+
   it('trashChanged / restoreChanged report exactly the items that moved, each once', () => {
     const [a, b] = [seedItem(db).itemId, seedItem(db).itemId];
     expect(repo.trashChanged([a, a, newId()])).toEqual([a]);
@@ -377,11 +392,11 @@ describe('LibraryRepository: organize fields, metadata, trash, duplicates', () =
     const d1 = seedItem(db, { sha: SHA_D });
     const d2 = seedItem(db, { reuseAsset: d1.asset });
     expect(repo.duplicateGroups()).toEqual([
-      { sha256: SHA_A, itemIds: [first.itemId, second.itemId, linked.itemId] },
-      { sha256: SHA_D, itemIds: [d1.itemId, d2.itemId] },
+      { sha256: SHA_A, itemIds: keepOrder(db, [first.itemId, second.itemId, linked.itemId]) },
+      { sha256: SHA_D, itemIds: keepOrder(db, [d1.itemId, d2.itemId]) },
     ]);
     repo.trash([d2.itemId]);
-    expect(repo.duplicateGroups()).toEqual([{ sha256: SHA_A, itemIds: [first.itemId, second.itemId, linked.itemId] }]);
+    expect(repo.duplicateGroups()).toEqual([{ sha256: SHA_A, itemIds: keepOrder(db, [first.itemId, second.itemId, linked.itemId]) }]);
   });
 
   it('counts every backed-up table', () => {
@@ -392,8 +407,45 @@ describe('LibraryRepository: organize fields, metadata, trash, duplicates', () =
     cols.addItems(cols.create({ name: 'c' }).id, [itemId]);
     new ReadingRepository(db).save({ itemId, revisionId, locator: { kind: 'pdf', pageIndex: 0 }, progress: null });
     expect(repo.counts()).toEqual({
-      items: 1, assets: 1, revisions: 1, collections: 1, collectionItems: 1, tags: 1, itemTags: 1, readingPositions: 1, trashedItems: 0, trashedCollections: 0, conversations: 0, messages: 0, messageSources: 0, messageImages: 0, paragraphs: 0, conversationMaterials: 0, subtitleTracks: 0,
+      items: 1, assets: 1, revisions: 1, collections: 1, collectionItems: 1, tags: 1, itemTags: 1, readingPositions: 1, trashedItems: 0, trashedCollections: 0, conversations: 0, messages: 0, messageSources: 0, messageImages: 0, paragraphs: 0, conversationMaterials: 0, subtitleTracks: 0, annotations: 0, annotationImages: 0, cards: 0, messageProposals: 0,
     });
+  });
+
+  it('counts the annotations that are not deleted (trashed items\' too), their pictures, the cards and the proposals of live sessions; liveAnnotations leaves the trash out', () => {
+    const live = seedItem(db);
+    const gone = seedItem(db);
+    const T = '2026-12-02T09:00:00.000Z';
+    const anchor = (rev: string) => {
+      const id = newId();
+      db.prepare(`INSERT INTO anchors (id, revision_id, kind, locator_json, schema_version) VALUES (?, ?, 'pdf', '{}', 1)`).run(id, rev);
+      return id;
+    };
+    const note = (it: { itemId: string; revisionId: string }, type: string, deleted: string | null = null) => {
+      const id = newId();
+      db.prepare(`INSERT INTO annotations (id, item_id, anchor_id, type, color, body_json, operation_id, created_at, updated_at, deleted_at) VALUES (?, ?, ?, ?, 1, '{}', ?, ?, ?, ?)`).run(id, it.itemId, anchor(it.revisionId), type, newId(), T, T, deleted);
+      return id;
+    };
+    const pic = (id: string) => db.prepare(`INSERT INTO annotation_images (annotation_id, mime, width, height, bytes, sha256, created_at) VALUES (?, 'image/jpeg', 2, 2, x'ff', ?, ?)`).run(id, 'a'.repeat(64), T);
+    note(live, 'note');
+    pic(note(live, 'frame'));
+    note(live, 'note', T); // deleted
+    pic(note(gone, 'frame', T)); // deleted with its picture
+    note(gone, 'note');
+    db.prepare(`INSERT INTO cards (id, item_id, anchor_id, kind, question, answer, operation_id, created_at, updated_at) VALUES (?, ?, ?, 'check', 'q', 'a', ?, ?, ?)`).run(newId(), live.itemId, anchor(live.revisionId), newId(), T, T);
+    db.prepare(`INSERT INTO cards (id, item_id, anchor_id, kind, question, answer, operation_id, created_at, updated_at, deleted_at) VALUES (?, ?, ?, 'check', 'q', 'a', ?, ?, ?, ?)`).run(newId(), live.itemId, anchor(live.revisionId), newId(), T, T, T);
+    const conv = new ConversationsRepository(db);
+    const turn = (conversationId: string | null) => conv.beginTurn({ conversationId, itemId: live.itemId, revisionId: live.revisionId, agent: 'fake', openedAt: { kind: 'page', pageIndex: 0 }, materials: [], user: { kind: 'question', text: 'q', sent: { selection: 0, replayedTurns: 0, preamble: true }, passages: [] }, now: T });
+    const kept = turn(null);
+    const dropped = turn(null);
+    for (const t of [kept, dropped]) db.prepare(`INSERT INTO message_proposals (message_id, ordinal, kind, place_json, label, body_json, created_at) VALUES (?, 0, 'note', '{}', 'x', '{}', ?)`).run(t.userMessageId, T);
+    conv.remove(dropped.conversationId, T);
+    expect(repo.counts()).toMatchObject({ annotations: 3, annotationImages: 1, cards: 1, messageProposals: 1 });
+    expect(repo.liveAnnotations()).toBe(3);
+    repo.trash([gone.itemId]);
+    expect(repo.counts().annotations).toBe(3); // a trashed item's notes come back with it
+    expect(repo.liveAnnotations()).toBe(2);
+    repo.trash([live.itemId]);
+    expect(repo.liveAnnotations()).toBe(0);
   });
 
   it('counts the conversations that are not deleted, their messages and their sources', () => {

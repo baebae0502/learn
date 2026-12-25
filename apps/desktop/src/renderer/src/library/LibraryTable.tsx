@@ -30,7 +30,7 @@ import { emptyHeadStep, wheelSteps } from './columnDrag';
 import { useColumnReorder } from './useColumnReorder';
 import { TagDots } from '../tags/TagDots';
 import { tagsDescription } from '../tags/dotTags';
-import { KeptMark, LinkMark, StatusFlags } from './ItemMarks';
+import { KeptMark, LinkMark, SparedMark, StatusFlags } from './ItemMarks';
 import type { DuplicateMarks } from '../organize/duplicates';
 import { inOrder, reduceSelection, rowOrder, type SelectAction, type SelectionState } from './selectionModel';
 import { itemIcon } from './itemIcon';
@@ -142,7 +142,7 @@ function ProgressCell({ progress }: { progress: number | null }) {
 }
 
 /** Kind icon 16 + 8 + the title (its full text as the tooltip: the cell truncates), then its marks and the colour dots. */
-function TitleCell({ item, match, tags, kept }: { item: LibraryItem; match: Match | null; tags: readonly OrganizeTag[]; kept: boolean }) {
+function TitleCell({ item, match, tags, kept, spared }: { item: LibraryItem; match: Match | null; tags: readonly OrganizeTag[]; kept: boolean; spared: boolean }) {
   return (
     <>
       <Icon icon={itemIcon(item.type)} />
@@ -154,6 +154,7 @@ function TitleCell({ item, match, tags, kept }: { item: LibraryItem; match: Matc
       <TagDots tags={tags} />
       <StatusFlags item={item} flagTestId="missing-flag" />
       {kept && <KeptMark />}
+      {spared && <SparedMark />}
     </>
   );
 }
@@ -180,6 +181,8 @@ interface ItemRowProps {
   draggable: boolean;
   /** 중복 항목: this row stays when its group is cleaned up (남김). */
   kept: boolean;
+  /** 중복 항목: a copy with notes that stays in place whatever the clean-up does (필기 있음). */
+  spared: boolean;
   /** 중복 항목: the first row of a group after another group (the line in the gap above it). */
   groupStart: boolean;
 }
@@ -195,7 +198,7 @@ const sameTags = (a: readonly OrganizeTag[], b: readonly OrganizeTag[]): boolean
 function sameRow(a: ItemRowProps, b: ItemRowProps): boolean {
   return (
     a.item === b.item && a.index === b.index && a.top === b.top && a.selected === b.selected && a.tabStop === b.tabStop && a.ring === b.ring &&
-    a.columns === b.columns && a.now === b.now && a.dragIdsOf === b.dragIdsOf && a.draggable === b.draggable && a.kept === b.kept &&
+    a.columns === b.columns && a.now === b.now && a.dragIdsOf === b.dragIdsOf && a.draggable === b.draggable && a.kept === b.kept && a.spared === b.spared &&
     a.groupStart === b.groupStart && sameMatch(a.match, b.match) && sameTags(a.tags, b.tags)
   );
 }
@@ -205,7 +208,7 @@ function sameRow(a: ItemRowProps, b: ItemRowProps): boolean {
  * whose items changed, a click the two rows whose selection changed. Widths are not a prop: the grid tracks come from
  * the table's CSS variables, so a column drag redraws no row.
  */
-const ItemRow = memo(function ItemRow({ item, index, top, selected, tabStop, ring, columns, now, match, tags, dragIdsOf, draggable, kept, groupStart }: ItemRowProps) {
+const ItemRow = memo(function ItemRow({ item, index, top, selected, tabStop, ring, columns, now, match, tags, dragIdsOf, draggable, kept, spared, groupStart }: ItemRowProps) {
   countRender('LibraryRow');
   const last = columns.length - 1;
   const rowRef = useRef<HTMLDivElement>(null);
@@ -243,7 +246,7 @@ const ItemRow = memo(function ItemRow({ item, index, top, selected, tabStop, rin
           data-col={c.id}
         >
           {c.id === 'title' ? (
-            <TitleCell item={item} match={match} tags={tags} kept={kept} />
+            <TitleCell item={item} match={match} tags={tags} kept={kept} spared={spared} />
           ) : c.id === 'progress' ? (
             <ProgressCell progress={item.progress} />
           ) : (
@@ -342,6 +345,7 @@ export function LibraryTable(props: LibraryTableProps) {
   const cursorId = useLibrary((s) => s.cursorId);
   const rowHeight = ROW_HEIGHT[usePrefs().data?.density ?? defaultDensity];
   const kept = props.duplicateMarks?.kept ?? NO_IDS;
+  const spared = props.duplicateMarks?.spared ?? NO_IDS;
   const starts = props.duplicateMarks?.starts ?? NO_IDS;
   const forced = props.forced ?? NO_COLUMNS;
   const visible = useMemo(() => visibleColumns(columns, forced), [columns, forced]);
@@ -814,6 +818,7 @@ export function LibraryTable(props: LibraryTableProps) {
                   dragIdsOf={dragIdsOf}
                   draggable={draggable}
                   kept={kept.has(item.id)}
+                  spared={spared.has(item.id)}
                   groupStart={starts.has(item.id)}
                 />
               );

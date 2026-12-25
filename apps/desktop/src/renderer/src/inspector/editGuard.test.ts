@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { afterEditing, editSession, flushEdits, leaveEditing, openEditSession, type EditSession } from './editGuard';
+import { afterEditing, editSession, flushEdits, leaveEditing, openEditSession, registerFlusher, type EditSession, type FlushResult } from './editGuard';
 
 const closers: Array<() => void> = [];
 const open = (over: Partial<EditSession> = {}): EditSession => {
@@ -70,5 +70,77 @@ describe('leaving an open edit (spec §5.3)', () => {
     closers.pop()!();
     open({ dirty: () => true, leave: vi.fn(async () => Promise.reject(new Error('save blew up'))) });
     expect(await flushEdits()).toBe('invalid'); // a rejected leave keeps the window, never reads as clean
+  });
+
+  describe('flushers (annotations register one; M9a spec 7.8)', () => {
+    const flushers: Array<() => void> = [];
+    const flusher = (answer: FlushResult | Error): (() => Promise<FlushResult>) => {
+      const fn = vi.fn(() => (answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer)));
+      flushers.push(registerFlusher(fn));
+      return fn;
+    };
+    afterEach(() => {
+      while (flushers.length > 0) flushers.pop()!();
+    });
+    it('the hook lives while one is registered, with no editor open, and goes with the last', async () => {
+      expect(host.__learnFlushEdits).toBeUndefined();
+      const off = registerFlusher(async () => 'saved');
+      expect(host.__learnFlushEdits).toBe(flushEdits);
+      expect(await host.__learnFlushEdits!()).toBe('saved');
+      off();
+      expect(host.__learnFlushEdits).toBeUndefined();
+    });
+    it('the hook stays while either an editor or a flusher is there', () => {
+      const off = registerFlusher(async () => 'clean');
+      open();
+      off();
+      expect(host.__learnFlushEdits).toBe(flushEdits);
+      closers.pop()!();
+      expect(host.__learnFlushEdits).toBeUndefined();
+    });
+    it('a closer unregisters only its own flusher, and twice is nothing', async () => {
+      const a = registerFlusher(async () => 'unsaved');
+      flushers.push(registerFlusher(async () => 'clean'));
+      a();
+      a();
+      expect(await flushEdits()).toBe('clean');
+    });
+    it('the worst answer wins: invalid > unsaved > saved > clean', async () => {
+      const cases: Array<[FlushResult[], boolean, FlushResult]> = [
+        [['clean'], false, 'clean'],
+        [['saved', 'clean'], false, 'saved'],
+        [['unsaved', 'saved'], false, 'unsaved'],
+        [['clean'], true, 'saved'], // the editor changed, saved
+      ];
+      for (const [answers, editing, want] of cases) {
+        const offs = answers.map((a) => registerFlusher(async () => a));
+        if (editing) open({ dirty: () => true });
+        expect(await flushEdits()).toBe(want);
+        offs.forEach((o) => o());
+        while (closers.length > 0) closers.pop()!();
+      }
+    });
+    it('a marked form says invalid even when annotations are unsaved, and both are run (in parallel, not one after the other)', async () => {
+      const order: string[] = [];
+      const off = registerFlusher(async () => {
+        order.push('annotations');
+        return 'unsaved';
+      });
+      open({ dirty: () => true, leave: vi.fn(async () => { order.push('editor'); return false; }) });
+      expect(await flushEdits()).toBe('invalid');
+      expect(order.sort()).toEqual(['annotations', 'editor']);
+      off();
+    });
+    it('a flusher that throws counts as unsaved (main asks), never as clean', async () => {
+      flusher(new Error('blew up'));
+      expect(await flushEdits()).toBe('unsaved');
+    });
+    it('every flusher runs, not only the first', async () => {
+      const a = flusher('saved');
+      const b = flusher('clean');
+      await flushEdits();
+      expect(a).toHaveBeenCalledTimes(1);
+      expect(b).toHaveBeenCalledTimes(1);
+    });
   });
 });

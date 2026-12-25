@@ -56,6 +56,7 @@ const FILE = (platform: NodeJS.Platform): Shape => ({
     { id: 'item.openInBackground', label: '새\u00a0탭에서 열기', accelerator: 'CmdOrCtrl+Enter' },
     { id: 'item.showInFolder', label: platform === 'darwin' ? 'Finder에서 보기' : '폴더에서 보기', accelerator: 'Shift+CmdOrCtrl+R' },
     { id: 'item.exportCopy', label: '사본 내보내기…' },
+    { id: 'item.exportNotes', label: '필기\u00a0내보내기…' },
     { id: 'item.openExternally', label: '기본 앱으로 열기' },
     // 컬렉션에 추가 ▸ has no row without the library read for the menu bar (those tests build without it).
     { id: 'collection.removeItems', label: '이\u00a0컬렉션에서 빼기' },
@@ -78,8 +79,9 @@ const FILE = (platform: NodeJS.Platform): Shape => ({
 });
 const EDIT: Shape = {
   id: 'menu.edit', label: '편집', submenu: [
-    { label: '실행 취소', role: 'undo' },
-    { label: '실행 복귀', role: 'redo' },
+    // ⌘Z and ⇧⌘Z are registry commands (M9a, P-7): main sends them to the page, which undoes a field's text or the item's annotations.
+    { id: 'edit.undo', label: '실행 취소', accelerator: 'CmdOrCtrl+Z' },
+    { id: 'edit.redo', label: '실행 복귀', accelerator: 'Shift+CmdOrCtrl+Z' },
     SEP,
     { label: '오려두기', role: 'cut' },
     { label: '복사하기', role: 'copy' },
@@ -96,6 +98,10 @@ const EDIT: Shape = {
     { id: 'tutor.attach', label: '붙이기', accelerator: 'Shift+CmdOrCtrl+A' },
     // 영역 붙이기 follows it in the same group: a switch, drawn as a checkbox (T1b 4.1, 12).
     { id: 'tutor.attachRegion', label: '영역\u00a0붙이기', accelerator: 'Alt+CmdOrCtrl+A' },
+    // 현재 시간에 메모 is the group after it (M9a spec 9.1).
+    SEP,
+    { id: 'video.addMemo', label: '현재 시간에 메모', accelerator: 'Shift+CmdOrCtrl+M' },
+    { id: 'video.frameMemo', label: '정지\u00a0화면으로 메모' },
   ],
 };
 const VIEW = (platform: NodeJS.Platform): Shape => ({
@@ -123,6 +129,7 @@ const VIEW = (platform: NodeJS.Platform): Shape => ({
     },
     { id: 'reader.showThumbnails', label: '썸네일 보기', accelerator: 'Alt+CmdOrCtrl+2' },
     { id: 'reader.showOutline', label: '목차 보기', accelerator: 'Alt+CmdOrCtrl+3' },
+    { id: 'reader.showNotes', label: '필기 보기', accelerator: 'Alt+CmdOrCtrl+4' },
     { id: 'reader.showSessions', label: '세션 보기', accelerator: 'Alt+CmdOrCtrl+5' },
     SEP,
     // ⌘+ / ⌘− / ⌘0; #1 is ⌘+'s hidden ⌘= twin (shape() does not carry `visible`).
@@ -334,6 +341,17 @@ describe('buildAppMenu', () => {
     expect(go.map((i) => i.label ?? i.type)).toEqual(['하나', '둘', 'separator', '셋']);
     const edit = shape(menu.find((m) => m.id === 'menu.edit')!.submenu as MenuItemConstructorOptions[]);
     expect(edit.slice(-2).map((i) => i.label ?? i.type)).toEqual(['separator', '편집 명령']);
+    // Group 0 of the registry comes before the system's items, groups 1 and up after them; no undo or redo role remains.
+    const mixed: CommandSpec[] = [
+      { id: 'edit.redo', label: '복귀', menu: { menu: 'edit', group: 0, order: 2 }, contexts: ['app'] },
+      { id: 'edit.undo', label: '취소', menu: { menu: 'edit', group: 0, order: 1 }, contexts: ['app'] },
+      { id: 'item.open', label: '편집 명령', menu: { menu: 'edit', group: 1, order: 1 }, contexts: ['library'] },
+      { id: 'item.trash', label: '다른 묶음', menu: { menu: 'edit', group: 3, order: 1 }, contexts: ['library'] },
+    ];
+    const menu2 = buildAppMenu({ isDev: false, platform: 'linux', commands: mixed, enabled: new Set(mixed.map((c) => c.id)), onCommand: vi.fn() });
+    const edit2 = shape(menu2.find((m) => m.id === 'menu.edit')!.submenu as MenuItemConstructorOptions[]);
+    expect(edit2.map((i) => i.label ?? i.type)).toEqual(['취소', '복귀', 'separator', '오려두기', '복사하기', '붙여넣기', '모두 선택', 'separator', '편집 명령', 'separator', '다른 묶음']);
+    expect(edit2.some((i) => i.role === 'undo' || i.role === 'redo')).toBe(false);
     // No registry items → the file menu has no leading separator.
     const file = shape(menu.find((m) => m.id === 'menu.file')!.submenu as MenuItemConstructorOptions[]);
     expect(file).toEqual([{ label: '창 닫기', role: 'close', accelerator: 'Shift+CmdOrCtrl+W' }]);
@@ -731,7 +749,7 @@ describe('value submenus and grouped submenus in the menu bar (spec 9.1, 9.3)', 
     it('puts 색 태그 ▸ and 컬렉션에 추가 ▸ in 파일 after the file commands (by order), from the library read for the menu bar, with no marks', () => {
       expect(labels(file(build2(ONE)))).toEqual([
         '파일 가져오기…', '외부 파일 연결…', '새\u00a0컬렉션', 'separator',
-        '새\u00a0탭에서 열기', 'Finder에서 보기', '사본 내보내기…', '기본 앱으로 열기',
+        '새\u00a0탭에서 열기', 'Finder에서 보기', '사본 내보내기…', '필기\u00a0내보내기…', '기본 앱으로 열기',
         { '컬렉션에 추가': ['새\u00a0컬렉션', 'separator', { 분자생물학: ['분자생물학', 'separator', '2장', '10장', '유전학'] }, '시험'] },
         '이\u00a0컬렉션에서 빼기',
         { '색 태그': ['시험 범위', '중요'] },
@@ -773,7 +791,7 @@ describe('value submenus and grouped submenus in the menu bar (spec 9.1, 9.3)', 
     });
     it('leaves a submenu out when the library was not read or has nothing to list, with the separator it needed', () => {
       expect(file(build2(ONE, null)).map((i) => i.label ?? i.type)).toEqual([
-        '파일 가져오기…', '외부 파일 연결…', '새\u00a0컬렉션', 'separator', '새\u00a0탭에서 열기', 'Finder에서 보기', '사본 내보내기…', '기본 앱으로 열기', '이\u00a0컬렉션에서 빼기', 'separator', '라이브러리 점검…', '백업 만들기…', '백업에서 복원…', 'separator', '휴지통 비우기…', '휴지통으로 이동', 'separator', '탭 닫기', '닫은 탭 다시 열기', '윈도우 닫기',
+        '파일 가져오기…', '외부 파일 연결…', '새\u00a0컬렉션', 'separator', '새\u00a0탭에서 열기', 'Finder에서 보기', '사본 내보내기…', '필기\u00a0내보내기…', '기본 앱으로 열기', '이\u00a0컬렉션에서 빼기', 'separator', '라이브러리 점검…', '백업 만들기…', '백업에서 복원…', 'separator', '휴지통 비우기…', '휴지통으로 이동', 'separator', '탭 닫기', '닫은 탭 다시 열기', '윈도우 닫기',
       ]);
       expect(file(build2(ONE, { ...LIBRARY, tags: [] })).map((i) => i.label)).not.toContain('색 태그');
     });

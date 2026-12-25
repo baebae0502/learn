@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { COMMANDS, NO_LIBRARY_VIEW, SESSION_TARGET, type CommandId, type CommandTargetInfo } from '@learn/domain';
+import { createAnnotateTab } from '../annotations/annotateTab';
 import { COMMAND_HANDLERS, contextOf, isCommandEnabled, menuTarget, reportedContext, runCommand, runPicked, yieldsToText, type CommandEnv, type CommandTarget } from './registry';
 
 const ID = '7d3f3c3e-8a51-4f7e-9d7c-2b1f0f6f8f10';
@@ -56,6 +57,8 @@ const env = (over: Partial<CommandEnv> = {}): CommandEnv => ({
   showInFolder: vi.fn(),
   openExternally: vi.fn(),
   exportCopy: vi.fn(),
+  exportNotes: vi.fn(),
+  shownItem: () => null,
   editInfo: vi.fn(),
   addToCollection: vi.fn(),
   trashSelection: () => ({ itemIds: [], collectionIds: [] }),
@@ -92,6 +95,15 @@ const env = (over: Partial<CommandEnv> = {}): CommandEnv => ({
   openSession: vi.fn(),
   currentSession: () => null,
   focusedSession: () => null,
+  annotationUndo: vi.fn(),
+  annotateStore: () => null,
+  hasTextSelection: () => false,
+  cancelKeyboardPick: () => false,
+  annotateSelection: vi.fn(),
+  noteSelection: vi.fn(),
+  editAnnotation: vi.fn(),
+  setAnnotationColor: vi.fn(),
+  deleteAnnotation: vi.fn(),
   modal: false,
   ...over,
 });
@@ -108,6 +120,170 @@ describe('renderer command registry', () => {
     for (const off of [env({ view: 'viewer', historyBack: true }), env({ pdfOpen: true, historyBack: true }), env({ view: 'viewer', pdfOpen: true })]) expect(runCommand('nav.historyBack', off)).toBe(false);
     expect(contextOf(e)).toMatchObject({ historyBack: true });
     expect(contextOf(env({ view: 'viewer', pdfOpen: true }))).not.toHaveProperty('historyBack');
+  });
+  describe('⌘Z and ⇧⌘Z (P-7)', () => {
+    /** The page the handler asks: `document.activeElement` and the preload's nativeEdit, in a node run. */
+    const page = (editing: boolean) => {
+      class El { isContentEditable = false; getAttribute(): null { return null; } }
+      class Input extends El {}
+      vi.stubGlobal('HTMLElement', El);
+      vi.stubGlobal('HTMLInputElement', Input);
+      vi.stubGlobal('HTMLTextAreaElement', class extends El {});
+      vi.stubGlobal('HTMLSelectElement', class extends El {});
+      vi.stubGlobal('document', { activeElement: editing ? new Input() : new El() });
+      const nativeEdit = vi.fn(() => Promise.resolve({ ok: true }));
+      vi.stubGlobal('window', { learn: { ui: { nativeEdit } } });
+      return nativeEdit;
+    };
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('a text field has the focus: the field undoes (ui.nativeEdit), the annotations stay', () => {
+      const nativeEdit = page(true);
+      const e = env({ view: 'viewer' });
+      expect(runCommand('edit.undo', e)).toBe(true);
+      expect(runCommand('edit.redo', e)).toBe(true);
+      expect(nativeEdit.mock.calls).toEqual([[{ action: 'undo' }], [{ action: 'redo' }]]);
+      expect(e.annotationUndo).not.toHaveBeenCalled();
+    });
+    it('anything else has the focus: the shown item\'s annotations undo or redo', () => {
+      const nativeEdit = page(false);
+      const e = env({ view: 'viewer' });
+      runCommand('edit.undo', e);
+      runCommand('edit.redo', e);
+      expect((e.annotationUndo as ReturnType<typeof vi.fn>).mock.calls).toEqual([['undo'], ['redo']]);
+      expect(nativeEdit).not.toHaveBeenCalled();
+    });
+    it('they are available in either view and while blocked, but a held or modal window or an import leaves the annotations alone', () => {
+      page(false);
+      for (const e of [env(), env({ view: 'viewer' }), env({ blocked: true }), env({ modal: true })]) expect(isCommandEnabled('edit.undo', e)).toBe(true);
+      for (const over of [{ blocked: true }, { modal: true }, { held: true }] as const) {
+        const e = env({ view: 'viewer', ...over });
+        runCommand('edit.undo', e);
+        expect(e.annotationUndo, JSON.stringify(over)).not.toHaveBeenCalled();
+      }
+    });
+    it('an open palette keeps its field: a text field undoes under a modal surface too', () => {
+      const nativeEdit = page(true);
+      runCommand('edit.undo', env({ view: 'viewer', modal: true }));
+      expect(nativeEdit).toHaveBeenCalledWith({ action: 'undo' });
+    });
+    it('reports the annotation fields only with a PDF that takes marks, and only the non-default ones', () => {
+      expect(contextOf(env({ view: 'viewer', pdfOpen: true }))).not.toHaveProperty('pdfAnnotatable');
+      const base = contextOf(env({ view: 'viewer', pdfOpen: true, pdfAnnotatable: true }));
+      expect(base).toMatchObject({ pdfAnnotatable: true });
+      for (const k of ['annotationTool', 'annotationSelected', 'frameDrawing']) expect(base).not.toHaveProperty(k);
+      expect(contextOf(env({ view: 'viewer', pdfOpen: true, pdfAnnotatable: true, annotationTool: 'pen', annotationSelected: true }))).toMatchObject({ annotationTool: 'pen', annotationSelected: true });
+      expect(contextOf(env({ view: 'viewer', annotationTool: 'pen', annotationSelected: true }))).not.toHaveProperty('annotationTool');
+    });
+    it('reports a card being drawn on only from a video that has a picture (Task 9 review): never with a PDF, an audio or nothing open', () => {
+      expect(contextOf(env({ view: 'viewer', videoOpen: true, frameDrawing: true }))).toMatchObject({ frameDrawing: true });
+      expect(contextOf(env({ view: 'viewer', videoOpen: true }))).not.toHaveProperty('frameDrawing');
+      expect(contextOf(env({ view: 'viewer', pdfOpen: true, pdfAnnotatable: true, frameDrawing: true }))).not.toHaveProperty('frameDrawing');
+      expect(contextOf(env({ view: 'viewer', videoOpen: true, audioOpen: true, frameDrawing: true }))).not.toHaveProperty('frameDrawing');
+      expect(contextOf(env({ view: 'viewer', frameDrawing: true }))).not.toHaveProperty('frameDrawing');
+    });
+  });
+  describe('the annotation tools (M9a Task 11)', () => {
+    const pdf = (over: Partial<CommandEnv> = {}) => {
+      const tab = createAnnotateTab();
+      const e = env({ view: 'viewer', pdfOpen: true, pdfAnnotatable: true, annotateStore: () => tab, endFrameDrawing: vi.fn(), ...over });
+      return { tab, e };
+    };
+    const TOOLS = [['annotate.highlight', 'highlight'], ['annotate.underline', 'underline'], ['annotate.note', 'note'], ['annotate.pen', 'pen'], ['annotate.eraser', 'eraser']] as const;
+    it('each tool command sets its tool on the shown tab, and the same tool twice goes back to select', () => {
+      for (const [id, tool] of TOOLS) {
+        const { tab, e } = pdf();
+        expect(runCommand(id, e), id).toBe(true);
+        expect(tab.getState().tool, id).toBe(tool);
+        expect(runCommand(id, { ...e, annotationTool: tool }), id).toBe(true);
+        expect(tab.getState().tool, id).toBe('select');
+      }
+    });
+    it('H and U over selected text mark it once in the colour in force and leave the tool; with none they are the tool\'s key (N13)', () => {
+      for (const [id, type] of [['annotate.highlight', 'highlight'], ['annotate.underline', 'underline']] as const) {
+        const over = pdf({ hasTextSelection: () => true, annotateSelection: vi.fn() });
+        expect(runCommand(id, over.e), id).toBe(true);
+        expect(over.e.annotateSelection).toHaveBeenCalledWith(type);
+        expect(over.tab.getState().tool, id).toBe('select');
+        const none = pdf({ annotateSelection: vi.fn() });
+        runCommand(id, none.e);
+        expect(none.e.annotateSelection).not.toHaveBeenCalled();
+        expect(none.tab.getState().tool, id).toBe(type);
+      }
+    });
+    it('the selection menu\'s rows mark the selection: 하이라이트 ▸ with the row\'s colour, 밑줄 with the colour in force; the annotation menu\'s rows recolour and delete', () => {
+      const { e } = pdf({ pdfSelection: true, annotationSelected: true, annotateSelection: vi.fn(), setAnnotationColor: vi.fn(), deleteAnnotation: vi.fn() });
+      expect(runPicked({ commandId: 'annotate.highlightSelection', args: { position: 4 } }, e, {})).toBe(true);
+      expect(e.annotateSelection).toHaveBeenCalledWith('highlight', 4);
+      runPicked({ commandId: 'annotate.underlineSelection' }, e, {});
+      expect(e.annotateSelection).toHaveBeenLastCalledWith('underline');
+      runPicked({ commandId: 'annotation.setColor', args: { position: 6 } }, e, {});
+      expect(e.setAnnotationColor).toHaveBeenCalledWith(6);
+      runPicked({ commandId: 'annotation.setColor' }, e, {});
+      expect(e.setAnnotationColor).toHaveBeenCalledTimes(1); // a head with no value is no row
+      runPicked({ commandId: 'annotation.delete' }, e, {});
+      expect(e.deleteAnnotation).toHaveBeenCalledTimes(1);
+    });
+    it('⌫ is annotation.delete while a mark is selected, and not a command otherwise', () => {
+      const on = pdf({ annotationSelected: true, deleteAnnotation: vi.fn() });
+      expect(runCommand('annotation.delete', on.e)).toBe(true);
+      expect(on.e.deleteAnnotation).toHaveBeenCalledTimes(1);
+      expect(runCommand('annotation.delete', pdf().e)).toBe(false);
+    });
+    it('esc lets go of a held keyboard pick first, and the tool stays; the next esc is the tool\'s', () => {
+      const { tab, e } = pdf({ annotationTool: 'highlight', cancelKeyboardPick: vi.fn().mockReturnValueOnce(true).mockReturnValue(false) });
+      tab.getState().patch({ tool: 'highlight' });
+      runCommand('annotate.select', e);
+      expect(tab.getState().tool).toBe('highlight');
+      runCommand('annotate.select', e);
+      expect(tab.getState().tool).toBe('select');
+    });
+    it('N over selected text marks it with a highlight and opens its note field (N13); with none it is the note tool', () => {
+      const over = pdf({ hasTextSelection: () => true, noteSelection: vi.fn() });
+      expect(runCommand('annotate.note', over.e)).toBe(true);
+      expect(over.e.noteSelection).toHaveBeenCalledTimes(1);
+      expect(over.tab.getState().tool).toBe('select');
+      const none = pdf({ noteSelection: vi.fn() });
+      runCommand('annotate.note', none.e);
+      expect(none.e.noteSelection).not.toHaveBeenCalled();
+      expect(none.tab.getState().tool).toBe('note');
+    });
+    it('the menus\' 노트 추가 and 노트 편집 rows are the same two actions', () => {
+      const { e } = pdf({ pdfSelection: true, annotationSelected: true, noteSelection: vi.fn(), editAnnotation: vi.fn() });
+      expect(runPicked({ commandId: 'annotate.noteSelection' }, e, {})).toBe(true);
+      expect(e.noteSelection).toHaveBeenCalledTimes(1);
+      expect(runPicked({ commandId: 'annotation.edit' }, e, {})).toBe(true);
+      expect(e.editAnnotation).toHaveBeenCalledTimes(1);
+    });
+    it('another tool replaces the one on', () => {
+      const { tab, e } = pdf();
+      runCommand('annotate.pen', e);
+      runCommand('annotate.eraser', { ...e, annotationTool: 'pen' });
+      expect(tab.getState().tool).toBe('eraser');
+    });
+    it('none runs where the PDF takes no marks (not drawn, trashed), in the library, or while blocked', () => {
+      for (const over of [{ pdfAnnotatable: false }, { view: 'library' as const }, { blocked: true }, { pdfOpen: false, pdfAnnotatable: false }]) {
+        const { tab, e } = pdf(over);
+        for (const [id] of TOOLS) expect(runCommand(id, e), `${id} ${JSON.stringify(over)}`).toBe(false);
+        expect(tab.getState().tool).toBe('select');
+      }
+    });
+    it('esc steps: the popover, the selected mark, the tool, one per press; with nothing to leave it is not a command', () => {
+      const { tab, e } = pdf({ annotationTool: 'pen', annotationSelected: true });
+      tab.getState().patch({ tool: 'pen', selected: 'a', popover: 'a' });
+      expect(runCommand('annotate.select', e)).toBe(true);
+      expect(tab.getState()).toMatchObject({ popover: null, selected: 'a', tool: 'pen' });
+      runCommand('annotate.select', e);
+      expect(tab.getState()).toMatchObject({ selected: null, tool: 'pen' });
+      runCommand('annotate.select', { ...e, annotationSelected: false });
+      expect(tab.getState().tool).toBe('select');
+      expect(runCommand('annotate.select', env({ view: 'viewer', pdfOpen: true, pdfAnnotatable: true, annotateStore: () => tab }))).toBe(false);
+    });
+    it('with no tab store the key is available and changes nothing (no throw)', () => {
+      const tab = createAnnotateTab();
+      expect(runCommand('annotate.pen', env({ view: 'viewer', pdfOpen: true, pdfAnnotatable: true }))).toBe(true);
+      expect(tab.getState().tool).toBe('select');
+    });
   });
   it('has a handler for every registry command and nothing else (no fake controls)', () => {
     expect(Object.keys(COMMAND_HANDLERS).sort()).toEqual(COMMANDS.map((c) => c.id).sort());
@@ -652,6 +828,26 @@ describe('renderer command registry', () => {
     expect(e.exportCopy).toHaveBeenCalledWith(ID);
     expect(runCommand('item.exportCopy', env(), { itemIds: [ID] })).toBe(false); // the factory's target has no file
   });
+  it('필기 내보내기… runs with the one item it was given; in a reader the menu, the keys and the palette hand it the shown tab\'s item', () => {
+    const e = env({ targetsOf: available });
+    expect(runCommand('item.exportNotes', e, { itemIds: [ID] })).toBe(true);
+    expect(e.exportNotes).toHaveBeenCalledWith(ID);
+    expect(runCommand('item.exportNotes', env({ targetsOf: () => [missingLinked] }), { itemIds: [ID] })).toBe(true); // a missing file: its notes are in the database
+    expect(runCommand('item.exportNotes', env({ targetsOf: () => [{ kind: 'item', storageMode: 'managed', availability: 'available', trashed: true }] }), { itemIds: [ID] })).toBe(false);
+    const sel = vi.fn(() => ['table-row']);
+    // The library: the table's selection. A reader: its shown item, never the table's.
+    expect(menuTarget('item.exportNotes', env({ selection: sel }))).toEqual({ itemIds: ['table-row'] });
+    const reader = env({ view: 'viewer', selection: sel, shownItem: () => 'shown-tab', notesShown: true, targetsOf: available });
+    expect(menuTarget('item.exportNotes', reader)).toEqual({ itemIds: ['shown-tab'] });
+    expect(sel).toHaveBeenCalledTimes(1);
+    expect(menuTarget('item.exportNotes', env({ view: 'viewer', shownItem: () => null }))).toEqual({ itemIds: [] });
+    // The other item commands have no target in a reader.
+    expect(menuTarget('item.exportCopy', reader)).toEqual({ itemIds: [] });
+    expect(runCommand('item.exportNotes', reader, menuTarget('item.exportNotes', reader))).toBe(true);
+    expect(reader.exportNotes).toHaveBeenCalledWith('shown-tab');
+    // A reader with an image (or nothing that has notes) is refused whatever the target.
+    expect(isCommandEnabled('item.exportNotes', env({ view: 'viewer', imageOpen: true, shownItem: () => 'x', targetsOf: available }), { itemIds: ['x'] })).toBe(false);
+  });
   it('정보 편집 edits the one target in the library; never in the reader or for several', () => {
     const e = env();
     expect(runCommand('item.editInfo', e, { itemIds: [ID] })).toBe(true);
@@ -904,6 +1100,53 @@ describe('the session rows (T1a spec 8.9, 11)', () => {
     expect(runCommand('reader.showSessions', e)).toBe(true);
     expect(e.showReaderNav).toHaveBeenCalledExactlyOnceWith('sessions');
     expect(runCommand('reader.showSessions', env({ view: 'viewer' }))).toBe(false);
+  });
+  it('⌥⌘4 shows the notes in the PDF\'s sidebar, with a PDF open and in no other view', () => {
+    const e = env({ view: 'viewer', pdfOpen: true });
+    expect(runCommand('reader.showNotes', e)).toBe(true);
+    expect(e.showReaderNav).toHaveBeenCalledExactlyOnceWith('notes');
+    expect(runCommand('reader.showNotes', env({ view: 'viewer' }))).toBe(false);
+    expect(runCommand('reader.showNotes', env({ view: 'library' }))).toBe(false);
+  });
+  it('⌥⌘4 is the time reader\'s 시간 메모 보기 and ⇧⌘M adds a memo: both only with a time reader open and off the stage (M9a spec 9.1, 9.2)', () => {
+    const e = env({ view: 'viewer', videoOpen: true });
+    expect(runCommand('reader.showNotes', e)).toBe(true);
+    expect(e.showReaderNav).toHaveBeenCalledExactlyOnceWith('notes');
+    expect(runCommand('video.addMemo', e)).toBe(true);
+    expect(e.video).toHaveBeenCalledWith('addMemo');
+    const stage = env({ view: 'viewer', videoOpen: true, videoStage: true });
+    expect(runCommand('reader.showNotes', stage)).toBe(false);
+    expect(runCommand('video.addMemo', stage)).toBe(false);
+    expect(runCommand('video.addMemo', env({ view: 'viewer', pdfOpen: true }))).toBe(false);
+  });
+  it('정지 화면으로 메모 runs for a video with a picture, off the stage and not while a card is drawn (M9a spec 10.1)', () => {
+    const e = env({ view: 'viewer', videoOpen: true });
+    expect(runCommand('video.frameMemo', e)).toBe(true);
+    expect(e.video).toHaveBeenCalledWith('frameMemo');
+    expect(runCommand('video.frameMemo', env({ view: 'viewer', videoOpen: true, audioOpen: true }))).toBe(false);
+    expect(runCommand('video.frameMemo', env({ view: 'viewer', videoOpen: true, videoStage: true }))).toBe(false);
+    expect(runCommand('video.frameMemo', env({ view: 'viewer', videoOpen: true, frameDrawing: true }))).toBe(false);
+    expect(runCommand('video.frameMemo', env({ view: 'viewer', pdfOpen: true }))).toBe(false);
+  });
+  it('on a video\'s card being drawn on, P, E and esc are the annotate commands\' and the last esc ends the drawing', () => {
+    const tab = createAnnotateTab();
+    tab.getState().patch({ frameDrawing: 'card', tool: 'pen', selected: 'card' });
+    const e = env({ view: 'viewer', videoOpen: true, frameDrawing: true, annotateStore: () => tab, endFrameDrawing: vi.fn() });
+    expect(runCommand('annotate.eraser', e)).toBe(true);
+    expect(tab.getState().tool).toBe('eraser');
+    expect(runCommand('annotate.pen', e)).toBe(true);
+    expect(tab.getState().tool).toBe('pen');
+    // Esc: the selection, then the tool, then the drawing, one a press.
+    expect(runCommand('annotate.select', e)).toBe(true);
+    expect(tab.getState().selected).toBeNull();
+    runCommand('annotate.select', e);
+    expect(tab.getState().tool).toBe('select');
+    expect(e.endFrameDrawing).not.toHaveBeenCalled();
+    runCommand('annotate.select', e);
+    expect(e.endFrameDrawing).toHaveBeenCalledTimes(1);
+    // With no card drawn on, the same keys are not a video's.
+    expect(runCommand('annotate.pen', env({ view: 'viewer', videoOpen: true, annotateStore: () => tab }))).toBe(false);
+    expect(runCommand('annotate.select', env({ view: 'viewer', videoOpen: true, annotateStore: () => tab }))).toBe(false);
   });
   it('reports a focused session row only while there is one', () => {
     expect(reportedContext(focused({ view: 'viewer', pdfOpen: true }))).toMatchObject({ sessionFocused: true });

@@ -70,6 +70,8 @@ export interface IconButtonProps extends Omit<Base, 'aria-label'> {
   accelerator?: string;
   /** The shortcut as text, for a single key or two ("K · 스페이스"); the tooltip shows it where an accelerator would be. */
   keys?: string;
+  /** Words after the shortcut in the tooltip ("— 다시 누르면 선택 도구로"). */
+  hint?: string;
   /** Where the tooltip stands: below the button (default), or above it for one at the window's bottom (the video controls). */
   tooltipPlacement?: 'bottom' | 'top';
   /** The glyph's size where it is larger than the button's own (the video's play button is a 20 px glyph in the same 28 px box). */
@@ -85,11 +87,11 @@ export interface IconButtonProps extends Omit<Base, 'aria-label'> {
   tooltipOpen?: boolean;
 }
 
-export function IconButton({ icon, label, accelerator, keys, tooltipPlacement, glyph, isOn, size = 'regular', testId, force, disabledReason, tooltipOpen, ...rest }: IconButtonProps) {
+export function IconButton({ icon, label, accelerator, keys, hint, tooltipPlacement, glyph, isOn, size = 'regular', testId, force, disabledReason, tooltipOpen, ...rest }: IconButtonProps) {
   const reason = useDisabledReason(rest.isDisabled, disabledReason, rest['aria-describedby']);
   return (
     <>
-      <Tooltip label={label} accelerator={accelerator} keys={keys} placement={tooltipPlacement} reason={reason.soft ? disabledReason : undefined} forceOpen={tooltipOpen}>
+      <Tooltip label={label} accelerator={accelerator} keys={keys} hint={hint} placement={tooltipPlacement} reason={reason.soft ? disabledReason : undefined} forceOpen={tooltipOpen}>
         <AriaButton
           {...withoutPresses(rest, reason.soft)}
           {...reason.controlProps}

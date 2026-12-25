@@ -14,7 +14,7 @@ describe('anchor sweep', () => {
     const [free, noted, sourced, context] = [anchors.create(span(s.revisionId, 1)), anchors.create(span(s.revisionId, 2)), anchors.create(span(s.revisionId, 3)), anchors.create(span(s.revisionId, 4))];
     const repo = new ConversationsRepository(db);
     const t = repo.beginTurn({ conversationId: null, itemId: s.itemId, revisionId: s.revisionId, agent: 'fake', openedAt: { kind: 'page', pageIndex: 0 }, materials: [], user: { kind: 'question', text: 'q', sent: { selection: 0, replayedTurns: 0, preamble: true }, passages: [] }, now: NOW });
-    db.prepare(`INSERT INTO annotations (id, anchor_id, type, body_json, operation_id, created_at, updated_at) VALUES (?, ?, 'note', '{}', ?, ?, ?)`).run(newId(), noted!.id, newId(), NOW, NOW);
+    db.prepare(`INSERT INTO annotations (id, item_id, anchor_id, type, color, body_json, operation_id, created_at, updated_at) VALUES (?, ?, ?, 'note', 1, '{}', ?, ?, ?)`).run(newId(), s.itemId, noted!.id, newId(), NOW, NOW);
     db.prepare(`INSERT INTO message_sources (message_id, role, ordinal, anchor_id, page_index, label) VALUES (?, 'attached', 0, ?, 3, '4쪽')`).run(t.userMessageId, sourced!.id);
     db.prepare(`INSERT INTO conversation_context (conversation_id, anchor_id, role, created_at) VALUES (?, ?, 'attached', ?)`).run(t.conversationId, context!.id, NOW);
     sweepAnchors(db, [free!.id, noted!.id, sourced!.id, context!.id, newId()]);

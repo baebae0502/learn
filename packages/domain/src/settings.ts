@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { annotationColorSchema, inkSizeSchema } from './annotations';
 import { COMMAND_IDS, IMAGE_BACKGROUNDS, PAGE_COLORS, READER_NAVS, VIDEO_NAVS } from './commands';
 import { LearnError } from './errors';
 import { COLUMN_WIDTH_MAX, STORED_COLUMN_IDS_MAX, LIBRARY_SORT_COLUMNS } from './library-columns';
@@ -85,6 +86,9 @@ export const SETTINGS = {
   'video.volume': z.number().min(0).max(1),
   /** Whether videos play muted: unset reads as false. */
   'video.muted': z.boolean(),
+  /** The colour slot (1-8) and the pen size (1-3) of the next annotation, one value for PDFs, memos and cards (M9 3.3): unset reads as 1 and 2. */
+  'annotations.color': annotationColorSchema,
+  'annotations.inkSize': inkSizeSchema,
 } as const;
 
 export type SettingKey = keyof typeof SETTINGS;

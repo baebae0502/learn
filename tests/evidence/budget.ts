@@ -8,17 +8,30 @@ export interface Limit {
   unit?: string;
   /** A rate, where more is better: it fails when the value falls under the budget divided by the factor. */
   floor?: true;
+  /**
+   * A frame gap (a p95 of the gaps between animation frames, budget one 60 Hz frame): judged in whole frames, `round(gap / 16.67)`, and failed beyond twice the
+   * budget's frames — at most one dropped frame. A gap is a multiple of the frame time, so a limit of 2 × 16.7 ms = 33.4 ms sat on the edge of 33.3 (two frames) and
+   * 50 (three): the ms value is still reported, the verdict is the frame count (M9a, Task 21D, ruling I4).
+   */
+  frames?: true;
 }
+
+/** One frame at 60 Hz, ms. */
+export const FRAME_MS = 1000 / 60;
 
 /**
  * The Linux CI rule (spec 1 condition 2, spec 12; M6 spec 1 condition 5): a value fails beyond `factor` times its budget.
  * Every failure is returned, not the first, so one run shows which measurements went over.
  */
+/** A gap in whole 60 Hz frames. */
+export const wholeFrames = (ms: number): number => Math.round(ms / FRAME_MS);
+
 export function limitFailures(limits: readonly Limit[], factor = 2): string[] {
   return limits
-    .filter((l) => (l.floor === true ? l.value < l.budget / factor : l.value > factor * l.budget))
+    .filter((l) => (l.frames === true ? wholeFrames(l.value) > factor * Math.max(1, wholeFrames(l.budget)) : l.floor === true ? l.value < l.budget / factor : l.value > factor * l.budget))
     .map((l) => {
       const unit = l.unit ?? 'ms';
+      if (l.frames === true) return `${l.what}: ${l.value} ms is ${wholeFrames(l.value)} frames against the Linux CI limit of ${factor * Math.max(1, wholeFrames(l.budget))} frames (budget ${l.budget} ms)`;
       return l.floor === true
         ? `${l.what}: ${l.value} ${unit} against the Linux CI floor ${l.budget / factor} ${unit} (budget ${l.budget} ${unit})`
         : `${l.what}: ${l.value} ${unit} against the Linux CI limit ${factor * l.budget} ${unit} (budget ${l.budget} ${unit})`;
@@ -142,3 +155,56 @@ export function t1bPaletteLimits(values: Readonly<Record<keyof typeof T1B_PALETT
     { what: '@ picker input → list drawn p95 (10,000 items)', value: values.pickerPaintP95, budget: T1B_PALETTE_BUDGET_MS.pickerPaintP95 },
   ];
 }
+
+/**
+ * M9a spec 19, annotation-perf.evidence.ts (annotation-perf.json); ms. The pen's reaction is the p95 over 20 strokes of 300 points at 60 Hz from CDP
+ * (the frame that drew a point, plus one frame, less the event's own time: `latency()`); with `big-1000.pdf` being extracted the same input's frame gap
+ * p95 and its longest frame (AC17). The saves are main's own step times (`__learnLastMs`), the rest are page times. The Mac's values are reported and
+ * judged on the reference machine (P6); Linux CI fails beyond twice each.
+ */
+export const M9A_BUDGET_MS = {
+  penReactionP95: 50,
+  extractFrameP95: 16.7,
+  extractLongestFrame: 100,
+  penUpToSavedP95: 150,
+  applyStrokeMainP95: 20,
+  applyEraseMainP95: 20,
+  listMain: 120,
+  listRenderer: 100,
+  rebuildLayerP95: 16,
+  zoomFrameP95: 16.7,
+  paneOpen: 100,
+  paneScrollFrameP95: 16.7,
+  undoToScreenP95: 50,
+  addMemoFocusP95: 100,
+  frameReadyP95: 200,
+} as const;
+
+const M9A_WHAT: Record<keyof typeof M9A_BUDGET_MS, string> = {
+  penReactionP95: 'AC17 pen input → drawn on screen p95 (60 Hz pointer, 20 strokes × 300 points, paper-100.pdf, 1440 × 900)',
+  extractFrameP95: 'AC17 frame gap p95 of the same pen input while big-1000.pdf is extracted',
+  extractLongestFrame: 'AC17 longest frame of the same pen input while big-1000.pdf is extracted',
+  penUpToSavedP95: 'pen lifted → 저장됨 p95 (a stroke of 1,000 points)',
+  applyStrokeMainP95: 'annotations:apply in main p95 (one stroke of 1,000 points)',
+  applyEraseMainP95: 'annotations:apply in main p95 (50 strokes erased in one batch)',
+  listMain: 'annotations:list in main (5,000 annotations, 1,000 strokes of 200 points among them)',
+  listRenderer: 'annotations:list in the renderer, the index built from the answer (the same 5,000)',
+  rebuildLayerP95: 'the layer of a page with 200 strokes built again (rotation, redraw) p95',
+  zoomFrameP95: 'frame gap p95 during a ⌘+ zoom on a page with 200 strokes, less the same zoom on a page with none (the pdf.js draw is the page\'s, not the strokes\')',
+  paneOpen: '필기 칸 opened with 5,000 annotations',
+  paneScrollFrameP95: '필기 칸 scroll frame gap p95 (5,000 annotations)',
+  undoToScreenP95: '⌘Z → the screen changed p95',
+  addMemoFocusP95: '⇧⌘M → the draft field focused p95 (lecture-60s.mp4)',
+  frameReadyP95: '정지 화면으로 메모 → the drawing mode ready p95 (1280 × 720)',
+};
+
+/** The lines the values name (the tests of the M9a lines each measure some of them). */
+export function m9aLimits(values: Readonly<Partial<Record<keyof typeof M9A_BUDGET_MS, number>>>): Limit[] {
+  return (Object.keys(M9A_BUDGET_MS) as Array<keyof typeof M9A_BUDGET_MS>).flatMap((k) => {
+    const value = values[k];
+    return value === undefined ? [] : [{ what: M9A_WHAT[k], value, budget: M9A_BUDGET_MS[k], ...(M9A_FRAME_LINES.has(k) ? { frames: true as const } : {}) }];
+  });
+}
+
+/** The lines that are a p95 of frame gaps: judged in whole frames (see Limit.frames). */
+const M9A_FRAME_LINES: ReadonlySet<keyof typeof M9A_BUDGET_MS> = new Set(['extractFrameP95', 'zoomFrameP95', 'paneScrollFrameP95']);

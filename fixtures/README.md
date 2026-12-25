@@ -8,6 +8,7 @@
 | `sample.pdf` | pdf-lib, Helvetica, 3쪽(2쪽 90° 회전) | PDF 렌더·쪽 이동 |
 | `한글 경로 (테스트) #1.pdf` | 위와 같은 생성기, 다른 라벨 | 경로의 한글·공백·특수문자 |
 | `paper-100.pdf` | pdf-lib, A4 100쪽, 두 단 Helvetica 10/13, 1쪽 첫 줄에 번역 시험 문장 넷, 2쪽 줄 끝 하이픈, 쪽 안·밖 링크 5개(쪽 50·100, https, mailto, 쪽 40의 한 점 x 56·y 600을 가리키는 "See figure 2 on page 40." — 쪽 40의 그 점에 "Figure 2" 상자), 장·절·소절 3단 목차 | 리더 스크롤·글 선택·링크·목차 |
+| `big-1000.pdf` | pdf-lib, A4 1,000쪽, 한 단 Helvetica 10/13, 쪽당 약 3,000자(논문 픽스처의 문장), 링크 · 목차 없음. 만드는 데 약 6초, 1.3 MB | M9a AC17: 펜 입력 중 진짜 추출(`annotation-perf.evidence.ts`) |
 | `long-outline.pdf` | pdf-lib, 6쪽, 부 60개 × 소제목 4개 = 목차 300항목 | 긴 목차의 가상 목록 |
 | `korean.pdf` | pdf-lib + `@pdf-lib/fontkit`, Pretendard 가변 글꼴 전체 포함(`subset: false`), 3쪽(NFC · NFD · 한영 두 단) | 글 레이어의 한국어(글리프는 pdf.js가 그리지 못하고 글 내용과 폭만 맞다) |
 | `no-text.pdf` | pdf-lib, 2쪽, 도형(사각형·원)만 — 글 없음 | 본문 색인: '글자 없음' 상태 |
@@ -23,6 +24,8 @@
 | `photo-4032.jpg` | ffmpeg `testsrc2=size=4032x3024` 한 프레임, `-q:v 3` | 큰 사진(창에 맞춤 < 100%, 이미지 탭 열기 시간) |
 | `frame-1280x720.jpg` | ffmpeg `testsrc2=size=1280x720:rate=1` 한 프레임, `-q:v 3` | 튜터 실제 시험의 정지 화면 그림 블록(`acp.live.test.ts`) |
 | `sample-h264-aac.mp4` | ffmpeg `testsrc2` + `sine`, 1280×720 30fps 10초, H.264 High/AAC, GOP 60, faststart | 재생·seek 정확도(AC05) |
+| `wide-21x9.mp4` `portrait-9x16.mp4` | ffmpeg `testsrc2` + `sine`, 2560×1080 10초와 720×1280 5초, H.264 High/AAC, 600k | 정지 화면 카드의 letterbox · pillarbox(AC04, `frameSize`가 앞의 것을 1280×540으로 자른다) |
+| `slide-16x9.mp4` | ffmpeg `color` + `drawbox` + `sine`, 1280×720 8초 | 슬라이드 같은 밝은 그림 — 획의 가장자리 · 썸네일 테두리 · 굵기를 판단하는 비평 사진용 |
 | `sample-mpeg4part2.mp4` | ffmpeg `testsrc2`, MPEG-4 Part 2 | Chromium 미지원 코덱 안내 |
 | `sample-hevc.mp4` | ffmpeg `libx265`(있을 때만) | 플랫폼 의존 코덱 기록용(판정 기준 아님) |
 | `lecture-60s.mp3` | ffmpeg `sine` 440 Hz 44.1 kHz 60초, `libmp3lame` 128k, ID3v2.3 | MP3 판별·가져오기, 자막 짝(`lecture-60s.ko.srt`) |

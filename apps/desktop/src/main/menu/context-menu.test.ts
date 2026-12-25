@@ -29,29 +29,29 @@ beforeEach(() => {
 
 describe('context menu entries (registry + isCommandAvailable)', () => {
   it('an available file: 열기, then Finder에서 보기 and 사본 내보내기…; a missing linked file: 다시 연결… first (기본 앱으로 열기 never)', () => {
-    expect(ids(contextMenuEntries('item', COMMANDS, LIB, [target('managed', 'available')], 'darwin'))).toEqual(['item.open', 'item.openInBackground', '-', 'item.showInFolder', 'item.exportCopy', '-', 'item.trash']);
+    expect(ids(contextMenuEntries('item', COMMANDS, LIB, [target('managed', 'available')], 'darwin'))).toEqual(['item.open', 'item.openInBackground', '-', 'item.showInFolder', 'item.exportCopy', 'item.exportNotes', '-', 'item.trash']);
     const missing = contextMenuEntries('item', COMMANDS, LIB, [target('linked', 'missing')], 'darwin');
-    expect(ids(missing)).toEqual(['item.relink', '-', 'item.open', 'item.openInBackground', '-', 'item.showInFolder', 'item.exportCopy', '-', 'item.trash']);
+    expect(ids(missing)).toEqual(['item.relink', '-', 'item.open', 'item.openInBackground', '-', 'item.showInFolder', 'item.exportCopy', 'item.exportNotes', '-', 'item.trash']);
     // No file to reveal or copy; the item can still go to the trash.
-    expect(missing.slice(-4)).toEqual([
+    expect(missing.slice(-5)).toEqual([
       { id: 'item.showInFolder', label: 'Finder에서 보기', enabled: false },
-      { id: 'item.exportCopy', label: '사본 내보내기…', enabled: false },
+      { id: 'item.exportCopy', label: '사본 내보내기…', enabled: false }, { id: 'item.exportNotes', label: '필기\u00a0내보내기…', enabled: true }, // its notes are in the database
       'separator',
       { id: 'item.trash', label: '휴지통으로 이동', enabled: true },
     ]);
   });
   it('disables (not hides) the other commands that cannot run, and everything while blocked', () => {
-    const disabled = [{ id: 'item.open', label: '열기', enabled: false }, { id: 'item.openInBackground', label: '새\u00a0탭에서 열기', enabled: false }, 'separator', { id: 'item.showInFolder', label: 'Finder에서 보기', enabled: false }, { id: 'item.exportCopy', label: '사본 내보내기…', enabled: false }];
+    const disabled = [{ id: 'item.open', label: '열기', enabled: false }, { id: 'item.openInBackground', label: '새\u00a0탭에서 열기', enabled: false }, 'separator', { id: 'item.showInFolder', label: 'Finder에서 보기', enabled: false }, { id: 'item.exportCopy', label: '사본 내보내기…', enabled: false }, { id: 'item.exportNotes', label: '필기\u00a0내보내기…', enabled: false }];
     const two = contextMenuEntries('item', COMMANDS, LIB, [target('managed', 'available'), target('managed', 'available')], 'darwin');
     // Several items open as several tabs (named with the number); Finder and the copy take one.
     expect(two).toEqual([
       { id: 'item.open', label: '탭 2개로 열기', enabled: true }, { id: 'item.openInBackground', label: '새\u00a0탭 2개로 열기', enabled: true }, 'separator',
-      { id: 'item.showInFolder', label: 'Finder에서 보기', enabled: false }, { id: 'item.exportCopy', label: '사본 내보내기…', enabled: false }, 'separator', { id: 'item.trash', label: '휴지통으로 이동', enabled: true },
+      { id: 'item.showInFolder', label: 'Finder에서 보기', enabled: false }, { id: 'item.exportCopy', label: '사본 내보내기…', enabled: false }, { id: 'item.exportNotes', label: '필기\u00a0내보내기…', enabled: false }, 'separator', { id: 'item.trash', label: '휴지통으로 이동', enabled: true },
     ]);
     expect(contextMenuEntries('item', COMMANDS, { ...LIB, blocked: true }, [target('linked', 'missing')], 'darwin')).toEqual([...disabled, 'separator', { id: 'item.trash', label: '휴지통으로 이동', enabled: false }]);
   });
   it('names the file manager off macOS (labelOff)', () => {
-    expect(contextMenuEntries('item', COMMANDS, LIB, [target('managed', 'available')], 'linux').at(-4)).toEqual({ id: 'item.showInFolder', label: '폴더에서 보기', enabled: true });
+    expect(contextMenuEntries('item', COMMANDS, LIB, [target('managed', 'available')], 'linux').at(-5)).toEqual({ id: 'item.showInFolder', label: '폴더에서 보기', enabled: true });
   });
   it('a kind without commands yet (column) gives no entries and says so; the tag kind has the chip menu, greyed with no tag', () => {
     expect(contextMenuEntries('column', COMMANDS, LIB, [], 'darwin')).toEqual([]);
@@ -131,7 +131,7 @@ describe('submenus, marks and values in a context menu (spec 9.1, 9.2)', () => {
 
   it('the item menu: 열기, the file commands, then 컬렉션에 추가 ▸ and 색 태그 ▸ in the group after them (spec 9.2)', () => {
     expect(lines(item(['i1']))).toEqual([
-      '열기', '새\u00a0탭에서 열기', '-', 'Finder에서 보기', '사본 내보내기…', '-',
+      '열기', '새\u00a0탭에서 열기', '-', 'Finder에서 보기', '사본 내보내기…', '필기\u00a0내보내기…', '-',
       { '컬렉션에 추가': [NEW, '-', { 분자생물학: ['분자생물학 ✓ ✗', '-', '2장', '10장', '유전학'] }, '시험 ✓ ✗'] },
       { '색 태그': ['시험 범위 [1] ✓', '중요 [3] ✓'] },
       '-', '휴지통으로 이동',
@@ -149,13 +149,13 @@ describe('submenus, marks and values in a context menu (spec 9.1, 9.2)', () => {
     expect(blocked.at(-4)).toEqual({ '컬렉션에 추가 ✗': [`${NEW} ✗`, '-', { '분자생물학 ✗': ['분자생물학 ✓ ✗', '-', '2장 ✗', '10장 ✗', '유전학 ✗'] }, '시험 ✓ ✗'] });
     expect(blocked.at(-3)).toEqual({ '색 태그 ✗': ['시험 범위 [1] ✓ ✗', '중요 [3] ✓ ✗'] });
     expect(lines(item(['i1'], {}, available, { ...LIBRARY, tags: [] }))).toEqual([
-      '열기', '새\u00a0탭에서 열기', '-', 'Finder에서 보기', '사본 내보내기…', '-',
+      '열기', '새\u00a0탭에서 열기', '-', 'Finder에서 보기', '사본 내보내기…', '필기\u00a0내보내기…', '-',
       { '컬렉션에 추가': [NEW, '-', { 분자생물학: ['분자생물학 ✓ ✗', '-', '2장', '10장', '유전학'] }, '시험 ✓ ✗'] },
       '-', '휴지통으로 이동',
     ]);
   });
   it('a library that was not read gives no 컬렉션에 추가 ▸ and no 색 태그 ▸, and no stray separator', () => {
-    expect(lines(item(['i1'], {}, available, null))).toEqual(['열기', '새\u00a0탭에서 열기', '-', 'Finder에서 보기', '사본 내보내기…', '-', '휴지통으로 이동']);
+    expect(lines(item(['i1'], {}, available, null))).toEqual(['열기', '새\u00a0탭에서 열기', '-', 'Finder에서 보기', '사본 내보내기…', '필기\u00a0내보내기…', '-', '휴지통으로 이동']);
   });
   it('a tag menu: 색 지정 ▸ for the one tag, the colours as radios with a dot', () => {
     const entries = contextMenuEntries('tag', ALL_COMMANDS, LIB, [{ kind: 'tag', id: 't-key', hasColor: true }], 'darwin', { organize: LIBRARY, tagId: 't-key' });
@@ -219,5 +219,54 @@ describe('the tag menu from the real registry (spec 9.2)', () => {
     const coloured = menu('t-key', true);
     const head = coloured.find((e) => e !== 'separator' && 'submenu' in e) as unknown as { submenu: Array<{ label: string; checked?: boolean }> };
     expect(head.submenu.filter((r) => r.checked).map((r) => r.label)).toEqual(['3 초록']);
+  });
+});
+
+describe('the selection menu and the annotation menu (M9a spec 5.5, R-X24)', () => {
+  const VIEWER_CTX: CommandContextState = { ...LIB, view: 'viewer', pdfOpen: true, pdfAnnotatable: true };
+  const text = (entries: ReturnType<typeof contextMenuEntries>) => entries.map((e) => (e === 'separator' ? '-' : e.label));
+
+  it('a selection: 하이라이트 ▸ with the eight colours, 밑줄, a separator, 복사 as the page\'s own copy role', () => {
+    const entries = contextMenuEntries('pdfSelection', COMMANDS, { ...VIEWER_CTX, pdfSelection: true }, [], 'darwin');
+    expect(text(entries)).toEqual(['하이라이트', '밑줄', '노트 추가', '-', '복사하기']);
+    const head = entries[0] as unknown as { submenu: Array<{ id: string; label: string; args: unknown; dot: string; checked?: boolean }> };
+    expect(head.submenu.map((r) => r.label)).toEqual(['노랑', '빨강', '초록', '파랑', '보라', '자홍', '주황', '회색']);
+    expect(head.submenu.map((r) => r.args)).toEqual([1, 2, 3, 4, 5, 6, 7, 8].map((position) => ({ position })));
+    expect(head.submenu.every((r) => r.id === 'annotate.highlightSelection' && /^#[0-9a-f]{6}$/i.test(r.dot) && r.checked === undefined)).toBe(true);
+    expect(entries.at(-1)).toEqual({ role: 'copy', label: '복사하기', enabled: true, hint: 'CmdOrCtrl+C' });
+  });
+  it('is judged on what it asks about, not on a context that has no selection yet: asked with none its two rows are off', () => {
+    const [head, underline] = contextMenuEntries('pdfSelection', COMMANDS, VIEWER_CTX, [], 'darwin');
+    expect([head, underline]).toMatchObject([{ label: '하이라이트', enabled: false }, { label: '밑줄', enabled: false }]);
+  });
+  it('an annotation: 색 ▸ with its own colour on, a separator, 필기 삭제 naming ⌫', () => {
+    const entries = contextMenuEntries('annotation', COMMANDS, { ...VIEWER_CTX, annotationSelected: true }, [], 'darwin', { color: 4, type: 'highlight' });
+    expect(text(entries)).toEqual(['색', '노트 편집', '-', '필기 삭제']);
+    const head = entries[0] as unknown as { submenu: Array<{ label: string; checked?: boolean; type?: string }> };
+    expect(head.submenu.filter((r) => r.checked).map((r) => r.label)).toEqual(['파랑']);
+    expect(head.submenu.every((r) => r.type === 'radio')).toBe(true);
+    expect(entries.at(-1)).toMatchObject({ id: 'annotation.delete', enabled: true, hint: 'Backspace' });
+  });
+  it('a pen stroke has no note to edit; a memo or a card names the row 메모 편집', () => {
+    const rows = (type: 'ink' | 'memo' | 'frame' | 'note' | 'underline') => text(contextMenuEntries('annotation', COMMANDS, { ...VIEWER_CTX, annotationSelected: true }, [], 'darwin', { color: 2, type }));
+    expect(rows('ink')).toEqual(['색', '-', '필기 삭제']);
+    expect(rows('memo')).toEqual(['색', '메모 편집', '-', '필기 삭제']);
+    expect(rows('frame')).toEqual(['색', '메모 편집', '-', '필기 삭제']);
+    expect(rows('note')).toEqual(['색', '노트 편집', '-', '필기 삭제']);
+    expect(rows('underline')).toEqual(['색', '노트 편집', '-', '필기 삭제']);
+  });
+  it('the popup turns the role row into an Electron role item and the colour rows into dotted radios that answer their value', async () => {
+    const entries = contextMenuEntries('pdfSelection', COMMANDS, { ...VIEWER_CTX, pdfSelection: true }, [], 'darwin');
+    const picked = popupCommandMenu(entries, { window: win, x: 3, y: 4 });
+    const template = popups[0]!.template;
+    expect(template.at(-1)).toEqual({ role: 'copy', label: '복사하기', enabled: true, accelerator: 'CmdOrCtrl+C', registerAccelerator: false });
+    const colours = (template[0]!.submenu as MenuItemConstructorOptions[]);
+    expect(colours[2]).toMatchObject({ id: 'annotate.highlightSelection?position=3', label: '초록' });
+    click(colours[2]!);
+    expect(await picked).toEqual({ commandId: 'annotate.highlightSelection', args: { position: 3 } });
+  });
+  it('kindHasMenu knows both kinds', () => {
+    expect(kindHasMenu('pdfSelection', COMMANDS)).toBe(true);
+    expect(kindHasMenu('annotation', COMMANDS)).toBe(true);
   });
 });

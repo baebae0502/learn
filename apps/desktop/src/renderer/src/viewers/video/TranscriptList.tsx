@@ -5,7 +5,7 @@ import { t } from '../../strings';
 import { cx } from '../../ui/cx';
 import { useReaderScope } from '../readerScope';
 import { activeCues, cueIndexAt, type CueIndex } from './activeCues';
-import { cursorAfter, segments } from './transcriptRows';
+import { cursorAfter, rowInView, segments } from './transcriptRows';
 import { markRange } from './transcriptMarks';
 import { formatClock } from './videoTime';
 import { patchTranscript, useVideo } from './videoStore';
@@ -148,10 +148,19 @@ export function TranscriptList({ ix, ranges, hitIndex, handleRef }: { ix: CueInd
   const clockWidth = Math.max(durationMs, count > 0 ? ix.maxEnd[count - 1]! : 0);
   const clockTexts = useMemo(() => cues.map((c) => formatClock(c.startMs, clockWidth)), [cues, clockWidth]);
 
+  /**
+   * A row brought into view, only if it is not already (rowInView, on the list's scroll now): the virtualizer's 'auto' scroll to a row in
+   * view writes its last read scroll back, which undoes a scroll not read back yet (the cursor's after a focus, when ⇧↓ comes in the same frame).
+   */
+  const bringIntoView = (index: number) => {
+    const view = scroller.current;
+    if (view && rowInView(virtualizer.measurementsCache[index], view, { start: PAD_TOP, end: PAD_BOTTOM })) return;
+    virtualizer.scrollToIndex(index, { align: 'auto' });
+  };
   const wantFocus = useRef(false);
   const moveCursor = (to: number, focus: boolean) => {
     patchTranscript(store, { cursor: to });
-    virtualizer.scrollToIndex(to, { align: 'auto' });
+    bringIntoView(to);
     wantFocus.current = focus;
   };
   // The cursor row takes the focus once it is drawn (it always is: it is the stop).
@@ -174,7 +183,7 @@ export function TranscriptList({ ix, ranges, hitIndex, handleRef }: { ix: CueInd
   useEffect(() => {
     if (cursor === shownCursor.current) return;
     shownCursor.current = cursor;
-    if (cursor >= 0 && cursor < count) virtualizer.scrollToIndex(cursor, { align: 'auto' });
+    if (cursor >= 0 && cursor < count) bringIntoView(cursor);
   }, [cursor, count, virtualizer]);
 
   // The current sentence stays in the upper third while following; the first time (and a reduced-motion setting) it goes at once.
@@ -245,7 +254,7 @@ export function TranscriptList({ ix, ranges, hitIndex, handleRef }: { ix: CueInd
       const at = virtualizer.measurementsCache[end];
       const view = scroller.current;
       if (view && at && (at.start < view.scrollTop || at.end > view.scrollTop + view.clientHeight)) stopFollowing();
-      virtualizer.scrollToIndex(end, { align: 'auto' });
+      bringIntoView(end);
       return;
     }
     const view = scroller.current;

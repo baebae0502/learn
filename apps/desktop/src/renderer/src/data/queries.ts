@@ -121,6 +121,7 @@ export const libraryChanges = createChangeHandler({
     if (ids === null) void queryClient.invalidateQueries({ queryKey: ['reading'] });
     else for (const id of ids) void queryClient.invalidateQueries({ queryKey: keys.reading(id) });
   },
+  invalidateMatches: (itemId) => void queryClient.invalidateQueries({ queryKey: ['search', 'pages', itemId] }),
   invalidateBody: () => void queryClient.invalidateQueries({ queryKey: ['search'] }),
   invalidateSessions: () => void queryClient.invalidateQueries({ queryKey: ['sessions'] }),
   whenIdle,

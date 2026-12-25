@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { columnsMask, commandById, commandLabel, commandMention, tagPositionsMask, type AppInfo, type LibraryItem, type Prefs, type Result, type StorageMode } from '@learn/domain';
+import { columnsMask, commandById, commandLabel, commandMention, tagPositionsMask, type AnnotationColor, type AppInfo, type LibraryItem, type Prefs, type Result, type StorageMode } from '@learn/domain';
 import { ApiError, api, unwrap } from '../api';
 import { CommandProvider } from '../commands/CommandProvider';
 import { useKeymap } from '../commands/keymap';
@@ -17,6 +17,7 @@ import { useBusyScreen } from '../library/busyScreen';
 import { visibleColumns } from '../library/columns';
 import { sortFromArgs } from '../library/sort';
 import { createExportCopy } from '../library/exportCopy';
+import { createExportNotes, notesFileName } from '../library/exportNotes';
 import { whenPanelCloses } from '../library/fileActions';
 import { runFileAction } from '../library/runFileAction';
 import { EmptyLibrary } from '../library/EmptyLibrary';
@@ -98,13 +99,24 @@ import { ReaderSidebar } from '../viewers/pdf/ReaderSidebar';
 import { readerActions } from '../viewers/pdf/readerActions';
 import { videoActions } from '../viewers/video/videoActions';
 import { useVideoSettings } from '../viewers/video/useVideoSettings';
-import { useVideo } from '../viewers/video/videoStore';
+import { flashMemo } from '../viewers/video/memoFlash';
+import { evictGonePictures } from '../viewers/video/pictureEvict';
+import { imageKey } from '../viewers/video/thumbMath';
+import { patchMemos, useVideo } from '../viewers/video/videoStore';
 import { useVideoStage } from '../shell/videoStage';
 import { useReader, type PendingJump } from '../viewers/pdf/readerStore';
 import { canGoBack, canGoForward } from '../viewers/pdf/history';
 import { reopenSelection, useSelection } from '../translation/useSelectionText';
 import { ReaderTabs } from '../viewers/ReaderTabs';
-import { currentScope, readerScopes } from '../viewers/readerScope';
+import { endFrameDrawing } from '../annotations/annotateTab';
+import { currentScope, readerScopes, useAnnotate } from '../viewers/readerScope';
+import { annotationsStore, setAnnotationNoticeHandler, startAnnotationEvents } from '../annotations/annotationStore';
+import { closeAfterFlush, flushItems, isClosing, startAnnotationFlush } from '../annotations/flush';
+import { followUndo } from '../annotations/followUndo';
+import { runAnnotationUndo } from '../annotations/undoShown';
+import { setDrawColor } from '../annotations/drawSettings';
+import { annotateSelection, cancelPick, liveTextSelection } from '../annotations/annotateSelection';
+import { deleteSelected, editSelected, recolorSelected } from '../annotations/selectedActions';
 import { attachTargetOf } from '../viewers/video/transcriptMarks';
 import { addMaterial, shownComposerInput } from '../tutor/addMaterial';
 import { toggleRegionMode } from '../tutor/attachRegion';
@@ -119,6 +131,11 @@ const actionFailed = (e: unknown) => showToast({ kind: 'error', title: t.toast.a
 const fileNameOf = (itemId: string): string => queryClient.getQueryData<LibraryItem[]>(keys.items)?.find((i) => i.id === itemId)?.originalName ?? '';
 
 /** Finder에서 보기 / 기본 앱으로 열기: main re-checks the file and makes its named copy (busy past 300 ms); a failure is a toast. */
+/** The file 필기 내보내기… writes, as the panel names it by default: the busy toast's second line. */
+const notesFileNameOf = (itemId: string): string => {
+  const title = queryClient.getQueryData<LibraryItem[]>(keys.items)?.find((i) => i.id === itemId)?.title;
+  return title === undefined ? '' : notesFileName(title);
+};
 const fileAction = (kind: 'open' | 'reveal', itemId: string, call: () => Promise<Result<void>>): void => void runFileAction(kind, fileNameOf(itemId), call).catch(actionFailed);
 /** A window that paints no frame after a drop (hidden at once) still starts the import after this long. */
 const DROP_CLEAR_FALLBACK_MS = 250;
@@ -295,6 +312,21 @@ export function MainWindow(_props: { info: AppInfo }) {
     [],
   );
 
+  const exportNotes = useMemo(
+    () =>
+      createExportNotes({
+        setPanel: setExportPanel,
+        watchPanel: () => whenPanelCloses((cb) => api().on('windowState', cb)),
+        flush: (itemId) => flushItems([itemId]),
+        run: (itemId, countFrom) => runFileAction('export', notesFileNameOf(itemId), () => api().annotations.exportMarkdown({ itemId }), { countFrom }),
+        revealLabel: commandLabel(commandById('item.showInFolder'), currentPlatform()),
+        reveal: () => void unwrap(api().library.revealExport()).catch(actionFailed),
+        show: showToast,
+        log: (e) => console.error(`[export] the notes call failed: ${e instanceof ApiError ? e.code : ((e as Error)?.name ?? 'Error')}`),
+      }),
+    [],
+  );
+
   const onDrop = useCallback(
     (paths: string[], mode: StorageMode, unresolved: number, target?: ImportTarget | null) => {
       clearImportMarks(true);
@@ -417,6 +449,13 @@ export function MainWindow(_props: { info: AppInfo }) {
   const pdfScroll = useReader((s) => s.pdf?.scroll);
   // The shown PDF tab's region mode (spec 4.2): the menu draws ✓ on 영역 붙이기 while it is on.
   const regionMode = useReader((s) => s.regionMode);
+  // A PDF with its pages whose item is outside the trash takes marks (M9): the annotation commands need it. Its tab's tool, selection and card drawn on are the
+  // tab's own (annotations/annotateTab.ts).
+  const pdfAnnotatable = useReader((s) => s.pdf?.ready === true && s.noPages.host !== 'trashed');
+  const shownTrashed = useReader((s) => s.noPages.host === 'trashed');
+  const annotationTool = useAnnotate((s) => s.tool);
+  const annotationSelected = useAnnotate((s) => s.selected !== null);
+  const frameDrawing = useAnnotate((s) => s.frameDrawing !== null);
   const historyBack = useReader((s) => canGoBack(s.history));
   const historyForward = useReader((s) => canGoForward(s.history));
   // A PDF that is still opening keeps the item panel's place, width and fold, its translation section disabled (R39, design-spec 6:
@@ -521,9 +560,11 @@ export function MainWindow(_props: { info: AppInfo }) {
     restoreRunning,
     held,
     ...(pdfOpen ? { pdfOpen: true } : {}),
+    ...(pdfOpen && pdfAnnotatable ? { pdfAnnotatable: true, annotationTool, annotationSelected } : {}),
+    ...(viewKind === 'reader' && !shownTrashed && (pdfOpen || videoReady) ? { notesShown: true } : {}),
     ...(imageDrawn && viewKind === 'reader' ? { imageOpen: true } : {}),
     // Named by the stage too (전체 화면으로 보기 / 끝내기): reported as true or false while a video is open, and as true alone when it is not.
-    ...(videoReady && viewKind === 'reader' ? { videoOpen: true, ...(audioReady ? { audioOpen: true } : {}), videoPlaying, videoMuted, videoStage, videoCaptions, videoCaptionsOn, ...(attachTarget ? { attachTarget } : {}) } : videoStage ? { videoStage: true } : {}),
+    ...(videoReady && viewKind === 'reader' ? { videoOpen: true, ...(audioReady ? { audioOpen: true } : {}), videoPlaying, videoMuted, videoStage, videoCaptions, videoCaptionsOn, ...(attachTarget ? { attachTarget } : {}), ...(frameDrawing && !audioReady ? { frameDrawing: true } : {}) } : videoStage ? { videoStage: true } : {}),
     ...(pdfOpen && regionMode ? { regionMode: true } : {}),
     ...(pdfOpen && pdfScroll ? { pdfScroll } : {}),
     ...(pdfOpen && historyBack ? { historyBack: true } : {}),
@@ -598,8 +639,9 @@ export function MainWindow(_props: { info: AppInfo }) {
       // handler (the edit flush), so the open edit form is asked here: invalid changes keep the window, valid ones are saved.
       if (id === 'library') afterEditing(() => window.close());
       // The shown tab leaves with its tab: an open 정보 편집 is asked first (a tab behind it leaves nothing).
-      else if (id === shell.tabs.active) afterEditing(() => useShell.getState().closeTab(id));
-      else shell.closeTab(id);
+      // The tab's annotations are sent first (spec 7.8): the close waits for them, 3 s at most, and goes on whatever came of it.
+      else if (id === shell.tabs.active) afterEditing(() => closeAfterFlush([id], () => useShell.getState().closeTab(id)));
+      else closeAfterFlush([id], () => useShell.getState().closeTab(id));
     },
     reopenClosedTab: () => afterEditing(() => useShell.getState().reopenClosedTab((id) => listRef.current.some((i) => i.id === id))),
     selectRelativeTab: (delta) => afterEditing(() => useShell.getState().selectRelativeTab(delta)),
@@ -616,8 +658,14 @@ export function MainWindow(_props: { info: AppInfo }) {
       const id = itemId ?? shell.tabs.active;
       if (id === 'library') return;
       // Closing the others shows this one: when another is shown now, it leaves with its tab.
-      if (shell.tabs.active !== id) afterEditing(() => useShell.getState().closeOtherTabs(id));
-      else shell.closeOtherTabs(id);
+      // Read when it runs, not now: the close may have waited for an open 정보 편집, and tabs can come and go meanwhile.
+      // A tab already waiting to close is not waited for again (closeAfterFlush would drop the whole call for it): it goes by its own close, and the others go now.
+      const go = () => {
+        const leaving = useShell.getState().tabs.tabs.filter((other) => other !== id && isClosing(other));
+        closeAfterFlush(useShell.getState().tabs.tabs.filter((other) => other !== id && !leaving.includes(other)), () => useShell.getState().closeOtherTabs(id, leaving));
+      };
+      if (shell.tabs.active !== id) afterEditing(go);
+      else go();
     },
     revealInLibrary: (itemId) => revealInLibrary(itemId),
     relink: (itemId) => void relink(itemId),
@@ -683,6 +731,11 @@ export function MainWindow(_props: { info: AppInfo }) {
     showInFolder: (itemId) => fileAction('reveal', itemId, () => api().library.showInFolder({ itemId })),
     openExternally: (itemId) => fileAction('open', itemId, () => api().library.openExternally({ itemId })),
     exportCopy: (itemId) => void exportCopy(itemId),
+    exportNotes: (itemId) => void exportNotes(itemId),
+    shownItem: () => {
+      const { view: shown } = useShell.getState();
+      return shown.kind === 'reader' ? shown.itemId : null;
+    },
     // Opens the edit form on the selected item, showing a folded panel first (inspector/startEditing.ts).
     editInfo: startEditing,
     addToCollection: membershipCommands.add,
@@ -701,10 +754,73 @@ export function MainWindow(_props: { info: AppInfo }) {
       const next = sortFromArgs(sortRef.current, args);
       if (next) setSort(next);
     },
+    // ⌘Z / ⇧⌘Z away from a text field: the shown tab's item undoes its newest annotation step, and the reader goes to its page or time (spec 7.6).
+    // H U N P E and esc act on the shown tab's annotating.
+    annotateStore: () => currentScope().annotate,
+    endFrameDrawing: () => endFrameDrawing(currentScope().annotate),
+    hasTextSelection: liveTextSelection,
+    cancelKeyboardPick: () => cancelPick(currentScope()),
+    annotateSelection: (type, color) => void annotateSelection(currentScope(), type, color === undefined ? {} : { color: color as AnnotationColor }),
+    noteSelection: () => void annotateSelection(currentScope(), 'highlight', { note: true }),
+    editAnnotation: () => {
+      const scope = currentScope();
+      const id = scope.annotate.getState().selected;
+      const rec = id === null ? undefined : annotationsStore.getState().items[scope.id]?.records.get(id);
+      // A memo's or a card's words are changed in its row of the time memo pane, not in a pop-over (spec 9.4, 10.5): a video tab draws none.
+      if (rec?.type === 'memo' || rec?.type === 'frame') {
+        readerActions.showReaderNav('notes');
+        patchMemos(scope.video, { editing: rec.id });
+        return;
+      }
+      editSelected(scope.id, scope.annotate, annotationsStore.getState());
+    },
+    setAnnotationColor: (color) => {
+      const scope = currentScope();
+      // As the colour menu of the toolbar does (spec 5.2): the colour of the next annotation follows, so the 필기 색 button never names another colour than the one just picked.
+      setDrawColor(color as AnnotationColor);
+      recolorSelected(scope.id, scope.annotate, annotationsStore.getState(), color as AnnotationColor);
+    },
+    deleteAnnotation: () => {
+      const scope = currentScope();
+      deleteSelected(scope.id, scope.annotate, annotationsStore.getState());
+    },
+    annotationUndo: (action) => {
+      const shown = useShell.getState().view;
+      const pdf = useReader.getState();
+      const video = useVideo.getState();
+      runAnnotationUndo(action, {
+        itemId: shown.kind === 'reader' ? shown.itemId : null,
+        trashed: pdf.noPages.host === 'trashed',
+        step: (a, id) => annotationsStore.getState()[a](id),
+        follow: (focus) =>
+          followUndo(focus, {
+            ...(pdf.handle ? { pageNumber: pdf.pdf?.pageNumber ?? 0, jumpToPage: (n: number) => pdf.handle!.jumpToPage(n) } : {}),
+            ...(video.handle ? { timeMs: video.timeMs, seekTo: (ms: number) => video.handle!.seekTo(ms) } : {}),
+          }),
+        flash: (ids) => (video.handle ? flashMemo(currentScope().video, currentScope().annotate, ids, (id) => shown.kind === 'reader' && annotationsStore.getState().items[shown.itemId]?.records.has(id) === true) : pdf.handle?.flashAnnotation(ids)),
+      });
+    },
     modal,
-  }), [viewKind, blocked, held, pdfOpen, imageDrawn, videoReady, audioReady, videoPlaying, videoMuted, videoStage, videoCaptions, videoCaptionsOn, attachTarget, regionMode, pdfScroll, historyBack, historyForward, pdfSelection, translationOff, sidebarHidden, showsInspector, inspectorHidden, inspectorMode, tutorConsented, tutorHasMessages, tutorStreaming, sessionFocused, textSize, count, imports, importRunning, backupRunning, startBackup, restoreRunning, startRestore, selectTab, openItems, openAt, revealInLibrary, tabCount, closedOpenable, relink, exportCopy, toggleSidebar, toggleInspector, showShortcuts, checkLibrary, setTextSize, modal, selection.count, selection.available, selection.relinkable, sharedTagPositions, scopeKind, collectionCount, duplicateGroupCount, tagPositions, tagCount, searching, sort.column, sort.direction, columnsShown, trashCount, setSort]);
+  }), [viewKind, blocked, held, pdfOpen, pdfAnnotatable, shownTrashed, annotationTool, annotationSelected, frameDrawing, imageDrawn, videoReady, audioReady, videoPlaying, videoMuted, videoStage, videoCaptions, videoCaptionsOn, attachTarget, regionMode, pdfScroll, historyBack, historyForward, pdfSelection, translationOff, sidebarHidden, showsInspector, inspectorHidden, inspectorMode, tutorConsented, tutorHasMessages, tutorStreaming, sessionFocused, textSize, count, imports, importRunning, backupRunning, startBackup, restoreRunning, startRestore, selectTab, openItems, openAt, revealInLibrary, tabCount, closedOpenable, relink, exportCopy, toggleSidebar, toggleInspector, showShortcuts, checkLibrary, setTextSize, modal, selection.count, selection.available, selection.relinkable, sharedTagPositions, scopeKind, collectionCount, duplicateGroupCount, tagPositions, tagCount, searching, sort.column, sort.direction, columnsShown, trashCount, setSort]);
   useStageLeaves(videoStage, videoReady && viewKind === 'reader' ? (view.kind === 'reader' ? view.itemId : null) : null);
   useMenuCommands(env);
+  // What main and the library say about annotations reaches this window's store (another window's save, a restore, a purge); its notices are toasts.
+  useEffect(() => {
+    const stop = startAnnotationEvents();
+    // A close or a quit sends every item's annotations first (spec 7.8); main reads what is left and asks.
+    // A card that is gone (deleted, or its creation undone) takes the picture seeded for it out of the cache.
+    const stopEvict = evictGonePictures(annotationsStore, (id) => queryClient.removeQueries({ queryKey: imageKey(id) }));
+    const stopFlush = startAnnotationFlush((itemId) => queryClient.getQueryData<LibraryItem[]>(keys.items)?.find((i) => i.id === itemId)?.title);
+    setAnnotationNoticeHandler((_itemId, notice) =>
+      showToast({ kind: 'info', title: notice === 'reloaded' ? t.toast.annotationsReloaded : t.toast.annotationsLimit, testId: `annotation-notice-${notice}` }),
+    );
+    return () => {
+      stop();
+      stopEvict();
+      stopFlush();
+      setAnnotationNoticeHandler(() => undefined);
+    };
+  }, []);
   useReportContext(env);
   useKeymap(env, !modal);
   const envRef = useRef(env);

@@ -2,12 +2,14 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { composite, contrast, parseColor, type Rgba } from './color';
+import { composite, contrast, oklchToRgba, parseColor, toOklch, type Rgba } from './color';
 import {
   colors,
   colorsContrastMore,
   colorsVibrancySidebar,
   colorsVibrancySidebarContrastMore,
+  annotationInks,
+  highlightAlpha,
   defaultUiTextSize,
   density,
   inactiveOpacity,
@@ -312,6 +314,9 @@ describe('sidebar text over the macOS vibrancy material (design-spec 8.3)', () =
           expectContrast(`textTertiary/${name}`, pick('textTertiary'), bg, 3); // section labels, counts
         }
         expectContrast('sidebarCountSelected/selected row', pick('sidebarCountSelected'), selected, 4.5);
+        // The selected card's hint: 4.5:1 on the selected row, and in dark under the primary text it would otherwise read as (re-check finding 9).
+        expectContrast('sidebarHintSelected/selected row', pick('sidebarHintSelected'), selected, 4.5);
+        if (theme === 'dark' && mode === 'default') expect(toOklch(pick('sidebarHintSelected')).l, 'the hint under the primary\'s lightness').toBeLessThan(toOklch(pick('textPrimary')).l - 0.04);
         // A drop target's count and the heading's label (dnd.css) sit on the soft fill over the material and take the selected row's count colour.
         expectContrast('sidebarCountSelected/accentSoft over the material', pick('sidebarCountSelected'), composite(pick('accentSoft'), material), 4.5);
         expectContrast('focus/material', pick('focus'), material, 3);
@@ -402,5 +407,101 @@ describe('generated files', () => {
     expect(() =>
       execFileSync(process.execPath, ['--experimental-strip-types', '--no-warnings', script, '--check'], { stdio: 'pipe' }),
     ).not.toThrow();
+  });
+});
+
+describe('annotation inks (spec 3.2)', () => {
+  /** OKLab distance of two colours (×1). */
+  const deltaE = (a: Rgba, b: Rgba): number => {
+    const [x, y] = [toOklch(a), toOklch(b)];
+    const [ax, ay, bx, by] = [x.c * Math.cos((x.h * Math.PI) / 180), x.c * Math.sin((x.h * Math.PI) / 180), y.c * Math.cos((y.h * Math.PI) / 180), y.c * Math.sin((y.h * Math.PI) / 180)];
+    return Math.hypot(x.l - y.l, ax - bx, ay - by);
+  };
+  const onDark = () => annotationInks.map((i) => composite({ ...parseColor(i.washDark), a: highlightAlpha.dark }, parseColor(pageThemes.dark.bg)));
+
+  it('the eight washes on the dark page stay eight colours: pairwise ΔE_OK ≥ .035 over the page, and the page\'s text is 4.5:1 on each', () => {
+    const over = onDark();
+    for (let i = 0; i < 8; i++) {
+      expectContrast(`dark text on wash ${i + 1}`, parseColor(pageThemes.dark.text), over[i]!, 4.5);
+      for (let j = i + 1; j < 8; j++) expect(deltaE(over[i]!, over[j]!), `washes ${i + 1} and ${j + 1}`).toBeGreaterThanOrEqual(0.035);
+    }
+  });
+
+  it('the current find hit on the dark page keeps its own word readable: the fill lies over the drawn glyphs (the text layer is above the canvas), so the glyph and the ground are both seen through it', () => {
+    const fill = parseColor(colors.findMatchCurrentOnDarkPage.dark);
+    // In the real stacking order: the canvas draws a light glyph on the dark paper, the fill is composited over each.
+    const glyph = composite(fill, parseColor(pageThemes.dark.text));
+    const ground = composite(fill, parseColor(pageThemes.dark.bg));
+    expectContrast('the matched word on the dark page', glyph, ground, 4.5);
+  });
+
+  it('the selection ring of each page colour is 5:1 on its paper (page-scoped, so it holds in either app theme)', () => {
+    for (const page of ['original', 'sepia', 'dark'] as const) expectContrast(`ring on ${page}`, parseColor(pageThemes[page].ring), parseColor(pageThemes[page].bg), 5);
+  });
+
+  const PAPER = { original: pageThemes.original.bg, sepia: pageThemes.sepia.bg, dark: pageThemes.dark.bg } as const;
+  const INK = { original: 'inkOriginal', sepia: 'inkSepia', dark: 'inkDark' } as const;
+
+  it('toOklch inverts oklchToRgba and reads a grey as chroma 0', () => {
+    for (const [l, c, h] of [[0.7, 0.1, 40], [0.5, 0.08, 250], [0.88, 0.12, 95]] as const) {
+      const back = toOklch(oklchToRgba(l, c, h));
+      expect(back.l).toBeCloseTo(l, 3);
+      expect(back.c).toBeCloseTo(c, 3);
+      expect(back.h).toBeCloseTo(h, 0);
+    }
+    expect(toOklch(parseColor('#aaaaaa')).c).toBeLessThan(1e-3);
+  });
+
+  it('has the eight positions, and every ink is 3:1 on its page colour, and the lightest (darkest on dark) that is', () => {
+    expect(annotationInks.map((i) => i.position)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    for (const ink of annotationInks) {
+      const tag = tagColors[ink.position - 1]!;
+      const own = toOklch(parseColor(tag.hex));
+      for (const page of ['original', 'sepia', 'dark'] as const) {
+        const paper = parseColor(PAPER[page]);
+        const value = ink[INK[page]];
+        const rgba = parseColor(value);
+        expect(rgba.clamped, `${ink.position} ${page} gamut`).toBe(false);
+        expectContrast(`ink ${ink.position} on ${page}`, rgba, paper, 3);
+        const lNow = Number(/oklch\(([\d.]+)%/.exec(value)![1]) / 100;
+        const same = Math.abs(lNow - own.l) < 0.006; // already 3:1: the tag colour itself
+        if (!same) {
+          // One step on from the chosen L (the page's own side) must fall under 3:1.
+          const step = page === 'dark' ? -0.002 : 0.002;
+          const hue = Number(/ ([\d.]+)\)$/.exec(value)![1]);
+          const chroma = Number(/ ([\d.]+) [\d.]+\)$/.exec(value)![1]);
+          const next = oklchToRgba(lNow + step, chroma, hue);
+          expect(contrast(next, paper), `${ink.position} ${page} is the lightest (darkest on dark) that reads 3:1`).toBeLessThan(3);
+        }
+      }
+    }
+  });
+
+  it('the dark-page wash is L 75 % inside the gamut, in the tag colour\'s hue', () => {
+    for (const ink of annotationInks) {
+      const rgba = parseColor(ink.washDark);
+      expect(rgba.clamped).toBe(false);
+      const back = toOklch(rgba);
+      expect(back.l).toBeCloseTo(0.75, 2);
+      const tagHue = toOklch(parseColor(tagColors[ink.position - 1]!.hex));
+      if (tagHue.c > 0.02) expect(Math.abs(back.h - tagHue.h)).toBeLessThan(2);
+    }
+  });
+
+  it('the note mark\'s icon (oklch(20% 0 0)) reads 4.5:1 on every tag colour (spec 20.1)', () => {
+    for (const t of tagColors) expectContrast(`icon on ${t.id}`, parseColor('oklch(20% 0 0)'), parseColor(t.hex), 4.5);
+  });
+
+  it('the dark page\'s highlight opacity is .32 (P-22 as amended) and the light pages stay .4', () => {
+    expect(highlightAlpha).toEqual({ original: 0.4, sepia: 0.4, dark: 0.32 });
+  });
+
+  it('tokens.css carries the 8 x 4 values', () => {
+    const css = fs.readFileSync(path.join(import.meta.dirname, 'tokens.css'), 'utf8');
+    for (const ink of annotationInks) {
+      for (const [key, name] of [['washDark', 'wash-dark'], ['inkOriginal', 'ink-original'], ['inkSepia', 'ink-sepia'], ['inkDark', 'ink-dark']] as const) {
+        expect(css).toContain(`--annot-${ink.position}-${name}: ${ink[key]};`);
+      }
+    }
   });
 });

@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { initialOf, isChoseong, matchKorean, splitFinal } from './hangul';
 
 describe('Korean matching for the palette (ADR-0005 §5)', () => {
+  it('reads a label\'s no-break space as the space the user types, at the same places', () => {
+    expect(matchKorean('필기 내보내기', '필기\u00a0내보내기…')).toEqual({ start: 0, end: 7, kind: 'prefix' });
+    expect(matchKorean('내보내기', '필기\u00a0내보내기…')).toEqual({ start: 3, end: 7, kind: 'word' });
+  });
   it('knows initial consonants and syllables', () => {
     expect(initialOf('가')).toBe('ㄱ');
     expect(initialOf('져')).toBe('ㅈ');

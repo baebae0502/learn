@@ -77,6 +77,42 @@ describe('the drop row\'s count colour (dark vibrancy material: nothing fails on
   });
 });
 
+describe('the selected card\'s hint over the vibrancy material (Mac critique re-check, finding 9)', () => {
+  it('screens/video.css: the selected card\'s hint takes its own token, secondary text as the fallback', () => {
+    expect(declarationsOf('screens/video.css', '.memo-row.is-selected .mr-text.is-placeholder')).toBe('color: var(--sidebar-hint-selected, var(--text-secondary));');
+  });
+});
+
+describe('the selected rows\' colour under prefers-contrast: more (review M2)', () => {
+  // Off the vibrancy material the rows fall back to --text-secondary, whose contrast-more value is 36 % in light; over it they take
+  // --sidebar-count-selected, which must follow it there, or the selected memo and notes rows would read weaker than they did.
+  it('the contrast-more block gives --sidebar-count-selected over the material the contrast-more secondary text in light', () => {
+    const tokens = withoutComments(fs.readFileSync(path.join(dir, '../design/tokens.css'), 'utf8'));
+    const more = tokens.slice(tokens.indexOf('@media (prefers-contrast: more)'));
+    const value = (block: string, prop: string) => new RegExp(`${prop}:\\s*light-dark\\(([^,]+),`).exec(block)?.[1]?.trim();
+    const secondary = value(more.slice(more.indexOf(':root {')), '--text-secondary');
+    const sidebar = more.slice(more.indexOf(":root[data-vibrancy='1'] .sidebar"));
+    expect(secondary).toBe('oklch(36% 0.01 250)');
+    expect(value(sidebar, '--sidebar-count-selected')).toBe(secondary);
+  });
+});
+
+describe('a selected memo or notes row\'s secondary texts (dark vibrancy material: 3.5:1 in secondary, Mac all 48703731432)', () => {
+  const COLOUR = 'color: var(--sidebar-count-selected, var(--text-secondary));';
+  it.each([
+    ['screens/video.css', '.memo-row.is-selected .mr-time > .num'],
+    ['screens/video.css', '.memo-row.is-selected .mr-tail > span'],
+    ['screens/video.css', '.memo-row.is-drawn .mr-time > .num'],
+    ['screens/video.css', '.memo-row.is-drawn .mr-tail > span'],
+    ['screens/annotations.css', '.notes-row.is-selected .nr-icon .icon'],
+    ['screens/annotations.css', '.notes-row.is-selected .nr-none'],
+    ['screens/annotations.css', '.notes-row.is-selected .nr-quote'],
+    ['screens/annotations.css', '.notes-row.is-selected .nr-pen'],
+  ])('%s: %s takes the selected row\'s count colour, secondary text as the fallback', (file, selector) => {
+    expect(declarationsOf(file, selector)).toBe(COLOUR);
+  });
+});
+
 describe('the reader toolbar\'s fields while a document opens (design-spec 6: a disabled control at 45 %)', () => {
   it('dims the natively disabled zoom and page fields of both readers, box and all', () => {
     expect(declarationsOf('screens/pdf-viewer.css', '.reader-toolbar :is(.zoom-input, .page-field):disabled')).toBe('opacity: 0.45;');

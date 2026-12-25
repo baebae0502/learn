@@ -19,7 +19,7 @@ import { isDemoOverlay } from './demo';
 import { registerQuitTrail } from './quit-trail';
 import { registerUncaughtLog } from './uncaught-log';
 import { DETERMINISTIC_SWITCHES, isDeterministic, isE2E, isTranslationNetIntercept } from './deterministic';
-import { createFlushGate } from './edit-flush';
+import { createFlushGate, type FlushWindow } from './edit-flush';
 import { broadcast, onBroadcast, sendEvent } from './events';
 import { runFirstIdle, type FirstIdleReport } from './first-idle';
 import { registerAllIpc } from './ipc/all';
@@ -136,11 +136,16 @@ const editFlush = createFlushGate({
   mainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
   quit: () => app.quit(),
   onStay: () => cancelLibrarySwitch(),
+  // Annotations the page could not save (M9a 7.8): the app sheet over the window (set once the sheet host exists).
+  askUnsaved: (win, count) => askUnsavedAnnotations(win, count),
   record: (entry) => {
     // E2E reads what each close or quit was answered.
     if (isE2E(app.isPackaged, process.env)) ((globalThis as { __learnEditFlushLog?: unknown[] }).__learnEditFlushLog ??= []).push(entry);
   },
 });
+
+/** The sheet 끝내기 · 취소 · 임시 내보내기… for the annotations a close or quit would lose; null when it closed unanswered. */
+let askUnsavedAnnotations = (_win: FlushWindow, _count: number): Promise<'quit' | 'cancel' | 'export' | null> => Promise.resolve(null);
 
 /** A library switch waiting for the quit to go ahead (library-folder.ts): forgotten when a gate keeps the app, applied in will-quit. */
 let cancelLibrarySwitch = (): void => {};
@@ -366,7 +371,8 @@ const isSettingsWindow = (sender: WebContents): boolean => {
 
 /**
  * Menu clicks and accelerators act on the main window (also when a settings or sheet window is focused), except the
- * main-owned 설정…, which main runs itself: it works even when the library failed to open or no main window exists.
+ * main-owned 설정…, which main runs itself: it works even when the library failed to open or no main window exists. ⌘Z and ⇧⌘Z go to
+ * the focused window itself when it is not the main one.
  */
 function dispatchMenuCommand(commandId: CommandId, args?: CommandArgs, byKey?: true): void {
   if (commandId === 'app.settings') {
@@ -381,6 +387,15 @@ function dispatchMenuCommand(commandId: CommandId, args?: CommandArgs, byKey?: t
     const focused = BrowserWindow.getFocusedWindow();
     if (focused && focused !== target) {
       focused.close();
+      return;
+    }
+  }
+  // ⌘Z and ⇧⌘Z in the settings window or a sheet are that window's own (P-7): its page has no registry, and `ui:nativeEdit` is the main window's.
+  if (commandId === 'edit.undo' || commandId === 'edit.redo') {
+    const focused = BrowserWindow.getFocusedWindow();
+    if (focused && focused !== target && !focused.isDestroyed()) {
+      if (commandId === 'edit.undo') focused.webContents.undo();
+      else focused.webContents.redo();
       return;
     }
   }
@@ -477,6 +492,11 @@ if (!app.requestSingleInstanceLock()) {
           : null,
     });
     discardPreparedSheet = (win) => sheets.discardPrepared(win);
+    askUnsavedAnnotations = async (win, count) => {
+      // The gate holds the main window: `win` is a BrowserWindow (FlushWindow's shape), never a sheet.
+      const result = await sheets.open(win as BrowserWindow, { kind: 'unsavedAnnotations', count });
+      return result?.kind === 'unsavedAnnotations' ? result.choice : null;
+    };
     /** Every native dialog with a parent window goes through this (IpcDeps.windows.asSheet). */
     const asSheet = async <T>(owner: BrowserWindow, show: () => Promise<T>): Promise<T> => {
       onSheetShown(owner, { native: true }); // the dialog takes the key: owner is not key under it (critique m2)
@@ -888,6 +908,10 @@ if (!app.requestSingleInstanceLock()) {
           const c = getContext();
           return { db: c.db, subtitles: c.subtitles, layout: c.layout };
         },
+        annotations: () => {
+          const c = getContext();
+          return { db: c.db, repo: c.repo, annotations: c.annotations };
+        },
         stage: () => {
           const win = liveMainWindow();
           const stage = win ? stageControllerOf(win) : undefined;
@@ -918,6 +942,8 @@ if (!app.requestSingleInstanceLock()) {
         onChecked: () => text?.startupChecked(),
         // The startup sweep of unlinked subtitle copies: files go after its commit, behind the purges' own.
         removeFiles: (assets) => removeFilesAfter(opened, assets),
+        // The annotations and cards deleted before this run go with the start, tutor or not.
+        annotationsBefore: RUN_STARTED_AT,
         // Answers a quit cut off become interrupted; the sessions deleted before this run go, with their work folders.
         ...(service ? { tutor: { runStartedAt: RUN_STARTED_AT, purged: (ids: string[]) => void service.removeWorkFolders(ids) } } : {}),
         gate: {

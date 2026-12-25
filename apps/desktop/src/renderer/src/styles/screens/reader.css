@@ -6,9 +6,64 @@
     flex-direction: column;
     container-type: inline-size; /* the toolbar answers to the reader's own width, not the window's */
   }
-  /* A reader narrower than 480 drops the page field's "/ N" so the toolbar fits 440 at 15 pt (the window's smallest with the panel open). */
-  @container (max-width: 479px) { /* local: the approved mockup's breakpoint */
+  /* The fold's second rungs (spec 5.3), cheapest first, each where the folded bar (필기 ▾, the chip's icon in its slot) stops fitting. Measured by
+     tutor-layout.spec at 15 pt, the widest of 13–15 (the min-content of the bar with what each rung keeps):
+       "/ N" with a four-digit count, the zoom caret, 보기 with its word, the page chevrons   558
+       without the count                                                                    512
+       without the zoom caret (the field takes a number; ⌘+ ⌘- and the menu bar zoom too)   488
+       보기 as its icon alone                                                               457
+       without the page chevrons (the page field, the scroll and the keys turn pages too)   393
+     The page chevrons go last: the Mac's default reader, a 1024 window with the sidebar and the 정보 panel (464), keeps them (Mac midpoint
+     48174279360); only the tutor's 1024 layout (440) gives them up. */
+  @container (max-width: 569px) { /* local: the measured bar with a four-digit "/ N", 15 pt, and room */
     .reader .reader-toolbar .page-count-slot {
+      display: none;
+    }
+  }
+  @container (max-width: 519px) { /* local: the measured bar without the count, 15 pt */
+    .reader .reader-toolbar .zoom-field [data-testid='pdf-zoom-menu'] {
+      display: none;
+    }
+  }
+  /* 보기 ▾ becomes its icon only while the page chevrons need the room (460–499): under 460 they have gone and the word fits again (393 + 31 at 15 pt).
+     The icon is an icon button's box: 28 × 28, radius-md, the focus ring inside; the word stays its accessible name and is its tooltip while it is cut
+     (MenuButton `ellipsis`). */
+  .reader .reader-toolbar .view-menu-trigger > .icon:first-child {
+    display: none;
+  }
+  @container (width > 459px) and (width <= 499px) { /* local: the measured bar without the zoom caret, 15 pt, and room */
+    .reader .reader-toolbar .view-menu-trigger {
+      width: var(--hit-target);
+      height: var(--hit-target);
+      padding: 0;
+      gap: 0;
+      border-radius: var(--radius-md);
+    }
+    .reader .reader-toolbar .view-menu-trigger:is([data-focus-visible], [data-force~='focus']) {
+      outline-offset: calc(var(--focus-ring-width) * -1);
+    }
+    .reader .reader-toolbar .soft-disabled:has(> .view-menu-trigger) {
+      border-radius: var(--radius-md);
+    }
+    /* While a PDF opens the trigger is soft-disabled and its wrapper draws the ring: inside the 28 px box as .icon-btn's, not outside it (34 × 34). */
+    .reader .reader-toolbar .soft-disabled:has(> .view-menu-trigger:is([data-focus-visible], [data-force~='focus'])) {
+      outline-offset: calc(var(--focus-ring-width) * -1);
+    }
+    .reader .reader-toolbar .view-menu-trigger > .icon:first-child {
+      display: block;
+      width: 16px; /* local: the toolbar's icon size (md), not the small button's 14 */
+      height: 16px; /* local: the same */
+    }
+    .reader .reader-toolbar .view-menu-trigger > .btn-label-clip {
+      width: 0;
+      overflow: hidden;
+    }
+    .reader .reader-toolbar .view-menu-trigger > .icon:last-child {
+      display: none;
+    }
+  }
+  @container (width <= 459px) { /* local: the measured bar with 보기 as its icon, 13–15 pt */
+    .reader .reader-toolbar .page-turns {
       display: none;
     }
   }
@@ -43,6 +98,7 @@
     flex: 1 1 auto;
     min-height: 0;
     display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr); /* a tall picture (9:16) is the stage's size at most, not its own */
     place-items: center;
     overflow: hidden;
     background: var(--video-stage);

@@ -1,6 +1,6 @@
 // 백업 (spec 8, P-20): the folder it makes and what is in it, the result sheet and 마지막 백업, its toast and 취소, a copy
 // that reads back different, the work line it shares with imports, and quitting while it runs.
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
@@ -9,6 +9,7 @@ import {
   documentsDir, enabledMenuCommands, expectWindow, folderPicks, importFiles, importPause, importPaths, importResume, launch, messageImage, paragraphs, runMenuCommand, runPalette,
   sessionMaterials, shellCalls, stubConfirm, stubFolderPicker, stubFolderPicks, stubShell, textExtraction, textIdle, trashItems, waitBackupIdle, waitImportIdle,
 } from './helpers';
+import { annotationImage, annotationSnapshot, applyOps, seedAnnotations } from './annotation-helpers';
 import { askViaApi, consentAndChoose, jpegOf, settled, shaOf, timeReader, turnEnded } from './tutor-helpers';
 
 /** manifest.json as the backup writes it (packages/library/src/backup.ts BackupManifest). */
@@ -387,6 +388,64 @@ test('a session of three materials and a document with its paragraphs: the backu
   try {
     expect((await sessionMaterials(second.app, conversationId)).map((m) => [m.key, m.state])).toEqual([['A', 'active'], ['B', 'active'], ['C', 'active']]);
     expect((await paragraphs(second.app, sha, 0)).length).toBe(5);
+  } finally {
+    await second.app.close();
+  }
+});
+
+test('annotations: the backup counts the notes, their pictures, the cards and the proposals, and the restored library holds the same (spec 13, AC15, M9a)', async ({}, testInfo) => {
+  const lib = testInfo.outputPath('library');
+  const parent = folderFor(testInfo.outputPath('backups'));
+  const s = await launch(lib, testInfo.outputPath('userdata'));
+  let restored = '';
+  let before: Awaited<ReturnType<typeof annotationSnapshot>> = [];
+  let pdfId = '';
+  let videoId = '';
+  let frameId = '';
+  let frameSha = '';
+  try {
+    const [pdf, video] = await importPaths(s.page, [path.join(FIXTURES, 'korean.pdf'), path.join(FIXTURES, 'lecture-60s.mp4')]);
+    pdfId = pdf!.id;
+    videoId = video!.id;
+    await seedAnnotations(s.app, pdfId, { highlights: 3, notes: 2, ink: { strokes: 2, points: 20 }, pages: 3 });
+    await seedAnnotations(s.app, videoId, { memos: 2, durationMs: 60_000 });
+    frameId = randomUUID();
+    const jpeg = fs.readFileSync(path.join(FIXTURES, 'frame-1280x720.jpg'));
+    frameSha = createHash('sha256').update(jpeg).digest('hex');
+    expect(await applyOps(s.page, videoId, [{
+      op: 'create',
+      annotation: {
+        id: frameId, type: 'frame', color: 1, anchor: { kind: 'video', revisionId: video!.revisionId, startMs: 12_000, endMs: 12_000, frame: { atMs: 12_000, width: 1920, height: 1080 } },
+        body: { text: '화면', strokes: [{ color: 1, size: 2, points: [0.2, 0.3, 0.5, 0.6, 0.8, 0.35] }] }, image: { width: 1280, height: 720, data: jpeg.toString('base64') },
+      },
+    }])).toMatchObject({ ok: true });
+    before = [...(await annotationSnapshot(s.app, pdfId)), ...(await annotationSnapshot(s.app, videoId))];
+    expect(before, '3 highlights, 2 notes, 2 strokes, 2 memos and the frame card').toHaveLength(10);
+
+    await stubFolderPicker(s.app, parent);
+    await closeSheet(await expectWindow(s.app, 'sheet', () => runMenuCommand(s.app, 'file.backup')), 'Enter');
+    const [name] = fs.readdirSync(parent).filter((n) => n.startsWith('Learn 백업'));
+    const backup = path.join(parent, name!);
+    const counts = readManifest(backup).counts;
+    expect(counts).toMatchObject({ annotations: 10, annotationImages: 1, cards: 0, messageProposals: 0 });
+    for (const k of ['annotations', 'annotationImages', 'cards', 'messageProposals']) expect(counts, `${k} is a field of the manifest even when it is 0`).toHaveProperty(k);
+
+    await expect.poll(() => enabledMenuCommands(s.app)).toContain('file.restore');
+    await stubShell(s.app);
+    await stubFolderPicks(s.app, [backup, path.dirname(lib)]);
+    const sheet = await expectWindow(s.app, 'sheet', () => runMenuCommand(s.app, 'file.restore'));
+    await expect(sheet.getByTestId('restore-title')).toHaveText('백업을 복원했습니다');
+    await expect(sheet.getByTestId('restore-issues'), 'the restored counts are the manifest\'s').toHaveCount(0);
+    restored = path.join(path.dirname(lib), fs.readdirSync(path.dirname(lib)).find((n) => n.startsWith('Learn 복원'))!);
+    await closeSheet(sheet, 'Escape');
+  } finally {
+    await s.app.close();
+  }
+  const second = await launch(restored, testInfo.outputPath('userdata-2'));
+  try {
+    const after = [...(await annotationSnapshot(second.app, pdfId)), ...(await annotationSnapshot(second.app, videoId))];
+    expect(after, 'the same notes, versions and bodies').toEqual(before);
+    expect(await annotationImage(second.app, frameId)).toMatchObject({ sha256: frameSha, width: 1280, height: 720 });
   } finally {
     await second.app.close();
   }

@@ -1,0 +1,606 @@
+@layer screens {
+  /* The annotations of a PDF page (spec 4.1, 4.2), drawn by viewers/pdf/annotationLayer.ts in the page's own layers: a wash of the highlights and
+     an ink of underlines and pen strokes (both SVG, the page at scale 1 as their viewBox, so a CSS zoom carries them), the text layer above
+     them, and over it the marks. Only a mark takes a pointer; a press anywhere else reaches the text, the links and the page's own handler. */
+  .pdfViewer .learn-annot-wash,
+  .pdfViewer .learn-annot-ink {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+  }
+  /* The face of a highlight: the tag colour, multiplied, on the light pages (the text stays black); on the dark page the wash colour, screened. */
+  .pdfViewer .learn-annot-wash {
+    mix-blend-mode: multiply;
+    opacity: var(--page-original-highlight-alpha);
+  }
+  .pdfViewer .learn-annot-wash[data-page-color='sepia'] {
+    opacity: var(--page-sepia-highlight-alpha);
+  }
+  /* Screen is to a dark page what multiply is to a light one: the glyphs under a wash keep their colour (spec 3.2 as amended). */
+  .pdfViewer .learn-annot-wash[data-page-color='dark'] {
+    mix-blend-mode: screen;
+    opacity: var(--page-dark-highlight-alpha);
+  }
+  .pdfViewer .learn-annot-ink line {
+    stroke-linecap: butt;
+  }
+  /* A stroke is cut to its page (spec 6.3): the live canvas stops at the page's edge, and so does the saved drawing, whose round edge would reach half its width onto the desk. */
+  .pdfViewer .learn-annot-ink {
+    overflow: hidden;
+  }
+  .pdfViewer .learn-annot-ink path {
+    fill: none;
+  }
+  /* A stroke the eraser has passed over in a drag still on (spec 6.4; mockup ② and ⑥ `.going`): the layer sets its dash (3 px on, 5 px off at any zoom). */
+  .pdfViewer .learn-annot-ink path.is-going {
+    opacity: 0.32; /* local: the approved mockup's .annot-pen .going */
+  }
+
+  /* The pen stroke being drawn (spec 6.3): a canvas as large as the page, in the ink's place under the text layer; it is taken off when the stroke is saved. */
+  .pdfViewer canvas.learn-annot-live {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+
+  .pdfViewer .learn-annot-marks {
+    position: absolute;
+    inset: 0;
+    z-index: 2; /* local: over pdf.js's text layer (0) and its links, whichever of them was added to the page first */
+    pointer-events: none;
+  }
+  .pdfViewer .annot-note,
+  .pdfViewer .annot-tail {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    box-sizing: border-box;
+    transform: translate(-50%, -50%);
+    color: oklch(20% 0 0); /* local: spec 3.2 — the icon on a tag colour, 4.5:1 on all eight (tokens.test.ts) */
+    box-shadow: inset 0 0 0 0.5px oklch(0% 0 0 / 0.25); /* local: spec 4.2 — the mark's hairline */
+    pointer-events: auto;
+    cursor: pointer;
+  }
+  .pdfViewer .annot-note {
+    width: 20px; /* local: spec 4.2 — a mark is 20 px at every zoom */
+    height: 20px; /* local: spec 4.2 */
+    border-radius: var(--radius-sm);
+  }
+  .pdfViewer .annot-tail {
+    width: 12px; /* local: spec 4.2 — the tail of a highlight that carries a note */
+    height: 12px; /* local: spec 4.2 */
+    border-radius: var(--radius-xs);
+  }
+  /* The selected annotation: a 1.5 px ring in the page's own ring colour (5:1 on every page colour, in either app theme), 2 px out. A flash is the
+     same ring with the mockup's halo (4 px, 5 px round a note), so it never reads as a selection. */
+  .pdfViewer .annot-ring,
+  .pdfViewer .annot-note.is-selected,
+  .pdfViewer .annot-note.is-flash {
+    outline: 1.5px solid var(--page-ring); /* local: spec 4.2 — the ring's 1.5 px */
+    outline-offset: 2px; /* local: spec 4.2 */
+  }
+  /* A ring is sized by annotationLayer.ts to stand 2 px out along the text and 0.5 across it, so the outline itself sits on that box. */
+  .pdfViewer .annot-ring {
+    outline-offset: 0;
+    position: absolute;
+    pointer-events: none;
+    border-radius: 2px; /* local: the washes' corner (.attached) */
+  }
+  .pdfViewer .annot-ring.is-flash {
+    box-shadow: 0 0 0 4px color-mix(in oklch, var(--page-ring) 22%, transparent); /* local: the mockup's flash halo */
+  }
+  .pdfViewer .annot-note.is-flash {
+    box-shadow:
+      inset 0 0 0 0.5px oklch(0% 0 0 / 0.25), /* local: spec 4.2 — the mark's hairline */
+      0 0 0 5px color-mix(in oklch, var(--page-ring) 22%, transparent); /* local: the mockup's flash halo round a note */
+  }
+
+  /* The tool group of the PDF toolbar (spec 5.1): the buttons stand 2 apart, as the other pairs of the bar do. */
+  .reader-toolbar .annot-tools {
+    display: flex;
+    align-items: center;
+    flex: none;
+    gap: var(--space-2);
+  }
+
+  /* The tools' cursors (spec 5.4): a text cursor for the two that follow the text, a cross for the note and the pen, and the eraser's 12 px ring
+     (an SVG data URL, drawn inside the app: no request leaves). On the page and everything in it, as region mode does (reader.css), so the
+     text layer's own 'cursor: text' and the '.selecting' cover's 'default' do not win over a word. */
+  /* Region mode's crosshair wins over every tool's cursor (:not(.is-region)): while it is on, a drag chooses a box, not text. */
+  .pdf-stage:not(.is-region):is([data-annot-tool='highlight'], [data-annot-tool='underline']) .pdfViewer :is(.page, .page *) {
+    cursor: text;
+  }
+  .pdf-stage:not(.is-region):is([data-annot-tool='note'], [data-annot-tool='pen']) .pdfViewer :is(.page, .page *) {
+    cursor: crosshair;
+  }
+  .pdf-stage:not(.is-region)[data-annot-tool='eraser'] .pdfViewer :is(.page, .page *) {
+    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Ccircle cx='8' cy='8' r='6' fill='white' fill-opacity='.18' stroke='white' stroke-width='4'/%3E%3Ccircle cx='8' cy='8' r='6' fill='none' stroke='black' stroke-width='1.5'/%3E%3C/svg%3E") 8 8, crosshair; /* local: spec 5.4 — a 12 px ring, white under black so it reads on a dark page */
+  }
+  /* Under the note, the pen and the eraser a drag draws: it must not also select text (and open the pop-up or fill the basket). */
+  .pdf-stage:is([data-annot-tool='note'], [data-annot-tool='pen'], [data-annot-tool='eraser']) .pdfViewer .page,
+  .pdf-stage:is([data-annot-tool='note'], [data-annot-tool='pen'], [data-annot-tool='eraser']) .pdfViewer .page * {
+    user-select: none;
+  }
+  /* A touch or a pen on the page draws with the pen and the eraser: the system must not take the gesture for a scroll of the page. */
+  .pdf-stage:is([data-annot-tool='pen'], [data-annot-tool='eraser']) .pdfViewer .page {
+    touch-action: none;
+  }
+
+  /* The annotation pop-over (spec 6.5; approved mockup .annot-pop): 280 wide, e2, --radius-lg, 12 inside. It stands on the stage under the annotation. */
+  .annot-pop {
+    position: absolute;
+    z-index: 15; /* local: above the page layers and the selection pop-up (10), under the find bar (20) */
+    box-sizing: border-box;
+    width: 280px; /* local: spec 6.5 */
+    padding: var(--space-12);
+    border-radius: var(--radius-lg);
+    background: var(--bg-raised);
+    box-shadow: var(--shadow-e2);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    color: var(--text-primary);
+  }
+  /* Before its place is known it is invisible but not hidden: a field asked to take the focus can still take it. */
+  .annot-pop:not([data-placed]) {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .annot-pop .cdots {
+    display: flex;
+    gap: var(--space-4);
+    justify-content: space-between;
+  }
+  .annot-pop .cdot {
+    position: relative;
+    width: 24px; /* local: the dot's 24 px hit box (mockup .cdot) */
+    height: 24px; /* local: the dot's 24 px hit box */
+    padding: 0;
+    border: 0;
+    background: none;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    flex: none;
+    cursor: default;
+  }
+  .annot-pop .cdot::before {
+    content: '';
+    width: 16px; /* local: the colour dot inside its 24 px box */
+    height: 16px; /* local: the colour dot */
+    border-radius: 50%;
+    background: var(--c);
+    box-shadow: inset 0 0 0 0.5px oklch(0% 0 0 / 0.25); /* local: spec 3.2 — the dot's hairline */
+  }
+  .annot-pop .cdot.is-on::after {
+    content: '';
+    position: absolute;
+    inset: 1px; /* local: the ring stands just inside the box */
+    border-radius: 50%;
+    box-shadow: 0 0 0 1.5px var(--text-primary); /* local: the chosen colour's ring */
+  }
+  .annot-pop .cdot:hover {
+    background: var(--fill-hover);
+  }
+  .annot-pop .cdot:focus-visible {
+    outline: var(--focus-ring-width) solid var(--focus);
+    outline-offset: 1px; /* local: the mockup's focus ring on a dot */
+  }
+  .annot-pop .pop-note {
+    box-sizing: border-box;
+    display: block;
+    width: 100%;
+    min-height: 60px; /* local: the mockup's field, two lines and its padding */
+    max-height: 172px; /* local: 8 lines of 20 and 12 of padding (spec 6.5) */
+    padding: var(--space-6) var(--space-8);
+    border: 0;
+    border-radius: var(--radius-md);
+    background: var(--bg-field);
+    box-shadow: inset 0 0 0 1px var(--separator-on-surface);
+    color: inherit;
+    font: var(--type-paragraph);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    overflow-y: auto;
+    resize: none;
+    outline: none;
+  }
+  .annot-pop .pop-note:focus {
+    box-shadow: inset 0 0 0 1.5px var(--focus);
+  }
+  .annot-pop .pop-note::placeholder {
+    color: var(--text-tertiary);
+  }
+  /* The note changed elsewhere while it is typed here (Task 13 carry): the newer text, three lines at most, and the button that takes it. */
+  .annot-pop .pop-newer {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    padding: var(--space-6) var(--space-8);
+    border-radius: var(--radius-md);
+    background: var(--bg-sunken);
+    align-items: flex-start;
+  }
+  .annot-pop .pop-newer-label {
+    font: var(--type-caption);
+    color: var(--text-tertiary);
+  }
+  .annot-pop .pop-newer-text {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+    font: var(--type-footnote);
+    color: var(--text-secondary);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .annot-pop .pop-foot {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+  }
+  .annot-pop .pop-count {
+    font: var(--type-caption);
+    font-variant-numeric: tabular-nums;
+    color: var(--text-tertiary);
+  }
+  .annot-pop .pop-count.is-near {
+    color: var(--warning-text);
+  }
+
+  /* The save-state chip (spec 7.7; approved mockup ③): a slot 96 wide, the 100 the fold counts (CHIP_SLOT) with the bar's 4 gap; the icon alone, as a
+     28 px target, where the bar is folded or the reader is under 480. The words stay for a screen reader. */
+  .save-chip {
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: var(--space-4);
+    flex: none;
+    width: 96px; /* local: the chip's fixed slot, with the bar's gap 100 (toolbarLadder CHIP_SLOT) */
+    height: var(--hit-target);
+    padding: 0 var(--space-4);
+    border: 0;
+    border-radius: var(--radius-md);
+    background: transparent;
+    font: var(--type-footnote);
+    color: var(--text-tertiary);
+    white-space: nowrap;
+    cursor: default;
+    -webkit-app-region: no-drag;
+  }
+  .save-chip[data-state='saving'] {
+    color: var(--text-secondary);
+  }
+  .save-chip .spinner {
+    width: 12px; /* local: spec 7.7 — a 12 px spinner */
+    height: 12px; /* local: spec 7.7 */
+    border-width: 1.5px; /* local: the thin ring of a 12 px spinner */
+  }
+  .save-chip.is-failed {
+    color: var(--danger-text);
+  }
+  .save-chip.is-failed:is([data-hovered]):not([aria-disabled='true']),
+  .save-chip.is-failed:is([data-pressed], [aria-expanded='true']) {
+    background: var(--danger-soft); /* the mockup's tint: the red word and its panel are one thing (③ failed-pop) */
+  }
+  .save-chip.is-failed[data-focus-visible] {
+    outline: var(--focus-ring-width) solid var(--focus);
+    outline-offset: calc(var(--focus-ring-width) * -1);
+  }
+  /* On the trash notice (TrashedNotice) the failed chip has a line of its own under the notice, centred on its axis and out of the flow: the notice and
+     its two buttons stay where they are whether the chip is there or not. Its width hugs its content (the toolbar's fixed slot is for a bar), and the
+     tint lies on an opaque raised ground so the red word keeps 4.5:1 on the grey stage. */
+  .trashed-wrap {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .trashed-chip-line {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    display: flex;
+    justify-content: center;
+    margin-top: var(--space-12);
+  }
+  /* The notice and the chip's line as one box, from the tile's top to the chip's bottom: the chip's pop-over is placed against it, so a
+     pop-over with no room under the chip opens above the tile rather than over the notice (SaveChip). Nothing is drawn. */
+  .trashed-anchor {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: calc(-1 * (var(--space-12) + var(--hit-target)));
+    pointer-events: none;
+    visibility: hidden;
+  }
+  .save-chip.is-trashed {
+    width: auto;
+    padding: 0 var(--space-8);
+  }
+  .save-chip.is-failed.is-trashed:is([data-hovered], [data-pressed], [aria-expanded='true']):not([aria-disabled='true']) {
+    background: linear-gradient(var(--danger-soft), var(--danger-soft)), light-dark(var(--bg-raised), transparent); /* light: an opaque ground under the tint keeps the word ≥ 4.5:1 on the grey stage; dark: the tint alone (6.5:1) */
+  }
+  .save-chip:focus-visible {
+    outline: var(--focus-ring-width) solid var(--focus);
+    outline-offset: calc(var(--focus-ring-width) * -1);
+  }
+  .save-chip[data-narrow] {
+    width: var(--hit-target);
+    justify-content: center;
+    padding: 0;
+  }
+  .save-chip[data-narrow] .save-chip-text {
+    position: absolute;
+    width: 1px; /* local: visually hidden, still read */
+    height: 1px; /* local: visually hidden */
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  @container (max-width: 479px) { /* local: spec 7.7 — the time toolbar's chip is the icon alone under a reader of 480, as the page count is */
+    .reader .reader-toolbar .save-chip {
+      width: var(--hit-target);
+      justify-content: center;
+      padding: 0;
+    }
+    .reader .reader-toolbar .save-chip .save-chip-text {
+      position: absolute;
+      width: 1px; /* local: visually hidden, still read */
+      height: 1px; /* local: visually hidden */
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+  }
+
+  /* The failure pop-over (spec 7.7): 320 wide under the chip, a title, the cause, what stays, then the two buttons. */
+  .save-panel {
+    width: 320px; /* local: spec 7.7 */
+  }
+  .save-panel-body {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    padding: var(--space-12) var(--space-16);
+    border-radius: var(--radius-lg);
+    background: var(--bg-raised);
+    box-shadow: var(--shadow-e2);
+    color: var(--text-primary);
+    outline: none;
+  }
+  .save-panel-title {
+    margin: 0;
+    font: var(--type-headline);
+  }
+  .save-panel-cause,
+  .save-panel-kept {
+    margin: 0;
+    font: var(--type-body);
+    color: var(--text-secondary);
+  }
+  .save-panel-foot {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-8);
+    padding-top: var(--space-4);
+  }
+
+  /* The reader sidebar's 필기 pane (spec 8, mockup .notes-pane): a 32 px head, a 28 px row of colour filters, then the rows by page. */
+  .notes-pane {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .notes-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    height: 32px; /* local: spec 8.2 — the first head line */
+    flex: none;
+    padding: 0 var(--space-12);
+  }
+  .notes-head .btn {
+    min-width: 0;
+    flex: 0 1 auto;
+    margin-left: calc(-1 * var(--space-6)); /* the label's own edge stands at the 12 px gutter */
+    gap: 2px; /* local: the label and its chevron, as the mockup draws them */
+  }
+  .notes-head .btn-label-clip {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .notes-head .btn .icon {
+    flex: none;
+  }
+  .notes-count {
+    margin-left: auto;
+    font: var(--type-footnote);
+    font-variant-numeric: tabular-nums;
+    color: var(--text-secondary); /* 12 px text keeps 4.5:1, as the find bar's and the transcript's counts do */
+    white-space: nowrap;
+    flex: none; /* the count is never cut: the kind button gives way */
+  }
+  .notes-colors {
+    display: flex;
+    align-items: center;
+    height: 28px; /* local: spec 8.2 — the second head line */
+    flex: none;
+    padding: 0 var(--space-12);
+    gap: 0;
+  }
+  .notes-colors .cdot {
+    position: relative;
+    width: 18px; /* local: spec 8.2 — an 18 px button */
+    height: 18px; /* local: spec 8.2 */
+    padding: 0;
+    border: 0;
+    background: none;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    flex: none;
+    cursor: default;
+  }
+  .notes-colors .cdot::before {
+    content: '';
+    width: 10px; /* local: the dot inside its button */
+    height: 10px; /* local: the dot */
+    border-radius: 50%;
+    background: var(--c);
+    box-shadow: inset 0 0 0 0.5px oklch(0% 0 0 / 0.25); /* local: spec 3.2 — the dot's hairline */
+  }
+  .notes-colors .cdot.is-on::after {
+    content: '';
+    position: absolute;
+    inset: 1px; /* local: the ring stands just inside the button */
+    border-radius: 50%;
+    box-shadow: 0 0 0 1.5px var(--text-primary); /* local: the chosen colour's ring */
+  }
+  /* With a colour on, the others step back; with none on, all stand whole. */
+  .notes-colors[data-filter] .cdot:not(.is-on) {
+    opacity: 0.55; /* local: spec 8.2 */
+  }
+  .notes-colors .cdot:hover {
+    background: var(--fill-hover);
+  }
+  .notes-colors .cdot:focus-visible {
+    outline: var(--focus-ring-width) solid var(--focus);
+    outline-offset: 1px; /* local: the mockup's focus ring on a dot */
+  }
+  .notes-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-gutter: stable; /* a classic bar coming or going does not re-wrap the clamped rows (as the transcript's list) */
+    padding: 0 var(--space-8) var(--space-8);
+    outline: none;
+  }
+  .notes-rows {
+    position: relative;
+    width: 100%;
+  }
+  .notes-slot,
+  .notes-page {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+  }
+  .notes-page {
+    padding: var(--space-8) var(--space-8) var(--space-4);
+    background: none; /* over the macOS vibrancy material a head in flow paints nothing */
+    font: var(--type-caption);
+    font-weight: var(--weight-semibold);
+    color: var(--text-tertiary);
+  }
+  /* The head stuck at the top hides the rows that pass under it, so it alone is opaque; under vibrancy nothing sticks (NotesPane). */
+  .notes-page[data-stuck] {
+    background: var(--bg-sidebar);
+  }
+  .notes-row {
+    position: relative;
+    display: flex;
+    gap: var(--space-8);
+    padding: var(--space-6) var(--space-8) var(--space-6) 11px; /* local: the bar's 3 px and 8 px of air */
+    border-radius: var(--radius-md);
+    min-width: 0;
+    outline: none;
+    cursor: default;
+  }
+  .notes-row::before {
+    content: '';
+    position: absolute;
+    left: 2px; /* local: spec 8.3 — the colour bar */
+    top: 6px; /* local: spec 8.3 */
+    bottom: 6px; /* local: spec 8.3 */
+    width: 3px; /* local: spec 8.3 */
+    border-radius: 2px; /* local: the bar's round end */
+    background: var(--c);
+  }
+  /* The icon is centred on the row's first line: a box one line of that line's font high (a note's first line is a paragraph, the others' a footnote). */
+  .notes-row .nr-icon {
+    flex: none;
+    display: flex;
+    align-items: center;
+    font: var(--type-footnote);
+    height: 1lh;
+  }
+  .notes-row[data-type='note'] .nr-icon {
+    font: var(--type-paragraph);
+  }
+  .notes-row .nr-icon .icon {
+    width: 14px; /* local: spec 8.3 — the kind icon */
+    height: 14px; /* local: spec 8.3 */
+    color: var(--text-secondary);
+  }
+  .notes-row .nr-none {
+    font: var(--type-footnote);
+    color: var(--text-secondary);
+  }
+  .notes-row .nr-body {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    flex: 1 1 auto;
+  }
+  /* The user's and the document's words: no text-wrap: pretty (design-spec 4). */
+  .notes-row .nr-quote,
+  .notes-row .nr-text,
+  .notes-row .nr-pen {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+  .notes-row .nr-quote {
+    -webkit-line-clamp: 3;
+    font: var(--type-footnote);
+    color: var(--text-secondary);
+  }
+  .notes-row .nr-text {
+    -webkit-line-clamp: 4;
+    font: var(--type-paragraph);
+    color: var(--text-primary);
+  }
+  .notes-row .nr-pen {
+    font: var(--type-footnote);
+    color: var(--text-secondary);
+  }
+  .notes-row:hover {
+    background: var(--fill-hover);
+  }
+  .notes-row.is-selected {
+    background: var(--fill-selected);
+  }
+  /* A selected row's secondary texts over the macOS vibrancy material: as the memo rows' (video.css), 4.5:1 on the selected fill in dark too. */
+  .notes-row.is-selected .nr-icon .icon,
+  .notes-row.is-selected .nr-none,
+  .notes-row.is-selected .nr-quote,
+  .notes-row.is-selected .nr-pen {
+    color: var(--sidebar-count-selected, var(--text-secondary));
+  }
+  .notes-row.is-cursor {
+    box-shadow: inset 0 0 0 2px var(--focus); /* local: the focus ring, inside the row */
+  }
+  .notes-row.is-flash {
+    box-shadow: inset 0 0 0 1.5px var(--accent-ring); /* local: the row flashes with its mark */
+    background: color-mix(in oklch, var(--accent-ring) 12%, transparent); /* local: the mockup's flash fill */
+  }
+  .notes-pane .pane-empty .btn {
+    margin-top: var(--space-8);
+  }
+}
